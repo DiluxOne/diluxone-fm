@@ -5,7 +5,7 @@ import schema from "../schema/round.schema.json" with { type: "json" };
 import { LINK } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
-export type Music = { mood: string; bpm: number };
+export type Music = { genre: string; vibe: string; bpm: number };
 export type Group = { request: string; votes: number; applied: boolean; note?: string };
 export type Decision = {
   round: number;

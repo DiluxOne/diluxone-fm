@@ -34,9 +34,10 @@
     "music": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mood", "bpm"],
+      "required": ["genre", "vibe", "bpm"],
       "properties": {
-        "mood": { "enum": ["calm", "beach", "mist", "soft_latin", "night", "dawn"] },
+        "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"] },
+        "vibe": { "enum": ["chill", "upbeat", "night"] },
         "bpm": { "type": "integer", "minimum": 60, "maximum": 110 }
       }
     },

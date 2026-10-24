@@ -5,6 +5,7 @@ import clock from "../scene/clock.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
+import { summarize } from "./audience.ts";
 import { filterMessages, isGreeting, type Dropped } from "./filter.ts";
 import { validateDecision, type Decision, type Music, type Scene } from "./validation.ts";
 
@@ -45,7 +46,7 @@ export type RoundDeps = {
 
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
-  music: Music = { mood: "beach", bpm: 84 };
+  music: Music = { genre: "bossa", vibe: "chill", bpm: 84 };
   track = { number: 1, title: "Estelita persigue la espuma" };
 
   #deps: RoundDeps;
@@ -117,12 +118,14 @@ export class RoundRunner extends EventEmitter {
 
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
+    const summary = summarize(accepted);
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
       current_state: { scene: this.scene, music: this.music, current_track: this.track.title },
       pending_requests: this.#pending,
-      messages: accepted.map((m) => ({ author: m.author, text: m.text })),
+      audience: { ...summary.audience, messages: batch.length - greet.accepted.length - greet.dropped.length },
+      messages: summary.messages,
     };
 
     const result = await this.#deps.brain(input);

@@ -10,13 +10,13 @@ const startOnAutopilot = args.includes("--autopilot");
 const ROUNDS = [
   {
     scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" },
-    music: { mood: "beach", bpm: 88 },
+    music: { genre: "cumbia", vibe: "upbeat", bpm: 88 },
     screen: "ganaron las olas",
     greetings: [],
   },
   {
     scene: { waves: 0.45, estelita: "sleeping", time_of_day: "night" },
-    music: { mood: "soft_latin", bpm: 80 },
+    music: { genre: "jazz", vibe: "night", bpm: 80 },
     screen: "buenas noches",
     greetings: [
       { author: "@lean", text: "saludos desde Córdoba!" },
@@ -25,13 +25,13 @@ const ROUNDS = [
   },
   {
     scene: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" },
-    music: { mood: "beach", bpm: 84 },
+    music: { genre: "reggae", vibe: "upbeat", bpm: 84 },
     screen: "¿más rápido o más lento? !rapido o !lento",
     greetings: [{ author: "@ana", text: "greetings from Montevideo" }],
   },
   {
     scene: { waves: 0.3, estelita: "trotting", time_of_day: "dusk" },
-    music: { mood: "calm", bpm: 76 },
+    music: { genre: "bossa", vibe: "chill", bpm: 76 },
     screen: "atardecer tranqui",
     greetings: [],
   },

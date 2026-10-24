@@ -16,7 +16,7 @@
   ];
 
   const state = {
-    target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", mood: "beach", bpm: 84 },
+    target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 },
     waves: 0.5,
     bpm: 84,
     connected: false,
@@ -51,9 +51,11 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
-      state.target.mood = change.music.mood;
+      state.target.genre = change.music.genre;
+      state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
-      music.set(change.music.mood, change.music.bpm);
+      music.set(change.music);
+      overlay.playing(catalog.nowPlaying(change.music));
     }
     panel.sync();
   }
@@ -130,7 +132,7 @@
   });
 
   if (params.get("demo") === "1") {
-    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { mood: "beach", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
+    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
     onMessage({ type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba" }, { author: "@caro", text: "saludos desde Rosario" }] });
     state.autopilotEnabled = false;
   }

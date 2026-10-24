@@ -24,9 +24,9 @@
 
   function music(m) {
     if (!isObject(m)) return null;
-    if (!catalog.MOODS.includes(m.mood)) return null;
+    if (!catalog.GENRES.includes(m.genre) || !catalog.VIBES.includes(m.vibe)) return null;
     if (!isInt(m.bpm, catalog.BPM_MIN, catalog.BPM_MAX)) return null;
-    return { mood: m.mood, bpm: m.bpm };
+    return { genre: m.genre, vibe: m.vibe, bpm: m.bpm };
   }
 
   const validators = {
