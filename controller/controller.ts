@@ -4,8 +4,8 @@ import { EventEmitter } from "node:events";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport } from "./round.ts";
-import { startWeather } from "./weather.ts";
+import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
+import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 
 export type ControllerOptions = {
@@ -19,12 +19,22 @@ export type ControllerOptions = {
   log?: (line: string) => void;
 };
 
+export type RoundSettings = { roundSeconds: number; maxPerHour: number };
+
 export type Controller = EventEmitter & {
   runner: RoundRunner;
   nextAt(): number;
   runNow(): void;
+  // Dev center only (npm run simulate): never used on air.
+  sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
+  setWeather(weather: Omit<Weather, "type"> | null): void;
+  configure(settings: Partial<RoundSettings>): void;
+  settings(): RoundSettings;
   close(): void;
 };
+
+export const ROUND_SECONDS_RANGE = [5, 3600];
+export const MAX_PER_HOUR_RANGE = [1, 720];
 
 export function logLine(report: RoundReport): string {
   return JSON.stringify({
@@ -47,10 +57,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const log = options.log || ((line: string) => console.log(line));
   let nextAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let weatherOverride: Weather | null = null;
+  const settings: RoundSettings = { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour };
 
   const socket = await startSceneSocket(options.wsPort, (send) => {
     for (const message of runner.snapshot()) send(message);
-    const reading = weather?.last();
+    const reading = weatherOverride || weather?.last();
     if (reading) send(reading);
     send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
   });
@@ -64,15 +76,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
     log(logLine(report));
     events.emit("report", report);
   });
-  const weather = options.weather === false ? null : startWeather(socket.broadcast);
+  const weather = options.weather === false ? null : startWeather((reading) => {
+        // A forced weather from the dev center wins over the real readings.
+        if (!weatherOverride) socket.broadcast(reading);
+      });
   options.chat.start((message) => runner.receive(message));
 
   function schedule() {
     clearTimeout(timer);
-    nextAt = Date.now() + options.roundSeconds * 1000;
-    socket.broadcast({ type: "next_round", seconds: options.roundSeconds });
+    nextAt = Date.now() + settings.roundSeconds * 1000;
+    socket.broadcast({ type: "next_round", seconds: settings.roundSeconds });
     events.emit("next", nextAt);
-    timer = setTimeout(tick, options.roundSeconds * 1000);
+    timer = setTimeout(tick, settings.roundSeconds * 1000);
   }
 
   async function tick() {
@@ -90,6 +105,28 @@ export async function startController(options: ControllerOptions): Promise<Contr
     runner,
     nextAt: () => nextAt,
     runNow: () => void tick(),
+    sendToScene(message) {
+      socket.broadcast(message as SceneMessage);
+    },
+    setWeather(next) {
+      weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
+      const reading = weatherOverride || weather?.last();
+      if (reading) socket.broadcast(reading);
+    },
+    configure(next) {
+      const inRange = (v: number, [min, max]: number[]) => Number.isInteger(v) && v >= min && v <= max;
+      if (next.roundSeconds !== undefined && !inRange(next.roundSeconds, ROUND_SECONDS_RANGE)) throw new RangeError("roundSeconds");
+      if (next.maxPerHour !== undefined && !inRange(next.maxPerHour, MAX_PER_HOUR_RANGE)) throw new RangeError("maxPerHour");
+      if (next.maxPerHour !== undefined) {
+        settings.maxPerHour = next.maxPerHour;
+        runner.setMaxPerHour(next.maxPerHour);
+      }
+      if (next.roundSeconds !== undefined) {
+        settings.roundSeconds = next.roundSeconds;
+        schedule();
+      }
+    },
+    settings: () => ({ ...settings }),
     close() {
       clearTimeout(timer);
       weather?.stop();
