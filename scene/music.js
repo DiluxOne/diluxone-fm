@@ -157,10 +157,10 @@
 
       // Sea: a low rumble that swells with each breaker, and a hiss for the foam.
       const seaGain = new Tone.Gain(0).connect(master);
-      const seaFilter = new Tone.Filter(400, "lowpass").connect(seaGain);
+      const seaFilter = new Tone.Filter(300, "lowpass").connect(seaGain);
       new Tone.Noise("brown").connect(seaFilter).start();
       const foamGain = new Tone.Gain(0).connect(master);
-      const foamFilter = new Tone.Filter(2200, "highpass").connect(foamGain);
+      const foamFilter = new Tone.Filter(1800, "bandpass").connect(foamGain);
       new Tone.Noise("pink").connect(foamFilter).start();
 
       const transport = Tone.getTransport();
@@ -208,9 +208,9 @@
       },
       sea(level, waves) {
         if (!graph) return;
-        graph.seaGain.gain.rampTo(0.05 + 0.32 * level * (0.45 + waves), 0.15);
-        graph.seaFilter.frequency.rampTo(260 + 1300 * level, 0.15);
-        graph.foamGain.gain.rampTo(0.01 + 0.06 * level * waves, 0.15);
+        graph.seaGain.gain.rampTo(0.015 + 0.1 * level * (0.45 + waves), 0.15);
+        graph.seaFilter.frequency.rampTo(220 + 650 * level, 0.15);
+        graph.foamGain.gain.rampTo(0.003 + 0.018 * level * waves, 0.15);
       },
     };
   }
