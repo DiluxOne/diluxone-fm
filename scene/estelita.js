@@ -2,74 +2,114 @@
 // pink inside, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle,
 // honey eyes, tongue out, tail wagging to the BPM.
 //
-// Coordinates are the dog's own: facing +x, ground at y = 0, hip at (-38, -86) when standing.
-// Legs are solved with two-bone inverse kinematics from paw targets, so a pose is just a set of numbers.
-// Gaits plant the paws in stance (the cycle advances with the ground covered, so feet never slide),
-// ears, tail and head ride on damped springs, and still poses change in stages (hindquarters first when
-// going down, front first when getting up).
+// She is a small 3D model projected onto the beach, so every view comes from the same body: profile,
+// three-quarter front and rear, facing the camera or walking away toward the sea.
+// - Local frame: f forward, l lateral (+ is her side facing the camera when she faces right), h up.
+// - A heading turns the local frame on the ground; depth toward the camera shows as K screen pixels per unit.
+// - The body is a chain of ellipsoids along a spine that bends when she turns (shoulders lead, hips follow).
+// - Legs are two-bone IK chains in planes beside the spine; paws stay planted (the gait advances with the
+//   ground covered). The head is its own small 3D model, so she can look at the camera and tilt it.
+// - Everything moves on continuous curves and springs: no pose snaps, no cross-fades.
+//
+// Dev API (for the dev center; no UI here): FM.estelita.act(action) on the live Estelita, where action is one
+// of FM.estelita.ACTIONS: "bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down",
+// "zoomies", "wander". Returns false for an unknown action.
 (function (root) {
   const FM = (root.FM = root.FM || {});
 
   const COAT = "#141414";
   const COAT_WET = "#0b0b0b";
-  const COAT_FAR = "#090909";
-  const COAT_LIGHT = "#202020";
-  const SHOULDER = [66, -2]; // from the hip, in the body frame
-  const NECK_BASE = [70, -14];
-  const NECK_LENGTH = 22;
-  const HEAD_SCALE = 1.22;
+  const COAT_FAR = "#0a0a0a";
+  const COAT_LIGHT = "#212121";
+  const K = 0.32; // screen pixels per unit of depth toward the camera (ground foreshortening)
+  const SHOULDER = [66, -2]; // from the hip along the spine (s, height)
   const FRONT = [32, 46]; // shoulder→elbow, elbow→carpus
   const HIND = [34, 33]; // hip→stifle, stifle→hock
+  const FRONT_PLANE = 8; // lateral offset of the front legs
+  const HIND_PLANE = 9;
+  const HEAD_SCALE = 1.32;
+  const NECK_LENGTH = 24;
 
-  // Where each still state lives on the beach.
-  const HOME = { sitting: [700, 576], watching_sea: [790, 566], sleeping: [178, 556] };
-  const TROT_ENDS = [390, 1000];
+  // Body cross-sections along the spine: [s, center height, vertical radius, lateral radius], hip at s = 0.
+  // Deep chest, tucked waist, sloping croup.
+  const SECTION_KEYS = [
+    [-16, 3, 10, 11], [-8, 4, 13.5, 13], [2, 7, 13, 12], [10, 8, 12, 10], [18, 7, 13, 10.5], [26, 4.5, 15.5, 11.5],
+    [34, 1.5, 18.5, 13], [42, -1.5, 21.5, 14], [50, -3, 24, 15], [58, -3, 25.5, 15.5], [66, -1, 24.5, 15.5],
+    [72, 1.5, 22, 14.5], [77, 3.5, 17.5, 13], [81, 5, 11, 10],
+  ];
+  const SECTIONS = (() => {
+    const out = [];
+    for (let s = -16; s <= 81; s += 3) {
+      let i = 0;
+      while (i < SECTION_KEYS.length - 2 && SECTION_KEYS[i + 1][0] < s) i++;
+      const a = SECTION_KEYS[i];
+      const b = SECTION_KEYS[i + 1];
+      const u = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0])));
+      const k = u * u * (3 - 2 * u);
+      out.push([s, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k]);
+    }
+    return out;
+  })();
 
-  // Speeds in canvas px/s, accelerations in px/s².
-  const TROT_SPEED = 80;
-  const RUN_SPEED = 300;
-  const ACCEL = { trot: 120, run: 650 };
-  const DECEL = { trot: 150, run: 520 };
-  const TURN_SECONDS = 0.35;
+  // Speeds in units per second of her own frame (about 1.3 px per unit near the camera).
+  const SPEED = { stroll: 34, trot: 62, run: 215 };
+  const ACCEL = { stroll: 60, trot: 90, run: 420 };
+  const DECEL = { stroll: 80, trot: 120, run: 380 };
+  const TURN_RATE = { stroll: 2.6, trot: 2.3, run: 1.9 }; // rad/s while moving
+  const PIVOT_RATE = 1.7; // rad/s turning on the spot
 
-  // ---- poses -------------------------------------------------------------------------------------------
+  const ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
+  let live = null; // the Estelita on screen, for FM.estelita.act()
+
+  // Spots that matter on the beach (screen px). She never stops under the overlay cards.
+  const BED = [178, 556];
+  const NO_STOP = [
+    [0, 572, 476, 720], // lower-third, bottom left
+    [900, 582, 1280, 720], // greetings, bottom right
+  ];
+
+  // ---- poses (f forward from her center, h up) ---------------------------------------------------------
 
   const STAND = {
-    hip: [-38, -86], tilt: 0, flex: 0,
-    fl: [32, 0], fr: [24, 0], pastL: [-2, -12], pastR: [-2, -12],
-    hl: [-44, 0], hr: [-36, 0], hockL: [-6, -26], hockR: [-6, -26],
-    neck: -1.0, head: -0.1, ears: 1, tail: 0.3, wag: 0.3, tongue: 1,
+    hip: [-34, 84], tilt: 0, flex: 0,
+    fl: [33, 0], fr: [27, 0], pastL: [-2, 12], pastR: [-2, 12],
+    hl: [-40, 0], hr: [-34, 0], hockL: [-6, 26], hockR: [-6, 26],
+    neck: 1.0, pitch: 0.1, ears: 1, tail: 0.42, wrap: 0, wag: 0.3, tongue: 1,
   };
-  const ALERT = { ...STAND, neck: -1.22, head: -0.3, ears: 1.08, tail: 0.25, wag: 0.14, tongue: 0.8 };
+  const ALERT = { ...STAND, neck: 1.18, pitch: 0.24, ears: 1.08, tail: 0.25, wag: 0.14, tongue: 0.8 };
+  // Sighthound sit: hindquarters tucked under her, hocks flat, paws just ahead of the hips, back sloping,
+  // chest up, front legs straight; the tail goes down and curls forward along her side.
   const SIT = {
     ...STAND,
-    hip: [-36, -30], tilt: -0.7,
-    fl: [24, 0], fr: [17, 0],
-    hl: [6, 0], hr: [12, 0], hockL: [-28, -4], hockR: [-28, -4],
-    neck: -0.45, head: -0.05, tail: 2.2, wag: 0.18,
+    hip: [-27, 29], tilt: 0.95,
+    fl: [15, 0], fr: [10, 0],
+    hl: [-4, 0], hr: [1, 0], hockL: [-25, 3], hockR: [-25, 3],
+    neck: 1.22, pitch: 0.02, tail: 0.25, wrap: 1, wag: 0.12,
   };
   const DOWN = {
     ...STAND,
-    hip: [-34, -36], tilt: 0,
-    fl: [76, 0], fr: [68, 0], pastL: [-13, -2], pastR: [-13, -2],
-    hl: [6, 0], hr: [12, 0], hockL: [-28, -3], hockR: [-28, -3],
-    neck: -0.15, head: 0.32, ears: 0.6, tail: 1.5, wag: 0.08, tongue: 0.3, // head down on the paws
+    hip: [-32, 30], tilt: 0.02,
+    fl: [70, 0], fr: [62, 0], pastL: [-12, 2], pastR: [-12, 2],
+    hl: [-6, 0], hr: [0, 0], hockL: [-26, 3], hockR: [-26, 3],
+    neck: 0.75, pitch: -0.02, ears: 0.9, tail: 0.6, wrap: 1, wag: 0.08, tongue: 0.6,
   };
-  const STILL = { stand: STAND, alert: ALERT, sit: SIT, down: DOWN };
-  const LOW = { sit: 1, down: 2 }; // how far down each still pose is
+  // Asleep: head down on the front paws, ears relaxed back, tail around her.
+  const REST = { ...DOWN, neck: -1.05, pitch: -0.1, ears: 0.35, tail: 0.5, wrap: 1, wag: 0, tongue: 0 };
+  const STILL = { stand: STAND, alert: ALERT, sit: SIT, down: DOWN, rest: REST };
+  const LOW = { sit: 1, down: 2, rest: 2 };
 
   // A paw during one gait cycle p in [0, 1): planted and sliding back at body speed while p < duty,
-  // then lifted and swung forward.
+  // then lifted and swung forward. Returns [f, h, lift 0..1].
   function paw(base, p, stride, lift, duty) {
     const q = ((p % 1) + 1) % 1;
     if (q < duty) return [base + stride / 2 - (stride * q) / duty, 0, 0];
     const u = (q - duty) / (1 - duty);
     const swing = u * u * (3 - 2 * u);
-    return [base - stride / 2 + stride * swing, -lift * Math.sin(Math.PI * u), Math.sin(Math.PI * u)];
+    return [base - stride / 2 + stride * swing, lift * Math.sin(Math.PI * u), Math.sin(Math.PI * u)];
   }
 
-  // Moves the gait cycle by the ground covered (in the dog's own units). During stance a paw slides back
-  // stride / duty per cycle, so advancing by ground * duty / stride keeps it planted.
+  // Moves the gait cycle by the ground covered. During stance a paw slides back stride / duty per cycle,
+  // so advancing by ground * duty / stride keeps it planted.
   function advance(phase, ground, stride, duty) {
     return (phase + (ground * duty) / stride) % 1;
   }
@@ -77,47 +117,58 @@
   // Trot: diagonal pairs (near front with far hind) move together.
   function trot(p, stride) {
     const fl = paw(30, p, stride, 13, 0.55);
-    const hr = paw(-38, p, stride, 11, 0.55);
-    const fr = paw(24, p + 0.5, stride, 13, 0.55);
-    const hl = paw(-44, p + 0.5, stride, 11, 0.55);
+    const hr = paw(-36, p, stride, 11, 0.55);
+    const fr = paw(25, p + 0.5, stride, 13, 0.55);
+    const hl = paw(-41, p + 0.5, stride, 11, 0.55);
     const bob = Math.cos(p * Math.PI * 4);
     return {
       ...STAND,
-      hip: [-38, -86 + 1.6 * bob], tilt: 0.012 * Math.sin(p * Math.PI * 4),
+      hip: [-34, 84 - 1.6 * bob], tilt: -0.012 * Math.sin(p * Math.PI * 4),
       fl: [fl[0], fl[1]], fr: [fr[0], fr[1]], hl: [hl[0], hl[1]], hr: [hr[0], hr[1]],
-      pastL: [-2 - 9 * fl[2], -12 + 4 * fl[2]], pastR: [-2 - 9 * fr[2], -12 + 4 * fr[2]],
-      hockL: [-6 - 9 * hl[2], -26 + 3 * hl[2]], hockR: [-6 - 9 * hr[2], -26 + 3 * hr[2]],
-      neck: -0.92 + 0.03 * bob, head: -0.04 - 0.03 * bob, ears: 0.95, tail: 0.6, wag: 0.2,
+      pastL: [-2 - 9 * fl[2], 12 - 4 * fl[2]], pastR: [-2 - 9 * fr[2], 12 - 4 * fr[2]],
+      hockL: [-6 - 9 * hl[2], 26 - 3 * hl[2]], hockR: [-6 - 9 * hr[2], 26 - 3 * hr[2]],
+      neck: 0.92 - 0.03 * bob, pitch: 0.04 + 0.03 * bob, ears: 0.95, tail: 0.6, wag: 0.2,
     };
   }
 
-  // Rotary gallop (a playful lope at these speeds): hinds then fronts, the spine gathering under and
-  // stretching out, the body pitching, ears laid back. The shoulder drops so the front paw reaches the ground.
+  // Rotary gallop (a playful lope at these speeds): hinds then fronts, the spine gathering and stretching.
   function gallop(p, stride) {
-    const hl = paw(-44, p, stride, 18, 0.38);
-    const hr = paw(-39, p + 0.08, stride, 18, 0.38);
-    const fl = paw(32, p + 0.5, stride, 24, 0.38);
-    const fr = paw(27, p + 0.58, stride, 24, 0.38);
+    const hl = paw(-42, p, stride, 18, 0.38);
+    const hr = paw(-37, p + 0.08, stride, 18, 0.38);
+    const fl = paw(31, p + 0.5, stride, 24, 0.38);
+    const fr = paw(26, p + 0.58, stride, 24, 0.38);
     const cycle = p * Math.PI * 2;
     const flex = -Math.cos(cycle); // -1 gathered, +1 stretched
     return {
       ...STAND,
-      hip: [-38 - 4 * flex, -81 - 5 * Math.sin(cycle)], tilt: 0.11 * Math.sin(cycle + 0.8), flex,
+      hip: [-34 - 4 * flex, 81 + 5 * Math.sin(cycle)], tilt: -0.11 * Math.sin(cycle + 0.8), flex,
       fl: [fl[0], fl[1]], fr: [fr[0], fr[1]], hl: [hl[0], hl[1]], hr: [hr[0], hr[1]],
-      pastL: [-2 - 13 * fl[2], -12 + 6 * fl[2]], pastR: [-2 - 13 * fr[2], -12 + 6 * fr[2]],
-      hockL: [-6 - 15 * hl[2], -25 + 6 * hl[2]], hockR: [-6 - 15 * hr[2], -25 + 6 * hr[2]],
-      neck: -0.68 - 0.14 * flex, head: 0.1 + 0.05 * flex, ears: 0.45, tail: 1.05, wag: 0.04, tongue: 1.5,
+      pastL: [-2 - 13 * fl[2], 12 - 6 * fl[2]], pastR: [-2 - 13 * fr[2], 12 - 6 * fr[2]],
+      hockL: [-6 - 15 * hl[2], 25 - 6 * hl[2]], hockR: [-6 - 15 * hr[2], 25 - 6 * hr[2]],
+      neck: 0.68 + 0.14 * flex, pitch: -0.1 - 0.05 * flex, ears: 0.45, tail: 1.05, wag: 0.04, tongue: 1.5,
     };
   }
+
+  // ---- math --------------------------------------------------------------------------------------------
 
   function lerp(a, b, k) {
     return a + (b - a) * k;
   }
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
   function clamp01(k) {
-    return Math.max(0, Math.min(1, k));
+    return clamp(k, 0, 1);
   }
   function ease(k) {
     return k * k * (3 - 2 * k);
+  }
+  function smoothstep(a, b, x) {
+    return ease(clamp01((x - a) / (b - a)));
+  }
+  // Shortest signed angle from a to b.
+  function angleTo(a, b) {
+    return Math.atan2(Math.sin(b - a), Math.cos(b - a));
   }
 
   function mixPose(a, b, k) {
@@ -131,7 +182,7 @@
   }
 
   // Still-pose change in stages: going down moves the hindquarters first, getting up moves the front first.
-  const HIND_KEYS = { hip: 1, tilt: 1, hl: 1, hr: 1, hockL: 1, hockR: 1, tail: 1 };
+  const HIND_KEYS = { hip: 1, tilt: 1, hl: 1, hr: 1, hockL: 1, hockR: 1, tail: 1, wrap: 1 };
   function stagedPose(a, b, k, down) {
     const early = ease(clamp01(k / 0.65));
     const late = ease(clamp01((k - 0.3) / 0.7));
@@ -152,24 +203,71 @@
     return s.x;
   }
 
-  // ---- drawing helpers ---------------------------------------------------------------------------------
-
-  const rot = (p, a) => [p[0] * Math.cos(a) - p[1] * Math.sin(a), p[0] * Math.sin(a) + p[1] * Math.cos(a)];
-  const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
-
-  // Middle joint of a two-bone limb from a to target. side = +1 bends backwards (elbow), -1 forwards (stifle).
+  // Middle joint of a two-bone limb (h up). side = -1 bends the joint back (elbow), +1 forward (stifle).
   function solve(a, target, l1, l2, side) {
-    const dx = target[0] - a[0];
-    const dy = target[1] - a[1];
-    const d = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(Math.hypot(dx, dy), l1 + l2 - 0.01));
+    const df = target[0] - a[0];
+    const dh = target[1] - a[1];
+    const d = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(Math.hypot(df, dh), l1 + l2 - 0.01));
     const cos = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
-    const angle = Math.atan2(dy, dx) + side * Math.acos(Math.max(-1, Math.min(1, cos)));
+    const angle = Math.atan2(dh, df) + side * Math.acos(clamp(cos, -1, 1));
     const joint = [a[0] + l1 * Math.cos(angle), a[1] + l1 * Math.sin(angle)];
     const reach = Math.atan2(target[1] - joint[1], target[0] - joint[0]);
     return [joint, [joint[0] + l2 * Math.cos(reach), joint[1] + l2 * Math.sin(reach)]];
   }
 
-  // Tapered segment with round ends.
+  // ---- projection --------------------------------------------------------------------------------------
+
+  // Local point (f, l, h) under a heading → [screen x, screen y, depth toward the camera], in her units.
+  function project(f, l, h, heading) {
+    const c = Math.cos(heading);
+    const s = Math.sin(heading);
+    const z = f * s + l * c;
+    return [f * c - l * s, -h + z * K, z];
+  }
+
+  // A full ellipse as its own subpath: many of them in one path fill as a clean union.
+  function blob(ctx, x, y, rx, ry, rotation) {
+    const r = rotation || 0;
+    ctx.moveTo(x + rx * Math.cos(r), y + rx * Math.sin(r));
+    ctx.ellipse(x, y, rx, ry, r, 0, Math.PI * 2);
+  }
+
+  // A tube seen from any side: rings of { top, bot, c, rx, ry, rot } along an axis. The outline through the
+  // tops and bottoms gives a smooth silhouette in profile; ellipses across each ring add the width that shows
+  // from the front, behind or three-quarters. Filled in two passes so opposite windings never cut holes.
+  function tube(ctx, rings, caps) {
+    const n = rings.length;
+    ctx.beginPath();
+    ctx.moveTo(rings[0].top[0], rings[0].top[1]);
+    for (let i = 1; i < n - 1; i++) {
+      const a = rings[i].top;
+      const b = rings[i + 1].top;
+      ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    }
+    ctx.lineTo(rings[n - 1].top[0], rings[n - 1].top[1]);
+    ctx.lineTo(rings[n - 1].bot[0], rings[n - 1].bot[1]);
+    for (let i = n - 2; i > 0; i--) {
+      const a = rings[i].bot;
+      const b = rings[i - 1].bot;
+      ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    }
+    ctx.lineTo(rings[0].bot[0], rings[0].bot[1]);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const r = rings[i];
+      const cap = caps && (i === 0 ? caps[0] : i === n - 1 ? caps[1] : 0);
+      const rx = Math.max(r.rx, cap || 0);
+      if (rx > 0.6) blob(ctx, r.c[0], r.c[1], rx, r.ry, r.rot || 0);
+      // A ring halfway to the next one keeps the sides smooth when the width comes from these ellipses.
+      const q = rings[i + 1];
+      if (q && r.rx > 2) blob(ctx, (r.c[0] + q.c[0]) / 2, (r.c[1] + q.c[1]) / 2, (r.rx + q.rx) / 2, (r.ry + q.ry) / 2, ((r.rot || 0) + (q.rot || 0)) / 2);
+    }
+    ctx.fill();
+  }
+
+  // Tapered segment with round ends, in screen space.
   function bone(ctx, p, q, w1, w2) {
     const a = Math.atan2(q[1] - p[1], q[0] - p[0]);
     const nx = -Math.sin(a);
@@ -183,57 +281,15 @@
     ctx.fill();
   }
 
-  // Muscle: an ellipse laid along a segment.
-  function muscle(ctx, p, q, width, grow) {
-    const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    ctx.beginPath();
-    ctx.ellipse((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, len / 2 + grow, width, Math.atan2(q[1] - p[1], q[0] - p[0]), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function smoothClosed(ctx, pts) {
-    const n = pts.length;
-    let mx = (pts[n - 1][0] + pts[0][0]) / 2;
-    let my = (pts[n - 1][1] + pts[0][1]) / 2;
-    ctx.beginPath();
-    ctx.moveTo(mx, my);
-    for (let i = 0; i < n; i++) {
-      const next = pts[(i + 1) % n];
-      mx = (pts[i][0] + next[0]) / 2;
-      my = (pts[i][1] + next[1]) / 2;
-      ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
-    }
-    ctx.closePath();
-  }
-
-  // White toes, tilted with the pastern so a lifted paw shows them from below.
-  function toes(ctx, at, angle, colors) {
-    ctx.save();
-    ctx.translate(at[0], at[1]);
-    ctx.rotate(angle);
-    ctx.fillStyle = colors.white;
-    ctx.beginPath();
-    ctx.ellipse(3.2, -2.2, 6, 2.9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(0,0,0,0.3)";
-    ctx.lineWidth = 0.7;
-    ctx.beginPath();
-    ctx.moveTo(2.4, -4.2);
-    ctx.lineTo(2.4, -0.6);
-    ctx.moveTo(5.6, -4);
-    ctx.lineTo(5.6, -0.8);
-    ctx.stroke();
-    ctx.restore();
-  }
-
   function colorsFor(light, wet) {
     const mix = FM.beach.mixColor;
     const k = 1 - light;
     return {
       white: mix("#f4f1ea", "#6d7488", k * 0.75),
       pink: mix("#e07884", "#5a4250", k * 0.7),
+      mouth: mix("#5a1822", "#2a1418", k * 0.6),
       earPink: mix("#9a5560", "#3e2c34", k * 0.7),
-      grey: `rgba(${Math.round(185 - 70 * k)},${Math.round(185 - 70 * k)},${Math.round(190 - 60 * k)},0.6)`,
+      grey: `rgba(${Math.round(185 - 70 * k)},${Math.round(185 - 70 * k)},${Math.round(190 - 60 * k)},0.62)`,
       honey: mix("#c98a3a", "#5d4528", k * 0.6),
       sheen: `rgba(255,255,255,${(0.08 + 0.26 * wet) * (0.4 + 0.6 * light)})`,
       coat: mix(COAT, COAT_WET, wet),
@@ -241,326 +297,394 @@
     };
   }
 
-  // Big, upright, pointed ear; "ears" < 1 lays it back (running, lying down).
-  function drawEar(ctx, x, y, ears, coat, inner, size) {
+  // ---- head --------------------------------------------------------------------------------------------
+
+  // The head as a small 3D model: f along the snout, l across, h up; origin at the end of the neck.
+  // face: { heading, pitch, roll, ears: [l+, l-], tongue, pant, jaw, eyelid, widen }
+  function drawHead(ctx, ox, oy, face, colors) {
+    const c = Math.cos(face.heading);
+    const s = Math.sin(face.heading);
+    const cp = Math.cos(face.pitch);
+    const sp = Math.sin(face.pitch);
+    const cr = Math.cos(face.roll);
+    const sr = Math.sin(face.roll);
+    const S = HEAD_SCALE;
+    const P = (f, l, h) => {
+      const l1 = l * cr - h * sr;
+      const h1 = l * sr + h * cr;
+      const f2 = f * cp - h1 * sp;
+      const h2 = f * sp + h1 * cp;
+      const z = f2 * s + l1 * c;
+      return [ox + (f2 * c - l1 * s) * S * face.widen, oy + (-h2 + z * K) * S, z];
+    };
+    // Projected radius across for something of size rf along the snout and rl sideways.
+    const across = (rf, rl) => Math.sqrt((rf * c) ** 2 + (rl * s) ** 2) * S * face.widen;
+    const jawAngle = 0.03 + face.jaw * 0.045;
+    const parts = [];
+
+    const otherEar = P(-2, -6.5, 10)[2];
+    for (const side of [1, -1]) {
+      const base = P(-2, 6.5 * side, 10);
+      const ears = face.ears[side === 1 ? 0 : 1];
+      const nearer = side === 1 ? base[2] >= otherEar : base[2] > P(-2, 6.5, 10)[2];
+      const tip = P(-6 - 20 * (1 - ears), (9 + 8 * (1 - ears)) * side, 10 + 32 * Math.min(1.08, 0.55 + 0.45 * ears));
+      // Inner side shows when the ear's opening (forward and a bit outward) faces the camera.
+      const facing = 0.8 * s + 0.6 * c * side;
+      parts.push([base[2] - 1, () => drawEar(ctx, base, tip, facing, colors, nearer ? colors.coat : COAT_FAR)]);
+    }
+
+    parts.push([2 * s * cp, () => {
+      const q = P(2, 0, 3);
+      ctx.fillStyle = colors.coat;
+      ctx.beginPath();
+      blob(ctx, q[0], q[1], Math.max(across(12.5, 9.5), 1), 9.5 * S, 0);
+      ctx.fill();
+      const t = P(7, 0, 11);
+      ctx.fillStyle = colors.sheen;
+      ctx.beginPath();
+      blob(ctx, t[0], t[1], Math.max(across(8, 5), 1), 1.5 * S, 0);
+      ctx.fill();
+    }]);
+
+    // Mouth, tongue and lower jaw, then the upper snout over them.
+    parts.push([20 * s * cp - 0.2, () => {
+      ctx.fillStyle = colors.mouth;
+      ctx.beginPath();
+      for (let f = 12; f <= 38; f += 4) {
+        const open = (f - 8) * jawAngle;
+        const q = P(f, 0, -3.2 - open * 0.5);
+        blob(ctx, q[0], q[1], Math.max(across(3, 2.6), 0.8), (1 + open * 0.55) * S, 0);
+      }
+      ctx.fill();
+      if (face.tongue > 0.05) {
+        const drop = face.tongue * (5 + 3 * face.pant) + face.jaw * 0.35;
+        const a = P(22, 1.5, -3.5);
+        const hw = (2.6 * Math.abs(c) + 2.8 * Math.abs(s) + 0.6) * S * face.widen;
+        ctx.fillStyle = colors.pink;
+        ctx.beginPath();
+        ctx.moveTo(a[0] - hw, a[1]);
+        ctx.quadraticCurveTo(a[0] - hw * 1.05, a[1] + drop * S, a[0], a[1] + (drop + 2.2) * S);
+        ctx.quadraticCurveTo(a[0] + hw * 1.05, a[1] + drop * S, a[0] + hw, a[1]);
+        ctx.fill();
+      }
+      ctx.fillStyle = colors.coat;
+      const jaw = [];
+      for (let f = 10; f <= 37; f += 4.5) {
+        const u = (f - 10) / 27;
+        const h = -5.4 + u * 1.2 - (f - 8) * jawAngle;
+        const rh = lerp(2.4, 1.4, u);
+        jaw.push({ top: P(f, 0, h + rh), bot: P(f, 0, h - rh), c: P(f, 0, h), rx: lerp(4, 2.2, u) * Math.abs(s) * S * face.widen, ry: rh * S });
+      }
+      tube(ctx, jaw, [0, 1.4 * S]);
+      const chin = P(20, 0, -6.4 - 12 * jawAngle);
+      ctx.fillStyle = colors.grey;
+      ctx.beginPath();
+      blob(ctx, chin[0], chin[1], Math.max(across(5.5, 3.5), 1), 1.7 * S, 0);
+      ctx.fill();
+    }]);
+
+    parts.push([25 * s * cp, () => {
+      ctx.fillStyle = colors.coat;
+      const snout = [];
+      for (let f = 8; f <= 42; f += 4.25) {
+        const u = (f - 8) / 34;
+        const h = lerp(1.6, -0.6, u);
+        const rh = lerp(6.3, 2.9, u);
+        snout.push({ top: P(f, 0, h + rh), bot: P(f, 0, h - rh), c: P(f, 0, h), rx: lerp(5, 2.6, u) * Math.abs(s) * S * face.widen, ry: rh * S });
+      }
+      tube(ctx, snout, [0, 2.9 * S]);
+      const m = P(35, 0, -0.4);
+      ctx.fillStyle = colors.grey;
+      ctx.beginPath();
+      blob(ctx, m[0], m[1], Math.max(across(7.5, 4.4), 1), 3.4 * S, 0);
+      ctx.fill();
+      const n = P(43.6, 0, 0);
+      ctx.fillStyle = "#050505";
+      ctx.beginPath();
+      blob(ctx, n[0], n[1], Math.max(across(3, 3.3), 1.6 * S), 2.5 * S, 0);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.beginPath();
+      ctx.arc(n[0] + 0.6 * S * c, n[1] - 0.9 * S, 0.75 * S, 0, Math.PI * 2);
+      ctx.fill();
+    }]);
+
+    for (const side of [1, -1]) {
+      // The eye looks forward and outward; it shows when that faces the camera.
+      const vis = 0.5 * s + 0.87 * c * side;
+      if (vis < -0.25) continue;
+      const q = P(12.5, 6.4 * side, 5.2);
+      parts.push([q[2] + 14 * Math.max(0, s), () => drawEye(ctx, q, vis, face.eyelid, colors)]);
+    }
+
+    parts.sort((a, b) => a[0] - b[0]);
+    for (const part of parts) part[1]();
+  }
+
+  function drawEar(ctx, base, tip, facing, colors, coat) {
+    const dx = tip[0] - base[0];
+    const dy = tip[1] - base[1];
+    const len = Math.hypot(dx, dy);
+    const w = (5.2 + 3.2 * Math.abs(facing)) * HEAD_SCALE;
     ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(-0.18 - (1 - ears) * 1.25);
-    ctx.scale(size, size * (0.6 + 0.4 * Math.min(1.1, ears)));
+    ctx.translate(base[0], base[1]);
+    ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
     ctx.fillStyle = coat;
     ctx.beginPath();
-    ctx.moveTo(-6, 3);
-    ctx.quadraticCurveTo(-8, -16, -1.5, -36);
-    ctx.quadraticCurveTo(7, -17, 9, 2);
+    ctx.moveTo(-w, 2);
+    ctx.quadraticCurveTo(-w * 1.05, -len * 0.45, -0.6, -len);
+    ctx.quadraticCurveTo(w * 0.95, -len * 0.48, w, 1.5);
     ctx.closePath();
     ctx.fill();
-    if (inner) {
-      ctx.fillStyle = inner;
+    if (facing > 0) {
+      ctx.globalAlpha *= smoothstep(0, 0.35, facing);
+      ctx.fillStyle = colors.earPink;
       ctx.beginPath();
-      ctx.moveTo(-2.5, -1);
-      ctx.quadraticCurveTo(-4.5, -15, -1.2, -30);
-      ctx.quadraticCurveTo(4.5, -15, 5.2, -1);
+      ctx.moveTo(-w * 0.55, -1);
+      ctx.quadraticCurveTo(-w * 0.62, -len * 0.42, -0.5, -len * 0.84);
+      ctx.quadraticCurveTo(w * 0.52, -len * 0.44, w * 0.58, -1);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
   }
 
-  // Head frame: origin at the end of the neck, +x along the snout. A narrow, long sighthound head.
-  function drawHead(ctx, face, colors) {
-    drawEar(ctx, -9, -7, face.earFar, COAT_FAR, null, 0.92);
-
-    if (face.tongue > 0.05) {
-      const drop = face.tongue * (5 + 3 * face.pant);
-      ctx.fillStyle = colors.pink;
-      ctx.beginPath();
-      ctx.moveTo(18, 5);
-      ctx.quadraticCurveTo(27, 7, 27, 9 + drop);
-      ctx.quadraticCurveTo(23.5, 14 + drop, 20, 9 + drop * 0.7);
-      ctx.quadraticCurveTo(17.5, 8, 18, 5);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(120,30,45,0.45)";
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(22.5, 7);
-      ctx.lineTo(23.5, 10 + drop * 0.8);
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = colors.coat;
-    ctx.beginPath();
-    ctx.ellipse(3, -2.5, 12.5, 9.5, -0.1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(4, -10.5);
-    ctx.quadraticCurveTo(12, -9.5, 18, -6.5); // stop
-    ctx.quadraticCurveTo(32, -3.5, 41, -1.2);
-    ctx.quadraticCurveTo(43.5, 1.2, 40.5, 3.2);
-    ctx.quadraticCurveTo(31, 4.6, 21, 4.8 + face.jaw); // open mouth line
-    ctx.quadraticCurveTo(13, 9 + face.jaw, 3, 7);
-    ctx.closePath();
-    ctx.fill();
-
-    // Grey hairs at the tip of the muzzle and on the chin.
-    ctx.fillStyle = colors.grey;
-    ctx.beginPath();
-    ctx.ellipse(34, 0.2, 7.5, 3.4, 0.06, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(18, 6.6 + face.jaw * 0.6, 5.5, 1.8, 0.15, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#050505";
-    ctx.beginPath();
-    ctx.ellipse(41.2, 0.4, 3, 2.6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.3)";
-    ctx.beginPath();
-    ctx.arc(42, -0.6, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (face.eyesClosed) {
+  function drawEye(ctx, q, vis, eyelid, colors) {
+    const w = (0.45 + 0.55 * clamp01(vis)) * HEAD_SCALE;
+    const open = 1 - eyelid;
+    ctx.save();
+    ctx.globalAlpha *= smoothstep(-0.25, 0.1, vis);
+    if (open < 0.15) {
       ctx.strokeStyle = colors.honey;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.arc(12, -4.5, 2.3, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.ellipse(q[0], q[1], 2.6 * w, 1.2, 0, 0.1 * Math.PI, 0.9 * Math.PI);
       ctx.stroke();
     } else {
       ctx.fillStyle = colors.honey;
       ctx.beginPath();
-      ctx.ellipse(12, -4.6, 2.7, 2.2, -0.15, 0, Math.PI * 2);
+      blob(ctx, q[0], q[1], 2.8 * w, 2.3 * HEAD_SCALE * open, 0);
       ctx.fill();
       ctx.fillStyle = "#1b0f04";
       ctx.beginPath();
-      ctx.arc(12.6, -4.6, 1.3, 0, Math.PI * 2);
+      blob(ctx, q[0] + 0.4 * w, q[1], 1.35 * w, 1.35 * HEAD_SCALE * open, 0);
       ctx.fill();
       ctx.fillStyle = "rgba(255,255,255,0.85)";
       ctx.beginPath();
-      ctx.arc(13.2, -5.3, 0.6, 0, Math.PI * 2);
+      ctx.arc(q[0] + 0.9 * w, q[1] - 0.8 * open, 0.65, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    drawEar(ctx, 0, -8, face.earNear, colors.coat, colors.earPink, 1);
-    ctx.fillStyle = colors.sheen;
-    ctx.beginPath();
-    ctx.ellipse(8, -9.5, 9, 1.6, -0.12, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.restore();
   }
 
-  // White chest stripe with its small cross, in the body frame.
-  function drawStripe(ctx, colors) {
+  // ---- body --------------------------------------------------------------------------------------------
+
+  // Draws her at the current transform (origin on the ground under her center, her units).
+  // v: { hipHeading, shoulderHeading, neckHeading, headHeading, ... } from update().
+  function drawDog(ctx, pose, v, colors) {
+    const th = v.hipHeading;
+    const ts = v.shoulderHeading;
+    const ct = Math.cos(pose.tilt);
+    const st = Math.sin(pose.tilt);
+    const f = 1 + 0.1 * pose.flex;
+    const hip = pose.hip;
+    // Spine point (s along the back, height) → sagittal (f, h).
+    const sag = (sv, hv) => [hip[0] + sv * f * ct - hv * st, hip[1] + sv * f * st + hv * ct];
+    const headingAt = (fv) => lerp(th, ts, clamp01((fv - hip[0]) / 66));
+    const nearSign = Math.cos((th + ts) / 2) >= 0 ? 1 : -1;
+    const parts = [];
+
+    // Shadow.
+    const mid = (th + ts) / 2;
+    ctx.fillStyle = "rgba(0,0,0,0.2)";
+    ctx.beginPath();
+    blob(ctx, 0, 0, 50 * Math.abs(Math.cos(mid)) + 14 + 10 * pose.flex, 5 + 34 * Math.abs(Math.sin(mid)) * K, 0);
+    ctx.fill();
+
+    const shoulderSag = sag(SHOULDER[0], SHOULDER[1]);
+
+    // Legs.
+    for (const side of [1, -1]) {
+      const near = side === nearSign;
+      const color = near ? colors.coat : COAT_FAR;
+      const pawF = side === 1 ? pose.fl : pose.fr;
+      const past = side === 1 ? pose.pastL : pose.pastR;
+      const lf = FRONT_PLANE * side;
+      const top = project(shoulderSag[0], lf, shoulderSag[1], ts);
+      parts.push([top[2], () => {
+        const carpus = [pawF[0] + past[0], pawF[1] + past[1]];
+        const [elbow, wrist] = solve(shoulderSag, carpus, FRONT[0], FRONT[1], -1);
+        const a = project(shoulderSag[0], lf, shoulderSag[1], ts);
+        const b = project(elbow[0], lf, elbow[1], ts);
+        const w = project(wrist[0], lf, wrist[1], ts);
+        const p = project(pawF[0], lf, pawF[1], ts);
+        ctx.fillStyle = color;
+        bone(ctx, a, b, near ? 8.5 : 7.5, 5);
+        bone(ctx, b, w, 4.4, 3.1);
+        bone(ctx, w, p, 3.3, 2.7);
+        ctx.beginPath();
+        ctx.arc(w[0], w[1], 3.3, 0, Math.PI * 2);
+        ctx.fill();
+        toes(ctx, pawF, lf, ts, colors);
+      }]);
+
+      const pawH = side === 1 ? pose.hl : pose.hr;
+      const hockV = side === 1 ? pose.hockL : pose.hockR;
+      const lh = HIND_PLANE * side;
+      const hipTop = project(hip[0], lh, hip[1], th);
+      parts.push([hipTop[2], () => {
+        const hock = [pawH[0] + hockV[0], pawH[1] + hockV[1]];
+        const [stifle, hockEnd] = solve(hip, hock, HIND[0], HIND[1], 1);
+        const a = project(hip[0], lh, hip[1], th);
+        const b = project(stifle[0], lh, stifle[1], th);
+        const k = project(hockEnd[0], lh, hockEnd[1], th);
+        const p = project(pawH[0], lh, pawH[1], th);
+        ctx.fillStyle = color;
+        // Thigh: a rounded mass from the hip to the stifle (the haunch when she sits).
+        ctx.beginPath();
+        blob(ctx, lerp(a[0], b[0], 0.45), lerp(a[1], b[1], 0.45), Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 + 6, 10.5, Math.atan2(b[1] - a[1], b[0] - a[0]));
+        ctx.fill();
+        bone(ctx, b, k, 4.8, 3.2);
+        ctx.beginPath();
+        ctx.arc(k[0], k[1], 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        bone(ctx, k, p, 3.2, 2.7);
+        toes(ctx, pawH, lh, th, colors);
+        if (near) {
+          ctx.fillStyle = colors.light;
+          ctx.beginPath();
+          blob(ctx, lerp(a[0], b[0], 0.35), lerp(a[1], b[1], 0.35), 8, 6.5, Math.atan2(b[1] - a[1], b[0] - a[0]));
+          ctx.fill();
+        }
+      }]);
+    }
+
+    // Tail.
+    const tailBase = sag(-19, 9);
+    parts.push([project(tailBase[0], 0, tailBase[1], th)[2] - 2, () => drawTail(ctx, tailBase, pose, v, th, colors, nearSign)]);
+
+    // Body and neck as one silhouette of ellipsoids.
+    const bodyMid = sag(30, 0);
+    parts.push([project(bodyMid[0], 0, bodyMid[1], mid)[2], () => {
+      ctx.fillStyle = colors.coat;
+      const rings = [];
+      for (const [sv, hc, rv, rl] of SECTIONS) {
+        const r = rv * (sv > 30 ? v.breath : 1);
+        const q = sag(sv, hc);
+        const hd = headingAt(q[0]);
+        const top = sag(sv, hc + r);
+        const bot = sag(sv, hc - r);
+        rings.push({
+          top: project(top[0], 0, top[1], hd), bot: project(bot[0], 0, bot[1], hd), c: project(q[0], 0, q[1], hd),
+          rx: rl * Math.abs(Math.sin(hd)), ry: r, rot: -pose.tilt * Math.cos(hd),
+        });
+      }
+      tube(ctx, rings, [7, 9]);
+      // Neck: from the withers up to the head, thick at the base.
+      const base = sag(62, 12);
+      const e = v.neck;
+      const p0 = project(base[0], 0, base[1], ts);
+      const neck = [];
+      for (let i = 0; i <= 5; i++) {
+        const u = i / 5;
+        const along = u * NECK_LENGTH;
+        const r = lerp(12, 7.5, u);
+        const at = (a, side) => {
+          const d = project(a * Math.cos(e) - side * r * Math.sin(e), 0, a * Math.sin(e) + side * r * Math.cos(e), v.neckHeading);
+          return [p0[0] + d[0], p0[1] + d[1]];
+        };
+        neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * Math.abs(Math.sin(v.neckHeading)), ry: r });
+      }
+      tube(ctx, neck, [9, 6]);
+      const back = sag(30, 19);
+      const bp = project(back[0], 0, back[1], mid);
+      ctx.fillStyle = colors.sheen;
+      ctx.beginPath();
+      blob(ctx, bp[0], bp[1], Math.max(26 * Math.abs(Math.cos(mid)), 4), 2 + 4 * Math.abs(Math.sin(mid)) * K, -pose.tilt * Math.cos(mid));
+      ctx.fill();
+    }]);
+
+    // Chest stripe with its cross: a line on the edge in profile, wide when she faces the camera.
+    const chest = sag(76, -4);
+    const facing = Math.sin(ts);
+    parts.push([project(chest[0], 0, chest[1], ts)[2] + 0.5, () => {
+      if (facing < -0.2) return;
+      const p = project(chest[0] - 2.4 * Math.abs(Math.cos(ts)), 0, chest[1], ts);
+      const k = clamp01(facing);
+      ctx.fillStyle = colors.white;
+      ctx.globalAlpha *= smoothstep(-0.35, -0.08, facing);
+      ctx.beginPath();
+      blob(ctx, p[0], p[1], 2.1 + 2.4 * k, 12, -pose.tilt * Math.cos(ts) * 0.35);
+      ctx.fill();
+      ctx.beginPath();
+      blob(ctx, p[0], p[1] - 4, 2.2 + 4 * k, 1.6, 0);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }]);
+
+    // Head on the end of the neck.
+    const neckBase = sag(62, 12);
+    const nb = project(neckBase[0], 0, neckBase[1], ts);
+    const nd = project(NECK_LENGTH * Math.cos(v.neck), 0, NECK_LENGTH * Math.sin(v.neck), v.neckHeading);
+    const hx = nb[0] + nd[0];
+    const hy = nb[1] + nd[1];
+    parts.push([nb[2] + nd[2] + 6 * Math.sin(v.headHeading), () => drawHead(ctx, hx, hy, v.face, colors)]);
+
+    parts.sort((a, b) => a[0] - b[0]);
+    for (const part of parts) part[1]();
+    return [hx, hy];
+  }
+
+  function toes(ctx, pawAt, l, heading, colors) {
+    const p = project(pawAt[0] + 3, l, pawAt[1] + 2.3, heading);
+    const c = Math.cos(heading);
+    const s = Math.sin(heading);
     ctx.fillStyle = colors.white;
     ctx.beginPath();
-    ctx.ellipse(81, 8, 3.6, 15, -0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(78.5, 3, 5.8, 1.6, -0.1, 0, Math.PI * 2);
+    blob(ctx, p[0], p[1], Math.max(Math.sqrt((5.6 * c) ** 2 + (3.2 * s) ** 2), 1.5), 2.8, 0);
     ctx.fill();
   }
 
-  // Long thin tail as a tapered curve: angle from straight down toward the back, the wag on top, and the
-  // tip curling up a little like a sighthound's.
-  function drawTail(ctx, angle, wag, coat) {
-    const segments = 7;
-    let x = -19;
-    let y = -9;
-    ctx.fillStyle = coat;
+  // Long thin tail: a chain hanging from the croup, hooking up at the tip, wagging sideways and in the
+  // plane, and curling forward along her side when it rests on the ground.
+  function drawTail(ctx, base, pose, v, heading, colors, nearSign) {
+    let f = base[0];
+    let l = 0;
+    let h = base[1];
+    let prev = project(f, l, h, heading);
+    ctx.fillStyle = colors.coat;
+    const segments = 8;
     for (let i = 0; i < segments; i++) {
       const k = i / (segments - 1);
-      const a = angle * (0.75 + 0.25 * k) + wag * k - 0.55 * k * k; // bends more along the length, hooks at the tip
-      const len = 9.5;
-      const nx = x - Math.sin(a) * len;
-      const ny = y + Math.cos(a) * len;
-      bone(ctx, [x, y], [nx, ny], 3.1 - 1.9 * (i / segments), 3.1 - 1.9 * ((i + 1) / segments));
-      x = nx;
-      y = ny;
+      const a = v.tail * (0.6 + 0.5 * k) + v.wag * 0.6 * k - 0.95 * k * k * (1 - pose.wrap);
+      let df = -Math.sin(a);
+      let dl = v.wag * 0.8 * k;
+      let dh = -Math.cos(a);
+      if (h < 5 && pose.wrap > 0) {
+        // On the ground: curl forward around her side.
+        const w = pose.wrap * smoothstep(5, 1, h);
+        df = lerp(df, 0.85, w);
+        dl = lerp(dl, 0.5 * nearSign + v.wag * 0.6, w);
+        dh = lerp(dh, 0, w);
+      }
+      const n = Math.hypot(df, dl, dh) || 1;
+      f += (df / n) * 9;
+      l += (dl / n) * 9;
+      h = Math.max(1.5, h + (dh / n) * 9);
+      const p = project(f, l, h, heading);
+      bone(ctx, prev, p, 3.1 - 1.9 * (i / segments), 3.1 - 1.9 * ((i + 1) / segments));
+      prev = p;
     }
   }
 
-  // Body outline in the body frame (hip at the origin). Deep chest, tucked waist, sloping croup.
-  // "flex" stretches (+) or gathers (-) the spine for the gallop.
-  function bodyOutline(flex, breath) {
-    const f = 1 + 0.1 * flex;
-    const b = breath;
-    return [
-      [62 * f, -23], [40 * f, -19.5], [18 * f, -20.5], [0, -20.5 - 2 * Math.max(0, -flex)], [-12, -15], [-20, -4],
-      [-19, 7], [-9, 11], [6, 4], [22 * f, 8], [40 * f, 22 * b], [56 * f, 29 * b], [70 * f, 24 * b], [78 * f, 8], [74 * f, -10],
-    ];
-  }
-
-  function drawStanding(ctx, pose, look, t, colors) {
-    const hip = pose.hip;
-    const tilt = pose.tilt;
-    const f = 1 + 0.1 * pose.flex;
-    const shoulder = add(hip, rot([SHOULDER[0] * f, SHOULDER[1]], tilt));
-
-    ctx.fillStyle = "rgba(0,0,0,0.2)";
-    ctx.beginPath();
-    ctx.ellipse(-6 + pose.hip[0] + 38, 0, 62 + 8 * pose.flex, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const front = (pawAt, past, color, near) => {
-      const carpus = add(pawAt, past);
-      const [elbow, wrist] = solve(shoulder, carpus, FRONT[0], FRONT[1], 1);
-      ctx.fillStyle = color;
-      muscle(ctx, shoulder, elbow, near ? 8.5 : 7.5, 3);
-      bone(ctx, elbow, wrist, 4.4, 3.1);
-      bone(ctx, wrist, pawAt, 3.3, 2.7);
-      ctx.beginPath();
-      ctx.arc(elbow[0] - 1.5, elbow[1] + 1, 4.2, 0, Math.PI * 2);
-      ctx.arc(wrist[0], wrist[1], 3.4, 0, Math.PI * 2);
-      ctx.fill();
-      toes(ctx, pawAt, Math.atan2(pawAt[1] - wrist[1], pawAt[0] - wrist[0]) - Math.PI / 2, colors);
-    };
-    const hind = (pawAt, hockVec, color) => {
-      const hock = add(pawAt, hockVec);
-      const [stifle, hockEnd] = solve(hip, hock, HIND[0], HIND[1], -1);
-      ctx.fillStyle = color;
-      muscle(ctx, hip, stifle, 10, 1);
-      bone(ctx, stifle, hockEnd, 4.8, 3.2);
-      // Point of the hock.
-      ctx.beginPath();
-      ctx.moveTo(hockEnd[0] - 1, hockEnd[1] - 4);
-      ctx.lineTo(hockEnd[0] - 5.5, hockEnd[1] + 1);
-      ctx.lineTo(hockEnd[0] + 1, hockEnd[1] + 3);
-      ctx.fill();
-      bone(ctx, hockEnd, pawAt, 3.2, 2.7);
-      toes(ctx, pawAt, Math.atan2(pawAt[1] - hockEnd[1], pawAt[0] - hockEnd[0]) - Math.PI / 2, colors);
-    };
-
-    hind(pose.hr, pose.hockR, COAT_FAR);
-    front(pose.fr, pose.pastR, COAT_FAR, false);
-
-    ctx.save();
-    ctx.translate(hip[0], hip[1]);
-    ctx.rotate(tilt);
-    drawTail(ctx, look.tail, look.wag, colors.coat);
-
-    const outline = bodyOutline(pose.flex, look.breath);
-    ctx.fillStyle = colors.coat;
-    smoothClosed(ctx, outline);
-    ctx.fill();
-    ctx.fillStyle = colors.sheen;
-    ctx.beginPath();
-    ctx.ellipse(28 * f, -18, 28, 2.2, -0.02, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Neck: thick at the withers and the chest, narrowing to the head.
-    const n = pose.neck + look.neck;
-    const base = [NECK_BASE[0] * f, NECK_BASE[1]];
-    const end = [base[0] + NECK_LENGTH * Math.cos(n), base[1] + NECK_LENGTH * Math.sin(n)];
-    const px = Math.sin(n);
-    const py = -Math.cos(n);
-    ctx.fillStyle = colors.coat;
-    ctx.beginPath();
-    ctx.moveTo(54 * f, -22);
-    ctx.quadraticCurveTo(end[0] + px * 14, end[1] + py * 14 + 6, end[0] + px * 9, end[1] + py * 9);
-    ctx.lineTo(end[0] - px * 10, end[1] - py * 10);
-    ctx.quadraticCurveTo(80 * f, -8, 78 * f, 6);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.save();
-    ctx.translate(end[0], end[1]);
-    ctx.rotate(pose.head + look.head - tilt);
-    ctx.scale(HEAD_SCALE, HEAD_SCALE);
-    drawHead(ctx, look, colors);
-    ctx.restore();
-    ctx.restore();
-
-    front(pose.fl, pose.pastL, colors.coat, true);
-    hind(pose.hl, pose.hockL, colors.coat);
-
-    // Haunch and shoulder over the near legs, then the chest stripe on top.
-    ctx.save();
-    ctx.translate(hip[0], hip[1]);
-    ctx.rotate(tilt);
-    ctx.fillStyle = colors.light;
-    ctx.beginPath();
-    ctx.ellipse(2, 3, 12, 9.5, 0.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(SHOULDER[0] * f - 2, 2, 8.5, 13, 0.25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = colors.sheen;
-    ctx.beginPath();
-    ctx.ellipse(-6, -7, 10, 1.8, 0.35, 0, Math.PI * 2);
-    ctx.fill();
-    smoothClosed(ctx, outline);
-    ctx.clip();
-    ctx.scale(f, 1);
-    drawStripe(ctx, colors);
-    ctx.restore();
-  }
-
-  // Curled up on the dune, head resting on the front paws.
-  function drawSleeping(ctx, t, colors) {
-    const breath = 1 + 0.04 * Math.sin((t / 1000 / 4.5) * Math.PI * 2);
-    ctx.fillStyle = "rgba(0,0,0,0.2)";
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 76, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = COAT_FAR;
-    bone(ctx, [30, -12], [64, -4], 5, 3.4);
-    toes(ctx, [64, -1], 0, colors);
-
-    ctx.save();
-    ctx.translate(-6, 0);
-    ctx.scale(1, breath);
-    ctx.fillStyle = colors.coat;
-    ctx.beginPath();
-    ctx.moveTo(-58, -8);
-    ctx.bezierCurveTo(-64, -40, -20, -50, 10, -42);
-    ctx.bezierCurveTo(40, -36, 52, -18, 44, -4);
-    ctx.lineTo(-50, -2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = colors.light;
-    ctx.beginPath();
-    ctx.ellipse(-30, -20, 24, 16, -0.25, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = colors.sheen;
-    ctx.beginPath();
-    ctx.ellipse(-8, -43, 30, 2, 0.05, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    toes(ctx, [-8, -1], 0, colors);
-
-    ctx.strokeStyle = colors.coat;
-    ctx.lineCap = "round";
-    ctx.lineWidth = 3.6;
-    ctx.beginPath();
-    ctx.moveTo(-62, -12);
-    ctx.quadraticCurveTo(-60, 3, -24, 2);
-    ctx.quadraticCurveTo(8, 1, 22, -3);
-    ctx.stroke();
-
-    ctx.fillStyle = colors.coat;
-    bone(ctx, [26, -10], [58, -2.5], 5, 3.4);
-    toes(ctx, [58, 0.5], 0, colors);
-    ctx.fillStyle = colors.white;
-    ctx.beginPath();
-    ctx.ellipse(38, -16, 2, 7, 0.9, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.save();
-    ctx.translate(40, -20);
-    ctx.rotate(0.22);
-    ctx.scale(HEAD_SCALE, HEAD_SCALE);
-    drawHead(ctx, { earNear: 0.35, earFar: 0.35, tongue: 0, pant: 0, jaw: 0, eyesClosed: true }, colors);
-    ctx.restore();
-  }
-
-  // Floating "z" above the head, drawn unflipped so it always reads.
-  function drawSnore(ctx, t, x, y, dir, alpha, colors) {
+  // Floating "z" above the head.
+  function drawSnore(ctx, t, x, y, alpha, colors) {
     ctx.fillStyle = colors.white;
     ctx.font = "600 15px Figtree, sans-serif";
     for (let i = 0; i < 3; i++) {
       const k = (t / 2600 + i / 3) % 1;
       ctx.globalAlpha = Math.sin(k * Math.PI) * 0.85 * alpha;
-      ctx.fillText("z", x + dir * (k * 22 + i * 3), y - k * 40);
+      ctx.fillText("z", x + k * 18 + i * 3, y - k * 40);
     }
     ctx.globalAlpha = 1;
   }
@@ -578,109 +702,249 @@
 
   // ---- behaviour ---------------------------------------------------------------------------------------
 
-  function create() {
-    const dog = {
-      x: HOME.watching_sea[0], y: HOME.watching_sea[1],
-      dir: 1, face: 1, speed: 0, phase: 0, run: 0,
-      still: { name: "alert", from: ALERT, k: 1, down: false }, pose: { ...ALERT },
-      sleep: 0, sleepTimer: 0, trotEnd: 1, waitUntil: 0,
-      wet: 0, shake: 0, drops: [], exertion: 0,
-      tail: { x: ALERT.tail, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
-      headOff: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 },
-      look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2000, blinkAt: 2500, lastBlink: -1000, twitchAt: 1800,
-    };
-    const look = { tail: 0, wag: 0, breath: 1, head: 0, neck: 0, earNear: 1, earFar: 1, tongue: 1, pant: 0, jaw: 0, eyesClosed: false };
+  // A bark: the head jerks, the mouth opens, the ears perk. Envelope of one bark started at `at`.
+  function barkEnvelope(t, at) {
+    const x = (t - at) / 1000;
+    if (x < 0 || x > 0.5) return 0;
+    return x < 0.04 ? x / 0.04 : Math.exp(-(x - 0.04) / 0.07);
+  }
 
-    function target(state, t, env) {
-      const beach = FM.beach;
-      if (HOME[state]) return HOME[state];
-      if (state === "trotting") return [TROT_ENDS[dog.trotEnd], 572];
-      // chasing_foam: toward the foam while the water pulls back, back up the beach when it comes in.
-      const x = 730 + 170 * Math.sin(t / 7000);
-      const foam = beach.shoreline(t, env.waves, x);
-      return [x, beach.receding(t, env.waves) ? foam + 22 : foam + 105];
+  function inNoStop(x, y) {
+    return NO_STOP.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+  }
+
+  function create(options) {
+    const opts = options || {};
+    const rnd = opts.random || Math.random;
+    const sfx = opts.sfx || null;
+    const dog = {
+      x: 790, y: 566, heading: -1.1, speed: 0, omega: 0, phase: 0, run: 0, gait: "trot",
+      still: { name: "alert", from: ALERT, k: 1, down: false }, stillPose: ALERT, pose: { ...ALERT },
+      sleepTimer: 0, sleepDepth: { x: 0, v: 0 }, wet: 0, shake: 0, drops: [], exertion: 0,
+      bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 },
+      roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
+      excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
+      goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
+      look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
+      blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
+      focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
+    };
+    const v = {
+      hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
+      neck: ALERT.neck, tail: ALERT.tail, wag: 0, breath: 1, face: null,
+    };
+
+    function scheduleBarks(at, n) {
+      let when = at;
+      for (let i = 0; i < n; i++) {
+        dog.barks.push({ at: when, fired: false });
+        when += 280 + rnd() * 140;
+      }
+    }
+
+    function foamAt(x, t, env) {
+      return FM.beach.shoreline(t, env.waves, x);
+    }
+
+    // A free spot on the sand near (x, y): inside the beach and never under the overlay cards.
+    function validSpot(x, y, t, env) {
+      let px = clamp(x, 150, 1160);
+      let py = clamp(y, foamAt(px, t, env) + 26, 676);
+      for (let i = 0; i < 12 && inNoStop(px, py); i++) {
+        py = Math.max(foamAt(px, t, env) + 26, py - 14);
+        if (inNoStop(px, py)) px = px < 640 ? px + 30 : px - 30;
+      }
+      return [px, py];
+    }
+
+    // Where she wants to be for the current state (screen px), the facing to end in, and how to get there.
+    function chooseGoal(state, t, env) {
+      if (state === "sleeping") return { at: BED, face: Math.PI - 0.35, gait: "trot", still: "rest" };
+      if (state === "sitting") {
+        const [x, y] = validSpot(dog.x + (rnd() - 0.5) * 160, dog.y + (rnd() - 0.3) * 60, t, env);
+        return { at: [x, y], face: rnd() < 0.5 ? 0.62 : Math.PI - 0.62, gait: "stroll", still: "sit" };
+      }
+      if (state === "watching_sea") {
+        const x = 420 + rnd() * 560;
+        const [px, py] = validSpot(x, foamAt(x, t, env) + 40 + rnd() * 30, t, env);
+        return { at: [px, py], face: rnd() < 0.5 ? -1.15 : -Math.PI + 1.15, gait: "stroll", still: "alert" };
+      }
+      if (state === "chasing_foam") {
+        const x = clamp(dog.x + (rnd() - 0.5) * 260, 300, 1000);
+        const foam = foamAt(x, t, env);
+        const toSea = FM.beach.receding(t, env.waves);
+        return { at: [x, toSea ? foam + 20 : foam + 110 + rnd() * 50], face: null, gait: "run", still: "alert", hold: 1200 };
+      }
+      // trotting: wander the whole beach in depth along curved paths, with pauses.
+      const [x, y] = validSpot(200 + rnd() * 900, 500 + rnd() * 170, t, env);
+      return { at: [x, y], face: null, gait: rnd() < 0.25 ? "stroll" : "trot", still: "stand", pause: 600 + rnd() * 3200 };
     }
 
     function setStill(name) {
       if (dog.still.name === name) return;
       const down = (LOW[name] || 0) > (LOW[dog.still.name] || 0);
-      dog.still = { name, from: dog.stillPose || STILL[dog.still.name], k: 0, down };
+      // Lying down and getting up take their time; small changes between standing poses are quicker.
+      const dur = LOW[name] || LOW[dog.still.name] ? 1.15 : 0.7;
+      dog.still = { name, from: dog.stillPose, k: 0, down, dur };
+    }
+
+    function runActions(t, env) {
+      for (const action of dog.actions) {
+        if (action === "bark") scheduleBarks(t, 2);
+        else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
+        else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
+        else if (action === "shake") dog.shake = 1.1;
+        else if (action === "sniff") dog.sniffUntil = t + 3200;
+        else if (action === "sit" || action === "lie_down") {
+          dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
+          dog.zoomUntil = 0;
+        } else if (action === "zoomies") {
+          dog.zoomUntil = t + 9000;
+          dog.forced = null;
+        }
+        else if (action === "wander") dog.goal = null;
+      }
+      dog.actions.length = 0;
     }
 
     function update(dt, t, env) {
       const state = env.estelita;
-      const [tx, ty] = target(state, t, env);
-      const dx = tx - dog.x;
-      const dy = ty - dog.y;
-      const dist = Math.hypot(dx, dy);
+      const asleep = dog.sleepDepth.x > 0.3;
+      if (dog.actions.length) runActions(t, env);
 
-      if (state === "trotting" && dist < 4 && dog.speed < 5) {
-        if (!dog.waitUntil) dog.waitUntil = t + 1800 + Math.random() * 2500;
-        if (t > dog.waitUntil) {
-          dog.trotEnd = 1 - dog.trotEnd;
-          dog.waitUntil = 0;
+      // ---- what catches her attention ---------------------------------------------------------------
+      const interest = state !== "sleeping" && env.life ? env.life.interest(dog.x, dog.y, t) : null;
+      if (interest && (!dog.focus || dog.focus.id !== interest.id)) {
+        if (interest.kind === "dog") {
+          if (rnd() < 0.65) scheduleBarks(t + 500 + rnd() * 900, 1 + Math.floor(rnd() * 3));
+          if (state !== "sitting" || rnd() < 0.3) dog.approachUntil = rnd() < 0.6 ? t + 3500 + rnd() * 3500 : 0;
+        } else if (interest.kind === "bird") {
+          if (rnd() < 0.25) scheduleBarks(t + 400 + rnd() * 700, 1);
+          if (state === "chasing_foam" || (state === "trotting" && rnd() < 0.4)) dog.chaseUntil = t + 2500;
+        } else if (interest.kind === "greet" && rnd() < 0.35) {
+          scheduleBarks(t + 300 + rnd() * 400, 1);
         }
       }
-
-      // Sleeping: sit, lie down, curl up. Waking up runs it backwards.
-      const atBed = Math.hypot(dog.x - HOME.sleeping[0], dog.y - HOME.sleeping[1]) < 4;
-      const settled = dog.still.k >= 1;
-      if (state === "sleeping" && atBed && dog.speed < 3) {
-        dog.sleepTimer += dt;
-        if (dog.still.name !== "sit" && dog.still.name !== "down") setStill("sit");
-        else if (dog.still.name === "sit" && settled && dog.sleepTimer > 1.4) setStill("down");
-        else if (dog.still.name === "down" && settled && dog.sleepTimer > 3.4) dog.sleep = Math.min(1, dog.sleep + dt / 0.9);
-      } else {
-        dog.sleepTimer = 0;
-        dog.sleep = Math.max(0, dog.sleep - dt / 1.0);
+      dog.focus = interest;
+      if (!asleep && state !== "sleeping" && t > dog.nextBark) {
+        scheduleBarks(t, 1 + Math.floor(rnd() * 2));
+        dog.nextBark = t + 120000 + rnd() * 180000;
       }
 
-      // Get up before walking anywhere.
-      const wantsToMove = dist > 3;
-      const fast = state === "chasing_foam" || dist > 320;
-      if (wantsToMove && dog.sleep === 0) setStill("stand");
-      const canMove = wantsToMove && dog.sleep === 0 && dog.still.name === "stand" && dog.still.k > 0.85;
-
-      if (!wantsToMove && dog.speed < 3 && dog.sleep === 0 && state !== "sleeping") {
-        setStill(state === "sitting" ? "sit" : state === "watching_sea" || state === "chasing_foam" ? "alert" : "stand");
+      // ---- where to go ------------------------------------------------------------------------------
+      if (state !== dog.goalState || !dog.goal) {
+        dog.goal = chooseGoal(state, t, env);
+        dog.goalState = state;
+        dog.goalUntil = 0;
       }
-
-      // Speed with acceleration and a smooth stop.
-      const kind = fast ? "run" : "trot";
-      const top = fast ? RUN_SPEED : TROT_SPEED;
-      const desired = canMove ? Math.min(top, Math.sqrt(2 * DECEL[kind] * Math.max(0, dist - 2))) : 0;
-      const dv = desired - dog.speed;
-      dog.speed += Math.max(-DECEL[kind] * dt, Math.min(ACCEL[kind] * dt, dv));
-      if (dog.speed < 0.5 && desired === 0) dog.speed = 0;
-
-      // Turning around: the body narrows through a three-quarter view instead of flipping.
-      if (canMove && Math.abs(dx) > 8) dog.dir = dx > 0 ? 1 : -1;
-      if (!canMove && dog.speed === 0 && (state === "watching_sea" || state === "chasing_foam")) dog.dir = 1;
-      const turnStep = (2 / TURN_SECONDS) * dt;
-      dog.face += Math.max(-turnStep, Math.min(turnStep, dog.dir - dog.face));
-      const turning = Math.abs(dog.face) < 0.9;
+      let goal = dog.goal;
+      if (dog.forced && t > dog.forced.until) dog.forced = null;
+      if (t < dog.zoomUntil) {
+        if (!dog.zoom || Math.hypot(dog.x - dog.zoom.at[0], dog.y - dog.zoom.at[1]) < 20) {
+          dog.zoom = { at: validSpot(200 + rnd() * 900, 500 + rnd() * 160, t, env), face: null, gait: "run", still: "alert" };
+        }
+        goal = dog.zoom;
+      } else if (dog.forced) {
+        goal = { at: dog.forced.at, face: null, gait: "trot", still: dog.forced.still };
+      } else if (interest && interest.kind === "greet") {
+        goal = { at: [interest.spot[0], interest.spot[1]], face: Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]), gait: "trot", still: "sit" };
+      } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
+        const side = Math.sign(dog.x - interest.x) || 1;
+        goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
+      } else if (interest && interest.kind === "bird" && t < dog.chaseUntil) {
+        goal = { at: [interest.x, interest.y + 6], face: null, gait: "run", still: "alert" };
+      }
 
       const s = scaleAt(dog.y);
-      const step = Math.min(dist, dog.speed * dt * (turning ? 0.35 : 1));
-      if (dist > 0.001) {
-        dog.x += (dx / dist) * step;
-        dog.y += (dy / dist) * step;
+      const gdx = (goal.at[0] - dog.x) / s;
+      const gdz = (goal.at[1] - dog.y) / (K * s);
+      const dist = Math.hypot(gdx, gdz);
+      const arrived = dist < 5;
+
+      // A goal reached: chasing re-aims with the waves, wandering pauses and picks the next spot.
+      if (arrived && goal === dog.goal) {
+        if (!dog.goalUntil) dog.goalUntil = t + (goal.hold || goal.pause || 0);
+        if ((goal.hold || goal.pause) && t > dog.goalUntil && dog.speed < 3) {
+          dog.goal = chooseGoal(state, t, env);
+          dog.goalUntil = 0;
+        }
+      }
+      if (state === "chasing_foam" && goal === dog.goal && !arrived) {
+        // Re-aim when the water turns: toward the foam while it pulls back, up the beach when it comes in.
+        const toSea = FM.beach.receding(t, env.waves);
+        const foam = foamAt(goal.at[0], t, env);
+        const wantsSea = goal.at[1] < foam + 60;
+        if (toSea !== wantsSea && rnd() < dt * 2) dog.goal = chooseGoal(state, t, env);
       }
 
-      // Gait cycle tied to the ground covered, so planted paws do not slide.
-      const local = step / s;
-      dog.run = clamp01((dog.speed - 120) / 80);
-      const trotStride = 16 + 0.18 * Math.min(dog.speed / s, 70);
+      // ---- sleeping: sit, lie down, head on the paws, then sleep -------------------------------------
+      const atBed = state === "sleeping" && Math.hypot(dog.x - BED[0], dog.y - BED[1]) < 6;
+      if (atBed && dog.speed < 3) {
+        dog.sleepTimer += dt;
+        if (!LOW[dog.still.name]) setStill("sit");
+        else if (dog.still.name === "sit" && dog.still.k >= 1 && dog.sleepTimer > 1.6) setStill("down");
+        else if (dog.still.name === "down" && dog.still.k >= 1 && dog.sleepTimer > 4) setStill("rest");
+      } else {
+        dog.sleepTimer = 0;
+      }
+      spring(dog.sleepDepth, dog.still.name === "rest" && dog.still.k > 0.8 ? 1 : 0, dt, 2, 2.8);
+
+      // ---- steering: curved paths with a limited turning rate ----------------------------------------
+      const wantsToMove = !arrived;
+      if (wantsToMove) setStill("stand");
+      const ready = dog.still.name === "stand" && dog.still.k > 0.8 && dog.sleepDepth.x < 0.2;
+      const gait = goal.gait;
+      const desiredHeading = Math.atan2(gdz, gdx);
+      let omega = 0;
+      let desiredSpeed = 0;
+      if (wantsToMove && ready) {
+        const err = angleTo(dog.heading, desiredHeading);
+        const rate = dog.speed < 8 ? PIVOT_RATE : TURN_RATE[gait];
+        omega = clamp(err * 3, -rate, rate);
+        // Slow down in tight turns, so she arcs instead of skidding.
+        desiredSpeed = Math.min(SPEED[gait], Math.sqrt(2 * DECEL[gait] * Math.max(0, dist - 3))) * clamp(Math.cos(err), 0.18, 1);
+      } else if (!wantsToMove && goal.face !== null && goal.face !== undefined && dog.speed < 4) {
+        // Settle into the final facing by pivoting on the spot.
+        const err = angleTo(dog.heading, goal.face);
+        if (Math.abs(err) > 0.12 && !LOW[dog.still.name]) {
+          omega = clamp(err * 2.5, -PIVOT_RATE, PIVOT_RATE);
+          setStill("stand");
+        }
+      } else if (!wantsToMove && interest && dog.speed < 4 && !LOW[dog.still.name]) {
+        // Turn toward what she is looking at, if it stays there.
+        const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
+        const err = angleTo(dog.heading, toIt);
+        if (Math.abs(err) > 1.3) omega = clamp(err * 1.5, -PIVOT_RATE * 0.8, PIVOT_RATE * 0.8);
+      }
+      dog.omega = lerp(dog.omega, omega, 1 - Math.exp(-dt * 10));
+      dog.heading += dog.omega * dt;
+
+      const dv = desiredSpeed - dog.speed;
+      dog.speed += clamp(dv, -DECEL[gait] * dt, ACCEL[gait] * dt);
+      if (dog.speed < 0.3 && desiredSpeed === 0) dog.speed = 0;
+      const step = dog.speed * dt;
+      dog.x += Math.cos(dog.heading) * step * s;
+      dog.y += Math.sin(dog.heading) * step * K * s;
+
+      // Gait: the cycle follows the ground covered, plus the little steps of a pivot.
+      // Trot and lope time their legs differently: shift between them gently.
+      dog.run = lerp(dog.run, clamp01((dog.speed - 110) / 80), 1 - Math.exp(-dt * 3));
+      const trotStride = 16 + 0.2 * Math.min(dog.speed, 70);
       const runStride = 46;
       const stride = lerp(trotStride, runStride, dog.run);
       const duty = lerp(0.55, 0.38, dog.run);
-      dog.phase = advance(dog.phase, local, stride, duty);
-      const moving = clamp01(dog.speed / 25);
+      const pivotSteps = Math.abs(dog.omega) * 24 * dt;
+      dog.phase = advance(dog.phase, step + pivotSteps, stride, duty);
+      const moving = clamp01(Math.max(dog.speed / 22, Math.abs(dog.omega) / 1.2));
 
-      // Still pose, changed in stages.
-      dog.still.k = Math.min(1, dog.still.k + dt / (dog.still.name === "stand" || dog.still.name === "alert" ? 0.7 : 1.0));
-      const goal = STILL[dog.still.name];
-      dog.stillPose = dog.still.k >= 1 ? goal : stagedPose(dog.still.from, goal, dog.still.k, dog.still.down);
+      // ---- final still pose ---------------------------------------------------------------------------
+      const faced = goal.face === null || goal.face === undefined || Math.abs(angleTo(dog.heading, goal.face)) <= 0.12;
+      if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && state !== "sleeping") {
+        setStill(goal.still);
+      }
+      dog.still.k = Math.min(1, dog.still.k + dt / (dog.still.dur || 0.7));
+      const target = STILL[dog.still.name];
+      dog.stillPose = dog.still.k >= 1 ? target : stagedPose(dog.still.from, target, dog.still.k, dog.still.down);
 
       let pose = dog.stillPose;
       if (moving > 0) {
@@ -688,36 +952,54 @@
         pose = mixPose(pose, gaitPose, ease(moving));
       }
 
-      // Idle life: weight shifts, glances, sniffing the sand.
+      // ---- idle life ----------------------------------------------------------------------------------
       const idle = 1 - moving;
-      if (t > dog.nextIdle && idle > 0.9) {
-        const r = Math.random();
-        if (dog.still.name === "stand" && r < 0.35) dog.sniffUntil = t + 2200 + Math.random() * 1500;
+      if (t > dog.nextIdle && idle > 0.9 && !asleep) {
+        if (dog.still.name === "stand" && rnd() < 0.35) dog.sniffUntil = t + 2200 + rnd() * 1500;
         else {
-          dog.look = (Math.random() - 0.5) * (dog.still.name === "alert" ? 0.3 : 0.55);
-          dog.lookUntil = t + 1400 + Math.random() * 2200;
+          dog.look = (rnd() - 0.5) * 0.9;
+          dog.lookUntil = t + 1400 + rnd() * 2200;
         }
-        dog.nextIdle = t + 3500 + Math.random() * 4500;
+        dog.nextIdle = t + 3000 + rnd() * 4500;
       }
-      const sniffing = t < dog.sniffUntil && idle > 0.9 && dog.still.name === "stand";
-      const glance = t < dog.lookUntil ? dog.look : 0;
-      if (idle > 0) {
-        pose = { ...pose, hip: [pose.hip[0] + 1.4 * Math.sin(t / 2700) * idle, pose.hip[1] + 0.6 * Math.sin(t / 1900) * idle] };
-      }
+      const sniffing = t < dog.sniffUntil && idle > 0.9 && !LOW[dog.still.name];
+      pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2700) * idle, pose.hip[1] + 0.5 * Math.sin(t / 1900) * idle] };
 
-      // Shake the water off after leaving the sea.
-      const nearWater = state === "chasing_foam" && dog.y < FM.beach.shoreline(t, env.waves, dog.x) + 45;
+      // Looking at the camera now and then: head turns to the viewer, tilts, holds, goes back.
+      if (!dog.cam && t > dog.nextCam && idle > 0.8 && !asleep && !sniffing && !interest) {
+        const toCam = angleTo(dog.heading, Math.PI / 2);
+        if (Math.abs(toCam) < 1.75) dog.cam = { start: t, end: t + 2600 + rnd() * 2200, tilt: (rnd() < 0.5 ? -1 : 1) * (0.22 + rnd() * 0.12) };
+        dog.nextCam = t + 16000 + rnd() * 26000;
+      }
+      if (dog.cam && (t > dog.cam.end || (!dog.cam.asked && (moving > 0.5 || interest)))) dog.cam = null;
+
+      // ---- barks --------------------------------------------------------------------------------------
+      let bark = 0;
+      for (const b of dog.barks) {
+        if (!b.fired && t >= b.at) {
+          b.fired = true;
+          if (sfx && !asleep) sfx.bark("estelita", { pan: (dog.x - 640) / 640 });
+        }
+        bark += barkEnvelope(t, b.at);
+      }
+      if (asleep) bark = 0;
+      if (dog.barks.length && t > dog.barks[dog.barks.length - 1].at + 600) dog.barks = [];
+      bark = Math.min(1, bark);
+
+      // ---- water --------------------------------------------------------------------------------------
+      const nearWater = dog.y < foamAt(dog.x, t, env) + 40;
       dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : -dt / 300));
       if (!nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
         dog.shake = 1.1;
         dog.wet -= 0.35;
       }
       if (dog.shake > 0) {
-        dog.shake -= dt;
-        const k = Math.sin(dog.shake * 38) * Math.min(1, dog.shake * 2);
+        dog.shake = Math.max(0, dog.shake - dt);
+        const env1 = Math.sin(Math.PI * (1 - dog.shake / 1.1));
+        const k = Math.sin(dog.shake * 38) * env1;
         pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k, pose.hip[1]] };
-        if (dog.drops.length < 24 && Math.random() < 0.7) {
-          dog.drops.push({ x: dog.x + (Math.random() - 0.5) * 70, y: dog.y - 70 - Math.random() * 40, vx: (Math.random() - 0.5) * 160, vy: -60 - Math.random() * 80, life: 1 });
+        if (dog.drops.length < 24 && rnd() < 0.7) {
+          dog.drops.push({ x: dog.x + (rnd() - 0.5) * 70, y: dog.y - 70 - rnd() * 40, vx: (rnd() - 0.5) * 160, vy: -60 - rnd() * 80, life: 1 });
         }
       }
       for (const d of dog.drops) {
@@ -728,67 +1010,130 @@
       }
       if (dog.drops.length && dog.drops[0].life <= 0) dog.drops = dog.drops.filter((d) => d.life > 0);
 
+      pose = { ...pose, hip: [pose.hip[0] - 1.2 * bark, pose.hip[1]] };
       dog.pose = pose;
 
-      // Secondary motion on springs.
-      const beat = (t / 1000) * (env.bpm / 60) * Math.PI;
-      dog.exertion = clamp01(dog.exertion + (dog.speed / RUN_SPEED) * dt * 0.35 - dt * 0.03);
+      // ---- headings: shoulders lead, hips follow, the head leads them all ---------------------------
+      spring(dog.bend, clamp(dog.omega * 0.32, -0.5, 0.5), dt, 30, 9);
+      v.shoulderHeading = dog.heading + dog.bend.x * 0.5;
+      v.hipHeading = dog.heading - dog.bend.x * 0.5;
+
+      let headTarget = 0;
+      if (dog.cam) headTarget = clamp(angleTo(v.shoulderHeading, Math.PI / 2), -1.5, 1.5);
+      else if (interest) {
+        const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
+        headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
+      } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
+      else if (t < dog.lookUntil) headTarget = dog.look;
+      spring(dog.headTurn, headTarget, dt, 20, 7.5);
+      v.headHeading = v.shoulderHeading + dog.headTurn.x;
+      v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
+
+      // ---- secondary motion on springs --------------------------------------------------------------
+      const excited = interest && (interest.kind === "dog" || interest.kind === "greet") ? 1 : 0;
+      spring(dog.excite, excited, dt, 6, 4);
+      const beatRate = (env.bpm / 60) * (1 + dog.excite.x);
+      const beat = (t / 1000) * beatRate * Math.PI;
+      dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);
       const bob = moving * Math.cos(dog.phase * Math.PI * 4);
-      look.tail = spring(dog.tail, pose.tail, dt, 40, 7);
-      look.wag = Math.sin(beat) * pose.wag * (1 - 0.6 * dog.run);
-      look.neck = spring(dog.neckOff, sniffing ? 1.15 : glance * 0.3, dt, 18, 7);
-      look.head = spring(dog.headOff, sniffing ? 0.75 + 0.05 * Math.sin(t / 90) : glance, dt, 22, 8);
+      const alive = 0.025 * Math.sin(t / 1300) + 0.018 * Math.sin(t / 2170 + 1); // never quite still
+      v.tail = spring(dog.tail, pose.tail - 0.25 * dog.excite.x, dt, 40, 7);
+      v.wag = Math.sin(beat) * (pose.wag + 0.35 * dog.excite.x) * (1 - 0.6 * dog.run) * (1 - dog.sleepDepth.x);
+      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark, dt, 18, 7) + alive * 0.6;
+      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark, dt, 22, 8) + alive;
+      const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
+      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt, dt, 14, 6);
 
       if (t > dog.twitchAt) {
-        (Math.random() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
-        dog.twitchAt = t + 1800 + Math.random() * 4200;
+        (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
+        dog.twitchAt = t + 1800 + rnd() * 4200;
       }
-      look.earNear = spring(dog.earNear, pose.ears + 0.06 * bob, dt, 70, 9);
-      look.earFar = spring(dog.earFar, pose.ears + 0.06 * bob, dt, 70, 9);
+      const earTarget = pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x;
+      const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
+      const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
-      const breathRate = 0.35 + 2.4 * dog.exertion + 0.6 * moving;
-      look.breath = 1 + (0.012 + 0.012 * dog.exertion) * Math.sin(t * 0.001 * breathRate * Math.PI * 2);
-      look.pant = Math.max(0, Math.sin(t * 0.001 * breathRate * Math.PI * 2));
-      look.tongue = sniffing ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion);
-      look.jaw = sniffing ? 0 : 1.2 + 1.2 * look.pant * (0.3 + dog.exertion);
+      const breathRate = (0.35 + 2.4 * dog.exertion + 0.6 * moving) * (1 - 0.5 * dog.sleepDepth.x);
+      const breathPhase = Math.sin(t * 0.001 * breathRate * Math.PI * 2);
+      v.breath = 1 + (0.012 + 0.012 * dog.exertion + 0.01 * dog.sleepDepth.x) * breathPhase;
+      const pant = Math.max(0, breathPhase);
 
       if (t > dog.blinkAt) {
         dog.lastBlink = t;
-        dog.blinkAt = t + 2600 + Math.random() * 4200;
+        dog.blinkAt = t + 2600 + rnd() * 4200;
       }
-      look.eyesClosed = t - dog.lastBlink < 130;
+      const blink = Math.sin(Math.PI * clamp01((t - dog.lastBlink) / 150));
+      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0, dt, 6, 4.5));
+
+      v.face = {
+        heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
+        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark, eyelid, widen: 1,
+      };
     }
 
     function draw(ctx, t, env) {
       const colors = colorsFor(env.light, dog.wet);
       const s = scaleAt(dog.y);
-      // Turning around: a quick three-quarter squash, never thinner than 55% so she stays a dog.
-      const sx = Math.sign(dog.face || 1) * (0.55 + 0.45 * ease(Math.abs(dog.face)));
       ctx.save();
       ctx.translate(dog.x, dog.y);
-      ctx.scale(s * sx, s);
+      ctx.scale(s, s);
       ctx.lineJoin = "round";
-      if (dog.sleep < 1) {
-        ctx.globalAlpha = 1 - dog.sleep;
-        drawStanding(ctx, dog.pose, look, t, colors);
-      }
-      if (dog.sleep > 0) {
-        ctx.globalAlpha = dog.sleep;
-        drawSleeping(ctx, t, colors);
-      }
+      const head = drawDog(ctx, dog.pose, v, colors);
       ctx.restore();
-      ctx.globalAlpha = 1;
       if (dog.drops.length) drawDrops(ctx, dog.drops, colors);
-      if (dog.sleep > 0) drawSnore(ctx, t, dog.x + dog.dir * 56 * s, dog.y - 48 * s, dog.dir, dog.sleep, colors);
+      if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, dog.y + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
     }
 
-    return { update, draw, get position() { return [dog.x, dog.y]; } };
+    const api = {
+      update,
+      draw,
+      act(action) {
+        if (!ACTIONS.includes(action)) return false;
+        dog.actions.push(action);
+        return true;
+      },
+      get position() {
+        return [dog.x, dog.y];
+      },
+      // What the rest of the beach needs to know about her.
+      info() {
+        return { x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3 };
+      },
+      // For tests: the numbers that must change smoothly from frame to frame.
+      sample() {
+        return {
+          x: dog.x, y: dog.y, heading: dog.heading, hipH: dog.pose.hip[1], tilt: dog.pose.tilt,
+          neck: v.neck, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
+        };
+      },
+    };
+    live = api;
+    return api;
   }
 
-  // A touch of depth: smaller near the water, bigger near the camera.
+  // Depth: smaller near the water, bigger near the camera.
   function scaleAt(y) {
     return 1.3 + (y - 600) * 0.0028;
   }
 
-  FM.estelita = { create, gait: { paw, advance, trot, gallop } };
+  // Model sheet: draws her in a still pose at any heading, for checking every view side by side.
+  function modelSheet(ctx, x, y, scale, poseName, heading, headTurn, light) {
+    const pose = STILL[poseName] || STAND;
+    const v = {
+      hipHeading: heading, shoulderHeading: heading, neckHeading: heading + (headTurn || 0) * 0.45,
+      headHeading: heading + (headTurn || 0), neck: pose.neck, tail: pose.tail, wag: 0, breath: 1,
+      face: { heading: heading + (headTurn || 0), pitch: pose.pitch, roll: 0, ears: [pose.ears, pose.ears], tongue: pose.tongue, pant: 0.5, jaw: 1.6, eyelid: poseName === "rest" ? 1 : 0, widen: 1 },
+    };
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = "round";
+    drawDog(ctx, pose, v, colorsFor(light === undefined ? 1 : light, 0));
+    ctx.restore();
+  }
+
+  FM.estelita = {
+    create, scaleAt, K, modelSheet, ACTIONS,
+    act: (action) => Boolean(live && live.act(action)),
+    gait: { paw, advance, trot, gallop },
+  };
 })(typeof self !== "undefined" ? self : this);
