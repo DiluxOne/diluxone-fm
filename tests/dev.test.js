@@ -73,3 +73,7 @@ test("the fake clock jumps to an hour and can run faster", () => {
   clock.setFake(null);
   assert.ok(Math.abs(clock.now().getTime() - Date.now()) < 1000);
 });
+
+test("reset is a dev command too", () => {
+  assert.deepEqual(dev.validate({ type: "dev", command: "reset", extra: 1 }), { type: "dev", command: "reset" });
+});
