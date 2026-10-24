@@ -16,6 +16,13 @@
     return `${two((d.getUTCHours() + 21) % 24)}:${two(d.getUTCMinutes())}`;
   }
 
+  // On-air clock: "7:42 PM".
+  function hhmm12(date) {
+    const d = date || new Date();
+    const h = (d.getUTCHours() + 21) % 24;
+    return `${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  }
+
   // Period of the day; "dawn" only exists here, the contract's "auto" reaches it.
   function periodAt(h) {
     if (h >= 6 && h < 8) return "dawn";
@@ -29,5 +36,5 @@
     return timeOfDay === "auto" ? periodAt(h) : timeOfDay;
   }
 
-  return { argentinaHour, hhmm, periodAt, palette };
+  return { argentinaHour, hhmm, hhmm12, periodAt, palette };
 });

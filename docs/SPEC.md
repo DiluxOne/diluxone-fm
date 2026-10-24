@@ -87,8 +87,8 @@ Static page opened in Chromium. Three stacked layers:
 
 **Overlay** (48 px safe margins):
 
-- Top left: text logo "DiluxOne FM".
-- Top right: "En vivo desde Mar de Ajó · HH:MM" with Argentina time.
+- Top left: small text logo "DiluxOne FM" (it does not compete with the scene).
+- Top right: "En vivo desde Mar de Ajó · 7:42 PM" with Argentina time in AM/PM, and discreetly under it the current temperature and weather in Mar de Ajó ("12 °C · nublado") when the controller provides it.
 - Bottom: "Ahora suena" banner with the track title and the round line.
 - Bottom left, when there are any: chat greetings, rotating every 10 seconds.
 - Discreet "próxima ronda en m:ss" indicator.
@@ -104,9 +104,10 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "status", "mode": "normal" | "autopilot" }
 { "type": "next_round", "seconds": 180 }
+{ "type": "weather", "temperature": 12, "description": "nublado" }
 ```
 
-`next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. Without a WebSocket, the scene runs by itself on autopilot.
+`next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. `weather` comes from the controller (`controller/weather.ts`), which polls Open-Meteo (free, no key) for Mar de Ajó every 15 minutes and describes the WMO code in plain Spanish; without it the weather line stays hidden. Without a WebSocket, the scene runs by itself on autopilot.
 
 ### 4.2 Music (`scene/music.js`)
 
@@ -316,5 +317,5 @@ Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg jq`,
 
 - 1080p (left for when the video comes from home).
 - Lyria RealTime or other generative audio through an API.
-- Real Mar de Ajó weather in the scene.
+- Drawing the real weather in the scene (rain, fog, wind); for now it is only the text line under the clock.
 - Chat commands beyond free-form requests and `!optionA`/`!optionB`.
