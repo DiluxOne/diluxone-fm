@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DiluxOne FM · decisión de ronda",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ronda", "grupos", "escena", "musica", "pantalla", "respuesta_chat"],
+  "properties": {
+    "ronda": { "type": "integer", "minimum": 1 },
+    "grupos": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pedido", "votos", "aplica"],
+        "properties": {
+          "pedido": { "type": "string", "maxLength": 60 },
+          "votos": { "type": "integer", "minimum": 0 },
+          "aplica": { "type": "boolean" },
+          "nota": { "type": "string", "maxLength": 120 }
+        }
+      }
+    },
+    "escena": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["olas", "estelita", "momento"],
+      "properties": {
+        "olas": { "type": "number", "minimum": 0, "maximum": 1 },
+        "estelita": { "enum": ["sentada", "mira_el_mar", "trota", "persigue_espuma", "duerme"] },
+        "momento": { "enum": ["auto", "dia", "atardecer", "noche"] }
+      }
+    },
+    "musica": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mood", "bpm"],
+      "properties": {
+        "mood": { "enum": ["calmo", "playero", "bruma", "latino_suave", "noche", "amanecer"] },
+        "bpm": { "type": "integer", "minimum": 60, "maximum": 110 }
+      }
+    },
+    "titulo_tema": { "type": "string", "maxLength": 48 },
+    "pantalla": { "type": "string", "maxLength": 60 },
+    "respuesta_chat": { "type": ["string", "null"], "maxLength": 200 }
+  }
+}
