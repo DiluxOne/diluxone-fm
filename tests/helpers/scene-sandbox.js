@@ -44,6 +44,8 @@ function load(files) {
       pier: { at: (k) => ({ x: 1250 - 160 * k, y: 500 - 200 * k, width: 6 }) },
     },
   };
+  // Every scene module sizes things through the shared perspective.
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "scene", "space.js"), "utf8"), sandbox);
   for (const file of files) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "scene", file), "utf8"), sandbox);
   }
