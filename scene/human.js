@@ -1,0 +1,594 @@
+// People on the beach, built like Estelita: a small 3D model projected with the same depth scale, so a
+// person shows in profile, three-quarters, from the front or from behind.
+//
+// - Proportions: about 7.5 heads tall; an adult is 1.55–1.90 m (FM.space.SIZE.adult), drawn in Estelita's units,
+//   so next to her withers (0.68 m) a standing adult is about 2.3–2.8 times taller.
+// - Walk: each foot is planted while in stance and sweeps back at body speed (the cycle advances with the
+//   ground covered), rolls heel to toe, and swings forward in an arc; knees come from two-bone IK and the
+//   hip height from what the legs can reach, which gives the two bobs per cycle. Pelvis and shoulders
+//   counter-rotate, arms swing opposite to the legs with bent elbows, the head stays steady.
+// - Jog: shorter stance (a flight phase), higher knees, arms bent near 90°, a forward lean.
+// - Poses: crouch (knees bent, hip hinge, a hand out petting), wave (elbow up), sit on a beach chair.
+(function (root) {
+  const FM = (root.FM = root.FM || {});
+  const K = 0.32; // same ground foreshortening as Estelita
+
+  const SKIN = ["#f3d0b4", "#e8b896", "#d29b72", "#b07a52", "#8a5a3c", "#5e3d2a"];
+  const HAIR = ["#1c1714", "#3b2a20", "#5b3b25", "#8a6038", "#c9a46a", "#e3cf9e", "#9b9b9b", "#d8d8d8"];
+  const TOPS = ["#e4572e", "#2e86ab", "#f3c13a", "#f5f2ea", "#3a3a3a", "#7fb069", "#d17aa9", "#4b5d67", "#f28f3b", "#1f7a8c", "#b23a48", "#8e7dbe"];
+  const BOTTOMS = ["#2b3a55", "#4f4f4f", "#c2b280", "#1f6f8b", "#8c2f39", "#3d5a3d", "#d9d4c5", "#1d1d1d"];
+  const SHOES = ["#f4f4f4", "#2a2a2a", "#3c6e9e", "#c0392b", "#8d6e4c"];
+
+  const pick = (rnd, list) => list[Math.floor(rnd() * list.length)];
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const ease = (k) => k * k * (3 - 2 * k);
+
+  // A random person. Night dresses darker and never wears shorts.
+  function randomLook(rnd, night) {
+    const shorts = !night && rnd() < 0.5;
+    const hair = rnd();
+    return {
+      H: (FM.space.SIZE.adult[0] + rnd() * (FM.space.SIZE.adult[1] - FM.space.SIZE.adult[0])) / FM.estelita.UNIT_M,
+      bulk: 0.85 + rnd() * 0.45,
+      shoulders: 0.9 + rnd() * 0.25,
+      skin: pick(rnd, SKIN),
+      hair: pick(rnd, HAIR),
+      hairStyle: hair < 0.12 ? "bald" : hair < 0.5 ? "short" : hair < 0.8 ? "long" : "bun",
+      top: pick(rnd, TOPS),
+      sleeves: night ? "long" : rnd() < 0.75 ? "short" : "none",
+      bottom: pick(rnd, BOTTOMS),
+      shorts,
+      shoes: rnd() < 0.3 && !night ? "flipflops" : "sneakers",
+      shoeColor: pick(rnd, SHOES),
+      hat: night ? "none" : pick(rnd, ["none", "none", "none", "cap", "sunhat", "bucket"]),
+      hatColor: pick(rnd, TOPS),
+    };
+  }
+
+  // Local point (f forward, l lateral, h up) under a heading → [screen x, screen y, depth], in the person's units.
+  function project(f, l, h, heading) {
+    const c = Math.cos(heading);
+    const s = Math.sin(heading);
+    const z = f * s + l * c;
+    return [f * c - l * s, -h + z * K, z];
+  }
+
+  // Middle joint of a two-bone limb in its plane (u forward, h up); side +1 bends the joint forward (knee).
+  function solve(a, target, l1, l2, side) {
+    const du = target[0] - a[0];
+    const dh = target[1] - a[1];
+    const d = Math.max(Math.abs(l1 - l2) + 0.01, Math.min(Math.hypot(du, dh), l1 + l2 - 0.01));
+    const cos = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+    const angle = Math.atan2(dh, du) + side * Math.acos(clamp(cos, -1, 1));
+    const joint = [a[0] + l1 * Math.cos(angle), a[1] + l1 * Math.sin(angle)];
+    const reach = Math.atan2(target[1] - joint[1], target[0] - joint[0]);
+    return [joint, [joint[0] + l2 * Math.cos(reach), joint[1] + l2 * Math.sin(reach)]];
+  }
+
+  function bone(ctx, p, q, w1, w2) {
+    const a = Math.atan2(q[1] - p[1], q[0] - p[0]);
+    const nx = -Math.sin(a);
+    const ny = Math.cos(a);
+    ctx.beginPath();
+    ctx.moveTo(p[0] + nx * w1, p[1] + ny * w1);
+    ctx.lineTo(q[0] + nx * w2, q[1] + ny * w2);
+    ctx.arc(q[0], q[1], w2, a + Math.PI / 2, a - Math.PI / 2, true);
+    ctx.lineTo(p[0] - nx * w1, p[1] - ny * w1);
+    ctx.arc(p[0], p[1], w1, a - Math.PI / 2, a + Math.PI / 2, true);
+    ctx.fill();
+  }
+
+  function shade(color, k) {
+    return FM.beach.mixColor(color, "#000000", k);
+  }
+
+  // ---- gait --------------------------------------------------------------------------------------------
+
+  // One foot at cycle phase q (0 = heel strike): [ankle forward, ankle height, foot pitch (+ toe up), lift 0..1].
+  // In stance the foot sweeps back by stride * duty, exactly the ground the body covers meanwhile.
+  function foot(q, stride, duty, H, jog) {
+    const sweep = stride * duty;
+    const footH = 0.045 * H;
+    const toe = 0.115 * H;
+    const heel = 0.035 * H;
+    let f;
+    let pitch;
+    let lift = 0;
+    if (q < duty) {
+      const u = q / duty;
+      f = sweep / 2 - sweep * u;
+      pitch = u < 0.12 ? lerp(0.2, 0, u / 0.12) : u > 0.68 ? -lerp(0, jog ? 0.75 : 0.6, (u - 0.68) / 0.32) : 0;
+    } else {
+      const u = (q - duty) / (1 - duty);
+      f = -sweep / 2 + sweep * ease(u);
+      pitch = lerp(jog ? -0.75 : -0.6, 0.2, ease(Math.min(1, u / 0.85)));
+      lift = Math.sin(Math.PI * Math.pow(u, 0.8));
+    }
+    // Rolling over the heel or the toes lifts the ankle; the swing arc lifts it more.
+    const h = footH + Math.max(0, Math.sin(-pitch)) * toe + Math.max(0, Math.sin(pitch)) * heel + lift * (jog ? 0.17 : 0.07) * H;
+    return [f, h, pitch, lift];
+  }
+
+  // Leg reach: the hip can be at most this high for an ankle at (f, h) from it.
+  function reach(H, ankleF, ankleH) {
+    const leg = (0.225 + 0.235) * H * 0.985;
+    return ankleH + Math.sqrt(Math.max(0, leg * leg - ankleF * ankleF));
+  }
+
+  // ---- the person --------------------------------------------------------------------------------------
+
+  function create(look) {
+    const L = look;
+    const H = L.H;
+    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null };
+
+    // Advance the walk by the ground covered (units). speed in units/s decides walk or jog and the stride.
+    function step(dt, speed, style) {
+      const jog = style === "jog" ? 1 : 0;
+      state.jog = lerp(state.jog, jog, 1 - Math.exp(-dt * 4));
+      state.walk = lerp(state.walk, clamp(speed / 40, 0, 1), 1 - Math.exp(-dt * 6));
+      const stride = strideFor(speed);
+      if (speed > 0.01) state.phase = (state.phase + (speed * dt) / stride) % 1;
+      state.speed = speed;
+    }
+
+    function strideFor(speed) {
+      return lerp(H * (0.42 + 0.0016 * Math.min(speed, 200)), H * (0.8 + 0.0012 * Math.min(speed, 420)), state.jog);
+    }
+
+    // The legs in the person's own side view (f forward, h up) for the current step: both feet, the hip and,
+    // through two-bone IK with the knee bending forward, each knee. Drawing and tests use the same numbers.
+    function legs(o) {
+      const crouch = o.crouch || 0;
+      const sit = o.sit || 0;
+      const jog = state.jog;
+      const moving = state.walk * (1 - crouch) * (1 - sit);
+      const p = state.phase;
+      const stride = strideFor(state.speed || 0);
+      const duty = lerp(0.6, 0.36, jog);
+
+      // Feet: left at phase p, right half a cycle later. Standing still they rest side by side.
+      const feet = [0, 0.5].map((off, i) => {
+        const side = i === 0 ? 1 : -1;
+        let [f, h, pitch, lift] = foot((p + off) % 1, stride, duty, H, jog > 0.5);
+        f *= moving;
+        h = lerp(0.045 * H, h, moving);
+        pitch *= moving;
+        lift *= moving;
+        // Crouching: one foot a little forward, heels lifting; sitting: feet forward under the knees.
+        f = lerp(f, side * 0.05 * H, crouch);
+        h = lerp(h, 0.045 * H + crouch * 0.02 * H, crouch);
+        pitch = lerp(pitch, -0.35 * crouch, crouch);
+        f = lerp(f, 0.3 * H + side * 0.01 * H, sit);
+        h = lerp(h, 0.045 * H, sit);
+        pitch = lerp(pitch, 0, sit);
+        return { side, f, h, pitch, lift };
+      });
+
+      const standHip = 0.505 * H;
+      let hipH = Math.min(standHip, reach(H, feet[0].f, feet[0].h), reach(H, feet[1].f, feet[1].h));
+      hipH = lerp(hipH, 0.27 * H, crouch);
+      hipH = lerp(hipH, 0.27 * H, sit);
+      const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit);
+      for (const ft of feet) [ft.knee, ft.ankle] = solve([hipF, hipH], [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
+      return { feet, hipH, hipF, moving };
+    }
+
+    // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
+    // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut }
+    function draw(ctx, o) {
+      const light = o.light === undefined ? 1 : o.light;
+      const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
+      const heading = o.heading;
+      const crouch = o.crouch || 0;
+      const wave = o.wave || 0;
+      const sit = o.sit || 0;
+      const jog = state.jog;
+      const cyc = state.phase * Math.PI * 2;
+      const { feet, hipH, hipF, moving } = legs(o);
+
+      // Pelvis and shoulders counter-rotate; the pelvis tips a little over the standing leg.
+      const pelvisYaw = 0.07 * Math.sin(cyc) * moving;
+      const shoulderYaw = -0.1 * Math.sin(cyc) * moving;
+      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.6 - sit * 0.05;
+      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+
+      const parts = [];
+      const legColor = tint(L.shorts ? L.skin : L.bottom);
+      const skin = tint(L.skin);
+
+      // Legs.
+      for (const ft of feet) {
+        const l = ft.side * hipW;
+        const hipFwd = hipF + Math.sin(pelvisYaw) * l * 0.8;
+        const top = project(hipFwd, l, hipH, heading);
+        parts.push([top[2], () => {
+          const near = top[2] >= 0;
+          const [knee, ankle] = solve([hipFwd, hipH], [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
+          const a = project(hipFwd, l, hipH, heading);
+          const b = project(knee[0], l, knee[1], heading);
+          const c = project(ankle[0], l, ankle[1], heading);
+          const dark = near ? 0 : 0.22;
+          const thighW = 0.062 * H * L.bulk;
+          // Thigh in shorts or pants; shin in pants or skin.
+          ctx.fillStyle = shade(tint(L.bottom), dark);
+          if (L.shorts) {
+            const mid = [lerp(a[0], b[0], 0.55), lerp(a[1], b[1], 0.55)];
+            bone(ctx, a, mid, thighW, thighW * 0.9);
+            ctx.fillStyle = shade(skin, dark);
+            bone(ctx, mid, b, thighW * 0.78, 0.042 * H * L.bulk);
+          } else bone(ctx, a, b, thighW, 0.046 * H * L.bulk);
+          ctx.fillStyle = shade(L.shorts ? skin : tint(L.bottom), dark);
+          bone(ctx, b, c, 0.045 * H * L.bulk, 0.026 * H);
+          // Calf.
+          const calf = project(lerp(knee[0], ankle[0], 0.3) - 0.012 * H, l, lerp(knee[1], ankle[1], 0.3), heading);
+          ctx.beginPath();
+          ctx.ellipse(calf[0], calf[1], 0.03 * H * L.bulk, 0.06 * H, Math.atan2(c[1] - b[1], c[0] - b[0]) + Math.PI / 2, 0, Math.PI * 2);
+          ctx.fill();
+          drawFoot(ctx, ankle, ft.pitch, l, heading, dark);
+        }]);
+      }
+
+      function drawFoot(ctx2, ankle, pitch, l, hd, dark) {
+        const cp = Math.cos(pitch);
+        const sp = Math.sin(pitch);
+        const toeLen = 0.115 * H;
+        const heelLen = 0.035 * H;
+        const heel = project(ankle[0] - heelLen * cp, l, ankle[1] - 0.04 * H - heelLen * sp, hd);
+        const toe = project(ankle[0] + toeLen * cp, l, ankle[1] - 0.04 * H + toeLen * sp + 0.012 * H, hd);
+        const w = Math.abs(Math.sin(hd));
+        if (L.shoes === "flipflops") {
+          ctx2.fillStyle = shade(skin, dark);
+          bone(ctx2, heel, toe, 0.02 * H + w * 0.012 * H, 0.018 * H + w * 0.012 * H);
+          ctx2.fillStyle = shade(tint(L.shoeColor), dark);
+          bone(ctx2, [heel[0], heel[1] + 0.012 * H], [toe[0], toe[1] + 0.012 * H], 0.007 * H, 0.007 * H);
+        } else {
+          ctx2.fillStyle = shade(tint(L.shoeColor), dark);
+          bone(ctx2, heel, toe, 0.024 * H + w * 0.012 * H, 0.02 * H + w * 0.014 * H);
+          ctx2.fillStyle = shade(tint("#e9e4da"), dark + 0.1);
+          bone(ctx2, [heel[0], heel[1] + 0.012 * H], [toe[0], toe[1] + 0.01 * H], 0.008 * H, 0.008 * H);
+        }
+      }
+
+      // Torso: a vertical tube, pants below the hem and the shirt above, leaning with the walk or the crouch.
+      const torsoAt = (h) => [hipF + (h - hipH) * Math.sin(lean), hipH + (h - hipH) * Math.cos(lean)];
+      const b = L.bulk;
+      const sh = L.shoulders;
+      const rings = [
+        [0.47, 0.085 * b, 0.06 * b, -0.004], [0.53, 0.096 * b, 0.066 * b, -0.008], [0.6, 0.083 * b, 0.058 * b, 0],
+        [0.68, 0.09 * b * sh, 0.064 * b, 0.008], [0.76, 0.104 * sh, 0.06 * b, 0.006], [0.81, 0.1 * sh, 0.05, 0],
+      ];
+      const yawAt = (u) => heading + lerp(pelvisYaw, shoulderYaw, u);
+      parts.push([0, () => {
+        const band = (from, to, color) => {
+          const left = [];
+          const right = [];
+          for (const [hf, rl, rf, fo] of rings) {
+            if (hf < from - 0.001 || hf > to + 0.001) continue;
+            const u = (hf - 0.47) / 0.34;
+            const hd = yawAt(u);
+            const [tf, th] = torsoAt(hf * H - (0.505 * H - hipH) * (1 - u));
+            const cpt = project(tf + fo * H, 0, th, hd);
+            const w = Math.sqrt((rf * H * Math.cos(hd)) ** 2 + (rl * H * Math.sin(hd)) ** 2);
+            left.push([cpt[0] - w, cpt[1]]);
+            right.push([cpt[0] + w, cpt[1]]);
+          }
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(left[0][0], left[0][1]);
+          for (let i = 1; i < left.length; i++) ctx.lineTo(left[i][0], left[i][1]);
+          for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+          ctx.closePath();
+          ctx.fill();
+          // Round top and bottom.
+          const top = left[left.length - 1];
+          const topR = right[right.length - 1];
+          ctx.beginPath();
+          ctx.ellipse((top[0] + topR[0]) / 2, top[1], (topR[0] - top[0]) / 2, 0.02 * H, 0, 0, Math.PI * 2);
+          ctx.fill();
+          const bot = left[0];
+          const botR = right[0];
+          ctx.beginPath();
+          ctx.ellipse((bot[0] + botR[0]) / 2, bot[1], (botR[0] - bot[0]) / 2, 0.025 * H, 0, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        band(0.47, 0.6, tint(L.bottom));
+        band(0.6, 0.81, tint(L.top));
+        // Hem and a little shading on the shirt.
+        const hem = project(...torsoAt(0.6 * H - (0.505 * H - hipH) * 0.62).slice(0, 1), 0, torsoAt(0.6 * H - (0.505 * H - hipH) * 0.62)[1], yawAt(0.38));
+        ctx.fillStyle = shade(tint(L.top), 0.18);
+        ctx.beginPath();
+        ctx.ellipse(hem[0], hem[1], 0.07 * H * b, 0.008 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }]);
+
+      // Neck and head: steady, a little ahead of the shoulders when leaning.
+      const neckBase = torsoAt(0.81 * H - (0.505 * H - hipH) * 0.0);
+      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
+      const headH = neckBase[1] + 0.12 * H;
+      const headHeading = heading + (o.lookTurn || 0);
+      const headPart = project(headF, 0, headH, headHeading);
+      parts.push([headPart[2] + 0.5, () => drawHead(ctx, neckBase, headF, headH, headHeading, tint, skin)]);
+
+      // Arms.
+      const shoulderW = 0.112 * H * sh;
+      const shoulderH = neckBase[1] - 0.02 * H;
+      for (const side of [1, -1]) {
+        const l = side * shoulderW;
+        const hd = heading + shoulderYaw;
+        const sf = neckBase[0] + Math.sin(shoulderYaw) * l * 0.6;
+        const top = project(sf, l, shoulderH, hd);
+        parts.push([top[2] + 0.2, () => {
+          const near = top[2] >= 0;
+          // Swing opposite to the leg on the same side; elbows bend more in the jog and on the forward swing.
+          const legPhase = side === 1 ? cyc : cyc + Math.PI;
+          let flex = -Math.cos(legPhase) * lerp(0.38, 0.6, jog) * moving;
+          let elbow = lerp(0.25, 1.55, jog) * moving + 0.12 + Math.max(0, flex) * 0.5;
+          let abduct = 0.06;
+          if (crouch > 0.01 && side === 1) {
+            // Reaching out to pet: forward and down, stroking.
+            flex = lerp(flex, 1.15 + 0.12 * Math.sin((o.pet || 0) * Math.PI * 2), crouch);
+            elbow = lerp(elbow, 0.25, crouch);
+          } else if (crouch > 0.01) {
+            flex = lerp(flex, 0.5, crouch);
+            elbow = lerp(elbow, 1.2, crouch);
+          }
+          if (wave > 0.01 && side === 1) {
+            // Wave: upper arm up and out, elbow up, forearm swinging.
+            flex = lerp(flex, 1.9, wave);
+            abduct = lerp(abduct, 0.7, wave);
+            elbow = lerp(elbow, 0.9 + 0.45 * Math.sin((o.waveT || 0) * 9), wave);
+          }
+          if (o.prop === "mate" && side === -1) {
+            flex = 0.25;
+            elbow = 1.7;
+          }
+          if (o.prop === "chair" && side === -1 && sit < 0.5) {
+            flex = 2.6;
+            elbow = 2.3;
+          }
+          if (o.prop === "flashlight" && side === 1) {
+            flex = lerp(flex, 0.8, 0.8);
+            elbow = 0.4;
+          }
+          if (o.holdOut && side === 1 && wave < 0.5 && crouch < 0.5) {
+            flex = lerp(flex, 0.55, 0.85);
+            elbow = 0.35;
+          }
+          if (sit > 0.5 && !(o.prop === "mate" && side === -1)) {
+            flex = lerp(flex, 0.6, sit);
+            elbow = lerp(elbow, 1.0, sit);
+          }
+          const upper = 0.17 * H;
+          const fore = 0.145 * H;
+          // Arm direction in the sagittal plane with a little abduction to the side.
+          const dir = (a) => [Math.sin(a) * Math.cos(abduct), -Math.cos(a) * Math.cos(abduct)];
+          const [du, dh] = dir(flex);
+          const el = [sf + du * upper, shoulderH + dh * upper];
+          const elL = l + side * Math.sin(abduct) * upper;
+          const [fu, fh] = dir(flex + elbow);
+          const wr = [el[0] + fu * fore, el[1] + fh * fore];
+          const wrL = elL + side * Math.sin(abduct) * fore * 0.5;
+          const a = project(sf, l, shoulderH, hd);
+          const e = project(el[0], elL, el[1], hd);
+          const w = project(wr[0], wrL, wr[1], hd);
+          const hand = project(wr[0] + fu * 0.05 * H, wrL, wr[1] + fh * 0.05 * H, hd);
+          const dark = near ? 0 : 0.2;
+          const top2 = shade(tint(L.top), dark);
+          const skin2 = shade(skin, dark);
+          // Shoulder cap in the shirt.
+          ctx.fillStyle = top2;
+          ctx.beginPath();
+          ctx.arc(a[0], a[1], 0.04 * H * L.bulk, 0, Math.PI * 2);
+          ctx.fill();
+          if (L.sleeves === "none") {
+            ctx.fillStyle = skin2;
+            bone(ctx, a, e, 0.034 * H * L.bulk, 0.026 * H);
+          } else if (L.sleeves === "short") {
+            const mid = [lerp(a[0], e[0], 0.45), lerp(a[1], e[1], 0.45)];
+            ctx.fillStyle = top2;
+            bone(ctx, a, mid, 0.04 * H * L.bulk, 0.034 * H * L.bulk);
+            ctx.fillStyle = skin2;
+            bone(ctx, mid, e, 0.029 * H * L.bulk, 0.025 * H);
+          } else {
+            ctx.fillStyle = top2;
+            bone(ctx, a, e, 0.036 * H * L.bulk, 0.028 * H);
+          }
+          ctx.fillStyle = L.sleeves === "long" ? top2 : skin2;
+          bone(ctx, e, w, 0.026 * H, 0.02 * H);
+          ctx.fillStyle = skin2;
+          bone(ctx, w, hand, 0.022 * H, 0.016 * H);
+          if (side === 1) state.hand = [hand[0], hand[1]];
+          if (o.prop === "mate" && side === -1) drawMate(ctx, hand, tint);
+          if (o.prop === "chair" && side === -1 && sit < 0.5) drawFoldedChair(ctx, hand, tint);
+          if (o.prop === "flashlight" && side === 1) {
+            ctx.fillStyle = "#fff6d0";
+            ctx.beginPath();
+            ctx.arc(hand[0], hand[1], 0.012 * H, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }]);
+      }
+
+      if (sit > 0.01 && o.prop === "chair") drawChair(ctx, sit, heading, tint);
+      parts.sort((x, y) => x[0] - y[0]);
+      for (const part of parts) part[1]();
+    }
+
+    function drawHead(ctx, neckBase, headF, headH, hd, tint, skin) {
+      const c = Math.cos(hd);
+      const s = Math.sin(hd);
+      const P = (f, l, h) => project(headF + f * H, l * H, headH + h * H, hd);
+      const across = (rf, rl) => Math.sqrt((rf * H * c) ** 2 + (rl * H * s) ** 2);
+      // Neck.
+      const n0 = project(neckBase[0], 0, neckBase[1] - 0.01 * H, hd);
+      const n1 = P(-0.01, 0, -0.06);
+      ctx.fillStyle = shade(skin, 0.08);
+      bone(ctx, n0, n1, 0.032 * H, 0.03 * H);
+      const hairColor = tint(L.hair);
+      const facing = s; // > 0: the face turns toward the camera
+      // Long hair hangs behind the head.
+      if (L.hairStyle === "long") {
+        const q = P(-0.035, 0, -0.03);
+        ctx.fillStyle = hairColor;
+        ctx.beginPath();
+        ctx.ellipse(q[0], q[1], across(0.05, 0.055), 0.08 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const center = P(0, 0, 0);
+      ctx.fillStyle = skin;
+      ctx.beginPath();
+      ctx.ellipse(center[0], center[1], across(0.058, 0.05), 0.067 * H, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Jaw and chin, a bit forward.
+      const chin = P(0.02, 0, -0.045);
+      ctx.beginPath();
+      ctx.ellipse(chin[0], chin[1], across(0.04, 0.038), 0.03 * H, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Nose: shows in profile and three-quarters.
+      if (Math.abs(c) > 0.2 || facing > 0) {
+        const nose = P(0.06, 0, -0.006);
+        ctx.fillStyle = shade(skin, 0.08);
+        ctx.beginPath();
+        ctx.ellipse(nose[0], nose[1], Math.max(0.012 * H * Math.abs(c), 0.008 * H), 0.012 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Ear on the side facing the camera.
+      const earSide = c >= 0 ? 1 : -1;
+      const ear = P(-0.004, 0.05 * earSide, 0.0);
+      if (ear[2] > -0.01 * H && L.hairStyle !== "long") {
+        ctx.fillStyle = shade(skin, 0.12);
+        ctx.beginPath();
+        ctx.ellipse(ear[0], ear[1], 0.01 * H, 0.016 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Eyes: when the face shows.
+      for (const side of [1, -1]) {
+        const e = P(0.05, 0.021 * side, 0.01);
+        const vis = 0.6 * s + 0.8 * c * side * 0.5;
+        if (vis > 0.05 || (Math.abs(c) > 0.6 && side === earSide)) {
+          ctx.fillStyle = "#2a1d16";
+          ctx.beginPath();
+          ctx.arc(e[0], e[1], 0.0065 * H, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Hair on top and at the back.
+      if (L.hairStyle !== "bald") {
+        const q = P(-0.012, 0, 0.022);
+        ctx.fillStyle = hairColor;
+        ctx.beginPath();
+        ctx.ellipse(q[0], q[1], across(0.056, 0.052), 0.05 * H, 0, Math.PI * (facing >= 0 ? 1.0 : 0.95), Math.PI * (facing >= 0 ? 2.0 : 2.05));
+        ctx.fill();
+        const back = P(-0.03, 0, 0.0);
+        if (back[2] < center[2] + 0.02 * H || Math.abs(c) > 0.3) {
+          ctx.beginPath();
+          ctx.ellipse(back[0], back[1], across(0.032, 0.05), 0.055 * H, 0, 0, Math.PI * 2);
+          ctx.globalAlpha *= facing > 0.6 ? 0 : 1;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        if (L.hairStyle === "bun") {
+          const bun = P(-0.05, 0, 0.045);
+          ctx.beginPath();
+          ctx.arc(bun[0], bun[1], 0.024 * H, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Hats.
+      if (L.hat === "cap") {
+        ctx.fillStyle = tint(L.hatColor);
+        const dome = P(-0.004, 0, 0.03);
+        ctx.beginPath();
+        ctx.ellipse(dome[0], dome[1], across(0.06, 0.054), 0.042 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        const b0 = P(0.04, 0, 0.03);
+        const b1 = P(0.11, 0, 0.022);
+        bone(ctx, b0, b1, 0.012 * H, 0.01 * H);
+      } else if (L.hat === "sunhat" || L.hat === "bucket") {
+        const R = (L.hat === "sunhat" ? 0.12 : 0.078) * H;
+        const brim = P(0, 0, 0.035);
+        ctx.fillStyle = tint(L.hat === "sunhat" ? "#d9c38b" : L.hatColor);
+        ctx.beginPath();
+        ctx.ellipse(brim[0], brim[1], R, Math.max(R * K * 1.6, 0.012 * H), 0, 0, Math.PI * 2);
+        ctx.fill();
+        const crown = P(0, 0, 0.045);
+        ctx.beginPath();
+        ctx.ellipse(crown[0], crown[1], across(0.056, 0.054), 0.04 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawMate(ctx, hand, tint) {
+      ctx.fillStyle = tint("#8a5a2b");
+      ctx.beginPath();
+      ctx.ellipse(hand[0], hand[1] - 0.02 * H, 0.02 * H, 0.025 * H, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = tint("#c9c9c9");
+      ctx.lineWidth = 0.005 * H;
+      ctx.beginPath();
+      ctx.moveTo(hand[0], hand[1] - 0.04 * H);
+      ctx.lineTo(hand[0] + 0.01 * H, hand[1] - 0.07 * H);
+      ctx.stroke();
+      ctx.fillStyle = tint("#3c6e47");
+      ctx.fillRect(hand[0] - 0.09 * H, hand[1] - 0.13 * H, 0.032 * H, 0.11 * H);
+    }
+
+    function drawFoldedChair(ctx, hand, tint) {
+      ctx.fillStyle = tint("#2e86ab");
+      ctx.beginPath();
+      ctx.moveTo(hand[0] - 0.02 * H, hand[1] + 0.01 * H);
+      ctx.lineTo(hand[0] - 0.12 * H, hand[1] + 0.2 * H);
+      ctx.lineTo(hand[0] - 0.08 * H, hand[1] + 0.21 * H);
+      ctx.lineTo(hand[0] + 0.01 * H, hand[1] + 0.02 * H);
+      ctx.fill();
+      ctx.strokeStyle = tint("#cfcfcf");
+      ctx.lineWidth = 0.008 * H;
+      ctx.beginPath();
+      ctx.moveTo(hand[0], hand[1]);
+      ctx.lineTo(hand[0] - 0.13 * H, hand[1] + 0.23 * H);
+      ctx.stroke();
+    }
+
+    function drawChair(ctx, sit, hd, tint) {
+      ctx.globalAlpha = sit;
+      const P = (f, l, h) => project(f * H, l * H, h * H, hd);
+      ctx.strokeStyle = tint("#cfcfcf");
+      ctx.lineWidth = 0.009 * H;
+      ctx.beginPath();
+      for (const l of [-0.08, 0.08]) {
+        const a = P(-0.12, l, 0);
+        const b = P(0.1, l, 0.25);
+        const c = P(0.12, l, 0);
+        const d = P(-0.1, l, 0.25);
+        const e = P(-0.16, l, 0.52);
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.moveTo(c[0], c[1]);
+        ctx.lineTo(d[0], d[1]);
+        ctx.lineTo(e[0], e[1]);
+      }
+      ctx.stroke();
+      ctx.fillStyle = tint("#2e86ab");
+      const s1 = P(-0.12, -0.08, 0.25);
+      const s2 = P(0.1, -0.08, 0.25);
+      const s3 = P(0.1, 0.08, 0.25);
+      const s4 = P(-0.16, 0.08, 0.52);
+      const s5 = P(-0.16, -0.08, 0.52);
+      ctx.beginPath();
+      ctx.moveTo(s1[0], s1[1]);
+      ctx.lineTo(s2[0], s2[1]);
+      ctx.lineTo(s3[0], s3[1]);
+      ctx.lineTo(s4[0], s4[1]);
+      ctx.lineTo(s5[0], s5[1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    return { step, draw, legs, look: L, get hand() { return state.hand; }, get phase() { return state.phase; }, strideFor };
+  }
+
+  FM.human = { create, randomLook, foot, reach, K };
+})(typeof self !== "undefined" ? self : this);

@@ -50,7 +50,8 @@ test("she moves continuously: no pops between frames over ten minutes", () => {
   let state = "watching_sea";
   let interest = null;
   const env = { estelita: state, waves: 0.5, bpm: 84, light: 1, life: { interest: () => interest } };
-  const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 12, hlF: 12 };
+  // Paws swing fast in a lope (about 12 units a frame at 2.5 m/s); a pop or a teleport is far bigger.
+  const limits = { x: 14, y: 6, heading: 0.2, hipH: 5, tilt: 0.12, neck: 0.25, head: 0.25, tail: 0.3, flF: 20, hlF: 20 };
   let prev = dog.sample();
   const ctx = fakeContext();
   for (let i = 0; i < 30 * 600; i++) {

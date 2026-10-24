@@ -23,7 +23,7 @@ function fakeDog() {
 }
 
 function simulate(period, minutes, seed) {
-  const FM = load(["estelita.js", "life.js"]);
+  const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(seed) });
   const dog = fakeDog();
   const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
@@ -83,8 +83,42 @@ test("nothing is scripted: different luck, different arrivals", () => {
   assert.notDeepEqual(a.slice(0, 6), b.slice(0, 6));
 });
 
+test("nobody walks through anybody: footprints never overlap, even with the beach full", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(8) });
+  const dog = FM.estelita.create({ random: seeded(9) });
+  FM.life.setDensity(2);
+  const states = ["trotting", "chasing_foam", "watching_sea", "sitting", "trotting"];
+  const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  let worst = 0;
+  let checks = 0;
+  for (let i = 0; i < 30 * 60 * 4; i++) {
+    const t = i * FRAME;
+    if (i % (30 * 20) === 0) {
+      env.estelita = states[(i / (30 * 20)) % states.length];
+      for (const k of ["dog", "leash", "person", "jogger", "person_greets", "mate"]) if (i % (30 * 40) === 0) FM.life.trigger(k);
+    }
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    const bodies = life.obstacles();
+    const me = dog.info();
+    bodies.push({ id: "estelita", x: me.x, y: me.y, r: me.r });
+    for (let a = 0; a < bodies.length; a++) {
+      for (let b = a + 1; b < bodies.length; b++) {
+        const ga = FM.space.toGround(bodies[a].x, bodies[a].y);
+        const gb = FM.space.toGround(bodies[b].x, bodies[b].y);
+        const overlap = bodies[a].r + bodies[b].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z);
+        worst = Math.max(worst, overlap);
+        checks++;
+      }
+    }
+  }
+  assert.ok(checks > 1000, `pairs checked: ${checks}`);
+  assert.ok(worst < 0.08, `deepest overlap ${worst.toFixed(3)} m`);
+});
+
 test("dev API: trigger, density and clear", () => {
-  const FM = load(["estelita.js", "life.js"]);
+  const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(4) });
   const dog = fakeDog();
   const env = { period: "day", waves: 0.5, light: 1 };

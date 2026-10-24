@@ -241,10 +241,12 @@
 
     const P = palette(now);
     const period = clock.palette(state.target.time_of_day, clock.argentinaHour());
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life };
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
-    beach.draw(ctx, P, t, state.waves);
+    beach.draw(ctx, P, t, state.waves, { umbrella: false });
+    life.draw(ctx, t, env, "shadows");
+    estelita.drawShadow(ctx);
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);

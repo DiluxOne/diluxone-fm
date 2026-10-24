@@ -27,8 +27,8 @@
   const HIND = [34, 33]; // hip→stifle, stifle→hock
   const FRONT_PLANE = 8; // lateral offset of the front legs
   const HIND_PLANE = 9;
-  const HEAD_SCALE = 1.32;
-  const NECK_LENGTH = 24;
+  const HEAD_SCALE = 1.25;
+  const NECK_LENGTH = 20;
 
   // Body cross-sections along the spine: [s, center height, vertical radius, lateral radius], hip at s = 0.
   // Deep chest, tucked waist, sloping croup.
@@ -51,10 +51,11 @@
     return out;
   })();
 
-  // Speeds in units per second of her own frame (about 1.3 px per unit near the camera).
-  const SPEED = { stroll: 34, trot: 62, run: 215 };
-  const ACCEL = { stroll: 60, trot: 90, run: 420 };
-  const DECEL = { stroll: 80, trot: 120, run: 380 };
+  // Speeds in units per second of her own frame (a unit is UNIT_M meters): a walk about 0.45 m/s, a slow trot
+  // about 0.95 m/s, a lope about 2.5 m/s.
+  const SPEED = { stroll: 70, trot: 150, run: 400 };
+  const ACCEL = { stroll: 140, trot: 260, run: 900 };
+  const DECEL = { stroll: 160, trot: 300, run: 800 };
   const TURN_RATE = { stroll: 2.6, trot: 2.3, run: 1.9 }; // rad/s while moving
   const PIVOT_RATE = 1.7; // rad/s turning on the spot
 
@@ -74,9 +75,9 @@
     hip: [-34, 84], tilt: 0, flex: 0,
     fl: [33, 0], fr: [27, 0], pastL: [-2, 12], pastR: [-2, 12],
     hl: [-40, 0], hr: [-34, 0], hockL: [-6, 26], hockR: [-6, 26],
-    neck: 1.0, pitch: 0.1, ears: 1, tail: 0.42, wrap: 0, wag: 0.3, tongue: 1,
+    neck: 0.78, pitch: 0.14, ears: 1, tail: 0.42, wrap: 0, wag: 0.3, tongue: 1,
   };
-  const ALERT = { ...STAND, neck: 1.18, pitch: 0.24, ears: 1.08, tail: 0.25, wag: 0.14, tongue: 0.8 };
+  const ALERT = { ...STAND, neck: 1.05, pitch: 0.24, ears: 1.08, tail: 0.25, wag: 0.14, tongue: 0.8 };
   // Sighthound sit: hindquarters tucked under her, hocks flat, paws just ahead of the hips, back sloping,
   // chest up, front legs straight; the tail goes down and curls forward along her side.
   const SIT = {
@@ -95,7 +96,26 @@
   };
   // Asleep: head down on the front paws, ears relaxed back, tail around her.
   const REST = { ...DOWN, neck: -1.05, pitch: -0.1, ears: 0.35, tail: 0.5, wrap: 1, wag: 0, tongue: 0 };
-  const STILL = { stand: STAND, alert: ALERT, sit: SIT, down: DOWN, rest: REST };
+  // Play bow: front down on the elbows, hindquarters up, tail high and wagging.
+  const BOW = {
+    ...STAND,
+    hip: [-34, 82], tilt: -0.42,
+    fl: [62, 0], fr: [55, 0], pastL: [-13, 2], pastR: [-13, 2],
+    neck: 0.25, pitch: 0.2, ears: 1.05, tail: -0.4, wag: 0.6, tongue: 1.2,
+  };
+  const STILL = { stand: STAND, alert: ALERT, sit: SIT, down: DOWN, rest: REST, bow: BOW };
+
+  // What makes a dog look like itself on this rig. Estelita is the default; other dogs on the beach
+  // change coat, proportions, ears and tail (see FM.estelita.BREEDS).
+  const ESTELITA = {
+    coat: COAT, legs: 1, bulk: 1, snout: 1, ears: "up", earSize: 1, tail: "thin", tailWidth: 1,
+    toes: true, stripe: true, muzzle: "grey", eyes: "#c98a3a", chest: null, withers: 0.68,
+  };
+
+  // Real size: her withers (top of the shoulders, standing) are SIZE.estelitaWithers meters high.
+  const WITHERS_UNITS = STAND.hip[1] + Math.max(...SECTIONS.filter((x) => x[0] >= 50 && x[0] <= 70).map((x) => x[1] + x[2]));
+  const UNIT_M = FM.space.SIZE.estelitaWithers / WITHERS_UNITS;
+  const FOOTPRINT = FM.space.FOOTPRINT.estelita; // meters
   const LOW = { sit: 1, down: 2, rest: 2 };
 
   // A paw during one gait cycle p in [0, 1): planted and sliding back at body speed while p < duty,
@@ -281,9 +301,26 @@
     ctx.fill();
   }
 
-  function colorsFor(light, wet) {
+  function colorsFor(light, wet, breed) {
     const mix = FM.beach.mixColor;
     const k = 1 - light;
+    const b = breed || ESTELITA;
+    if (b !== ESTELITA) {
+      const coat = mix(b.coat, "#1a2238", k * 0.55);
+      return {
+        white: mix("#f4f1ea", "#6d7488", k * 0.75),
+        pink: mix("#e07884", "#5a4250", k * 0.7),
+        mouth: mix("#5a1822", "#2a1418", k * 0.6),
+        earPink: mix("#c98b88", "#3e2c34", k * 0.7),
+        grey: b.muzzle ? mix(b.muzzle, "#1a2238", k * 0.55) : coat,
+        honey: mix(b.eyes || "#3a2414", "#1a1410", k * 0.5),
+        sheen: `rgba(255,255,255,${0.07 * (0.4 + 0.6 * light)})`,
+        coat,
+        far: mix(coat, "#000000", 0.28),
+        light: mix(coat, "#ffffff", 0.08),
+        chest: b.chest ? mix(b.chest, "#6d7488", k * 0.75) : null,
+      };
+    }
     return {
       white: mix("#f4f1ea", "#6d7488", k * 0.75),
       pink: mix("#e07884", "#5a4250", k * 0.7),
@@ -293,7 +330,9 @@
       honey: mix("#c98a3a", "#5d4528", k * 0.6),
       sheen: `rgba(255,255,255,${(0.08 + 0.26 * wet) * (0.4 + 0.6 * light)})`,
       coat: mix(COAT, COAT_WET, wet),
+      far: COAT_FAR,
       light: mix(COAT_LIGHT, "#191919", wet),
+      chest: null,
     };
   }
 
@@ -301,7 +340,9 @@
 
   // The head as a small 3D model: f along the snout, l across, h up; origin at the end of the neck.
   // face: { heading, pitch, roll, ears: [l+, l-], tongue, pant, jaw, eyelid, widen }
-  function drawHead(ctx, ox, oy, face, colors) {
+  function drawHead(ctx, ox, oy, face, colors, breed) {
+    const B = breed || ESTELITA;
+    const SN = B.snout;
     const c = Math.cos(face.heading);
     const s = Math.sin(face.heading);
     const cp = Math.cos(face.pitch);
@@ -327,10 +368,23 @@
       const base = P(-2, 6.5 * side, 10);
       const ears = face.ears[side === 1 ? 0 : 1];
       const nearer = side === 1 ? base[2] >= otherEar : base[2] > P(-2, 6.5, 10)[2];
-      const tip = P(-6 - 20 * (1 - ears), (9 + 8 * (1 - ears)) * side, 10 + 32 * Math.min(1.08, 0.55 + 0.45 * ears));
-      // Inner side shows when the ear's opening (forward and a bit outward) faces the camera.
-      const facing = 0.8 * s + 0.6 * c * side;
-      parts.push([base[2] - 1, () => drawEar(ctx, base, tip, facing, colors, nearer ? colors.coat : COAT_FAR)]);
+      const z = B.earSize;
+      let tip;
+      let facing;
+      if (B.ears === "flop") {
+        // Drop ears hang beside the head and swing a little.
+        tip = P(-3 + 4 * (1 - ears), (9 + 3 * ears) * side, 10 - 22 * z);
+        facing = -1;
+      } else if (B.ears === "semi") {
+        tip = P(3 - 12 * (1 - ears), (9 + 6 * (1 - ears)) * side, 10 + 15 * z * Math.min(1.08, 0.55 + 0.45 * ears));
+        facing = 0.5 * (0.8 * s + 0.6 * c * side);
+      } else {
+        tip = P(-6 - 20 * (1 - ears), (9 + 8 * (1 - ears)) * side, 10 + 25 * z * Math.min(1.08, 0.55 + 0.45 * ears));
+        // Inner side shows when the ear's opening (forward and a bit outward) faces the camera.
+        facing = 0.8 * s + 0.6 * c * side;
+      }
+      const earDepth = B.ears === "flop" ? base[2] + 0.5 : base[2] - 1;
+      parts.push([earDepth, () => drawEar(ctx, base, tip, facing, colors, nearer ? colors.coat : colors.far, B.ears === "flop")]);
     }
 
     parts.push([2 * s * cp, () => {
@@ -358,7 +412,7 @@
       ctx.fill();
       if (face.tongue > 0.05) {
         const drop = face.tongue * (5 + 3 * face.pant) + face.jaw * 0.35;
-        const a = P(22, 1.5, -3.5);
+        const a = P(10 + 12 * SN, 1.5, -3.5);
         const hw = (2.6 * Math.abs(c) + 2.8 * Math.abs(s) + 0.6) * S * face.widen;
         ctx.fillStyle = colors.pink;
         ctx.beginPath();
@@ -371,12 +425,13 @@
       const jaw = [];
       for (let f = 10; f <= 37; f += 4.5) {
         const u = (f - 10) / 27;
+        const fs = 10 + (f - 10) * SN;
         const h = -5.4 + u * 1.2 - (f - 8) * jawAngle;
         const rh = lerp(2.4, 1.4, u);
-        jaw.push({ top: P(f, 0, h + rh), bot: P(f, 0, h - rh), c: P(f, 0, h), rx: lerp(4, 2.2, u) * Math.abs(s) * S * face.widen, ry: rh * S });
+        jaw.push({ top: P(fs, 0, h + rh), bot: P(fs, 0, h - rh), c: P(fs, 0, h), rx: lerp(4, 2.2, u) * Math.abs(s) * S * face.widen, ry: rh * S });
       }
       tube(ctx, jaw, [0, 1.4 * S]);
-      const chin = P(20, 0, -6.4 - 12 * jawAngle);
+      const chin = P(10 + 10 * SN, 0, -6.4 - 12 * jawAngle);
       ctx.fillStyle = colors.grey;
       ctx.beginPath();
       blob(ctx, chin[0], chin[1], Math.max(across(5.5, 3.5), 1), 1.7 * S, 0);
@@ -388,17 +443,18 @@
       const snout = [];
       for (let f = 8; f <= 42; f += 4.25) {
         const u = (f - 8) / 34;
+        const fs = 8 + (f - 8) * SN;
         const h = lerp(1.6, -0.6, u);
-        const rh = lerp(6.3, 2.9, u);
-        snout.push({ top: P(f, 0, h + rh), bot: P(f, 0, h - rh), c: P(f, 0, h), rx: lerp(5, 2.6, u) * Math.abs(s) * S * face.widen, ry: rh * S });
+        const rh = lerp(6.3, 2.9, u) * (B === ESTELITA ? 1 : 1.3);
+        snout.push({ top: P(fs, 0, h + rh), bot: P(fs, 0, h - rh), c: P(fs, 0, h), rx: lerp(5, 2.6, u) * Math.abs(s) * S * face.widen * (B === ESTELITA ? 1 : 1.35), ry: rh * S });
       }
       tube(ctx, snout, [0, 2.9 * S]);
-      const m = P(35, 0, -0.4);
+      const m = P(8 + 27 * SN, 0, -0.4);
       ctx.fillStyle = colors.grey;
       ctx.beginPath();
       blob(ctx, m[0], m[1], Math.max(across(7.5, 4.4), 1), 3.4 * S, 0);
       ctx.fill();
-      const n = P(43.6, 0, 0);
+      const n = P(8 + 35.6 * SN, 0, 0);
       ctx.fillStyle = "#050505";
       ctx.beginPath();
       blob(ctx, n[0], n[1], Math.max(across(3, 3.3), 1.6 * S), 2.5 * S, 0);
@@ -421,19 +477,24 @@
     for (const part of parts) part[1]();
   }
 
-  function drawEar(ctx, base, tip, facing, colors, coat) {
+  function drawEar(ctx, base, tip, facing, colors, coat, drop) {
     const dx = tip[0] - base[0];
     const dy = tip[1] - base[1];
     const len = Math.hypot(dx, dy);
-    const w = (5.2 + 3.2 * Math.abs(facing)) * HEAD_SCALE;
+    const w = (drop ? 6.5 : 5.2 + 3.2 * Math.abs(facing)) * HEAD_SCALE;
     ctx.save();
     ctx.translate(base[0], base[1]);
     ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
     ctx.fillStyle = coat;
     ctx.beginPath();
     ctx.moveTo(-w, 2);
-    ctx.quadraticCurveTo(-w * 1.05, -len * 0.45, -0.6, -len);
-    ctx.quadraticCurveTo(w * 0.95, -len * 0.48, w, 1.5);
+    if (drop) {
+      ctx.quadraticCurveTo(-w * 1.25, -len * 0.7, 0, -len);
+      ctx.quadraticCurveTo(w * 1.2, -len * 0.7, w, 1.5);
+    } else {
+      ctx.quadraticCurveTo(-w * 1.05, -len * 0.45, -0.6, -len);
+      ctx.quadraticCurveTo(w * 0.95, -len * 0.48, w, 1.5);
+    }
     ctx.closePath();
     ctx.fill();
     if (facing > 0) {
@@ -481,7 +542,19 @@
 
   // Draws her at the current transform (origin on the ground under her center, her units).
   // v: { hipHeading, shoulderHeading, neckHeading, headHeading, ... } from update().
-  function drawDog(ctx, pose, v, colors) {
+  function drawDog(ctx, pose0, v, colors, breed) {
+    const B = breed || ESTELITA;
+    const LS = B.legs;
+    const BK = B.bulk;
+    // Shorter legs lower everything above them; paw lifts and hocks shrink with them.
+    const pose = LS === 1 ? pose0 : {
+      ...pose0,
+      hip: [pose0.hip[0], pose0.hip[1] * LS],
+      fl: [pose0.fl[0], pose0.fl[1] * LS], fr: [pose0.fr[0], pose0.fr[1] * LS],
+      hl: [pose0.hl[0], pose0.hl[1] * LS], hr: [pose0.hr[0], pose0.hr[1] * LS],
+      pastL: [pose0.pastL[0] * LS, pose0.pastL[1] * LS], pastR: [pose0.pastR[0] * LS, pose0.pastR[1] * LS],
+      hockL: [pose0.hockL[0] * LS, pose0.hockL[1] * LS], hockR: [pose0.hockR[0] * LS, pose0.hockR[1] * LS],
+    };
     const th = v.hipHeading;
     const ts = v.shoulderHeading;
     const ct = Math.cos(pose.tilt);
@@ -494,38 +567,36 @@
     const nearSign = Math.cos((th + ts) / 2) >= 0 ? 1 : -1;
     const parts = [];
 
-    // Shadow.
+    // Shadow (unless the scene draws all shadows first, on the ground under everyone).
     const mid = (th + ts) / 2;
-    ctx.fillStyle = "rgba(0,0,0,0.2)";
-    ctx.beginPath();
-    blob(ctx, 0, 0, 50 * Math.abs(Math.cos(mid)) + 14 + 10 * pose.flex, 5 + 34 * Math.abs(Math.sin(mid)) * K, 0);
-    ctx.fill();
+    if (!v.noShadow) shadow(ctx, mid, pose.flex);
 
     const shoulderSag = sag(SHOULDER[0], SHOULDER[1]);
 
     // Legs.
     for (const side of [1, -1]) {
       const near = side === nearSign;
-      const color = near ? colors.coat : COAT_FAR;
+      const color = near ? colors.coat : colors.far;
       const pawF = side === 1 ? pose.fl : pose.fr;
       const past = side === 1 ? pose.pastL : pose.pastR;
       const lf = FRONT_PLANE * side;
       const top = project(shoulderSag[0], lf, shoulderSag[1], ts);
       parts.push([top[2], () => {
         const carpus = [pawF[0] + past[0], pawF[1] + past[1]];
-        const [elbow, wrist] = solve(shoulderSag, carpus, FRONT[0], FRONT[1], -1);
+        const [elbow, wrist] = solve(shoulderSag, carpus, FRONT[0] * LS, FRONT[1] * LS, -1);
         const a = project(shoulderSag[0], lf, shoulderSag[1], ts);
         const b = project(elbow[0], lf, elbow[1], ts);
         const w = project(wrist[0], lf, wrist[1], ts);
         const p = project(pawF[0], lf, pawF[1], ts);
         ctx.fillStyle = color;
-        bone(ctx, a, b, near ? 8.5 : 7.5, 5);
-        bone(ctx, b, w, 4.4, 3.1);
-        bone(ctx, w, p, 3.3, 2.7);
+        const lw = Math.sqrt(BK);
+        bone(ctx, a, b, (near ? 8.5 : 7.5) * lw, 5 * lw);
+        bone(ctx, b, w, 4.4 * lw, 3.1 * lw);
+        bone(ctx, w, p, 3.3 * lw, 2.7 * lw);
         ctx.beginPath();
         ctx.arc(w[0], w[1], 3.3, 0, Math.PI * 2);
         ctx.fill();
-        toes(ctx, pawF, lf, ts, colors);
+        if (B.toes) toes(ctx, pawF, lf, ts, colors);
       }]);
 
       const pawH = side === 1 ? pose.hl : pose.hr;
@@ -534,7 +605,7 @@
       const hipTop = project(hip[0], lh, hip[1], th);
       parts.push([hipTop[2], () => {
         const hock = [pawH[0] + hockV[0], pawH[1] + hockV[1]];
-        const [stifle, hockEnd] = solve(hip, hock, HIND[0], HIND[1], 1);
+        const [stifle, hockEnd] = solve(hip, hock, HIND[0] * LS, HIND[1] * LS, 1);
         const a = project(hip[0], lh, hip[1], th);
         const b = project(stifle[0], lh, stifle[1], th);
         const k = project(hockEnd[0], lh, hockEnd[1], th);
@@ -542,14 +613,14 @@
         ctx.fillStyle = color;
         // Thigh: a rounded mass from the hip to the stifle (the haunch when she sits).
         ctx.beginPath();
-        blob(ctx, lerp(a[0], b[0], 0.45), lerp(a[1], b[1], 0.45), Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 + 6, 10.5, Math.atan2(b[1] - a[1], b[0] - a[0]));
+        blob(ctx, lerp(a[0], b[0], 0.45), lerp(a[1], b[1], 0.45), Math.hypot(b[0] - a[0], b[1] - a[1]) / 2 + 6, 10.5 * BK, Math.atan2(b[1] - a[1], b[0] - a[0]));
         ctx.fill();
-        bone(ctx, b, k, 4.8, 3.2);
+        bone(ctx, b, k, 4.8 * Math.sqrt(BK), 3.2 * Math.sqrt(BK));
         ctx.beginPath();
         ctx.arc(k[0], k[1], 3.4, 0, Math.PI * 2);
         ctx.fill();
         bone(ctx, k, p, 3.2, 2.7);
-        toes(ctx, pawH, lh, th, colors);
+        if (B.toes) toes(ctx, pawH, lh, th, colors);
         if (near) {
           ctx.fillStyle = colors.light;
           ctx.beginPath();
@@ -561,14 +632,16 @@
 
     // Tail.
     const tailBase = sag(-19, 9);
-    parts.push([project(tailBase[0], 0, tailBase[1], th)[2] - 2, () => drawTail(ctx, tailBase, pose, v, th, colors, nearSign)]);
+    parts.push([project(tailBase[0], 0, tailBase[1], th)[2] - 2, () => drawTail(ctx, tailBase, pose, v, th, colors, nearSign, B)]);
 
     // Body and neck as one silhouette of ellipsoids.
     const bodyMid = sag(30, 0);
     parts.push([project(bodyMid[0], 0, bodyMid[1], mid)[2], () => {
       ctx.fillStyle = colors.coat;
       const rings = [];
-      for (const [sv, hc, rv, rl] of SECTIONS) {
+      for (const [sv, hc, rv0, rl0] of SECTIONS) {
+        const rv = rv0 * (0.6 + 0.4 * BK);
+        const rl = rl0 * BK;
         const r = rv * (sv > 30 ? v.breath : 1);
         const q = sag(sv, hc);
         const hd = headingAt(q[0]);
@@ -593,7 +666,7 @@
           const d = project(a * Math.cos(e) - side * r * Math.sin(e), 0, a * Math.sin(e) + side * r * Math.cos(e), v.neckHeading);
           return [p0[0] + d[0], p0[1] + d[1]];
         };
-        neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * Math.abs(Math.sin(v.neckHeading)), ry: r });
+        neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * BK * Math.abs(Math.sin(v.neckHeading)), ry: r * (0.7 + 0.3 * BK) });
       }
       tube(ctx, neck, [9, 6]);
       const back = sag(30, 19);
@@ -609,6 +682,18 @@
     const facing = Math.sin(ts);
     parts.push([project(chest[0], 0, chest[1], ts)[2] + 0.5, () => {
       if (facing < -0.2) return;
+      if (!B.stripe) {
+        if (!colors.chest) return;
+        // A white chest patch instead of Estelita's stripe.
+        const p = project(chest[0] - 4 * Math.abs(Math.cos(ts)), 0, chest[1] + 2, ts);
+        ctx.fillStyle = colors.chest;
+        ctx.globalAlpha *= smoothstep(-0.35, -0.08, facing);
+        ctx.beginPath();
+        blob(ctx, p[0], p[1], 4 + 5 * clamp01(facing), 12 * BK, 0);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        return;
+      }
       const p = project(chest[0] - 2.4 * Math.abs(Math.cos(ts)), 0, chest[1], ts);
       const k = clamp01(facing);
       ctx.fillStyle = colors.white;
@@ -628,11 +713,19 @@
     const nd = project(NECK_LENGTH * Math.cos(v.neck), 0, NECK_LENGTH * Math.sin(v.neck), v.neckHeading);
     const hx = nb[0] + nd[0];
     const hy = nb[1] + nd[1];
-    parts.push([nb[2] + nd[2] + 6 * Math.sin(v.headHeading), () => drawHead(ctx, hx, hy, v.face, colors)]);
+    parts.push([nb[2] + nd[2] + 6 * Math.sin(v.headHeading), () => drawHead(ctx, hx, hy, v.face, colors, B)]);
 
     parts.sort((a, b) => a[0] - b[0]);
     for (const part of parts) part[1]();
     return [hx, hy];
+  }
+
+  // Soft shadow under a dog standing at the origin, her units.
+  function shadow(ctx, heading, flex) {
+    ctx.fillStyle = "rgba(0,0,0,0.2)";
+    ctx.beginPath();
+    blob(ctx, 0, 0, 50 * Math.abs(Math.cos(heading)) + 14 + 10 * (flex || 0), 5 + 34 * Math.abs(Math.sin(heading)) * K, 0);
+    ctx.fill();
   }
 
   function toes(ctx, pawAt, l, heading, colors) {
@@ -647,7 +740,11 @@
 
   // Long thin tail: a chain hanging from the croup, hooking up at the tip, wagging sideways and in the
   // plane, and curling forward along her side when it rests on the ground.
-  function drawTail(ctx, base, pose, v, heading, colors, nearSign) {
+  function drawTail(ctx, base, pose, v, heading, colors, nearSign, breed) {
+    const B = breed || ESTELITA;
+    const curl = B.tail === "curl";
+    const plume = B.tail === "plume";
+    const width = B.tailWidth * (plume ? 2.2 : 1);
     let f = base[0];
     let l = 0;
     let h = base[1];
@@ -656,7 +753,10 @@
     const segments = 8;
     for (let i = 0; i < segments; i++) {
       const k = i / (segments - 1);
-      const a = v.tail * (0.6 + 0.5 * k) + v.wag * 0.6 * k - 0.95 * k * k * (1 - pose.wrap);
+      // A curled tail is carried up over the back; a plume hangs in a soft curve.
+      const a = curl
+        ? -2.3 - 1.6 * k + v.wag * 0.5 * k
+        : (v.tail + (plume ? 0.25 : 0)) * (0.6 + 0.5 * k) + v.wag * 0.6 * k - (plume ? 0.5 : 0.95) * k * k * (1 - pose.wrap);
       let df = -Math.sin(a);
       let dl = v.wag * 0.8 * k;
       let dh = -Math.cos(a);
@@ -672,7 +772,10 @@
       l += (dl / n) * 9;
       h = Math.max(1.5, h + (dh / n) * 9);
       const p = project(f, l, h, heading);
-      bone(ctx, prev, p, 3.1 - 1.9 * (i / segments), 3.1 - 1.9 * ((i + 1) / segments));
+      const taper = plume ? 1.3 - Math.abs(0.5 - i / segments) : 3.1 - 1.9 * (i / segments);
+      const taper2 = plume ? 1.3 - Math.abs(0.5 - (i + 1) / segments) : 3.1 - 1.9 * ((i + 1) / segments);
+      bone(ctx, prev, p, taper * width * (plume ? 2.4 : 1), taper2 * width * (plume ? 2.4 : 1));
+      if (curl && i >= 5) break;
       prev = p;
     }
   }
@@ -689,15 +792,16 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawDrops(ctx, drops, colors) {
-    ctx.fillStyle = colors.white;
+  // Water drops (light blue-white) and foam bits (white), fading as they fly.
+  function drawDrops(ctx, drops, light) {
+    const water = `rgba(${Math.round(205 + 30 * light)},${Math.round(225 + 25 * light)},255,`;
     for (const d of drops) {
-      ctx.globalAlpha = Math.max(0, d.life) * 0.8;
+      const a = Math.max(0, Math.min(1, d.life)) * (d.foam ? 0.85 : 0.75);
+      ctx.fillStyle = d.foam ? `rgba(255,255,255,${a})` : `${water}${a})`;
       ctx.beginPath();
-      ctx.arc(d.x, d.y, 1.6, 0, Math.PI * 2);
+      ctx.arc(d.x, d.y, d.size || 1.6, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
   }
 
   // ---- behaviour ---------------------------------------------------------------------------------------
@@ -718,7 +822,7 @@
     const rnd = opts.random || Math.random;
     const sfx = opts.sfx || null;
     const dog = {
-      x: 790, y: 566, heading: -1.1, speed: 0, omega: 0, phase: 0, run: 0, gait: "trot",
+      x: 700, y: 600, heading: -1.1, speed: 0, omega: 0, phase: 0, run: 0, gait: "trot",
       still: { name: "alert", from: ALERT, k: 1, down: false }, stillPose: ALERT, pose: { ...ALERT },
       sleepTimer: 0, sleepDepth: { x: 0, v: 0 }, wet: 0, shake: 0, drops: [], exertion: 0,
       bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 },
@@ -728,6 +832,7 @@
       look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
+      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null,
     };
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
@@ -761,12 +866,14 @@
     function chooseGoal(state, t, env) {
       if (state === "sleeping") return { at: BED, face: Math.PI - 0.35, gait: "trot", still: "rest" };
       if (state === "sitting") {
-        const [x, y] = validSpot(dog.x + (rnd() - 0.5) * 160, dog.y + (rnd() - 0.3) * 60, t, env);
+        // Sit somewhere near, a little toward the camera so she reads well on a phone.
+        const [x, y] = validSpot(clamp(dog.x + (rnd() - 0.5) * 200, 500, 880), clamp(dog.y + 20 + rnd() * 50, 590, 668), t, env);
         return { at: [x, y], face: rnd() < 0.5 ? 0.62 : Math.PI - 0.62, gait: "stroll", still: "sit" };
       }
       if (state === "watching_sea") {
-        const x = 420 + rnd() * 560;
-        const [px, py] = validSpot(x, foamAt(x, t, env) + 40 + rnd() * 30, t, env);
+        // Stands on the sand a few meters back from the water, facing the sea.
+        const x = 480 + rnd() * 420;
+        const [px, py] = validSpot(x, 572 + rnd() * 48, t, env);
         return { at: [px, py], face: rnd() < 0.5 ? -1.15 : -Math.PI + 1.15, gait: "stroll", still: "alert" };
       }
       if (state === "chasing_foam") {
@@ -776,8 +883,66 @@
         return { at: [x, toSea ? foam + 20 : foam + 110 + rnd() * 50], face: null, gait: "run", still: "alert", hold: 1200 };
       }
       // trotting: wander the whole beach in depth along curved paths, with pauses.
-      const [x, y] = validSpot(200 + rnd() * 900, 500 + rnd() * 170, t, env);
+      const [x, y] = validSpot(200 + rnd() * 900, 505 + Math.pow(rnd(), 0.6) * 165, t, env);
       return { at: [x, y], face: null, gait: rnd() < 0.25 ? "stroll" : "trot", still: "stand", pause: 600 + rnd() * 3200 };
+    }
+
+    // Chasing the foam like the real Estelita: she runs after the water when it pulls back, then dashes side
+    // to side along the foam line biting at it (head lunges, snapping jaws, foam flying), with play bows in
+    // between; when a wave comes in she hops back and waits for the next one. All of it follows the real
+    // swash (FM.beach.shoreline / receding), so she bites where the foam is.
+    function playGoal(t, env, s) {
+      const P = dog.play || (dog.play = { mode: "approach", until: 0, x: clamp(dog.x, 300, 1000) });
+      const foamHere = foamAt(dog.x, t, env);
+      const receding = FM.beach.receding(t, env.waves);
+      const ppm = FM.space.ppm(dog.y);
+      const line = (x) => foamAt(x, t, env) + 16;
+      if (!receding && dog.y < foamHere + 55 && P.mode !== "retreat") {
+        P.mode = "retreat";
+        P.until = t + 1200;
+        P.x = clamp(dog.x + (rnd() - 0.5) * 90, 300, 1000);
+        dog.hopAt = t;
+      }
+      if (P.mode === "retreat") {
+        if (t > P.until && receding) P.mode = "approach";
+        return { at: [P.x, foamAt(P.x, t, env) + 105], face: null, gait: "run", still: "alert" };
+      }
+      if (P.mode === "approach") {
+        if (Math.abs(dog.y - line(dog.x)) < 12 && Math.abs(dog.x - P.x) < 20) P.mode = "pick";
+        return { at: [P.x, line(P.x)], face: null, gait: "run", still: "alert" };
+      }
+      if (P.mode === "pick") {
+        const r = rnd();
+        if (r < 0.55) {
+          P.mode = "dash";
+          P.x = clamp(dog.x + (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.0) * ppm, 300, 1000);
+        } else if (r < 0.87) {
+          P.mode = "bite";
+          P.until = t + 700 + rnd() * 700;
+          scheduleSnaps(t + 80, 2 + Math.floor(rnd() * 2));
+        } else {
+          P.mode = "bow";
+          P.until = t + 1000 + rnd() * 700;
+        }
+      }
+      if (P.mode === "dash") {
+        if (Math.abs(dog.x - P.x) < 10) {
+          P.mode = "bite";
+          P.until = t + 600 + rnd() * 600;
+          scheduleSnaps(t, 1 + Math.floor(rnd() * 2));
+        }
+        return { at: [P.x, line(P.x)], face: null, gait: "run", still: "alert" };
+      }
+      if (t > P.until) P.mode = "pick";
+      return { at: [dog.x, line(dog.x)], face: null, gait: "trot", still: P.mode === "bow" ? "bow" : "alert" };
+    }
+
+    function scheduleSnaps(at, n) {
+      let when = at;
+      for (let i = 0; i < n; i++) {
+        dog.snaps.push({ at: when, side: rnd() < 0.5 ? -1 : 1, fired: false });
+        when += 260 + rnd() * 160;
+      }
     }
 
     function setStill(name) {
@@ -793,7 +958,10 @@
         if (action === "bark") scheduleBarks(t, 2);
         else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
         else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
-        else if (action === "shake") dog.shake = 1.1;
+        else if (action === "shake") {
+          dog.shake = 1.1;
+          dog.shakeWet = dog.wet > 0.3;
+        }
         else if (action === "sniff") dog.sniffUntil = t + 3200;
         else if (action === "sit" || action === "lie_down") {
           dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
@@ -853,7 +1021,10 @@
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
       } else if (interest && interest.kind === "bird" && t < dog.chaseUntil) {
         goal = { at: [interest.x, interest.y + 6], face: null, gait: "run", still: "alert" };
+      } else if (state === "chasing_foam") {
+        goal = playGoal(t, env, scaleAt(dog.y));
       }
+      if (state !== "chasing_foam") dog.play = null;
 
       const s = scaleAt(dog.y);
       const gdx = (goal.at[0] - dog.x) / s;
@@ -892,9 +1063,31 @@
       // ---- steering: curved paths with a limited turning rate ----------------------------------------
       const wantsToMove = !arrived;
       if (wantsToMove) setStill("stand");
-      const ready = dog.still.name === "stand" && dog.still.k > 0.8 && dog.sleepDepth.x < 0.2;
+      const ready = dog.still.name === "stand" && dog.still.k > 0.95 && dog.sleepDepth.x < 0.2;
       const gait = goal.gait;
-      const desiredHeading = Math.atan2(gdz, gdx);
+      let desiredHeading = Math.atan2(gdz, gdx);
+
+      // Nobody is invisible: steer around whoever is ahead (sidestep), slow down when about to touch.
+      // The person she is going to greet is her goal, so she only keeps a polite distance from them.
+      let room = 1;
+      const others = env.life && env.life.obstacles ? env.life.obstacles() : [];
+      if (others.length) {
+        const me = FM.space.toGround(dog.x, dog.y);
+        const greeter = interest && interest.kind === "greet" ? interest.id : null;
+        for (const o of others) {
+          const g = FM.space.toGround(o.x, o.y);
+          const d = Math.hypot(g.X - me.X, g.Z - me.Z);
+          const touch = FOOTPRINT + o.r;
+          if (d > touch + 1.6) continue;
+          const toIt = Math.atan2((o.y - dog.y) / (K * s), (o.x - dog.x) / s);
+          const diff = angleTo(desiredHeading, toIt);
+          if (o.id !== greeter && Math.abs(diff) < 1.25 && dist > 6) {
+            const w = clamp01((touch + 1.6 - d) / 1.6);
+            desiredHeading -= (Math.sign(diff) || 1) * w * (1.25 - Math.abs(diff)) * 1.1;
+          }
+          if (Math.abs(angleTo(dog.heading, toIt)) < 1.1) room = Math.min(room, clamp01((d - touch) / 0.5));
+        }
+      }
       let omega = 0;
       let desiredSpeed = 0;
       if (wantsToMove && ready) {
@@ -902,7 +1095,7 @@
         const rate = dog.speed < 8 ? PIVOT_RATE : TURN_RATE[gait];
         omega = clamp(err * 3, -rate, rate);
         // Slow down in tight turns, so she arcs instead of skidding.
-        desiredSpeed = Math.min(SPEED[gait], Math.sqrt(2 * DECEL[gait] * Math.max(0, dist - 3))) * clamp(Math.cos(err), 0.18, 1);
+        desiredSpeed = Math.min(SPEED[gait], Math.sqrt(2 * DECEL[gait] * Math.max(0, dist - 3))) * clamp(Math.cos(err), 0.18, 1) * room;
       } else if (!wantsToMove && goal.face !== null && goal.face !== undefined && dog.speed < 4) {
         // Settle into the final facing by pivoting on the spot.
         const err = angleTo(dog.heading, goal.face);
@@ -928,9 +1121,9 @@
 
       // Gait: the cycle follows the ground covered, plus the little steps of a pivot.
       // Trot and lope time their legs differently: shift between them gently.
-      dog.run = lerp(dog.run, clamp01((dog.speed - 110) / 80), 1 - Math.exp(-dt * 3));
-      const trotStride = 16 + 0.2 * Math.min(dog.speed, 70);
-      const runStride = 46;
+      dog.run = lerp(dog.run, clamp01((dog.speed - 200) / 120), 1 - Math.exp(-dt * 3));
+      const trotStride = 20 + 0.08 * Math.min(dog.speed, 200);
+      const runStride = 70;
       const stride = lerp(trotStride, runStride, dog.run);
       const duty = lerp(0.55, 0.38, dog.run);
       const pivotSteps = Math.abs(dog.omega) * 24 * dt;
@@ -983,6 +1176,25 @@
         bark += barkEnvelope(t, b.at);
       }
       if (asleep) bark = 0;
+      let snap = 0;
+      let snapSide = 0;
+      for (const sn of dog.snaps) {
+        const x = (t - sn.at) / 1000;
+        if (x < 0 || x > 0.3) continue;
+        const e = x < 0.09 ? x / 0.09 : Math.max(0, 1 - (x - 0.09) / 0.12);
+        if (e > snap) {
+          snap = e;
+          snapSide = sn.side;
+        }
+        if (!sn.fired && x > 0.1) {
+          // The jaws close on the foam: bits fly from her mouth.
+          sn.fired = true;
+          const m = dog.headScreen || [dog.x, dog.y - 40];
+          for (let i = 0; i < 7; i++) dog.drops.push({ foam: true, size: 1.2 + rnd(), x: m[0] + (rnd() - 0.5) * 10, y: m[1] + 6, vx: (rnd() - 0.5) * 140, vy: -40 - rnd() * 90, life: 0.9 });
+        }
+      }
+      if (dog.snaps.length && t > dog.snaps[dog.snaps.length - 1].at + 400) dog.snaps = [];
+      spring(dog.snapSide, snapSide * snap, dt, 60, 10);
       if (dog.barks.length && t > dog.barks[dog.barks.length - 1].at + 600) dog.barks = [];
       bark = Math.min(1, bark);
 
@@ -991,6 +1203,7 @@
       dog.wet = clamp01(dog.wet + (nearWater ? dt * 0.4 : -dt / 300));
       if (!nearWater && dog.wet > 0.55 && dog.speed < 5 && dog.shake <= 0 && state !== "chasing_foam") {
         dog.shake = 1.1;
+        dog.shakeWet = true;
         dog.wet -= 0.35;
       }
       if (dog.shake > 0) {
@@ -998,9 +1211,29 @@
         const env1 = Math.sin(Math.PI * (1 - dog.shake / 1.1));
         const k = Math.sin(dog.shake * 38) * env1;
         pose = { ...pose, tilt: pose.tilt + 0.05 * k, hip: [pose.hip[0] + 2 * k, pose.hip[1]] };
-        if (dog.drops.length < 24 && rnd() < 0.7) {
-          dog.drops.push({ x: dog.x + (rnd() - 0.5) * 70, y: dog.y - 70 - rnd() * 40, vx: (rnd() - 0.5) * 160, vy: -60 - rnd() * 80, life: 1 });
+        // Water flies off her coat radially from the body, in arcs; only after she has been in the sea.
+        if (dog.shakeWet && dog.drops.length < 36 && rnd() < 0.8) {
+          const s = scaleAt(dog.y);
+          const a = rnd() * Math.PI * 2;
+          const cx = dog.x + Math.cos(dog.heading) * 4 * s;
+          const cy = dog.y - (dog.pose.hip[1] + 6) * s;
+          const r = (12 + rnd() * 14) * s;
+          const speed = (110 + rnd() * 120) * Math.min(1.4, s);
+          dog.drops.push({ size: (1.2 + rnd() * 1.2) * Math.min(1.3, s), x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r * 0.7, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed * 0.6 - 60, life: 0.9 });
         }
+      }
+      if (dog.y < foamAt(dog.x, t, env) + 12 && dog.speed > 120 && dog.drops.length < 40 && rnd() < dt * 18) {
+        // Splashes at her paws while she runs in the shallows.
+        dog.drops.push({ size: 1.4, x: dog.x + (rnd() - 0.5) * 40 * scaleAt(dog.y), y: dog.y - 2, vx: (rnd() - 0.5) * 120, vy: -40 - rnd() * 60, life: 0.6 });
+      }
+      const hopK = (t - dog.hopAt) / 480;
+      if (hopK >= 0 && hopK < 1) {
+        const lift = Math.sin(Math.PI * hopK) * 12;
+        pose = {
+          ...pose, hip: [pose.hip[0], pose.hip[1] + lift],
+          fl: [pose.fl[0], pose.fl[1] + lift * 0.8], fr: [pose.fr[0], pose.fr[1] + lift * 0.8],
+          hl: [pose.hl[0], pose.hl[1] + lift * 0.6], hr: [pose.hr[0], pose.hr[1] + lift * 0.6],
+        };
       }
       for (const d of dog.drops) {
         d.vy += 380 * dt;
@@ -1025,7 +1258,7 @@
         headTarget = clamp(angleTo(v.shoulderHeading, toIt), -1.2, 1.2);
       } else if (moving > 0.2 && wantsToMove) headTarget = clamp(angleTo(dog.heading, desiredHeading) * 0.6, -0.6, 0.6);
       else if (t < dog.lookUntil) headTarget = dog.look;
-      spring(dog.headTurn, headTarget, dt, 20, 7.5);
+      spring(dog.headTurn, headTarget + dog.snapSide.x * 0.55, dt, 20, 7.5);
       v.headHeading = v.shoulderHeading + dog.headTurn.x;
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
@@ -1039,8 +1272,8 @@
       const alive = 0.025 * Math.sin(t / 1300) + 0.018 * Math.sin(t / 2170 + 1); // never quite still
       v.tail = spring(dog.tail, pose.tail - 0.25 * dog.excite.x, dt, 40, 7);
       v.wag = Math.sin(beat) * (pose.wag + 0.35 * dog.excite.x) * (1 - 0.6 * dog.run) * (1 - dog.sleepDepth.x);
-      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark, dt, 18, 7) + alive * 0.6;
-      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark, dt, 22, 8) + alive;
+      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark - 0.95 * snap, dt, 26, 8) + alive * 0.6;
+      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - 0.65 * snap, dt, 30, 9) + alive;
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
       spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt, dt, 14, 6);
 
@@ -1066,7 +1299,7 @@
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark, eyelid, widen: 1,
+        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)), eyelid, widen: 1,
       };
     }
 
@@ -1077,15 +1310,27 @@
       ctx.translate(dog.x, dog.y);
       ctx.scale(s, s);
       ctx.lineJoin = "round";
+      v.noShadow = true;
       const head = drawDog(ctx, dog.pose, v, colors);
       ctx.restore();
-      if (dog.drops.length) drawDrops(ctx, dog.drops, colors);
+      dog.headScreen = [dog.x + head[0] * s, dog.y + head[1] * s];
+      if (dog.drops.length) drawDrops(ctx, dog.drops, env.light);
       if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, dog.y + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
+    }
+
+    function drawShadow(ctx) {
+      const s = scaleAt(dog.y);
+      ctx.save();
+      ctx.translate(dog.x, dog.y);
+      ctx.scale(s, s);
+      shadow(ctx, (v.hipHeading + v.shoulderHeading) / 2, dog.pose.flex);
+      ctx.restore();
     }
 
     const api = {
       update,
       draw,
+      drawShadow,
       act(action) {
         if (!ACTIONS.includes(action)) return false;
         dog.actions.push(action);
@@ -1096,7 +1341,15 @@
       },
       // What the rest of the beach needs to know about her.
       info() {
-        return { x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3 };
+        return {
+          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3,
+          r: FOOTPRINT,
+          // The beach may push her out of someone's footprint (pixels).
+          nudge(dx, dy) {
+            dog.x += dx;
+            dog.y += dy;
+          },
+        };
       },
       // For tests: the numbers that must change smoothly from frame to frame.
       sample() {
@@ -1110,13 +1363,122 @@
     return api;
   }
 
-  // Depth: smaller near the water, bigger near the camera.
+  // Pixels per unit on ground row y, from the shared perspective (scene/space.js).
   function scaleAt(y) {
-    return 1.3 + (y - 600) * 0.0028;
+    return FM.space.ppm(y) * UNIT_M;
+  }
+
+  // Other dogs on the beach, on the same rig. withers in meters; the rest as in ESTELITA.
+  const BREEDS = {
+    lab: { ...ESTELITA, coat: "#c9a266", legs: 0.82, bulk: 1.35, snout: 0.85, ears: "flop", earSize: 0.9, tail: "thin", tailWidth: 1.7, toes: false, stripe: false, muzzle: null, eyes: "#3a2414", withers: 0.57 },
+    chocolate: { ...ESTELITA, coat: "#4a2f1c", legs: 0.82, bulk: 1.35, snout: 0.85, ears: "flop", earSize: 0.9, tail: "thin", tailWidth: 1.7, toes: false, stripe: false, muzzle: null, eyes: "#5a3a1c", withers: 0.57 },
+    golden: { ...ESTELITA, coat: "#d49a55", legs: 0.85, bulk: 1.3, snout: 0.88, ears: "flop", earSize: 1, tail: "plume", tailWidth: 1, toes: false, stripe: false, muzzle: null, eyes: "#3a2414", withers: 0.58 },
+    shepherd: { ...ESTELITA, coat: "#2b2622", legs: 0.92, bulk: 1.25, snout: 0.95, ears: "up", earSize: 0.85, tail: "plume", tailWidth: 0.9, toes: false, stripe: false, muzzle: "#b07a3c", eyes: "#3a2414", chest: "#b07a3c", withers: 0.62 },
+    street: { ...ESTELITA, coat: "#a8733f", legs: 0.9, bulk: 1.1, snout: 0.9, ears: "semi", earSize: 0.9, tail: "thin", tailWidth: 1.2, toes: false, stripe: false, muzzle: null, eyes: "#3a2414", chest: "#f1ece2", withers: 0.5 },
+    white: { ...ESTELITA, coat: "#efeae2", legs: 0.82, bulk: 1.15, snout: 0.8, ears: "semi", earSize: 0.85, tail: "curl", tailWidth: 1.3, toes: false, stripe: false, muzzle: null, eyes: "#2a1a10", withers: 0.45 },
+    terrier: { ...ESTELITA, coat: "#8a8a86", legs: 0.62, bulk: 1.05, snout: 0.7, ears: "semi", earSize: 0.8, tail: "curl", tailWidth: 1.2, toes: false, stripe: false, muzzle: "#b9b6ad", eyes: "#2a1a10", withers: 0.3 },
+    dachshund: { ...ESTELITA, coat: "#7a3f1d", legs: 0.42, bulk: 1.15, snout: 1.05, ears: "flop", earSize: 0.85, tail: "thin", tailWidth: 1.2, toes: false, stripe: false, muzzle: null, eyes: "#2a1a10", withers: 0.24 },
+  };
+
+  // Height of the withers in model units for a breed, standing.
+  function withersUnits(breed) {
+    return STAND.hip[1] * breed.legs + (WITHERS_UNITS - STAND.hip[1]) * (0.6 + 0.4 * breed.bulk);
+  }
+  // Model scale that makes a breed its real size in the shared units.
+  function breedScale(breed) {
+    return breed.withers / UNIT_M / withersUnits(breed);
+  }
+
+  // Another dog on the same rig and gait as Estelita, driven from outside (life.js): it gets a speed, a
+  // turning rate and where to look, and does its own legs, tail, ears, head and breathing.
+  function createRig(breed, random) {
+    const rnd = random || Math.random;
+    const st = {
+      phase: rnd(), run: 0, exertion: 0, pose: STAND, bend: { x: 0, v: 0 }, head: { x: 0, v: 0 },
+      neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
+      excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
+    };
+    const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
+    const scale = breedScale(breed);
+
+    // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm }
+    function update(dt, t, o) {
+      const speed = o.speed || 0;
+      st.run = lerp(st.run, clamp01((speed - 200) / 120), 1 - Math.exp(-dt * 3));
+      const trotStride = 20 + 0.08 * Math.min(speed, 200);
+      const runStride = 70;
+      const stride = lerp(trotStride, runStride, st.run);
+      const duty = lerp(0.55, 0.38, st.run);
+      st.phase = advance(st.phase, speed * dt + Math.abs(o.omega || 0) * 24 * dt, stride, duty);
+      const moving = clamp01(Math.max(speed / 22, Math.abs(o.omega || 0) / 1.2));
+      let pose = STAND;
+      if (moving > 0) {
+        const gaitPose = st.run > 0 ? mixPose(trot(st.phase, trotStride), gallop(st.phase, runStride), st.run) : trot(st.phase, trotStride);
+        pose = mixPose(STAND, gaitPose, ease(moving));
+      }
+      st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1]] };
+
+      spring(st.bend, clamp((o.omega || 0) * 0.32, -0.5, 0.5), dt, 30, 9);
+      v.shoulderHeading = o.heading + st.bend.x * 0.5;
+      v.hipHeading = o.heading - st.bend.x * 0.5;
+      spring(st.head, o.look === null || o.look === undefined ? 0 : clamp(o.look, -1.2, 1.2), dt, 18, 7);
+      v.headHeading = v.shoulderHeading + st.head.x;
+      v.neckHeading = v.shoulderHeading + st.head.x * 0.45;
+      const sniff = spring(st.sniff, o.sniff ? 1 : 0, dt, 10, 6);
+      spring(st.excite, o.excite || 0, dt, 6, 4);
+      st.exertion = clamp01(st.exertion + (speed / SPEED.run) * dt * 0.35 - dt * 0.03);
+      const beat = (t / 1000) * ((o.bpm || 84) / 60) * (1 + st.excite.x) * Math.PI;
+      const bob = moving * Math.cos(st.phase * Math.PI * 4);
+      v.tail = spring(st.tail, pose.tail - 0.25 * st.excite.x, dt, 40, 7);
+      v.wag = Math.sin(beat) * (pose.wag + 0.4 * st.excite.x) * (1 - 0.6 * st.run);
+      v.neck = pose.neck + spring(st.neckOff, -1.0 * sniff, dt, 18, 7) + 0.02 * Math.sin(t / 1300);
+      const pitch = pose.pitch + spring(st.pitchOff, -0.7 * sniff, dt, 22, 8);
+      if (t > st.twitchAt) {
+        st.ears[rnd() < 0.5 ? 0 : 1].v -= 9;
+        st.twitchAt = t + 2000 + rnd() * 4000;
+      }
+      const earTarget = pose.ears + 0.06 * bob + 0.04 * st.excite.x;
+      const breathRate = 0.35 + 2.4 * st.exertion + 0.6 * moving;
+      const breathPhase = Math.sin(t * 0.001 * breathRate * Math.PI * 2);
+      v.breath = 1 + (0.012 + 0.012 * st.exertion) * breathPhase;
+      if (t > st.blinkAt) {
+        st.lastBlink = t;
+        st.blinkAt = t + 2500 + rnd() * 4000;
+      }
+      v.face = {
+        heading: v.headHeading, pitch, roll: 0,
+        ears: [spring(st.ears[0], earTarget, dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
+        tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant: Math.max(0, breathPhase),
+        jaw: 1.2 + 1.2 * Math.max(0, breathPhase) * (0.3 + st.exertion), eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
+      };
+    }
+
+    // Draws it on ground point (x, y) with s screen pixels per shared unit; returns where its collar is.
+    function draw(ctx, x, y, s, light) {
+      const colors = colorsFor(light === undefined ? 1 : light, 0, breed);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s * scale, s * scale);
+      ctx.lineJoin = "round";
+      v.noShadow = true;
+      const head = drawDog(ctx, st.pose, v, colors, breed);
+      ctx.restore();
+      return [x + head[0] * s * scale, y + (head[1] + 8) * s * scale];
+    }
+
+    function drawShadow(ctx, x, y, s) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(s * scale, s * scale);
+      shadow(ctx, (v.hipHeading + v.shoulderHeading) / 2, st.pose.flex);
+      ctx.restore();
+    }
+
+    return { update, draw, drawShadow, scale };
   }
 
   // Model sheet: draws her in a still pose at any heading, for checking every view side by side.
-  function modelSheet(ctx, x, y, scale, poseName, heading, headTurn, light) {
+  function modelSheet(ctx, x, y, scale, poseName, heading, headTurn, light, breed) {
     const pose = STILL[poseName] || STAND;
     const v = {
       hipHeading: heading, shoulderHeading: heading, neckHeading: heading + (headTurn || 0) * 0.45,
@@ -1127,12 +1489,12 @@
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     ctx.lineJoin = "round";
-    drawDog(ctx, pose, v, colorsFor(light === undefined ? 1 : light, 0));
+    drawDog(ctx, pose, v, colorsFor(light === undefined ? 1 : light, 0, breed), breed);
     ctx.restore();
   }
 
   FM.estelita = {
-    create, scaleAt, K, modelSheet, ACTIONS,
+    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, withersUnits,
     act: (action) => Boolean(live && live.act(action)),
     gait: { paw, advance, trot, gallop },
   };

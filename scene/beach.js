@@ -457,9 +457,18 @@
     }
   }
 
+  // The yellow beach umbrella: drawn 172 px tall at scale 1, sized to UMBRELLA_M with the shared perspective,
+  // planted above the greetings card.
+  const UMBRELLA = [1080, 548];
+
   function drawUmbrella(ctx, P) {
-    const x = 1010;
-    const y = 652;
+    const base = UMBRELLA;
+    const k = (FM.space.ppm(base[1]) * FM.space.SIZE.umbrella) / 172;
+    ctx.save();
+    ctx.translate(base[0], base[1]);
+    ctx.scale(k, k);
+    const x = 0;
+    const y = 0;
     ctx.fillStyle = "rgba(0,0,0,0.14)";
     ctx.beginPath();
     ctx.ellipse(x - 26, y + 4, 70, 9, 0, 0, Math.PI * 2);
@@ -482,18 +491,20 @@
     ctx.quadraticCurveTo(x + 8, y - 166, x + 20, y - 150);
     ctx.quadraticCurveTo(x + 10, y - 132, x - 20, y - 130);
     ctx.fill();
+    ctx.restore();
   }
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier,
-    draw(ctx, P, t, waves) {
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, UMBRELLA, drawUmbrella,
+    // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
+    draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
       drawSea(ctx, P, t, waves);
       drawSand(ctx, P, t, waves);
       drawPier(ctx, P);
       drawDune(ctx, P, t);
-      drawUmbrella(ctx, P);
+      if (!options || options.umbrella !== false) drawUmbrella(ctx, P);
     },
   };
 })(typeof self !== "undefined" ? self : this);
