@@ -137,14 +137,31 @@
 
   // ---- audio -------------------------------------------------------------------------------------------
 
-  const startButton = document.getElementById("start-audio");
+  // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
+  // On air (autoplay flag, no params) it never shows.
+  const muteButton = document.getElementById("mute");
+  const devMode = params.get("panel") === "1" || window.top !== window;
+  function syncMute() {
+    const muted = !music.running() || Boolean(root.Tone && root.Tone.getDestination().mute);
+    muteButton.setAttribute("aria-pressed", String(muted));
+    muteButton.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+    muteButton.hidden = !devMode && music.running();
+  }
+  muteButton.addEventListener("click", async () => {
+    if (!music.running()) {
+      await music.start();
+      root.Tone.getDestination().mute = false;
+    } else {
+      root.Tone.getDestination().mute = !root.Tone.getDestination().mute;
+    }
+    syncMute();
+  });
   async function startAudio() {
     await music.start();
-    startButton.hidden = music.running();
+    syncMute();
   }
-  startButton.addEventListener("click", startAudio);
   startAudio();
-  setTimeout(() => (startButton.hidden = music.running()), 800);
+  setTimeout(syncMute, 800);
 
   // ---- loop --------------------------------------------------------------------------------------------
 
