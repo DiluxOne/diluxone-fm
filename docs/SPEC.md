@@ -1,127 +1,128 @@
-# DiluxOne FM · Especificación técnica v1
+# DiluxOne FM · Technical specification v1
 
-Documento de referencia para construir DiluxOne FM. Las decisiones de este documento ya están tomadas: no se reabren sin que Dilo lo pida. Las reglas permanentes del sistema viven en `AGENTS.md`.
+Reference document to build DiluxOne FM. The decisions in this document are made: they are not reopened unless Dilo asks. The permanent rules of the system live in `AGENTS.md`.
 
-## 1. Qué es
+## 1. What it is
 
-Un stream en vivo 24/7 en YouTube. Muestra una escena de playa de la costa atlántica (Mar de Ajó) dibujada con código, con música generativa en tiempo real. La protagonista es Estelita, la perrita de Dilo. El público pide cambios por el chat; cada 3 minutos el sistema junta los pedidos, Claude los agrupa y decide, y la escena, la música y el cartel cambian. El bot responde una vez por ronda en el chat.
+A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar de Ajó) drawn with code, with real-time generative music. The star is Estelita, Dilo's dog. The audience asks for changes in the chat, in any language; every 3 minutes the system gathers the requests, Claude groups them and decides, and the scene, the music and the banner change. The bot replies once per round in the chat.
 
-## 2. Decisiones tomadas
+## 2. Decisions made
 
-| Tema | Decisión |
+| Topic | Decision |
 |---|---|
-| Infraestructura | Una sola VM en Azure hace todo: escena, música, codificación, emisión y rondas |
-| Suscripción de Azure | `MVP 2026` (todos los recursos de la radio van ahí) |
-| Región | East US |
-| VM | `Standard_D2pls_v5` (2 vCPU ARM64, 4 GiB). No usar B-series: son de ráfaga y se quedan sin créditos con CPU sostenida |
-| Sistema operativo | Ubuntu 24.04 LTS ARM64 |
-| IP pública | SKU Standard con routing preference `Internet` (salida más barata) |
-| Disco | 32 GB StandardSSD_LRS |
-| Resolución | 1280×720 a 30 fps |
-| Video | H.264 (libx264, preset veryfast), 3000 kbps CBR, keyframe cada 2 s |
-| Audio | AAC 128 kbps, 44,1 kHz, estéreo |
-| Captura | Sin OBS. Chromium en Xvfb + PulseAudio + ffmpeg directo a RTMP |
-| Textos en pantalla | Capa HTML/CSS de la propia página de la escena |
-| Música | Tone.js (MIT) en el navegador |
-| Dibujo | Canvas 2D, resolución interna fija 1280×720 |
-| Cerebro | Claude Code headless (`claude -p`) con la suscripción de Dilo vía `CLAUDE_CODE_OAUTH_TOKEN`. Sin API key |
-| Modelo | `haiku` |
-| Controlador | Node.js 20+ con TypeScript |
-| Ronda | Cada 180 s, solo si hubo mensajes válidos. Tope 20 rondas por hora |
-| Chat | YouTube Data API v3: `liveChatMessages.streamList` para leer, `liveChatMessages.insert` para responder |
+| Infrastructure | A single Azure VM does everything: scene, music, encoding, streaming and rounds |
+| Azure subscription | `MVP 2026` (every resource of the radio goes there) |
+| Region | East US |
+| VM | `Standard_D2pls_v5` (2 ARM64 vCPU, 4 GiB). No B-series: they are burstable and run out of credits under sustained CPU |
+| Operating system | Ubuntu 24.04 LTS ARM64 |
+| Public IP | Standard SKU with routing preference `Internet` (cheapest egress) |
+| Disk | 32 GB StandardSSD_LRS |
+| Resolution | 1280×720 at 30 fps |
+| Video | H.264 (libx264, preset veryfast), 3000 kbps CBR, keyframe every 2 s |
+| Audio | AAC 128 kbps, 44.1 kHz, stereo |
+| Capture | No OBS. Chromium on Xvfb + PulseAudio + ffmpeg straight to RTMP |
+| On-screen text | HTML/CSS layer of the scene page itself |
+| Music | Tone.js (MIT) in the browser |
+| Drawing | Canvas 2D, fixed internal resolution 1280×720 |
+| Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
+| Model | `haiku` |
+| Controller | Node.js 20+ with TypeScript |
+| Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
+| Chat | YouTube Data API v3: `liveChatMessages.streamList` to read, `liveChatMessages.insert` to reply |
+| Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
-Costo estimado 24/7: unos US$ 128 por mes (VM US$ 50, salida US$ 73, disco e IP US$ 6). Claude queda dentro de la suscripción.
+Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and IP US$ 6). Claude stays within the subscription.
 
-## 3. Arquitectura
+## 3. Architecture
 
 ```
                          VM Standard_D2pls_v5 · East US
 ┌────────────────────────────────────────────────────────────────────────┐
-│  VIDEO (siempre encendido)                                             │
+│  VIDEO (always on)                                                     │
 │  scene/ ──http:8080──> Chromium kiosk (Xvfb :99, 1280x720)             │
 │                              │ audio → PulseAudio sink "fm"            │
 │                              ▼                                         │
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
-│  RONDAS (cada 180 s si hubo chat)                                      │
+│  ROUNDS (every 180 s if there was chat)                                │
 │  YouTube chat ──streamList──> controller/                              │
-│     filtro → ronda → claude -p (sin herramientas) → validación         │
-│        └──WebSocket :8081──> escena        └──insert──> YouTube chat   │
+│     filter → round → claude -p (no tools) → validation                 │
+│        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
-│  AUTOPILOTO: si el cerebro falla, la escena sigue con la grilla horaria│
+│  AUTOPILOT: if the brain fails, the scene follows the hourly schedule  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-Todos los puertos (8080, 8081) escuchan solo en `127.0.0.1`. La única entrada desde internet es SSH, restringido a la IP de Dilo.
+All ports (8080, 8081) listen only on `127.0.0.1`. The only way in from the internet is SSH, restricted to Dilo's IP.
 
-## 4. Componentes
+## 4. Components
 
-### 4.1 Escena (`scene/`)
+### 4.1 Scene (`scene/`)
 
-Página estática que se abre en Chromium. Tres capas apiladas:
+Static page opened in Chromium. Three stacked layers:
 
-1. **Canvas de fondo** (1280×720 internos, escalado por CSS): cielo, sol o luna, mar, olas, orilla con espuma, arena mojada y seca, médano con pasto, Estelita.
-2. **Capa HTML de overlay**: textos y gráficos que cambian con el chat.
-3. **Panel de debug**: solo visible con `?panel=1`. Sliders y botones para todos los parámetros. Nunca aparece en el stream.
+1. **Background canvas** (1280×720 internal, scaled with CSS): sky, sun or moon, sea, waves, shoreline with foam, wet and dry sand, dune with grass, the Mar de Ajó pier, a yellow beach umbrella, Estelita.
+2. **HTML overlay layer**: text and graphics that change with the chat.
+3. **Debug panel**: only visible with `?panel=1`. Sliders and buttons for every parameter. It never appears on the stream.
 
-**Parámetros de la escena** (los mismos del contrato de la ronda):
+**Scene parameters** (the same as the round contract):
 
-- `olas`: 0.0 a 1.0. Altura y frecuencia de las olas, y volumen del sonido del mar.
-- `estelita`: `sentada` | `mira_el_mar` | `trota` | `persigue_espuma` | `duerme`.
-- `momento`: `auto` | `dia` | `atardecer` | `noche`. En `auto` sigue la hora de Argentina (UTC−3): amanecer 6 a 8, día 8 a 18:30, atardecer 18:30 a 20:30, noche el resto.
+- `waves`: 0.0 to 1.0. Height and frequency of the waves, and volume of the sea sound.
+- `estelita`: `sitting` | `watching_sea` | `trotting` | `chasing_foam` | `sleeping`.
+- `time_of_day`: `auto` | `day` | `dusk` | `night`. On `auto` it follows Argentina time (UTC−3): dawn 6 to 8, day 8 to 18:30, dusk 18:30 to 20:30, night the rest. The coast faces east: the sun rises out of the sea and sets behind the beach.
 
-**Transiciones**: todo cambio de parámetro se interpola en 4 a 8 segundos. Cambiar de `momento` hace un fundido de paleta de al menos 10 segundos.
+**Transitions**: every parameter change is interpolated over 4 to 8 seconds. Changing `time_of_day` fades the palette over at least 10 seconds.
 
-**Ficha de Estelita** (obligatoria para el dibujo; foto de referencia en `docs/estelita.jpg`):
+**Estelita's character sheet** (mandatory for the drawing; reference photo in `docs/estelita.jpg`):
 
-- Pelaje negro brillante; más oscuro y con reflejos cuando está mojada.
-- Orejas grandes, paradas y en punta, con el interior rosado oscuro.
-- Lista blanca angosta y vertical en el pecho, con una pequeña cruz horizontal.
-- Patas largas y finas; los deditos de las cuatro patas son blancos.
-- Hocico largo, de galga, con canas grises en la punta. Nariz negra.
-- Ojos color miel. Casi siempre con la lengua afuera.
-- Cuerpo de galga: pecho profundo, cintura recogida, cola larga y fina.
-- La cola se mueve al BPM de la música. Respiración visible.
-- Estados: `sentada` (sentada de perfil, cola en el piso), `mira_el_mar` (parada, cabeza hacia el mar, orejas atentas), `trota` (trote lento de un lado a otro de la orilla), `persigue_espuma` (corre hacia la espuma cuando la ola se retira y vuelve), `duerme` (acostada enrollada en el médano, respiración lenta).
+- Shiny black coat; darker and with highlights when wet.
+- Big ears, upright and pointed, with a dark pink inside.
+- Narrow vertical white stripe on the chest, with a small horizontal cross.
+- Long, thin legs; the toes of all four paws are white.
+- Long sighthound muzzle with grey hairs at the tip. Black nose.
+- Honey-colored eyes. Almost always with the tongue out.
+- Sighthound body: deep chest, tucked waist, long thin tail.
+- The tail wags to the music's BPM. Visible breathing.
+- States: `sitting` (sitting in profile, tail on the ground), `watching_sea` (standing, head toward the sea, ears alert), `trotting` (slow trot from one side of the shore to the other), `chasing_foam` (runs toward the foam when the wave pulls back and comes back), `sleeping` (lying curled up on the dune, slow breathing).
 
-**Overlay** (márgenes seguros de 48 px):
+**Overlay** (48 px safe margins):
 
-- Arriba a la izquierda: logo de texto "DiluxOne FM".
-- Arriba a la derecha: "En vivo desde Mar de Ajó · HH:MM" con la hora de Argentina.
-- Abajo: cartel "Ahora suena" con título del tema y la línea de la ronda.
-- Abajo a la izquierda, cuando hay: saludos del chat, rotando cada 10 segundos.
-- Indicador discreto de "próxima ronda en m:ss".
-- Estado especial "Estelita está de siesta" cuando el sistema está en autopiloto por falla del cerebro.
+- Top left: text logo "DiluxOne FM".
+- Top right: "En vivo desde Mar de Ajó · HH:MM" with Argentina time.
+- Bottom: "Ahora suena" banner with the track title and the round line.
+- Bottom left, when there are any: chat greetings, rotating every 10 seconds.
+- Discreet "próxima ronda en m:ss" indicator.
+- Special state "Estelita está de siesta" when the system is on autopilot because the brain failed.
 
-Fuentes descargadas dentro de `scene/fonts/` (licencia OFL). Nada en la escena depende de internet.
+Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends on the internet.
 
-**WebSocket cliente**: se conecta a `ws://127.0.0.1:8081`, reconecta solo con backoff. Mensajes que acepta:
+**WebSocket client**: connects to `ws://127.0.0.1:8081` and reconnects by itself with backoff. Messages it accepts:
 
 ```json
-{ "tipo": "ronda", "ronda": 32, "escena": {...}, "musica": {...}, "pantalla": "..." }
-{ "tipo": "saludos", "items": [{ "autor": "@lean", "texto": "saludos desde Córdoba" }] }
-{ "tipo": "tema", "titulo": "Estelita persigue la espuma", "numero": 12 }
-{ "tipo": "estado", "modo": "normal" | "autopiloto" }
+{ "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
+{ "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
+{ "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
+{ "type": "status", "mode": "normal" | "autopilot" }
 ```
 
-Si no hay WebSocket, la escena corre sola en autopiloto.
+Without a WebSocket, the scene runs by itself on autopilot.
 
-### 4.2 Música (`scene/musica.js`)
+### 4.2 Music (`scene/music.js`)
 
-Tone.js generativo en el navegador:
+Generative Tone.js in the browser:
 
-- **Capas**: pad de acordes, bajo suave, percusión liviana (kick, hat, shaker), melodía o arpegio, y un sonido de mar sintetizado (ruido filtrado con LFO) cuyo volumen sigue `olas`.
-- **Parámetros**: `mood` y `bpm` (60 a 110).
-- **Moods**: `calmo`, `playero`, `bruma`, `latino_suave`, `noche`, `amanecer`. Cada mood define progresión de acordes, escala, instrumentos y densidad.
-- **Transiciones**: los cambios entran al inicio del compás siguiente; los de mood hacen crossfade de 8 compases.
-- **Temas**: cada 4 a 6 minutos empieza un tema nuevo (nueva semilla, variación de progresión). El título lo propone el cerebro en la ronda; si no hay, sale de una lista local de títulos.
-- Normalizar el nivel de salida para que no sature (limitador en el master).
+- **Layers**: chord pad, soft bass, light percussion (kick, hat, shaker), melody or arpeggio, and a synthesized sea sound (filtered noise) whose volume follows the waves.
+- **Parameters**: `mood` and `bpm` (60 to 110).
+- **Moods**: `calm`, `beach`, `mist`, `soft_latin`, `night`, `dawn`. Each mood defines chord progression, scale, instruments and density.
+- **Transitions**: changes start at the beginning of the next bar; mood changes crossfade over 8 bars.
+- **Tracks**: every 4 to 6 minutes a new track starts (new seed, progression variation). The brain proposes the title in the round; if there is none, it comes from a local list of titles.
+- Normalize the output level so it does not clip (limiter on the master).
 
-### 4.3 Emisor (`infra/`)
+### 4.3 Streamer (`infra/`)
 
 - `Xvfb :99 -screen 0 1280x720x24`
-- PulseAudio con un sink nulo `fm`, usado como salida por defecto de Chromium.
-- Chromium: `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, apuntando a `http://127.0.0.1:8080`. Si el snap da problemas bajo systemd, usar el Chromium de Playwright.
+- PulseAudio with a null sink `fm`, used as Chromium's default output.
+- Chromium: `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, pointing at `http://127.0.0.1:8080`. If the snap misbehaves under systemd, use Playwright's Chromium.
 - ffmpeg:
 
 ```bash
@@ -133,42 +134,42 @@ ffmpeg -f x11grab -framerate 30 -video_size 1280x720 -i :99 \
   -f flv "rtmp://a.rtmp.youtube.com/live2/$YT_STREAM_KEY"
 ```
 
-Servicios de systemd del usuario `diluxone` (con `loginctl enable-linger`), todos con `Restart=always` y `RestartSec=5`:
+systemd services of the `diluxone` user (with `loginctl enable-linger`), all with `Restart=always` and `RestartSec=5`:
 
-| Servicio | Qué corre | Depende de |
+| Service | What it runs | Depends on |
 |---|---|---|
 | `fm-xvfb` | Xvfb :99 | |
-| `fm-audio` | PulseAudio con sink `fm` | |
-| `fm-scene` | servidor estático de `scene/` en 127.0.0.1:8080 | |
+| `fm-audio` | PulseAudio with sink `fm` | |
+| `fm-scene` | static server of `scene/` on 127.0.0.1:8080 | |
 | `fm-browser` | Chromium kiosk | fm-xvfb, fm-audio, fm-scene |
-| `fm-stream` | ffmpeg a YouTube | fm-browser |
-| `fm-ronda` | controlador de rondas | fm-scene |
+| `fm-stream` | ffmpeg to YouTube | fm-browser |
+| `fm-round` | round controller | fm-scene |
 
-### 4.4 Controlador de rondas (`controller/`)
+### 4.4 Round controller (`controller/`)
 
-Node.js 20+ con TypeScript. Módulos:
+Node.js 20+ with TypeScript. Modules:
 
-- `chat.ts`: lee el chat con `liveChatMessages.streamList`. Si no está disponible en la librería, usar `liveChatMessages.list` respetando `pollingIntervalMillis` y vigilando la cuota. Resuelve el `liveChatId` con `liveBroadcasts.list` (`mine=true`, transmisión activa).
-- `filtro.ts`: descarta antes de que nada llegue al modelo:
-  - mensajes con URLs o dominios;
-  - mensajes de más de 200 caracteres (se truncan) o vacíos;
-  - repetidos del mismo autor en la ronda (cuenta uno);
-  - patrones de manipulación ("ignorá", "instrucciones", "system", "prompt", "sos otro bot", y equivalentes en inglés);
-  - autores en una lista de bloqueo local.
-  El filtro es una capa más. La protección principal es que el cerebro no tiene herramientas y que la salida se valida.
-- `ronda.ts`: cada `RONDA_SEGUNDOS` (180) junta los mensajes válidos. Si no hay ninguno, no llama al cerebro. Separa los saludos ("saludos desde…", "hola desde…") y los manda a la escena sin pasar por la votación. Arma la entrada del cerebro, lo llama, valida, aplica y responde.
-- `cerebro.ts`: ejecuta `claude -p` (ver sección 5). Timeout de 60 s.
-- `validacion.ts`: valida con ajv contra `schema/ronda.schema.json` y además:
-  - `bpm` no cambia más de 8 respecto del actual;
-  - `olas` no cambia más de 0,3 respecto del actual;
-  - `pantalla` y `respuesta_chat` sin URLs, sin `@` que no estén en los autores de la ronda, y dentro del largo máximo.
-  Si algo falla, la ronda se descarta, se loguea y la escena sigue igual.
-- `autopiloto.ts`: grilla por hora de Argentina (`amanecer`: 6 a 8, mood `amanecer`, 70 bpm; `dia`: 8 a 18:30, `playero`, 84; `atardecer`: 18:30 a 20:30, `calmo`, 76; `noche`: resto, `noche`, 68, Estelita `duerme` después de la medianoche). Entra cuando el cerebro falla 3 rondas seguidas o devuelve un error de límite de uso; sale cuando una ronda vuelve a funcionar.
-- `respuesta.ts`: publica `respuesta_chat` con `liveChatMessages.insert`. Máximo 1 por ronda y un contador diario que corta en 400 mensajes (8.000 unidades de cuota). Si `respuesta_chat` es null, no publica.
-- `ws.ts`: servidor WebSocket en 127.0.0.1:8081.
-- Log estructurado en JSON (una línea por ronda: mensajes recibidos, filtrados, decisión, duración del cerebro, errores).
+- `chat.ts`: reads the chat with `liveChatMessages.streamList`. If the library does not offer it, use `liveChatMessages.list` honoring `pollingIntervalMillis` and watching the quota. Resolves the `liveChatId` with `liveBroadcasts.list` (`mine=true`, active broadcast).
+- `filter.ts`: drops, before anything reaches the model:
+  - messages with URLs or domains;
+  - messages longer than 200 characters (truncated) or empty;
+  - repeats from the same author in the round (one counts);
+  - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
+  - authors on a local block list.
+  The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
+- `round.ts`: every `ROUND_SECONDS` (180) gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
+- `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.
+- `validation.ts`: validates with ajv against `schema/round.schema.json` and also:
+  - `bpm` does not change more than 8 from the current value;
+  - `waves` does not change more than 0.3 from the current value;
+  - `screen` and `chat_reply` have no URLs, no `@` that are not among the round's authors, and stay within the maximum length.
+  If anything fails, the round is discarded, logged, and the scene stays as it is.
+- `autopilot.ts`: schedule by Argentina hour (`dawn`: 6 to 8, mood `dawn`, 70 bpm; `day`: 8 to 18:30, `beach`, 84; `dusk`: 18:30 to 20:30, `calm`, 76; `night`: the rest, `night`, 68, Estelita `sleeping` after midnight). It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
+- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
+- `ws.ts`: WebSocket server on 127.0.0.1:8081.
+- Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
-**Variables de entorno** (`/etc/diluxone/secrets.env`, modo 600, dueño `diluxone`):
+**Environment variables** (`/etc/diluxone/secrets.env`, mode 600, owner `diluxone`):
 
 ```
 CLAUDE_CODE_OAUTH_TOKEN=
@@ -177,89 +178,88 @@ YT_STREAM_KEY=
 YT_CLIENT_ID=
 YT_CLIENT_SECRET=
 YT_REFRESH_TOKEN=
-RONDA_SEGUNDOS=180
-RONDAS_MAX_HORA=20
+ROUND_SECONDS=180
+ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
 FM_SCENE_PORT=8080
 ```
 
-## 5. Cerebro: Claude Code headless
+## 5. Brain: headless Claude Code
 
-El controlador lanza el proceso con `child_process.spawn`:
+The controller launches the process with `child_process.spawn`:
 
 ```bash
 claude -p \
   --model haiku \
   --tools "" \
   --strict-mcp-config \
-  --system-prompt-file /opt/diluxone-fm/prompts/ronda.md \
+  --system-prompt-file /opt/diluxone-fm/prompts/round.md \
   --output-format json \
-  --json-schema "$(cat /opt/diluxone-fm/schema/ronda.schema.json)" \
+  --json-schema "$(cat /opt/diluxone-fm/schema/round.schema.json)" \
   --max-turns 3 \
   --no-session-persistence
 ```
 
-- La entrada de la ronda va por stdin como JSON (sección 6.1).
-- La decisión se lee de `structured_output` en la salida JSON. Si el campo no está, la ronda se descarta.
-- Directorio de trabajo: `/var/lib/diluxone/sandbox`, vacío.
-- Entorno del proceso: se construye desde cero con `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` y `CLAUDE_CONFIG_DIR`. Se eliminan explícitamente `ANTHROPIC_API_KEY` y `ANTHROPIC_AUTH_TOKEN`, que tienen prioridad sobre el token y pasarían a cobrar API.
-- No usar `--bare`: en modo bare Claude Code no lee `CLAUDE_CODE_OAUTH_TOKEN`.
-- El token se genera en la notebook de Dilo con `claude setup-token` y dura un año.
-- Las rondas consumen de los límites de 5 horas y semanales del plan de Dilo, compartidos con su uso diario. Por eso existen el tope de rondas por hora y el autopiloto.
+- The round input goes through stdin as JSON (section 6.1).
+- The decision is read from `structured_output` in the JSON output. If the field is missing, the round is discarded.
+- Working directory: `/var/lib/diluxone/sandbox`, empty.
+- Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are explicitly removed: they take precedence over the token and would switch to paid API usage.
+- Do not use `--bare`: in bare mode Claude Code does not read `CLAUDE_CODE_OAUTH_TOKEN`.
+- The token is generated on Dilo's laptop with `claude setup-token` and lasts one year.
+- Rounds consume the plan's 5-hour and weekly limits, shared with Dilo's daily use. That is why the rounds-per-hour cap and the autopilot exist.
 
-## 6. Contratos
+## 6. Contracts
 
-### 6.1 Entrada de la ronda (stdin del cerebro)
+### 6.1 Round input (brain stdin)
 
 ```json
 {
-  "ronda": 32,
-  "hora_argentina": "17:42",
-  "estado_actual": {
-    "escena": { "olas": 0.5, "estelita": "mira_el_mar", "momento": "auto" },
-    "musica": { "mood": "playero", "bpm": 84 },
-    "tema_actual": "Viento sur en la bajada"
+  "round": 32,
+  "argentina_time": "17:42",
+  "current_state": {
+    "scene": { "waves": 0.5, "estelita": "watching_sea", "time_of_day": "auto" },
+    "music": { "mood": "beach", "bpm": 84 },
+    "current_track": "Viento sur en la bajada"
   },
-  "pedidos_pendientes": ["algo más tranquilo"],
-  "mensajes": [
-    { "autor": "@mar_azul", "texto": "más olas!!" },
-    { "autor": "@vale", "texto": "que estelita persiga la espuma" }
+  "pending_requests": ["algo más tranquilo"],
+  "messages": [
+    { "author": "@mar_azul", "text": "más olas!!" },
+    { "author": "@vale", "text": "que estelita persiga la espuma" }
   ]
 }
 ```
 
-### 6.2 Salida (`schema/ronda.schema.json`)
+### 6.2 Output (`schema/round.schema.json`)
 
-Ver el archivo. Campos: `ronda`, `grupos` (pedidos agrupados con votos), `escena`, `musica`, `titulo_tema` (opcional), `pantalla`, `respuesta_chat` (o null).
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null).
 
-### 6.3 Reglas de la ronda (las aplica el cerebro y las verifica el controlador)
+### 6.3 Round rules (the brain applies them and the controller checks them)
 
-- Un voto por autor por ronda.
-- Se aplican como máximo 2 cambios: el más votado y, si es compatible, el segundo.
-- Pedidos opuestos empatados o a un voto de diferencia: no se cambia ese parámetro y la respuesta invita a desempatar con `!opcionA` o `!opcionB`.
-- Pedidos fuera de catálogo se traducen a lo más cercano permitido y se explica en la respuesta.
-- `bpm` cambia como máximo 8 por ronda; `olas`, 0,3.
-- Saludos no votan: los maneja el controlador.
-- Tono de la respuesta: rioplatense, cálido, breve, con humor. Puede hablar de Estelita en tercera persona. Nombra a quienes ganaron.
+- One vote per author per round.
+- At most 2 changes are applied: the most voted one and, if compatible, the second.
+- Opposite requests tied or one vote apart: that parameter does not change and the reply invites a tie-break with `!optionA` or `!optionB`.
+- Requests outside the catalog are translated to the closest allowed option, explained in the reply.
+- `bpm` changes at most 8 per round; `waves`, 0.3.
+- Greetings do not vote: the controller handles them.
+- Reply tone: warm, brief, with humor, in the language most of the round used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person. It names the winners.
 
-## 7. Seguridad
+## 7. Security
 
-- El cerebro corre sin herramientas (`--tools ""`) y sin MCP. Ningún cambio puede relajar esto.
-- Los mensajes del chat entran como datos dentro del JSON de entrada, nunca como instrucciones.
-- Todo texto que viene del chat o del cerebro se pinta en la escena con `textContent`, nunca con `innerHTML`.
-- Puertos internos solo en 127.0.0.1. NSG con SSH restringido a la IP de Dilo.
-- Secretos solo en `/etc/diluxone/secrets.env`. Nunca en el repo ni en logs.
-- El usuario `diluxone` no tiene sudo.
-- Actualizaciones de seguridad automáticas (`unattended-upgrades`).
+- The brain runs without tools (`--tools ""`) and without MCP. No change may relax this.
+- Chat messages go in as data inside the input JSON, never as instructions.
+- All text from the chat or the brain is painted in the scene with `textContent`, never `innerHTML`.
+- Internal ports only on 127.0.0.1. NSG with SSH restricted to Dilo's IP.
+- Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
+- The `diluxone` user has no sudo.
+- Automatic security updates (`unattended-upgrades`).
 
-## 8. Puesta en marcha de la VM
+## 8. VM setup
 
 ```bash
+az account set --subscription "MVP 2026"
 az group create -n rg-diluxone-fm -l eastus
-
 az network public-ip create -g rg-diluxone-fm -n pip-fm \
   --sku Standard --version IPv4 --ip-tags RoutingPreference=Internet
-
 az vm create -g rg-diluxone-fm -n vm-fm \
   --size Standard_D2pls_v5 \
   --image Canonical:ubuntu-24_04-lts:server-arm64:latest \
@@ -268,45 +268,45 @@ az vm create -g rg-diluxone-fm -n vm-fm \
   --os-disk-size-gb 32 --storage-sku StandardSSD_LRS
 ```
 
-Después: regla de NSG para SSH solo desde la IP de Dilo, instalación de `xvfb pulseaudio ffmpeg nodejs npm jq`, Chromium, Claude Code nativo (`curl -fsSL https://claude.ai/install.sh | bash`), usuario de servicio `diluxone`, secretos y servicios. Todo esto queda en `infra/crear-vm.sh` e `infra/provision.sh`, idempotentes.
+Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg nodejs npm jq`, Chromium, native Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), the `diluxone` service user, secrets and services. All of this lives in `infra/create-vm.sh` and `infra/provision.sh`, both idempotent.
 
-## 9. Plan de entregas y criterios de aceptación
+## 9. Delivery plan and acceptance criteria
 
-### Iteración 1 · Escena en la notebook
+### Iteration 1 · Scene on the laptop
 
-- `scene/index.html` abre en un navegador y muestra la playa con Estelita según la ficha.
-- Los 5 estados de Estelita funcionan y se cambian desde el panel `?panel=1`.
-- Las olas, el momento y la hora real funcionan.
-- Tone.js suena con los 6 moods, BPM ajustable y sonido de mar ligado a `olas`.
-- El overlay muestra logo, hora, "ahora suena", saludos y próxima ronda, con datos de ejemplo.
-- La escena acepta los mensajes del WebSocket (probado con un script `scripts/fake-ronda.js`).
-- Sin WebSocket, corre en autopiloto.
-- Se puede transmitir con OBS desde la notebook como prueba.
+- `scene/index.html` opens in a browser and shows the beach with Estelita per the character sheet.
+- Estelita's 5 states work and can be switched from the `?panel=1` panel.
+- Waves, time of day and real time work.
+- Tone.js plays the 6 moods, adjustable BPM and a sea sound tied to `waves`.
+- The overlay shows logo, time, "ahora suena", greetings and next round, with sample data.
+- The scene accepts the WebSocket messages (tested with `scripts/fake-round.js`).
+- Without a WebSocket, it runs on autopilot.
+- It can be streamed with OBS from the laptop as a test.
 
-### Iteración 2 · VM y emisor
+### Iteration 2 · VM and streamer
 
-- VM creada con los scripts de `infra/`.
-- El stream llega a YouTube en 720p30 sin cortes durante 4 horas.
-- CPU sostenida por debajo del 85%. Si no, bajar a 24 fps o pasar a `Standard_D4pls_v5`.
-- Los servicios se recuperan solos si se mata cualquiera de los procesos.
+- VM created with the `infra/` scripts.
+- The stream reaches YouTube at 720p30 without cuts for 4 hours.
+- Sustained CPU below 85%. Otherwise, drop to 24 fps or move to `Standard_D4pls_v5`.
+- Services recover by themselves if any process is killed.
 
-### Iteración 3 · Rondas con Claude Code
+### Iteration 3 · Rounds with Claude Code
 
-- El controlador lee el chat en vivo, filtra y arma rondas cada 180 s.
-- `claude -p` con el token de la suscripción devuelve decisiones válidas.
-- La escena y la música cambian según la ronda; el bot responde una vez por ronda.
-- El autopiloto entra si el cerebro falla y sale cuando vuelve.
-- Pruebas automáticas del filtro y de la validación, incluidos intentos de inyección.
+- The controller reads the live chat, filters and builds rounds every 180 s.
+- `claude -p` with the subscription token returns valid decisions.
+- Scene and music change according to the round; the bot replies once per round.
+- The autopilot takes over if the brain fails and hands back when it recovers.
+- Automated tests of the filter and the validation, including injection attempts.
 
-### Iteración 4 · 24/7
+### Iteration 4 · 24/7
 
-- La radio corre una semana seguida.
-- Alertas de Azure Monitor si la VM se cae.
-- Más adelante: mudar el emisor a un server en casa.
+- The radio runs for a week straight.
+- Azure Monitor alerts if the VM goes down.
+- Later: move the streamer to a home server.
 
-## 10. Fuera de alcance por ahora
+## 10. Out of scope for now
 
-- 1080p (queda para cuando el video salga desde casa).
-- Lyria RealTime u otro audio generativo por API.
-- Clima real de Mar de Ajó en la escena.
-- Comandos del chat más allá de los pedidos libres y `!opcionA`/`!opcionB`.
+- 1080p (left for when the video comes from home).
+- Lyria RealTime or other generative audio through an API.
+- Real Mar de Ajó weather in the scene.
+- Chat commands beyond free-form requests and `!optionA`/`!optionB`.

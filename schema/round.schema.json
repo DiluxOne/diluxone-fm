@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DiluxOne FM · round decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["round", "groups", "scene", "music", "screen", "chat_reply"],
+  "properties": {
+    "round": { "type": "integer", "minimum": 1 },
+    "groups": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["request", "votes", "applied"],
+        "properties": {
+          "request": { "type": "string", "maxLength": 60 },
+          "votes": { "type": "integer", "minimum": 0 },
+          "applied": { "type": "boolean" },
+          "note": { "type": "string", "maxLength": 120 }
+        }
+      }
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["waves", "estelita", "time_of_day"],
+      "properties": {
+        "waves": { "type": "number", "minimum": 0, "maximum": 1 },
+        "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping"] },
+        "time_of_day": { "enum": ["auto", "day", "dusk", "night"] }
+      }
+    },
+    "music": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mood", "bpm"],
+      "properties": {
+        "mood": { "enum": ["calm", "beach", "mist", "soft_latin", "night", "dawn"] },
+        "bpm": { "type": "integer", "minimum": 60, "maximum": 110 }
+      }
+    },
+    "track_title": { "type": "string", "maxLength": 48 },
+    "screen": { "type": "string", "maxLength": 60 },
+    "chat_reply": { "type": ["string", "null"], "maxLength": 200 }
+  }
+}
