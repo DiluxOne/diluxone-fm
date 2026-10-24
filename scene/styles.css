@@ -1,0 +1,188 @@
+@font-face {
+  font-family: "Bagel Fat One";
+  src: url("fonts/BagelFatOne-Regular.woff2") format("woff2");
+  font-display: block;
+}
+@font-face {
+  font-family: "Figtree";
+  src: url("fonts/Figtree-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-display: block;
+}
+
+:root {
+  --ink: #fbf7ee;
+  --glass: rgba(10, 20, 24, 0.62);
+  --sea: #2f8a7e;
+  --sun: #ffd166;
+  --live: #e5484d;
+  --safe: 48px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
+
+/* The stage is always 1280×720 inside; main.js scales it to fit the window. */
+#stage {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 1280px;
+  height: 720px;
+}
+#canvas { position: absolute; inset: 0; width: 1280px; height: 720px; display: block; }
+
+#overlay { position: absolute; inset: 0; pointer-events: none; }
+
+.logo {
+  position: absolute;
+  left: var(--safe);
+  top: var(--safe);
+  font-family: "Bagel Fat One", sans-serif;
+  font-size: 38px;
+  line-height: 1;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.logo span {
+  display: inline-block;
+  background: var(--sea);
+  padding: 0 10px 3px;
+  border-radius: 8px;
+  transform: rotate(-3deg);
+  margin-left: 4px;
+}
+
+.live {
+  position: absolute;
+  right: var(--safe);
+  top: var(--safe);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--glass);
+  font-size: 17px;
+  font-weight: 600;
+}
+.live i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 0 4px rgba(229, 72, 77, 0.25);
+  animation: pulse 2s ease-in-out infinite;
+}
+.live b { font-weight: 700; font-variant-numeric: tabular-nums; }
+@keyframes pulse { 50% { opacity: 0.45; } }
+
+.now-playing {
+  position: absolute;
+  left: 50%;
+  bottom: var(--safe);
+  transform: translateX(-50%);
+  min-width: 520px;
+  max-width: 760px;
+  padding: 12px 22px 14px;
+  border-radius: 16px;
+  background: var(--glass);
+  text-align: center;
+}
+.label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sun);
+}
+.track { font-size: 24px; font-weight: 700; margin-top: 2px; }
+.round-line {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 4px;
+  font-size: 16px;
+  opacity: 0.92;
+}
+.round-line:has(#screen:empty) #next-round { margin: 0; }
+.next-round { font-variant-numeric: tabular-nums; opacity: 0.75; }
+
+.greeting {
+  position: absolute;
+  left: var(--safe);
+  bottom: calc(var(--safe) + 108px);
+  max-width: 340px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--glass);
+  font-size: 17px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: opacity 0.6s;
+}
+
+.nap {
+  position: absolute;
+  left: 50%;
+  top: var(--safe);
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--glass);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+/* Only on the laptop: browsers block audio until a click. With the autoplay flag on the VM it never shows. */
+.start-audio {
+  position: absolute;
+  right: var(--safe);
+  top: 110px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 16px;
+  color: #10201c;
+  background: var(--sun);
+  border: 0;
+  border-radius: 999px;
+  padding: 9px 16px;
+  cursor: pointer;
+}
+
+[hidden] { display: none !important; }
+
+/* Debug panel (?panel=1): never on air. */
+.panel {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  width: 260px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+  padding: 14px;
+  border-radius: 12px;
+  background: rgba(16, 22, 24, 0.92);
+  color: #eef3f1;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 10;
+}
+.panel h2 { margin: 0; font-size: 14px; }
+.panel label { display: flex; flex-direction: column; gap: 4px; }
+.panel .row { display: flex; flex-wrap: wrap; gap: 6px; }
+.panel button, .panel select {
+  font: inherit;
+  color: inherit;
+  background: #26332f;
+  border: 1px solid #3c4d48;
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.panel button[aria-pressed="true"] { background: var(--sea); border-color: var(--sea); }
+.panel output { font-variant-numeric: tabular-nums; opacity: 0.8; }
+.panel .status { opacity: 0.75; font-size: 12px; }

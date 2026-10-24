@@ -1,0 +1,203 @@
+// Wires the scene together: state, autopilot, WebSocket, music, overlay and the drawing loop.
+(function (root) {
+  const FM = root.FM;
+  const { beach, clock, autopilot, catalog } = FM;
+  const params = new URLSearchParams(location.search);
+
+  const FPS = 30;
+  const PALETTE_FADE_MS = 12000;
+  const TRACK_MIN_MS = 4 * 60 * 1000;
+  const TRACK_MAX_MS = 6 * 60 * 1000;
+  const TITLES = [
+    "Estelita persigue la espuma", "Siesta en el médano", "Viento sur en la bajada", "Caracoles en la orilla",
+    "Bajamar en Mar de Ajó", "Sombrilla amarilla", "Mate en la arena", "La espuma no se deja agarrar",
+    "Gaviotas sobre el muelle", "Orejas al viento", "Médano tibio", "Marea de las seis", "Luna sobre el Atlántico",
+    "Patitas blancas en la arena mojada", "Pescadores del muelle", "Brisa del este",
+  ];
+
+  const state = {
+    target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", mood: "beach", bpm: 84 },
+    waves: 0.5,
+    bpm: 84,
+    connected: false,
+    mode: "normal",
+    autopilotEnabled: true,
+    lastAutopilot: "",
+    track: { number: 1, title: TITLES[0] },
+    nextTrackAt: 0,
+    fade: { from: null, to: null, start: 0 },
+  };
+
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const stage = document.getElementById("stage");
+  const overlay = FM.overlay.create(document);
+  const estelita = FM.estelita.create();
+  const music = FM.music.create();
+
+  function fit() {
+    const s = Math.min(innerWidth / beach.W, innerHeight / beach.H);
+    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  addEventListener("resize", fit);
+  fit();
+
+  // ---- applying changes --------------------------------------------------------------------------------
+
+  function apply(change) {
+    if (change.scene) {
+      state.target.waves = change.scene.waves;
+      state.target.estelita = change.scene.estelita;
+      state.target.time_of_day = change.scene.time_of_day;
+    }
+    if (change.music) {
+      state.target.mood = change.music.mood;
+      state.target.bpm = change.music.bpm;
+      music.set(change.music.mood, change.music.bpm);
+    }
+    panel.sync();
+  }
+
+  function setTrack(number, title) {
+    state.track = { number, title };
+    state.nextTrackAt = Date.now() + TRACK_MIN_MS + Math.random() * (TRACK_MAX_MS - TRACK_MIN_MS);
+    overlay.track(number, title);
+    music.newTrack(number);
+  }
+
+  function nextLocalTrack() {
+    const used = state.track.title;
+    const options = TITLES.filter((t) => t !== used);
+    setTrack(state.track.number + 1, options[Math.floor(Math.random() * options.length)]);
+  }
+
+  function autopilotActive() {
+    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot");
+  }
+
+  function runAutopilot() {
+    if (!autopilotActive()) return;
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock());
+    const key = JSON.stringify(proposal);
+    if (key === state.lastAutopilot) return;
+    state.lastAutopilot = key;
+    apply(proposal);
+  }
+
+  function onMessage(m) {
+    if (m.type === "round") {
+      apply(m);
+      overlay.screen(m.screen);
+      overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
+    } else if (m.type === "greetings") {
+      overlay.greetings(m.items);
+    } else if (m.type === "track") {
+      setTrack(m.number, m.title);
+    } else if (m.type === "status") {
+      state.mode = m.mode;
+      state.lastAutopilot = "";
+      overlay.nap(m.mode === "autopilot");
+    }
+    panel.sync();
+  }
+
+  function onConnection(connected) {
+    state.connected = connected;
+    state.lastAutopilot = "";
+    if (!connected) overlay.nap(false);
+    panel.sync();
+  }
+
+  // ---- panel and demo ----------------------------------------------------------------------------------
+
+  const panel = FM.panel.create(document, params.get("panel") === "1", {
+    state,
+    apply(change) {
+      state.autopilotEnabled = false;
+      apply(change);
+    },
+    setAutopilot(on) {
+      state.autopilotEnabled = on;
+      state.lastAutopilot = "";
+      runAutopilot();
+    },
+    message: onMessage,
+    nextTrack: nextLocalTrack,
+  });
+
+  if (params.get("demo") === "1") {
+    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { mood: "beach", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
+    onMessage({ type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba" }, { author: "@caro", text: "saludos desde Rosario" }] });
+    state.autopilotEnabled = false;
+  }
+
+  // ---- audio -------------------------------------------------------------------------------------------
+
+  const startButton = document.getElementById("start-audio");
+  async function startAudio() {
+    await music.start();
+    startButton.hidden = music.running();
+  }
+  startButton.addEventListener("click", startAudio);
+  startAudio();
+  setTimeout(() => (startButton.hidden = music.running()), 800);
+
+  // ---- loop --------------------------------------------------------------------------------------------
+
+  function palette(now) {
+    const name = clock.palette(state.target.time_of_day, clock.argentinaHour(new Date(now)));
+    const f = state.fade;
+    if (!f.to) {
+      f.to = name;
+      f.from = beach.PALETTES[name];
+      f.start = now - PALETTE_FADE_MS;
+    }
+    const k = Math.min(1, (now - f.start) / PALETTE_FADE_MS);
+    const current = beach.mixPalette(f.from, beach.PALETTES[f.to], k * k * (3 - 2 * k));
+    if (name !== f.to) {
+      f.from = current;
+      f.to = name;
+      f.start = now;
+    }
+    return current;
+  }
+
+  let last = performance.now();
+  let lastSea = 0;
+  function frame(t) {
+    requestAnimationFrame(frame);
+    if (t - last < 1000 / FPS - 2) return;
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    const now = Date.now();
+
+    // Ease toward the targets over a few seconds; never jump.
+    const k = 1 - Math.exp(-dt / 1.6);
+    state.waves += (state.target.waves - state.waves) * k;
+    state.bpm += (state.target.bpm - state.bpm) * k;
+
+    const P = palette(now);
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light };
+    estelita.update(dt, t, env);
+    beach.draw(ctx, P, t, state.waves);
+    estelita.draw(ctx, t, env);
+
+    if (t - lastSea > 100) {
+      lastSea = t;
+      music.sea(beach.breaker(t, state.waves), state.waves);
+    }
+  }
+
+  setInterval(() => {
+    const now = Date.now();
+    overlay.tick(now);
+    if (now > state.nextTrackAt) nextLocalTrack();
+    runAutopilot();
+  }, 1000);
+
+  setTrack(state.track.number, state.track.title);
+  overlay.tick(Date.now());
+  runAutopilot();
+  FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection);
+  requestAnimationFrame(frame);
+})(typeof self !== "undefined" ? self : this);

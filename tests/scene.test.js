@@ -1,0 +1,128 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const catalog = require("../scene/catalog.js");
+const messages = require("../scene/messages.js");
+const autopilot = require("../scene/autopilot.js");
+const clock = require("../scene/clock.js");
+
+test("the catalog matches schema/round.schema.json", () => {
+  const props = require("../schema/round.schema.json").properties;
+  assert.deepEqual(catalog.ESTELITA, props.scene.properties.estelita.enum);
+  assert.deepEqual(catalog.TIMES_OF_DAY, props.scene.properties.time_of_day.enum);
+  assert.deepEqual(catalog.MOODS, props.music.properties.mood.enum);
+  assert.equal(catalog.BPM_MIN, props.music.properties.bpm.minimum);
+  assert.equal(catalog.BPM_MAX, props.music.properties.bpm.maximum);
+  assert.equal(catalog.SCREEN_MAX, props.screen.maxLength);
+  assert.equal(catalog.TITLE_MAX, props.track_title.maxLength);
+});
+
+const validRound = () => ({
+  type: "round",
+  round: 32,
+  scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" },
+  music: { mood: "beach", bpm: 88 },
+  screen: "Ronda 32 · ganaron las olas",
+});
+
+test("accepts a valid round", () => {
+  assert.deepEqual(messages.validate(validRound()), validRound());
+});
+
+test("drops extra fields from a valid round", () => {
+  const m = { ...validRound(), extra: "<img onerror=alert(1)>" };
+  assert.deepEqual(messages.validate(m), validRound());
+});
+
+test("rejects rounds with values outside the catalog", () => {
+  const withChange = (change) => messages.validate({ ...validRound(), ...change });
+  const scene = validRound().scene;
+  assert.equal(withChange({ scene: { ...scene, estelita: "flying" } }), null);
+  assert.equal(withChange({ scene: { ...scene, time_of_day: "dawn" } }), null);
+  assert.equal(withChange({ scene: { ...scene, waves: 1.5 } }), null);
+  assert.equal(withChange({ scene: { ...scene, waves: "lots" } }), null);
+  assert.equal(withChange({ music: { mood: "cumbia", bpm: 80 } }), null);
+  assert.equal(withChange({ music: { mood: "calm", bpm: 200 } }), null);
+  assert.equal(withChange({ music: { mood: "calm", bpm: 80.5 } }), null);
+  assert.equal(withChange({ screen: "x".repeat(61) }), null);
+  assert.equal(withChange({ round: 0 }), null);
+});
+
+test("rejects anything that is not a known message", () => {
+  assert.equal(messages.validate(null), null);
+  assert.equal(messages.validate("round"), null);
+  assert.equal(messages.validate({ type: "exec", cmd: "rm -rf /" }), null);
+  assert.equal(messages.validate({ type: "status", mode: "off" }), null);
+  assert.equal(messages.validate({ type: "toString" }), null);
+});
+
+test("greetings: caps the list, truncates text and drops invalid items", () => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ author: `@a${i}`, text: "saludos desde Córdoba" }));
+  items.unshift({ author: "@b", text: "x".repeat(500) });
+  items.unshift({ author: 3, text: "hola" });
+  const m = messages.validate({ type: "greetings", items });
+  assert.equal(m.type, "greetings");
+  assert.equal(m.items.length, messages.GREETINGS_MAX);
+  assert.equal(m.items[0].author, "@b");
+  assert.equal(m.items[0].text.length, 200);
+});
+
+test("track and status", () => {
+  assert.deepEqual(messages.validate({ type: "track", title: "Siesta en el médano", number: 13 }), {
+    type: "track",
+    title: "Siesta en el médano",
+    number: 13,
+  });
+  assert.equal(messages.validate({ type: "track", title: "x".repeat(49), number: 1 }), null);
+  assert.deepEqual(messages.validate({ type: "status", mode: "autopilot" }), { type: "status", mode: "autopilot" });
+});
+
+test("Argentina time is UTC−3", () => {
+  assert.equal(clock.argentinaHour(new Date("2026-10-24T21:30:00Z")), 18.5);
+  assert.equal(clock.argentinaHour(new Date("2026-10-24T02:15:00Z")), 23.25);
+  assert.equal(clock.hhmm(new Date("2026-10-24T20:42:00Z")), "17:42");
+  assert.equal(clock.hhmm(new Date("2026-10-24T20:59:50Z")), "17:59");
+});
+
+test("time of day by Argentina hour", () => {
+  assert.equal(clock.periodAt(6), "dawn");
+  assert.equal(clock.periodAt(7.99), "dawn");
+  assert.equal(clock.periodAt(8), "day");
+  assert.equal(clock.periodAt(18.49), "day");
+  assert.equal(clock.periodAt(18.5), "dusk");
+  assert.equal(clock.periodAt(20.49), "dusk");
+  assert.equal(clock.periodAt(20.5), "night");
+  assert.equal(clock.periodAt(3), "night");
+  assert.equal(clock.palette("auto", 12), "day");
+  assert.equal(clock.palette("night", 12), "night");
+});
+
+test("autopilot schedule", () => {
+  assert.deepEqual(autopilot.musicAt(7), { mood: "dawn", bpm: 70 });
+  assert.deepEqual(autopilot.musicAt(12), { mood: "beach", bpm: 84 });
+  assert.deepEqual(autopilot.musicAt(19), { mood: "calm", bpm: 76 });
+  assert.deepEqual(autopilot.musicAt(22), { mood: "night", bpm: 68 });
+  assert.deepEqual(autopilot.musicAt(2), { mood: "night", bpm: 68 });
+  assert.equal(autopilot.estelitaAt(2, 0), "sleeping");
+  assert.equal(autopilot.estelitaAt(5.9, 3), "sleeping");
+  assert.notEqual(autopilot.estelitaAt(12, 0), "sleeping");
+  assert.notEqual(autopilot.estelitaAt(23, 0), "sleeping");
+});
+
+test("the autopilot always proposes a valid round", () => {
+  for (let h = 0; h < 24; h += 0.25) {
+    for (let block = 0; block < 6; block++) {
+      const p = autopilot.proposal(h, block);
+      assert.ok(messages.validate({ type: "round", round: 1, ...p, screen: "" }), `hour ${h} block ${block}`);
+    }
+  }
+});
+
+test("every catalog mood has a music definition", () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const sandbox = {};
+  sandbox.self = sandbox;
+  vm.runInNewContext(fs.readFileSync(require.resolve("../scene/music.js"), "utf8"), sandbox);
+  assert.deepEqual(Object.keys(sandbox.FM.music.MOODS), catalog.MOODS);
+});
