@@ -83,7 +83,13 @@ Static page opened in Chromium. Three stacked layers:
 - Honey-colored eyes. Almost always with the tongue out.
 - Sighthound body: deep chest, tucked waist, long thin tail.
 - The tail wags to the music's BPM. Visible breathing.
-- States: `sitting` (sitting in profile, tail on the ground), `watching_sea` (standing, head toward the sea, ears alert), `trotting` (slow trot from one side of the shore to the other), `chasing_foam` (runs toward the foam when the wave pulls back and comes back), `sleeping` (lying curled up on the dune, slow breathing).
+- States: `sitting` (sighthound sit: hindquarters tucked, front legs straight, tail curled around her side), `watching_sea` (standing near the water, facing the sea, ears alert), `trotting` (wanders the whole beach in depth along curved paths, with pauses to sniff), `chasing_foam` (runs toward the foam when the wave pulls back and comes back), `sleeping` (sits, lies down, rests her head on her paws on the dune, slow breathing).
+
+**Estelita in depth** (`scene/estelita.js`): she is a small 3D model projected onto the beach, so the same body shows in profile, three-quarters, facing the camera or walking away; she grows when she comes toward the camera. She turns along arcs (head first, then shoulders, then hips), never flips, and every change runs on continuous curves and springs. Now and then she looks at the camera and tilts her head; she barks now and then and when another dog shows up. She never settles under the overlay cards.
+
+**Life on the beach** (`scene/life.js`): gulls and sanderlings that land, run with the foam and fly off when she comes close; other dogs of different breeds, loose or on a leash; people walking, jogging, with a mate or a beach chair (some sit for a while), with a flashlight at night; a fisherman on the pier at dawn. Now and then someone stops to greet her: she goes over, sits and gets petted. Everything is random, capped (at most 2 people, 1 loose dog, 1 flock of each kind at a time), quieter at night, and kept above the overlay cards. Barks are synthesized in `scene/sfx.js`, under the music.
+
+**Dev API** (no UI in the scene): `FM.estelita.act(action)` with `FM.estelita.ACTIONS` (`bark`, `look_at_camera`, `head_tilt`, `shake`, `sniff`, `sit`, `lie_down`, `zoomies`, `wander`); `FM.life.trigger(kind)` with `FM.life.TRIGGERS` (`seagulls`, `shorebirds`, `dog`, `person`, `person_greets`, `jogger`, `leash`, `mate`, `chair`, `fisherman`); `FM.life.setDensity(0..2)`; `FM.life.clear()`.
 
 **Overlay** (48 px safe margins):
 
