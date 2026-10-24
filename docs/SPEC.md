@@ -26,7 +26,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Drawing | Canvas 2D, fixed internal resolution 1280×720 |
 | Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
 | Model | `haiku` |
-| Controller | Node.js 20+ with TypeScript |
+| Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
 | Chat | YouTube Data API v3: `liveChatMessages.streamList` to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
@@ -103,9 +103,10 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "status", "mode": "normal" | "autopilot" }
+{ "type": "next_round", "seconds": 180 }
 ```
 
-Without a WebSocket, the scene runs by itself on autopilot.
+`next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. Without a WebSocket, the scene runs by itself on autopilot.
 
 ### 4.2 Music (`scene/music.js`)
 
@@ -166,7 +167,9 @@ Node.js 20+ with TypeScript. Modules:
   If anything fails, the round is discarded, logged, and the scene stays as it is.
 - `autopilot.ts`: schedule by Argentina hour (`dawn`: 6 to 8, mood `dawn`, 70 bpm; `day`: 8 to 18:30, `beach`, 84; `dusk`: 18:30 to 20:30, `calm`, 76; `night`: the rest, `night`, 68, Estelita `sleeping` after midnight). It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
-- `ws.ts`: WebSocket server on 127.0.0.1:8081.
+- `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
+- `chat.ts`: the chat source and reply sink interfaces. YouTube plugs in here; the simulator (section 4.5) is the other implementation.
+- `controller.ts`: wires a chat source, the rounds, the WebSocket and the round timer.
 - Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
 **Environment variables** (`/etc/diluxone/secrets.env`, mode 600, owner `diluxone`):
@@ -183,6 +186,10 @@ ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
 FM_SCENE_PORT=8080
 ```
+
+### 4.5 Chat simulator (`controller/simulate.ts`)
+
+`npm run simulate` runs the scene, the real controller with the real brain, and a page on 127.0.0.1 that looks like a YouTube live page: the scene on the left, a live chat on the right where you type as any author, quick sample messages (Spanish, English, Portuguese, an injection, spam, greetings, a forced tie), the bot's replies as the "DiluxOne FM" channel, and the round's inner workings (countdown, grouped requests, filtered messages with their reason, the brain's input and decision, its duration). "Ronda ahora" forces a round and "Romper cerebro" makes the brain fail so the autopilot takes over. Rounds default to 30 s here (`ROUND_SECONDS`); ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181) and `FM_SIM_PORT` (8182).
 
 ## 5. Brain: headless Claude Code
 
@@ -201,6 +208,7 @@ claude -p \
 ```
 
 - The round input goes through stdin as JSON (section 6.1).
+- The schema is passed without its `$schema` key: the CLI's validator rejects the draft 2020-12 meta-schema URI. The file in `schema/` keeps it, and the controller validates with it.
 - The decision is read from `structured_output` in the JSON output. If the field is missing, the round is discarded.
 - Working directory: `/var/lib/diluxone/sandbox`, empty.
 - Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are explicitly removed: they take precedence over the token and would switch to paid API usage.
@@ -268,7 +276,7 @@ az vm create -g rg-diluxone-fm -n vm-fm \
   --os-disk-size-gb 32 --storage-sku StandardSSD_LRS
 ```
 
-Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg nodejs npm jq`, Chromium, native Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), the `diluxone` service user, secrets and services. All of this lives in `infra/create-vm.sh` and `infra/provision.sh`, both idempotent.
+Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg jq`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping), Chromium, native Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), the `diluxone` service user, secrets and services. All of this lives in `infra/create-vm.sh` and `infra/provision.sh`, both idempotent.
 
 ## 9. Delivery plan and acceptance criteria
 

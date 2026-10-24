@@ -77,6 +77,12 @@ test("track and status", () => {
   assert.deepEqual(messages.validate({ type: "status", mode: "autopilot" }), { type: "status", mode: "autopilot" });
 });
 
+test("next round countdown", () => {
+  assert.deepEqual(messages.validate({ type: "next_round", seconds: 30 }), { type: "next_round", seconds: 30 });
+  assert.equal(messages.validate({ type: "next_round", seconds: 0 }), null);
+  assert.equal(messages.validate({ type: "next_round", seconds: "30" }), null);
+});
+
 test("Argentina time is UTC−3", () => {
   assert.equal(clock.argentinaHour(new Date("2026-10-24T21:30:00Z")), 18.5);
   assert.equal(clock.argentinaHour(new Date("2026-10-24T02:15:00Z")), 23.25);

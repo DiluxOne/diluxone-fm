@@ -3,14 +3,18 @@
   "private": true,
   "description": "24/7 generative YouTube live stream from Mar de Ajó, starring Estelita",
   "license": "UNLICENSED",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "scene": "node scripts/serve-scene.js",
+    "simulate": "node controller/simulate.ts",
     "fake-round": "node scripts/fake-round.js",
     "vendor": "node scripts/vendor.js",
     "test": "node --test"
   },
   "dependencies": {
+    "ajv": "^8.20.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

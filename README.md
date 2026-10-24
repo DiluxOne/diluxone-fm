@@ -28,6 +28,21 @@ npm run fake-round -- --every 20 --autopilot # also shows "Estelita está de sie
 
 If you change a port, pass the WebSocket URL to the scene: `?ws=ws://127.0.0.1:<port>`.
 
+## Chat simulator
+
+Emulates the YouTube chat and runs the real rounds with the real brain (`claude -p` with the subscription you are logged in with), so you can watch what changes on screen and what the bot answers. Needs Node 22.18+ and the `claude` CLI logged in.
+
+```bash
+npm run simulate       # open http://localhost:8182
+```
+
+- The scene plays on the left (click it once to hear the music), the live chat on the right.
+- Type as any user (the ↻ button picks another one) or use the quick buttons: requests in Spanish, English and Portuguese, an injection attempt, spam, greetings, a forced tie, a burst of viewers.
+- Every 30 s a round runs if there were valid messages; "Ronda ahora" forces one. Below the scene: grouped requests and votes, filtered messages with their reason, what the brain received and what it decided, and how long it took.
+- "Romper cerebro" makes the brain fail: after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back.
+- Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour.
+- Ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20).
+
 ## Test stream with OBS
 
 1. Sources → Browser: URL `http://127.0.0.1:8080`, width 1280, height 720, "Control audio via OBS" on.

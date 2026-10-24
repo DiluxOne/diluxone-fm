@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DiluxOne FM · simulador</title>
+  <link rel="stylesheet" href="simulator.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">DiluxOne <span>FM</span></div>
+    <div class="tag">Simulador de chat</div>
+    <div class="live-pill">EN VIVO</div>
+  </header>
+
+  <main class="layout">
+    <section class="watch">
+      <div class="player"><iframe id="scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
+      <h1>DiluxOne FM · Radio en vivo desde Mar de Ajó con Estelita</h1>
+
+      <div class="card round-card">
+        <div class="round-head">
+          <div id="status-line" class="status-line">Esperando la primera ronda…</div>
+          <div class="round-actions">
+            <button id="round-now" type="button">Ronda ahora</button>
+            <button id="break-brain" type="button" aria-pressed="false">Romper cerebro</button>
+          </div>
+        </div>
+        <div class="round-body">
+          <div>
+            <h2>Pedidos agrupados</h2>
+            <ul id="groups" class="groups"><li class="muted">Todavía nada.</li></ul>
+          </div>
+          <div>
+            <h2>Filtrados</h2>
+            <ul id="filtered" class="filtered"><li class="muted">Nada filtrado.</li></ul>
+          </div>
+        </div>
+        <details>
+          <summary>Última decisión del cerebro (JSON)</summary>
+          <pre id="decision">—</pre>
+        </details>
+        <details>
+          <summary>Lo que recibió el cerebro (JSON)</summary>
+          <pre id="input">—</pre>
+        </details>
+      </div>
+    </section>
+
+    <aside class="chat">
+      <div class="chat-head">Chat en vivo <span id="viewers" class="muted"></span></div>
+      <ol id="messages" class="messages"></ol>
+
+      <div class="quick" id="quick"></div>
+
+      <form id="composer" class="composer" autocomplete="off">
+        <div class="who">
+          <input id="author" list="authors" aria-label="Usuario" maxlength="40">
+          <datalist id="authors"></datalist>
+          <button id="random-author" type="button" title="Otro usuario">↻</button>
+        </div>
+        <div class="say">
+          <input id="text" aria-label="Mensaje" placeholder="Escribí en el chat…" maxlength="300">
+          <button type="submit">Enviar</button>
+        </div>
+      </form>
+    </aside>
+  </main>
+
+  <script src="simulator.js"></script>
+</body>
+</html>
