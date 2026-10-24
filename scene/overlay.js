@@ -10,7 +10,7 @@
     const el = {
       clock: $("clock"), track: $("track"), screen: $("screen"), nextRound: $("next-round"),
       greeting: $("greeting"), greetingText: $("greeting-text"), nap: $("nap"), weather: $("weather"),
-      playing: $("playing"), hint: $("hint"),
+      playing: $("playing"), hint: $("hint"), hintText: $("hint-text"),
     };
     let greetings = [];
     let greetingIndex = 0;
@@ -67,7 +67,7 @@
         const sinceStart = (now - startedAt) / 1000 + HINT_EVERY_SECONDS - 20; // first hint 20 s after loading
         const cycle = Math.floor(sinceStart / HINT_EVERY_SECONDS);
         const showing = sinceStart % HINT_EVERY_SECONDS < HINT_SHOWN_SECONDS;
-        if (showing) setText(el.hint, FM.help.hint(cycle));
+        if (showing) setText(el.hintText, FM.help.hint(cycle).replace(/^Pedí en el chat: /, ""));
         el.hint.hidden = !showing;
       },
     };
