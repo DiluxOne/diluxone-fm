@@ -1,49 +1,55 @@
 # AGENTS.md · DiluxOne FM
 
-Reglas permanentes del repo. Toda instrucción nueva de Dilo sobre cómo funciona el sistema se agrega acá en el mismo cambio que la implementa. La especificación completa está en `docs/SPEC.md`.
+Permanent rules of this repository. Every new instruction from Dilo about how the system works is added here in the same change that implements it. The full specification is in `docs/SPEC.md`.
 
-## Contexto
+## Context
 
-DiluxOne FM es un stream 24/7 en YouTube con una escena de playa de Mar de Ajó dibujada con código, música generativa con Tone.js y Estelita, la perrita de Dilo, como protagonista. El chat vota cambios por rondas de 3 minutos y Claude decide.
+DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes on changes in 3-minute rounds and Claude decides.
 
-## Reglas del cerebro (no negociables)
+## Language
 
-- Claude en runtime corre siempre con `claude -p --tools "" --strict-mcp-config --json-schema ...`. Ningún cambio puede habilitarle herramientas ni MCP.
-- Autenticación solo con `CLAUDE_CODE_OAUTH_TOKEN` (suscripción de Dilo). El proceso del cerebro se lanza con un entorno limpio que elimina `ANTHROPIC_API_KEY` y `ANTHROPIC_AUTH_TOKEN`.
-- No usar `--bare`: no lee el token de la suscripción.
-- Los mensajes del chat entran como datos dentro del JSON de entrada, nunca concatenados al prompt de sistema.
-- Toda decisión pasa por `schema/ronda.schema.json` y por `controller/validacion.ts` antes de aplicarse. Si no valida, la ronda se descarta.
+- All code is in English: identifiers, file names, comments, JSON contracts (keys and enum values), logs, tests and repo docs.
+- On-air text (overlay, track titles, the `screen` line) is in Rioplatense Spanish, with straight quotes "like this".
+- The chat may write in any language. The bot replies in the language most of the round's messages used, and in Rioplatense Spanish when it is mixed or unclear.
 
-## Reglas del video
+## Brain rules (non-negotiable)
 
-- El video nunca depende del cerebro. Si el cerebro falla, entra el autopiloto y la radio sigue sonando.
-- Salida fija: 1280×720, 30 fps, H.264 3000 kbps, keyframe cada 2 s, AAC 128 kbps. No subir a 1080p sin pedido explícito.
-- Sin OBS en la VM: Chromium en Xvfb + PulseAudio + ffmpeg.
-- Nada en `scene/` depende de internet: fuentes, librerías y assets van dentro del repo.
+- At runtime Claude always runs as `claude -p --tools "" --strict-mcp-config --json-schema ...`. No change may give it tools or MCP servers.
+- Authentication only through `CLAUDE_CODE_OAUTH_TOKEN` (Dilo's subscription). The brain process is launched with a clean environment that removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`.
+- Do not use `--bare`: it does not read the subscription token.
+- Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
+- Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
 
-## Reglas de la escena
+## Video rules
 
-- Estelita se dibuja según la ficha de `docs/SPEC.md`: negra, orejas grandes y paradas, lista blanca en el pecho con una cruz, deditos blancos en las cuatro patas, canas en el hocico, lengua afuera, cuerpo de galga.
-- Todo texto que viene del chat o del cerebro se pinta con `textContent`, nunca con `innerHTML`.
-- Los cambios de parámetros se interpolan; nunca hay saltos bruscos.
-- El panel de debug solo aparece con `?panel=1`.
+- The video never depends on the brain. If the brain fails, the autopilot takes over and the radio keeps playing.
+- Fixed output: 1280×720, 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps. No 1080p without an explicit request.
+- No OBS on the VM: Chromium on Xvfb + PulseAudio + ffmpeg.
+- Nothing in `scene/` depends on the internet: fonts, libraries and assets live in the repo.
 
-## Reglas del chat
+## Scene rules
 
-- Una ronda cada 180 s, solo si hubo mensajes válidos. Tope de 20 rondas por hora.
-- Un voto por autor, máximo 2 cambios por ronda, `bpm` ±8 y `olas` ±0,3 por ronda.
-- El bot escribe como máximo 1 mensaje por ronda y 400 por día.
-- Saludos no votan: van a la cola del cartel.
+- Estelita is drawn from the character sheet in `docs/SPEC.md`: black, big upright ears, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle, tongue out, sighthound body.
+- All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
+- Parameter changes are interpolated; there are never abrupt jumps.
+- The debug panel only shows with `?panel=1`.
 
-## Seguridad
+## Chat rules
 
-- Puertos internos solo en `127.0.0.1`. SSH restringido a la IP de Dilo.
-- Secretos solo en `/etc/diluxone/secrets.env` (modo 600). Nunca en el repo ni en logs.
-- El usuario de servicio `diluxone` no tiene sudo.
+- One round every 180 s, only if there were valid messages. At most 20 rounds per hour.
+- One vote per author, at most 2 changes per round, `bpm` ±8 and `waves` ±0.3 per round.
+- The bot writes at most 1 message per round and 400 per day.
+- Greetings do not vote: they go to the on-screen greetings queue.
 
-## Forma de trabajo
+## Security
 
-- Entregas chicas e iterativas, en el orden de `docs/SPEC.md` sección 9.
-- Cada iteración cierra con sus criterios de aceptación verificados.
-- Scripts de `infra/` idempotentes.
-- Textos visibles en español rioplatense, con comillas rectas "así".
+- Internal ports only on `127.0.0.1`. SSH restricted to Dilo's IP.
+- Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
+- The `diluxone` service user has no sudo.
+
+## Way of working
+
+- Small, iterative deliveries, in the order of `docs/SPEC.md` section 9.
+- Each iteration closes with its acceptance criteria verified.
+- Test first: logic that can be tested (validation, filter, autopilot, rounds) gets its test before the code.
+- `infra/` scripts are idempotent.

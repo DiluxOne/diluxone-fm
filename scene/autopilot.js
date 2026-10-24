@@ -1,0 +1,48 @@
+// Autopilot schedule (docs/SPEC.md 4.4): the scene runs it by itself when there is no WebSocket
+// or when the controller reports that the brain is down.
+(function (root, factory) {
+  const isNode = typeof module === "object" && module.exports;
+  const mod = factory(isNode ? require("./clock.js") : root.FM.clock);
+  if (isNode) module.exports = mod;
+  else (root.FM = root.FM || {}).autopilot = mod;
+})(typeof self !== "undefined" ? self : this, function (clock) {
+  const MUSIC = {
+    dawn: { mood: "dawn", bpm: 70 },
+    day: { mood: "beach", bpm: 84 },
+    dusk: { mood: "calm", bpm: 76 },
+    night: { mood: "night", bpm: 68 },
+  };
+  const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
+
+  // So the scene never stands still, Estelita changes state every few minutes.
+  const ROUTINE = {
+    dawn: ["watching_sea", "trotting", "sitting", "watching_sea"],
+    day: ["watching_sea", "trotting", "chasing_foam", "sitting", "trotting", "chasing_foam"],
+    dusk: ["sitting", "watching_sea", "trotting", "sitting"],
+    night: ["sitting", "watching_sea", "sleeping", "sitting"],
+  };
+  const BLOCK_SECONDS = 150;
+
+  function musicAt(h) {
+    return { ...MUSIC[clock.periodAt(h)] };
+  }
+
+  function estelitaAt(h, block) {
+    if (h < 6) return "sleeping"; // after midnight, off to sleep
+    const routine = ROUTINE[clock.periodAt(h)];
+    return routine[block % routine.length];
+  }
+
+  function proposal(h, block) {
+    return {
+      scene: { waves: WAVES[clock.periodAt(h)], estelita: estelitaAt(h, block), time_of_day: "auto" },
+      music: musicAt(h),
+    };
+  }
+
+  function currentBlock(date) {
+    return Math.floor((date || new Date()).getTime() / 1000 / BLOCK_SECONDS);
+  }
+
+  return { musicAt, estelitaAt, proposal, currentBlock };
+});

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DiluxOne FM</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="canvas" width="1280" height="720"></canvas>
+
+    <div id="overlay">
+      <div class="logo">DiluxOne <span>FM</span></div>
+      <div class="live"><i></i><span>En vivo desde Mar de Ajó · <b id="clock">--:--</b></span></div>
+
+      <div id="nap" class="nap" hidden>Estelita está de siesta</div>
+
+      <div id="greeting" class="greeting" hidden>
+        <span class="label">Saludos</span>
+        <span id="greeting-text"></span>
+      </div>
+
+      <div class="now-playing">
+        <div class="label">Ahora suena</div>
+        <div id="track" class="track"></div>
+        <div class="round-line">
+          <span id="screen"></span>
+          <span id="next-round" class="next-round" hidden></span>
+        </div>
+      </div>
+    </div>
+
+    <button id="start-audio" class="start-audio" type="button" hidden>Tocá para escuchar</button>
+  </div>
+
+  <div id="panel" class="panel" hidden></div>
+
+  <script src="vendor/Tone.js"></script>
+  <script src="catalog.js"></script>
+  <script src="clock.js"></script>
+  <script src="messages.js"></script>
+  <script src="autopilot.js"></script>
+  <script src="beach.js"></script>
+  <script src="estelita.js"></script>
+  <script src="music.js"></script>
+  <script src="overlay.js"></script>
+  <script src="ws-client.js"></script>
+  <script src="panel.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
