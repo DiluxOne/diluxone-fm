@@ -52,6 +52,10 @@
       if (m.mode !== "normal" && m.mode !== "autopilot") return null;
       return { type: "status", mode: m.mode };
     },
+    next_round(m) {
+      if (!isInt(m.seconds, 1, 3600)) return null;
+      return { type: "next_round", seconds: m.seconds };
+    },
   };
 
   function validate(m) {

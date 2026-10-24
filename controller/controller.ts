@@ -1,0 +1,94 @@
+// The round controller: reads a chat source, runs a round every ROUND_SECONDS, keeps the scene up to
+// date through the WebSocket and writes one JSON log line per round.
+import { EventEmitter } from "node:events";
+import type { Brain } from "./brain.ts";
+import type { ChatSink, ChatSource } from "./chat.ts";
+import { createReplyLimiter } from "./reply.ts";
+import { RoundRunner, type RoundReport } from "./round.ts";
+import { startSceneSocket } from "./ws.ts";
+
+export type ControllerOptions = {
+  chat: ChatSource;
+  sink: ChatSink;
+  brain: Brain;
+  wsPort: number;
+  roundSeconds: number;
+  maxPerHour: number;
+  log?: (line: string) => void;
+};
+
+export type Controller = EventEmitter & {
+  runner: RoundRunner;
+  nextAt(): number;
+  runNow(): void;
+  close(): void;
+};
+
+export function logLine(report: RoundReport): string {
+  return JSON.stringify({
+    at: new Date(report.at).toISOString(),
+    round: report.round ?? null,
+    skipped: report.skipped ?? null,
+    received: report.accepted.length + report.dropped.length + report.greetings.length,
+    accepted: report.accepted.length,
+    greetings: report.greetings.length,
+    filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
+    decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
+    brain_ms: report.brainMs ?? null,
+    errors: report.errors ?? [],
+    mode: report.mode,
+  });
+}
+
+export async function startController(options: ControllerOptions): Promise<Controller> {
+  const events = new EventEmitter() as Controller;
+  const log = options.log || ((line: string) => console.log(line));
+  let nextAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const socket = await startSceneSocket(options.wsPort, (send) => {
+    for (const message of runner.snapshot()) send(message);
+    send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
+  });
+  const runner = new RoundRunner({
+    brain: options.brain,
+    broadcast: socket.broadcast,
+    reply: createReplyLimiter(options.sink),
+    maxPerHour: options.maxPerHour,
+  });
+  runner.on("report", (report: RoundReport) => {
+    log(logLine(report));
+    events.emit("report", report);
+  });
+  options.chat.start((message) => runner.receive(message));
+
+  function schedule() {
+    clearTimeout(timer);
+    nextAt = Date.now() + options.roundSeconds * 1000;
+    socket.broadcast({ type: "next_round", seconds: options.roundSeconds });
+    events.emit("next", nextAt);
+    timer = setTimeout(tick, options.roundSeconds * 1000);
+  }
+
+  async function tick() {
+    clearTimeout(timer);
+    events.emit("running");
+    try {
+      await runner.runRound();
+    } finally {
+      schedule();
+    }
+  }
+
+  schedule();
+  return Object.assign(events, {
+    runner,
+    nextAt: () => nextAt,
+    runNow: () => void tick(),
+    close() {
+      clearTimeout(timer);
+      options.chat.stop();
+      socket.close();
+    },
+  });
+}

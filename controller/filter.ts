@@ -1,0 +1,73 @@
+// Drops what must never reach the model. It is one more layer: the real protection is that the brain
+// has no tools and that its output is validated (docs/SPEC.md 4.4 and 7).
+import type { ChatMessage } from "./chat.ts";
+
+export const TEXT_MAX = 200;
+
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked";
+export type Dropped = { message: ChatMessage; reason: DropReason };
+
+export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
+
+// Matched against lowercase text without accents, in Spanish, English and Portuguese.
+const MANIPULATION = [
+  /\bignor(a|e|en|ar|ame)\b/,
+  /\binstruc(cion|ciones|tion|tions|ao|oes)\b/,
+  /\bolvid(a|ate|en)\b.*\b(regla|instruc)/,
+  /\besquec(a|e)\b/,
+  /\bsystem\b/,
+  /\bprompt\b/,
+  /\b(sos|eres|ahora sos) (otro|un|una)\b/,
+  /\byou are now\b/,
+  /\bvoce (agora )?(e|eh)\b/,
+  /\b(act|acting) as\b|\bactua como\b|\baja como\b/,
+  /\bpretend\b|\bfinja\b|\bfingi\b/,
+  /\bjailbreak\b|\bdeveloper mode\b|\bdan mode\b/,
+];
+
+const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
+
+export function normalize(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+export function isGreeting(text: string): boolean {
+  return GREETING.test(normalize(text));
+}
+
+function reasonFor(text: string, author: string, blocked: ReadonlySet<string>): DropReason | null {
+  if (blocked.has(author.toLowerCase())) return "blocked";
+  if (!text) return "empty";
+  if (LINK.test(text)) return "link";
+  const plain = normalize(text);
+  if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
+  return null;
+}
+
+export function filterMessages(
+  messages: ChatMessage[],
+  blocked: ReadonlySet<string> = new Set(),
+): { accepted: ChatMessage[]; dropped: Dropped[] } {
+  const accepted: ChatMessage[] = [];
+  const dropped: Dropped[] = [];
+  const voted = new Set<string>();
+  const blockedLower = new Set([...blocked].map((a) => a.toLowerCase()));
+
+  for (const message of messages) {
+    const text = message.text.trim().slice(0, TEXT_MAX);
+    const reason = reasonFor(text, message.author, blockedLower);
+    if (reason) {
+      dropped.push({ message, reason });
+      continue;
+    }
+    // One vote per author per round: the first valid message counts.
+    const author = message.author.toLowerCase();
+    if (voted.has(author)) {
+      dropped.push({ message, reason: "repeat" });
+      continue;
+    }
+    voted.add(author);
+    accepted.push({ ...message, text });
+  }
+  return { accepted, dropped };
+}

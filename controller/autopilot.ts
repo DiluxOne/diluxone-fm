@@ -1,0 +1,38 @@
+// When the brain fails 3 rounds in a row or hits the plan's usage limit, the scene goes on autopilot
+// (it runs the hourly schedule of scene/autopilot.js by itself); a round that works takes it back.
+import sceneAutopilot from "../scene/autopilot.js";
+import clock from "../scene/clock.js";
+import type { Music, Scene } from "./validation.ts";
+
+export const FAILURES_TO_AUTOPILOT = 3;
+
+export type Mode = "normal" | "autopilot";
+
+export class BrainHealth {
+  mode: Mode = "normal";
+  failures = 0;
+
+  // Returns the new mode when it changed, or null.
+  failure(usageLimit: boolean): Mode | null {
+    this.failures++;
+    if (this.mode === "autopilot") return null;
+    if (usageLimit || this.failures >= FAILURES_TO_AUTOPILOT) {
+      this.mode = "autopilot";
+      return this.mode;
+    }
+    return null;
+  }
+
+  success(): Mode | null {
+    this.failures = 0;
+    if (this.mode === "normal") return null;
+    this.mode = "normal";
+    return this.mode;
+  }
+}
+
+// What the scene is showing while on autopilot, so the next round starts from there.
+export function autopilotState(now: number): { scene: Scene; music: Music } {
+  const date = new Date(now);
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date));
+}

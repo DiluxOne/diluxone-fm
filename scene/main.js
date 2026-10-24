@@ -97,6 +97,8 @@
       state.mode = m.mode;
       state.lastAutopilot = "";
       overlay.nap(m.mode === "autopilot");
+    } else if (m.type === "next_round") {
+      overlay.nextRound(Date.now() + m.seconds * 1000);
     }
     panel.sync();
   }
