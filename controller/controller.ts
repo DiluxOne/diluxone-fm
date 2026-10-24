@@ -5,6 +5,7 @@ import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport } from "./round.ts";
+import { startWeather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 
 export type ControllerOptions = {
@@ -14,6 +15,7 @@ export type ControllerOptions = {
   wsPort: number;
   roundSeconds: number;
   maxPerHour: number;
+  weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   log?: (line: string) => void;
 };
 
@@ -48,6 +50,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   const socket = await startSceneSocket(options.wsPort, (send) => {
     for (const message of runner.snapshot()) send(message);
+    const reading = weather?.last();
+    if (reading) send(reading);
     send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
   });
   const runner = new RoundRunner({
@@ -60,6 +64,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     log(logLine(report));
     events.emit("report", report);
   });
+  const weather = options.weather === false ? null : startWeather(socket.broadcast);
   options.chat.start((message) => runner.receive(message));
 
   function schedule() {
@@ -87,6 +92,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     runNow: () => void tick(),
     close() {
       clearTimeout(timer);
+      weather?.stop();
       options.chat.stop();
       socket.close();
     },

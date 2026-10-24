@@ -132,3 +132,21 @@ test("every catalog mood has a music definition", () => {
   vm.runInNewContext(fs.readFileSync(require.resolve("../scene/music.js"), "utf8"), sandbox);
   assert.deepEqual(Object.keys(sandbox.FM.music.MOODS), catalog.MOODS);
 });
+
+test("on-air clock in AM/PM, Argentina time", () => {
+  assert.equal(clock.hhmm12(new Date("2026-10-24T22:42:00Z")), "7:42 PM");
+  assert.equal(clock.hhmm12(new Date("2026-10-24T03:05:00Z")), "12:05 AM");
+  assert.equal(clock.hhmm12(new Date("2026-10-24T15:00:00Z")), "12:00 PM");
+  assert.equal(clock.hhmm12(new Date("2026-10-24T12:09:00Z")), "9:09 AM");
+});
+
+test("weather messages", () => {
+  assert.deepEqual(messages.validate({ type: "weather", temperature: 11.9, description: "nublado" }), {
+    type: "weather",
+    temperature: 12,
+    description: "nublado",
+  });
+  assert.equal(messages.validate({ type: "weather", temperature: "12", description: "nublado" }), null);
+  assert.equal(messages.validate({ type: "weather", temperature: 99, description: "nublado" }), null);
+  assert.equal(messages.validate({ type: "weather", temperature: 12, description: "x".repeat(41) }), null);
+});

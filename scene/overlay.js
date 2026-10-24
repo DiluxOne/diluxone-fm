@@ -7,7 +7,7 @@
     const $ = (id) => doc.getElementById(id);
     const el = {
       clock: $("clock"), track: $("track"), screen: $("screen"), nextRound: $("next-round"),
-      greeting: $("greeting"), greetingText: $("greeting-text"), nap: $("nap"),
+      greeting: $("greeting"), greetingText: $("greeting-text"), nap: $("nap"), weather: $("weather"),
     };
     let greetings = [];
     let greetingIndex = 0;
@@ -33,11 +33,15 @@
       nextRound(at) {
         nextRoundAt = at;
       },
+      weather(w) {
+        setText(el.weather, `${w.temperature} °C · ${w.description}`);
+        el.weather.hidden = false;
+      },
       nap(on) {
         el.nap.hidden = !on;
       },
       tick(now) {
-        setText(el.clock, FM.clock.hhmm(new Date(now)));
+        setText(el.clock, FM.clock.hhmm12(new Date(now)));
 
         if (nextRoundAt) {
           const left = Math.max(0, Math.round((nextRoundAt - now) / 1000));

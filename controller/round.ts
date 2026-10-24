@@ -17,7 +17,8 @@ export type SceneMessage =
   | { type: "greetings"; items: { author: string; text: string }[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: Mode }
-  | { type: "next_round"; seconds: number };
+  | { type: "next_round"; seconds: number }
+  | { type: "weather"; temperature: number; description: string };
 
 export type RoundReport = {
   at: number;

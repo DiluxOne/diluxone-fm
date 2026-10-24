@@ -8,6 +8,7 @@
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
+  const WEATHER_MAX = 40;
 
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isText = (v, max) => typeof v === "string" && v.length <= max;
@@ -51,6 +52,11 @@
     status(m) {
       if (m.mode !== "normal" && m.mode !== "autopilot") return null;
       return { type: "status", mode: m.mode };
+    },
+    weather(m) {
+      if (typeof m.temperature !== "number" || !(m.temperature >= -30 && m.temperature <= 50)) return null;
+      if (!isText(m.description, WEATHER_MAX)) return null;
+      return { type: "weather", temperature: Math.round(m.temperature), description: m.description };
     },
     next_round(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
