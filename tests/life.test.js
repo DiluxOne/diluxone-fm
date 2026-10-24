@@ -1,0 +1,102 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
+
+const FRAME = 1000 / 30;
+
+// A stand-in for Estelita that walks to whoever waits to greet her.
+function fakeDog() {
+  const d = { x: 700, y: 560, asleep: false, speed: 0 };
+  return {
+    info: () => d,
+    step(target) {
+      if (!target) return;
+      const dx = target[0] - d.x;
+      const dy = target[1] - d.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1) {
+        d.x += (dx / dist) * Math.min(dist, 3);
+        d.y += (dy / dist) * Math.min(dist, 3);
+      }
+    },
+  };
+}
+
+function simulate(period, minutes, seed) {
+  const FM = load(["estelita.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = fakeDog();
+  const env = { period, waves: 0.5, light: period === "night" ? 0.4 : 1 };
+  const stats = { maxPeople: 0, maxLooseDogs: 0, greetings: 0, birds: 0, kinds: new Set(), outOfLane: 0, arrivals: [] };
+  const greeted = new Set();
+  const seen = new Set();
+  const ctx = fakeContext();
+  for (let i = 0; i < 30 * 60 * minutes; i++) {
+    const t = i * FRAME;
+    life.update(1 / 30, t, env, dog.info());
+    const it = life.interest(dog.info().x, dog.info().y, t);
+    dog.step(it && it.kind === "greet" ? it.spot : null);
+    if (it && it.kind === "greet" && !greeted.has(it.id)) {
+      greeted.add(it.id);
+      stats.greetings++;
+    }
+    if (i % 4 === 0) {
+      life.draw(ctx, t, env, "back", dog.info().y);
+      life.draw(ctx, t, env, "front", dog.info().y);
+    }
+    const people = life.entities.filter((e) => e.kind === "person");
+    stats.maxPeople = Math.max(stats.maxPeople, people.length);
+    stats.maxLooseDogs = Math.max(stats.maxLooseDogs, life.entities.filter((e) => e.kind === "dog" && !e.leashed).length);
+    for (const e of life.entities) {
+      const kind = e.kind === "person" ? e.style : e.kind;
+      if (!seen.has(e.id)) {
+        seen.add(e.id);
+        stats.arrivals.push(`${kind}@${Math.round(t / 1000)}`);
+      }
+      stats.kinds.add(kind);
+      if ((e.kind === "person" || e.kind === "dog") && e.y > FM.life.LANE_BOTTOM + 0.5) stats.outOfLane++;
+      if (e.kind === "gulls" || e.kind === "sanderlings") stats.birds++;
+    }
+  }
+  return stats;
+}
+
+test("a day on the beach: varied, never crowded, people stop to greet her", () => {
+  const stats = simulate("day", 40, 5);
+  assert.ok(stats.maxPeople <= 2, `people at once: ${stats.maxPeople}`);
+  assert.ok(stats.maxLooseDogs <= 1, `loose dogs at once: ${stats.maxLooseDogs}`);
+  assert.equal(stats.outOfLane, 0, "people and dogs stay above the overlay cards");
+  assert.ok(stats.greetings >= 2, `greetings in 40 minutes: ${stats.greetings}`);
+  for (const kind of ["gulls", "sanderlings", "dog", "walk", "leash"]) assert.ok(stats.kinds.has(kind), `never saw ${kind}`);
+});
+
+test("the night is quiet: no birds on the sand", () => {
+  const stats = simulate("night", 30, 9);
+  assert.equal(stats.birds, 0);
+  assert.ok(stats.maxPeople <= 1);
+});
+
+test("nothing is scripted: different luck, different arrivals", () => {
+  const a = simulate("day", 10, 1).arrivals;
+  const b = simulate("day", 10, 2).arrivals;
+  assert.ok(a.length >= 4 && b.length >= 4, `arrivals: ${a.length} and ${b.length}`);
+  assert.notDeepEqual(a.slice(0, 6), b.slice(0, 6));
+});
+
+test("dev API: trigger, density and clear", () => {
+  const FM = load(["estelita.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(4) });
+  const dog = fakeDog();
+  const env = { period: "day", waves: 0.5, light: 1 };
+  assert.equal(FM.life.trigger("dragon"), false);
+  FM.life.setDensity(0);
+  for (let i = 0; i < 30 * 600; i++) life.update(1 / 30, i * FRAME, env, dog.info());
+  assert.equal(life.entities.length, 0, "density 0: nobody comes");
+  for (const kind of FM.life.TRIGGERS) assert.equal(FM.life.trigger(kind), true, kind);
+  life.update(1 / 30, 30 * 600 * FRAME, env, dog.info());
+  const kinds = new Set(life.entities.map((e) => (e.kind === "person" ? e.style : e.kind)));
+  for (const kind of ["gulls", "sanderlings", "dog", "walk", "jog", "leash", "mate", "chair"]) assert.ok(kinds.has(kind), kind);
+  assert.ok(life.entities.some((e) => e.greet), "person_greets brings someone who stops to greet");
+  FM.life.clear();
+  assert.equal(life.entities.length, 0);
+});

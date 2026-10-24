@@ -33,7 +33,13 @@
       </div>
     </div>
 
-    <button id="start-audio" class="start-audio" type="button" hidden>Tocá para escuchar</button>
+    <button id="mute" class="mute" type="button" aria-label="Activar sonido" aria-pressed="true" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/>
+        <path class="on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <path class="off" d="M16.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </button>
   </div>
 
   <div id="panel" class="panel" hidden></div>
@@ -46,6 +52,8 @@
   <script src="help.js"></script>
   <script src="beach.js"></script>
   <script src="estelita.js"></script>
+  <script src="sfx.js"></script>
+  <script src="life.js"></script>
   <script src="music.js"></script>
   <script src="overlay.js"></script>
   <script src="ws-client.js"></script>

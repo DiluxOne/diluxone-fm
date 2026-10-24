@@ -32,7 +32,9 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
-  const estelita = FM.estelita.create();
+  const sfx = FM.sfx.create();
+  const life = FM.life.create({ sfx });
+  const estelita = FM.estelita.create({ sfx });
   const music = FM.music.create();
 
   function fit() {
@@ -139,14 +141,31 @@
 
   // ---- audio -------------------------------------------------------------------------------------------
 
-  const startButton = document.getElementById("start-audio");
+  // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
+  // On air (autoplay flag, no params) it never shows.
+  const muteButton = document.getElementById("mute");
+  const devMode = params.get("panel") === "1" || window.top !== window;
+  function syncMute() {
+    const muted = !music.running() || Boolean(root.Tone && root.Tone.getDestination().mute);
+    muteButton.setAttribute("aria-pressed", String(muted));
+    muteButton.setAttribute("aria-label", muted ? "Activar sonido" : "Silenciar");
+    muteButton.hidden = !devMode && music.running();
+  }
+  muteButton.addEventListener("click", async () => {
+    if (!music.running()) {
+      await music.start();
+      root.Tone.getDestination().mute = false;
+    } else {
+      root.Tone.getDestination().mute = !root.Tone.getDestination().mute;
+    }
+    syncMute();
+  });
   async function startAudio() {
     await music.start();
-    startButton.hidden = music.running();
+    syncMute();
   }
-  startButton.addEventListener("click", startAudio);
   startAudio();
-  setTimeout(() => (startButton.hidden = music.running()), 800);
+  setTimeout(syncMute, 800);
 
   // ---- loop --------------------------------------------------------------------------------------------
 
@@ -183,10 +202,14 @@
     state.bpm += (state.target.bpm - state.bpm) * k;
 
     const P = palette(now);
-    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light };
+    const period = clock.palette(state.target.time_of_day, clock.argentinaHour(new Date(now)));
+    const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life };
     estelita.update(dt, t, env);
+    life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves);
+    life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
+    life.draw(ctx, t, env, "front", estelita.position[1]);
 
     if (t - lastSea > 100) {
       lastSea = t;
