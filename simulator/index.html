@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DiluxOne FM · simulador</title>
+  <title>DiluxOne FM · centro de desarrollo</title>
   <link rel="stylesheet" href="simulator.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">DiluxOne <span>FM</span></div>
-    <div class="tag">Simulador de chat</div>
+    <div class="tag">Centro de desarrollo</div>
     <div class="live-pill">EN VIVO</div>
   </header>
 
@@ -18,46 +18,235 @@
       <div class="player"><iframe id="scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
       <h1>DiluxOne FM · Radio en vivo desde Mar de Ajó con Estelita</h1>
 
-      <div class="card round-card">
-        <div class="round-head">
-          <div id="status-line" class="status-line">Esperando la primera ronda…</div>
-          <div class="round-actions">
-            <button id="round-now" type="button">Ronda ahora</button>
-            <button id="break-brain" type="button" aria-pressed="false">Romper cerebro</button>
+      <div class="statusbar">
+        <div id="status" class="status">Conectando…</div>
+        <div id="badges" class="badges"></div>
+        <button id="round-now" class="primary" type="button">Ronda ahora</button>
+      </div>
+
+      <div class="cards">
+        <!-- Audience -->
+        <section class="card wide" aria-labelledby="h-audience">
+          <h2 id="h-audience">Emular audiencia</h2>
+          <p class="explain">Simula gente escribiendo en el chat de YouTube, como pasaría en vivo. Elegí un ejemplo o armá tu propia audiencia, y tocá <b>Empezar</b>. Los mensajes aparecen en el chat de la derecha.</p>
+
+          <div id="presets" class="presets"></div>
+
+          <div class="form">
+            <div class="field">
+              <label for="viewers">Personas conectadas</label>
+              <div class="range"><input id="viewers" type="range"><output id="viewers-out"></output></div>
+            </div>
+
+            <fieldset class="field">
+              <legend>Cómo escriben</legend>
+              <label class="choice"><input type="radio" name="mode" value="once"> Una sola tanda: cada persona escribe una vez</label>
+              <label class="choice"><input type="radio" name="mode" value="stream"> Durante un rato, sin parar</label>
+            </fieldset>
+
+            <div class="field stream-only">
+              <label for="per-minute">Mensajes por minuto</label>
+              <div class="range"><input id="per-minute" type="range"><output id="per-minute-out"></output></div>
+            </div>
+
+            <div class="field stream-only">
+              <label for="minutes">Durante</label>
+              <select id="minutes">
+                <option value="1">1 minuto</option>
+                <option value="2">2 minutos</option>
+                <option value="5">5 minutos</option>
+                <option value="10">10 minutos</option>
+                <option value="30">30 minutos</option>
+                <option value="0">hasta que la pare</option>
+              </select>
+            </div>
+
+            <fieldset class="field span">
+              <legend>Qué escriben</legend>
+              <div id="mix" class="sliders"></div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend>Idiomas</legend>
+              <div id="langs" class="sliders"></div>
+            </fieldset>
+
+            <fieldset class="field">
+              <legend>Opinión</legend>
+              <label class="choice"><input type="radio" name="opinion" value="agree"> Casi todos piden lo mismo (cumbia, más olas)</label>
+              <label class="choice"><input type="radio" name="opinion" value="split"> Dividida: piden de todo</label>
+              <label class="choice"><input type="radio" name="opinion" value="tie"> Empate exacto: mitad cumbia, mitad reggae</label>
+            </fieldset>
           </div>
-        </div>
-        <div class="round-body">
-          <div>
-            <h2>Pedidos agrupados</h2>
-            <ul id="groups" class="groups"><li class="muted">Todavía nada.</li></ul>
+
+          <div class="run">
+            <button id="crowd-toggle" class="big" type="button">Empezar</button>
+            <div class="counters">
+              <div><b id="c-sent">0</b><span>mensajes enviados</span></div>
+              <div><b id="c-rate">0</b><span>por minuto</span></div>
+              <div><b id="c-authors">0</b><span>personas distintas</span></div>
+            </div>
           </div>
-          <div>
-            <h2>Filtrados</h2>
-            <ul id="filtered" class="filtered"><li class="muted">Nada filtrado.</li></ul>
+        </section>
+
+        <!-- Claude and rounds -->
+        <section class="card wide" aria-labelledby="h-claude">
+          <h2 id="h-claude">Claude y rondas</h2>
+          <p class="explain">Cada ronda junta los mensajes del chat, Claude decide qué cambia y contesta una sola vez. Acá ves qué recibió, qué filtró y qué decidió.</p>
+
+          <div class="row">
+            <div class="field">
+              <label for="round-seconds">Una ronda cada</label>
+              <select id="round-seconds">
+                <option value="10">10 segundos</option>
+                <option value="30">30 segundos</option>
+                <option value="60">1 minuto</option>
+                <option value="180">3 minutos (como al aire)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="max-per-hour">Tope de rondas por hora</label>
+              <select id="max-per-hour">
+                <option value="20">20 (como al aire)</option>
+                <option value="60">60</option>
+                <option value="120">120</option>
+                <option value="720">sin tope práctico</option>
+              </select>
+            </div>
+            <div class="field">
+              <span class="label">Simular caída de Claude</span>
+              <button id="brain-down" class="toggle" type="button" aria-pressed="false">Claude funciona</button>
+            </div>
           </div>
-        </div>
-        <details>
-          <summary>Última decisión del cerebro (JSON)</summary>
-          <pre id="decision">—</pre>
-        </details>
-        <details>
-          <summary>Lo que recibió el cerebro (JSON)</summary>
-          <pre id="input">—</pre>
-        </details>
+          <p class="hint">Si Claude no contesta 3 rondas seguidas, la radio pasa a autopiloto ("Estelita está de siesta") y sigue sola según la hora. Vuelve a la normalidad apenas Claude responde.</p>
+
+          <h3>Última ronda</h3>
+          <div id="last-summary" class="summary">Todavía no hubo rondas.</div>
+          <div class="two">
+            <div>
+              <h4>Pedidos agrupados</h4>
+              <ul id="groups" class="list"><li class="muted">—</li></ul>
+            </div>
+            <div>
+              <h4>Filtrados (no llegan a Claude)</h4>
+              <ul id="filtered" class="list"><li class="muted">—</li></ul>
+            </div>
+          </div>
+          <details>
+            <summary>Lo que recibió Claude (JSON)</summary>
+            <pre id="input">—</pre>
+          </details>
+          <details>
+            <summary>Lo que decidió Claude (JSON)</summary>
+            <pre id="decision">—</pre>
+          </details>
+
+          <h3>Historial de rondas</h3>
+          <div class="table-box">
+            <table>
+              <thead><tr><th>Ronda</th><th>Hora</th><th>Mensajes</th><th>Válidos</th><th>Filtrados</th><th>Claude</th><th>Modo</th><th>Resultado</th></tr></thead>
+              <tbody id="history"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Estelita -->
+        <section class="card" aria-labelledby="h-estelita">
+          <h2 id="h-estelita">Estelita</h2>
+          <p class="explain">Hacé que haga algo ahora, o ponela en un estado como si lo pidiera el chat.</p>
+          <h4>Acciones</h4>
+          <div id="actions" class="buttons"></div>
+          <h4>Estado</h4>
+          <div id="states" class="buttons" data-group="state"></div>
+        </section>
+
+        <!-- Beach and life -->
+        <section class="card" aria-labelledby="h-beach">
+          <h2 id="h-beach">Playa y vida</h2>
+          <p class="explain">Hacé pasar gente, perros y pájaros, y cambiá las olas.</p>
+          <div id="kinds" class="buttons"></div>
+          <div class="field">
+            <label for="density">Cuánta gente pasa sola</label>
+            <div class="range"><input id="density" type="range" min="0" max="2" step="0.25" value="1"><output id="density-out"></output></div>
+          </div>
+          <div class="field">
+            <label for="waves">Olas</label>
+            <div class="range"><input id="waves" type="range" min="0" max="1" step="0.05" value="0.5"><output id="waves-out"></output></div>
+          </div>
+          <button id="clear" type="button">Despejar la playa</button>
+        </section>
+
+        <!-- Time and weather -->
+        <section class="card" aria-labelledby="h-time">
+          <h2 id="h-time">Hora y clima</h2>
+          <p class="explain">Probá la playa a otra hora o con otro clima, sin esperar.</p>
+          <h4>Momento del día</h4>
+          <div id="times" class="buttons" data-group="time"></div>
+          <h4>Reloj de la radio</h4>
+          <div class="row">
+            <div class="field">
+              <label for="hour">Ir a las</label>
+              <div class="range"><input id="hour" type="range" min="0" max="23.5" step="0.5" value="12"><output id="hour-out"></output></div>
+            </div>
+            <div class="field">
+              <label for="speed">Velocidad</label>
+              <select id="speed">
+                <option value="1">normal</option>
+                <option value="10">10 veces más rápido</option>
+                <option value="60">1 hora por minuto</option>
+                <option value="360">6 horas por minuto</option>
+              </select>
+            </div>
+          </div>
+          <div class="buttons">
+            <button id="clock-apply" type="button">Aplicar reloj</button>
+            <button id="clock-real" type="button">Volver a la hora real</button>
+          </div>
+          <h4>Clima en pantalla</h4>
+          <div class="row">
+            <div class="field">
+              <label for="temperature">Temperatura (°C)</label>
+              <input id="temperature" type="number" min="-30" max="50" value="24">
+            </div>
+            <div class="field">
+              <label for="sky">Cielo</label>
+              <select id="sky"></select>
+            </div>
+          </div>
+          <div class="buttons">
+            <button id="weather-apply" type="button">Forzar este clima</button>
+            <button id="weather-real" type="button">Clima real de Mar de Ajó</button>
+          </div>
+        </section>
+
+        <!-- Music -->
+        <section class="card" aria-labelledby="h-music">
+          <h2 id="h-music">Música</h2>
+          <p class="explain">Cambiá lo que suena sin pasar por el chat.</p>
+          <h4>Género</h4>
+          <div id="genres" class="buttons" data-group="genre"></div>
+          <h4>Onda</h4>
+          <div id="vibes" class="buttons" data-group="vibe"></div>
+          <div class="field">
+            <label for="bpm">Velocidad (BPM)</label>
+            <div class="range"><input id="bpm" type="range" step="1" value="84"><output id="bpm-out"></output></div>
+          </div>
+          <div class="buttons">
+            <button id="next-track" type="button">Próximo tema</button>
+            <button id="mute" class="toggle" type="button" aria-pressed="false">Silenciar</button>
+          </div>
+          <p class="hint">Si no suena nada, tocá una vez el parlante de la escena: el navegador pide un clic antes de reproducir audio.</p>
+        </section>
       </div>
     </section>
 
-    <aside class="chat">
-      <div class="chat-head">Chat en vivo <span id="viewers" class="muted"></span></div>
+    <aside class="chat" aria-label="Chat en vivo">
+      <div class="chat-head">Chat en vivo</div>
       <ol id="messages" class="messages"></ol>
-
-      <div class="quick" id="quick"></div>
-
       <form id="composer" class="composer" autocomplete="off">
         <div class="who">
-          <input id="author" list="authors" aria-label="Usuario" maxlength="40">
-          <datalist id="authors"></datalist>
-          <button id="random-author" type="button" title="Otro usuario">↻</button>
+          <input id="author" aria-label="Escribís como" maxlength="40">
+          <button id="random-author" type="button" title="Escribir como otra persona">Otra persona</button>
         </div>
         <div class="say">
           <input id="text" aria-label="Mensaje" placeholder="Escribí en el chat…" maxlength="300">
@@ -67,6 +256,7 @@
     </aside>
   </main>
 
+  <script src="traffic.js"></script>
   <script src="simulator.js"></script>
 </body>
 </html>

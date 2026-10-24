@@ -5,7 +5,9 @@
   const MIN_DELAY = 1000;
   const MAX_DELAY = 30000;
 
-  function connect(url, onMessage, onConnection) {
+  // options.dev: also accept the dev center's commands (scene/dev.js); only ever true in dev mode.
+  function connect(url, onMessage, onConnection, options) {
+    const dev = Boolean(options && options.dev);
     let delay = MIN_DELAY;
 
     function open() {
@@ -27,7 +29,7 @@
         } catch (err) {
           return;
         }
-        const message = FM.messages.validate(data);
+        const message = FM.messages.validate(data) || (dev ? FM.dev.validate(data) : null);
         if (message) onMessage(message);
       };
       socket.onclose = () => {

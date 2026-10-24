@@ -3,6 +3,8 @@
   const FM = root.FM;
   const { beach, clock, autopilot, catalog } = FM;
   const params = new URLSearchParams(location.search);
+  // Dev mode: the dev center's iframe or ?panel=1. On air it is always false.
+  const devMode = FM.dev.enabled({ search: location.search, framed: window.top !== window });
 
   const FPS = 30;
   const PALETTE_FADE_MS = 12000;
@@ -81,7 +83,7 @@
 
   function runAutopilot() {
     if (!autopilotActive()) return;
-    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock());
+    const proposal = autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now()));
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
@@ -105,6 +107,8 @@
       overlay.weather(m);
     } else if (m.type === "next_round") {
       overlay.nextRound(Date.now() + m.seconds * 1000);
+    } else if (m.type === "dev") {
+      onDev(m);
     }
     panel.sync();
   }
@@ -114,6 +118,36 @@
     state.lastAutopilot = "";
     if (!connected) overlay.nap(false);
     panel.sync();
+  }
+
+  // ---- dev center ---------------------------------------------------------------------------------------
+
+  // Commands from the dev center (already validated by FM.dev.validate, and only accepted in dev mode).
+  function onDev(m) {
+    const t = state.target;
+    const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
+    const tune = (s) => ({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, ...s });
+    if (m.command === "estelita_act") FM.estelita.act(m.action);
+    else if (m.command === "estelita_state") apply({ scene: scene({ estelita: m.state }) });
+    else if (m.command === "life") FM.life.trigger(m.kind);
+    else if (m.command === "life_density") FM.life.setDensity(m.value);
+    else if (m.command === "life_clear") FM.life.clear();
+    else if (m.command === "scene") {
+      const s = {};
+      if (m.waves !== undefined) s.waves = m.waves;
+      if (m.time_of_day !== undefined) s.time_of_day = m.time_of_day;
+      apply({ scene: scene(s) });
+    } else if (m.command === "clock") {
+      clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
+      state.lastAutopilot = "";
+      overlay.tick(Date.now());
+      runAutopilot();
+    } else if (m.command === "music") {
+      const s = {};
+      for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
+      apply({ music: tune(s) });
+    } else if (m.command === "next_track") nextLocalTrack();
+    else if (m.command === "mute") setMuted(m.muted);
   }
 
   // ---- panel and demo ----------------------------------------------------------------------------------
@@ -144,7 +178,6 @@
   // Dev mute toggle: in the panel, inside the simulator's iframe, or while the browser blocks the audio.
   // On air (autoplay flag, no params) it never shows.
   const muteButton = document.getElementById("mute");
-  const devMode = params.get("panel") === "1" || window.top !== window;
   function syncMute() {
     const muted = !music.running() || Boolean(root.Tone && root.Tone.getDestination().mute);
     muteButton.setAttribute("aria-pressed", String(muted));
@@ -160,6 +193,11 @@
     }
     syncMute();
   });
+  async function setMuted(muted) {
+    if (!music.running() && !muted) await music.start();
+    if (root.Tone) root.Tone.getDestination().mute = muted;
+    syncMute();
+  }
   async function startAudio() {
     await music.start();
     syncMute();
@@ -170,7 +208,7 @@
   // ---- loop --------------------------------------------------------------------------------------------
 
   function palette(now) {
-    const name = clock.palette(state.target.time_of_day, clock.argentinaHour(new Date(now)));
+    const name = clock.palette(state.target.time_of_day, clock.argentinaHour());
     const f = state.fade;
     if (!f.to) {
       f.to = name;
@@ -202,7 +240,7 @@
     state.bpm += (state.target.bpm - state.bpm) * k;
 
     const P = palette(now);
-    const period = clock.palette(state.target.time_of_day, clock.argentinaHour(new Date(now)));
+    const period = clock.palette(state.target.time_of_day, clock.argentinaHour());
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
@@ -229,6 +267,6 @@
   setTrack(state.track.number, state.track.title);
   overlay.tick(Date.now());
   runAutopilot();
-  FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection);
+  FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: devMode });
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

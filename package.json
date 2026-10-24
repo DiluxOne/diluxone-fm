@@ -11,7 +11,8 @@
     "simulate": "node controller/simulate.ts",
     "fake-round": "node scripts/fake-round.js",
     "vendor": "node scripts/vendor.js",
-    "test": "node --test \"tests/**/*.test.{js,mts}\""
+    "test": "node --test \"tests/**/*.test.{js,mts}\"",
+    "dev": "node controller/simulate.ts"
   },
   "dependencies": {
     "ajv": "^8.20.0",
