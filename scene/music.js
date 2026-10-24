@@ -102,7 +102,7 @@
         const snap = noise({ decay: o.decay || 0.16, volume: o.volume ?? -12 }, filtered("bandpass", o.freq || 1800, 0.8));
         return { hit: (t, v) => (body.triggerAttackRelease("G3", 0.05, t, v), snap.triggerAttackRelease(0.05, t, v)) };
       },
-      hat: (o = {}) => noise({ decay: o.decay || 0.03, volume: o.volume ?? -22 }, filtered("highpass", o.freq || 8000, 0.5)),
+      hat: (o = {}) => noise({ decay: o.decay || 0.03, volume: (o.volume ?? -22) - 4 }, filtered("highpass", o.freq || 7000, 0.5)),
       shaker: (o = {}) => noise({ decay: 0.05, attack: 0.008, volume: o.volume ?? -26 }, filtered("bandpass", 6500, 1)),
       rim: (o = {}) => track(new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.035, sustain: 0, release: 0.01 }, volume: o.volume ?? -14 })).connect(out),
       conga: (o = {}) => track(new Tone.MembraneSynth({ pitchDecay: 0.008, octaves: 1.6, envelope: { attack: 0.001, decay: 0.22, sustain: 0, release: 0.05 }, volume: o.volume ?? -12 })).connect(out),
@@ -117,10 +117,10 @@
       ride: (o = {}) => noise({ decay: 0.45, volume: o.volume ?? -27 }, filtered("bandpass", 6800, 0.6)),
       brush: (o = {}) => noise({ type: "pink", attack: 0.06, decay: 0.16, volume: o.volume ?? -24 }, filtered("bandpass", 3600, 0.8)),
       crackle(o = {}) {
-        const hissGain = track(new Tone.Gain(o.hiss ?? 0.004)).connect(out);
-        const hiss = track(new Tone.Filter(5000, "highpass")).connect(hissGain);
+        const hissGain = track(new Tone.Gain(o.hiss ?? 0.0012)).connect(out);
+        const hiss = track(new Tone.Filter({ type: "bandpass", frequency: 3500, Q: 0.7 })).connect(hissGain);
         track(new Tone.Noise("pink")).connect(hiss).start();
-        return noise({ decay: 0.003, volume: o.volume ?? -26 }, filtered("highpass", 2000, 0.5));
+        return noise({ decay: 0.003, volume: o.volume ?? -34 }, filtered("bandpass", 2500, 0.8));
       },
     };
   }
@@ -519,7 +519,10 @@
       const Tone = root.Tone;
       const limiter = new Tone.Limiter(-1).toDestination();
       const master = new Tone.Gain(2).connect(limiter); // about +6 dB, the limiter catches the peaks
-      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(master);
+      // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
+      const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
+      const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
+      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(soften);
       const bus = new Tone.Gain(1).connect(glue);
       const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: 1 }).connect(glue);
       const reverbIn = new Tone.Gain(1).connect(reverb);
