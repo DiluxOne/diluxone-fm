@@ -580,9 +580,9 @@
       },
       sea(level, waves) {
         if (!graph) return;
-        graph.seaGain.gain.rampTo(0.015 + 0.1 * level * (0.45 + waves), 0.15);
-        graph.seaFilter.frequency.rampTo(220 + 650 * level, 0.15);
-        graph.foamGain.gain.rampTo(0.003 + 0.018 * level * waves, 0.15);
+        graph.seaGain.gain.rampTo(0.006 + 0.035 * level * (0.45 + waves), 0.15);
+        graph.seaFilter.frequency.rampTo(180 + 420 * level, 0.15);
+        graph.foamGain.gain.rampTo(0.001 + 0.006 * level * waves, 0.15);
       },
     };
   }
