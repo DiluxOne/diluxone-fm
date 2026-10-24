@@ -95,8 +95,9 @@ Static page opened in Chromium. Three stacked layers:
 
 - Top left: small text logo "DiluxOne FM" (it does not compete with the scene).
 - Top right: "En vivo desde Mar de Ajó · 7:42 PM" with Argentina time in AM/PM, and discreetly under it the current temperature and weather in Mar de Ajó ("12 °C · nublado") when the controller provides it.
-- Bottom: "Ahora suena" banner with the track title and the round line.
-- Bottom left, when there are any: chat greetings, rotating every 10 seconds.
+- Bottom left: lower-third with what is playing ("Suena: cumbia tranqui"), the track title and the round line.
+- Bottom right, when there are any: chat greetings, rotating every 10 seconds.
+- Bottom center, every 2 minutes for 10 seconds: a discreet hint of what can be asked for ("Pedí en el chat: cumbia · más olas · que Estelita duerma"), built from the catalog (`scene/help.js`).
 - Discreet "próxima ronda en m:ss" indicator.
 - Special state "Estelita está de siesta" when the system is on autopilot because the brain failed.
 
@@ -119,12 +120,13 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 
 Generative Tone.js in the browser:
 
-- **Layers**: chord pad, soft bass, light percussion (kick, hat, shaker), melody or arpeggio, and a synthesized sea sound (filtered noise) whose volume follows the waves.
-- **Parameters**: `mood` and `bpm` (60 to 110).
-- **Moods**: `calm`, `beach`, `mist`, `soft_latin`, `night`, `dawn`. Each mood defines chord progression, scale, instruments and density.
-- **Transitions**: changes start at the beginning of the next bar; mood changes crossfade over 8 bars.
-- **Tracks**: every 4 to 6 minutes a new track starts (new seed, progression variation). The brain proposes the title in the round; if there is none, it comes from a local list of titles.
-- Normalize the output level so it does not clip (limiter on the master).
+- **Parameters**: `genre`, `vibe` and `bpm` (60 to 110). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido".
+- **Genres** (`genre`, on screen in Spanish): `lofi` (dusty swung drums, vinyl crackle, Rhodes, flute), `bossa` (nylon guitar with the bossa comping, upright bass, rim clave, shaker), `cumbia` (güiro, congas, cumbia bass, accordion stabs and lead), `reggae` (one drop, offbeat skank, deep bass riff, melodica), `electronic` ("electrónica": four-on-the-floor chill house, pumping pad and bass, plucked arpeggios), `jazz` (ride or brushes, walking bass, comping, vibraphone). All synthesized in the browser, no samples.
+- **Vibes** (`vibe`): `chill` ("tranqui"), `upbeat` ("arriba": brighter, more percussion), `night` ("de noche": darker, more reverb, minor progressions).
+- **Transitions**: a genre change crossfades over 2 bars on a bar line; a vibe change takes effect on the next bar inside the same engine; bpm ramps over 4 s.
+- **Tracks**: every 4 to 6 minutes a new track starts (new seed: key, progression, melodic motif and arrangement intro / A / B / breakdown). The brain proposes the title in the round; if there is none, it comes from a local list of titles.
+- Melodies are phrases: a two-bar motif and its answer, snapped to chord tones on strong beats.
+- Mix: shared reverb and delay buses, glue compressor and limiter on the master; the sea stays under the music.
 
 ### 4.3 Streamer (`infra/`)
 
@@ -172,7 +174,8 @@ Node.js 20+ with TypeScript. Modules:
   - `waves` does not change more than 0.3 from the current value;
   - `screen` and `chat_reply` have no URLs, no `@` that are not among the round's authors, and stay within the maximum length.
   If anything fails, the round is discarded, logged, and the scene stays as it is.
-- `autopilot.ts`: schedule by Argentina hour (`dawn`: 6 to 8, mood `dawn`, 70 bpm; `day`: 8 to 18:30, `beach`, 84; `dusk`: 18:30 to 20:30, `calm`, 76; `night`: the rest, `night`, 68, Estelita `sleeping` after midnight). It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
+- `audience.ts`: shrinks the round for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
+- `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour: 6 to 12 `bossa`/`lofi` `chill` at 78 bpm; 12 to 18:30 `cumbia`/`reggae` `upbeat` at 94; 18:30 to 20:30 `jazz`/`bossa` `chill` at 82; the rest `lofi`/`electronic` `night` at 72. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. YouTube plugs in here; the simulator (section 4.5) is the other implementation.
@@ -196,7 +199,7 @@ FM_SCENE_PORT=8080
 
 ### 4.5 Chat simulator (`controller/simulate.ts`)
 
-`npm run simulate` runs the scene, the real controller with the real brain, and a page on 127.0.0.1 that looks like a YouTube live page: the scene on the left, a live chat on the right where you type as any author, quick sample messages (Spanish, English, Portuguese, an injection, spam, greetings, a forced tie), the bot's replies as the "DiluxOne FM" channel, and the round's inner workings (countdown, grouped requests, filtered messages with their reason, the brain's input and decision, its duration). "Ronda ahora" forces a round and "Romper cerebro" makes the brain fail so the autopilot takes over. Rounds default to 30 s here (`ROUND_SECONDS`); ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181) and `FM_SIM_PORT` (8182).
+`npm run simulate` runs the scene, the real controller with the real brain, and a page on 127.0.0.1 that looks like a YouTube live page: the scene on the left, a live chat on the right where you type as any author, quick sample messages (Spanish, English, Portuguese, music requests and questions, an injection, spam, greetings, a forced tie, and "Multitud": 300 viewers at once with a realistic mix), the bot's replies as the "DiluxOne FM" channel, and the round's inner workings (countdown, grouped requests, filtered messages with their reason, the brain's input and decision, its duration). "Ronda ahora" forces a round and "Romper cerebro" makes the brain fail so the autopilot takes over. Rounds default to 30 s here (`ROUND_SECONDS`); ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181) and `FM_SIM_PORT` (8182).
 
 ## 5. Brain: headless Claude Code
 
@@ -233,16 +236,20 @@ claude -p \
   "argentina_time": "17:42",
   "current_state": {
     "scene": { "waves": 0.5, "estelita": "watching_sea", "time_of_day": "auto" },
-    "music": { "mood": "beach", "bpm": 84 },
+    "music": { "genre": "bossa", "vibe": "chill", "bpm": 84 },
     "current_track": "Viento sur en la bajada"
   },
   "pending_requests": ["algo más tranquilo"],
+  "audience": { "authors": 312, "messages": 340 },
   "messages": [
-    { "author": "@mar_azul", "text": "más olas!!" },
-    { "author": "@vale", "text": "que estelita persiga la espuma" }
+    { "text": "cumbia!!", "authors": 120, "sample_authors": ["@mar_azul", "@vale", "@nico"] },
+    { "text": "más olas", "authors": 64, "sample_authors": ["@lu.pinamar", "@pepe", "@ana"] },
+    { "text": "¿qué música hay?", "authors": 9, "sample_authors": ["@pablo", "@sofi", "@caro"] }
   ]
 }
 ```
+
+`messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
 
 ### 6.2 Output (`schema/round.schema.json`)
 
@@ -250,13 +257,15 @@ See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, 
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 
-- One vote per author per round.
-- At most 2 changes are applied: the most voted one and, if compatible, the second.
+- One vote per author per round (the controller enforces it before summarizing).
+- At most 2 changes are applied: the most voted one and, if compatible, the second. Genre and vibe count as two changes.
 - Opposite requests tied or one vote apart: that parameter does not change and the reply invites a tie-break with `!optionA` or `!optionB`.
 - Requests outside the catalog are translated to the closest allowed option, explained in the reply.
 - `bpm` changes at most 8 per round; `waves`, 0.3.
 - Greetings do not vote: the controller handles them.
-- Reply tone: warm, brief, with humor, in the language most of the round used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person. It names the winners.
+- Questions get an answer: if anyone asks what can be requested, what music there is or how it works, `chat_reply` answers with the options even if nothing changed.
+- One reply per round, scaled to the audience: 1 to 5 authors, personal (each one named and answered); 6 to 30, the winners named and the most repeated question answered; more than 30, a general summary with vote counts naming one or two people at most.
+- Reply tone: warm, brief, with humor, in the language most of the round used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person.
 
 ## 7. Security
 
@@ -292,7 +301,7 @@ Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg jq`,
 - `scene/index.html` opens in a browser and shows the beach with Estelita per the character sheet.
 - Estelita's 5 states work and can be switched from the `?panel=1` panel.
 - Waves, time of day and real time work.
-- Tone.js plays the 6 moods, adjustable BPM and a sea sound tied to `waves`.
+- Tone.js plays the 6 genres in their 3 vibes, adjustable BPM and a sea sound tied to `waves`.
 - The overlay shows logo, time, "ahora suena", greetings and next round, with sample data.
 - The scene accepts the WebSocket messages (tested with `scripts/fake-round.js`).
 - Without a WebSocket, it runs on autopilot.

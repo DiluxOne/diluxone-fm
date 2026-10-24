@@ -14,7 +14,7 @@ npm install
 npm run scene          # http://127.0.0.1:8080 (FM_SCENE_PORT to change it)
 ```
 
-- `http://127.0.0.1:8080/?panel=1` opens the debug panel: Estelita's states, time of day, waves, mood, BPM, sample round, greetings, next track and nap. It never shows without `?panel=1`.
+- `http://127.0.0.1:8080/?panel=1` opens the debug panel: Estelita's states, time of day, waves, genre, vibe, BPM, sample round, greetings, next track and nap. It never shows without `?panel=1`.
 - `?demo=1` fills the overlay with sample data.
 - The browser blocks audio until a click: press "Tocá para escuchar". On the VM, Chromium runs with `--autoplay-policy=no-user-gesture-required` and the button never shows.
 - Without a WebSocket the scene runs on autopilot (the hourly schedule).
@@ -37,7 +37,8 @@ npm run simulate       # open http://localhost:8182
 ```
 
 - The scene plays on the left (click it once to hear the music), the live chat on the right.
-- Type as any user (the ↻ button picks another one) or use the quick buttons: requests in Spanish, English and Portuguese, an injection attempt, spam, greetings, a forced tie, a burst of viewers.
+- Type as any user (the ↻ button picks another one) or use the quick buttons: requests in Spanish, English and Portuguese, music requests and "¿qué música hay?", an injection attempt, spam, greetings, a forced tie, a burst of viewers, and "Multitud" (300 viewers at once, to see the summarized reply).
+- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
 - Every 30 s a round runs if there were valid messages; "Ronda ahora" forces one. Below the scene: grouped requests and votes, filtered messages with their reason, what the brain received and what it decided, and how long it took.
 - "Romper cerebro" makes the brain fail: after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back.
 - Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour.

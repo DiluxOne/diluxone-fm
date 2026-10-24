@@ -152,6 +152,22 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   font-weight: 600;
 }
 
+/* What viewers can ask for: discreet, bottom center, between the lower-third and the greetings. */
+.hint {
+  position: absolute;
+  left: 50%;
+  bottom: var(--safe);
+  transform: translateX(-50%);
+  max-width: 440px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(10, 20, 24, 0.45);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0.9;
+  white-space: nowrap;
+}
+
 /* Dev mute toggle (see main.js): never on air. */
 .mute {
   position: absolute;

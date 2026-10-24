@@ -55,7 +55,8 @@ test("greetings go to the scene and never to the brain", async () => {
   runner.receive(msg("@mar_azul", "más olas!!"));
   await runner.runRound();
   assert.deepEqual(sent.find((m) => m.type === "greetings"), { type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba!" }] });
-  assert.deepEqual(inputs[0].messages, [{ author: "@mar_azul", text: "más olas!!" }]);
+  assert.deepEqual(inputs[0].messages, [{ text: "más olas!!", authors: 1, sample_authors: ["@mar_azul"] }]);
+  assert.deepEqual(inputs[0].audience, { authors: 1, messages: 1 });
 });
 
 test("builds the brain input from the current state, one message per author", async () => {
@@ -68,7 +69,7 @@ test("builds the brain input from the current state, one message per author", as
   assert.equal(input.round, 1);
   assert.equal(input.argentina_time, "17:00");
   assert.deepEqual(input.current_state.scene, { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" });
-  assert.deepEqual(input.current_state.music, { mood: "beach", bpm: 84 });
+  assert.deepEqual(input.current_state.music, { genre: "bossa", vibe: "chill", bpm: 84 });
   assert.equal(typeof input.current_state.current_track, "string");
   assert.deepEqual(input.pending_requests, []);
   assert.equal(input.messages.length, 2);
@@ -88,7 +89,7 @@ test("a valid decision changes the scene, replies once and becomes the new state
     type: "round",
     round: 1,
     scene: { waves: 0.8, estelita: "watching_sea", time_of_day: "auto" },
-    music: { mood: "beach", bpm: 84 },
+    music: { genre: "bossa", vibe: "chill", bpm: 84 },
     screen: "Ronda 1 · ganaron las olas",
   });
   assert.deepEqual(sent.find((m) => m.type === "track"), { type: "track", title: "Siesta en el médano", number: 2 });
@@ -105,7 +106,7 @@ test("a valid decision changes the scene, replies once and becomes the new state
 test("an invalid decision is discarded and the scene stays as it is", async () => {
   const { runner, sent, replies } = setup((input) => ({
     ok: true,
-    decision: decisionFor(input, { music: { mood: "beach", bpm: 110 } }),
+    decision: decisionFor(input, { music: { genre: "bossa", vibe: "chill", bpm: 110 } }),
     durationMs: 5,
   }));
   runner.receive(msg("@mar_azul", "más rápido"));
@@ -154,8 +155,9 @@ test("while on autopilot the brain sees what the scene is showing", async () => 
   fail = false;
   runner.receive(msg("@a", "más olas"));
   await runner.runRound();
-  // 17:00 in Argentina is "day" on the autopilot schedule: beach at 84 bpm.
-  assert.deepEqual(inputs[1].current_state.music, { mood: "beach", bpm: 84 });
+  // 17:00 in Argentina is the afternoon slot of the autopilot: cumbia or reggae, "arriba".
+  assert.equal(inputs[1].current_state.music.vibe, "upbeat");
+  assert.ok(["cumbia", "reggae"].includes(inputs[1].current_state.music.genre));
   assert.equal(inputs[1].current_state.scene.time_of_day, "auto");
 });
 
@@ -192,4 +194,35 @@ test("the bot replies at most the daily cap, counted per Argentina day", async (
   clock = Date.parse("2026-10-25T03:00:00Z"); // midnight in Argentina
   assert.equal(await reply("d"), true);
   assert.deepEqual(sent, ["a", "b", "d"]);
+});
+
+test("answers a question even when nothing changes", async () => {
+  const answer = "Podés pedir cumbia, bossa, reggae, lofi, electrónica o jazz, tranqui, arriba o de noche.";
+  const { runner, replies, sent } = setup((input) => ({
+    ok: true,
+    decision: {
+      ...decisionFor(input, { chat_reply: answer }),
+      groups: [],
+      scene: input.current_state.scene,
+      screen: "",
+    },
+    durationMs: 5,
+  }));
+  runner.receive(msg("@pablo", "¿qué música hay?"));
+  await runner.runRound();
+  assert.deepEqual(replies, [answer]);
+  assert.ok(sent.some((m) => m.type === "round"));
+});
+
+test("a crowd of 1000 costs one brain call with a short summary", async () => {
+  const { runner, inputs } = setup();
+  const kinds = ["más olas", "cumbia!!", "que duerma Estelita", "más tranqui", "¿qué música hay?", "jazz de noche"];
+  for (let i = 0; i < 1000; i++) runner.receive(msg(`@viewer${i}`, `${kinds[i % kinds.length]}${i % 7 === 0 ? " porfa" : ""}`));
+  const started = Date.now();
+  await runner.runRound();
+  assert.ok(Date.now() - started < 500);
+  assert.equal(inputs.length, 1);
+  assert.ok(inputs[0].messages.length <= 50);
+  assert.deepEqual(inputs[0].audience, { authors: 1000, messages: 1000 });
+  assert.ok(inputs[0].messages.some((m: any) => m.text.startsWith("¿qué música hay?")));
 });

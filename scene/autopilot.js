@@ -6,12 +6,13 @@
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).autopilot = mod;
 })(typeof self !== "undefined" ? self : this, function (clock) {
-  const MUSIC = {
-    dawn: { mood: "dawn", bpm: 70 },
-    day: { mood: "beach", bpm: 84 },
-    dusk: { mood: "calm", bpm: 76 },
-    night: { mood: "night", bpm: 68 },
-  };
+  // Music slots by Argentina hour; the genre alternates hour by hour inside each slot.
+  const MUSIC = [
+    { from: 6, to: 12, genres: ["bossa", "lofi"], vibe: "chill", bpm: 78 },
+    { from: 12, to: 18.5, genres: ["cumbia", "reggae"], vibe: "upbeat", bpm: 94 },
+    { from: 18.5, to: 20.5, genres: ["jazz", "bossa"], vibe: "chill", bpm: 82 },
+    { from: 20.5, to: 30, genres: ["lofi", "electronic"], vibe: "night", bpm: 72 },
+  ];
   const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
 
   // So the scene never stands still, Estelita changes state every few minutes.
@@ -24,7 +25,9 @@
   const BLOCK_SECONDS = 150;
 
   function musicAt(h) {
-    return { ...MUSIC[clock.periodAt(h)] };
+    const wrapped = h < 6 ? h + 24 : h;
+    const slot = MUSIC.find((s) => wrapped >= s.from && wrapped < s.to);
+    return { genre: slot.genres[Math.floor(h) % slot.genres.length], vibe: slot.vibe, bpm: slot.bpm };
   }
 
   function estelitaAt(h, block) {

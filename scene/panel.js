@@ -25,7 +25,7 @@
       const t = api.state.target;
       return {
         scene: { waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day },
-        music: { mood: t.mood, bpm: t.bpm },
+        music: { genre: t.genre, vibe: t.vibe, bpm: t.bpm },
       };
     }
     function change(fn) {
@@ -59,7 +59,8 @@
       choices("Estelita", catalog.ESTELITA, () => t().estelita, (c, v) => (c.scene.estelita = v)),
       choices("Time of day", catalog.TIMES_OF_DAY, () => t().time_of_day, (c, v) => (c.scene.time_of_day = v)),
       slider("Waves", 0, 1, 0.05, () => t().waves, (c, v) => (c.scene.waves = v)),
-      choices("Mood", catalog.MOODS, () => t().mood, (c, v) => (c.music.mood = v)),
+      choices("Genre", catalog.GENRES, () => t().genre, (c, v) => (c.music.genre = v)),
+      choices("Vibe", catalog.VIBES, () => t().vibe, (c, v) => (c.music.vibe = v)),
       slider("BPM", catalog.BPM_MIN, catalog.BPM_MAX, 1, () => t().bpm, (c, v) => (c.music.bpm = v)),
     ];
 

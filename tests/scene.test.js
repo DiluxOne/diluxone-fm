@@ -10,7 +10,8 @@ test("the catalog matches schema/round.schema.json", () => {
   const props = require("../schema/round.schema.json").properties;
   assert.deepEqual(catalog.ESTELITA, props.scene.properties.estelita.enum);
   assert.deepEqual(catalog.TIMES_OF_DAY, props.scene.properties.time_of_day.enum);
-  assert.deepEqual(catalog.MOODS, props.music.properties.mood.enum);
+  assert.deepEqual(catalog.GENRES, props.music.properties.genre.enum);
+  assert.deepEqual(catalog.VIBES, props.music.properties.vibe.enum);
   assert.equal(catalog.BPM_MIN, props.music.properties.bpm.minimum);
   assert.equal(catalog.BPM_MAX, props.music.properties.bpm.maximum);
   assert.equal(catalog.SCREEN_MAX, props.screen.maxLength);
@@ -21,7 +22,7 @@ const validRound = () => ({
   type: "round",
   round: 32,
   scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" },
-  music: { mood: "beach", bpm: 88 },
+  music: { genre: "cumbia", vibe: "upbeat", bpm: 88 },
   screen: "Ronda 32 · ganaron las olas",
 });
 
@@ -41,9 +42,11 @@ test("rejects rounds with values outside the catalog", () => {
   assert.equal(withChange({ scene: { ...scene, time_of_day: "dawn" } }), null);
   assert.equal(withChange({ scene: { ...scene, waves: 1.5 } }), null);
   assert.equal(withChange({ scene: { ...scene, waves: "lots" } }), null);
-  assert.equal(withChange({ music: { mood: "cumbia", bpm: 80 } }), null);
-  assert.equal(withChange({ music: { mood: "calm", bpm: 200 } }), null);
-  assert.equal(withChange({ music: { mood: "calm", bpm: 80.5 } }), null);
+  assert.equal(withChange({ music: { genre: "rock", vibe: "chill", bpm: 80 } }), null);
+  assert.equal(withChange({ music: { genre: "cumbia", vibe: "fiesta", bpm: 80 } }), null);
+  assert.equal(withChange({ music: { genre: "cumbia", bpm: 80 } }), null);
+  assert.equal(withChange({ music: { genre: "jazz", vibe: "chill", bpm: 200 } }), null);
+  assert.equal(withChange({ music: { genre: "jazz", vibe: "chill", bpm: 80.5 } }), null);
   assert.equal(withChange({ screen: "x".repeat(61) }), null);
   assert.equal(withChange({ round: 0 }), null);
 });
@@ -104,11 +107,16 @@ test("time of day by Argentina hour", () => {
 });
 
 test("autopilot schedule", () => {
-  assert.deepEqual(autopilot.musicAt(7), { mood: "dawn", bpm: 70 });
-  assert.deepEqual(autopilot.musicAt(12), { mood: "beach", bpm: 84 });
-  assert.deepEqual(autopilot.musicAt(19), { mood: "calm", bpm: 76 });
-  assert.deepEqual(autopilot.musicAt(22), { mood: "night", bpm: 68 });
-  assert.deepEqual(autopilot.musicAt(2), { mood: "night", bpm: 68 });
+  // Morning bossa/lofi tranqui, afternoon cumbia/reggae arriba, dusk jazz/bossa tranqui, night lofi/electrónica.
+  const at = (h) => autopilot.musicAt(h);
+  assert.ok(["bossa", "lofi"].includes(at(7).genre) && at(7).vibe === "chill");
+  assert.ok(["bossa", "lofi"].includes(at(10.5).genre) && at(10.5).vibe === "chill");
+  assert.ok(["cumbia", "reggae"].includes(at(15).genre) && at(15).vibe === "upbeat");
+  assert.ok(["jazz", "bossa"].includes(at(19).genre) && at(19).vibe === "chill");
+  assert.ok(["lofi", "electronic"].includes(at(22).genre) && at(22).vibe === "night");
+  assert.ok(["lofi", "electronic"].includes(at(2).genre) && at(2).vibe === "night");
+  // Both genres of a slot show up across the hours.
+  assert.deepEqual(new Set([at(12).genre, at(13).genre, at(14).genre]), new Set(["cumbia", "reggae"]));
   assert.equal(autopilot.estelitaAt(2, 0), "sleeping");
   assert.equal(autopilot.estelitaAt(5.9, 3), "sleeping");
   assert.notEqual(autopilot.estelitaAt(12, 0), "sleeping");
@@ -124,13 +132,13 @@ test("the autopilot always proposes a valid round", () => {
   }
 });
 
-test("every catalog mood has a music definition", () => {
+test("every catalog genre has a music engine", () => {
   const fs = require("node:fs");
   const vm = require("node:vm");
   const sandbox = {};
   sandbox.self = sandbox;
   vm.runInNewContext(fs.readFileSync(require.resolve("../scene/music.js"), "utf8"), sandbox);
-  assert.deepEqual(Object.keys(sandbox.FM.music.MOODS), catalog.MOODS);
+  assert.deepEqual(Object.keys(sandbox.FM.music.GENRES), catalog.GENRES);
 });
 
 test("on-air clock in AM/PM, Argentina time", () => {
@@ -149,4 +157,26 @@ test("weather messages", () => {
   assert.equal(messages.validate({ type: "weather", temperature: "12", description: "nublado" }), null);
   assert.equal(messages.validate({ type: "weather", temperature: 99, description: "nublado" }), null);
   assert.equal(messages.validate({ type: "weather", temperature: 12, description: "x".repeat(41) }), null);
+});
+
+test("Spanish labels for what is playing", () => {
+  assert.equal(catalog.nowPlaying({ genre: "cumbia", vibe: "chill" }), "Suena: cumbia tranqui");
+  assert.equal(catalog.nowPlaying({ genre: "electronic", vibe: "night" }), "Suena: electrónica de noche");
+  assert.equal(catalog.nowPlaying({ genre: "reggae", vibe: "upbeat" }), "Suena: reggae arriba");
+  for (const g of catalog.GENRES) assert.ok(catalog.GENRE_LABELS[g], g);
+  for (const v of catalog.VIBES) assert.ok(catalog.VIBE_LABELS[v], v);
+});
+
+test("on-screen help hint names real things to ask for", () => {
+  const help = require("../scene/help.js");
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const hint = help.hint(i);
+    assert.match(hint, /^Pedí en el chat: [^·]+ · [^·]+ · [^·]+$/);
+    assert.ok(hint.length <= 70, hint);
+    const genre = hint.split(": ")[1].split(" · ")[0];
+    assert.ok(Object.values(catalog.GENRE_LABELS).includes(genre.split(" ")[0]), hint);
+    seen.add(hint);
+  }
+  assert.ok(seen.size > 10, "hints vary");
 });

@@ -5,7 +5,7 @@ import { validateDecision } from "../controller/validation.ts";
 const context = {
   round: 32,
   scene: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" },
-  music: { mood: "beach", bpm: 84 },
+  music: { genre: "bossa", vibe: "chill", bpm: 84 },
   authors: ["@mar_azul", "@vale", "@pepe"],
 };
 
@@ -13,7 +13,7 @@ const decision = () => ({
   round: 32,
   groups: [{ request: "más olas", votes: 2, applied: true }],
   scene: { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" },
-  music: { mood: "beach", bpm: 88 },
+  music: { genre: "bossa", vibe: "chill", bpm: 88 },
   track_title: "Estelita persigue la espuma",
   screen: "Ronda 32 · ganaron las olas",
   chat_reply: "Ganaron las olas, @mar_azul y @pepe. Estelita sale a perseguir la espuma.",
@@ -33,7 +33,9 @@ test("accepts a null chat_reply and no track_title", () => {
 test("rejects what the schema rejects", () => {
   for (const change of [
     { scene: { ...decision().scene, estelita: "flying" } },
-    { music: { mood: "cumbia", bpm: 84 } },
+    { music: { genre: "rock", vibe: "chill", bpm: 84 } },
+    { music: { genre: "cumbia", vibe: "fiesta", bpm: 84 } },
+    { music: { genre: "cumbia", bpm: 84 } },
     { screen: "x".repeat(61) },
     { chat_reply: "x".repeat(201) },
     { extra: true },
@@ -48,9 +50,9 @@ test("rejects a decision for another round", () => {
 });
 
 test("bpm moves at most 8 and waves at most 0.3", () => {
-  assert.equal(validateDecision({ ...decision(), music: { mood: "beach", bpm: 92 } }, context).ok, true);
-  assert.equal(validateDecision({ ...decision(), music: { mood: "beach", bpm: 93 } }, context).ok, false);
-  assert.equal(validateDecision({ ...decision(), music: { mood: "beach", bpm: 75 } }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 92 } }, context).ok, true);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 93 } }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 75 } }, context).ok, false);
   assert.equal(validateDecision({ ...decision(), scene: { ...decision().scene, waves: 0.2 } }, context).ok, true);
   assert.equal(validateDecision({ ...decision(), scene: { ...decision().scene, waves: 0.85 } }, context).ok, false);
 });
