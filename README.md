@@ -28,20 +28,21 @@ npm run fake-round -- --every 20 --autopilot # also shows "Estelita está de sie
 
 If you change a port, pass the WebSocket URL to the scene: `?ws=ws://127.0.0.1:<port>`.
 
-## Chat simulator
+## Dev center
 
-Emulates the YouTube chat and runs the real rounds with the real brain (`claude -p` with the subscription you are logged in with), so you can watch what changes on screen and what the bot answers. Needs Node 22.18+ and the `claude` CLI logged in.
+Emulates the YouTube chat and an audience, runs the real rounds with the real brain (`claude -p` with the subscription you are logged in with) and lets you drive everything on the beach by hand. Needs Node 22.18+ and the `claude` CLI logged in.
 
 ```bash
-npm run simulate       # open http://localhost:8182
+npm run dev            # open http://localhost:8182 (npm run simulate does the same)
 ```
 
-- The scene plays on the left (click it once to hear the music), the live chat on the right.
-- Type as any user (the ↻ button picks another one) or use the quick buttons: requests in Spanish, English and Portuguese, music requests and "¿qué música hay?", an injection attempt, spam, greetings, a forced tie, a burst of viewers, and "Multitud" (300 viewers at once, to see the summarized reply).
+- On the right, the live chat exactly as YouTube would show it: write as anyone ("Otra persona" picks another viewer).
+- Under the video, the round status and "Ronda ahora", then the cards:
+  - **Emular audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
+  - **Claude y rondas:** round length, hourly cap, "Simular caída de Claude" (after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back), the last round in detail and the history.
+  - **Estelita**, **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, next track, mute).
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
-- Every 30 s a round runs if there were valid messages; "Ronda ahora" forces one. Below the scene: grouped requests and votes, filtered messages with their reason, what the brain received and what it decided, and how long it took.
-- "Romper cerebro" makes the brain fail: after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back.
-- Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour.
+- Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour unless you raise the cap.
 - Ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20).
 
 ## Test stream with OBS

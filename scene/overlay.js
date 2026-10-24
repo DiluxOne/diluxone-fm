@@ -48,7 +48,7 @@
         el.nap.hidden = !on;
       },
       tick(now) {
-        setText(el.clock, FM.clock.hhmm12(new Date(now)));
+        setText(el.clock, FM.clock.hhmm12());
 
         if (nextRoundAt) {
           const left = Math.max(0, Math.round((nextRoundAt - now) / 1000));

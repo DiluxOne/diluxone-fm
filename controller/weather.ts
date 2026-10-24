@@ -24,6 +24,8 @@ const CODES: [number[], string][] = [
   [[95, 96, 99], "tormenta"],
 ];
 
+export const WEATHER_DESCRIPTIONS = CODES.map(([, description]) => description);
+
 export function describeWeather(code: number): string | null {
   return CODES.find(([codes]) => codes.includes(code))?.[1] ?? null;
 }
