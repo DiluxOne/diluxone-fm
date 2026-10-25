@@ -53,11 +53,20 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   margin-left: 4px;
 }
 
-/* The scene is what people came to see: the overlay is quiet. Only the logo and this line stay on screen. */
-.live {
+/* The scene is what people came to see: the overlay is quiet. Only the logo and this line stay on screen. The
+   line says the replies are AI-made, and the weather's source sits under it whenever the weather shows
+   (Open-Meteo's CC BY 4.0 asks for attribution next to the data). */
+.top {
   position: absolute;
   right: var(--safe);
   top: var(--safe);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.credit { font-size: 12px; font-weight: 500; opacity: 0.7; padding-right: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.live {
   display: flex;
   align-items: center;
   gap: 9px;
