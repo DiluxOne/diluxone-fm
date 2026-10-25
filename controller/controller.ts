@@ -76,12 +76,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let timer: ReturnType<typeof setTimeout> | undefined;
   let weatherOverride: Weather | null = null;
 
-  const socket = await startSceneSocket(options.wsPort, (send) => {
-    for (const message of runner.snapshot()) send(message);
-    const reading = weatherOverride || weather?.last();
-    if (reading) send(reading);
-    send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
-  });
+  const socket = await startSceneSocket(
+    options.wsPort,
+    (send) => {
+      for (const message of runner.snapshot()) send(message);
+      const reading = weatherOverride || weather?.last();
+      if (reading) send(reading);
+      send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
+    },
+    // Dev mode only: what happens on the beach ("activity") and who controls what ("scene").
+    (report) => events.emit(report.type === "activity" ? "activity" : "scene", report),
+  );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
       brain: options.brain,

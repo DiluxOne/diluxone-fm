@@ -9,9 +9,9 @@
   function connect(url, onMessage, onConnection, options) {
     const dev = Boolean(options && options.dev);
     let delay = MIN_DELAY;
+    let socket = null;
 
     function open() {
-      let socket;
       try {
         socket = new WebSocket(url);
       } catch (err) {
@@ -44,6 +44,13 @@
     }
 
     open();
+    return {
+      // Dev mode only: the scene's activity and who controls what, back to the dev center.
+      send(message) {
+        if (!dev || !socket || socket.readyState !== 1) return;
+        socket.send(JSON.stringify(message));
+      },
+    };
   }
 
   FM.wsClient = { connect };

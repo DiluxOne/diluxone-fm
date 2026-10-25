@@ -16,6 +16,8 @@
 // "zoomies", "wander". Returns false for an unknown action.
 (function (root) {
   const FM = (root.FM = root.FM || {});
+  // What she does, for the dev center's activity feed (scene/activity.js).
+  const report = (event) => FM.activity && FM.activity.emit(event);
 
   const COAT = "#141414";
   const COAT_WET = "#0b0b0b";
@@ -842,7 +844,7 @@
     function scheduleBarks(at, n) {
       let when = at;
       for (let i = 0; i < n; i++) {
-        dog.barks.push({ at: when, fired: false });
+        dog.barks.push({ at: when, fired: false, first: i === 0 });
         when += 280 + rnd() * 140;
       }
     }
@@ -954,7 +956,10 @@
     }
 
     function runActions(t, env) {
+      const asleep = dog.sleepDepth.x > 0.3;
       for (const action of dog.actions) {
+        if (action === "bark" && asleep) report({ kind: "bark", asleep: true });
+        else if (action !== "bark") report({ kind: "estelita_action", action });
         if (action === "bark") scheduleBarks(t, 2);
         else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
         else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
@@ -1172,6 +1177,7 @@
         if (!b.fired && t >= b.at) {
           b.fired = true;
           if (sfx && !asleep) sfx.bark("estelita", { pan: (dog.x - 640) / 640 });
+          if (!asleep && b.first) report({ kind: "bark" }); // once per burst of barks
         }
         bark += barkEnvelope(t, b.at);
       }

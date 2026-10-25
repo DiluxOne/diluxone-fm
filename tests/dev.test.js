@@ -28,6 +28,8 @@ test("valid dev commands come back normalized, without extra fields", () => {
   const ok = (m, expected) => assert.deepEqual(dev.validate({ type: "dev", ...m, extra: "<script>" }), { type: "dev", ...expected });
   ok({ command: "estelita_act", action: "bark" }, { command: "estelita_act", action: "bark" });
   ok({ command: "estelita_state", state: "sleeping" }, { command: "estelita_state", state: "sleeping" });
+  ok({ command: "estelita_state", state: "auto" }, { command: "estelita_state", state: "auto" });
+  ok({ command: "music", auto: true }, { command: "music", auto: true });
   ok({ command: "life", kind: "person_greets" }, { command: "life", kind: "person_greets" });
   ok({ command: "life_density", value: 1.5 }, { command: "life_density", value: 1.5 });
   ok({ command: "life_clear" }, { command: "life_clear" });
