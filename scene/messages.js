@@ -51,6 +51,11 @@
       if (!isText(m.title, catalog.TITLE_MAX) || !isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
       return { type: "track", title: m.title, number: m.number };
     },
+    // The controller's mode (FM_MODE): only "development" turns the scene's dev features on.
+    hello(m) {
+      if (m.mode !== "development" && m.mode !== "production") return null;
+      return { type: "hello", mode: m.mode };
+    },
     status(m) {
       if (m.mode !== "normal" && m.mode !== "autopilot" && m.mode !== "off") return null;
       return { type: "status", mode: m.mode };

@@ -1,7 +1,7 @@
 // Dev commands from the dev center (npm run simulate), sent through the controller WebSocket as
-// { type: "dev", command, ... }. The scene accepts them only in dev mode: inside the dev center's iframe or
-// with ?panel=1. On air (Chromium kiosk, no params, top-level page) enabled() is false and they are dropped,
-// and scene/messages.js never knows the "dev" type.
+// { type: "dev", command, ... }. The scene accepts them only in dev mode: when the controller's hello says
+// "development" (FM_MODE), or with ?panel=1 while no controller has spoken. On air the controller says
+// "production", enabled() is false and they are dropped; scene/messages.js never knows the "dev" type.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
   const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
@@ -13,8 +13,12 @@
   const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman"];
   const SPEED_MAX = 360;
 
-  function enabled({ search, framed }) {
-    return Boolean(framed) || new URLSearchParams(search || "").get("panel") === "1";
+  // The controller's hello decides (FM_MODE, controller/mode.ts): production always wins. Without a controller,
+  // only ?panel=1 turns dev mode on, for opening the scene by itself on the laptop.
+  function enabled({ search, controllerMode }) {
+    if (controllerMode === "production") return false;
+    if (controllerMode === "development") return true;
+    return new URLSearchParams(search || "").get("panel") === "1";
   }
 
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);

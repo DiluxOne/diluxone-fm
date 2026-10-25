@@ -113,6 +113,7 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
 { "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
+{ "type": "hello", "mode": "development" | "production" }
 { "type": "status", "mode": "normal" | "autopilot" | "off" }
 { "type": "next_round", "seconds": 180 }
 { "type": "weather", "temperature": 12, "description": "nublado" }
@@ -199,7 +200,12 @@ ROUND_SECONDS=180
 ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
 FM_SCENE_PORT=8080
+FM_MODE=production
+FM_DATA_DIR=/var/lib/diluxone
+FM_SPAWN_SCENE=0
 ```
+
+`FM_MODE` (`controller/mode.ts`, the single source of truth): unset, empty or anything other than exactly `development` is **production**, the default. Emulation (fake chat and audience, scene commands, the fresh-stream reset, forced weather) exists only in development and has to be opted into: `npm run dev` runs in development and refuses to start if the environment says `FM_MODE=production`; `npm run control` runs in production and refuses `FM_MODE=development`. In production the controller throws on every dev operation, has no emulation routes (404), ignores the scene's reports, and tells the scene its mode in a `hello` on connect.
 
 ### 4.5 Control center (`controller/control-server.ts`)
 
@@ -235,7 +241,7 @@ The development mode, in detail:
 - **Simular caída de Claude** (Claude tab): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
 - **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM, next track and mute.
 
-The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The scene accepts them only in dev mode (inside the dev center's iframe or with `?panel=1`) and validates them like every other message; `scene/messages.js` never accepts the `dev` type, so on air (Chromium kiosk, top-level page, no params) they are dropped. The production controller never sends them.
+The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
 
 ## 5. Brain: headless Claude Code
 

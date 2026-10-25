@@ -834,6 +834,7 @@
       look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
+      waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
       play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null,
     };
     const v = {
@@ -955,35 +956,75 @@
       dog.still = { name, from: dog.stillPose, k: 0, down, dur };
     }
 
+    // An action always does something: asleep, she wakes up first; lying down, she gets up for the ones done
+    // standing. She does it once she is on her feet, and afterwards the state (rounds, autopilot or "a mano")
+    // takes her back, to bed if it says so.
+    const IN_PLACE = ["bark", "look_at_camera", "head_tilt", "shake", "sniff"]; // done standing, where she is
+    const AWAKE_MS = 14000; // how long the bed waits after an action woke her up
+    const WAKE_MAX_MS = 4000; // an action waiting for her to stand never waits longer than this
+
+    const ON_FEET = ["sniff", "shake"]; // these cannot be done sitting either
+    const ACTION_MS = 4500; // how long she stays on her feet for an in-place action
+
     function runActions(t, env) {
       const asleep = dog.sleepDepth.x > 0.3;
+      const low = LOW[dog.still.name] || 0;
       for (const action of dog.actions) {
-        if (action === "bark" && asleep) report({ kind: "bark", asleep: true });
-        else if (action !== "bark") report({ kind: "estelita_action", action });
-        if (action === "bark") scheduleBarks(t, 2);
-        else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
-        else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
-        else if (action === "shake") {
-          dog.shake = 1.1;
-          dog.shakeWet = dog.wet > 0.3;
+        const getsUp = IN_PLACE.includes(action) && (asleep || low >= LOW.down || (low > 0 && ON_FEET.includes(action)));
+        if (asleep || getsUp || low >= LOW.down) report({ kind: "wake", action, asleep });
+        else report({ kind: "estelita_action", action });
+        if (asleep || low >= LOW.down) dog.awakeUntil = Math.max(dog.awakeUntil, t + AWAKE_MS);
+        if (getsUp) {
+          // Gets up first (a stretch through sitting), does it once on her feet, then her state takes over.
+          dog.waking.push(action);
+          dog.wakeDeadline = t + WAKE_MAX_MS;
+          dog.standUntil = t + WAKE_MAX_MS + ACTION_MS;
+          setStill("stand");
+          continue;
         }
-        else if (action === "sniff") dog.sniffUntil = t + 3200;
-        else if (action === "sit" || action === "lie_down") {
-          dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
-          dog.zoomUntil = 0;
-        } else if (action === "zoomies") {
-          dog.zoomUntil = t + 9000;
-          dog.forced = null;
-        }
-        else if (action === "wander") dog.goal = null;
+        perform(action, t, env);
       }
       dog.actions.length = 0;
+    }
+
+    // Actions waiting for her to be on her feet run as soon as she is (or after WAKE_MAX_MS anyway).
+    function runWaking(t, env) {
+      const up = dog.sleepDepth.x < 0.15 && dog.still.name === "stand" && dog.still.k > 0.9;
+      if (!up && t < dog.wakeDeadline) return;
+      for (const action of dog.waking) perform(action, t, env);
+      dog.waking.length = 0;
+    }
+
+    function perform(action, t, env) {
+      if (action === "bark") scheduleBarks(t, 2);
+      else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
+      else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
+      else if (action === "shake") {
+        dog.shake = 1.1;
+        dog.shakeWet = dog.wet > 0.3;
+      } else if (action === "sniff") dog.sniffUntil = t + 3200;
+      else if (action === "sit" || action === "lie_down") {
+        dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
+        dog.zoomUntil = 0;
+        dog.strollUntil = 0;
+      } else if (action === "zoomies") {
+        dog.zoomUntil = t + 9000;
+        dog.forced = null;
+        dog.strollUntil = 0;
+      } else if (action === "wander") {
+        // A short walk somewhere else, even when her state would keep her in place (asleep, sitting).
+        dog.stroll = { at: validSpot(260 + rnd() * 760, 560 + rnd() * 100, t, env), face: null, gait: "stroll", still: "alert" };
+        dog.strollUntil = t + 12000;
+        dog.forced = null;
+        dog.zoomUntil = 0;
+      }
     }
 
     function update(dt, t, env) {
       const state = env.estelita;
       const asleep = dog.sleepDepth.x > 0.3;
       if (dog.actions.length) runActions(t, env);
+      if (dog.waking.length) runWaking(t, env);
 
       // ---- what catches her attention ---------------------------------------------------------------
       // A viewer's visit (greet, play, treat, pet) wakes her up; nothing else does.
@@ -1019,6 +1060,8 @@
           dog.zoom = { at: validSpot(200 + rnd() * 900, 500 + rnd() * 160, t, env), face: null, gait: "run", still: "alert" };
         }
         goal = dog.zoom;
+      } else if (t < dog.strollUntil && dog.stroll) {
+        goal = dog.stroll;
       } else if (dog.forced) {
         goal = { at: dog.forced.at, face: null, gait: "trot", still: dog.forced.still };
       } else if (interest && interest.kind === "greet") {
@@ -1061,7 +1104,8 @@
       }
 
       // ---- sleeping: sit, lie down, head on the paws, then sleep -------------------------------------
-      const atBed = state === "sleeping" && !goal.visit && Math.hypot(dog.x - BED[0], dog.y - BED[1]) < 6;
+      // An action that woke her (or moved her) keeps the bed waiting until it is done; a visit does too.
+      const atBed = state === "sleeping" && !goal.visit && goal === dog.goal && t > dog.awakeUntil && !dog.waking.length && Math.hypot(dog.x - BED[0], dog.y - BED[1]) < 6;
       if (atBed && dog.speed < 3) {
         dog.sleepTimer += dt;
         if (!LOW[dog.still.name]) setStill("sit");
@@ -1144,8 +1188,9 @@
 
       // ---- final still pose ---------------------------------------------------------------------------
       const faced = goal.face === null || goal.face === undefined || Math.abs(angleTo(dog.heading, goal.face)) <= 0.12;
-      if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && (state !== "sleeping" || goal.visit)) {
-        setStill(goal.still);
+      // Asleep, the bed sequence sets her pose; a visit or an action's own goal (sit, lie down, a walk) sets it while it lasts.
+      if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && (state !== "sleeping" || goal.visit || goal !== dog.goal)) {
+        setStill(t < dog.standUntil ? "stand" : goal.still);
       }
       dog.still.k = Math.min(1, dog.still.k + dt / (dog.still.dur || 0.7));
       const target = STILL[dog.still.name];

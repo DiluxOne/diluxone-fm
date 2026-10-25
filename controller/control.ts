@@ -8,8 +8,18 @@ import { createBrain } from "./brain.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
+import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
 import { UsageLog } from "./usage.ts";
+
+// Production, always: an environment that says development is a mistake and stops it cold.
+let mode;
+try {
+  mode = requireMode("production", process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
 
 const HOST = "127.0.0.1";
 const ROOT = path.join(import.meta.dirname, "..");
@@ -30,10 +40,10 @@ const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), 
 const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
 const chat = new PendingYouTubeChat();
 const rounds = settings.get().rounds;
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, mode });
 
 const control = startControlServer({
-  mode: "production",
+  mode,
   host: HOST,
   port: controlPort,
   scenePort,

@@ -3,8 +3,9 @@
   const FM = root.FM;
   const { beach, clock, autopilot, catalog } = FM;
   const params = new URLSearchParams(location.search);
-  // Dev mode: the dev center's iframe or ?panel=1. On air it is always false.
-  const devMode = FM.dev.enabled({ search: location.search, framed: window.top !== window });
+  // Dev mode: only when the controller's hello says "development" (FM_MODE), or ?panel=1 with no controller.
+  // On air the controller says "production" and it is always false.
+  let devMode = FM.dev.enabled({ search: location.search });
 
   const FPS = 30;
   const PALETTE_FADE_MS = 12000;
@@ -114,6 +115,11 @@
       overlay.greetings(m.items);
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
+    } else if (m.type === "hello") {
+      // The controller's mode decides dev mode; production turns it off even with ?panel=1.
+      devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
+      syncMute();
+      reportControl();
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
@@ -191,13 +197,14 @@
     const t = state.target;
     sendToController({
       type: "scene_state",
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita },
+      // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
       music: { manual: Boolean(state.manual.music), genre: t.genre, vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
     });
   }
-  if (devMode) FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text }));
+  FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text })); // sent in dev mode only
 
   // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
   // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
@@ -354,13 +361,8 @@
   setTrack(state.track.number, state.track.title);
   overlay.tick(Date.now());
   runAutopilot();
-  const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, (connected) => {
-    onConnection(connected);
-    if (connected) reportControl();
-  }, { dev: devMode });
-  if (devMode) {
-    sendToController = link.send;
-    setInterval(reportControl, 5000); // the round or the autopilot may have changed things meanwhile
-  }
+  const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: () => devMode });
+  sendToController = (message) => devMode && link.send(message);
+  setInterval(reportControl, 2000); // rounds, the autopilot and her own pose change things meanwhile (dev only)
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

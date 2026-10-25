@@ -10,9 +10,19 @@ import { SimulatedChat } from "./chat.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
+import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
+
+// Development is opted into here, and only here; an environment that says production stops it cold.
+let mode;
+try {
+  mode = requireMode("development", process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
 
 const HOST = "127.0.0.1";
 const ROOT = path.join(import.meta.dirname, "..");
@@ -39,14 +49,14 @@ const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulate
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
 const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
 const chat = new SimulatedChat();
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
 const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats() });
 
 const control = startControlServer({
-  mode: "development",
+  mode,
   host: HOST,
   port: simPort,
   scenePort,
