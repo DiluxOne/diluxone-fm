@@ -2,6 +2,9 @@
 // (liveChatMessages.streamList / insert, docs/SPEC.md 4.4); for now the simulator does.
 import { EventEmitter } from "node:events";
 
+// How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
+export const BOT_NAME = "DiluxOne FM (IA)";
+
 export type ChatMessage = {
   id: string;
   author: string;
@@ -61,6 +64,6 @@ export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink 
   }
 
   send(text: string): void {
-    this.emit("reply", { id: `bot-${++this.#next}`, author: "DiluxOne FM", text, at: Date.now() });
+    this.emit("reply", { id: `bot-${++this.#next}`, author: BOT_NAME, text, at: Date.now() });
   }
 }

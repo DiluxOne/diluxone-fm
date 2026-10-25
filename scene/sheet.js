@@ -142,6 +142,8 @@
       const left = total - used;
       let len = rnd() < syncopation ? (rnd() < 0.5 ? 1 : 3) : rnd() < 0.6 ? 2 : 4;
       if (preset.melody.eighths && rnd() < preset.melody.eighths) len = 2;
+      // 12/8 on the 16 steps (folklore): the 4th step of a beat never sounds, so no note starts there.
+      if (preset.swing.type === "triplet") while ((used + len) % 4 === 3) len++;
       len = Math.min(len, left, 8);
       const rest = notes.length > 0 && rnd() < 0.15;
       if (!rest) degree = clamp(degree + Math.round((rnd() * 2 - 1) * maxLeap), -2, 9);

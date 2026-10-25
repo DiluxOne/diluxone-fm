@@ -70,7 +70,18 @@ export type Tie = { field: Field; values: [string, string]; commands?: [string, 
 export type Held = { field: Field; current: string; asked: string; votes: number };
 export type Change = { field: Field; from: string | number; to: string | number; value: string; votes: number; authors: string[] };
 export type RealTime = { asked: string; votes: number };
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[] };
+// Asked to take her out while it rains: she stays dry under the umbrella, and the reply says why.
+export type Sheltered = { asked: string; votes: number };
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[] };
+
+// What takes her out from under the umbrella.
+const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
+// Any rain, drizzle, snow or storm in the reading.
+export function raining(w: Weather | undefined): boolean {
+  if (!w) return false;
+  const v = weatherModel.visuals(w);
+  return v.rain > 0 || v.drizzle || v.snow > 0 || v.storm;
+}
 // The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
 export type Weather = { code?: number; wind?: { speed: number } } | null;
 export type State = { round: number; scene: Scene; music: Music; screen: string; lastMusicChangeAt?: number; now: number; holdMinutes?: number; weather?: Weather };
@@ -84,6 +95,8 @@ export function decide(t: Tally, s: State): Outcome {
   const ties: Tie[] = [];
   const held: Held[] = [];
   const realTime: RealTime[] = [];
+  const sheltered: Sheltered[] = [];
+  const wet = raining(s.weather);
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -127,7 +140,13 @@ export function decide(t: Tally, s: State): Outcome {
     if (field === "music.vibe") music.vibe = w.value;
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
     if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
-    if (field === "scene.estelita") scene.estelita = w.value;
+    if (field === "scene.estelita") {
+      if (wet && OUTDOOR.includes(w.value)) {
+        sheltered.push({ asked: w.value, votes: w.votes });
+        continue;
+      }
+      scene.estelita = w.value;
+    }
     const settled = genres.settle(music, s.music);
     music.bpm = settled.bpm;
     const to = field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)];
@@ -140,7 +159,7 @@ export function decide(t: Tally, s: State): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.includes(c) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
@@ -212,6 +231,7 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     held: o.held.map((h) => ({ field: h.field, stays: label(h.field, h.current), asked: label(h.field, h.asked), votes: h.votes })),
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
     ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
+    ...(o.sheltered.length && { sheltered: o.sheltered.map((r) => ({ asked: label("scene.estelita", r.asked), votes: r.votes })) }),
     visits,
   };
 }
@@ -233,6 +253,7 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
     parts.push(tie.commands ? `Empate entre ${a} y ${b}: escribí ${tie.commands[0]} o ${tie.commands[1]}.` : `Empate entre ${a} y ${b}: ¡desempaten!`);
   }
   if (o.realTime.length) parts.push("Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
+  if (o.sheltered.length) parts.push("Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.");
   if (visits.tier === "crowd") parts.push("¡Son un montón! Estelita los saluda a todos desde la orilla.");
   else if (visits.names.length) parts.push(`¡${visits.names.slice(0, 3).join(", ")} pasa${visits.names.length > 1 ? "n" : ""} a saludar a Estelita!`);
   let text = "";

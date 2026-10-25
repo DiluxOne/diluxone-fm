@@ -1,0 +1,475 @@
+{
+  "id": "chacarera",
+  "name": "chacarera",
+  "mood": "Folklore de peña: bombo legüero, guitarra rasgueada y violín, el 6/8 contra el 3/4.",
+  "research": "chacarera",
+  "region": "Santiago del Estero y NOA, Argentina",
+  "countries": [
+    "AR"
+  ],
+  "family": "folklore",
+  "description": "Danza folklórica viva en sesquiáltera: el bombo legüero marca el 3/4 con acento en la tercera negra y la guitarra rasguea el 6/8 con chasquido.",
+  "meter": {
+    "notated": "6/8 + 3/4 (sesquiáltera)",
+    "stepsPerBar": 16,
+    "stepValue": "8n",
+    "engineBeat": "dotted_quarter",
+    "feel": "sesquialtera",
+    "gridSpan": "16 pasos = 2 compases de 6/8: tres corcheas por negra con punto en los pasos 1-3 de cada grupo de 4 (el 4.º no suena)"
+  },
+  "tempo": {
+    "range": [
+      92,
+      110
+    ],
+    "sweet": 100,
+    "real": "♩. ≈ 95-120 (♩ de 3/4 ≈ 140-180); sin fuente métrica firme"
+  },
+  "swing": {
+    "type": "triplet",
+    "amount": 0,
+    "humanize": 0.008,
+    "notes": "Ternario: cada negra con punto son tres corcheas; la tensión 6/8 contra 3/4 es el swing."
+  },
+  "grooves": [
+    {
+      "name": "clásica",
+      "percussion": {
+        "bomboParche": "o----x--o----x--",
+        "bomboAro": "-oo-o-o--oo-o-o-"
+      },
+      "bass": "--R--5----R--5--",
+      "comp": "mxx-mxx-mxx-mxx-"
+    },
+    {
+      "name": "6/8 tranqui",
+      "percussion": {
+        "bomboParche": "x-------x-------",
+        "bomboAro": "--o---o---o---o-"
+      },
+      "bass": "R~~~5~~~R~~~5~~~",
+      "comp": "x~x-x~x-x~x-x~x-"
+    },
+    {
+      "name": "3/4 marcado",
+      "percussion": {
+        "bomboParche": "x-o--o--x-o--o--",
+        "bomboAro": "------o-------o-"
+      },
+      "bass": "R-5--5--R-5--5--",
+      "comp": "x-x--x--x-x--x--"
+    },
+    {
+      "name": "bombo pleno",
+      "percussion": {
+        "bomboParche": "x----x--x----x--",
+        "bomboAro": "-oo-o-o--oo-o-o-",
+        "shakerDown": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "--R--5----R--5--",
+      "comp": "m-x-m-x-m-x-m-x-"
+    }
+  ],
+  "fills": {
+    "bomboParche": "--------x-x--x--",
+    "bomboAro": "---------o--o-o-"
+  },
+  "defining": [
+    "bomboParche",
+    "bomboAro"
+  ],
+  "kick": "C1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "minor",
+      "major"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "minor",
+        "major"
+      ],
+      "upbeat": [
+        "minor",
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – V7 – i",
+        "use": "base"
+      },
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "estrofa"
+      },
+      {
+        "roman": "III – VII7 – III – V7 – i",
+        "use": "paso al relativo mayor y vuelta"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7"
+    ],
+    "harmonicRhythm": "1 acorde por compás de 6/8, cadencia cada 2",
+    "notes": "Casi siempre menor; dominante con sensible (menor armónica).",
+    "generator": [
+      [
+        0,
+        4,
+        4,
+        0
+      ],
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      {
+        "degrees": [
+          2,
+          6,
+          2,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      [
+        0,
+        0,
+        3,
+        4
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true
+    }
+  },
+  "instruments": {
+    "comp": [
+      "nylon",
+      "harp",
+      "piano"
+    ],
+    "lead": [
+      "violin",
+      "flute",
+      "accordion"
+    ],
+    "bass": [
+      "upright"
+    ]
+  },
+  "melody": {
+    "range": "1 octava + 4ta (D4-G5)",
+    "cells": [
+      "x~x-~x~~x~~~x~--",
+      "x-x-x-x-x~~~x~--"
+    ],
+    "ornaments": [
+      "hemiolas (grupos de 2 sobre 3)",
+      "apoyaturas",
+      "terceras de violín"
+    ],
+    "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "A",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "break",
+      "bars": 2,
+      "layers": [
+        "perc"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "A",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "solo",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "A",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 12,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "comp"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "surprises": [],
+  "vibes": {
+    "chill": {
+      "bpm": 94,
+      "changes": "Bombo sólo parche suave y aro bajito, guitarra arpegiada, flauta.",
+      "mute": [
+        "shakerDown"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 106,
+      "changes": "Bombo pleno con aro brillante, violín, rasguido fuerte.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 96,
+      "changes": "Chacarera de fogón: reverb larga, menos aro, flauta grave.",
+      "mute": [
+        "shakerDown"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "chacarera",
+      "folklore",
+      "folclore",
+      "folklore argentino",
+      "peña",
+      "chacarera santiagueña"
+    ],
+    "en": [
+      "chacarera",
+      "argentine folk",
+      "argentine folklore"
+    ],
+    "pt": [
+      "chacarera",
+      "folclore argentino"
+    ],
+    "artists": [
+      "Los Carabajal",
+      "Peteco Carabajal",
+      "Mercedes Sosa",
+      "Los Manseros Santiagueños",
+      "Raly Barrionuevo",
+      "Sixto Palavecino"
+    ]
+  },
+  "fallback": "zamba",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 3,
+    "firstSet": true
+  },
+  "confidence": "medium",
+  "confidenceNotes": "Acentos verificados (Mola: tercera negra; Tajan: chasquido en cada negra con punto, bajo en 2ª y 3ª negra; Folkways: melodía 6/8 sobre bombo 3/4). La grilla exacta de aro/parche es reconstrucción: validar con Sherrod (USM) o Rivero.",
+  "sources": [
+    "mola_unlp_2019",
+    "tajan_unlp",
+    "rossi_scribd",
+    "folkways_argentina",
+    "wiki_bombo",
+    "sherrod_usm",
+    "unomaha_perc_chacarera"
+  ],
+  "engine": {
+    "mapsTo": "chacarera"
+  },
+  "mix": {
+    "kit": "studio",
+    "kick": "sample",
+    "buses": {
+      "drums": {
+        "level": 0,
+        "eq": [
+          2,
+          -1,
+          -4
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -20,
+          3
+        ]
+      },
+      "bass": {
+        "level": 0.5,
+        "eq": [
+          2,
+          0,
+          -5
+        ],
+        "pan": 0,
+        "reverb": 0.3,
+        "delay": 0,
+        "comp": [
+          -22,
+          3
+        ]
+      },
+      "comp": {
+        "level": 0,
+        "eq": [
+          0,
+          -1,
+          -3
+        ],
+        "pan": -0.15,
+        "reverb": 1.1,
+        "delay": 0
+      },
+      "lead": {
+        "level": -0.5,
+        "eq": [
+          0,
+          0,
+          -2
+        ],
+        "pan": 0.2,
+        "reverb": 1.3,
+        "delay": 0.3
+      }
+    },
+    "pan": {
+      "hat": 0.2,
+      "shakerDown": -0.3
+    }
+  }
+}
