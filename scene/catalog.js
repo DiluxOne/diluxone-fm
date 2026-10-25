@@ -7,7 +7,7 @@
   else (root.FM = root.FM || {}).catalog = mod;
 })(typeof self !== "undefined" ? self : this, function (genres) {
   return {
-    ESTELITA: ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping"],
+    ESTELITA: ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"],
     TIMES_OF_DAY: ["auto", "day", "dusk", "night"],
     GENRES: genres.ORDER,
     VIBES: ["chill", "upbeat", "night"],

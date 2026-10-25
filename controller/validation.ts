@@ -103,7 +103,11 @@ export function validateOnScreen(
 
 // ---- viewers who come to the beach to greet, play with, feed or pet Estelita -----------------------------
 
-export const INTERACTION_KINDS = ["greet", "play", "treat", "pet"] as const;
+export const INTERACTION_KINDS = ["greet", "play", "treat", "pet", "play_friend"] as const;
+// A dog friend from the chat ("traé a Toby, un golden"): its name, breed and coat, from fixed lists.
+export const FRIEND_BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"] as const;
+export const FRIEND_COLORS = ["black", "brown", "chocolate", "golden", "cream", "white", "grey"] as const;
+export type Friend = { name?: string; breed?: (typeof FRIEND_BREEDS)[number]; color?: (typeof FRIEND_COLORS)[number] };
 export type InteractionKind = (typeof INTERACTION_KINDS)[number];
 
 // How a viewer said they look, reduced to a few known words (the scene draws them; anything else is random).
@@ -119,7 +123,7 @@ export const LOOK_ENUMS = {
   age: ["young", "adult", "older"],
 } as const;
 export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
-export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look };
+export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look; friend?: Friend };
 export const INTERACTIONS_PER_ROUND = 8;
 export const NAME_MAX = 20;
 
@@ -139,6 +143,18 @@ export function sanitizeLook(look: unknown): Look | undefined {
   }
   for (const key of ["glasses", "beard"]) if (typeof raw[key] === "boolean") out[key] = raw[key];
   return Object.keys(out).length ? (out as Look) : undefined;
+}
+
+// Keeps a friend's known breed and coat and a clean name; undefined when nothing is left.
+export function sanitizeFriend(friend: unknown): Friend | undefined {
+  if (!friend || typeof friend !== "object" || Array.isArray(friend)) return undefined;
+  const raw = friend as Record<string, unknown>;
+  const out: Friend = {};
+  const name = typeof raw.name === "string" && !LINK.test(raw.name) ? sanitizeName(raw.name) : "";
+  if (name) out.name = name;
+  if ((FRIEND_BREEDS as readonly unknown[]).includes(raw.breed)) out.breed = raw.breed as Friend["breed"];
+  if ((FRIEND_COLORS as readonly unknown[]).includes(raw.color)) out.color = raw.color as Friend["color"];
+  return Object.keys(out).length ? out : undefined;
 }
 
 // The brain names the round's visit requesters and fills their names and looks. A pick is kept only when its
@@ -166,7 +182,8 @@ export function validateInteractions(
     else {
       taken.add(author);
       const look = sanitizeLook(item.look);
-      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }) });
+      const friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
+      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }), ...(friend && { friend }) });
     }
   }
   return { kept, dropped };

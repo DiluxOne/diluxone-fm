@@ -59,7 +59,7 @@ test("a day adds up rounds, messages, filters, authors, requests, screen and vis
   assert.equal(d.skippedOff, 1);
   assert.equal(d.messages, 7 + 1 + 1);
   assert.equal(d.valid, 3 + 1 + 1);
-  assert.deepEqual(d.filteredBy, { link: 1, manipulation: 1, repeat: 1, empty: 0, blocked: 0 });
+  assert.deepEqual(d.filteredBy, { link: 1, manipulation: 1, repeat: 1, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0 });
   // @ana wrote in two rounds and @troll was filtered: still one author each.
   assert.equal(d.authors, 7);
   assert.equal(d.greetingsShown, 1);

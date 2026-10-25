@@ -106,6 +106,9 @@
     neck: 0.25, pitch: 0.2, ears: 1.05, tail: -0.4, wag: 0.6, tongue: 1.2,
   };
   const STILL = { stand: STAND, alert: ALERT, sit: SIT, down: DOWN, rest: REST, bow: BOW };
+  // How far down the neck and the head can go to bite the foam (radians).
+  const NECK_REACH = 1.9;
+  const PITCH_REACH = 1.1;
 
   // What makes a dog look like itself on this rig. Estelita is the default; other dogs on the beach
   // change coat, proportions, ears and tail (see FM.estelita.BREEDS).
@@ -118,6 +121,7 @@
   const WITHERS_UNITS = STAND.hip[1] + Math.max(...SECTIONS.filter((x) => x[0] >= 50 && x[0] <= 70).map((x) => x[1] + x[2]));
   const UNIT_M = FM.space.SIZE.estelitaWithers / WITHERS_UNITS;
   const FOOTPRINT = FM.space.FOOTPRINT.estelita; // meters
+  const FOOTPRINT_LOW = FM.space.FOOTPRINT.estelitaLow; // sitting or lying down
   const LOW = { sit: 1, down: 2, rest: 2 };
 
   // A paw during one gait cycle p in [0, 1): planted and sliding back at body speed while p < duty,
@@ -339,6 +343,63 @@
   }
 
   // ---- head --------------------------------------------------------------------------------------------
+
+  // Where her nose is for a pose (her units, from the ground point under her; y down like the screen): the
+  // same geometry drawDog and drawHead use, so the bite can aim it at the foam.
+  function noseAt(pose, v, pitch) {
+    const ct = Math.cos(pose.tilt);
+    const st = Math.sin(pose.tilt);
+    const f = 1 + 0.1 * pose.flex;
+    const base = [pose.hip[0] + 62 * f * ct - 12 * st, pose.hip[1] + 62 * f * st + 12 * ct];
+    const nb = project(base[0], 0, base[1], v.shoulderHeading);
+    const nd = project(NECK_LENGTH * Math.cos(v.neck), 0, NECK_LENGTH * Math.sin(v.neck), v.neckHeading);
+    const tip = 8 + 35.6 * ESTELITA.snout;
+    const f2 = tip * Math.cos(pitch);
+    const h2 = tip * Math.sin(pitch);
+    const z = f2 * Math.sin(v.headHeading);
+    return [nb[0] + nd[0] + f2 * Math.cos(v.headHeading) * HEAD_SCALE, nb[1] + nd[1] + (-h2 + z * K) * HEAD_SCALE];
+  }
+
+  // Points on her body where a hand can touch her, for the pose on screen (her units from the ground point
+  // under her, y down like the screen): each { x, y, gx, gy }, the point and the ground point right under
+  // it, so whoever touches her knows how high it is and how far. The same geometry drawDog and drawHead use.
+  // side: +1 or -1, the flank facing whoever touches her.
+  function bodyPoints(pose, v, face, side) {
+    const ct = Math.cos(pose.tilt);
+    const st = Math.sin(pose.tilt);
+    const f = 1 + 0.1 * pose.flex;
+    const sag = (sv, hv) => [pose.hip[0] + sv * f * ct - hv * st, pose.hip[1] + sv * f * st + hv * ct];
+    const ts = v.shoulderHeading;
+    const mid = (v.hipHeading + v.shoulderHeading) / 2;
+    const at = (q, l, heading) => {
+      const p = project(q[0], l, q[1], heading);
+      return { x: p[0], y: p[1], gx: p[0], gy: p[1] + q[1] };
+    };
+    // The head: its origin at the end of the neck, then drawHead's own frame.
+    const base = sag(62, 12);
+    const nb = project(base[0], 0, base[1], ts);
+    const nd = project(NECK_LENGTH * Math.cos(v.neck), 0, NECK_LENGTH * Math.sin(v.neck), v.neckHeading);
+    const oh = base[1] + NECK_LENGTH * Math.sin(v.neck); // height of the head's origin
+    const c = Math.cos(face.heading);
+    const sn = Math.sin(face.heading);
+    const head = (hf, hl, hh) => {
+      const f2 = hf * Math.cos(face.pitch) - hh * Math.sin(face.pitch);
+      const h2 = hf * Math.sin(face.pitch) + hh * Math.cos(face.pitch);
+      const z = f2 * sn + hl * c;
+      const x = nb[0] + nd[0] + (f2 * c - hl * sn) * HEAD_SCALE;
+      const y = nb[1] + nd[1] + (-h2 + z * K) * HEAD_SCALE;
+      return { x, y, gx: x, gy: y + oh + h2 * HEAD_SCALE };
+    };
+    return {
+      headTop: head(1, 0, 11), // between the ears
+      nape: head(-6, 0, 8), // behind the ears, where the neck starts
+      mouth: head(8 + 30 * ESTELITA.snout, 0, -4),
+      back: at(sag(52, 17), 0, ts), // the withers
+      midBack: at(sag(28, 18), 0, mid),
+      chest: at(sag(76, -4), 0, ts),
+      belly: at(sag(32, -8), side * 9, mid),
+    };
+  }
 
   // The head as a small 3D model: f along the snout, l across, h up; origin at the end of the neck.
   // face: { heading, pitch, roll, ears: [l+, l-], tongue, pant, jaw, eyelid, widen }
@@ -637,52 +698,11 @@
     parts.push([project(tailBase[0], 0, tailBase[1], th)[2] - 2, () => drawTail(ctx, tailBase, pose, v, th, colors, nearSign, B)]);
 
     // Body and neck as one silhouette of ellipsoids.
-    const bodyMid = sag(30, 0);
-    parts.push([project(bodyMid[0], 0, bodyMid[1], mid)[2], () => {
-      ctx.fillStyle = colors.coat;
-      const rings = [];
-      for (const [sv, hc, rv0, rl0] of SECTIONS) {
-        const rv = rv0 * (0.6 + 0.4 * BK);
-        const rl = rl0 * BK;
-        const r = rv * (sv > 30 ? v.breath : 1);
-        const q = sag(sv, hc);
-        const hd = headingAt(q[0]);
-        const top = sag(sv, hc + r);
-        const bot = sag(sv, hc - r);
-        rings.push({
-          top: project(top[0], 0, top[1], hd), bot: project(bot[0], 0, bot[1], hd), c: project(q[0], 0, q[1], hd),
-          rx: rl * Math.abs(Math.sin(hd)), ry: r, rot: -pose.tilt * Math.cos(hd),
-        });
-      }
-      tube(ctx, rings, [7, 9]);
-      // Neck: from the withers up to the head, thick at the base.
-      const base = sag(62, 12);
-      const e = v.neck;
-      const p0 = project(base[0], 0, base[1], ts);
-      const neck = [];
-      for (let i = 0; i <= 5; i++) {
-        const u = i / 5;
-        const along = u * NECK_LENGTH;
-        const r = lerp(12, 7.5, u);
-        const at = (a, side) => {
-          const d = project(a * Math.cos(e) - side * r * Math.sin(e), 0, a * Math.sin(e) + side * r * Math.cos(e), v.neckHeading);
-          return [p0[0] + d[0], p0[1] + d[1]];
-        };
-        neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * BK * Math.abs(Math.sin(v.neckHeading)), ry: r * (0.7 + 0.3 * BK) });
-      }
-      tube(ctx, neck, [9, 6]);
-      const back = sag(30, 19);
-      const bp = project(back[0], 0, back[1], mid);
-      ctx.fillStyle = colors.sheen;
-      ctx.beginPath();
-      blob(ctx, bp[0], bp[1], Math.max(26 * Math.abs(Math.cos(mid)), 4), 2 + 4 * Math.abs(Math.sin(mid)) * K, -pose.tilt * Math.cos(mid));
-      ctx.fill();
-    }]);
-
-    // Chest stripe with its cross: a line on the edge in profile, wide when she faces the camera.
+    // Chest stripe with its cross: a line on the edge in profile, wide when she faces the camera. It is painted
+    // on the chest with the body, so the neck and the head (and the legs in front) always cover it.
     const chest = sag(76, -4);
     const facing = Math.sin(ts);
-    parts.push([project(chest[0], 0, chest[1], ts)[2] + 0.5, () => {
+    const drawStripe = () => {
       if (facing < -0.2) return;
       if (!B.stripe) {
         if (!colors.chest) return;
@@ -707,6 +727,49 @@
       blob(ctx, p[0], p[1] - 4, 2.2 + 4 * k, 1.6, 0);
       ctx.fill();
       ctx.globalAlpha = 1;
+    };
+
+    const bodyMid = sag(30, 0);
+    parts.push([project(bodyMid[0], 0, bodyMid[1], mid)[2], () => {
+      ctx.fillStyle = colors.coat;
+      const rings = [];
+      for (const [sv, hc, rv0, rl0] of SECTIONS) {
+        const rv = rv0 * (0.6 + 0.4 * BK);
+        const rl = rl0 * BK;
+        const r = rv * (sv > 30 ? v.breath : 1);
+        const q = sag(sv, hc);
+        const hd = headingAt(q[0]);
+        const top = sag(sv, hc + r);
+        const bot = sag(sv, hc - r);
+        rings.push({
+          top: project(top[0], 0, top[1], hd), bot: project(bot[0], 0, bot[1], hd), c: project(q[0], 0, q[1], hd),
+          rx: rl * Math.abs(Math.sin(hd)), ry: r, rot: -pose.tilt * Math.cos(hd),
+        });
+      }
+      tube(ctx, rings, [7, 9]);
+      drawStripe();
+      // Neck: from the withers up to the head, thick at the base.
+      const base = sag(62, 12);
+      const e = v.neck;
+      const p0 = project(base[0], 0, base[1], ts);
+      const neck = [];
+      for (let i = 0; i <= 5; i++) {
+        const u = i / 5;
+        const along = u * NECK_LENGTH;
+        const r = lerp(12, 7.5, u);
+        const at = (a, side) => {
+          const d = project(a * Math.cos(e) - side * r * Math.sin(e), 0, a * Math.sin(e) + side * r * Math.cos(e), v.neckHeading);
+          return [p0[0] + d[0], p0[1] + d[1]];
+        };
+        neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * BK * Math.abs(Math.sin(v.neckHeading)), ry: r * (0.7 + 0.3 * BK) });
+      }
+      tube(ctx, neck, [9, 6]);
+      const back = sag(30, 19);
+      const bp = project(back[0], 0, back[1], mid);
+      ctx.fillStyle = colors.sheen;
+      ctx.beginPath();
+      blob(ctx, bp[0], bp[1], Math.max(26 * Math.abs(Math.cos(mid)), 4), 2 + 4 * Math.abs(Math.sin(mid)) * K, -pose.tilt * Math.cos(mid));
+      ctx.fill();
     }]);
 
     // Head on the end of the neck.
@@ -835,7 +898,7 @@
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
-      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null,
+      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, touchSide: 1,
     };
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
@@ -900,7 +963,15 @@
       const receding = FM.beach.receding(t, env.waves);
       const ppm = FM.space.ppm(dog.y);
       const line = (x) => foamAt(x, t, env) + 16;
-      if (!receding && dog.y < foamHere + 55 && P.mode !== "retreat") {
+      // The water coming in: she turns to it and bites the foam as it arrives, then hops back when it reaches
+      // her paws.
+      if (!receding && P.mode !== "retreat" && P.mode !== "bite" && dog.y > foamHere + 16 && dog.y < foamHere + 70 && dog.speed < 60) {
+        P.mode = "bite";
+        P.until = t + 4000;
+        P.snapped = false;
+        P.side = Math.cos(dog.heading) >= 0 ? 1 : -1;
+      }
+      if (!receding && dog.y < foamHere + (P.mode === "bite" ? 12 : 16) && P.mode !== "retreat") {
         P.mode = "retreat";
         P.until = t + 1200;
         P.x = clamp(dog.x + (rnd() - 0.5) * 90, 300, 1000);
@@ -921,8 +992,9 @@
           P.x = clamp(dog.x + (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.0) * ppm, 300, 1000);
         } else if (r < 0.87) {
           P.mode = "bite";
-          P.until = t + 700 + rnd() * 700;
-          scheduleSnaps(t + 80, 2 + Math.floor(rnd() * 2));
+          P.until = t + 4000;
+          P.snapped = false;
+          P.side = Math.cos(dog.heading) >= 0 ? 1 : -1; // toward the water, on the side she was going
         } else {
           P.mode = "bow";
           P.until = t + 1000 + rnd() * 700;
@@ -931,10 +1003,29 @@
       if (P.mode === "dash") {
         if (Math.abs(dog.x - P.x) < 10) {
           P.mode = "bite";
-          P.until = t + 600 + rnd() * 600;
-          scheduleSnaps(t, 1 + Math.floor(rnd() * 2));
+          P.until = t + 4000;
+          P.snapped = false;
+          P.side = Math.cos(dog.heading) >= 0 ? 1 : -1; // toward the water, on the side she was going
         }
         return { at: [P.x, line(P.x)], face: null, gait: "run", still: "alert" };
+      }
+      if (P.mode === "bite") {
+        // Facing the water a little to one side, front down and rear up, she bites at the white band where it
+        // is: snout down to the foam, head up with foam flying, down again, then the other side.
+        const face = -Math.PI / 2 + P.side * 0.6;
+        if (!P.snapped && dog.still.name === "bow" && dog.still.k > 0.6 && Math.abs(angleTo(dog.heading, face)) < 0.2) {
+          const n = 2 + Math.floor(rnd() * 2);
+          scheduleSnaps(t + 60, n);
+          P.snapped = true;
+          P.until = t + 60 + n * 420 + 350;
+        }
+        if (t > P.until) {
+          P.mode = rnd() < 0.5 ? "bite" : "pick";
+          P.snapped = false;
+          P.until = t + 4000;
+        }
+        // She stops where she is and reaches for the foam from there.
+        return { at: [dog.x, dog.y], face, gait: "trot", still: "bow" };
       }
       if (t > P.until) P.mode = "pick";
       return { at: [dog.x, line(dog.x)], face: null, gait: "trot", still: P.mode === "bow" ? "bow" : "alert" };
@@ -1042,6 +1133,14 @@
         }
       }
       dog.focus = interest;
+      // The flank toward whoever is with her (for where a hand touches her).
+      if (interest && interest.x !== undefined) {
+        const dx = interest.x - dog.x;
+        const dz = (interest.y - dog.y) / K;
+        dog.touchSide = -dx * Math.sin(dog.heading) + dz * Math.cos(dog.heading) >= 0 ? 1 : -1;
+      }
+      // Being petted: she leans into the hand, half closes her eyes, relaxes her ears and wags.
+      spring(dog.petted, interest && interest.petted ? 1 : 0, dt, 8, 5);
       if (!asleep && state !== "sleeping" && t > dog.nextBark) {
         scheduleBarks(t, 1 + Math.floor(rnd() * 2));
         dog.nextBark = t + 120000 + rnd() * 180000;
@@ -1086,6 +1185,8 @@
       const gdz = (goal.at[1] - dog.y) / (K * s);
       const dist = Math.hypot(gdx, gdz);
       const arrived = dist < 5;
+      // Settling in front of someone to sit or lie down for them: she already takes the room of a dog sitting.
+      dog.settling = Boolean(goal.visit && LOW[goal.still] && dist < 0.6 / UNIT_M);
 
       // A goal reached: chasing re-aims with the waves, wandering pauses and picks the next spot.
       if (arrived && goal === dog.goal) {
@@ -1133,7 +1234,7 @@
         for (const o of others) {
           const g = FM.space.toGround(o.x, o.y);
           const d = Math.hypot(g.X - me.X, g.Z - me.Z);
-          const touch = FOOTPRINT + o.r;
+          const touch = (dog.settling ? FOOTPRINT_LOW : FOOTPRINT) + o.r;
           if (d > touch + 1.6) continue;
           const toIt = Math.atan2((o.y - dog.y) / (K * s), (o.x - dog.x) / s);
           const diff = angleTo(desiredHeading, toIt);
@@ -1253,6 +1354,7 @@
       }
       if (dog.snaps.length && t > dog.snaps[dog.snaps.length - 1].at + 400) dog.snaps = [];
       spring(dog.snapSide, snapSide * snap, dt, 60, 10);
+      dog.snapNow = snap;
       if (dog.barks.length && t > dog.barks[dog.barks.length - 1].at + 600) dog.barks = [];
       bark = Math.min(1, bark);
 
@@ -1322,6 +1424,7 @@
 
       // ---- secondary motion on springs --------------------------------------------------------------
       const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
+      spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.abs(Math.sin(t / 160)) : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       const beatRate = (env.bpm / 60) * (1 + dog.excite.x);
       const beat = (t / 1000) * beatRate * Math.PI;
@@ -1330,16 +1433,35 @@
       const alive = 0.025 * Math.sin(t / 1300) + 0.018 * Math.sin(t / 2170 + 1); // never quite still
       v.tail = spring(dog.tail, pose.tail - 0.25 * dog.excite.x, dt, 40, 7);
       v.wag = Math.sin(beat) * (pose.wag + 0.35 * dog.excite.x) * (1 - 0.6 * dog.run) * (1 - dog.sleepDepth.x);
-      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark - 0.95 * snap, dt, 26, 8) + alive * 0.6;
-      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - 0.65 * snap, dt, 30, 9) + alive;
+      // Biting the foam: how far the neck and head go down (0..1 of NECK_REACH and PITCH_REACH) for the nose
+      // to reach the white band at the water's edge, found on the same geometry the drawing uses.
+      const biting = state === "chasing_foam" && dog.play && dog.play.mode === "bite";
+      let reach = 0;
+      if (biting) {
+        const sc = scaleAt(dog.y);
+        const target = (foamAt(dog.noseScreen ? dog.noseScreen[0] : dog.x, t, env) + 8 - dog.y) / sc;
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 7; i++) {
+          const k = (lo + hi) / 2;
+          const y = noseAt(pose, { ...v, neck: pose.neck - NECK_REACH * k }, pose.pitch - PITCH_REACH * k)[1];
+          if (y < target) lo = k;
+          else hi = k;
+        }
+        reach = hi;
+      }
+      // Between snaps her head stays low over the foam; each snap goes all the way down.
+      const down = biting ? reach * (0.8 + 0.2 * snap) : 0;
+      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark - (biting ? NECK_REACH * down : 0.95 * snap), dt, biting ? 50 : 26, biting ? 11 : 8) + alive * 0.6;
+      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (biting ? PITCH_REACH * down : 0.65 * snap), dt, biting ? 55 : 30, biting ? 12 : 9) + alive;
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
-      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt, dt, 14, 6);
+      spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
 
       if (t > dog.twitchAt) {
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
-      const earTarget = pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x;
+      const earTarget = pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x;
       const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
@@ -1353,11 +1475,11 @@
         dog.blinkAt = t + 2600 + rnd() * 4200;
       }
       const blink = Math.sin(Math.PI * clamp01((t - dog.lastBlink) / 150));
-      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0, dt, 6, 4.5));
+      const eyelid = Math.max(blink, spring(dog.eyelid, dog.sleepDepth.x > 0.5 ? 1 : 0.6 * dog.petted.x, dt, 6, 4.5));
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)), eyelid, widen: 1,
+        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1,
       };
     }
 
@@ -1372,6 +1494,14 @@
       const head = drawDog(ctx, dog.pose, v, colors);
       ctx.restore();
       dog.headScreen = [dog.x + head[0] * s, dog.y + head[1] * s];
+      // Where a hand can touch her, on screen (the flank toward whoever pets her).
+      const side = dog.touchSide || 1;
+      const pts = bodyPoints(dog.pose, v, v.face, side);
+      dog.body = {};
+      for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: dog.y + q.y * s, gx: dog.x + q.gx * s, gy: dog.y + q.gy * s };
+      const nose = noseAt(dog.pose, v, v.face.pitch);
+      dog.noseScreen = [dog.x + nose[0] * s, dog.y + nose[1] * s];
+      dog.noseToFoam = dog.noseScreen[1] - foamAt(dog.noseScreen[0], t, env); // pixels below the foam line
       if (dog.drops.length) drawDrops(ctx, dog.drops, env.light);
       if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, dog.y + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
     }
@@ -1401,8 +1531,9 @@
       info() {
         return {
           x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3,
-          r: FOOTPRINT,
+          r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
+          body: dog.body || null,
           headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {
@@ -1416,6 +1547,7 @@
         return {
           x: dog.x, y: dog.y, heading: dog.heading, hipH: dog.pose.hip[1], tilt: dog.pose.tilt,
           neck: v.neck, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
+          nose: dog.noseScreen, noseToFoam: dog.noseToFoam, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.play.mode === "bite"), snap: dog.snapNow,
         };
       },
     };
@@ -1457,13 +1589,23 @@
       phase: rnd(), run: 0, exertion: 0, pose: STAND, bend: { x: 0, v: 0 }, head: { x: 0, v: 0 },
       neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
       excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
+      still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 },
     };
     const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
     const scale = breedScale(breed);
 
-    // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm }
+    // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
+    //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play) }
     function update(dt, t, o) {
       const speed = o.speed || 0;
+      // The pose it holds when still, changing like Estelita's (lying down and getting up take their time).
+      const want = STILL[o.still] ? o.still : "stand";
+      if (want !== st.still.name) {
+        const down = (LOW[want] || 0) > (LOW[st.still.name] || 0);
+        st.still = { name: want, from: st.stillPose, k: 0, down, dur: LOW[want] || LOW[st.still.name] ? 1.0 : 0.5 };
+      }
+      st.still.k = Math.min(1, st.still.k + dt / (st.still.dur || 0.5));
+      st.stillPose = st.still.k >= 1 ? STILL[want] : stagedPose(st.still.from, STILL[want], st.still.k, st.still.down);
       st.run = lerp(st.run, clamp01((speed - 200) / 120), 1 - Math.exp(-dt * 3));
       const trotStride = 20 + 0.08 * Math.min(speed, 200);
       const runStride = 70;
@@ -1471,10 +1613,10 @@
       const duty = lerp(0.55, 0.38, st.run);
       st.phase = advance(st.phase, speed * dt + Math.abs(o.omega || 0) * 24 * dt, stride, duty);
       const moving = clamp01(Math.max(speed / 22, Math.abs(o.omega || 0) / 1.2));
-      let pose = STAND;
+      let pose = st.stillPose;
       if (moving > 0) {
         const gaitPose = st.run > 0 ? mixPose(trot(st.phase, trotStride), gallop(st.phase, runStride), st.run) : trot(st.phase, trotStride);
-        pose = mixPose(STAND, gaitPose, ease(moving));
+        pose = mixPose(st.stillPose, gaitPose, ease(moving));
       }
       st.pose = { ...pose, hip: [pose.hip[0] + 1.2 * Math.sin(t / 2500) * (1 - moving), pose.hip[1]] };
 
@@ -1509,7 +1651,8 @@
         heading: v.headHeading, pitch, roll: 0,
         ears: [spring(st.ears[0], earTarget, dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
         tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant: Math.max(0, breathPhase),
-        jaw: 1.2 + 1.2 * Math.max(0, breathPhase) * (0.3 + st.exertion), eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
+        jaw: 1.2 + 1.2 * Math.max(0, breathPhase) * (0.3 + st.exertion) + 9 * spring(st.mouth, (o.mouth || 0) * Math.abs(Math.sin(t / 170)), dt, 40, 9),
+        eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
       };
     }
 
@@ -1534,7 +1677,15 @@
       ctx.restore();
     }
 
-    return { update, draw, drawShadow, scale };
+    return {
+      update, draw, drawShadow, scale,
+      get still() {
+        return st.still.name;
+      },
+      get exertion() {
+        return st.exertion;
+      },
+    };
   }
 
   // Model sheet: draws her in a still pose at any heading, for checking every view side by side.
@@ -1556,6 +1707,8 @@
   FM.estelita = {
     create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, withersUnits,
     act: (action) => Boolean(live && live.act(action)),
+    // The numbers tests and frame checks look at (see sample()), for the dog on screen.
+    sample: () => (live ? live.sample() : null),
     gait: { paw, advance, trot, gallop },
   };
 })(typeof self !== "undefined" ? self : this);
