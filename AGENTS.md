@@ -48,7 +48,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - One vote per author, at most 2 changes per round, `bpm` ±8 and `waves` ±0.3 per round.
 - The bot writes at most 1 message per round and 300 per day (default), only after a round with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
 - Greetings do not vote: they go to the on-screen greetings queue.
-- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
+- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
 - The bot never answers message by message: one reply per round, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
 - The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized requests, so a crowd costs the same as a few viewers.
 - Viewer messages reach the screen only in the categories the control center enables (greetings; kind messages and dedications picked by the brain), and only as the author's own words that passed the filter.

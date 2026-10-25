@@ -1,6 +1,7 @@
 {
   "id": "cumbia",
   "name": "cumbia",
+  "mood": "Cumbia de güiro y bajo saltarín, para mover los pies en la arena.",
   "research": "cumbia_argentina",
   "region": "Argentina (AMBA, Litoral, NOA)",
   "countries": [

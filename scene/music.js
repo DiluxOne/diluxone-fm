@@ -51,10 +51,13 @@
   // a walking bass. Comp lines: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~"
   // hold, "-" rest.
 
-  // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat.
+  // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat;
+  // triplet plays 12/8 on the 16 steps (folklore): steps 1-3 of each beat are its three triplet eighths.
+  const TRIPLET = [0, 1 / 3, 2 / 3, 0];
   function swingOf(swing, s) {
     if (swing.type === "swing16") return s % 2 ? swing.amount : 0;
     if (swing.type === "swing8") return s % 4 === 2 ? swing.amount : 0;
+    if (swing.type === "triplet") return TRIPLET[s % 4];
     return 0;
   }
 
@@ -69,8 +72,8 @@
 
   // ---- instruments -----------------------------------------------------------------------------------------
 
-  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
+  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67 };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, upright: -3, harp: -9, kalimba: -9 };
   const HIT_VOLUME = {
     hat: -17, hatSoft: -17, hatOpen: -21, hatPedal: -19, snare: -10, snareHard: -10, snareGhost: -16, rim: -14, ride: -17, rideBell: -20, crash: -19,
@@ -152,6 +155,33 @@
       bubble: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.9, 0.7, 0, 0.45, 0, 0.2] }, envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.05 }, volume: -29 }, "comp", ["lowpass", 2500]),
       organ: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.6, 0.35, 0, 0.2, 0, 0.1] }, envelope: { attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.08 }, volume: -24 }, "comp", ["lowpass", 3000]),
       pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "pumped", ["lowpass", 1400]),
+      // Clean electric guitar (rock ballads, pop): plucked strings through a chorus, strummed.
+      guitar: () => {
+        const filter = filtered("lowpass", 3800, 0.6, "comp");
+        const chorus = track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filter);
+        const voices = Array.from({ length: 6 }, () => track(new Tone.PluckSynth({ attackNoise: 1.2, dampening: 4200, resonance: 0.96, release: 1, volume: -6 })).connect(chorus));
+        let i = 0;
+        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.012)) };
+      },
+      // Overdriven rhythm guitar (rock): power chords through a soft-clipping amp and a closed cabinet that
+      // rolls off above 3 kHz, so it bites without anything harsh above 5 kHz. Short notes are palm mutes.
+      drive: () => {
+        const cabinet = filtered("lowpass", 3000, 0.9, "comp");
+        const body = track(new Tone.Filter({ type: "peaking", frequency: 900, Q: 0.8, gain: 3 })).connect(cabinet);
+        const tight = track(new Tone.Filter({ type: "highpass", frequency: 90, Q: 0.7 })).connect(body);
+        const amp = track(new Tone.Distortion({ distortion: 0.75, oversample: "4x", wet: 1 })).connect(tight);
+        const p = track(new Tone.PolySynth(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 12 }, envelope: { attack: 0.003, decay: 0.4, sustain: 0.55, release: 0.12 }, volume: -30 }));
+        p.maxPolyphony = 12;
+        p.connect(amp);
+        return { triggerAttackRelease: (notes, d, t, v) => p.triggerAttackRelease(notes, d < 0.08 ? 0.06 : d, t, d < 0.08 ? v * 0.8 : v) };
+      },
+      // Overdriven lead guitar: a sustained line with vibrato through the same kind of amp.
+      guitarLead: () => {
+        const cabinet = filtered("lowpass", 2800, 0.9, "lead");
+        const amp = track(new Tone.Distortion({ distortion: 0.55, oversample: "4x", wet: 1 })).connect(cabinet);
+        const vib = track(new Tone.Vibrato(5.2, 0.05)).connect(amp);
+        return track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 8 }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3 }, volume: -28 })).connect(vib);
+      },
       lead: (kind) => {
         const presets = {
           flute: [{ oscillator: { type: "sine" }, envelope: { attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.35 }, volume: -13 }, 4.8, 0.07, 5000],
@@ -161,6 +191,7 @@
           accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -24 }, 5.5, 0.06, 2300],
           melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
           pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
+          violin: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.8, release: 0.3 }, volume: -26 }, 5.6, 0.07, 2600],
         };
         const [options, rate, depth, cutoff] = presets[kind] || presets.flute;
         const filter = filtered("lowpass", cutoff, 0.7, "lead");
@@ -203,6 +234,8 @@
       guiro: () => make("guiro", () => noise(0.011, -20, "bandpass", 4200)),
       clap: () => make("clap", () => noise(0.12, -16, "bandpass", 1500)),
       drum: () => make("drum", () => membrane(0.22, -13)),
+      bombo: () => make("bombo", () => track(new Tone.MembraneSynth({ pitchDecay: 0.03, octaves: 2.5, envelope: { attack: 0.002, decay: 0.5, sustain: 0, release: 0.1 }, volume: -7 })).connect(out)),
+      timbal: () => make("timbal", () => membrane(0.12, -14)),
       click: () => make("click", () => click(-16)),
       brush: () => make("brush", () => track(new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.06, decay: 0.16, sustain: 0, release: 0.02 }, volume: -25 })).connect(filtered("bandpass", 3600, 0.8))),
       crackle: () => make("crackle", () => noise(0.003, -36, "bandpass", 2500)),
@@ -212,9 +245,11 @@
       ride: "ride", rideBell: "ride", crash: "crash", shakerDown: "shaker", shakerUp: "shaker", tambourine: "shaker",
       guiroShort: "guiro", guiroLong: "guiro", conga: "drum", congaSlap: "drum", quinto: "drum", tumba: "drum", bongoHigh: "drum", bongoLow: "drum",
       cajonBass: "drum", cajonSlap: "drum", rim: "click", claves: "click", cowbell: "click", cowbellMuted: "click",
+      // Folklore's bombo legüero (the skin, and the wooden rim), cuarteto's güira and timbaleta.
+      bomboParche: "bombo", bomboAro: "click", guira: "guiro", timbaleta: "timbal",
     };
-    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2" };
-    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560 };
+    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2", bomboParche: "D2", timbaleta: "E4" };
+    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560, bomboAro: 1150 };
 
     return {
       kick(t, v, note) {
@@ -230,10 +265,10 @@
         if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
         const f = FALLBACK[name];
         if (!f) return;
-        if (f === "drum") return stand.drum().triggerAttackRelease(DRUM_PITCH[name], "16n", t, v);
+        if (f === "drum" || f === "bombo" || f === "timbal") return stand[f]().triggerAttackRelease(DRUM_PITCH[name], "16n", t, v);
         if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, t, v);
         if (f === "guiro") {
-          const ticks = name === "guiroLong" ? 6 : 2;
+          const ticks = name === "guiroLong" ? 6 : name === "guira" ? 3 : 2;
           for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, t + i * 0.018, v);
           return;
         }
@@ -330,9 +365,9 @@
     }
     const drums = kit(c);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad }[compName];
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
     const comp = pitchedVoice(c, compName, compSynth, { bus: "comp" });
-    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead") }[leadName] || (() => make.lead(leadName));
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
     const bassVoice = pitchedVoice(c, bassName, () => make.bass(bassName), { bus: bassName === "synth" ? "pumped" : "bass", release: 0.2 });
 
@@ -362,6 +397,12 @@
       let m = 36 + chord.pc;
       if (m > 43) m -= 12;
       return m;
+    }
+
+    // A power chord (root, fifth, octave) for the overdriven guitar.
+    function power(chord) {
+      const r = bassRoot(chord) + 12;
+      return [r, r + 7, r + 12];
     }
 
     function degreeToMidi(degree, shift) {
@@ -465,9 +506,9 @@
         while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
         const tc = straight("comp");
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
-        else if (compMark === "m") comp.play(voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
+        else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
         else {
-          const notes = compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
           comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
         }
       }
