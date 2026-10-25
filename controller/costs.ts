@@ -142,6 +142,7 @@ export function computeCosts(storage: Storage, settings: Settings, billing: Bill
 
 // After every call: alerts at 80% and 100% of the daily and monthly budgets (once per day or month), and, when
 // asked, Claude off until the next month once the monthly budget is spent (the autopilot keeps the radio going).
+// Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
 export class BudgetWatch {
   #storage: Storage;
 
@@ -149,7 +150,7 @@ export class BudgetWatch {
     this.#storage = storage;
   }
 
-  check(settings: Settings, now: number): { stopUntil: number | null; events: string[] } {
+  check(settings: Settings, now: number): { stopUntil: number | null; tight: boolean; events: string[] } {
     const b = settings.budget;
     const events: string[] = [];
     const today = argentinaDate(now);
@@ -165,8 +166,10 @@ export class BudgetWatch {
       events.push(type);
     };
 
+    let tight = false;
     if (b.dailyUsd > 0) {
       const spent = round4(billable(dayStart(today)));
+      tight ||= spent >= b.dailyUsd * 0.8;
       const day = { from: today, to: today };
       if (spent >= b.dailyUsd * 0.8) once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
       if (spent >= b.dailyUsd) once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
@@ -174,6 +177,7 @@ export class BudgetWatch {
     let stopUntil: number | null = null;
     if (b.monthlyUsd > 0) {
       const spent = round4(billable(monthStart(month)));
+      tight ||= spent >= b.monthlyUsd * 0.8;
       const period = { from: `${month}-01`, to: today };
       if (spent >= b.monthlyUsd * 0.8) once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
       if (spent >= b.monthlyUsd) {
@@ -184,6 +188,6 @@ export class BudgetWatch {
         }
       }
     }
-    return { stopUntil, events };
+    return { stopUntil, tight, events };
   }
 }

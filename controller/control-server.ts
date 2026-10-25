@@ -131,6 +131,7 @@ export function startControlServer(o: ControlServerOptions) {
     settings: controller.store.get(),
     storage: storageState(),
     brain: controller.brainStatus(),
+    pace: controller.pace(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
     health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false } },
@@ -155,7 +156,7 @@ export function startControlServer(o: ControlServerOptions) {
   controller.on("visits", (line) => push("visits", line));
   // The minutes and visits counters move without rounds: refresh the summary now and then.
   const usageTimer = setInterval(() => push("usage", usageNow()), USAGE_PUSH_MS);
-  controller.on("next", (at: number) => push("next", { at }));
+  controller.on("next", (at: number) => push("next", { at, pace: controller.pace() }));
   controller.on("running", () => push("running", {}));
   controller.on("settings", (settings) => push("settings", { settings, brain: controller.brainStatus() }));
   controller.on("brain", (brain) => push("brain", brain));

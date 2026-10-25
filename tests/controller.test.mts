@@ -38,12 +38,12 @@ test("dev controls: weather override, round settings and messages to the scene",
     assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado" });
 
     const before = controller.nextAt();
-    controller.configure({ roundSeconds: 5, maxPerHour: 60 });
+    controller.configure({ roundSeconds: 60, maxPerHour: 60 });
     await settle();
-    assert.equal(controller.settings().roundSeconds, 5);
+    assert.equal(controller.settings().roundSeconds, 60);
     assert.equal(controller.settings().maxPerHour, 60);
-    assert.ok(controller.nextAt() < before);
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 5 });
+    assert.ok(controller.nextAt() > before);
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 60 });
 
     assert.throws(() => controller.configure({ roundSeconds: 1 }));
     assert.throws(() => controller.configure({ maxPerHour: 0 }));
@@ -83,7 +83,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     chat.post("@a", "más olas");
     chat.post("@b", "saludos desde Córdoba");
     await controller.runner.runRound();
-    controller.configure({ roundSeconds: 10, maxPerHour: 60 });
+    controller.configure({ roundSeconds: 120, maxPerHour: 60 });
     controller.setWeather({ temperature: 30, description: "despejado" });
     fail = true;
     for (let i = 0; i < 3; i++) {
@@ -100,14 +100,14 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
 
     assert.deepEqual(controller.runner.snapshot(), initial.snapshot);
     // The control center's settings are configuration, not stream state: a new stream keeps them.
-    assert.deepEqual(controller.settings(), { roundSeconds: 10, maxPerHour: 60 });
+    assert.deepEqual(controller.settings(), { roundSeconds: 120, maxPerHour: 60 });
     assert.deepEqual(controller.runner.scene, initial.scene);
     assert.deepEqual(controller.runner.music, initial.music);
     assert.equal(controller.runner.mode, "normal");
     // The scene hears it: a reset command, the fresh state and a full countdown.
     assert.ok(scene.messages.some((m) => m.type === "dev" && m.command === "reset"));
     assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 10 });
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 120 });
 
     // Counting starts over: the next round is round 1 again and the bot replies.
     fail = false;
@@ -226,10 +226,10 @@ test("control center settings apply live: Claude off, overrides, round length an
     assert.equal(today.outputTokens, 300);
 
     // The round length from the settings restarts the countdown.
-    settings.update({ rounds: { roundSeconds: 12 } });
+    settings.update({ rounds: { roundSeconds: 90 } });
     await settle();
-    assert.equal(controller.settings().roundSeconds, 12);
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 12 });
+    assert.equal(controller.settings().roundSeconds, 90);
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 90 });
     scene.close();
   } finally {
     controller.close();

@@ -13,7 +13,9 @@ export type Settings = {
     schedule: { enabled: boolean; windows: ScheduleWindow[] };
     override: { on: boolean; until: number } | null; // "on until 23:00" or "off until tomorrow 10:00"
   };
-  rounds: { roundSeconds: number; maxPerHour: number; repliesPerDay: number };
+  // roundSeconds is the default interval; with adaptive on, a busy chat shortens it down to minSeconds
+  // (controller/pace.ts). maxPerHour null: the cap is 3600 / the shortest interval.
+  rounds: { roundSeconds: number; minSeconds: number; adaptive: boolean; earlyRound: boolean; maxPerHour: number | null; repliesPerDay: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
   // How long the records are kept (controller/storage.ts prunes once a day).
@@ -40,7 +42,8 @@ export type SettingsPatch = {
 };
 
 export const RANGES = {
-  roundSeconds: [5, 3600],
+  roundSeconds: [30, 600],
+  minSeconds: [30, 600],
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
@@ -60,7 +63,7 @@ export const DEFAULTS: Settings = Object.freeze({
     schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] },
     override: null,
   },
-  rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
+  rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 400 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
@@ -126,8 +129,13 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
 
   const r = s.rounds || {};
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
-    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}`);
+    if (key === "maxPerHour" && r[key] === null) continue;
+    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}${key === "maxPerHour" ? ", or null" : ""}`);
   }
+  if (isInt(r.minSeconds, RANGES.minSeconds) && isInt(r.roundSeconds, RANGES.roundSeconds) && r.minSeconds > r.roundSeconds) {
+    errors.push("rounds.minSeconds: not more than rounds.roundSeconds");
+  }
+  for (const key of ["adaptive", "earlyRound"]) if (!isBool(r[key])) errors.push(`rounds.${key}: true or false`);
   const screen = s.onScreen || {};
   for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
   const m = s.moderation || {};
@@ -201,6 +209,17 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
 
 export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void };
 
+// Round settings from before the adaptive interval (no minSeconds): the interval is brought into 30–600 s, the
+// minimum never above it, and the old default cap of 20 an hour becomes the derived one.
+function olderRounds<T extends SettingsPatch | undefined>(patch: T, base: Settings): T {
+  const r = patch?.rounds;
+  if (!r || r.minSeconds !== undefined || r.roundSeconds === undefined) return patch;
+  const [low, high] = RANGES.roundSeconds;
+  const roundSeconds = Math.min(high, Math.max(low, r.roundSeconds));
+  const maxPerHour = r.maxPerHour === 20 ? null : r.maxPerHour;
+  return { ...patch, rounds: { ...r, roundSeconds, minSeconds: Math.min(base.rounds.minSeconds, roundSeconds), ...(maxPerHour !== undefined && { maxPerHour }) } };
+}
+
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
@@ -208,11 +227,11 @@ export class SettingsStore extends EventEmitter {
   constructor(options: SettingsStoreOptions = {}) {
     super();
     this.#file = options.file;
-    const defaults = mergeSettings(DEFAULTS, options.defaults);
+    const defaults = mergeSettings(DEFAULTS, olderRounds(options.defaults, DEFAULTS));
     this.#current = defaults;
     if (this.#file && fs.existsSync(this.#file)) {
       try {
-        const saved = JSON.parse(fs.readFileSync(this.#file, "utf8"));
+        const saved = olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults);
         const check = validateSettings(mergeSettings(defaults, saved));
         if (check.ok) this.#current = check.settings;
         else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);

@@ -89,9 +89,11 @@ test("budget alerts at 80% and 100%, once per day or month; optional stop at the
   const settings = mergeSettings(DEFAULTS, { budget: { dailyUsd: 2, monthlyUsd: 3, stopAtMonthly: true } } as any);
   const watch = new BudgetWatch(s);
   spend("2026-10-10T10:00:00", 1);
-  assert.deepEqual(watch.check(settings, ar("2026-10-10T10:00:01")), { stopUntil: null, events: [] }); // 1 of 2 a day
+  assert.deepEqual(watch.check(settings, ar("2026-10-10T10:00:01")), { stopUntil: null, tight: false, events: [] }); // 1 of 2 a day
   spend("2026-10-10T11:00:00", 0.7);
-  assert.deepEqual(watch.check(settings, ar("2026-10-10T11:00:01")).events, ["budget_daily_80"]); // 1.7 ≥ 1.6
+  const tight = watch.check(settings, ar("2026-10-10T11:00:01")); // 1.7 ≥ 1.6
+  assert.deepEqual(tight.events, ["budget_daily_80"]);
+  assert.equal(tight.tight, true); // rounds go back to the default interval
   assert.deepEqual(watch.check(settings, ar("2026-10-10T11:00:02")).events, []); // once
   spend("2026-10-10T12:00:00", 0.5); // 2.2: daily 100%, monthly 2.2 of 3 (73%)
   assert.deepEqual(watch.check(settings, ar("2026-10-10T12:00:01")).events, ["budget_daily_100"]);
@@ -106,7 +108,7 @@ test("budget alerts at 80% and 100%, once per day or month; optional stop at the
   assert.deepEqual(new BudgetWatch(sub.s).check(settings, ar("2026-10-10T10:00:01")).events, []);
   // Without a budget, nothing.
   const none = mergeSettings(DEFAULTS, { budget: { dailyUsd: 0, monthlyUsd: 0 } } as any);
-  assert.deepEqual(new BudgetWatch(s).check(none, ar("2026-10-11T12:00:02")), { stopUntil: null, events: [] });
+  assert.deepEqual(new BudgetWatch(s).check(none, ar("2026-10-11T12:00:02")), { stopUntil: null, tight: false, events: [] });
 });
 
 test("the controller keeps every call with its engine and billing, and the stop turns Claude off with reason budget", async () => {
