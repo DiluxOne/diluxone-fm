@@ -214,3 +214,48 @@ test("no person stops under the umbrella, and nobody walks through its pole", ()
   assert.ok(pole < 0.1, `someone ${pole.toFixed(2)} m into the pole`);
   assert.ok(longest < 5, `someone stood still under the umbrella for ${longest.toFixed(1)} s: ${who}`);
 });
+
+// Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
+// only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
+test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(31) });
+  const dog = FM.estelita.create({ random: seeded(32) });
+  FM.life.setDensity(0);
+  const env = { estelita: "sitting", waves: 1, bpm: 84, light: 1, period: "day", life };
+  const last = new Map();
+  let slides = 0;
+  let checks = 0;
+  for (let i = 0; i < 30 * 150; i++) {
+    const t = i * FRAME;
+    if (i === 30 * 5) FM.life.trigger("seagulls"); // an empty beach: they land and stay
+    if (i === 30 * 70) FM.life.interaction({ kind: "greet", name: "Ana" }); // someone stands with her a while
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    for (const e of life.entities) {
+      if (e.kind === "person" && e.vx === 0 && !e.gone) {
+        const g = FM.space.toGround(e.x, e.y);
+        const prev = last.get(e.id);
+        if (prev && prev.still) {
+          checks++;
+          if (Math.hypot(g.X - prev.X, g.Z - prev.Z) > 0.01) slides++;
+        }
+        last.set(e.id, { X: g.X, Z: g.Z, still: true });
+      } else if (e.kind === "person") last.set(e.id, { still: false });
+      if (e.kind === "gulls") {
+        e.birds.forEach((b, k) => {
+          const key = `${e.id}:${k}`;
+          const prev = last.get(key);
+          const still = b.state === "ground" && !b.hop && !b.speed;
+          if (prev && prev.still && still) {
+            checks++;
+            if (Math.abs(b.y - prev.y) > 0.01 || Math.abs(b.x - prev.x) > 0.01) slides++;
+          }
+          last.set(key, { x: b.x, y: b.y, still });
+        });
+      }
+    }
+  }
+  assert.ok(checks > 300, `checks: ${checks}`);
+  assert.equal(slides, 0, `${slides} frames where someone standing slid with the water`);
+});
