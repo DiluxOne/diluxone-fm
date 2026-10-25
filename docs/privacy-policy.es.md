@@ -1,12 +1,12 @@
 # Política de privacidad de DiluxOne FM
 
-> Borrador para publicar en pablodiloreto.com/estelita (URL definitiva a confirmar). Última actualización: [fecha de publicación].
+> Se publica en https://diluxone.com/es/fm/privacidad (versión en inglés: https://diluxone.com/fm/privacy). Última actualización: [fecha de publicación].
 
 DiluxOne FM es una transmisión en vivo en YouTube: una playa de Mar de Ajó dibujada con código, música generativa y Estelita, una galga de verdad, como protagonista. El público pide cambios por el chat y una inteligencia artificial decide qué cambia y contesta. Esta política explica qué datos usa la transmisión, para qué y por cuánto tiempo.
 
 ## Quién es responsable
 
-DiluxOne FM es un proyecto de Pablo Di Loreto. Para cualquier consulta sobre esta política o sobre tus datos, escribí a [correo de contacto].
+DiluxOne FM es un proyecto de DiluxOne, a cargo de Pablo Di Loreto. Más sobre el proyecto en https://diluxone.com/es/fm. Para cualquier consulta sobre esta política o sobre tus datos, escribí a hola@diluxone.com.
 
 ## Qué datos leemos
 
@@ -41,7 +41,7 @@ No vendemos ni compartimos tus datos con nadie más.
 
 El acceso de DiluxOne FM a YouTube lo autoriza el dueño del canal, no cada espectador. Si autorizaste a DiluxOne FM con tu cuenta de Google, podés revocar ese acceso cuando quieras en [la página de permisos de tu cuenta de Google](https://security.google.com/settings/security/permissions).
 
-Si querés que borremos un evento de seguridad asociado a tu @usuario antes de los 30 días, escribí a [correo de contacto].
+Si querés que borremos un evento de seguridad asociado a tu @usuario antes de los 30 días, escribí a hola@diluxone.com.
 
 ## Menores
 
