@@ -60,7 +60,7 @@
     },
     "interactions": {
       "type": "array",
-      "maxItems": 2,
+      "maxItems": 8,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -68,7 +68,22 @@
         "properties": {
           "kind": { "enum": ["greet", "play", "treat", "pet"] },
           "author": { "type": "string", "maxLength": 60 },
-          "name": { "type": "string", "maxLength": 20 }
+          "name": { "type": "string", "maxLength": 20 },
+          "look": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "hair": { "enum": ["black", "brown", "blond", "red", "grey", "white", "bald"] },
+              "hair_length": { "enum": ["short", "long"] },
+              "hat": { "enum": ["none", "cap", "straw", "beanie"] },
+              "glasses": { "type": "boolean" },
+              "beard": { "type": "boolean" },
+              "top_color": { "enum": ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"] },
+              "bottom_color": { "enum": ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"] },
+              "build": { "enum": ["slim", "average", "wide"] },
+              "age": { "enum": ["young", "adult", "older"] }
+            }
+          }
         }
       }
     }

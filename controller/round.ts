@@ -8,20 +8,20 @@ import type { ChatMessage } from "./chat.ts";
 import { summarize } from "./audience.ts";
 import { filterMessages, isGreeting, type Dropped } from "./filter.ts";
 import type { Usage } from "./usage.ts";
-import { InteractionQueue } from "./interactions.ts";
+import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier } from "./interactions.ts";
 import {
   validateDecision,
   validateInteractions,
   validateOnScreen,
   type Decision,
   type Interaction,
-  type InteractionKind,
   type Music,
   type OnScreenItem,
   type Scene,
 } from "./validation.ts";
 
 export const ROUNDS_PER_HOUR = 20;
+export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
 
@@ -36,7 +36,7 @@ export type SceneMessage =
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
   | { type: "weather"; temperature: number; description: string }
-  | { type: "interaction"; kind: InteractionKind; name: string }
+  | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" };
 
 export type RoundReport = {
@@ -48,6 +48,8 @@ export type RoundReport = {
   greetings: ChatMessage[];
   shown?: OnScreenItem[];
   interactions?: Interaction[];
+  visits?: { tier: Tier; requesters: number; planned: SceneVisit[] };
+  struck?: string[];
   input?: unknown;
   decision?: Decision;
   errors?: string[];
@@ -73,6 +75,8 @@ export type RoundDeps = {
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
   policy?: () => RoundPolicy;
+  // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
+  block?: (author: string) => void;
 };
 
 export class RoundRunner extends EventEmitter {
@@ -88,7 +92,8 @@ export class RoundRunner extends EventEmitter {
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: { author: string; text: string }[] = [];
-  #visits = new InteractionQueue();
+  #visits = new VisitPlanner();
+  #strikes = new Map<string, { day: string; count: number }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
@@ -161,8 +166,9 @@ export class RoundRunner extends EventEmitter {
     const requests = filterMessages(batch.filter((m) => !isGreeting(m.text)), blocked, policy.blockedWords);
     const accepted = requests.accepted;
     const dropped = [...greet.dropped, ...requests.dropped];
+    const struck = this.#strike(dropped, now);
     if (greet.accepted.length && policy.onScreen.greetings) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted };
+    const base = { accepted, dropped, greetings: greet.accepted, ...(struck.length && { struck }) };
 
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
@@ -174,6 +180,9 @@ export class RoundRunner extends EventEmitter {
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
     const summary = summarize(accepted);
+    // How many different people asked to visit her decides what happens on the beach (the brain fills names).
+    const requesters = requestersOf(accepted);
+    const tier = tierFor(requesters.length);
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
@@ -183,8 +192,9 @@ export class RoundRunner extends EventEmitter {
       messages: summary.messages,
       // Which viewer messages the brain may pick for the screen; none means it should not pick any.
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
-      // Viewers already waiting to visit Estelita, and who had the last turn (never twice in a row).
-      interactions: { waiting: this.#visits.waiting, last_author: this.#visits.lastAuthor },
+      // Visits to Estelita: what this round's number of requesters makes happen, who is already waiting and
+      // who had the last turn (never twice in a row).
+      visits: { tier, requesters: requesters.length, waiting: this.#visits.waiting, last_author: this.#visits.lastAuthor },
     };
 
     const result = await this.#deps.brain(input);
@@ -206,20 +216,39 @@ export class RoundRunner extends EventEmitter {
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions(decision.interactions, accepted.map((m) => m.author), this.#visits.lastAuthor);
-    this.#visits.add(visits.kept);
+    const visits = validateInteractions(decision.interactions, accepted.map((m) => m.author));
+    const planned = this.#visits.plan(requesters, tier, visits.kept);
     this.playInteraction();
     if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
     this.#health.success();
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept });
+    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: requesters.length, planned } });
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
   playInteraction(): void {
     const next = this.#visits.next(this.#now());
-    if (next) this.#deps.broadcast({ type: "interaction", kind: next.kind, name: next.name });
+    if (next) this.#deps.broadcast({ type: "interaction", ...next });
+  }
+
+  // One strike per message that wants to hurt Estelita; the third in an Argentina day blocks the author.
+  // Returns the authors blocked now.
+  #strike(dropped: Dropped[], now: number): string[] {
+    const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+    const blocked: string[] = [];
+    for (const d of dropped) {
+      if (d.reason !== "harm") continue;
+      const key = d.message.author.toLowerCase();
+      const s = this.#strikes.get(key);
+      const count = s && s.day === day ? s.count + 1 : 1;
+      this.#strikes.set(key, { day, count });
+      if (count === STRIKES_TO_BLOCK) {
+        blocked.push(d.message.author);
+        this.#deps.block?.(d.message.author);
+      }
+    }
+    return blocked;
   }
 
   // Greetings and the brain's picks share the scene's small on-screen queue.

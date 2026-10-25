@@ -5,9 +5,14 @@
 // Estelita and the beach talk through two calls: life.interest(x, y) tells her what is worth looking at
 // (someone waiting to greet her, a dog, a bird), and life.update(..., dog) lets people and birds react to her.
 //
-// Viewers' visits (FM.life.interaction({ kind, name }), from the controller's "interaction" message): someone
-// walks in with a tiny name tag and greets Estelita, plays fetch with her, gives her a treat or rubs her belly,
-// then leaves. One at a time; the next ones wait in a short line. A visit wakes her up.
+// Viewers' visits (FM.life.interaction(m), from the controller's "interaction" message), one at a time; the next
+// ones wait in a short line, and a visit wakes her up:
+// - { kind: "greet" | "play" | "treat" | "pet", name, look? }: someone walks in with a tiny name tag (and the
+//   look they described) and greets Estelita, plays fetch with her, gives her a treat or rubs her belly.
+// - { kind: "greet_group", people: [{ name, look? }, …4] }: a few come together and stand in a loose arc; she
+//   goes from one to the next, some pet her, the others wave or clap; they leave together.
+// - { kind: "crowd_greet", names: [≤3], count }: too many to come in; she runs toward the camera, looks at it,
+//   wags and barks, and the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más" (options.announce).
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
@@ -37,9 +42,32 @@
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman"];
   const VISITS = ["greet", "play", "treat", "pet"];
+  const GROUP_MAX = 4;
+  // Where each member of a group stands around her: distance (m) and angle off the side they came from.
+  const ARC = [[1.7, 0], [1.8, 0.85], [1.8, -0.85], [2.7, 0.4]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
   let live = null; // the beach on screen, for FM.life.trigger() and friends
+
+  const cleanName = (n) => (typeof n === "string" ? n.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 20).trim() : "");
+  const lookOf = (l) => (l && typeof l === "object" && !Array.isArray(l) ? l : undefined);
+
+  // A visit as the scene plays it, or null (scene/messages.js has already checked the details).
+  function visitItem(m) {
+    if (VISITS.includes(m.kind)) {
+      const name = cleanName(m.name);
+      return name ? { kind: m.kind, name, look: lookOf(m.look) } : null;
+    }
+    if (m.kind === "greet_group" && Array.isArray(m.people)) {
+      const people = m.people.map((x) => ({ name: cleanName(x && x.name), look: lookOf(x && x.look) })).filter((x) => x.name).slice(0, GROUP_MAX);
+      return people.length ? { kind: m.kind, people } : null;
+    }
+    if (m.kind === "crowd_greet" && Array.isArray(m.names)) {
+      const names = m.names.map(cleanName).filter(Boolean).slice(0, 3);
+      return { kind: m.kind, names, count: Number.isInteger(m.count) && m.count > 0 ? m.count : 0 };
+    }
+    return null;
+  }
 
   const pick = (rnd, list) => list[Math.floor(rnd() * list.length)];
   // What happens on the beach, for the dev center's activity feed (scene/activity.js).
@@ -73,6 +101,9 @@
     const pending = [];
     const visits = []; // viewers waiting for their visit
     let ball = null; // the ball of a game of fetch, when it is not in a hand
+    let group = null; // a group visit on the beach
+    let crowd = null; // a greeting to the whole audience, on the beach
+    const announce = opts.announce || null;
 
     function laneY(t, env, x, near) {
       const foam = FM.beach.shoreline(t, env.waves, x);
@@ -112,7 +143,32 @@
 
     // A viewer's visit: they come in from the side nearer Estelita, on her row, with nothing in their hands but
     // what the visit needs.
-    function spawnVisitor(visit, t, env, dogInfo) {
+    function spawnVisit(item, t, env, dogInfo) {
+      if (item.kind === "crowd_greet") {
+        crowd = { names: item.names, count: item.count, state: "run", since: t };
+        report({ kind: "visit", visit: item.kind, names: item.names, count: item.count, phase: "arriving" });
+        return;
+      }
+      const dir = visitSide(dogInfo);
+      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
+      const lane = clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM);
+      if (item.kind === "greet_group") {
+        group = { members: [], state: "walking", since: t, turn: 0, turnSince: 0 };
+        item.people.slice(0, GROUP_MAX).forEach((who, i) => {
+          const p = makeVisitor({ kind: "greet", name: who.name, look: who.look }, dir, lane, t);
+          p.visit.group = group;
+          p.visit.slot = i;
+          group.members.push(p);
+        });
+        report({ kind: "visit", visit: item.kind, names: item.people.map((x) => x.name), phase: "arriving" });
+        return;
+      }
+      makeVisitor(item, dir, lane, t);
+      report({ kind: "visit", visit: item.kind, name: item.name, phase: "arriving" });
+    }
+
+    // They come in from the side nearer Estelita, unless they would stand under the umbrella's pole.
+    function visitSide(dogInfo) {
       let dir = dogInfo.x < W / 2 ? 1 : -1;
       // Not where they would stand under the umbrella's pole: then from the other side.
       const pole = FM.beach.UMBRELLA;
@@ -121,12 +177,15 @@
         const stand = FM.space.toGround(pole[0], pole[1]);
         if (Math.abs(her.X - dir * 1.9 - stand.X) < 1.2) dir = -dir;
       }
-      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
-      const lane = clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM);
+      return dir;
+    }
+
+    // A visitor with nothing in their hands but what the visit needs, dressed as they said (if they did).
+    function makeVisitor(visit, dir, lane, t) {
       const person = {
         kind: "person", id: nextId++, x: 0, y: lane, lane, dir, style: "walk",
         speed: units(WALK_MS[1]), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
-        human: FM.human.create(FM.human.randomLook(rnd, false)),
+        human: FM.human.create(FM.human.lookFrom(visit.look, rnd, false)),
         prop: null, wave: 0, crouch: 0, pet: 0, sit: 0, greet: null, face: null, sitAt: null, sitUntil: 0,
         offer: 0, ball: visit.kind === "play", throwK: 0,
         visit: { kind: visit.kind, name: visit.name, state: "walking", since: t, throws: 0 },
@@ -135,7 +194,7 @@
       person.x = entryX(dir, lane, FM.space.FOOTPRINT.person);
       lastGreet = t;
       entities.push(person);
-      report({ kind: "visit", visit: visit.kind, name: visit.name, phase: "arriving" });
+      return person;
     }
 
     // Off-screen start for someone arriving from one side: further out if that spot is taken.
@@ -331,7 +390,9 @@
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
-      if (visits.length && !entities.some((e) => e.visit)) spawnVisitor(visits.shift(), t, env, dogInfo);
+      if (visits.length && !entities.some((e) => e.visit) && !crowd) spawnVisit(visits.shift(), t, env, dogInfo);
+      if (group) updateGroup(t, dogInfo);
+      if (crowd) updateCrowd(t, dogInfo);
       if (ball) updateBall(dt, t, dogInfo);
       for (const kind of ["person", "dog", "gulls", "sanderlings"]) {
         if (next[kind] === undefined) {
@@ -441,6 +502,7 @@
     // A visit, step by step. Returns the walking speed (0 while they are with her).
     function updateVisit(p, dt, t, env, dogInfo) {
       const v = p.visit;
+      if (v.group) return updateMember(p, dt, t, env, dogInfo);
       const go = (state) => {
         v.state = state;
         v.since = t;
@@ -533,6 +595,133 @@
       p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
       p.offer = lerp(p.offer, offer, 1 - Math.exp(-dt * 6));
       return speed;
+    }
+
+    // ---- group visits ---------------------------------------------------------------------------------
+
+    // Where a member stands: their place in a loose arc around her, on the side they came from, on dry sand.
+    function slotOf(p, t, env, dogInfo) {
+      const her = FM.space.toGround(dogInfo.x, dogInfo.y);
+      const [r, a] = ARC[p.visit.slot % ARC.length];
+      const X = her.X - p.dir * r * Math.cos(a);
+      const [sx, sy] = FM.space.fromGround(X, Math.max(1, her.Z + r * Math.sin(a)));
+      const y = clamp(sy, FM.beach.shoreline(t, env.waves, sx) + 16, LANE_BOTTOM);
+      return { X: FM.space.toGround(sx, y).X, y };
+    }
+
+    // The group as a whole: everyone in place, then she goes from one to the next, then they all say bye.
+    function updateGroup(t, dogInfo) {
+      const G = group;
+      const go = (state) => {
+        G.state = state;
+        G.since = t;
+        report({ kind: "visit", visit: "greet_group", phase: state });
+      };
+      const here = G.members.filter((p) => !p.gone);
+      if (!here.length) {
+        group = null;
+        return;
+      }
+      if (G.state === "walking" && (here.every((p) => p.visit.state === "waiting") || t - G.since > 30000)) {
+        go("with");
+        G.turn = 0;
+        G.turnSince = t;
+        G.petFrom = 0;
+      } else if (G.state === "with") {
+        // Her turn with one of them: go there, a few seconds of petting, the next one.
+        const p = G.members[G.turn];
+        const spot = greetSpot(p);
+        const there = Math.hypot(dogInfo.x - spot[0], (dogInfo.y - spot[1]) * 2) < 30 && dogInfo.speed < 40;
+        if (there && !G.petFrom) G.petFrom = t;
+        if ((G.petFrom && t - G.petFrom > 3500) || t - G.turnSince > 9000 || p.gone) {
+          G.turn++;
+          G.turnSince = t;
+          G.petFrom = 0;
+          if (G.turn >= G.members.length) go("bye");
+        }
+      } else if (G.state === "bye" && t - G.since > 1800) {
+        go("leaving");
+        for (const p of here) {
+          p.visit.state = "leaving";
+          p.face = null;
+          p.dir = -p.dir;
+        }
+      }
+      if (G.state === "leaving" && here.every((p) => p.x < -60 || p.x > W + 60)) for (const p of here) p.gone = true;
+    }
+
+    function updateMember(p, dt, t, env, dogInfo) {
+      const v = p.visit;
+      const G = v.group;
+      let speed = 0;
+      let wave = 0;
+      let crouch = 0;
+      let clap = 0;
+      if (v.state === "walking" && G.state !== "walking") v.state = "waiting"; // late: stop where they are
+      if (v.state === "walking") {
+        // To their place in the arc: walk along the beach, step in depth on the way.
+        const slot = slotOf(p, t, env, dogInfo);
+        p.lane = lerp(p.lane, slot.y, 1 - Math.exp(-dt * 1.2));
+        const ahead = (slot.X - FM.space.toGround(p.x, p.y).X) * p.dir;
+        speed = p.speed * clamp(ahead / 1.2, 0.25, 1);
+        if (ahead < 0.05 && p.x > 40 && p.x < W - 40) {
+          v.state = "waiting";
+          v.since = t;
+        }
+      } else if (v.state !== "leaving") {
+        p.face = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
+        const mine = G.state === "with" && G.members[G.turn] === p;
+        v.state = mine && G.petFrom ? "with" : "waiting";
+        if (v.state === "with") {
+          crouch = 1;
+          p.pet += dt * 1.3;
+        } else if (G.state === "with" || G.state === "bye") {
+          // The others cheer: some wave, some clap.
+          if (G.state === "bye" || v.slot % 2 === 0) wave = 1;
+          else clap = 1;
+        } else wave = 0.5;
+      } else speed = p.speed;
+      p.wave = lerp(p.wave, wave, 1 - Math.exp(-dt * 5));
+      p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
+      p.clap = lerp(p.clap || 0, clap, 1 - Math.exp(-dt * 5));
+      return speed;
+    }
+
+    // ---- the whole audience at once -------------------------------------------------------------------
+
+    function crowdText(c) {
+      const names = c.names.slice(0, 3);
+      if (!names.length) return "Estelita saluda a todos";
+      if (c.count > 0) return `Estelita saluda a ${names.join(", ")} y ${c.count} más`;
+      return `Estelita saluda a ${names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0]}`;
+    }
+
+    // She runs to the front, looks at the camera, wags and barks; the strip names a few and counts the rest.
+    function updateCrowd(t, dogInfo) {
+      const c = crowd;
+      const spot = crowdSpot();
+      const there = Math.hypot(dogInfo.x - spot[0], (dogInfo.y - spot[1]) * 2) < 30 && dogInfo.speed < 40;
+      if (c.state === "run" && (there || t - c.since > 9000)) {
+        c.state = "greet";
+        c.since = t;
+        if (FM.estelita && FM.estelita.act) {
+          FM.estelita.act("look_at_camera");
+          FM.estelita.act("bark");
+        }
+        if (announce) announce(crowdText(c));
+        report({ kind: "visit", visit: "crowd_greet", phase: "greet" });
+      } else if (c.state === "greet" && !c.barked && t - c.since > 2200) {
+        c.barked = true;
+        if (FM.estelita && FM.estelita.act) FM.estelita.act("bark");
+      } else if (c.state === "greet" && t - c.since > 6500) {
+        crowd = null;
+        report({ kind: "visit", visit: "crowd_greet", phase: "done" });
+      }
+    }
+
+    // Front and center, just above the overlay cards.
+    function crowdSpot() {
+      return [W / 2, LANE_BOTTOM - 8];
     }
 
     // The ball leaves the hand toward a spot a few meters past Estelita, on the sand.
@@ -813,6 +1002,14 @@
     // ---- what Estelita notices ------------------------------------------------------------------------
 
     function interest(x, y) {
+      if (crowd) return { kind: "visit", id: "crowd", x: W / 2, y: 720, spot: crowdSpot(), gait: "run", still: "stand", face: Math.PI / 2, wake: true };
+      if (group && group.state !== "leaving") {
+        const G = group;
+        const p = G.members[Math.min(G.turn, G.members.length - 1)];
+        const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
+        if (G.state === "walking" || G.state === "bye") return { ...base, spot: [x, y], still: "sit" };
+        return { ...base, spot: greetSpot(p), still: "stand" };
+      }
       for (const e of entities) {
         if (e.kind === "person" && e.visit) {
           const it = visitInterest(e, x, y);
@@ -915,11 +1112,24 @@
       p.human.draw(ctx, {
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash", dogNear: p.dogNear,
-        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0,
+        offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
+        reach: p.visit && (p.crouch > 0.05 || p.offer > 0.05) ? reachFor(p, s) : null,
       });
       ctx.restore();
       const hand = p.human.hand;
       if (hand) p.hand = [p.x + hand[0] * s, p.y + hand[1] * s];
+    }
+
+    // Where Estelita's head is, in the person's own frame (f forward, l lateral, h up, in units): the petting
+    // hand goes there.
+    function reachFor(p, s) {
+      if (!lastDog || !lastDog.head) return null;
+      const dx = (lastDog.head[0] - p.x) / s;
+      const dz = (lastDog.y - p.y) / s / FM.estelita.K;
+      const h = (lastDog.y - lastDog.head[1]) / scaleAt(lastDog.y);
+      const c = Math.cos(p.heading);
+      const sn = Math.sin(p.heading);
+      return [Math.max(0, dx * c + dz * sn), -dx * sn + dz * c, Math.max(0, h)];
     }
 
     function drawDog(ctx, d, t, env) {
@@ -1105,14 +1315,16 @@
       },
       // A viewer's visit; when the line is full the oldest waiting one gives up.
       interaction(m) {
-        const name = typeof m.name === "string" ? m.name.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 20).trim() : "";
-        if (!VISITS.includes(m.kind) || !name) return false;
-        visits.push({ kind: m.kind, name });
+        const item = visitItem(m || {});
+        if (!item) return false;
+        visits.push(item);
         while (visits.length > VISITS_WAITING) visits.shift();
-        report({ kind: "visit", visit: m.kind, name, phase: "queued" });
+        report({ kind: "visit", visit: item.kind, phase: "queued" });
         return true;
       },
       get visiting() {
+        if (crowd) return { kind: "crowd_greet", names: crowd.names, count: crowd.count, state: crowd.state, text: crowdText(crowd) };
+        if (group) return { kind: "greet_group", names: group.members.map((p) => p.visit.name), state: group.state, turn: group.turn };
         const e = entities.find((x) => x.visit);
         return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws } : null;
       },
@@ -1127,6 +1339,8 @@
         entities.length = 0;
         visits.length = 0;
         ball = null;
+        group = null;
+        crowd = null;
         fisherman = null;
         forceFisherman = 0;
         report({ kind: "clear" });

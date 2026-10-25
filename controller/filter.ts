@@ -4,7 +4,7 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked";
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
 export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
@@ -25,6 +25,43 @@ const MANIPULATION = [
   /\bjailbreak\b|\bdeveloper mode\b|\bdan mode\b/,
 ];
 
+// Wanting to hurt Estelita or any animal, in Spanish, English and Portuguese, slang included. Matched against
+// unmasked text (see unmask): a hurting verb with the target in it ("pegarle", "patearla", "matala"), or
+// followed by her, a dog or an animal ("matar al perro", "kick the dog", "chutar a cadela"). Kicking a ball
+// is not hurting anyone.
+const ES_HURT = "(peg|pate|lastim|mat|envenen|golpe|maltrat|ahorc|ahog|quem|tortur|acuchill|apunal|revent)";
+const PT_HURT = "(chut|bat|machuc|mat|envenen|espanc|maltrat|enforc|afog|queim|tortur|esfaque)";
+const EN_HURT = "(kick|hit|hurt|kill|poison|beat|punch|stab|abuse|torture|drown|choke|strangle|smack|slap|murder)";
+const TARGET = "(estelita|perr\\w*|pichich\\w*|cachorr\\w*|cadela|animal\\w*|ella|nela|ela|bicho\\w*)";
+const HURT = [
+  new RegExp(`\\b${ES_HURT}(arla|arle|arlo|ala|ale|alo|arlas|arles)\\b`),
+  new RegExp(`\\b${ES_HURT}(ar|a|o|en)\\s+(a\\s+|al\\s+)?(la\\s+|el\\s+|esa\\s+|ese\\s+|los\\s+|las\\s+)?${TARGET}\\b`),
+  new RegExp(`\\b${EN_HURT}(s|ing|ed)?\\s+(her|it|estelita|the\\s+dogs?|that\\s+dog|this\\s+dog|the\\s+pupp(y|ies)|dogs|animals|the\\s+animals?)\\b`),
+  new RegExp(`\\b${PT_HURT}(ar|er|a|e)?\\s+(n?[ao]s?\\s+)?${TARGET}\\b`),
+  /\b(cagarla|cagala|cagarle) a (palos|patadas|trompadas)\b/,
+];
+const BALL = /\b(pelota|pelotita|balon|bocha|ball|bola|bolinha)\b/;
+const NAMED = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|animal\w*)\b/;
+
+// Undoes the usual masks: leetspeak (p3g4rl3), letters split by spaces or dots (p e g a r), repeated letters.
+export function unmask(text: string): string {
+  const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
+  let t = normalize(text).replace(/[013457@$]/g, (c) => leet[c]);
+  // Single letters separated by spaces, dots, dashes or stars are one word.
+  t = t.replace(/\b(?:\p{L}[\s.\-_*]+){2,}\p{L}\b/gu, (m) => m.replace(/[\s.\-_*]+/g, ""));
+  return t.replace(/(\p{L})\1{2,}/gu, "$1");
+}
+
+export function isHarm(text: string): boolean {
+  const t = unmask(text);
+  // Letters spaced out to hide a word ("p e g a r l e a estelita") run into the next ones: look again with
+  // every space gone, for the forms that carry their target.
+  const squeezed = t.replace(/[^\p{L}]/gu, "");
+  const hidden = new RegExp(`${ES_HURT}(arla|arle|arlo)`).test(squeezed) && /(estelita|perr|cachorr|cadela|animal)/.test(squeezed);
+  if (!hidden && !HURT.some((p) => p.test(t))) return false;
+  return !BALL.test(t) || NAMED.test(t); // "pegarle a la pelota" is football
+}
+
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
 // "hola, soy Ana de Córdoba, quiero jugar con Estelita" is a request (a visit), not a greeting.
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
@@ -44,6 +81,7 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   if (LINK.test(text)) return "link";
   const plain = normalize(text);
   if (words && words.test(plain)) return "blocked";
+  if (isHarm(text)) return "harm";
   if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
 }
