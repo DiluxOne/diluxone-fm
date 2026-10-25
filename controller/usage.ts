@@ -61,13 +61,15 @@ export type DayStats = {
   cacheReadTokens: number;
   outputTokens: number;
   costUsd: number;
-  normalizations: number; // api engine answers trimmed to the schema's limits (see controller/normalize.ts)
+  normalizations: number; // api engine answers trimmed to the schema's limits (see controller/normalize.ts), and dropped replies
+  repliesDropped: number; // replies not posted: promotion, or a viewer quoted verbatim (the round stood)
 };
 
 // What the round runner reports, as far as the summary cares.
 type Message = { author: string; text: string };
 export type UsageReport = {
   at: number;
+  replyDropped?: string;
   round?: number;
   skipped?: string;
   accepted: Message[];
@@ -123,7 +125,7 @@ export function emptyDay(date: string): DayStats {
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
     compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0,
-    inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0,
+    inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0, repliesDropped: 0,
   };
 }
 
@@ -175,6 +177,10 @@ export class UsageLog {
       day.outputTokens += report.usage.outputTokens;
       day.costUsd = Math.round((day.costUsd + report.usage.costUsd) * 1e6) / 1e6;
       day.normalizations = (day.normalizations || 0) + (report.usage.normalizations || 0);
+    }
+    if (report.replyDropped) {
+      day.repliesDropped = (day.repliesDropped || 0) + 1;
+      day.normalizations = (day.normalizations || 0) + 1;
     }
     this.#save(day);
     return { ...day };

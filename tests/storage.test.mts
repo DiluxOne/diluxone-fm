@@ -134,7 +134,7 @@ test("retention prunes what is older than its window and keeps the rest", () => 
   s.dailyStore().save({ date: "2025-01-01", rounds: 1 } as any);
   s.dailyStore().save({ date: "2026-10-24", rounds: 1 } as any);
   const removed = s.prune({ roundsDays: 365, securityDays: 90, auditDays: 365 }, now);
-  assert.deepEqual(removed, { rounds: 1, security: 1, audit: 1, daily: 1, uncovered: 0, labels: 0 });
+  assert.deepEqual(removed, { rounds: 1, security: 1, audit: 1, daily: 1, uncovered: 0, reviews: 0, labels: 0 });
   assert.equal(s.rounds({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.security.page({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.auditPage({ from: "2025-01-01", to: "2026-10-25" }).total, 1);

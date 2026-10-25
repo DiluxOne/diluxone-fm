@@ -100,6 +100,8 @@ const ACTIONS: Record<string, string> = {
   "POST /api/round-now": "round.now",
   "POST /api/uncovered/promote": "backlog.promote",
   "POST /api/backlog/status": "backlog.status",
+  "POST /api/review": "review.add",
+  "POST /api/review/delete": "review.delete",
 };
 
 export function startControlServer(o: ControlServerOptions) {
@@ -270,6 +272,22 @@ export function startControlServer(o: ControlServerOptions) {
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
+      }
+      // "Lo entendió mal": only while the control center has it on (it stores chat text, without the author).
+      case "POST /api/review": {
+        if (!o.storage) break;
+        if (!controller.store.get().review.enabled) return json(403, { error: "review is off: turn it on in Configuración" });
+        const { text, understood, expected, note } = await body();
+        try {
+          return json(200, o.storage.addReview({ at: Date.now(), text, understood, expected, note }));
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
+      case "POST /api/review/delete": {
+        if (!o.storage) break;
+        const { id } = await body();
+        return o.storage.deleteReview(Number(id)) ? json(200, { items: o.storage.reviews() }) : json(404, { error: "no such case" });
       }
       case "POST /api/backlog/status": {
         if (!o.storage) break;
