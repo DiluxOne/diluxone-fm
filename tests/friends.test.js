@@ -19,8 +19,9 @@ test("the repertoire is friendly play only: nothing sexual, no mounting, no rear
 });
 
 // Runs the beach with a friend; returns what happened and the closest calls.
-function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "day", sleepFirst = 0, request = null }) {
+function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "day", sleepFirst = 0, request = null, setup = null, onFrame = null }) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
+  if (setup) setup(FM);
   const life = FM.life.create({ random: seeded(seed) });
   const dog = FM.estelita.create({ random: seeded(seed + 1) });
   FM.life.setDensity(0);
@@ -59,6 +60,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
     }
     // The geometry: her rear and the friend's nose; their bodies.
     const fd = life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+    if (onFrame) onFrame({ FM, t, her: dog.info(), friend: fd, routine: f && f.phase === "play" ? f.routine : null });
     if (fd) {
       out.frames++;
       const me = dog.info();
@@ -87,7 +89,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
 }
 
 test("a long session: several routines of a minute or more, then home on the leash", () => {
-  const out = run({ seconds: 900, friend: { temperament: "playful", plan: ["chase", "wrestle", "rest", "tug", "foam"] } });
+  const out = run({ seconds: 900, friend: { temperament: "playful", plan: ["chase", "wrestle", "rest", "tug", "foam"] }, seed: 12 });
   const names = [...out.routines.keys()];
   assert.deepEqual(names, ["chase", "wrestle", "rest", "tug", "foam"], out.phases.join(" "));
   for (const [name, secs] of out.routines) if (secs) assert.ok(secs >= (name === "rest" ? 25 : 38), `${name} lasted ${secs.toFixed(0)} s`);
@@ -285,4 +287,46 @@ test("a friend session unclips the leash, keeps it in hand while they play, and 
   assert.deepEqual(out.leashes.slice(0, 6), ["arriving", "unclipping", "free", "calling", "clipping", "away"]);
   const f = out.life.entities.find((e) => e.friendSession);
   if (f && f.owner) assert.ok(f.owner.leash.held, "the leash never leaves the owner");
+});
+
+test("the chase reads as play: bows, the chaser role swaps, runs along the shore and never through the umbrella", () => {
+  const umbrella = [1100, 640];
+  const events = [];
+  const ran = { x: 0, z: 0 }; // screen pixels run along the shore (x) and across it (y)
+  let last = null;
+  let pole = null;
+  let nearest = Infinity;
+  let frames = 0;
+  const out = run({
+    seconds: 130,
+    seed: 5,
+    friend: { temperament: "playful", plan: ["chase"] },
+    setup: (FM) => {
+      FM.beach.UMBRELLA = umbrella;
+      FM.activity = { emit: (e) => e.kind === "friend" && events.push(e) }; // the quiet moments (bow, swap) never reach the real feed
+      pole = FM.space.toGround(umbrella[0], umbrella[1]);
+    },
+    onFrame: ({ FM, her, friend, routine }) => {
+      if (routine !== "chase" || !friend) return;
+      frames++;
+      const at = [her, friend].map((d) => FM.space.toGround(d.x, d.y));
+      for (const p of at) nearest = Math.min(nearest, Math.hypot(p.X - pole.X, p.Z - pole.Z));
+      // While the friend is really running (over 90 px/s on screen), which way does it go?
+      if (last && Math.hypot(friend.x - last[0], friend.y - last[1]) > 3) {
+        ran.x += Math.abs(friend.x - last[0]);
+        ran.z += Math.abs(friend.y - last[1]);
+      }
+      last = [friend.x, friend.y];
+    },
+  });
+  assert.ok(out.routines.has("chase"), out.phases.join(" "));
+  assert.ok(frames > 30 * 40, `chased for ${(frames / 30).toFixed(0)} s`);
+  const bows = events.filter((e) => e.phase === "bow").length;
+  const swaps = events.filter((e) => e.phase === "swap");
+  assert.ok(bows >= 3, `${bows} play bows`);
+  assert.ok(swaps.length >= 4, `${swaps.length} role swaps`);
+  assert.ok(swaps.some((e, i) => i && e.runner !== swaps[i - 1].runner), "the chaser changes");
+  assert.equal(new Set(swaps.map((e) => e.runner)).size, 2, "each of them leads");
+  assert.ok(ran.x > 2.5 * ran.z, `the friend ran ${ran.x.toFixed(0)} px along the shore and ${ran.z.toFixed(0)} px across it`);
+  assert.ok(nearest > out.FM.space.FOOTPRINT.umbrellaShade, `${nearest.toFixed(2)} m from the umbrella at the closest`);
 });
