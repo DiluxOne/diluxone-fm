@@ -126,7 +126,8 @@ test("the production control server has none of the emulation routes", async () 
 test("the control server serves only the page's own files, and reports health for Inicio", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: 18_799, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
-  const server = startControlServer({ mode: "production", port: 18_800, scenePort: 1, wsPort: 18_799, controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false } });
+  const guard = createAdminGuard({ mode: "production", allowLocal: true }); // the emergency door, as an SSH tunnel
+  const server = startControlServer({ mode: "production", port: 18_800, scenePort: 1, wsPort: 18_799, controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false }, guard });
   await new Promise((r) => server.server.once("listening", r));
   const get = (route: string) =>
     new Promise<{ status: number; body: string }>((resolve) => {

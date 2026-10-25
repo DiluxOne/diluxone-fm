@@ -360,7 +360,10 @@
     const t = ui.today();
     $("sec-from").value = ui.addDays(t, -6);
     $("sec-to").value = t;
-    $("security-filters").addEventListener("submit", () => loadSecurity(1));
+    $("security-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadSecurity(1);
+    });
     $("security-csv").addEventListener("click", () => {
       const a = el("a");
       a.href = api.securityCsv(securityParams());
@@ -447,7 +450,10 @@
     const t = ui.today();
     $("rnd-from").value = ui.addDays(t, -6);
     $("rnd-to").value = t;
-    $("rounds-filters").addEventListener("submit", () => loadRounds(1));
+    $("rounds-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadRounds(1);
+    });
   }
 
   // ---- Resumen -------------------------------------------------------------------------------------------
