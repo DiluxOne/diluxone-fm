@@ -79,12 +79,12 @@
     pt: ["que música tem?", "como funciona isso?", "qual o nome da cachorra?"],
   };
   const CHATTER = {
-    es: ["qué linda Estelita 😍", "jajaja", "buenas!!", "❤️❤️", "primera vez acá", "qué paz esto", "la amo a esta perra 🐶", "👏👏👏", "mirá cómo corre jaja"],
+    es: ["qué linda Estelita 😍", "jajaja", "❤️❤️", "primera vez acá", "qué paz esto", "la amo a esta perra 🐶", "👏👏👏", "mirá cómo corre jaja"],
     en: ["love this stream ❤️", "so relaxing", "cute dog 😍", "lol"],
     pt: ["que fofa 😍", "muito bom!", "amei ❤️"],
   };
   const GREETINGS = {
-    es: ["saludos desde Córdoba!", "hola desde Rosario", "saludos desde Mar del Plata", "un abrazo desde Mendoza", "buenas desde Tucumán", "saludos desde Montevideo"],
+    es: ["saludos desde Córdoba!", "hola desde Rosario", "saludos desde Mar del Plata", "un abrazo desde Mendoza", "buenas desde Tucumán", "saludos desde Montevideo", "hola a todos!", "buenas!!"],
     en: ["greetings from London!", "hello from Texas", "hi from Toronto"],
     pt: ["oi de São Paulo!", "abraço de Porto Alegre", "ola de Lisboa"],
   };

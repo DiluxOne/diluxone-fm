@@ -271,15 +271,16 @@ test.describe("Chat requests", () => {
     await stack.post("/api/reset");
   });
 
-  test.fixme("greetings are counted for the screen, not treated as requests", async () => {
+  test("greetings are counted for the screen, not treated as requests", async () => {
     // Greetings reach the screen only while the control center allows them (En pantalla).
     await stack.post("/api/settings", { onScreen: { greetings: true } });
     const report = await say("hola a todos!", "@saludador");
     expect(report.accepted).toEqual([]); // a greeting is not a vote
-    // TODO(#144): report.greetings stays empty for a lone greeting with "greetings" on screen; find out why.
+    expect(report.greetings).toHaveLength(1);
+    expect(report.greetingsShown).toBe(1);
   });
 
-  test.fixme("questions get a reply in the chat", async () => {
+  test("questions get a reply in the chat", async () => {
     await say("¿qué puedo pedir?", "@curioso");
     await expect.poll(async () => (await stack.hello()).history.some((m: any) => m.bot), POLL).toBe(true);
   });

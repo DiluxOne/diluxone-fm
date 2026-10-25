@@ -116,6 +116,8 @@ export function isSexual(text: string): boolean {
 
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
 // "hola, soy Ana de Córdoba, quiero jugar con Estelita" is a request (a visit), not a greeting.
+// A bare "hola a todos!" or "buenas tardes gente" greets the room: nothing but greeting words and an addressee.
+const PLAIN_GREETING = /^\s*(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hello|hi|hey|ola|oi)\b[\s,!.¡]*)+(?:(?:a|para)\s+(?:todos|todas|todes|todo el mundo|todo el chat)|gente|chicos|chicas|muchachos|amigos|chat|everyone|everybody|all|people|pessoal|galera)?[\s!.¡?]*$/iu;
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
 export function normalize(text: string): string {
@@ -124,7 +126,7 @@ export function normalize(text: string): string {
 
 export function isGreeting(text: string): boolean {
   const plain = normalize(text);
-  return GREETING.test(plain) && !WISH.test(plain);
+  return (GREETING.test(plain) || PLAIN_GREETING.test(plain)) && !WISH.test(plain);
 }
 
 function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {
