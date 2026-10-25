@@ -468,7 +468,7 @@ The round brain and the composer reach Claude through one of two engines, chosen
 |---|---|---|
 | How | `claude -p` (below) | Messages API with `@anthropic-ai/sdk` (`controller/api-brain.ts`) |
 | Credential | `billing`: the subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or `ANTHROPIC_API_KEY` | always `ANTHROPIC_API_KEY` |
-| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`, unsupported constraints stripped; our validation still enforces them) |
+| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`). Structured outputs guarantee the shape but not lengths, counts or ranges, so those constraints are stripped and stated in each property's description instead, the prompt lists them, and `controller/normalize.ts` trims the answer to them before validation: strings cut at a word boundary, lists kept to the first items (the most voted for `groups`), an item dropped when cutting would change who said it. Nothing is invented; each trim is counted (`normalizations` in the day's usage, `normalized` in the round log). Our validation still enforces every constraint. |
 | Tools | none (`--tools ""`, no MCP) | none (no `tools` in the request) |
 | Model | `--model haiku` / `sonnet` | `claude-haiku-5-5` / `claude-sonnet-5-5` |
 | Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |
