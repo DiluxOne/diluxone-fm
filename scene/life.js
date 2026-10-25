@@ -358,6 +358,10 @@
         p.crouch = lerp(p.crouch, g.state === "petting" ? 1 : 0, 1 - Math.exp(-dt * 3));
         if (g.state === "petting") p.pet += dt * 1.3;
       }
+      // Is Estelita close and awake? (A seated person may wave at her.)
+      const gp = FM.space.toGround(p.x, p.y);
+      const gd = FM.space.toGround(dogInfo.x, dogInfo.y);
+      p.dogNear = !dogInfo.asleep && Math.hypot(gp.X - gd.X, gp.Z - gd.Z) < 4;
       // Chair: stop, sit a while with the mate, go on.
       if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) p.sitUntil = t + 40000 + rnd() * 50000;
       if (p.sitUntil && t < p.sitUntil) speed = 0;
@@ -630,7 +634,7 @@
       }
       p.human.draw(ctx, {
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, sit: p.sit, pet: p.pet,
-        waveT: t / 1000, prop: p.prop, holdOut: p.style === "leash",
+        waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash", dogNear: p.dogNear,
       });
       ctx.restore();
       const hand = p.human.hand;

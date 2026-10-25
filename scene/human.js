@@ -121,7 +121,7 @@
   function create(look) {
     const L = look;
     const H = L.H;
-    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null };
+    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0 };
 
     // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
     function step(dt, speed, style, turn) {
@@ -312,69 +312,17 @@
       const headPart = project(headF, 0, headH, headHeading);
       parts.push([headPart[2] + 0.5, () => drawHead(ctx, neckBase, headF, headH, headHeading, tint, skin)]);
 
-      // Arms.
-      const shoulderW = 0.112 * H * sh;
-      const shoulderH = neckBase[1] - 0.02 * H;
-      for (const side of [1, -1]) {
-        const l = side * shoulderW;
+      // Arms: each hand goes to a target for the pose or activity, and a two-bone IK places the elbow
+      // hanging down, back and a little out (up and out when waving). Hands are always drawn.
+      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw });
+      for (const arm of chains) {
         const hd = heading + shoulderYaw;
-        const sf = neckBase[0] + Math.sin(shoulderYaw) * l * 0.6;
-        const top = project(sf, l, shoulderH, hd);
+        const top = project(arm.S[0], arm.S[1], arm.S[2], hd);
         parts.push([top[2] + 0.2, () => {
           const near = top[2] >= 0;
-          // Swing opposite to the leg on the same side; elbows bend more in the jog and on the forward swing.
-          const legPhase = side === 1 ? cyc : cyc + Math.PI;
-          let flex = -Math.cos(legPhase) * lerp(0.38, 0.6, jog) * moving;
-          let elbow = lerp(0.25, 1.55, jog) * moving + 0.12 + Math.max(0, flex) * 0.5;
-          let abduct = 0.06;
-          if (crouch > 0.01 && side === 1) {
-            // Reaching out to pet: forward and down, stroking.
-            flex = lerp(flex, 1.15 + 0.12 * Math.sin((o.pet || 0) * Math.PI * 2), crouch);
-            elbow = lerp(elbow, 0.25, crouch);
-          } else if (crouch > 0.01) {
-            flex = lerp(flex, 0.5, crouch);
-            elbow = lerp(elbow, 1.2, crouch);
-          }
-          if (wave > 0.01 && side === 1) {
-            // Wave: upper arm up and out, elbow up, forearm swinging.
-            flex = lerp(flex, 1.9, wave);
-            abduct = lerp(abduct, 0.7, wave);
-            elbow = lerp(elbow, 0.9 + 0.45 * Math.sin((o.waveT || 0) * 9), wave);
-          }
-          if (o.prop === "mate" && side === -1) {
-            flex = 0.25;
-            elbow = 1.7;
-          }
-          if (o.prop === "chair" && side === -1 && sit < 0.5) {
-            flex = 2.6;
-            elbow = 2.3;
-          }
-          if (o.prop === "flashlight" && side === 1) {
-            flex = lerp(flex, 0.8, 0.8);
-            elbow = 0.4;
-          }
-          if (o.holdOut && side === 1 && wave < 0.5 && crouch < 0.5) {
-            flex = lerp(flex, 0.55, 0.85);
-            elbow = 0.35;
-          }
-          if (sit > 0.5 && !(o.prop === "mate" && side === -1)) {
-            flex = lerp(flex, 0.6, sit);
-            elbow = lerp(elbow, 1.0, sit);
-          }
-          const upper = 0.17 * H;
-          const fore = 0.145 * H;
-          // Arm direction in the sagittal plane with a little abduction to the side.
-          const dir = (a) => [Math.sin(a) * Math.cos(abduct), -Math.cos(a) * Math.cos(abduct)];
-          const [du, dh] = dir(flex);
-          const el = [sf + du * upper, shoulderH + dh * upper];
-          const elL = l + side * Math.sin(abduct) * upper;
-          const [fu, fh] = dir(flex + elbow);
-          const wr = [el[0] + fu * fore, el[1] + fh * fore];
-          const wrL = elL + side * Math.sin(abduct) * fore * 0.5;
-          const a = project(sf, l, shoulderH, hd);
-          const e = project(el[0], elL, el[1], hd);
-          const w = project(wr[0], wrL, wr[1], hd);
-          const hand = project(wr[0] + fu * 0.05 * H, wrL, wr[1] + fh * 0.05 * H, hd);
+          const a = project(arm.S[0], arm.S[1], arm.S[2], hd);
+          const e = project(arm.E[0], arm.E[1], arm.E[2], hd);
+          const w = project(arm.W[0], arm.W[1], arm.W[2], hd);
           const dark = near ? 0 : 0.2;
           const top2 = shade(tint(L.top), dark);
           const skin2 = shade(skin, dark);
@@ -398,19 +346,12 @@
           }
           ctx.fillStyle = L.sleeves === "long" ? top2 : skin2;
           bone(ctx, e, w, 0.026 * H, 0.02 * H);
-          ctx.fillStyle = skin2;
-          bone(ctx, w, hand, 0.022 * H, 0.016 * H);
-          if (side === 1) state.hand = [hand[0], hand[1]];
-          if (o.prop === "mate" && side === -1) drawMate(ctx, hand, tint);
-          if (o.prop === "chair" && side === -1 && sit < 0.5) drawFoldedChair(ctx, hand, tint);
-          if (o.prop === "flashlight" && side === 1) {
-            ctx.fillStyle = "#fff6d0";
-            ctx.beginPath();
-            ctx.arc(hand[0], hand[1], 0.012 * H, 0, Math.PI * 2);
-            ctx.fill();
-          }
+          const hand = drawHand(ctx, e, w, skin2, arm.side, hd);
+          if (arm.side === 1) state.hand = [hand[0], hand[1]];
+          drawHeld(ctx, arm.holds, hand, e, w, tint);
         }]);
       }
+      state.handsDrawn = chains.length;
 
       if (sit > 0.01 && o.prop === "chair") drawChair(ctx, sit, heading, tint);
       parts.sort((x, y) => x[0] - y[0]);
@@ -521,35 +462,248 @@
       }
     }
 
-    function drawMate(ctx, hand, tint) {
-      ctx.fillStyle = tint("#8a5a2b");
-      ctx.beginPath();
-      ctx.ellipse(hand[0], hand[1] - 0.02 * H, 0.02 * H, 0.025 * H, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = tint("#c9c9c9");
-      ctx.lineWidth = 0.005 * H;
-      ctx.beginPath();
-      ctx.moveTo(hand[0], hand[1] - 0.04 * H);
-      ctx.lineTo(hand[0] + 0.01 * H, hand[1] - 0.07 * H);
-      ctx.stroke();
-      ctx.fillStyle = tint("#3c6e47");
-      ctx.fillRect(hand[0] - 0.09 * H, hand[1] - 0.13 * H, 0.032 * H, 0.11 * H);
+    // ---- arms, hands and what they hold -----------------------------------------------------------------
+
+    // Seated activities on the beach chair, picked at random every so often.
+    const SEATED = ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"];
+
+    function pickActivity(o) {
+      const r = Math.random();
+      if (o.dogNear && r < 0.25) return "wave";
+      // No shading the eyes or sunscreen after dark.
+      const night = o.light !== undefined && o.light < 0.5;
+      const options = SEATED.filter((a) => a !== state.act.name && !(night && (a === "shade" || a === "sunscreen")));
+      return options[Math.floor(Math.random() * options.length)];
     }
 
-    function drawFoldedChair(ctx, hand, tint) {
-      ctx.fillStyle = tint("#2e86ab");
+    // Two-bone IK in 3D: shoulder S, wrist target T, elbow pushed toward the pole direction.
+    function armIK(S, T, upper, fore, pole) {
+      let d = [T[0] - S[0], T[1] - S[1], T[2] - S[2]];
+      let len = Math.hypot(d[0], d[1], d[2]) || 1e-6;
+      const max = (upper + fore) * 0.995;
+      if (len > max) {
+        d = d.map((v) => (v * max) / len);
+        len = max;
+      }
+      const W = [S[0] + d[0], S[1] + d[1], S[2] + d[2]];
+      const dir = d.map((v) => v / len);
+      const along = (upper * upper - fore * fore + len * len) / (2 * len);
+      const out = Math.sqrt(Math.max(0, upper * upper - along * along));
+      const pd = pole[0] * dir[0] + pole[1] * dir[1] + pole[2] * dir[2];
+      let p = [pole[0] - pd * dir[0], pole[1] - pd * dir[1], pole[2] - pd * dir[2]];
+      const pl = Math.hypot(p[0], p[1], p[2]) || 1;
+      p = p.map((v) => v / pl);
+      const E = [S[0] + dir[0] * along + p[0] * out, S[1] + dir[1] * along + p[1] * out, S[2] + dir[2] * along + p[2] * out];
+      return { E, W };
+    }
+
+    // Where each hand goes (local f, l, h) for the pose, and what it holds.
+    function armChains(o, b) {
+      const crouch = o.crouch || 0;
+      const wave = o.wave || 0;
+      const sit = o.sit || 0;
+      const now = o.time !== undefined ? o.time : o.waveT || 0;
+      const shoulderW = 0.112 * H * L.shoulders;
+      const shoulderH = b.neckBase[1] - 0.02 * H;
+      const upper = 0.17 * H;
+      const fore = 0.145 * H;
+
+      // The seated timeline: a new activity every 8–18 s, eased in over 0.9 s.
+      if (sit > 0.5) {
+        if (!state.act.name || now > state.act.until) {
+          state.act = { name: pickActivity(o), from: state.act.targets || null, start: now, until: now + 8 + Math.random() * 10, targets: state.act.targets };
+        }
+      } else if (state.act.name) state.act = { name: null, targets: null };
+      const actK = state.act.name ? ease(clamp((now - state.act.start) / 0.9, 0, 1)) : 0;
+      const sipping = Math.max(0, Math.sin(((now - (state.act.start || 0)) / 6) * Math.PI * 2)) ** 8; // a sip now and then
+
+      const chains = [];
+      const targets = {};
+      for (const side of [1, -1]) {
+        const l = side * shoulderW;
+        const sf = b.neckBase[0] + Math.sin(b.shoulderYaw) * l * 0.6;
+        const S = [sf, l, shoulderH];
+        // Walking swing (forward kinematics), the base for everything else.
+        const legPhase = side === 1 ? b.cyc : b.cyc + Math.PI;
+        const flex = -Math.cos(legPhase) * lerp(0.38, 0.6, b.jog) * b.moving;
+        const elbow = lerp(0.25, 1.55, b.jog) * b.moving + 0.18 + Math.max(0, flex) * 0.5;
+        const dirAt = (a) => [Math.sin(a), -Math.cos(a)];
+        const [du, dh] = dirAt(flex);
+        const [fu, fh] = dirAt(flex + elbow);
+        let T = [sf + du * upper + fu * fore, l + side * 0.01 * H, shoulderH + dh * upper + fh * fore];
+        let pole = [-0.45, side * 0.35, -1];
+        let holds = null;
+        const to = (target, k) => {
+          T = [lerp(T[0], target[0], k), lerp(T[1], target[1], k), lerp(T[2], target[2], k)];
+        };
+        const lap = (df, dl, dh2) => [b.hipF + df * H, dl * H, b.hipH + dh2 * H];
+        const mouth = [b.headF + 0.04 * H, side * 0.02 * H, b.headH - 0.05 * H];
+
+        // Standing props.
+        if (o.prop === "mate" && sit < 0.5) {
+          if (side === -1) {
+            to([b.neckBase[0] + 0.08 * H, l * 0.35, shoulderH - 0.17 * H], 1);
+            to(mouth, sipping * 0.85);
+            holds = "mate";
+          } else holds = "thermos";
+        }
+        if (o.prop === "chair" && sit < 0.5 && side === -1) {
+          // Folded chair carried over the shoulder: hand at the shoulder, elbow down.
+          to([sf + 0.06 * H, l * 1.05, shoulderH - 0.02 * H], 1);
+          pole = [0.2, side * 0.3, -1];
+          holds = "foldedChair";
+        }
+        if (o.prop === "flashlight" && side === 1) {
+          to([sf + 0.17 * H, l * 0.7, shoulderH - 0.21 * H], 0.9);
+          holds = "flashlight";
+        }
+        if (o.holdOut && side === 1 && o.prop !== "flashlight") {
+          // Leash or fishing rod: forearm forward, elbow bent at the side.
+          to([sf + 0.15 * H, l * 0.8, shoulderH - 0.25 * H], 0.85 * (1 - wave) * (1 - crouch));
+          holds = holds || "leash";
+        }
+
+        // Crouching to pet her: one hand reaches forward and down, stroking; the other rests on the knee.
+        if (crouch > 0.01) {
+          const pet = o.pet || 0;
+          if (side === 1) to([b.hipF + 0.32 * H + 0.035 * H * Math.sin(pet * Math.PI * 2), l * 0.4, b.hipH + 0.06 * H], crouch);
+          else to([b.hipF + 0.2 * H, l * 0.9, b.hipH + 0.03 * H], crouch);
+        }
+
+        // Seated activities.
+        if (sit > 0.01) {
+          const seatedTarget = (name) => {
+            if (name === "mate") {
+              if (side === -1) return [lerp(lap(0.12, -0.03, 0.16)[0], mouth[0], sipping), lerp(-0.03 * H, mouth[1], sipping), lerp(lap(0.12, -0.03, 0.16)[2], mouth[2], sipping)];
+              return lap(0.16, 0.06, 0.035);
+            }
+            if (name === "book") return lap(0.2, side * 0.05, 0.13);
+            if (name === "phone") return side === 1 ? lap(0.17, 0.02, 0.22) : lap(0.16, -0.06, 0.035);
+            if (name === "armrest") return [b.hipF + 0.03 * H, side * 0.1 * H, b.hipH + 0.1 * H];
+            if (name === "shade") return side === 1 ? [b.headF + 0.05 * H, 0.03 * H, b.headH + 0.025 * H] : lap(0.16, -0.06, 0.035);
+            if (name === "sunscreen") {
+              if (side === -1) return lap(0.14, -0.05, 0.08);
+              return lap(0.11 + 0.05 * Math.sin(now * 5), -0.05, 0.1);
+            }
+            if (name === "wave" && side === 1) return [sf + 0.05 * H, l + 0.13 * H + 0.04 * H * Math.sin(now * 9), shoulderH + 0.2 * H];
+            return lap(0.16, side * 0.06, 0.035); // rest: hands on the thighs
+          };
+          const name = state.act.name || "rest";
+          const target = seatedTarget(name);
+          const from = state.act.from && state.act.from[side] ? state.act.from[side] : seatedTarget("rest");
+          to([lerp(from[0], target[0], actK), lerp(from[1], target[1], actK), lerp(from[2], target[2], actK)], sit);
+          targets[side] = T;
+          if (sit > 0.5) {
+            if (name === "mate" && side === -1) holds = "mate";
+            if (name === "book") holds = side === 1 ? "book" : null;
+            if (name === "phone" && side === 1) holds = "phone";
+            if (name === "sunscreen" && side === -1) holds = "bottle";
+            if (name === "wave" && side === 1) pole = [0, side, -0.3];
+          }
+        }
+
+        // Waving: hand up beside the head, elbow out, forearm swinging.
+        if (wave > 0.01 && side === 1 && sit < 0.5) {
+          to([sf + 0.05 * H, l + 0.13 * H + 0.04 * H * Math.sin(now * 9), shoulderH + 0.2 * H], wave);
+          pole = [lerp(pole[0], 0, wave), side, lerp(pole[2], -0.3, wave)];
+        }
+
+        const { E, W } = armIK(S, T, upper, fore, pole);
+        chains.push({ side, S, E, W, holds });
+      }
+      if (sit > 0.5 && state.act.name) state.act.targets = targets;
+      return chains;
+    }
+
+    // A mitten-shaped hand with a thumb, along the forearm.
+    function drawHand(ctx, e, w, color, side, hd) {
+      const ang = Math.atan2(w[1] - e[1], w[0] - e[0]);
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const center = [w[0] + c * 0.035 * H, w[1] + s * 0.035 * H];
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(hand[0] - 0.02 * H, hand[1] + 0.01 * H);
-      ctx.lineTo(hand[0] - 0.12 * H, hand[1] + 0.2 * H);
-      ctx.lineTo(hand[0] - 0.08 * H, hand[1] + 0.21 * H);
-      ctx.lineTo(hand[0] + 0.01 * H, hand[1] + 0.02 * H);
+      ctx.ellipse(center[0], center[1], 0.036 * H, 0.022 * H, ang, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = tint("#cfcfcf");
-      ctx.lineWidth = 0.008 * H;
+      // Thumb: on the side facing up and forward.
+      const n = Math.sin(hd) >= 0 ? 1 : -1;
+      const tx = w[0] + c * 0.022 * H - s * 0.02 * H * n;
+      const ty = w[1] + s * 0.022 * H + c * 0.02 * H * n;
+      ctx.fillStyle = shade(color, 0.08);
       ctx.beginPath();
-      ctx.moveTo(hand[0], hand[1]);
-      ctx.lineTo(hand[0] - 0.13 * H, hand[1] + 0.23 * H);
-      ctx.stroke();
+      ctx.ellipse(tx, ty, 0.017 * H, 0.009 * H, ang - 0.6 * n, 0, Math.PI * 2);
+      ctx.fill();
+      return [w[0] + c * 0.05 * H, w[1] + s * 0.05 * H];
+    }
+
+    // What a hand holds, drawn at the hand.
+    function drawHeld(ctx, holds, hand, e, w, tint) {
+      if (!holds) return;
+      if (holds === "mate") {
+        ctx.fillStyle = tint("#8a5a2b");
+        ctx.beginPath();
+        ctx.ellipse(hand[0], hand[1] - 0.018 * H, 0.022 * H, 0.027 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = tint("#cfcfcf");
+        ctx.lineWidth = 0.006 * H;
+        ctx.beginPath();
+        ctx.moveTo(hand[0], hand[1] - 0.04 * H);
+        ctx.lineTo(hand[0] + 0.012 * H, hand[1] - 0.075 * H);
+        ctx.stroke();
+      } else if (holds === "thermos") {
+        ctx.fillStyle = tint("#3c6e47");
+        ctx.fillRect(hand[0] - 0.017 * H, hand[1] - 0.02 * H, 0.034 * H, 0.12 * H);
+        ctx.fillStyle = tint("#2a2a2a");
+        ctx.fillRect(hand[0] - 0.017 * H, hand[1] - 0.03 * H, 0.034 * H, 0.014 * H);
+      } else if (holds === "flashlight") {
+        const ang = Math.atan2(w[1] - e[1], w[0] - e[0]);
+        ctx.fillStyle = tint("#3a3a3a");
+        ctx.save();
+        ctx.translate(hand[0], hand[1]);
+        ctx.rotate(ang);
+        ctx.fillRect(-0.02 * H, -0.01 * H, 0.06 * H, 0.02 * H);
+        ctx.fillStyle = "#fff6d0";
+        ctx.beginPath();
+        ctx.arc(0.042 * H, 0, 0.012 * H, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (holds === "book") {
+        // The open book rests in the lap, held by both hands.
+        ctx.fillStyle = tint("#c0392b");
+        ctx.save();
+        ctx.translate(hand[0], hand[1]);
+        ctx.rotate(-0.15);
+        ctx.fillRect(-0.06 * H, -0.06 * H, 0.09 * H, 0.065 * H);
+        ctx.fillStyle = tint("#f5f0e6");
+        ctx.fillRect(-0.055 * H, -0.065 * H, 0.08 * H, 0.012 * H);
+        ctx.restore();
+      } else if (holds === "phone") {
+        ctx.fillStyle = tint("#1d1d1d");
+        ctx.fillRect(hand[0] - 0.012 * H, hand[1] - 0.04 * H, 0.024 * H, 0.045 * H);
+        ctx.fillStyle = "rgba(150,200,255,0.5)";
+        ctx.fillRect(hand[0] - 0.009 * H, hand[1] - 0.037 * H, 0.018 * H, 0.035 * H);
+      } else if (holds === "bottle") {
+        ctx.fillStyle = tint("#f39c12");
+        ctx.fillRect(hand[0] - 0.012 * H, hand[1] - 0.05 * H, 0.024 * H, 0.05 * H);
+        ctx.fillStyle = tint("#f5f5f5");
+        ctx.fillRect(hand[0] - 0.007 * H, hand[1] - 0.062 * H, 0.014 * H, 0.014 * H);
+      } else if (holds === "foldedChair") {
+        // Hanging from the hand over the shoulder, behind the back.
+        ctx.fillStyle = tint("#2e86ab");
+        ctx.beginPath();
+        ctx.moveTo(hand[0] - 0.01 * H, hand[1]);
+        ctx.lineTo(hand[0] - 0.09 * H, hand[1] + 0.24 * H);
+        ctx.lineTo(hand[0] - 0.05 * H, hand[1] + 0.25 * H);
+        ctx.lineTo(hand[0] + 0.02 * H, hand[1] + 0.01 * H);
+        ctx.fill();
+        ctx.strokeStyle = tint("#cfcfcf");
+        ctx.lineWidth = 0.008 * H;
+        ctx.beginPath();
+        ctx.moveTo(hand[0], hand[1]);
+        ctx.lineTo(hand[0] - 0.1 * H, hand[1] + 0.27 * H);
+        ctx.stroke();
+      }
+      // "leash": the scene draws the leash from this hand.
     }
 
     function drawChair(ctx, sit, hd, tint) {
@@ -569,6 +723,13 @@
         ctx.moveTo(c[0], c[1]);
         ctx.lineTo(d[0], d[1]);
         ctx.lineTo(e[0], e[1]);
+        // Armrest and its post.
+        const r0 = P(-0.13, l * 1.06, 0.36);
+        const r1 = P(0.07, l * 1.06, 0.36);
+        const r2 = P(0.07, l * 1.06, 0.25);
+        ctx.moveTo(r0[0], r0[1]);
+        ctx.lineTo(r1[0], r1[1]);
+        ctx.lineTo(r2[0], r2[1]);
       }
       ctx.stroke();
       ctx.fillStyle = tint("#2e86ab");
@@ -588,7 +749,26 @@
       ctx.globalAlpha = 1;
     }
 
-    return { step, draw, legs, look: L, get hand() { return state.hand; }, get phase() { return state.phase; }, strideFor };
+    // The arm chains for a pose, as draw computes them (for tests).
+    function arms(o) {
+      const crouch = o.crouch || 0;
+      const sit = o.sit || 0;
+      const { hipH, hipF, moving, shoulderYaw } = legs(o);
+      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.6 - sit * 0.05;
+      const torsoAt = (h) => [hipF + (h - hipH) * Math.sin(lean), hipH + (h - hipH) * Math.cos(lean)];
+      const neckBase = torsoAt(0.81 * H);
+      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
+      const headH = neckBase[1] + 0.12 * H;
+      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw });
+    }
+
+    return {
+      step, draw, legs, arms, look: L, strideFor,
+      get hand() { return state.hand; },
+      get phase() { return state.phase; },
+      get activity() { return state.act.name; },
+      get handsDrawn() { return state.handsDrawn; },
+    };
   }
 
   FM.human = { create, randomLook, foot, reach, project, K };

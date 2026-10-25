@@ -93,3 +93,83 @@ test("knees point where the pelvis faces, and the torso follows the pelvis, in e
     }
   }
 });
+
+// Hands and arms: every pose draws both hands, and nobody holds their arms out straight and level like a
+// zombie (only a brief gesture may pass through that).
+const POSES = {
+  walk: { style: "walk", ms: 1.2, o: {} },
+  jog: { style: "jog", ms: 2.8, o: {} },
+  stand: { style: "walk", ms: 0, o: {} },
+  wait: { style: "walk", ms: 0, o: { wave: 0.4 } },
+  wave: { style: "walk", ms: 0, o: { wave: 1 } },
+  pet: { style: "walk", ms: 0, o: { crouch: 1 } },
+  chair: { style: "walk", ms: 0, o: { sit: 1, prop: "chair", dogNear: true } },
+  mate: { style: "walk", ms: 1.0, o: { prop: "mate" } },
+  carryChair: { style: "walk", ms: 1.0, o: { prop: "chair" } },
+  leash: { style: "walk", ms: 1.0, o: { holdOut: true } },
+  flashlight: { style: "walk", ms: 1.0, o: { prop: "flashlight" } },
+};
+
+function zombie(arm) {
+  const u = [arm.E[0] - arm.S[0], arm.E[1] - arm.S[1], arm.E[2] - arm.S[2]];
+  const f = [arm.W[0] - arm.E[0], arm.W[1] - arm.E[1], arm.W[2] - arm.E[2]];
+  const lu = Math.hypot(...u);
+  const lf = Math.hypot(...f);
+  const bend = Math.acos(Math.max(-1, Math.min(1, (u[0] * f[0] + u[1] * f[1] + u[2] * f[2]) / (lu * lf))));
+  const level = (v, l) => Math.abs(v[2]) / l < 0.4;
+  return bend < 0.35 && level(u, lu) && level(f, lf);
+}
+
+test("every pose draws both hands, and arms never stay out straight and level", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const ctx = fakeContext();
+  for (const [name, pose] of Object.entries(POSES)) {
+    const p = person(FM);
+    const speed = pose.ms / FM.estelita.UNIT_M;
+    let run = 0;
+    let longest = 0;
+    let flagged = 0;
+    let samples = 0;
+    for (let i = 0; i < 30 * 90; i++) {
+      const time = i / 30;
+      p.step(1 / 30, speed, pose.style);
+      const o = { heading: 0.4, light: 1, time, waveT: time, pet: time * 1.3, ...pose.o };
+      if (i % 3 === 0) {
+        p.draw(ctx, o);
+        assert.equal(p.handsDrawn, 2, `${name}: hands drawn`);
+        const chains = p.arms(o);
+        assert.equal(chains.length, 2);
+        // Only a wave lifts the elbow above the shoulder (carrying the chair keeps it down).
+        if (!["wave", "wait", "chair"].includes(name)) {
+          for (const c of chains) assert.ok(c.E[2] <= c.S[2], `${name}: elbow above the shoulder`);
+        }
+        const bad = chains.some(zombie);
+        samples++;
+        if (bad) {
+          flagged++;
+          run += 0.1;
+          longest = Math.max(longest, run);
+        } else run = 0;
+      }
+    }
+    assert.ok(longest <= 1.5, `${name}: arms held out straight and level for ${longest.toFixed(1)} s`);
+    assert.ok(flagged / samples <= 0.1, `${name}: arms out straight ${(100 * flagged / samples).toFixed(0)}% of the time`);
+  }
+});
+
+test("on the beach chair she changes activities, with something in hand when it makes sense", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const p = person(FM);
+  const seen = new Set();
+  const held = new Set();
+  for (let i = 0; i < 30 * 600; i += 3) {
+    const o = { heading: 0.4, sit: 1, prop: "chair", time: i / 30, dogNear: i % 900 < 300 };
+    p.draw(fakeContext(), o);
+    if (p.activity) seen.add(p.activity);
+    for (const c of p.arms(o)) if (c.holds) held.add(c.holds);
+  }
+  for (const a of ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"]) assert.ok(seen.has(a), `never ${a}`);
+  for (const h of ["mate", "book", "phone", "bottle"]) assert.ok(held.has(h), `never held a ${h}`);
+});
