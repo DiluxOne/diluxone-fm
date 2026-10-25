@@ -175,7 +175,7 @@
   function create(look) {
     const L = look;
     const H = L.H;
-    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0 };
+    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0, palms: {} };
 
     // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
     function step(dt, speed, style, turn) {
@@ -191,6 +191,11 @@
 
     function strideFor(speed) {
       return lerp(H * (0.42 + 0.0016 * Math.min(speed, 200)), H * (0.8 + 0.0012 * Math.min(speed, 420)), state.jog);
+    }
+
+    // Reaching something low while crouched (a dog lying down): the back bends further forward.
+    function reachLean(o, crouch) {
+      return o.reach ? clamp((0.32 * H - o.reach[2]) / (0.25 * H), 0, 1) * 0.45 * crouch : 0;
     }
 
     // The legs in the person's own side view (f forward, h up) for the current step: both feet, the hip and,
@@ -246,7 +251,7 @@
       const jog = state.jog;
       const cyc = state.phase * Math.PI * 2;
       const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw } = legs(o);
-      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05;
+      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch);
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
       const parts = [];
@@ -403,6 +408,7 @@
           bone(ctx, e, w, 0.026 * H, 0.02 * H);
           const hand = drawHand(ctx, e, w, skin2, arm.side, hd);
           if (arm.side === 1) state.hand = [hand[0], hand[1]];
+          state.palms[arm.side] = [(hand[0] + w[0]) / 2, (hand[1] + w[1]) / 2];
           drawHeld(ctx, arm.holds, hand, e, w, tint);
         }]);
       }
@@ -676,9 +682,14 @@
           // strokes it; the other hand rests on its own knee.
           const pet = o.pet || 0;
           if (side === near && !o.offer) {
-            const stroke = 0.035 * H * Math.sin(pet * Math.PI * 2);
-            const head = o.reach ? [o.reach[0], o.reach[1], o.reach[2]] : [b.hipF + 0.36 * H, l * 0.3, b.hipH + 0.1 * H];
-            to([head[0] - 0.02 * H + stroke, head[1], head[2] + 0.03 * H + 0.4 * Math.abs(stroke)], crouch);
+            if (o.reach) {
+              // The palm on her: the wrist just short of the point and a little above it (the scene moves the
+              // point along her fur for the stroke).
+              to([o.reach[0] - 0.035 * H, o.reach[1], o.reach[2] + 0.02 * H], Math.min(1, crouch * 2.5)); // a half crouch reaches all the way
+            } else {
+              const stroke = 0.035 * H * Math.sin(pet * Math.PI * 2);
+              to([b.hipF + 0.36 * H + stroke - 0.02 * H, l * 0.3, b.hipH + 0.13 * H], crouch);
+            }
             pole = [-0.3, side * 0.5, -1];
           } else if (side !== near) {
             const ft = b.feet && b.feet.find((x) => x.side === side);
@@ -694,7 +705,7 @@
         }
         // Offering a treat: crouched, the hand held out low in front, flat and still.
         if (o.offer && side === near) {
-          to(o.reach ? [o.reach[0] - 0.06 * H, o.reach[1], o.reach[2] - 0.05 * H] : [b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
+          to(o.reach ? [o.reach[0] - 0.045 * H, o.reach[1], o.reach[2] - 0.01 * H] : [b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
           holds = "treat";
         }
         // A ball in hand; throwing it: the hand goes back behind the head, then swings forward and up.
@@ -910,7 +921,7 @@
       const sit = o.sit || 0;
       const { feet, hipH, hipF, moving, shoulderYaw } = legs(o);
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
-      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05;
+      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05 + reachLean(o, crouch);
       // h is the height on the body standing up: the torso keeps its length when the hips go down.
       const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const neckBase = torsoAt(0.81 * H);
@@ -922,6 +933,8 @@
     return {
       step, draw, legs, arms, look: L, strideFor,
       get hand() { return state.hand; },
+      // The middle of each palm as last drawn ({ 1: [x, y], -1: [x, y] }, local units).
+      get palms() { return state.palms; },
       get phase() { return state.phase; },
       get activity() { return state.act.name; },
       get handsDrawn() { return state.handsDrawn; },

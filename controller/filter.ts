@@ -89,6 +89,16 @@ const SEXUAL = [
   /\b(putaria|buceta|xoxota|piroca|tesao|safad\w*)\b/,
 ];
 
+// Sexual requests about the dogs (mating, crossing them, mounting, in heat, slang). Words that are only about
+// that count on their own; words that are only sometimes ("cruzar", "montar", "breed", "mate") count when the
+// message is about Estelita or the dogs. Never on this stream: the dogs only play as friends.
+const DOG_SEXUAL = [
+  /\b(aparea\w*|aparear\w*|apareen|aparee|apareamiento|en celo|celo|no cio|cog(an|en|erse|iendo|erle|ela|ele))\b/,
+  /\b(hump\w*|in heat|mating|acasal\w*|cruzamento|transa(r|ndo))\b/,
+];
+const DOG_SEXUAL_IF_DOGS = /\b(cruz(ar|arla|arlos|arlas|en|ala|alos)|cruc(e|en)|coj(an|a|e)|mont(ar|arla|arle|e|en|a)|mate|mates|breed(ing)?|cubrir|cobrir|pren(ada|adas|ado|ar|arla|en)|embaraz\w*|prenhe|crias?|cachorritos|perritos)\b/;
+const DOGS = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|amig[oa]s?|friend|los dos|las dos|ellos|ambos|both|them)\b/;
+
 // Both the unmasked text and the plain one: unmasking collapses repeated letters, which "xxx" needs.
 const matches = (patterns: RegExp[], text: string) => {
   const forms = [unmask(text), normalize(text)];
@@ -100,7 +110,7 @@ export function isAbuse(text: string): boolean {
 }
 
 export function isSexual(text: string): boolean {
-  return matches(SEXUAL, text);
+  return matches(SEXUAL, text) || matches(DOG_SEXUAL, text) || (matches([DOG_SEXUAL_IF_DOGS], text) && matches([DOGS], text));
 }
 
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;

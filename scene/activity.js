@@ -11,7 +11,7 @@
     white: "blanco de cola enrulada", terrier: "terrier", dachshund: "salchicha",
   };
   const STYLES = { walk: "caminando", jog: "corriendo", leash: "con su perro", mate: "con el mate", chair: "con reposera" };
-  const STATES = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "persiguiendo la espuma", sleeping: "durmiendo" };
+  const STATES = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "persiguiendo la espuma", sleeping: "durmiendo", playing_with_friend: "jugando con un amigo" };
   const ACTIONS = {
     bark: "va a ladrar", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea la arena",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
@@ -79,6 +79,21 @@
           fetched: `Estelita le trae la pelota a ${e.name}`,
           treat_given: `${e.name} le da el premio a Estelita`,
           bye: `${e.name} se despide de Estelita`,
+        };
+        return steps[e.phase] || "";
+      }
+      case "friend": {
+        // A dog friend's play session: arrival, each routine, going home; the small moments say nothing.
+        const who = e.name || "un amigo";
+        const routines = {
+          chase: "se persiguen", bows: "se hacen reverencias de juego", wrestle: "juegan a la lucha", tug: "tiran de un palito",
+          foam: "corren la espuma juntos", ball: "corren la pelota los dos", rest: "descansan juntos",
+        };
+        const steps = {
+          arriving: `Llega ${e.name || "alguien"} con ${e.name ? "su dueño" : "su perro"} a jugar con Estelita`,
+          unleashed: `${who} queda suelto: ¡a jugar!`,
+          routine: routines[e.routine] ? `Estelita y ${who} ${routines[e.routine]}` : "",
+          leaving: `${who} se vuelve a casa`,
         };
         return steps[e.phase] || "";
       }
