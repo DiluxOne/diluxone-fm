@@ -1,0 +1,401 @@
+{
+  "id": "reggae",
+  "name": "reggae",
+  "research": "roots_reggae",
+  "region": "Jamaica",
+  "countries": [
+    "JM"
+  ],
+  "family": "reggae",
+  "description": "El one drop de Carlton Barrett: bombo y rim juntos en el 3 (el 1 vacío), skank en 2 y 4, bubble de órgano, bajo melódico con mucho aire. Se siente en half time.",
+  "meter": {
+    "notated": "4/4 (sentido en half time)",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      64,
+      80
+    ],
+    "sweet": 72,
+    "real": "♩ = 60-80 en half time (= 120-160 contado en 'doble')"
+  },
+  "swing": {
+    "type": "swing16",
+    "amount": 0.18,
+    "humanize": 0.007,
+    "straight": [
+      "comp",
+      "bubble"
+    ],
+    "notes": "Las semicorcheas swingueadas (hats, bajo, melodía); el skank y el bubble van rectos."
+  },
+  "grooves": [
+    {
+      "name": "one drop",
+      "percussion": {
+        "kick": "--------x-------",
+        "rim": "--------x-------",
+        "hat": "o-o-o-o-o-o-o-.o"
+      },
+      "bass": "--R~5~--R~~-8~5~",
+      "comp": "----x-------x---",
+      "bubble": "-x-xx-x--x-xx-x-"
+    },
+    {
+      "name": "rockers",
+      "percussion": {
+        "kick": "x-------x-------",
+        "rim": "--------x-------",
+        "hat": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~-5R~--R~-5R~8~",
+      "comp": "----x-------x---",
+      "bubble": "-x-xx-x--x-xx-x-"
+    },
+    {
+      "name": "steppers",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "rim": "--------x-------",
+        "hat": "-o-o-o-o-o-o-o-o"
+      },
+      "bass": "R~R~5~5~R~R~8~5~",
+      "comp": "----x-------x---",
+      "bubble": "-x-xx-x--x-xx-x-"
+    },
+    {
+      "name": "dub",
+      "percussion": {
+        "kick": "--------x-------",
+        "rim": "--------x-----.-",
+        "hatOpen": "------o-------o-"
+      },
+      "bass": "R~~~~~~~--5~~~--",
+      "comp": "----x-----------",
+      "dub": true
+    },
+    {
+      "name": "lovers rock",
+      "percussion": {
+        "kick": "x-------x-------",
+        "rim": "--------x-------",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "bass": "R~~~3~5~R~~~5~3~",
+      "comp": "----x-------x---",
+      "bubble": "-x---x---x---x--"
+    }
+  ],
+  "fills": {
+    "snare": "--------o-o-xoxo",
+    "kick": "--------x-------"
+  },
+  "defining": [
+    "kick",
+    "rim"
+  ],
+  "kick": "C1",
+  "fx": {
+    "dubThrows": 0.5,
+    "hatTriplets": 0.2
+  },
+  "harmony": {
+    "modes": [
+      "major",
+      "minor",
+      "mixolydian",
+      "dorian"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "mixolydian"
+      ],
+      "upbeat": [
+        "major",
+        "mixolydian"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "dorian",
+        "mixolydian"
+      ],
+      "upbeat": [
+        "dorian",
+        "mixolydian"
+      ],
+      "night": [
+        "dorian",
+        "mixolydian"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – iv",
+        "use": "vamp roots (1-2 compases cada uno)"
+      },
+      {
+        "roman": "I – IV",
+        "use": "vamp mayor"
+      },
+      {
+        "roman": "I – bVII",
+        "use": "mixolidio"
+      },
+      {
+        "roman": "i – VII – VI – VII",
+        "use": "minor ride"
+      },
+      {
+        "roman": "ii – V – I",
+        "use": "rocksteady/lovers"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "m7",
+      "sus4 de paso"
+    ],
+    "generator": [
+      [
+        0,
+        3
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ],
+      {
+        "degrees": [
+          0,
+          6
+        ],
+        "modes": [
+          "mixolydian",
+          "minor",
+          "dorian"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          3,
+          0
+        ],
+        "modes": [
+          "mixolydian",
+          "minor",
+          "dorian"
+        ]
+      },
+      [
+        0,
+        3,
+        4,
+        3
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "slow": true
+    },
+    "harmonicRhythm": "1 acorde cada 1-2 compases",
+    "notes": "Poca armonía, mucho groove; acordes en registro medio-agudo para dejarle lugar al bajo."
+  },
+  "instruments": {
+    "comp": [
+      "skank",
+      "organ"
+    ],
+    "lead": [
+      "melodica",
+      "trumpet",
+      "sax"
+    ],
+    "bass": [
+      "round"
+    ]
+  },
+  "melody": {
+    "range": "1-1.5 octavas, registro medio",
+    "cells": [
+      "--x~x~x~----x~~~",
+      "x~~~x-x-x~~~~~~~",
+      "----x-x-x~~~x~~~"
+    ],
+    "ornaments": [
+      "frases que empiezan después del 1",
+      "melódica con vibrato",
+      "metales en unísono/terceras"
+    ],
+    "notes": "Melodías tranquilas, pentatónicas, con mucho espacio; contestación de metales.",
+    "sparse": 0.35
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "perc"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "bass"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "surprises": [
+    "half_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 68,
+      "changes": "Sólo skank + bajo + one drop; melódica.",
+      "mute": [
+        "hatOpen"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 78,
+      "changes": "Pasar a rockers en el B (kick en 1 y 3), metales.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 70,
+      "changes": "Dub ligero: delay en el skank, reverb de resorte en el rim, bajo más largo.",
+      "mute": [
+        "hatOpen"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "reggae",
+      "reggae roots",
+      "one drop",
+      "regué",
+      "rasta"
+    ],
+    "en": [
+      "reggae",
+      "roots reggae",
+      "one drop"
+    ],
+    "pt": [
+      "reggae",
+      "reggae roots"
+    ],
+    "artists": [
+      "Bob Marley",
+      "The Wailers",
+      "Burning Spear",
+      "Gregory Isaacs",
+      "Culture",
+      "Israel Vibration"
+    ]
+  },
+  "fallback": "lofi",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 5,
+    "firstSet": false
+  },
+  "confidence": "high",
+  "confidenceNotes": "One drop (kick+snare en 3), skank en 2/4 y bubble en 16avos verificados (Wikipedia One drop, Soundbrenner, Bax, King Edward). Grilla del bubble = plantilla fiel a la descripción ('e' y 'a' alrededor del skank).",
+  "sources": [
+    "wiki_one_drop",
+    "wiki_reggae_genres",
+    "soundbrenner_reggae",
+    "bax_reggae",
+    "kinged_reggae"
+  ],
+  "engine": {
+    "mapsTo": "reggae"
+  }
+}

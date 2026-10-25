@@ -12,6 +12,7 @@ import type { Usage } from "./usage.ts";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
+const genres = require("../scene/genres.js");
 
 const HISTORY_KEPT = 4;
 
@@ -28,6 +29,28 @@ export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
 export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean }): Promise<Composition>; history(): unknown[] };
 
+// The genre's rules for the composer, from its preset (presets/genres): the composer varies inside them.
+export function genreRules(genre: string, vibe: string) {
+  const p = genres.get(genre);
+  return {
+    name: p.name,
+    description: p.description,
+    meter: { notated: p.meter.notated, engine_beat: p.meter.engineBeat, step: p.meter.stepValue },
+    real_tempo: p.tempo.real,
+    swing: p.swing.type,
+    grooves: p.grooves.map((g: { name: string; bass: string }, id: number) => ({ id, name: g.name, ...(g.bass === "walk" && { walking_bass: true }) })),
+    defining: p.defining,
+    modes: p.harmony.modes,
+    progressions: p.harmony.progressions.map((x: { roman: string; use?: string }) => (x.use ? `${x.roman} (${x.use})` : x.roman)),
+    extensions: p.harmony.extensions,
+    ...(p.harmony.harmonicRhythm && { harmonic_rhythm: p.harmony.harmonicRhythm }),
+    melody: { range: p.melody.range, cells: p.melody.cells, ornaments: p.melody.ornaments },
+    arrangement: (p.arrangement || []).map((s: { section: string; bars: number; energy: number }) => `${s.section}${s.bars}@${s.energy}`).join(" "),
+    surprises: p.surprises,
+    vibe: p.vibes[vibe].changes,
+  };
+}
+
 export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string) {
   return {
     genre: context.genre,
@@ -35,8 +58,8 @@ export function composerInput(context: MusicContext, settings: MusicSettings, pr
     bpm: context.bpm,
     target_bars: sheets.targetBars(context.bpm, settings.trackMinutes),
     controls: { creativity: settings.creativity, repetition: settings.repetition, complexity: settings.complexity, surprises: settings.surprises },
-    palette: sheets.PALETTES[context.genre],
-    grooves: sheets.GROOVES[context.genre],
+    palette: genres.get(context.genre).instruments,
+    rules: genreRules(context.genre, context.vibe),
     previous,
     ...(titleHint ? { title_hint: titleHint } : {}),
   };
@@ -61,7 +84,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     history: () => history.slice(),
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
-      const context = { ...asked, bpm: sheets.genreTempo(asked.genre, asked.bpm) }; // reggae never at 94
+      const context = { ...asked, bpm: genres.clampBpm(asked.genre, asked.bpm) }; // reggae never at 94
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
@@ -73,7 +96,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       calls.push(started);
       const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint), settings);
       if (result.ok) {
-        const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe });
+        const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity });
         if (sheet) {
           remember(sheet);
           return { sheet, source: "claude", durationMs: result.durationMs, ...(result.usage ? { usage: result.usage } : {}) };

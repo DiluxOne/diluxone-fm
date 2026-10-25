@@ -20,6 +20,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
 - Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
+- Genres live only in `presets/genres/*.json` (schema `presets/genre.schema.json`, research in `docs/music/research/`). After changing a preset run `node scripts/build-genres.js`: it rebuilds `scene/genre-data.js`, the schemas' genre enums and the catalog block of `prompts/round.md`. Artists in the presets only map a request to a genre: never on screen, in a title or played.
 - The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules

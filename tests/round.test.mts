@@ -69,7 +69,7 @@ test("builds the brain input from the current state, one message per author", as
   assert.equal(input.round, 1);
   assert.equal(input.argentina_time, "17:00");
   assert.deepEqual(input.current_state.scene, { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" });
-  assert.deepEqual(input.current_state.music, { genre: "bossa", vibe: "chill", bpm: 84 });
+  assert.deepEqual(input.current_state.music, { genre: "bossa", vibe: "chill", bpm: 64 });
   assert.equal(typeof input.current_state.current_track, "string");
   assert.deepEqual(input.pending_requests, []);
   assert.equal(input.messages.length, 2);
@@ -89,7 +89,7 @@ test("a valid decision changes the scene, replies once and becomes the new state
     type: "round",
     round: 1,
     scene: { waves: 0.8, estelita: "watching_sea", time_of_day: "auto" },
-    music: { genre: "bossa", vibe: "chill", bpm: 84 },
+    music: { genre: "bossa", vibe: "chill", bpm: 64 },
     screen: "Ronda 1 · ganaron las olas",
   });
   assert.deepEqual(sent.find((m) => m.type === "track"), { type: "track", title: "Siesta en el médano", number: 2 });

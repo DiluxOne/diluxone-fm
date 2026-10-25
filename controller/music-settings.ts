@@ -10,6 +10,10 @@ export type MusicSettings = {
   model: "haiku" | "sonnet";
   composerTimeoutSeconds: number;
   maxCompositionsPerHour: number;
+  // Cost guard: Claude composes only if the chat was active in the last chatWindowMinutes; otherwise the
+  // procedural generator writes the track (nobody is there to notice the difference).
+  claudeOnlyWithChat: boolean;
+  chatWindowMinutes: number;
 };
 
 export const MUSIC_DEFAULTS: MusicSettings = {
@@ -22,6 +26,8 @@ export const MUSIC_DEFAULTS: MusicSettings = {
   model: "haiku",
   composerTimeoutSeconds: 60,
   maxCompositionsPerHour: 20,
+  claudeOnlyWithChat: true,
+  chatWindowMinutes: 15,
 };
 
 export const MUSIC_RANGES = {
@@ -32,7 +38,9 @@ export const MUSIC_RANGES = {
   trackMinutes: [2, 12],
   composerTimeoutSeconds: [10, 180],
   maxCompositionsPerHour: [0, 60],
+  chatWindowMinutes: [1, 120],
 } as const;
+const SWITCHES = ["claudeOnlyWithChat"] as const;
 
 const CHOICES = { composer: ["claude", "procedural"], model: ["haiku", "sonnet"] } as const;
 
@@ -48,7 +56,12 @@ export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_
     if (input[key] === undefined) continue;
     const v = input[key];
     if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) errors.push(`${key}: a number from ${min} to ${max}`);
-    else settings[key] = key === "maxCompositionsPerHour" || key === "composerTimeoutSeconds" ? Math.round(v) : v;
+    else settings[key] = key === "maxCompositionsPerHour" || key === "composerTimeoutSeconds" || key === "chatWindowMinutes" ? Math.round(v) : v;
+  }
+  for (const key of SWITCHES) {
+    if (input[key] === undefined) continue;
+    if (typeof input[key] !== "boolean") errors.push(`${key}: true or false`);
+    else settings[key] = input[key];
   }
   for (const [key, options] of Object.entries(CHOICES)) {
     if (input[key] === undefined) continue;

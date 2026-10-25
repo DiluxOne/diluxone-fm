@@ -79,4 +79,4 @@ npm test
 
 ## Music
 
-Each track is a sheet (`schema/track.schema.json`): Claude composes it through the controller (`prompts/track.md`), or the procedural generator (`scene/sheet.js`) does when Claude is off or fails. In the dev center, the Música tab has the creative controls (creativity, motif repetition, complexity, surprises, track length), who composes and the model, "Componer tema nuevo", and the last composition with its time, tokens and cost.
+Each genre is a preset (`presets/genres/*.json`, from the research bible in `docs/music/research/`); after editing one, run `node scripts/build-genres.js`. Each track is a sheet (`schema/track.schema.json`): Claude composes it through the controller (`prompts/track.md`), or the procedural generator (`scene/sheet.js`) does when Claude is off or fails. In the dev center, the Música tab has the creative controls (creativity, motif repetition, complexity, surprises, track length), who composes and the model, "Componer tema nuevo", and the last composition with its time, tokens and cost.

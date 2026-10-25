@@ -39,6 +39,17 @@
   const who = el("select", { id: "music-composer" }, [el("option", { value: "claude", textContent: "Claude compone" }), el("option", { value: "procedural", textContent: "Generador (sin Claude)" })]);
   const model = el("select", { id: "music-model" }, [el("option", { value: "haiku", textContent: "Haiku" }), el("option", { value: "sonnet", textContent: "Sonnet" })]);
   who.addEventListener("change", () => post({ composer: who.value }));
+  // Cost guard: with nobody in the chat the generator writes the tracks ("Componer tema nuevo ahora" always asks Claude).
+  const onlyWithChat = el("input", { type: "checkbox", id: "music-only-chat" });
+  const windowMinutes = el("input", { type: "number", id: "music-chat-window", step: 1, className: "num" });
+  const guardText = el("span");
+  onlyWithChat.addEventListener("change", () => post({ claudeOnlyWithChat: onlyWithChat.checked }));
+  windowMinutes.addEventListener("change", () => post({ chatWindowMinutes: Number(windowMinutes.value) }));
+  const guard = el("div", { className: "field" }, [
+    el("label", { className: "check" }, [onlyWithChat, guardText]),
+    el("label", { htmlFor: windowMinutes.id, textContent: "Minutos sin chat hasta pasar al generador" }),
+    windowMinutes,
+  ]);
   model.addEventListener("change", () => post({ model: model.value }));
 
   // One compose button. It stays busy from the click until the scene says the new track started (or dropped it),
@@ -62,6 +73,7 @@
     el("h4", { textContent: "Quién compone" }),
     el("div", { className: "field" }, [el("label", { htmlFor: who.id, textContent: "Hojas de tema" }), who]),
     el("div", { className: "field" }, [el("label", { htmlFor: model.id, textContent: "Modelo" }), model]),
+    guard,
     el("div", { className: "btn-row" }, [composeButton]),
     status,
     playing,
@@ -144,6 +156,9 @@
     }
     who.value = s.composer;
     model.value = s.model;
+    onlyWithChat.checked = s.claudeOnlyWithChat;
+    if (document.activeElement !== windowMinutes) windowMinutes.value = s.chatWindowMinutes;
+    guardText.textContent = ` Claude compone solo si alguien escribió en el chat en los últimos ${s.chatWindowMinutes} min`;
     if (!busy) status.textContent = idleText();
   }
 
@@ -218,6 +233,8 @@
       const [min, max] = c.musicRanges[key];
       Object.assign(inputs[key], { min, max });
     }
+    const [wMin, wMax] = c.musicRanges.chatWindowMinutes;
+    Object.assign(windowMinutes, { min: wMin, max: wMax });
     labels = { genres: c.catalog.genreLabels, vibes: c.catalog.vibeLabels };
     renderSettings(c.music);
     compositions = c.compositions || [];

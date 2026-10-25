@@ -1,0 +1,390 @@
+{
+  "id": "bossa",
+  "name": "bossa",
+  "research": "bossa_nova",
+  "region": "Río de Janeiro, Brasil",
+  "countries": [
+    "BR"
+  ],
+  "family": "brasil",
+  "description": "Samba destilado: batida de guitarra con pulgar en el pulso y dedos sincopados en 'clave' bossa, rim de batería, bajo de surdo y armonía de jazz.",
+  "meter": {
+    "notated": "2/2 (o 2/4)",
+    "stepsPerBar": 16,
+    "stepValue": "8n",
+    "engineBeat": "half",
+    "feel": "binary",
+    "gridSpan": "16 pasos = 2 compases de 2/2 en corcheas (ciclo completo de la clave)"
+  },
+  "tempo": {
+    "range": [
+      60,
+      76
+    ],
+    "sweet": 66,
+    "real": "𝅗𝅥 = 60-76 (♩ = 120-152)"
+  },
+  "swing": {
+    "type": "swing16",
+    "amount": 0.06,
+    "humanize": 0.007,
+    "notes": "Casi recto: el leve balanço va en las corcheas reales, que en el motor son los pasos impares (engineBeat half)."
+  },
+  "grooves": [
+    {
+      "name": "batida",
+      "percussion": {
+        "rim": "x--x--x---x--x--",
+        "kick": "x--xx--xx--xx--x",
+        "shakerDown": "o.o.o.o.o.o.o.o.",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~55~~~R~~55~~~",
+      "comp": "X--xb-x-b-x-bx--"
+    },
+    {
+      "name": "batida caminando",
+      "percussion": {
+        "rim": "x--x--x---x--x--",
+        "kick": "x--xx--xx--xx--x",
+        "shakerDown": "o.o.o.o.o.o.o.o.",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~5~~R~5~~R~~a~",
+      "comp": "X--xb-x-b-x-bx--"
+    },
+    {
+      "name": "piano",
+      "percussion": {
+        "rim": "x--x--x---x--x--",
+        "kick": "x--xx--xx--xx--x",
+        "shakerDown": "o-o-o-o-o-o-o-o-",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~55~~~R~~55~~~",
+      "comp": "--x--x----x--x--"
+    },
+    {
+      "name": "escobillas",
+      "percussion": {
+        "rim": "x--x--x---x--x--",
+        "brush": "x-x-x-x-x-x-x-x-",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~5~~R~5~~R~~a~",
+      "comp": "X--xb-x-b-x-bx--"
+    }
+  ],
+  "fills": {
+    "rim": "--------x-xx-x-x"
+  },
+  "defining": [
+    "rim",
+    "kick"
+  ],
+  "kick": "D1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "major",
+      "minor",
+      "dorian",
+      "lydian"
+    ],
+    "byVibe": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "lydian",
+        "dorian"
+      ],
+      "upbeat": [
+        "lydian",
+        "dorian"
+      ],
+      "night": [
+        "dorian"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "Imaj7 – II7 – ii7 – V7",
+        "use": "clásica (II7 = V/V)"
+      },
+      {
+        "roman": "ii7 – V7 – Imaj7 – VI7",
+        "use": "turnaround"
+      },
+      {
+        "roman": "i7 – iv7 – bVII7 – bIIImaj7 – ii7b5 – V7b9",
+        "use": "menor"
+      },
+      {
+        "roman": "Imaj7 – bIIdim7 – ii7 – V7",
+        "use": "cromática de paso"
+      }
+    ],
+    "extensions": [
+      "maj7",
+      "9",
+      "6/9",
+      "m7",
+      "7b9",
+      "13",
+      "m7b5",
+      "#11"
+    ],
+    "generator": [
+      [
+        1,
+        4,
+        0,
+        5
+      ],
+      [
+        0,
+        0,
+        1,
+        4
+      ],
+      [
+        0,
+        3,
+        2,
+        5
+      ],
+      [
+        1,
+        4,
+        0,
+        0
+      ],
+      [
+        3,
+        6,
+        2,
+        5
+      ],
+      [
+        0,
+        5,
+        1,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 1,
+      "sixths": true,
+      "minorSixths": true,
+      "richDominants": true,
+      "tritoneSubs": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1 acorde cada compás de 2/2 (a veces 2)",
+    "notes": "Voice leading cromático en voces internas; bajo a veces pedal."
+  },
+  "instruments": {
+    "comp": [
+      "nylon",
+      "piano"
+    ],
+    "lead": [
+      "flute",
+      "sax",
+      "clarinet"
+    ],
+    "bass": [
+      "upright"
+    ]
+  },
+  "melody": {
+    "range": "1.5 octavas (registro medio, sin gritos)",
+    "cells": [
+      "x~~x~~x~~~x~x~~~",
+      "--x~x~x~x~~~~~~~",
+      "x-x-x~~~--x-x~~~"
+    ],
+    "ornaments": [
+      "notas largas sobre tensiones (9, 11#, 13)",
+      "anticipaciones de corchea",
+      "cromatismos descendentes"
+    ],
+    "notes": "Melodías cantabiles, mucho movimiento por grado y saltos a tensiones."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "lead"
+      ],
+      "energy": 0.4
+    }
+  ],
+  "surprises": [],
+  "vibes": {
+    "chill": {
+      "bpm": 64,
+      "changes": "Sólo guitarra + rim + contrabajo; flauta.",
+      "mute": [
+        "kick"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 74,
+      "changes": "Bombo de surdo, shaker, piano, solo de saxo.",
+      "mute": [],
+      "add": [
+        "piano"
+      ]
+    },
+    "night": {
+      "bpm": 62,
+      "changes": "Rhodes, cuerdas, reverb; acordes con 9 y #11.",
+      "mute": [
+        "shakerDown"
+      ],
+      "add": [
+        "strings"
+      ]
+    }
+  },
+  "keywords": {
+    "es": [
+      "bossa",
+      "bossa nova",
+      "brasilera",
+      "bossita"
+    ],
+    "en": [
+      "bossa nova",
+      "bossa",
+      "brazilian jazz"
+    ],
+    "pt": [
+      "bossa nova",
+      "bossa"
+    ],
+    "artists": [
+      "João Gilberto",
+      "Antônio Carlos Jobim",
+      "Astrud Gilberto",
+      "Stan Getz",
+      "Nara Leão",
+      "Bebel Gilberto"
+    ]
+  },
+  "fallback": "jazz",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 5,
+    "firstSet": true
+  },
+  "confidence": "high",
+  "confidenceNotes": "Clave 3-2 bossa, rol del surdo en el bombo y batida verificados (Premier Guitar, Wikipedia, Alfred).",
+  "sources": [
+    "premier_brazil",
+    "wiki_bossa",
+    "alfred_brazil",
+    "wiki_clave"
+  ],
+  "engine": {
+    "mapsTo": "bossa"
+  }
+}

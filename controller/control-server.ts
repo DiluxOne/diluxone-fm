@@ -9,6 +9,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import catalog from "../scene/catalog.js";
+import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
 import type { ChatMessage } from "./chat.ts";
 import type { RoundReport } from "./round.ts";
@@ -169,7 +170,16 @@ export function startControlServer(o: ControlServerOptions) {
           scenePort: o.scenePort,
           wsPort: o.wsPort,
           ranges: { ...RANGES, bpm: [catalog.BPM_MIN, catalog.BPM_MAX] },
-          catalog: { estelita: catalog.ESTELITA, timesOfDay: catalog.TIMES_OF_DAY, genres: catalog.GENRES, vibes: catalog.VIBES, genreLabels: catalog.GENRE_LABELS, vibeLabels: catalog.VIBE_LABELS },
+          catalog: {
+            estelita: catalog.ESTELITA,
+            timesOfDay: catalog.TIMES_OF_DAY,
+            genres: catalog.GENRES,
+            vibes: catalog.VIBES,
+            genreLabels: catalog.GENRE_LABELS,
+            vibeLabels: catalog.VIBE_LABELS,
+            // Each genre's bpm range and the real tempo of one engine bpm (a bossa at 66 is ♩ = 132).
+            tempo: Object.fromEntries(catalog.GENRES.map((g: string) => [g, { range: genres.get(g).tempo.range, real: genres.realTempo(g, 1) }])),
+          },
           usage: usageNow(),
           ...(o.extraConfig?.() || {}),
           ...state(),

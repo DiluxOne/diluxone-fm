@@ -16,6 +16,7 @@ import type { UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
+import genres from "../scene/genres.js";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -175,7 +176,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let sheetMessage: SceneMessage | null = null;
   let trackTimer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
-  let again: { hint?: string } | null = null;
+  let again: { hint?: string; asked?: boolean } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
@@ -190,19 +191,24 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (options.composer) trackTimer = setTimeout(() => void newTrack(), musicSettings().trackMinutes * 60_000);
   }
 
-  async function newTrack(titleHint?: string) {
+  // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
+  async function newTrack(titleHint?: string, asked = false) {
     if (!options.composer) return;
     if (composing) {
-      again = { hint: titleHint ?? again?.hint };
+      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
       return;
     }
     composing = true;
     const music = { ...currentMusic() };
     const s = musicSettings();
-    events.emit("composing", { music, claude: brain.on && s.composer === "claude", at: Date.now() });
+    // Cost guard: Claude composes while someone is there (a chat message in the last chatWindowMinutes, or a
+    // compose asked from the control center); otherwise the generator writes the track.
+    const audience = asked || !s.claudeOnlyWithChat || Date.now() - lastChatAt < s.chatWindowMinutes * 60_000;
+    const claude = brain.on && audience;
+    events.emit("composing", { music, claude: claude && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
     try {
-      composition = await options.composer.compose(music, titleHint, { claude: brain.on });
+      composition = await options.composer.compose(music, titleHint, { claude });
     } finally {
       composing = false;
     }
@@ -222,7 +228,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (again) {
       const next = again;
       again = null;
-      void newTrack(next.hint);
+      void newTrack(next.hint, next.asked);
     }
   }
   const weather =
@@ -232,7 +238,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
           // A forced weather from the dev center wins over the real readings.
           if (!weatherOverride) socket.broadcast(reading);
         });
-  options.chat.start((message) => runner.receive(message));
+  // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
+  let lastChatAt = 0;
+  options.chat.start((message) => {
+    lastChatAt = Date.now();
+    runner.receive(message);
+  });
 
   // Claude on or off right now: by hand, by an override, or by the schedule.
   function checkBrain() {
@@ -308,7 +319,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       socket.broadcast(message as SceneMessage);
     },
     composeNow(titleHint) {
-      void newTrack(titleHint);
+      void newTrack(titleHint, true);
     },
     music: () => ({ manual: Boolean(manualMusic), ...currentMusic() }),
     setManualMusic(change) {
@@ -318,8 +329,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
         manualMusic = null;
         socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
       } else {
-        const { genre = before.genre, vibe = before.vibe, bpm = before.bpm } = change as { genre?: string; vibe?: string; bpm?: number };
-        manualMusic = { genre, vibe, bpm };
+        const { genre = before.genre, vibe = before.vibe, bpm } = change as { genre?: string; vibe?: string; bpm?: number };
+        // A new genre or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
+        manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm) };
         socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       }
       const after = currentMusic();
