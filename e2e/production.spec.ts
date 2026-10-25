@@ -1,6 +1,8 @@
 // Production mode (npm run control) on an emulated YouTube stream: viewers write in the fake YouTube chat, the
 // controller reads it like the real one, runs rounds with the (fake) brain, changes the scene and replies.
 import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
 
@@ -225,15 +227,31 @@ test("production refuses the development operations", async ({ browser }) => {
   expect(stderr).toMatch(/refusing to start/);
 });
 
-test("YouTube hiccups: an expired token and server errors do not lose messages", async () => {
-  await stack.youtube.fail("unauthorized");
-  await stack.youtube.fail("server-error", 2);
+test("the chat is read with streamList, not by polling, and the liveChatId is cached", async () => {
+  const stats = await stack.youtube.stats();
+  expect(stats.calls.stream).toBeGreaterThanOrEqual(1);
+  expect(stats.calls.list).toBe(0);
+  expect(stats.calls.broadcasts).toBe(1);
+  expect((await stack.config()).youtube.transport).toBe("stream");
+  const cache = JSON.parse(fs.readFileSync(path.join(stack.dataDir, "youtube-chat.json"), "utf8"));
+  expect(cache.liveChatId).toBe(stats.liveChatId);
+});
+
+test("YouTube hiccups: an expired token and a dropped stream do not lose messages", async () => {
+  await stack.youtube.revokeTokens();
+  await stack.youtube.dropStreams();
   await stack.chat([{ author: "@vuelta", text: "más olas" }]);
-  expect((await stack.config()).youtube.state).toBe("live");
+  await stack.youtube.fail("stream-unavailable", 1, "stream-open");
+  await stack.youtube.dropStreams();
+  await stack.chat([{ author: "@otra_vez", text: "que duerma estelita" }]);
+  const yt = (await stack.config()).youtube;
+  expect(yt.state).toBe("live");
+  expect(yt.transport).toBe("stream");
 });
 
 test("YouTube quota exhausted: the control center says so and the radio keeps playing", async () => {
-  await stack.youtube.fail("quota");
+  await stack.youtube.fail("quota", 1, "stream-open");
+  await stack.youtube.dropStreams();
   await until(async () => (await stack.config()).youtube.state === "quota-exhausted");
   await expect(stage()).toHaveAttribute("data-connected", "true");
   // The scene still runs on its own: its clock keeps ticking.

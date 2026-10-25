@@ -22,6 +22,8 @@ import {
   type Music,
   type OnScreenItem,
   type Scene,
+  replyProblem,
+  type ReplyProblem,
 } from "./validation.ts";
 
 export const ROUNDS_PER_HOUR = 20;
@@ -63,7 +65,8 @@ export type RoundReport = {
   usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
-  normalized?: string[]; // what the api engine trimmed to the schema's limits
+  normalized?: string[]; // what the api engine trimmed to the schema's limits, and a dropped reply
+  replyDropped?: ReplyProblem; // the reply was promotion or quoted a viewer: not posted, the round stands
   mode: SceneStatus;
 };
 
@@ -262,11 +265,14 @@ export class RoundRunner extends EventEmitter {
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
-    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    // A reply that would look like spam is dropped alone (a normalization, counted and recorded).
+    const replyDropped = decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
+    if (!replyDropped && decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    const replyNote = replyDropped ? { replyDropped, normalized: [...(spent.normalized || []), `chat_reply dropped (${replyDropped})`] } : {};
     this.#health.success();
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: visitors, planned } });
+    return this.#report({ ...base, ...spent, ...replyNote, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: visitors, planned } });
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
