@@ -27,7 +27,7 @@
       "required": ["waves", "estelita", "time_of_day"],
       "properties": {
         "waves": { "type": "number", "minimum": 0, "maximum": 1 },
-        "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping"] },
+        "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"] },
         "time_of_day": { "enum": ["auto", "day", "dusk", "night"] }
       }
     },
@@ -66,9 +66,18 @@
         "additionalProperties": false,
         "required": ["kind", "author", "name"],
         "properties": {
-          "kind": { "enum": ["greet", "play", "treat", "pet"] },
+          "kind": { "enum": ["greet", "play", "treat", "pet", "play_friend"] },
           "author": { "type": "string", "maxLength": 60 },
           "name": { "type": "string", "maxLength": 20 },
+          "friend": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "maxLength": 20 },
+              "breed": { "enum": ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"] },
+              "color": { "enum": ["black", "brown", "chocolate", "golden", "cream", "white", "grey"] }
+            }
+          },
           "look": {
             "type": "object",
             "additionalProperties": false,

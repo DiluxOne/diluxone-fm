@@ -215,7 +215,9 @@ export class RoundRunner extends EventEmitter {
     const summary = summarize(accepted);
     // How many different people asked to visit her decides what happens on the beach (the brain fills names).
     const requesters = requestersOf(accepted);
-    const tier = tierFor(requesters.length);
+    // Bringing a dog friend is its own thing: it never makes a group or a crowd.
+    const visitors = requesters.filter((r) => r.kind !== "play_friend").length;
+    const tier = tierFor(visitors);
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
@@ -227,7 +229,7 @@ export class RoundRunner extends EventEmitter {
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
       // Visits to Estelita: what this round's number of requesters makes happen, who is on the beach now, who
       // waits, how many more can join, and who had the last turn (never twice in a row).
-      visits: { tier, requesters: requesters.length, ...this.visits(), last_author: this.#visits.lastAuthor },
+      visits: { tier, requesters: visitors, ...this.visits(), last_author: this.#visits.lastAuthor },
     };
 
     const result = await this.#deps.brain(input);
@@ -262,7 +264,7 @@ export class RoundRunner extends EventEmitter {
     this.#health.success();
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: requesters.length, planned } });
+    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: visitors, planned } });
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).

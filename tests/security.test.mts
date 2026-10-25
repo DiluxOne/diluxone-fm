@@ -16,7 +16,7 @@ test("every event type has a severity and a Spanish label", () => {
     assert.ok(["info", "warn", "high"].includes(t.severity), type);
     assert.ok(t.label.length > 3, type);
   }
-  for (const type of ["injection", "spam_link", "blocked_author", "blocked_word", "flood", "brain_rejected", "hourly_cap", "reply_cap", "usage_limit", "harm", "auto_block", "insult", "threat", "sexual", "admin_login", "admin_settings", "admin_block_added", "admin_block_removed", "auth_failure", "db_size"]) {
+  for (const type of ["injection", "spam_link", "blocked_author", "blocked_word", "flood", "brain_rejected", "hourly_cap", "reply_cap", "usage_limit", "harm", "auto_block", "abuse", "insult", "threat", "sexual", "admin_login", "admin_settings", "admin_block_added", "admin_block_removed", "auth_failure", "db_size"]) {
     assert.ok(EVENT_TYPES[type], `missing ${type}`);
   }
 });
@@ -34,6 +34,8 @@ test("a round's filtered messages become security events, with the offending tex
         { message: msg("@vale", "cumbia"), reason: "repeat" },
         { message: msg("@x", ""), reason: "empty" },
         { message: msg("@malo", "pegale a estelita"), reason: "harm" },
+        { message: msg("@hater", "matate"), reason: "abuse" },
+        { message: msg("@perv", "poné porno"), reason: "sexual" },
       ],
       struck: ["@malo"],
     }),
@@ -41,7 +43,10 @@ test("a round's filtered messages become security events, with the offending tex
   );
   const items = s.security.page({ from: "2026-10-24", to: "2026-10-24" }).items;
   const byType = Object.fromEntries(items.map((e) => [e.type, e]));
-  assert.deepEqual(Object.keys(byType).sort(), ["auto_block", "blocked_author", "blocked_word", "harm", "injection", "spam_link"]);
+  assert.deepEqual(Object.keys(byType).sort(), ["abuse", "auto_block", "blocked_author", "blocked_word", "harm", "injection", "sexual", "spam_link"]);
+  // The wider chat filter's drops (insults and threats, sexual content) are on the record too.
+  assert.deepEqual([byType.abuse.severity, byType.abuse.actor, byType.abuse.excerpt], ["high", "@hater", "matate"]);
+  assert.deepEqual([byType.sexual.severity, byType.sexual.actor, byType.sexual.excerpt], ["high", "@perv", "poné porno"]);
   assert.equal(byType.injection.severity, "high");
   assert.equal(byType.injection.actor, "@tincho");
   assert.equal(byType.injection.message, byType.injection.excerpt);

@@ -8,7 +8,7 @@
 // the next rounds; the pool and the line of planned visits are capped. Planned visits go to the scene one at
 // a time, at least GAP_MS apart.
 import { normalize } from "./filter.ts";
-import { sanitizeName, type Interaction, type InteractionKind, type Look } from "./validation.ts";
+import { sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
 
 export const GAP_MS = 30_000; // one visit takes 15–35 s on the beach; the next one waits
 export const POOL_MAX = 12;
@@ -17,11 +17,13 @@ export const GROUP_MAX = 4;
 export const GROUP_FROM = 3;
 export const CROWD_FROM = 7;
 export const CROWD_NAMES = 3;
+export const FRIENDS_MAX = 3; // viewers waiting to bring a dog friend (a play session lasts minutes)
 
 export type Tier = "none" | "individual" | "group" | "crowd";
-export type Requester = { author: string; kind: InteractionKind; name: string; look?: Look };
+export type Requester = { author: string; kind: InteractionKind; name: string; look?: Look; friend?: Friend };
 export type SceneVisit =
-  | { kind: InteractionKind; name: string; look?: Look }
+  | { kind: Exclude<InteractionKind, "play_friend">; name: string; look?: Look }
+  | { kind: "play_friend"; name: string; friend?: Friend }
   | { kind: "greet_group"; people: { name: string; look?: Look }[] }
   | { kind: "crowd_greet"; names: string[]; count: number };
 
@@ -34,6 +36,7 @@ export const WAITING_SHOWN = 8;
 function entry(v: SceneVisit): { kind: string; name: string } {
   if (v.kind === "greet_group") return { kind: v.kind, name: v.people.map((p) => p.name).join(", ") };
   if (v.kind === "crowd_greet") return { kind: v.kind, name: v.names.join(", ") };
+  if (v.kind === "play_friend") return { kind: v.kind, name: v.friend?.name ? `${v.name} con ${v.friend.name}` : v.name };
   return { kind: v.kind, name: v.name };
 }
 
@@ -46,6 +49,7 @@ export function tierFor(requesters: number): Tier {
 
 // What a visit request looks like, in Spanish, English and Portuguese (text without accents, lowercase).
 const KINDS: [InteractionKind, RegExp][] = [
+  ["play_friend", /\b(otr[oa] perr\w*|un amig[oa]|una amiga|amig[oa] perrun[oa]|mi perr[oa]|mi perrit[oa]|trae a|traigo a|traer a|another dog|other dog|a friend|dog friend|my dog|my puppy|bring \w+|outro cachorro|meu cachorro|minha cachorra|um amigo)\b/],
   ["treat", /\b(premio|premiecito|galletit[ao]s?|galletas?|comida|de comer|hueso|snack|treats?|biscuits?|cookies?|feed|petiscos?|biscoitos?|comidinha)\b/],
   ["play", /\b(jugar|juegue|jugamos|pelota|pelotita|frisbee|play with|fetch|ball|throw|brincar|bolinha)\b/],
   ["pet", /\b(mimos?|acariciar\w*|rascar\w*|panza|pancita|caricias?|pet|belly|rub|scratch|carinho|cocar|barriga)\b/],
@@ -78,6 +82,7 @@ export function requestersOf(messages: { author: string; text: string }[]): Requ
 
 export class VisitPlanner {
   #pool: Requester[] = [];
+  #friends: Requester[] = [];
   #line: SceneVisit[] = [];
   #lastAuthor: string | null = null;
   #nextAt = 0;
@@ -95,7 +100,7 @@ export class VisitPlanner {
   }
 
   snapshot(now: number): VisitLine {
-    const waiting = [...this.#line.map(entry), ...this.#pool.map((r) => ({ kind: r.kind, name: r.name }))].slice(0, WAITING_SHOWN);
+    const waiting = [...this.#line.map(entry), ...this.#pool.map((r) => ({ kind: r.kind, name: r.name })), ...this.#friends.map((r) => ({ kind: r.kind, name: r.name }))].slice(0, WAITING_SHOWN);
     return { now: this.#current && now < this.#nextAt ? entry(this.#current) : null, waiting, slots_left: POOL_MAX - this.#pool.length };
   }
 
@@ -118,23 +123,40 @@ export class VisitPlanner {
     for (const p of picks) if (!all.some((r) => r.author.toLowerCase() === p.author.toLowerCase())) all.push({ author: p.author, kind: p.kind, name: p.name });
     this.#refused = 0;
     for (const r of all) {
+      const pick = byAuthor.get(r.author.toLowerCase());
+      if ((pick ? pick.kind : r.kind) === "play_friend") {
+        // Someone bringing their dog: a short pool of their own; it never counts for groups or crowds.
+        const filled: Requester = { author: r.author, kind: "play_friend", name: pick ? pick.name : r.name, ...(pick?.friend && { friend: pick.friend }) };
+        const at = this.#friends.findIndex((x) => x.author.toLowerCase() === r.author.toLowerCase());
+        if (at >= 0) this.#friends[at] = filled;
+        else if (this.#friends.length < FRIENDS_MAX) this.#friends.push(filled);
+        else this.#refused++;
+        continue;
+      }
       const key = r.author.toLowerCase();
       if (this.#lastAuthor && key === this.#lastAuthor.toLowerCase()) continue;
-      const pick = byAuthor.get(key);
       const filled: Requester = pick ? { author: r.author, kind: pick.kind, name: pick.name, ...(pick.look && { look: pick.look }) } : r;
       const at = this.#pool.findIndex((x) => x.author.toLowerCase() === key);
       if (at >= 0) this.#pool[at] = { ...this.#pool[at], ...filled }; // keeps their place
       else if (this.#pool.length < POOL_MAX) this.#pool.push(filled);
       else this.#refused++; // a full pool takes nobody new
     }
-    if (!this.#pool.length || this.#line.length >= LINE_MAX) return [];
-
     const planned: SceneVisit[] = [];
+    // One play session in the line at a time.
+    if (this.#friends.length && this.#line.length < LINE_MAX && !this.#line.some((v) => v.kind === "play_friend")) {
+      const r = this.#friends.shift() as Requester;
+      planned.push({ kind: "play_friend", name: r.name, ...(r.friend && { friend: r.friend }) });
+    }
+    if (!this.#pool.length || this.#line.length + planned.length >= LINE_MAX) {
+      this.#line.push(...planned);
+      return planned;
+    }
+
     const person = (r: Requester) => ({ name: r.name, ...(r.look && { look: r.look }) });
     if (tier === "crowd") {
       const names = [...new Set(this.#pool.map((r) => r.name))].slice(0, CROWD_NAMES); // "fan1" and "fan2" are both "fan"
       // Everyone waiting is greeted, the ones the full pool could not take included.
-      const everyone = new Set([...this.#pool, ...all].map((r) => r.author.toLowerCase()));
+      const everyone = new Set([...this.#pool, ...all.filter((r) => r.kind !== "play_friend")].map((r) => r.author.toLowerCase()));
       planned.push({ kind: "crowd_greet", names, count: Math.max(0, everyone.size - names.length) });
       this.#pool = [];
     } else if (tier === "group" && this.#pool.length >= 2) {
@@ -142,7 +164,7 @@ export class VisitPlanner {
     } else {
       while (planned.length < 2 && this.#pool.length && this.#line.length + planned.length < LINE_MAX) {
         const r = this.#pool.shift() as Requester;
-        planned.push({ kind: r.kind, ...person(r) });
+        planned.push({ kind: r.kind as Exclude<InteractionKind, "play_friend">, ...person(r) });
         this.#lastAuthor = r.author;
       }
     }
