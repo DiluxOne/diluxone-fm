@@ -23,6 +23,9 @@ test("accepts the scene's activity lines and its control state, nothing else", (
   const withPose = { ...state, estelita: { ...state.estelita, pose: "asleep" } };
   assert.deepEqual(validateSceneReport(withPose), withPose);
   assert.equal(validateSceneReport({ ...state, estelita: { ...state.estelita, pose: 3 } }), null);
+  // A track line says which track it is about.
+  assert.deepEqual(validateSceneReport({ type: "activity", kind: "track_started", text: "Empezó el tema 5", track: 5 }), { type: "activity", kind: "track_started", text: "Empezó el tema 5", track: 5 });
+  assert.equal(validateSceneReport({ type: "activity", kind: "track_started", text: "x", track: "5" }), null);
   assert.equal(validateSceneReport({ type: "round" }), null);
   assert.equal(validateSceneReport("hola"), null);
 });

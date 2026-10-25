@@ -5,17 +5,25 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import dev from "../scene/dev.js";
-import { createBrain, type Brain } from "./brain.ts";
+import { runBench, type BenchOptions } from "./bench.ts";
+import { createConfiguredBrain, type Brain } from "./brain.ts";
 import { SimulatedChat } from "./chat.ts";
 import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
+import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
+import { loadEnvLocal } from "./env-local.ts";
 import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
+import { Storage } from "./storage.ts";
+import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
+
+// A git-ignored .env.local on the laptop may hold ANTHROPIC_API_KEY for the api engine; it never overrides the shell.
+loadEnvLocal(path.join(import.meta.dirname, ".."));
 
 // Development is opted into here, and only here; an environment that says production stops it cold.
 let mode;
@@ -43,25 +51,41 @@ const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")
   stdio: "inherit",
 });
 
+// How Claude is reached (claude-code or api engine, model, effort, billing), changed live from Laboratorio.
+let engine: EngineSettings = engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
-const realBrain = createBrain({ promptFile: path.join(ROOT, "prompts/round.md"), schemaFile: path.join(ROOT, "schema/round.schema.json") });
+const realBrain = createConfiguredBrain({
+  promptFile: path.join(ROOT, "prompts/round.md"),
+  schemaFile: path.join(ROOT, "schema/round.schema.json"),
+  mode,
+  config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
+});
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
-const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
+// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
+const storage = Storage.open(path.join(dataDir, "diluxone.db"));
+storage.importStatsDir(path.join(dataDir, "stats"));
+const usage = new UsageLog({ store: storage.dailyStore() });
+useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.
 let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
-const composer = claudeComposer(ROOT, () => musicSettings);
+const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
-const compositions: (Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string })[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode, composer, musicSettings: () => musicSettings });
+type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
+const compositions: CompositionLine[] = [];
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
-const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions });
+// `composing`: what the composer is writing right now (the Música tab shows it busy until the scene confirms).
+let composing: { music: unknown; claude: boolean; at: number } | null = null;
+// The cost benchmark ("Medir costos" in Laboratorio): one run at a time, its last result kept.
+let bench: { running: boolean; result: unknown; error: string | null } = { running: false, result: null, error: null };
+const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions, composing, engine, apiKey: Boolean(env.ANTHROPIC_API_KEY), bench });
 
 const control = startControlServer({
   mode,
@@ -71,6 +95,7 @@ const control = startControlServer({
   wsPort,
   controller,
   usage,
+  storage,
   chat,
   chatInfo: { source: "simulated", connected: true },
   extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
@@ -118,7 +143,9 @@ const control = startControlServer({
           json(400, { error: "invalid dev command" });
           return true;
         }
-        controller.sendToScene(command);
+        // The music "a mano" goes through the controller: it composes for it and forwards it to the scene.
+        if (command.command === "music") controller.setManualMusic(command);
+        else controller.sendToScene(command);
         json(200, { ok: true });
         return true;
       }
@@ -135,6 +162,46 @@ const control = startControlServer({
         if (compose === true) controller.composeNow();
         push("state", control.state());
         json(200, control.state());
+        return true;
+      }
+
+      case "POST /api/engine": {
+        // How Claude is reached: engine, billing, models, effort, thinking. Applies on the next call.
+        const checked = validateEngineSettings(await readBody(), engine, mode);
+        if (!checked.ok) {
+          json(400, { error: checked.errors.join("; ") });
+          return true;
+        }
+        engine = checked.settings;
+        push("state", control.state());
+        json(200, control.state());
+        return true;
+      }
+
+      case "POST /api/bench": {
+        // Measure costs with real calls: compositions and rounds per engine, with a spend cap.
+        if (bench.running) {
+          json(409, { error: "a benchmark is already running" });
+          return true;
+        }
+        const body = await readBody();
+        const options: BenchOptions = {
+          root: ROOT,
+          mode,
+          engines: Array.isArray(body.engines) ? body.engines : ["claude-code", "api"],
+          tracks: Number(body.tracks) || 3,
+          roundsPerPreset: Number(body.rounds) || 2,
+          maxUsd: Number(body.maxUsd) || 1,
+          engineSettings: engine,
+          outDir: path.join(dataDir, "bench"),
+        };
+        bench = { running: true, result: null, error: null };
+        push("state", control.state());
+        runBench(options)
+          .then((result) => (bench = { running: false, result: result.summary, error: null }))
+          .catch((err) => (bench = { running: false, result: null, error: String(err?.message || err) }))
+          .finally(() => push("state", control.state()));
+        json(202, { started: true });
         return true;
       }
 
@@ -179,11 +246,22 @@ const control = startControlServer({
   },
 });
 
+controller.on("composing", (c: { music: unknown; claude: boolean; at: number }) => {
+  composing = c;
+  control.push("composing", c);
+});
 controller.on("composition", (c: Composition & { number: number; at: number }) => {
   const { sheet, ...rest } = c;
-  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  composing = null;
+  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe, summary: { key: sheet.key, mode: sheet.mode, instruments: sheet.instruments, sections: sheet.sections.map((s) => `${s.name}${s.bars}`).join(" "), chords: (sheet.sections.find((s) => s.name === "A") || sheet.sections[0])?.chords.join(" ") } });
   if (compositions.length > COMPOSITIONS) compositions.shift();
   control.push("composition", compositions.at(-1));
+});
+// The scene says whether the track started or was dropped (it did not fit what plays).
+controller.on("track_result", (r: { number: number | null; started: boolean; text: string; at: number }) => {
+  const line = compositions.find((c) => c.number === r.number);
+  if (line) Object.assign(line, { started: r.started, startedAt: r.at, note: r.text });
+  control.push("track_result", r);
 });
 
 // Audience counters, once a second while it runs and once more when it stops.

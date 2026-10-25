@@ -52,6 +52,10 @@
         return e.manual ? `Estelita: a mano · ${STATES[e.state] || e.state}` : "Estelita: automático";
       case "music":
         return e.manual ? `Música: a mano · ${GENRES[e.genre]} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
+      case "track_started":
+        return `Empezó el tema ${e.track} «${e.title}» (${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe})`;
+      case "track_skipped":
+        return `Tema ${e.track} «${e.title}» descartado: es ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} y suena ${GENRES[e.playing.genre] || e.playing.genre} ${VIBES[e.playing.vibe] || e.playing.vibe}`;
       case "clock":
         return e.hour === null ? "Reloj: hora real" : `Reloj: forzado a las ${Math.floor(e.hour)}:${e.hour % 1 ? "30" : "00"}${e.speed > 1 ? ` (×${e.speed})` : ""}`;
       case "visit": {

@@ -3,6 +3,7 @@
 // (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
 // on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { autopilotState } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
@@ -10,9 +11,10 @@ import type { Composer, Composition } from "./composer.ts";
 import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
+import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
-import type { UsageLog } from "./usage.ts";
+import type { Storage } from "./storage.ts";
+import { argentinaDate, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
@@ -26,11 +28,15 @@ export type ControllerOptions = {
   maxPerHour: number;
   settings?: SettingsStore;
   usage?: UsageLog;
+  storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
+  backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (Azure Blob, iteration 2)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   // Writes the track sheets; without it the scene's own generator does (standalone).
   composer?: Composer;
   musicSettings?: () => MusicSettings;
+  // Where security events go (the store keeps them 30 days); without it they are only logged.
+  recordSecurityEvent?: (event: SecurityEvent) => void;
   log?: (line: string) => void;
 };
 
@@ -52,6 +58,11 @@ export type Controller = EventEmitter & {
   setWeather(weather: Omit<Weather, "type"> | null): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
+  // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
+  music(): { manual: boolean; genre: string; vibe: string; bpm: number };
+  // Development only: the dev center holds the music "a mano" (or gives it back with auto). The controller
+  // keeps it, composes for it and tells the scene, so the sheet and the scene always agree.
+  setManualMusic(change: { auto: true } | { genre?: string; vibe?: string; bpm?: number }): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
@@ -64,6 +75,7 @@ export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
 export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
+const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 
 export function logLine(report: RoundReport): string {
@@ -107,6 +119,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
       for (const message of runner.snapshot()) send(message);
+      // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
+      if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       if (sheetMessage) send(sheetMessage);
       const reading = weatherOverride || weather?.last();
       if (reading) send(reading);
@@ -114,16 +128,29 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     // Development only: what happens on the beach ("activity") and who controls what ("scene").
     (report) => {
-      if (mode === "development") events.emit(report.type === "activity" ? "activity" : "scene", report);
+      if (mode !== "development") return;
+      events.emit(report.type === "activity" ? "activity" : "scene", report);
+      // The scene says whether the sheet we sent started or did not fit what it plays.
+      if (report.type === "activity" && (report.kind === "track_started" || report.kind === "track_skipped")) {
+        events.emit("track_result", { number: report.track ?? null, started: report.kind === "track_started", text: report.text, at: Date.now() });
+      }
     },
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay),
+      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
+        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+      ),
       maxPerHour: current.rounds.maxPerHour,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
+      recordSecurityEvent: (event) => {
+        if (fresh !== runner) return;
+        if (options.recordSecurityEvent) options.recordSecurityEvent(event);
+        else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason, author: event.author } }));
+        events.emit("security", event);
+      },
       block: (author) => {
         const list = current.moderation.blockedAuthors;
         if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
@@ -134,12 +161,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedAuthors: current.moderation.blockedAuthors,
         blockedWords: current.moderation.blockedWords,
       }),
-      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void newTrack(change.titleHint) } : {}),
+      // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
+      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void (manualMusic || newTrack(change.titleHint)) } : {}),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
       log(logLine(report));
       options.usage?.record(report);
+      if (options.storage) {
+        options.storage.recordRound(report);
+        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
+      }
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
     });
@@ -165,9 +197,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let again: { hint?: string } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
-  // The music the scene is playing: the latest round's, or the autopilot's choice for the hour before the first
-  // round, while Claude is off and on autopilot.
-  const currentMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
+  // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
+  let manualMusic: { genre: string; vibe: string; bpm: number } | null = null;
+  // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
+  // for the hour before the first round, while Claude is off and on autopilot.
+  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
+  const currentMusic = () => manualMusic || decidedMusic();
 
   function scheduleTrack() {
     clearTimeout(trackTimer);
@@ -182,6 +217,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     composing = true;
     const music = { ...currentMusic() };
+    const s = musicSettings();
+    events.emit("composing", { music, claude: brain.on && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
     try {
       composition = await options.composer.compose(music, titleHint, { claude: brain.on });
@@ -225,6 +262,25 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (changed) events.emit("brain", brain);
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
+
+  // Once per Argentina day (and at start): old records go, the file's size is checked, and a backup is taken.
+  let dailyOn = "";
+  function daily() {
+    const storage = options.storage;
+    const today = argentinaDate(Date.now());
+    if (!storage || dailyOn === today) return;
+    dailyOn = today;
+    const removed = storage.prune(current.retention);
+    if (removed.rounds + removed.security + removed.audit + removed.daily) log(JSON.stringify({ pruned: removed }));
+    storage.checkSize(current.storage.warnMb);
+    if (storage.file === ":memory:") return;
+    storage
+      .dailyBackup({ dir: path.join(path.dirname(storage.file), "backups"), keep: current.storage.backupsKept, upload: options.backupUpload })
+      .then((b) => b && log(JSON.stringify({ backup: b })))
+      .catch((err) => log(JSON.stringify({ backupError: String(err) })));
+  }
+  daily();
+  const pruneTimer = setInterval(daily, PRUNE_CHECK_MS);
   const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
 
   // Once a minute, for the daily summary: what plays and who decides. Off or on autopilot, the scene plays the
@@ -292,6 +348,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
     composeNow(titleHint) {
       void newTrack(titleHint);
     },
+    music: () => ({ manual: Boolean(manualMusic), ...currentMusic() }),
+    setManualMusic(change) {
+      devOnly("setManualMusic");
+      const before = currentMusic();
+      if ("auto" in change && change.auto) {
+        manualMusic = null;
+        socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
+      } else {
+        const { genre = before.genre, vibe = before.vibe, bpm = before.bpm } = change as { genre?: string; vibe?: string; bpm?: number };
+        manualMusic = { genre, vibe, bpm };
+        socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
+      }
+      const after = currentMusic();
+      if (after.genre !== before.genre || after.vibe !== before.vibe) void newTrack();
+    },
     setWeather(next) {
       devOnly("setWeather");
       weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
@@ -304,6 +375,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
     reset() {
       devOnly("reset");
+      manualMusic = null;
       runner = createRunner();
       socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
       for (const message of runner.snapshot()) socket.broadcast(message);
@@ -316,6 +388,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clearTimeout(timer);
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
+      clearInterval(pruneTimer);
       clearInterval(visitsTimer);
       clearInterval(minuteTimer);
       weather?.stop();

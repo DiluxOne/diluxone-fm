@@ -1,4 +1,5 @@
-// On-air text, kept quiet: the logo and one small "En vivo · Mar de Ajó · time · weather" line stay; the rest
+// On-air text, kept quiet: the logo and one small "En vivo · Mar de Ajó · time · weather · respuestas por IA" line
+// stay (with the weather's source under it while the weather shows); the rest
 // shows only at moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat
 // or the brain goes in with textContent, never innerHTML.
 (function (root) {
@@ -8,7 +9,7 @@
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      clock: $("clock"), weather: $("weather"),
+      clock: $("clock"), weather: $("weather"), weatherCredit: $("weather-credit"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
       greetings: $("greetings"),
     };
@@ -127,6 +128,7 @@
       },
       weather(w) {
         setText(el.weather, ` · ${w.temperature} °C ${w.description}`);
+        if (el.weatherCredit) el.weatherCredit.hidden = false;
       },
       nap(on) {
         strip.nap(on, Date.now());
