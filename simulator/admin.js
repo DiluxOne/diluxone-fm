@@ -12,6 +12,7 @@
   const SECURITY_TYPES = { manipulation: "Manipulación", spam: "Spam o links", blocked: "Bloqueado", access: "Acceso", settings: "Ajustes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
+  const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
 
   let app = null;
   let current = null; // the page on screen
@@ -23,7 +24,7 @@
     const head = el("div", "card-head");
     const badge = el("span", `badge ${tone || ""}`);
     badge.append(el("span", "dot"), document.createTextNode(value));
-    head.append(el("h3", "", title), badge);
+    head.append(el("h2", "", title), badge);
     card.append(head);
     if (detail) card.append(el("p", "muted", detail));
     if (!href) return card;
@@ -55,7 +56,7 @@
       cards.push(healthCard("Consumo hoy", `${n(t.brainCalls)} rondas`, `${n(read)} tokens leídos · ${n(t.outputTokens)} escritos · equivale a ${usd(t.costUsd)}.`, "info", "#/costos"));
     }
     const v = s.visits;
-    if (v) cards.push(healthCard("Visitas", v.now ? `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
+    if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima ronda", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), s.lastReport && s.lastReport.round ? `Última: ronda ${s.lastReport.round}.` : "Todavía no hubo rondas.", "", "#/registros"));
 
     box.replaceChildren(...cards);
@@ -66,7 +67,7 @@
   function renderPreview() {
     const box = $("home-preview");
     const head = el("div", "card-head");
-    head.append(el("h3", "", "Vista previa"));
+    head.append(el("h2", "", "Vista previa"));
     head.append(ui.button(previewOn ? "Ocultar" : "Mostrar", () => {
       previewOn = !previewOn;
       renderPreview();
@@ -261,6 +262,10 @@
   function renderAccount() {
     const a = accountState;
     if (!a) return;
+    // Production offers only the API: Anthropic's terms ask for it for public services.
+    const production = !app.state.dev;
+    document.querySelector('[data-billing="subscription"]').hidden = production;
+    $("account-why").hidden = !production;
     $("account-now").textContent = `En uso: ${BILLING[a.billing]}`;
     $("account-now").className = "badge ok";
     for (const b of document.querySelectorAll("[data-billing]")) b.setAttribute("aria-checked", String(b.dataset.billing === a.billing));
@@ -298,12 +303,12 @@
       $("account-confirm").hidden = true;
       if (res.error) return;
       ui.toast(`Cuenta: ${BILLING[pendingBilling]}`);
-      accountState = await api.account();
+      accountState = await api.account(app.state.config.mode);
       renderAccount();
     });
   }
   async function loadAccount() {
-    accountState = await api.account().catch(() => null);
+    accountState = await api.account(app.state.config.mode).catch(() => null);
     renderAccount();
   }
 
@@ -344,7 +349,7 @@
       ],
       rows: data.items,
       empty: data.stub ? "Todavía no hay registro de seguridad." : "Nada en este período.",
-      onRow: (r) => ui.drawer("Evento de seguridad", [kvList([["Fecha y hora", ui.dateTime(r.at)], ["Gravedad", (SEVERITY[r.severity] || [r.severity])[0]], ["Tipo", SECURITY_TYPES[r.type] || r.type], ["Quién", r.actor]]), el("p", "", r.message), el("h4", "", "Detalle"), code(r.details)]),
+      onRow: (r) => ui.drawer("Evento de seguridad", [kvList([["Fecha y hora", ui.dateTime(r.at)], ["Gravedad", (SEVERITY[r.severity] || [r.severity])[0]], ["Tipo", SECURITY_TYPES[r.type] || r.type], ["Quién", r.actor]]), el("p", "", r.message), el("h3", "", "Detalle"), code(r.details)]),
       page,
       pageSize: data.pageSize || api.PAGE_SIZE,
       total: data.total,
@@ -389,10 +394,10 @@
         ["Tokens escritos", r.outputTokens == null ? "—" : n(r.outputTokens)],
         ["Equivale a (API)", r.costUsd == null ? "—" : usd(r.costUsd, 4)],
       ]),
-      el("h4", "", "Resultado"),
+      el("h3", "", "Resultado"),
       el("p", "", outcome(r)),
     ];
-    if (r.chatReply) nodes.push(el("h4", "", "El bot escribió en el chat"), el("p", "", r.chatReply));
+    if (r.chatReply) nodes.push(el("h3", "", "El bot escribió en el chat"), el("p", "", r.chatReply));
     const groups = (r.decision && r.decision.groups) || [];
     if (groups.length) {
       const list = el("ul", "groups");
@@ -401,14 +406,14 @@
         li.append(el("span", g.applied ? "applied" : "", `${g.applied ? "✔ " : ""}${g.request}${g.note ? ` — ${g.note}` : ""}`), el("span", "muted", `${g.votes} voto${g.votes === 1 ? "" : "s"}`));
         list.append(li);
       }
-      nodes.push(el("h4", "", "Lo que pidió el público, agrupado"), list);
+      nodes.push(el("h3", "", "Lo que pidió el público, agrupado"), list);
     }
     if (r.dropped && r.dropped.length) {
       const counts = {};
       for (const d of r.dropped) counts[d.reason] = (counts[d.reason] || 0) + 1;
-      nodes.push(el("h4", "", "Filtrados"), el("p", "", Object.entries(counts).map(([k, v]) => `${v} ${REASONS[k] || k}`).join(" · ")));
+      nodes.push(el("h3", "", "Filtrados"), el("p", "", Object.entries(counts).map(([k, v]) => `${v} ${REASONS[k] || k}`).join(" · ")));
     }
-    nodes.push(el("h4", "", "Lo que recibió Claude"), code(r.input), el("h4", "", "Lo que decidió Claude"), code(r.decision));
+    nodes.push(el("h3", "", "Lo que recibió Claude"), code(r.input), el("h3", "", "Lo que decidió Claude"), code(r.decision));
     ui.drawer(r.round ? `Ronda ${r.round}` : "Ronda salteada", nodes);
   }
   let roundsPage = 1;
@@ -494,7 +499,7 @@
   };
   function statCard(title, rows) {
     const card = el("div", "card");
-    card.append(el("h3", "", title), kvList(rows));
+    card.append(el("h2", "", title), kvList(rows));
     return card;
   }
   async function loadStats(range) {
@@ -794,7 +799,7 @@
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
       if (current === "inicio") {
-        const next = [...$("home-cards").querySelectorAll("h3")].find((h) => h.textContent === "Próxima ronda");
+        const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima ronda");
         if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());
       }
     });
