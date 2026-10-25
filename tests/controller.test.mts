@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -10,15 +10,32 @@ import { freePorts } from "./helpers/free-ports.mjs";
 const PORTS = await freePorts(4);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
+// Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
+// a socket left open keeps the test file running forever.
+const sockets = new Set<WebSocket>();
+afterEach(() => {
+  for (const ws of sockets) ws.terminate();
+  sockets.clear();
+});
+
 function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    sockets.add(ws);
     const messages: any[] = [];
     ws.on("message", (data) => messages.push(JSON.parse(String(data))));
     ws.on("open", () => resolve({ messages, close: () => ws.close() }));
   });
 }
 const settle = () => new Promise((r) => setTimeout(r, 80));
+// The countdown the scene gets is the seconds left until the next round: on a loaded machine a second may
+// already have passed when it is computed.
+const countdown = (messages: any[]) => messages.filter((m) => m.type === "next_round").at(-1);
+function assertFullCountdown(messages: any[], seconds: number) {
+  const last = countdown(messages);
+  assert.equal(last?.type, "next_round");
+  assert.ok(last.seconds <= seconds && last.seconds >= seconds - 2, `a full countdown of ${seconds} s, got ${last.seconds}`);
+}
 
 test("dev controls: weather override, round settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
@@ -44,7 +61,7 @@ test("dev controls: weather override, round settings and messages to the scene",
     assert.equal(controller.settings().roundSeconds, 60);
     assert.equal(controller.settings().maxPerHour, 60);
     assert.ok(controller.nextAt() > before);
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 60 });
+    assertFullCountdown(scene.messages, 60);
 
     assert.throws(() => controller.configure({ roundSeconds: 1 }));
     assert.throws(() => controller.configure({ maxPerHour: 0 }));
@@ -108,7 +125,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     // The scene hears it: a reset command, the fresh state and a full countdown.
     assert.ok(scene.messages.some((m) => m.type === "dev" && m.command === "reset"));
     assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 120 });
+    assertFullCountdown(scene.messages, 120);
 
     // Counting starts over: the next round is round 1 again and the bot replies.
     fail = false;
@@ -231,7 +248,7 @@ test("control center settings apply live: Claude off, overrides, round length an
     settings.update({ rounds: { roundSeconds: 90 } });
     await settle();
     assert.equal(controller.settings().roundSeconds, 90);
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 90 });
+    assertFullCountdown(scene.messages, 90);
     scene.close();
   } finally {
     controller.close();
