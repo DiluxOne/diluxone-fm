@@ -45,10 +45,10 @@ test("tips never repeat twice in a row", () => {
 test("a round result interrupts a tip and shows for about 10 seconds", () => {
   const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
   assert.equal(strip.current(T0 + 1000).kind, "tip");
-  strip.round(3, "ganó la cumbia", T0 + 2000);
+  strip.round("ganó la cumbia", T0 + 2000);
   assert.deepEqual(
     { kind: strip.current(T0 + 2000).kind, text: strip.current(T0 + 2000).text },
-    { kind: "round", text: "Ronda 3 · ganó la cumbia" },
+    { kind: "round", text: "ganó la cumbia" },
   );
   assert.equal(strip.current(T0 + 11_000).kind, "round");
   assert.equal(strip.current(T0 + 12_500), null);
@@ -64,17 +64,17 @@ test("a new track is announced, then the strip hides again", () => {
 
 test("queued messages wait their turn; a stale track is dropped", () => {
   const strip = ticker.createStrip({ start: T0, tips });
-  strip.round(1, "más olas", T0);
+  strip.round("más olas", T0);
   strip.track("♪ Bossa tranqui · Siesta en el médano", T0 + 1000);
   assert.equal(strip.current(T0 + 5000).kind, "round");
   const next = strip.current(T0 + 12_000);
   assert.equal(next && next.kind, "track");
 
   const late = ticker.createStrip({ start: T0, tips });
-  late.round(1, "a", T0);
+  late.round("a", T0);
   late.track("♪ old", T0);
-  late.round(2, "b", T0 + 9000); // keeps the strip busy
-  late.round(3, "c", T0 + 18_000);
+  late.round("b", T0 + 9000); // keeps the strip busy
+  late.round("c", T0 + 18_000);
   const kinds = timeline(late, T0, 60).filter(Boolean).map((k) => k.split(":")[0]);
   assert.ok(!kinds.includes("track"), "a track announcement older than 20 s is not shown");
 });
@@ -92,7 +92,7 @@ test("the nap note shows when the brain goes down, and again every few minutes",
 
 test("clearing the strip empties it", () => {
   const strip = ticker.createStrip({ start: T0, tips });
-  strip.round(1, "x", T0);
+  strip.round("x", T0);
   strip.clear();
   assert.equal(strip.current(T0 + 1000), null);
 });
@@ -169,7 +169,7 @@ test("tips are short, one example in quotes, about real things to ask for", () =
 
 test("Estelita greeting the audience takes the strip right away, for a few seconds", () => {
   const s = ticker.createStrip({ start: 0, tips: () => "tip" });
-  s.round(4, "¡Estelita saluda a todos!", 1000);
+  s.round("¡Estelita saluda a todos!", 1000);
   s.visit("Estelita saluda a Ana, Leo, Caro y 9 más", 3000);
   assert.equal(s.current(3000).text, "Estelita saluda a Ana, Leo, Caro y 9 más");
   assert.equal(s.current(10_900).kind, "visit");

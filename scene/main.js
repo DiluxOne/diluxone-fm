@@ -139,7 +139,7 @@
     if (m.type === "round") {
       state.roundSeen = true;
       applyExternal(m);
-      overlay.round(m.round, m.screen);
+      overlay.round(m.screen);
       mirror({ round: String(m.round) });
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
@@ -294,7 +294,7 @@
   });
 
   if (params.get("demo") === "1") {
-    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
+    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ganaron las olas" });
     onMessage({ type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba" }, { author: "@caro", text: "saludos desde Rosario" }] });
     state.autopilotEnabled = false;
   }
