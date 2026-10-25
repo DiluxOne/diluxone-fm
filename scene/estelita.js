@@ -33,28 +33,29 @@
   const NECK_LENGTH = 20;
 
   // Body cross-sections along the spine: [s, center height, vertical radius, lateral radius], hip at s = 0.
-  // Deep chest, tucked waist, sloping croup.
+  // Deep chest, tucked waist, sloping croup. The forechest in front of the front legs is shallow, as in her
+  // photos (docs/estelita/): a sighthound's brisket, not a round bulge.
   const SECTION_KEYS = [
     [-16, 3, 10, 11], [-8, 4, 13.5, 13], [2, 7, 13, 12], [10, 8, 12, 10], [18, 7, 13, 10.5], [26, 4.5, 15.5, 11.5],
-    [34, 1.5, 18.5, 13], [42, -1.5, 21.5, 14], [50, -3, 24, 15], [58, -3, 25.5, 15.5], [66, -1, 24.5, 15.5],
-    [72, 1.5, 22, 14.5], [77, 3.5, 17.5, 13], [81, 5, 11, 10],
+    [34, 1.5, 18.5, 13], [42, -1.5, 21.5, 14], [50, -3, 24, 15], [58, -3, 25.5, 15.5], [66, 0, 22, 15],
+    [72, 2.5, 17.5, 14], [77, 4.5, 12, 12.5], [81, 6, 7, 10],
   ];
-  const SECTIONS = (() => {
-    const out = [];
-    for (let s = -16; s <= 81; s += 3) {
-      let i = 0;
-      while (i < SECTION_KEYS.length - 2 && SECTION_KEYS[i + 1][0] < s) i++;
-      const a = SECTION_KEYS[i];
-      const b = SECTION_KEYS[i + 1];
-      const u = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0])));
-      const k = u * u * (3 - 2 * u);
-      out.push([s, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k]);
-    }
-    return out;
-  })();
+  // The cross-section at spine point s: [center height, vertical radius, lateral radius].
+  function sectionAt(s) {
+    let i = 0;
+    while (i < SECTION_KEYS.length - 2 && SECTION_KEYS[i + 1][0] < s) i++;
+    const a = SECTION_KEYS[i];
+    const b = SECTION_KEYS[i + 1];
+    const u = Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0])));
+    const k = u * u * (3 - 2 * u);
+    return [a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
+  }
+  const SECTIONS = [];
+  for (let s = -16; s <= 81; s += 3) SECTIONS.push([s, ...sectionAt(s)]);
+  const CHEST_CAP = 3.5; // how far the front of the chest rounds forward past the last section
 
-  // Speeds in units per second of her own frame (a unit is UNIT_M meters): a walk about 0.45 m/s, a slow trot
-  // about 0.95 m/s, a lope about 2.5 m/s.
+  // Speeds in units per second of her own frame (a unit is UNIT_M meters): a walk about 0.5 m/s, a slow trot
+  // about 1.05 m/s, a lope about 2.8 m/s.
   const SPEED = { stroll: 70, trot: 150, run: 400 };
   const ACCEL = { stroll: 140, trot: 260, run: 900 };
   const DECEL = { stroll: 160, trot: 300, run: 800 };
@@ -114,7 +115,7 @@
   // change coat, proportions, ears and tail (see FM.estelita.BREEDS).
   const ESTELITA = {
     coat: COAT, legs: 1, bulk: 1, snout: 1, ears: "up", earSize: 1, tail: "thin", tailWidth: 1,
-    toes: true, stripe: true, muzzle: "grey", eyes: "#c98a3a", chest: null, withers: 0.68,
+    toes: true, stripe: true, muzzle: "grey", eyes: "#c98a3a", chest: null, withers: FM.space.SIZE.estelitaWithers,
   };
 
   // Real size: her withers (top of the shoulders, standing) are SIZE.estelitaWithers meters high.
@@ -227,6 +228,23 @@
     s.v += ((target - s.x) * stiffness - s.v * damping) * dt;
     s.x += s.v * dt;
     return s.x;
+  }
+
+  // Breathing and panting. The phase advances by the rate (a phase of t × rate would jump whenever the rate
+  // changes, and the mouth would shiver), and the rate eases toward its target. A calm, slow pant: a breath
+  // every few seconds at rest, about one and a half a second after a run. Returns the chest wave (-1..1) and
+  // the pant (0..1), which opens and closes the mouth on an eased curve.
+  function breathe(b, dt, exertion, moving, sleep) {
+    const target = (0.3 + 1.0 * exertion + 0.25 * moving) * (1 - 0.5 * sleep);
+    b.rate += (target - b.rate) * (1 - Math.exp(-dt * 0.8));
+    b.phase = (b.phase + dt * b.rate) % 1;
+    const a = b.phase * Math.PI * 2;
+    return { wave: Math.sin(a), pant: 0.5 - 0.5 * Math.cos(a) };
+  }
+
+  // How open the jaw is for a pant: a little open always (tongue out), wider and deeper after a run.
+  function pantJaw(pant, exertion) {
+    return 1.3 + pant * (0.35 + 0.9 * exertion);
   }
 
   // Middle joint of a two-bone limb (h up). side = -1 bends the joint back (elbow), +1 forward (stifle).
@@ -760,7 +778,12 @@
     };
     // Down the front of the chest: from where the throat meets it to the brisket between the front legs.
     const chestPath = () => {
-      const pts = [[81, 3, 1.7], [81, -4, 1.9], [79, -10, 2.1], [76, -15, 2.4], [72, -19, 2.7], [67, -22, 2.8]].map(([sv, hv, w]) => [...sag(sv, hv), w]);
+      // [s, height as a share of the section's vertical radius below its center, half width]: on the surface
+      // whatever the chest's depth.
+      const pts = [[81, 0.18, 1.7], [81, 0.82, 1.9], [79, 1, 2.1], [76, 1.02, 2.4], [72, 0.93, 2.7], [67, 0.87, 2.8]].map(([sv, u, w]) => {
+        const [hc, rv] = sectionAt(sv);
+        return [...sag(sv, hc - u * rv), w];
+      });
       return pts.map((q, i) => {
         const a = pts[Math.max(0, i - 1)];
         const c = pts[Math.min(pts.length - 1, i + 1)];
@@ -818,7 +841,7 @@
           rx: rl * Math.abs(Math.sin(hd)), ry: r, rot: -pose.tilt * Math.cos(hd),
         });
       }
-      tube(ctx, rings, [7, 9]);
+      tube(ctx, rings, [7, CHEST_CAP]);
       drawStripe();
       // Neck: from the withers up to the head, thick at the base.
       const base = sag(62, 12);
@@ -980,7 +1003,7 @@
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
-      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, touchSide: 1,
+      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
     };
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
@@ -1126,7 +1149,12 @@
       const down = (LOW[name] || 0) > (LOW[dog.still.name] || 0);
       // Lying down and getting up take their time; small changes between standing poses are quicker.
       const dur = LOW[name] || LOW[dog.still.name] ? 1.15 : 0.7;
-      dog.still = { name, from: dog.stillPose, k: 0, down, dur };
+      dog.still = { name, from: dog.stillPose, k: 0, down, dur, prev: dog.still.name };
+    }
+
+    // On her feet: not lying or sitting, and not still getting up from it (a pivot then would pop the hips up).
+    function upright() {
+      return !LOW[dog.still.name] && (dog.still.k >= 1 || !LOW[dog.still.prev]);
     }
 
     // An action always does something: asleep, she wakes up first; lying down, she gets up for the ones done
@@ -1186,7 +1214,10 @@
         dog.strollUntil = 0;
       } else if (action === "wander") {
         // A short walk somewhere else, even when her state would keep her in place (asleep, sitting).
-        dog.stroll = { at: validSpot(260 + rnd() * 760, 560 + rnd() * 100, t, env), face: null, gait: "stroll", still: "alert" };
+        // Somewhere a few meters away, never a spot she is already standing on.
+        let at = null;
+        for (let i = 0; i < 8 && (!at || Math.hypot(at[0] - dog.x, at[1] - dog.y) < 160); i++) at = validSpot(260 + rnd() * 760, 560 + rnd() * 100, t, env);
+        dog.stroll = { at, face: null, gait: "stroll", still: "alert" };
         dog.strollUntil = t + 12000;
         dog.forced = null;
         dog.zoomUntil = 0;
@@ -1338,11 +1369,11 @@
       } else if (!wantsToMove && goal.face !== null && goal.face !== undefined && dog.speed < 4) {
         // Settle into the final facing by pivoting on the spot.
         const err = angleTo(dog.heading, goal.face);
-        if (Math.abs(err) > 0.12 && !LOW[dog.still.name]) {
+        if (Math.abs(err) > 0.12 && upright()) {
           omega = clamp(err * 2.5, -PIVOT_RATE, PIVOT_RATE);
           setStill("stand");
         }
-      } else if (!wantsToMove && interest && dog.speed < 4 && !LOW[dog.still.name]) {
+      } else if (!wantsToMove && interest && dog.speed < 4 && upright()) {
         // Turn toward what she is looking at, if it stays there.
         const toIt = Math.atan2((interest.y - dog.y) / (K * s), (interest.x - dog.x) / s);
         const err = angleTo(dog.heading, toIt);
@@ -1506,7 +1537,7 @@
 
       // ---- secondary motion on springs --------------------------------------------------------------
       const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
-      spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.abs(Math.sin(t / 160)) : 0, dt, 40, 9);
+      spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
       const beatRate = (env.bpm / 60) * (1 + dog.excite.x);
       const beat = (t / 1000) * beatRate * Math.PI;
@@ -1547,10 +1578,8 @@
       const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
-      const breathRate = (0.35 + 2.4 * dog.exertion + 0.6 * moving) * (1 - 0.5 * dog.sleepDepth.x);
-      const breathPhase = Math.sin(t * 0.001 * breathRate * Math.PI * 2);
-      v.breath = 1 + (0.012 + 0.012 * dog.exertion + 0.01 * dog.sleepDepth.x) * breathPhase;
-      const pant = Math.max(0, breathPhase);
+      const { wave: breathWave, pant } = breathe(dog.breathing, dt, dog.exertion, moving, dog.sleepDepth.x);
+      v.breath = 1 + (0.012 + 0.012 * dog.exertion + 0.01 * dog.sleepDepth.x) * breathWave;
 
       if (t > dog.blinkAt) {
         dog.lastBlink = t;
@@ -1561,7 +1590,7 @@
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
+        pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
       };
     }
 
@@ -1629,7 +1658,7 @@
         return {
           x: dog.x, y: dog.y, heading: dog.heading, hipH: dog.pose.hip[1], tilt: dog.pose.tilt,
           neck: v.neck, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
-          nose: dog.noseScreen, noseToFoam: dog.noseToFoam, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.play.mode === "bite"), snap: dog.snapNow,
+          nose: dog.noseScreen, noseToFoam: dog.noseToFoam, jaw: v.face ? v.face.jaw : 0, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.play.mode === "bite"), snap: dog.snapNow,
         };
       },
     };
@@ -1671,7 +1700,7 @@
       phase: rnd(), run: 0, exertion: 0, pose: STAND, bend: { x: 0, v: 0 }, head: { x: 0, v: 0 },
       neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
       excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
-      still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 },
+      still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 }, breathing: { phase: rnd(), rate: 0.3 },
     };
     const v = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: STAND.neck, tail: STAND.tail, wag: 0, breath: 1, face: null };
     const scale = breedScale(breed);
@@ -1722,9 +1751,8 @@
         st.twitchAt = t + 2000 + rnd() * 4000;
       }
       const earTarget = pose.ears + 0.06 * bob + 0.04 * st.excite.x;
-      const breathRate = 0.35 + 2.4 * st.exertion + 0.6 * moving;
-      const breathPhase = Math.sin(t * 0.001 * breathRate * Math.PI * 2);
-      v.breath = 1 + (0.012 + 0.012 * st.exertion) * breathPhase;
+      const { wave: breathWave, pant } = breathe(st.breathing, dt, st.exertion, moving, 0);
+      v.breath = 1 + (0.012 + 0.012 * st.exertion) * breathWave;
       if (t > st.blinkAt) {
         st.lastBlink = t;
         st.blinkAt = t + 2500 + rnd() * 4000;
@@ -1732,8 +1760,8 @@
       v.face = {
         heading: v.headHeading, pitch, roll: 0,
         ears: [spring(st.ears[0], earTarget, dt, 70, 9), spring(st.ears[1], earTarget, dt, 70, 9)],
-        tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant: Math.max(0, breathPhase),
-        jaw: 1.2 + 1.2 * Math.max(0, breathPhase) * (0.3 + st.exertion) + 9 * spring(st.mouth, (o.mouth || 0) * Math.abs(Math.sin(t / 170)), dt, 40, 9),
+        tongue: sniff > 0.5 ? 0 : pose.tongue * (0.6 + 0.5 * st.exertion), pant,
+        jaw: pantJaw(pant, st.exertion) + 9 * spring(st.mouth, (o.mouth || 0) * Math.sin(t / 170) ** 2, dt, 40, 9),
         eyelid: Math.sin(Math.PI * clamp01((t - st.lastBlink) / 150)), widen: 1,
       };
     }
@@ -1767,6 +1795,9 @@
       get exertion() {
         return st.exertion;
       },
+      get jaw() {
+        return v.face ? v.face.jaw : 0;
+      },
     };
   }
 
@@ -1788,6 +1819,8 @@
 
   FM.estelita = {
     create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, withersUnits,
+    // Pure pieces of the body, for tests.
+    breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),
     // The numbers tests and frame checks look at (see sample()), for the dog on screen.
     sample: () => (live ? live.sample() : null),

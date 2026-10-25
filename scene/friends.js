@@ -60,7 +60,7 @@
     const breed = { ...base, ...(COATS[options.color] && { coat: COATS[options.color] }), ...(T.size && { withers: base.withers * T.size }) };
     const K = FM.estelita.K;
     // Nose to nose: her half length and the friend's (a puppy or a terrier comes closer than a shepherd).
-    const NOSE_TO_NOSE = 0.5 + breed.withers * 0.75;
+    const NOSE_TO_NOSE = 0.75 * (FM.space.SIZE.estelitaWithers + breed.withers);
 
     const s = {
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),

@@ -902,8 +902,9 @@
       }
       // A belly rub: she lies down across in front of them, looking at the sea, her flank and belly toward the
       // hand (and the hand on it in plain view of the camera).
-      if (v.kind === "pet") return { ...base, spot: greetSpot(p, 0.64), still: "down", face: -Math.PI / 2, petted: Boolean(p.touch) };
-      return { ...base, spot: greetSpot(p), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
+      if (v.kind === "pet") return { ...base, spot: greetSpot(p, 0.86), still: "down", face: -Math.PI / 2, petted: Boolean(p.touch) };
+      // A treat goes to her mouth, a little further out than the top of her head.
+      return { ...base, spot: greetSpot(p, v.kind === "treat" ? 0.94 : 0.82), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
     }
 
     function drawBall(ctx, env, dogInfoHead) {
@@ -982,11 +983,12 @@
     }
 
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
-    // she takes little room, so the footprints stay apart).
-    function greetSpot(p, meters) {
+    // she takes little room, so the footprints stay apart). The distance is a share of her withers, so her snout
+    // stays in front of them whatever her size.
+    function greetSpot(p, withers) {
       const s = scaleAt(p.y);
       const face = p.face !== null && p.face !== undefined ? Math.sign(Math.cos(p.face)) || p.dir : p.dir;
-      return [p.x + face * units(meters || 0.6) * s, p.y + 6];
+      return [p.x + face * units((withers || 0.82) * FM.space.SIZE.estelitaWithers) * s, p.y + 6];
     }
 
     function barkVoice(d) {

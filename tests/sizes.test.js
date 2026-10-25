@@ -12,18 +12,18 @@ function drawnHeight(draw) {
   return -ctx.box.minY; // everything stands on y = 0
 }
 
-test("Estelita is her real size: 0.68 m at the withers, about 0.95 m to the ear tips", () => {
+test("Estelita is her size on screen: 0.76 m at the withers, about 1.06 m to the ear tips", () => {
   const FM = load(["estelita.js"]);
   const { space, estelita } = FM;
   for (const y of DEPTHS) {
     const withers = estelita.WITHERS_UNITS * estelita.scaleAt(y);
-    assert.ok(Math.abs(withers / space.ppm(y) - 0.68) < 0.005, `withers at row ${y}: ${(withers / space.ppm(y)).toFixed(3)} m`);
+    assert.ok(Math.abs(withers / space.ppm(y) - 0.76) < 0.005, `withers at row ${y}: ${(withers / space.ppm(y)).toFixed(3)} m`);
     const ears = drawnHeight((ctx) => estelita.modelSheet(ctx, 0, 0, estelita.scaleAt(y), "stand", 0, 0, 1)) / space.ppm(y);
-    assert.ok(ears > 0.88 && ears < 1.02, `ear tips at row ${y}: ${ears.toFixed(3)} m`);
+    assert.ok(ears > 0.98 && ears < 1.14, `ear tips at row ${y}: ${ears.toFixed(3)} m`);
   }
 });
 
-test("a standing adult is about 2.5 times her withers at the same depth, and fits the frame", () => {
+test("a standing adult is about 2.0–2.5 times her withers at the same depth, and fits the frame", () => {
   const FM = load(["estelita.js", "human.js"]);
   const { space, estelita, human } = FM;
   const person = (m) => human.create({ ...human.randomLook(() => 0.5, false), H: m / estelita.UNIT_M, hat: "none", hairStyle: "short" });
@@ -39,7 +39,7 @@ test("a standing adult is about 2.5 times her withers at the same depth, and fit
       });
       assert.ok(Math.abs(h / space.ppm(y) - m) / m < 0.04, `a ${m} m person at row ${y} draws ${(h / space.ppm(y)).toFixed(2)} m`);
       const ratio = h / withersPx;
-      assert.ok(ratio > m / 0.68 - 0.12 && ratio < m / 0.68 + 0.12, `ratio ${ratio.toFixed(2)} for ${m} m at row ${y}`);
+      assert.ok(ratio > m / 0.76 - 0.12 && ratio < m / 0.76 + 0.12, `ratio ${ratio.toFixed(2)} for ${m} m at row ${y}`);
       // The tallest person in the foreground keeps a margin above their head.
       if (m === 1.9) assert.ok(y - h > 40, `head at ${(y - h).toFixed(0)} px at row ${y}`);
     }
