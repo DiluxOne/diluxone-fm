@@ -1,8 +1,33 @@
-// The bot writes at most once per round (the round runner calls this once) and 400 times per Argentina
-// day: 400 liveChatMessages.insert calls are 8,000 YouTube quota units (docs/SPEC.md 4.4).
+// The bot writes at most once per round (the round runner calls this once) and 300 times per Argentina
+// day by default: 300 liveChatMessages.insert calls are 6,000 YouTube quota units (docs/SPEC.md 4.4).
+// It never posts nearly the same reply twice within an hour: repeated messages are spam in YouTube's chat.
 import type { ChatSink } from "./chat.ts";
 
-export const REPLIES_PER_DAY = 400;
+export const REPLIES_PER_DAY = 300;
+export const REPEAT_WINDOW_MS = 60 * 60_000;
+const SIMILAR = 0.8; // share of words two replies have in common to count as the same
+
+// The words of a reply without what changes from round to round: @handles, numbers, punctuation, accents.
+export function replyWords(text: string): string[] {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/@[\p{L}\p{N}_.-]+/gu, " ")
+    .replace(/[^\p{L}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+export function nearlySame(a: string, b: string): boolean {
+  const x = replyWords(a);
+  const y = replyWords(b);
+  if (x.join(" ") === y.join(" ")) return true;
+  const sx = new Set(x);
+  const sy = new Set(y);
+  const shared = [...sx].filter((w) => sy.has(w)).length;
+  return shared / Math.max(sx.size, sy.size, 1) >= SIMILAR && Math.min(sx.size, sy.size) >= 3;
+}
 
 // max can be a function: the control center changes the daily cap while the radio runs. onCap hears, once per
 // Argentina day, that the cap was reached (a security event).
@@ -16,9 +41,11 @@ export function createReplyLimiter(
   let day = "";
   let count = 0;
   let capped = "";
+  let recent: { text: string; at: number }[] = [];
   return async (text: string): Promise<boolean> => {
+    const t = now();
     // Argentina is UTC−3: shift the timestamp and take the UTC date.
-    const today = new Date(now() - 3 * 3600_000).toISOString().slice(0, 10);
+    const today = new Date(t - 3 * 3600_000).toISOString().slice(0, 10);
     if (today !== day) {
       day = today;
       count = 0;
@@ -30,7 +57,10 @@ export function createReplyLimiter(
       }
       return false;
     }
+    recent = recent.filter((r) => t - r.at < REPEAT_WINDOW_MS);
+    if (recent.some((r) => nearlySame(r.text, text))) return false;
     count++;
+    recent.push({ text, at: t });
     await sink.send(text);
     return true;
   };

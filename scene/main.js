@@ -73,6 +73,24 @@
     }, extra || {});
   }
 
+  // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
+  // contract suite and anyone poking at the dev center. Production never defines it.
+  function debugState() {
+    const e = estelita.info();
+    return {
+      target: { ...state.target },
+      mode: state.mode,
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      friend: FM.life.friend,
+      visiting: FM.life.visiting,
+      clock: { ...state.clock },
+    };
+  }
+  function exposeDebug() {
+    if (devMode) FM.debug = { state: debugState };
+    else delete FM.debug;
+  }
+
   function apply(change) {
     if (change.scene) {
       state.target.waves = change.scene.waves;
@@ -146,7 +164,7 @@
     if (m.type === "round") {
       state.roundSeen = true;
       applyExternal(m);
-      overlay.round(m.round, m.screen);
+      overlay.round(m.screen);
       mirror({ round: String(m.round) });
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
@@ -165,6 +183,7 @@
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
       if (!devMode) panel.close();
+      exposeDebug();
       syncMute();
       reportControl();
     } else if (m.type === "status") {
@@ -313,7 +332,7 @@
   });
 
   if (params.get("demo") === "1") {
-    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
+    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ganaron las olas" });
     onMessage({ type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba" }, { author: "@caro", text: "saludos desde Rosario" }] });
     state.autopilotEnabled = false;
   }

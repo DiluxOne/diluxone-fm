@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = {
   version: 1,
   brain: { enabled: true, schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] }, override: null },
   // Rounds only when a test asks for one (POST /api/round-now): the timer is an hour away.
-  rounds: { roundSeconds: 3600, maxPerHour: 720, repliesPerDay: 400 },
+  rounds: { roundSeconds: 3600, maxPerHour: 720, repliesPerDay: 300 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
 };
@@ -30,7 +30,7 @@ export type Stack = Awaited<ReturnType<typeof startStack>>;
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
   const base = nextBase;
   nextBase += 10;
-  const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3 };
+  const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3, grpc: base + 4 };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
@@ -66,7 +66,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   const env: Record<string, string> = { FM_SCENE_PORT: String(ports.scene), FM_WS_PORT: String(ports.ws), FM_DATA_DIR: dataDir, ...brainEnv };
 
   if (mode === "production") {
-    run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--polling", "200"], {});
+    run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--grpc-port", String(ports.grpc), "--polling", "200"], {});
     await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
     run("control", ["controller/control.ts"], {
       ...env,
@@ -79,6 +79,9 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       YT_QUOTA_PER_DAY: "100000000", // polling follows the fake's 200 ms, not the daily pacing
       FM_YOUTUBE_API_BASE: `http://127.0.0.1:${ports.youtube}/youtube/v3`,
       FM_YOUTUBE_TOKEN_URL: `http://127.0.0.1:${ports.youtube}/token`,
+      // Read with liveChatMessages.streamList, as in production, against the fake's gRPC server.
+      FM_YOUTUBE_GRPC_TARGET: `127.0.0.1:${ports.grpc}`,
+      FM_YOUTUBE_GRPC_INSECURE: "1",
     });
   } else {
     run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600" });
@@ -150,7 +153,9 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     youtube: {
       posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
-      fail: (mode: string, times = 1) => api("POST", `${youtube}/fail`, { mode, times }),
+      fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
+      dropStreams: () => api("POST", `${youtube}/drop-streams`),
+      revokeTokens: () => api("POST", `${youtube}/revoke-tokens`),
       endBroadcast: () => api("POST", `${youtube}/end-broadcast`),
       startBroadcast: () => api("POST", `${youtube}/start-broadcast`),
     },
