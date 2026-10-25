@@ -3,6 +3,7 @@
 // (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
 // on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
+import { autopilotState } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
 import type { Mode } from "./mode.ts";
@@ -10,6 +11,7 @@ import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
 import type { UsageLog } from "./usage.ts";
+import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 
@@ -36,7 +38,10 @@ export type Controller = EventEmitter & {
   runNow(): void;
   brainStatus(): BrainStatus;
   mode: Mode;
+  // The visit line: who is on the beach now and who waits.
+  visits(): ReturnType<RoundRunner["visits"]>;
   // Development only (npm run dev); in production they throw.
+  addVisit(kind: InteractionKind, name: string): Interaction | null;
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
   setWeather(weather: Omit<Weather, "type"> | null): void;
   configure(settings: Partial<RoundSettings>): void;
@@ -51,6 +56,7 @@ export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
 export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
+const MINUTE_MS = 60_000; // the daily summary's time sample
 
 export function logLine(report: RoundReport): string {
   return JSON.stringify({
@@ -127,6 +133,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
     });
+    // Visits queued, played or dropped: into the summary, and the line to the control page.
+    fresh.on("visits", (v: { queued?: number; done?: number; dropped?: number; line: unknown }) => {
+      if (fresh !== runner) return;
+      options.usage?.visit("queued", v.queued ?? 0, Date.now());
+      options.usage?.visit("done", v.done ?? 0, Date.now());
+      options.usage?.visit("dropped", v.dropped ?? 0, Date.now());
+      events.emit("visits", v.line);
+    });
+    fresh.on("status", (status: string) => {
+      if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
+    });
     return fresh;
   }
   let runner = createRunner();
@@ -149,6 +166,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
   const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
+
+  // Once a minute, for the daily summary: what plays and who decides. Off or on autopilot, the scene plays the
+  // autopilot's choice for the hour; otherwise the rounds' latest.
+  const minuteTimer = setInterval(() => {
+    const now = Date.now();
+    const status = runner.status;
+    const music = status === "normal" ? runner.music : autopilotState(now).music;
+    options.usage?.minute({ at: now, genre: music.genre, vibe: music.vibe, brainOn: brain.on, status });
+  }, MINUTE_MS);
 
   store.on("change", (next: Settings) => {
     const before = current;
@@ -192,6 +218,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     nextAt: () => nextAt,
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
+    visits: () => runner.visits(),
+    addVisit(kind, name) {
+      devOnly("addVisit");
+      return runner.addVisit(kind, name);
+    },
     sendToScene(message) {
       devOnly("sendToScene");
       socket.broadcast(message as SceneMessage);
@@ -219,6 +250,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clearTimeout(timer);
       clearInterval(brainTimer);
       clearInterval(visitsTimer);
+      clearInterval(minuteTimer);
       weather?.stop();
       options.chat.stop();
       socket.close();

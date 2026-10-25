@@ -43,6 +43,8 @@ const HISTORY = 300;
 const REPORTS = 30;
 const ACTIVITY = 60;
 const USAGE_DAYS = 7;
+const TOP_REQUESTS = 10;
+const USAGE_PUSH_MS = 60_000;
 const STATIC: Record<string, string> = {
   "/": "simulator/index.html",
   "/simulator.js": "simulator/simulator.js",
@@ -86,8 +88,18 @@ export function startControlServer(o: ControlServerOptions) {
     list.push(item);
     if (list.length > max) list.shift();
   };
-  const usageNow = () => ({ today: usage.today(), days: usage.lastDays(USAGE_DAYS) });
-  const state = () => ({ settings: controller.store.get(), brain: controller.brainStatus(), sceneState, ...(o.extraState?.() || {}) });
+  // The daily summary: today, the last days, and today's top requests (normalized labels only).
+  const usageNow = () => {
+    const today = usage.today();
+    return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS) };
+  };
+  const state = () => ({
+    settings: controller.store.get(),
+    brain: controller.brainStatus(),
+    visits: controller.visits(),
+    sceneState,
+    ...(o.extraState?.() || {}),
+  });
 
   o.chat?.on("message", (m: ChatMessage) => {
     keep(history, m, HISTORY);
@@ -103,6 +115,9 @@ export function startControlServer(o: ControlServerOptions) {
     push("report", r);
   });
   controller.on("usage", () => push("usage", usageNow()));
+  controller.on("visits", (line) => push("visits", line));
+  // The minutes and visits counters move without rounds: refresh the summary now and then.
+  const usageTimer = setInterval(() => push("usage", usageNow()), USAGE_PUSH_MS);
   controller.on("next", (at: number) => push("next", { at }));
   controller.on("running", () => push("running", {}));
   controller.on("settings", (settings) => push("settings", { settings, brain: controller.brainStatus() }));
@@ -182,5 +197,14 @@ export function startControlServer(o: ControlServerOptions) {
   });
 
   server.listen(o.port, host);
-  return { server, push, clearHistory, state, close: () => server.close() };
+  return {
+    server,
+    push,
+    clearHistory,
+    state,
+    close() {
+      clearInterval(usageTimer);
+      server.close();
+    },
+  };
 }

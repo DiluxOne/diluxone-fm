@@ -119,7 +119,7 @@ test("crowd: a few names and a count, never a wall of names; everyone waiting is
 test("the pool and the line stay capped; a full pool takes nobody new and keeps the order", () => {
   const q = new VisitPlanner();
   for (let r = 0; r < 4; r++) q.plan([asker(r * 2), asker(r * 2 + 1)], "individual");
-  assert.ok(q.waiting.length <= LINE_MAX + POOL_MAX);
+  assert.ok(q.snapshot(0).waiting.length <= 8);
   const big = Array.from({ length: 30 }, (_, i) => asker(100 + i));
   q.plan(big, "group"); // the line is full: nothing planned, everyone waits in the pool
   assert.equal(q.pool.length, POOL_MAX);
@@ -173,7 +173,7 @@ test("a round decides the tier, tells the brain, and sends the visit with name a
   r.receive(msg("@rogelio", "quiero saludar a Estelita, soy Rogelio, morocho y con gorra"));
   r.receive(msg("@mar", "más olas"));
   const report = await r.runRound();
-  assert.deepEqual(inputs[0].visits, { tier: "individual", requesters: 1, waiting: [], last_author: null });
+  assert.deepEqual(inputs[0].visits, { tier: "individual", requesters: 1, now: null, waiting: [], slots_left: 12, last_author: null });
   assert.equal(report.visits?.tier, "individual");
   assert.deepEqual(sent.filter((m) => m.type === "interaction"), [{ type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" } }]);
 });
@@ -197,4 +197,21 @@ test("three harmful messages in a day block the author; the brain never sees the
   }
   assert.deepEqual(blocked, ["@malo"]);
   for (const input of inputs) assert.ok(!JSON.stringify(input).includes("pegar"), "never reaches the brain");
+});
+
+test("the brain sees the line as it is: who is on the beach, who waits, how many can still join", async () => {
+  const { r, inputs, advance } = runner((input) =>
+    input.round === 1 ? [visit("@rogelio", "Rogelio"), visit("@ana", "Ana", "play")] : [visit("@leo", "Leo", "treat")],
+  );
+  r.receive(msg("@rogelio", "quiero saludar a Estelita, soy Rogelio"));
+  r.receive(msg("@ana", "quiero jugar con Estelita, soy Ana"));
+  await r.runRound();
+  advance(5000);
+  r.receive(msg("@leo", "le doy un premio, soy Leo"));
+  await r.runRound();
+  const v = inputs[1].visits;
+  assert.deepEqual(v.now, { kind: "greet", name: "Rogelio" }, "Rogelio is already with her");
+  assert.deepEqual(v.waiting, [{ kind: "play", name: "Ana" }], "Ana is next");
+  assert.equal(v.slots_left, 12);
+  assert.equal(v.tier, "individual");
 });

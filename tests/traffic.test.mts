@@ -36,6 +36,16 @@ test("the mix of what people write follows the sliders", () => {
   }
 });
 
+test("visit requests carry a first name, in every language and for every kind", () => {
+  const mix = { music: 0, scene: 0, visits: 100, questions: 0, chatter: 0, spam: 0, injection: 0 };
+  const msgs: any[] = traffic.create(6).batch(config({ viewers: 600, mix, langs: { es: 40, en: 30, pt: 30 } }), 600);
+  assert.ok(msgs.every((m) => m.kind === "visit" && m.name && m.text.includes(m.name) && !m.text.includes("{name}")));
+  assert.deepEqual(new Set(msgs.map((m) => m.option)), new Set(["greet", "play", "treat", "pet"]));
+  assert.deepEqual(new Set(msgs.map((m) => m.lang)), new Set(["es", "en", "pt"]));
+  // A mix saved before visits existed simply has none.
+  assert.equal(traffic.sanitize({ mix: { music: 50, scene: 50 } }).mix.visits, 0);
+});
+
 test("languages follow the sliders", () => {
   const msgs: Msg[] = traffic.create(4).batch(config({ viewers: 3000, langs: { es: 60, en: 30, pt: 10 } }), 3000);
   assert.ok(Math.abs(share(msgs, (m) => m.lang === "es") - 0.6) < 0.03);

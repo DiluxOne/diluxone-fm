@@ -25,6 +25,18 @@ export type SceneVisit =
   | { kind: "greet_group"; people: { name: string; look?: Look }[] }
   | { kind: "crowd_greet"; names: string[]; count: number };
 
+// The visit line as the control page and the brain see it: who is on the beach now, who waits (planned visits
+// first, then the pool, at most WAITING_SHOWN) and how many more can still join the pool.
+export type VisitLine = { now: { kind: string; name: string } | null; waiting: { kind: string; name: string }[]; slots_left: number };
+export const WAITING_SHOWN = 8;
+
+// A visit as a line entry: one name, the group's names, or the crowd.
+function entry(v: SceneVisit): { kind: string; name: string } {
+  if (v.kind === "greet_group") return { kind: v.kind, name: v.people.map((p) => p.name).join(", ") };
+  if (v.kind === "crowd_greet") return { kind: v.kind, name: v.names.join(", ") };
+  return { kind: v.kind, name: v.name };
+}
+
 export function tierFor(requesters: number): Tier {
   if (requesters >= CROWD_FROM) return "crowd";
   if (requesters >= GROUP_FROM) return "group";
@@ -64,23 +76,34 @@ export function requestersOf(messages: { author: string; text: string }[]): Requ
   return out;
 }
 
-const nameOf = (v: SceneVisit): string[] =>
-  v.kind === "greet_group" ? v.people.map((p) => p.name) : v.kind === "crowd_greet" ? [] : [v.name];
-
 export class VisitPlanner {
   #pool: Requester[] = [];
   #line: SceneVisit[] = [];
   #lastAuthor: string | null = null;
   #nextAt = 0;
+  #current: SceneVisit | null = null; // on the beach until #nextAt
+  #refused = 0;
 
   // The author of the last individual visit: never the same one twice in a row.
   get lastAuthor(): string | null {
     return this.#lastAuthor;
   }
 
-  // Names already planned or waiting, oldest first (the brain mentions who comes next).
-  get waiting(): string[] {
-    return [...this.#line.flatMap(nameOf), ...this.#pool.map((r) => r.name)].slice(0, 8);
+  // How many requesters the last plan() could not take because the pool was full.
+  get refused(): number {
+    return this.#refused;
+  }
+
+  snapshot(now: number): VisitLine {
+    const waiting = [...this.#line.map(entry), ...this.#pool.map((r) => ({ kind: r.kind, name: r.name }))].slice(0, WAITING_SHOWN);
+    return { now: this.#current && now < this.#nextAt ? entry(this.#current) : null, waiting, slots_left: POOL_MAX - this.#pool.length };
+  }
+
+  // A visit straight into the line (the dev center's buttons); false when the line is full.
+  enqueue(visit: SceneVisit): boolean {
+    if (this.#line.length >= LINE_MAX) return false;
+    this.#line.push(visit);
+    return true;
   }
 
   get pool(): Requester[] {
@@ -93,6 +116,7 @@ export class VisitPlanner {
     const byAuthor = new Map(picks.map((p) => [p.author.toLowerCase(), p]));
     const all = [...requesters];
     for (const p of picks) if (!all.some((r) => r.author.toLowerCase() === p.author.toLowerCase())) all.push({ author: p.author, kind: p.kind, name: p.name });
+    this.#refused = 0;
     for (const r of all) {
       const key = r.author.toLowerCase();
       if (this.#lastAuthor && key === this.#lastAuthor.toLowerCase()) continue;
@@ -100,7 +124,8 @@ export class VisitPlanner {
       const filled: Requester = pick ? { author: r.author, kind: pick.kind, name: pick.name, ...(pick.look && { look: pick.look }) } : r;
       const at = this.#pool.findIndex((x) => x.author.toLowerCase() === key);
       if (at >= 0) this.#pool[at] = { ...this.#pool[at], ...filled }; // keeps their place
-      else if (this.#pool.length < POOL_MAX) this.#pool.push(filled); // a full pool takes nobody new
+      else if (this.#pool.length < POOL_MAX) this.#pool.push(filled);
+      else this.#refused++; // a full pool takes nobody new
     }
     if (!this.#pool.length || this.#line.length >= LINE_MAX) return [];
 
@@ -129,6 +154,7 @@ export class VisitPlanner {
   next(now: number): SceneVisit | null {
     if (!this.#line.length || now < this.#nextAt) return null;
     this.#nextAt = now + GAP_MS;
-    return this.#line.shift() as SceneVisit;
+    this.#current = this.#line.shift() as SceneVisit;
+    return this.#current;
   }
 }
