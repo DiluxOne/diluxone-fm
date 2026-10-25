@@ -54,7 +54,9 @@ const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")
 });
 
 // How Claude is reached (claude-code or api engine, model, effort, billing), changed live from Laboratorio.
-let engine: EngineSettings = engineDefaults(env, mode);
+const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
+// The choice made by hand survives a restart (settings.json); until then the environment picks.
+let engine: EngineSettings = settings.get().engine ?? engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
 const realBrain = createConfiguredBrain({
   promptFile: path.join(ROOT, "prompts/round.md"),
@@ -65,7 +67,6 @@ const realBrain = createConfiguredBrain({
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
 // Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
@@ -191,6 +192,7 @@ const control = startControlServer({
           return true;
         }
         engine = checked.settings;
+        settings.update({ engine });
         push("state", control.state());
         json(200, control.state());
         return true;

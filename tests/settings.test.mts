@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULTS, SettingsStore, brainStatus, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 
 // Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
@@ -109,4 +110,14 @@ test("a store without a file lives in memory, with its own defaults", () => {
   assert.equal(store.get().rounds.roundSeconds, 30);
   store.update({ brain: { enabled: false } });
   assert.equal(store.get().brain.enabled, false);
+});
+
+test("the engine chosen by hand in development survives a restart; an invalid one is ignored", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-engine-")), "settings.json");
+  assert.equal(new SettingsStore({ file }).get().engine, null);
+  new SettingsStore({ file }).update({ engine: { ...ENGINE_DEFAULTS, engine: "api", billing: "api" } });
+  assert.deepEqual(new SettingsStore({ file }).get().engine, { ...ENGINE_DEFAULTS, engine: "api", billing: "api" });
+  assert.throws(() => new SettingsStore({ file }).update({ engine: { ...ENGINE_DEFAULTS, engine: "gpt" as any } }), /engine/);
+  new SettingsStore({ file }).update({ engine: null });
+  assert.equal(new SettingsStore({ file }).get().engine, null);
 });
