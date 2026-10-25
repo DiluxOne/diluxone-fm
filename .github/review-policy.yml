@@ -1,0 +1,45 @@
+# DiluxOne FM's review policy, added to the organisation defaults in
+# DiluxOne/.github (policy/review-policy.default.yml). Read before the Claude
+# review; the review can raise the risk these rules set, never lower it.
+#
+# No `kind`: the organisation has no pack for a Node stream service yet, so
+# the general review profile applies.
+
+# What a mistake turns into a broken or exposed live stream, or a brain with
+# tools or the wrong credential: always high risk, always a human merge.
+high-risk:
+  - "infra/**"
+  - "controller/brain*.ts"
+  - "controller/engine*.ts"
+  - "controller/pricing.ts"
+  - "controller/validation.ts"
+  - "schema/**"
+  - "prompts/**"
+
+# How a bug is reproduced (DiluxOne/.github, scripts/repro-ways.py): a failing
+# test proves it before anything is fixed. The runner has no Node of the
+# version this repository needs, so `setup` downloads it under build/, the one
+# folder the test may write.
+repro:
+  ways:
+    node:
+      layer: [logic, cli, api]
+      noun: node:test test
+      test: tests/repro/issue-{n}.test.mts
+      needs: [package.json, controller/]
+      setup:
+        - mkdir -p build && curl -fsSL https://nodejs.org/dist/v24.11.0/node-v24.11.0-linux-x64.tar.xz | tar -xJ -C build && mv build/node-v24.11.0-linux-x64 build/node
+        - PATH="$PWD/build/node/bin:$PATH" npm ci --no-audit --no-fund
+      run: PATH="$PWD/build/node/bin:$PATH" node --test --test-reporter=junit --test-reporter-destination=build/dx-repro-junit.xml {test}
+      junit: build/dx-repro-junit.xml
+      assertion: ERR_ASSERTION
+      minutes: 10
+      list: ["tests/**/*.test.*", "controller/**", "scene/**", "schema/**", "presets/**"]
+      example: tests/brain.test.mts
+      guide: |
+        A node:test test (`import { test } from "node:test"`, `import assert from "node:assert/strict"`),
+        in TypeScript as the other .mts tests are, that imports the module the report names and asserts
+        what the reporter expected, so it FAILS while the bug is there. Call the code directly, as
+        tests/*.test.mts do: never the network, the YouTube API, a brain engine or a credential (the run
+        has none). One or two `test(...)` named after the expectation; an `assert` failure is the verdict,
+        any other exception is no verdict.
