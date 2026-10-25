@@ -62,6 +62,17 @@
     apply(held);
   }
 
+  // What the scene is doing right now, mirrored read-only on #stage's data attributes: the E2E suite asserts on
+  // them, and anyone inspecting the page can see them. Nothing reads them back.
+  function mirror(extra) {
+    const d = stage.dataset;
+    const t = state.target;
+    Object.assign(d, {
+      connected: String(state.connected), mode: state.mode, dev: String(devMode), estelita: t.estelita, timeOfDay: t.time_of_day,
+      waves: String(t.waves), genre: t.genre, vibe: t.vibe, bpm: String(t.bpm), track: String(state.track.number),
+    }, extra || {});
+  }
+
   function apply(change) {
     if (change.scene) {
       state.target.waves = change.scene.waves;
@@ -83,12 +94,14 @@
       overlay.playing(change.music);
     }
     panel.sync();
+    mirror();
   }
 
   function setTrack(number, title) {
     state.track = { number, title };
     state.trackEndsAt = Date.now() + TRACK_MINUTES * 60 * 1000;
     overlay.track(number, title);
+    mirror();
   }
 
   function localSheet() {
@@ -134,6 +147,7 @@
       state.roundSeen = true;
       applyExternal(m);
       overlay.round(m.round, m.screen);
+      mirror({ round: String(m.round) });
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
@@ -150,6 +164,7 @@
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
+      if (!devMode) panel.close();
       syncMute();
       reportControl();
     } else if (m.type === "status") {
@@ -158,14 +173,17 @@
       overlay.nap(m.mode === "autopilot");
     } else if (m.type === "weather") {
       overlay.weather(m);
+      FM.skyWeather.set(m);
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
+      mirror({ visit: `${m.kind}:${m.name}` });
     } else if (m.type === "next_round") {
       overlay.nextRound(Date.now() + m.seconds * 1000);
     } else if (m.type === "dev") {
       onDev(m);
     }
     panel.sync();
+    mirror();
   }
 
   function onConnection(connected) {
@@ -175,6 +193,7 @@
     if (!connected) state.controllerTracks = false;
     if (!connected) overlay.nap(false);
     panel.sync();
+    mirror();
   }
 
   // ---- dev center ---------------------------------------------------------------------------------------
@@ -261,6 +280,7 @@
     state.track = { number: 0, title: "" };
     nextLocalTrack();
     overlay.tick(Date.now());
+    mirror({ round: "", visit: "" });
   }
 
   // ---- the watchdog: never silence ------------------------------------------------------------------------
@@ -332,8 +352,15 @@
 
   // ---- loop --------------------------------------------------------------------------------------------
 
+  // "auto" follows the real daylight of Mar de Ajó: the windows around today's sunrise and sunset (from the
+  // weather reading); the dev center can still force a fixed time of day.
+  function periodNow() {
+    const t = state.target.time_of_day;
+    return t === "auto" ? FM.weatherModel.periodAt(clock.argentinaHour(), FM.skyWeather.sun()) : t;
+  }
+
   function palette(now) {
-    const name = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    const name = periodNow();
     const f = state.fade;
     if (!f.to) {
       f.to = name;
@@ -378,17 +405,20 @@
     state.waves += (state.target.waves - state.waves) * k;
     state.bpm += (state.target.bpm - state.bpm) * k;
 
-    const P = palette(now);
-    const period = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    FM.skyWeather.update(dt, t);
+    const P = FM.skyWeather.adjust(palette(now));
+    const period = periodNow();
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });
+    FM.skyWeather.drawBack(ctx, t, P);
     life.draw(ctx, t, env, "shadows");
     estelita.drawShadow(ctx);
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);
+    FM.skyWeather.drawFront(ctx, t, P);
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;

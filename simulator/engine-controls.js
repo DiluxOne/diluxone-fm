@@ -98,7 +98,11 @@
     renderEngine(state);
     renderBench(state.bench);
   };
-  fetch("/api/config").then((r) => r.json()).then(render);
-  const events = new EventSource("/api/events");
-  events.addEventListener("state", (e) => render(JSON.parse(e.data)));
+  // Development only: production's engine comes from the environment and its page has no Laboratorio.
+  fetch("/api/config").then((r) => r.json()).then((c) => {
+    if (c.mode !== "development") return;
+    render(c);
+    const events = new EventSource("/api/events");
+    events.addEventListener("state", (e) => render(JSON.parse(e.data)));
+  });
 })();

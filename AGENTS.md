@@ -19,7 +19,8 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Do not use `--bare`: it does not read the subscription token.
 - Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
-- Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
+- Whatever can be computed is code, not Claude: the round is decided by counting (`controller/decide.ts` over the pre-classifier `controller/understand.ts`, artist profiles in `presets/artists/`). Claude only resolves what the classifier couldn't read and writes the texts (`schema/brain.schema.json`). The merged decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied; a bad or late answer from Claude leaves the decision with a template reply.
+- Never name an artist or a song on air (screen, title or reply): `artistNamedIn` and `genres.namesArtist` check every text; describe the style with the profile's `onAirDescriptor`.
 - Genres live only in `presets/genres/*.json` (schema `presets/genre.schema.json`, research in `docs/music/research/`). After changing a preset run `node scripts/build-genres.js`: it rebuilds `scene/genre-data.js`, the schemas' genre enums and the catalog block of `prompts/round.md`. Artists in the presets only map a request to a genre: never on screen, in a title or played.
 - The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
@@ -38,6 +39,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.
 - The debug panel only shows with `?panel=1`.
+- The sky, the time of day and the precipitation are always the real ones in Mar de Ajó (Argentina time). The chat cannot change them: the controller forces `time_of_day: "auto"` and clamps the waves to the weather (`scene/weather-model.js`), and the bot answers such requests with humor that it is real time. Only the dev center simulates weather and time.
 - The overlay is quiet: only the logo and one subtle "En vivo · Mar de Ajó · time · weather · respuestas por IA" line stay on screen, with "Clima: Open-Meteo.com" under it while the weather shows (the AI disclosure and the CC BY attribution are required, never remove them). Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
 
 ## Chat rules

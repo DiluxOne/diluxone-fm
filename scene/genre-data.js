@@ -2930,6 +2930,46 @@
         "id": "bossa_lofi",
         "name": "Bossa lofi",
         "genre": "bossa"
+      },
+      {
+        "id": "pop_electro",
+        "name": "Pop electrónico",
+        "genre": "electronic"
+      },
+      {
+        "id": "latin_pop",
+        "name": "Pop latino",
+        "genre": "electronic"
+      },
+      {
+        "id": "trap_argentino",
+        "name": "Trap argentino",
+        "genre": "electronic"
+      },
+      {
+        "id": "hip_hop_argentino",
+        "name": "Hip hop argentino (boom bap / freestyle)",
+        "genre": "lofi"
+      },
+      {
+        "id": "rock_barrial",
+        "name": "Rock barrial (rock chabón)",
+        "genre": "electronic"
+      },
+      {
+        "id": "pop_rock_latino",
+        "name": "Pop-rock latino",
+        "genre": "electronic"
+      },
+      {
+        "id": "murga_uruguaya",
+        "name": "Murga uruguaya",
+        "genre": "cumbia"
+      },
+      {
+        "id": "flamenco_pop",
+        "name": "Flamenco pop / rumba",
+        "genre": "bossa"
       }
     ],
     "artists": [
@@ -4008,6 +4048,130 @@
       {
         "name": "Lost Frequencies",
         "genre": "electronic"
+      },
+      {
+        "name": "Miranda!",
+        "genre": "electronic"
+      },
+      {
+        "name": "Tan Biónica",
+        "genre": "electronic"
+      },
+      {
+        "name": "Shakira",
+        "genre": "electronic"
+      },
+      {
+        "name": "Lali",
+        "genre": "electronic"
+      },
+      {
+        "name": "Tini",
+        "genre": "electronic"
+      },
+      {
+        "name": "Emilia",
+        "genre": "electronic"
+      },
+      {
+        "name": "Duki",
+        "genre": "electronic"
+      },
+      {
+        "name": "YSY A",
+        "genre": "electronic"
+      },
+      {
+        "name": "Cazzu",
+        "genre": "electronic"
+      },
+      {
+        "name": "Khea",
+        "genre": "electronic"
+      },
+      {
+        "name": "Wos",
+        "genre": "lofi"
+      },
+      {
+        "name": "Trueno",
+        "genre": "lofi"
+      },
+      {
+        "name": "Acru",
+        "genre": "lofi"
+      },
+      {
+        "name": "Paulo Londra",
+        "genre": "lofi"
+      },
+      {
+        "name": "Los Redondos",
+        "genre": "electronic"
+      },
+      {
+        "name": "La Renga",
+        "genre": "electronic"
+      },
+      {
+        "name": "Los Piojos",
+        "genre": "electronic"
+      },
+      {
+        "name": "Callejeros",
+        "genre": "electronic"
+      },
+      {
+        "name": "Ciro y los Persas",
+        "genre": "electronic"
+      },
+      {
+        "name": "Maná",
+        "genre": "electronic"
+      },
+      {
+        "name": "Juanes",
+        "genre": "electronic"
+      },
+      {
+        "name": "Enanitos Verdes",
+        "genre": "electronic"
+      },
+      {
+        "name": "Diego Torres",
+        "genre": "electronic"
+      },
+      {
+        "name": "Agarrate Catalina",
+        "genre": "cumbia"
+      },
+      {
+        "name": "Falta y Resto",
+        "genre": "cumbia"
+      },
+      {
+        "name": "Curtidores de Hongos",
+        "genre": "cumbia"
+      },
+      {
+        "name": "La Mojigata",
+        "genre": "cumbia"
+      },
+      {
+        "name": "Rosalía",
+        "genre": "bossa"
+      },
+      {
+        "name": "Bebe",
+        "genre": "bossa"
+      },
+      {
+        "name": "Gipsy Kings",
+        "genre": "bossa"
+      },
+      {
+        "name": "Alejandro Sanz",
+        "genre": "bossa"
       }
     ]
   };
