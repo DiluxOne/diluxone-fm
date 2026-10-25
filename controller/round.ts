@@ -63,6 +63,7 @@ export type RoundReport = {
   usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
+  normalized?: string[]; // what the api engine trimmed to the schema's limits
   mode: SceneStatus;
 };
 
@@ -234,7 +235,7 @@ export class RoundRunner extends EventEmitter {
     };
 
     const result = await this.#deps.brain(input);
-    const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }) };
+    const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
     if (!result.ok) return this.#fail({ ...base, ...spent, ...(result.usageLimit && { usageLimit: true }) }, [result.error], result.usageLimit);
 
     const check = validateDecision(result.decision, { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) });

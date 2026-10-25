@@ -38,6 +38,12 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   local_access: { severity: "warn", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
+  // from the costs (controller/costs.ts)
+  budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
+  budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },
+  budget_monthly_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del mes" },
+  budget_monthly_100: { severity: "high", label: "Claude llegó al presupuesto del mes" },
+  budget_stop: { severity: "high", label: "Claude se apagó por el presupuesto del mes" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };
