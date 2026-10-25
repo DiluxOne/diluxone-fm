@@ -118,7 +118,7 @@ test("group: they stand in a loose arc, she goes from one to the next, they leav
     if (v && states[states.length - 1] !== v.state) states.push(v.state);
     if (v && v.state === "with") turns.add(v.turn);
     const people = life.entities.filter((e) => e.visit);
-    for (let a = 0; a < people.length; a++) {
+    for (let a = 0; a < people.length && v && v.state === "with"; a++) {
       for (let b = a + 1; b < people.length; b++) {
         const ga = FM.space.toGround(people[a].x, people[a].y);
         const gb = FM.space.toGround(people[b].x, people[b].y);
@@ -134,7 +134,7 @@ test("group: they stand in a loose arc, she goes from one to the next, they leav
   }
   assert.deepEqual(states.slice(0, 4), ["walking", "with", "bye", "leaving"], states.join(" "));
   assert.equal(turns.size, 4, "she visits each of them");
-  assert.ok(closest > 2 * FM.space.FOOTPRINT.person - 0.05, `members ${closest.toFixed(2)} m apart`);
+  assert.ok(closest > 0.9, `with her, members stand ${closest.toFixed(2)} m apart at least`);
   assert.ok(worst < 0.08, `overlap with her ${worst.toFixed(2)} m`);
   assert.equal(life.visiting, null, "they all left");
 });

@@ -43,12 +43,15 @@
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman"];
   const VISITS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
-  // Where each member of a group stands around her: distance (m) and angle off the side they came from.
-  const ARC = [[1.7, 0], [1.8, 0.85], [1.8, -0.85], [2.7, 0.4]];
+  // Where each member of a group stands: meters along the beach from her, on the side they came from, and in
+  // depth (negative is toward the camera; the foam is behind her). A loose arc, a step and more apart.
+  const ARC = [[1.6, 0.3], [2.3, -0.9], [3.0, 0.4], [3.5, -1.1]];
   const VISITS_WAITING = 3; // the scene's own short line; the controller keeps the long one
   const THROWS = 3;
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
+  // "Leo, Caro y Meli".
+  const joinNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0] || "");
   const cleanName = (n) => (typeof n === "string" ? n.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 20).trim() : "");
   const lookOf = (l) => (l && typeof l === "object" && !Array.isArray(l) ? l : undefined);
 
@@ -146,10 +149,10 @@
     function spawnVisit(item, t, env, dogInfo) {
       if (item.kind === "crowd_greet") {
         crowd = { names: item.names, count: item.count, state: "run", since: t };
-        report({ kind: "visit", visit: item.kind, names: item.names, count: item.count, phase: "arriving" });
+        report({ kind: "visit", visit: item.kind, name: crowdText(crowd), phase: "arriving" });
         return;
       }
-      const dir = visitSide(dogInfo);
+      const dir = visitSide(dogInfo, item.kind === "greet_group" ? ARC[Math.min(item.people.length, ARC.length) - 1][0] + 0.3 : 1.9);
       const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
       const lane = clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM);
       if (item.kind === "greet_group") {
@@ -160,7 +163,7 @@
           p.visit.slot = i;
           group.members.push(p);
         });
-        report({ kind: "visit", visit: item.kind, names: item.people.map((x) => x.name), phase: "arriving" });
+        report({ kind: "visit", visit: item.kind, name: joinNames(item.people.map((x) => x.name)), phase: "arriving" });
         return;
       }
       makeVisitor(item, dir, lane, t);
@@ -168,16 +171,17 @@
     }
 
     // They come in from the side nearer Estelita, unless they would stand under the umbrella's pole.
-    function visitSide(dogInfo) {
-      let dir = dogInfo.x < W / 2 ? 1 : -1;
-      // Not where they would stand under the umbrella's pole: then from the other side.
-      const pole = FM.beach.UMBRELLA;
-      if (pole) {
-        const her = FM.space.toGround(dogInfo.x, dogInfo.y);
-        const stand = FM.space.toGround(pole[0], pole[1]);
-        if (Math.abs(her.X - dir * 1.9 - stand.X) < 1.2) dir = -dir;
-      }
-      return dir;
+    function visitSide(dogInfo, reach) {
+      // Where they stop must be on screen with room, and not under the umbrella's pole.
+      const her = FM.space.toGround(dogInfo.x, dogInfo.y);
+      const pole = FM.beach.UMBRELLA ? FM.space.toGround(FM.beach.UMBRELLA[0], FM.beach.UMBRELLA[1]) : null;
+      const good = (d) => {
+        const x = FM.space.fromGround(her.X - d * reach, her.Z)[0];
+        const clear = !pole || Math.abs(her.X - d * Math.min(reach, 1.9) - pole.X) >= 1.2;
+        return x > 90 && x < W - 90 && clear;
+      };
+      const dir = dogInfo.x < W / 2 ? 1 : -1;
+      return good(dir) || !good(-dir) ? dir : -dir;
     }
 
     // A visitor with nothing in their hands but what the visit needs, dressed as they said (if they did).
@@ -602,9 +606,9 @@
     // Where a member stands: their place in a loose arc around her, on the side they came from, on dry sand.
     function slotOf(p, t, env, dogInfo) {
       const her = FM.space.toGround(dogInfo.x, dogInfo.y);
-      const [r, a] = ARC[p.visit.slot % ARC.length];
-      const X = her.X - p.dir * r * Math.cos(a);
-      const [sx, sy] = FM.space.fromGround(X, Math.max(1, her.Z + r * Math.sin(a)));
+      const [along, depth] = ARC[p.visit.slot % ARC.length];
+      const X = her.X - p.dir * along;
+      const [sx, sy] = FM.space.fromGround(X, Math.max(1, her.Z + depth));
       const y = clamp(sy, FM.beach.shoreline(t, env.waves, sx) + 16, LANE_BOTTOM);
       return { X: FM.space.toGround(sx, y).X, y };
     }
@@ -615,7 +619,7 @@
       const go = (state) => {
         G.state = state;
         G.since = t;
-        report({ kind: "visit", visit: "greet_group", phase: state });
+        report({ kind: "visit", visit: "greet_group", name: joinNames(G.members.map((p) => p.visit.name)), phase: state });
       };
       const here = G.members.filter((p) => !p.gone);
       if (!here.length) {
@@ -693,7 +697,7 @@
       const names = c.names.slice(0, 3);
       if (!names.length) return "Estelita saluda a todos";
       if (c.count > 0) return `Estelita saluda a ${names.join(", ")} y ${c.count} más`;
-      return `Estelita saluda a ${names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names[names.length - 1]}` : names[0]}`;
+      return `Estelita saluda a ${joinNames(names)}`;
     }
 
     // She runs to the front, looks at the camera, wags and barks; the strip names a few and counts the rest.
@@ -709,13 +713,13 @@
           FM.estelita.act("bark");
         }
         if (announce) announce(crowdText(c));
-        report({ kind: "visit", visit: "crowd_greet", phase: "greet" });
+        report({ kind: "visit", visit: "crowd_greet", name: crowdText(c), phase: "greet" });
       } else if (c.state === "greet" && !c.barked && t - c.since > 2200) {
         c.barked = true;
         if (FM.estelita && FM.estelita.act) FM.estelita.act("bark");
       } else if (c.state === "greet" && t - c.since > 6500) {
         crowd = null;
-        report({ kind: "visit", visit: "crowd_greet", phase: "done" });
+        report({ kind: "visit", visit: "crowd_greet", name: crowdText(c), phase: "done" });
       }
     }
 
@@ -1319,7 +1323,8 @@
         if (!item) return false;
         visits.push(item);
         while (visits.length > VISITS_WAITING) visits.shift();
-        report({ kind: "visit", visit: item.kind, phase: "queued" });
+        const who = item.name || (item.people ? joinNames(item.people.map((x) => x.name)) : "Toda la tribuna");
+        report({ kind: "visit", visit: item.kind, name: who, phase: "queued" });
         return true;
       },
       get visiting() {
