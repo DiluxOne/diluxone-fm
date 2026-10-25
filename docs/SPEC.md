@@ -236,10 +236,11 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
+| `retention` | `roundsDays` (365), `securityDays` (90), `auditDays` (365): whole days from 7 to 3650 (4.6) |
 
 **Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
 
-**Daily summary** (`controller/usage.ts`, `FM_DATA_DIR/stats/YYYY-MM-DD.json`, one file per Argentina day). No raw history: only counts and normalized request labels, never message text and never authors' names.
+**Daily summary** (`controller/usage.ts`, one row per Argentina day in SQLite, 4.6). No raw history: only counts and normalized request labels, never message text and never authors' names.
 
 | Group | What is counted |
 |---|---|
@@ -293,6 +294,65 @@ The Laboratorio, in detail:
 - **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), and one "Componer tema nuevo ahora" button that stays busy ("Componiendo con Claude… 12 s", then "Entrando en la escena…") until the scene confirms the track started or dropped it, with a timeout that explains itself. Below: what it is composing and with which controls, "Sonando ahora: Tema N «…» · empezó hace…", the last 5 compositions (time, title, genre, who, tokens, US$, whether the scene played it) and the sheet that plays.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
+
+### 4.6 Records: storage, security events and the backoffice's read API
+
+Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/diluxone.db` (`/var/lib/diluxone/diluxone.db` on the VM, `data/dev/diluxone.db` with `npm run dev`), through Node's built-in `node:sqlite` (`controller/storage.ts`). Migrations are versioned (`MIGRATIONS`, applied in order inside a transaction, `PRAGMA user_version` is the version); WAL journal. The control center's settings stay in `settings.json`: small, read at start, easy to inspect or restore by hand. The daily summary moved into SQLite (`daily_stats`); the older `stats/YYYY-MM-DD.json` files are imported once on start and never overwritten.
+
+| Table | One row per | Keeps |
+|---|---|---|
+| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors, brain ms, tokens and cost. **Never chat text, never authors, never the bot's reply.** |
+| `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON |
+| `security_events` | event | time, type, severity, author's handle, excerpt of the offending text (200 characters at most; the only place chat text is kept), details |
+| `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
+
+**Retention** (setting `retention`, whole days from 7 to 3650): rounds and the daily summary 365, security events 90, audit 365. The controller prunes at start and once per Argentina day.
+
+**Security events** (`controller/security.ts`):
+
+| Type | Severity | Raised by |
+|---|---|---|
+| `injection` | high | the filter: manipulation attempt |
+| `spam_link` | low | the filter: link or domain |
+| `blocked_author` / `blocked_word` | info / low | the filter: the moderation lists |
+| `flood` | low | 6 or more messages from one author in one round (one event, with the count) |
+| `harm` / `sexual` / `strike` / `auto_block` | high / high / medium / high | the harm filter and its strikes, through `SecurityLog.record` |
+| `brain_rejected` | medium | Claude answered and validation turned it down (`details.errors`) |
+| `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap; the bot's daily reply cap (once per day) |
+| `usage_limit` | medium | the Claude plan's usage limit |
+| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure` | info … high | the control center (admin security) |
+
+**Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
+
+```text
+GET /api/security?from&to|month&type=injection,flood&severity=high,medium&minSeverity=medium&q=texto&page&pageSize
+→ { from, to, page, pageSize, total,
+    items: [{ id, at, time, type, severity, author, excerpt, details }],
+    types: { <type>: { severity, label } } }            // the catalog above, with Spanish labels
+
+GET /api/security.csv  (same filters)
+→ text/csv; UTF-8 with BOM; attachment "diluxone-fm-seguridad-<from>-a-<to>.csv"; oldest first;
+  columns id, fecha_hora_argentina, tipo, descripcion, severidad, autor, extracto, detalles;
+  cells that would start a formula (= + - @) get a leading apostrophe
+
+GET /api/rounds?from&to|month&page&pageSize
+→ { from, to, page, pageSize, total,
+    items: [{ id, at, time, day, round, skipped, mode, messages, valid, greetings, filtered,
+              filteredBy: { <reason>: n }, brainMs, costUsd, outcome }] }   // outcome: screen line, skip or "descartada: …"
+
+GET /api/rounds/:id
+→ the item above + { groups: [{ label, votes, applied }], decision: { scene, music, screen, trackTitle? } | null,
+                     errors: [string], tokens: { input, output, cacheRead, cacheCreation } }    // 404 if missing
+
+GET /api/stats?from&to|month
+→ { from, to, days: [{ day, ...counts }], totals: counts }      // every day of the range, zeros included
+  counts = { rounds, brainCalls, brainErrors, rejected, skippedCap, skippedOff, messages, valid, greetings,
+             filtered, filteredBy: { <reason>: n }, inputTokens, outputTokens, cacheReadTokens,
+             cacheCreationTokens, costUsd, brainMs, security: { total, bySeverity, byType } }
+
+GET /api/audit?from&to|month&actor&action&page&pageSize
+→ { from, to, page, pageSize, total, items: [{ id, at, time, actor, action, target, ip, details }] }
+```
 
 ## 5. Brain: Claude Code or the API
 

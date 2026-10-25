@@ -12,7 +12,8 @@ import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
-import type { UsageLog } from "./usage.ts";
+import type { Storage } from "./storage.ts";
+import { argentinaDate, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
@@ -26,6 +27,7 @@ export type ControllerOptions = {
   maxPerHour: number;
   settings?: SettingsStore;
   usage?: UsageLog;
+  storage?: Storage; // rounds, security events and pruning (controller/storage.ts)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   // Writes the track sheets; without it the scene's own generator does (standalone).
@@ -69,6 +71,7 @@ export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
 export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
+const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 
 export function logLine(report: RoundReport): string {
@@ -133,7 +136,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay),
+      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
+        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+      ),
       maxPerHour: current.rounds.maxPerHour,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       block: (author) => {
@@ -153,6 +158,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (fresh !== runner) return; // a round that was running when the stream was reset
       log(logLine(report));
       options.usage?.record(report);
+      if (options.storage) {
+        options.storage.recordRound(report);
+        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
+      }
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
     });
@@ -243,6 +252,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (changed) events.emit("brain", brain);
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
+
+  // Retention: old records go once per Argentina day (and at start).
+  let prunedOn = "";
+  function prune() {
+    const today = argentinaDate(Date.now());
+    if (!options.storage || prunedOn === today) return;
+    prunedOn = today;
+    const removed = options.storage.prune(current.retention);
+    if (removed.rounds + removed.security + removed.audit + removed.daily) log(JSON.stringify({ pruned: removed }));
+  }
+  prune();
+  const pruneTimer = setInterval(prune, PRUNE_CHECK_MS);
   const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
 
   // Once a minute, for the daily summary: what plays and who decides. Off or on autopilot, the scene plays the
@@ -350,6 +371,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clearTimeout(timer);
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
+      clearInterval(pruneTimer);
       clearInterval(visitsTimer);
       clearInterval(minuteTimer);
       weather?.stop();

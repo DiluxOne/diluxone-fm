@@ -58,6 +58,8 @@ export type RoundReport = {
   input?: unknown;
   decision?: Decision;
   errors?: string[];
+  rejected?: boolean; // the brain answered and validation turned the answer down (a security event)
+  usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
   mode: SceneStatus;
@@ -220,10 +222,10 @@ export class RoundRunner extends EventEmitter {
 
     const result = await this.#deps.brain(input);
     const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }) };
-    if (!result.ok) return this.#fail({ ...base, ...spent }, [result.error], result.usageLimit);
+    if (!result.ok) return this.#fail({ ...base, ...spent, ...(result.usageLimit && { usageLimit: true }) }, [result.error], result.usageLimit);
 
     const check = validateDecision(result.decision, { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) });
-    if (!check.ok) return this.#fail({ ...base, ...spent }, check.errors, false);
+    if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, check.errors, false);
 
     const decision = check.decision;
     const previous = this.music;

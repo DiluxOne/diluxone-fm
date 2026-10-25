@@ -16,12 +16,15 @@ export type Settings = {
   rounds: { roundSeconds: number; maxPerHour: number; repliesPerDay: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
+  // How long the records are kept (controller/storage.ts prunes once a day).
+  retention: { roundsDays: number; securityDays: number; auditDays: number };
 };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   moderation?: Partial<Settings["moderation"]>;
+  retention?: Partial<Settings["retention"]>;
 };
 
 export const RANGES = {
@@ -29,6 +32,7 @@ export const RANGES = {
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
+export const RETENTION_RANGE = [7, 3650] as const; // days
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
@@ -44,6 +48,7 @@ export const DEFAULTS: Settings = Object.freeze({
   rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
+  retention: { roundsDays: 365, securityDays: 90, auditDays: 365 },
 }) as Settings;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -60,6 +65,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.rounds) Object.assign(out.rounds, p.rounds);
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.moderation) Object.assign(out.moderation, p.moderation);
+  if (p.retention) Object.assign(out.retention, p.retention);
   return clone(out);
 }
 
@@ -100,6 +106,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const m = s.moderation || {};
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
+  const keep = s.retention || {};
+  for (const key of ["roundsDays", "securityDays", "auditDays"]) {
+    if (!isInt(keep[key], RETENTION_RANGE)) errors.push(`retention.${key}: whole days from ${RETENTION_RANGE[0]} to ${RETENTION_RANGE[1]}`);
+  }
 
   return errors.length ? { ok: false, errors } : { ok: true, settings: s as Settings };
 }

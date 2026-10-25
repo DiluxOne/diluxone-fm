@@ -1,0 +1,194 @@
+// Security events: everything an audit may ask about, in the security_events table (controller/storage.ts).
+// Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
+// text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
+// filters them by day, month, type, severity and text, and exports them as CSV.
+import type { DatabaseSync } from "node:sqlite";
+import { argentinaTime, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
+import { argentinaDate } from "./usage.ts";
+
+export type Severity = "info" | "low" | "medium" | "high" | "critical";
+export const SEVERITIES: Severity[] = ["info", "low", "medium", "high", "critical"];
+
+// Types, their default severity and how the backoffice names them.
+export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> = {
+  // from the chat filter
+  injection: { severity: "high", label: "Intento de manipular a Claude" },
+  spam_link: { severity: "low", label: "Spam o link" },
+  blocked_author: { severity: "info", label: "Mensaje de un autor bloqueado" },
+  blocked_word: { severity: "low", label: "Mensaje con una palabra bloqueada" },
+  flood: { severity: "low", label: "Un autor inunda el chat" },
+  // from the harm filter and its strikes (recorded by that filter through SecurityLog.record)
+  harm: { severity: "high", label: "Pedido dañino" },
+  sexual: { severity: "high", label: "Pedido sexual" },
+  strike: { severity: "medium", label: "Advertencia a un autor" },
+  auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
+  // from the brain and the caps
+  brain_rejected: { severity: "medium", label: "Respuesta de Claude rechazada por la validación" },
+  hourly_cap: { severity: "info", label: "Tope de rondas por hora" },
+  reply_cap: { severity: "info", label: "Tope diario de respuestas del bot" },
+  usage_limit: { severity: "medium", label: "Límite de uso de Claude" },
+  // from the control center (controller/control-server.ts)
+  admin_login: { severity: "info", label: "Ingreso al panel" },
+  admin_settings: { severity: "info", label: "Cambio de configuración" },
+  admin_block_added: { severity: "info", label: "Bloqueo agregado" },
+  admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
+  local_access: { severity: "medium", label: "Acceso local de emergencia" },
+  auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
+};
+
+export const EXCERPT_MAX = 200;
+const AUTHOR_MAX = 60;
+const CSV_MAX_ROWS = 50_000;
+// One author with this many messages in a single round is flooding the chat.
+export const FLOOD_PER_ROUND = 6;
+
+export type SecurityInput = {
+  type: string;
+  severity?: Severity;
+  at?: number;
+  author?: string;
+  excerpt?: string;
+  details?: Record<string, unknown>;
+};
+export type SecurityEvent = {
+  id: number;
+  at: number;
+  time: string; // Argentina, YYYY-MM-DD HH:MM:SS
+  type: string;
+  severity: Severity;
+  author: string | null;
+  excerpt: string | null;
+  details: Record<string, unknown>;
+};
+export type SecurityQuery = PageQuery & { type?: string; severity?: string; minSeverity?: string; q?: string };
+
+// What a round report brings, as far as security cares.
+type Message = { author: string; text: string };
+export type SecurityReport = {
+  at: number;
+  round?: number;
+  skipped?: string;
+  accepted: Message[];
+  dropped: { message: Message; reason: string }[];
+  greetings: Message[];
+  errors?: string[];
+  rejected?: boolean; // the brain answered, and validation turned the answer down
+  usageLimit?: boolean;
+};
+
+const list = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
+
+// CSV that a spreadsheet opens safely: cells that would start a formula get a leading apostrophe.
+export function toCsv(rows: unknown[][]): string {
+  const cell = (v: unknown) => {
+    let s = v === null || v === undefined ? "" : typeof v === "string" ? v : typeof v === "object" ? JSON.stringify(v) : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+export class SecurityLog {
+  #db: DatabaseSync;
+
+  constructor(db: DatabaseSync) {
+    this.#db = db;
+  }
+
+  record(e: SecurityInput): SecurityEvent {
+    const type = EVENT_TYPES[e.type];
+    if (!type) throw new RangeError(`type: unknown security event type "${e.type}"`);
+    const severity = e.severity && SEVERITIES.includes(e.severity) ? e.severity : type.severity;
+    const at = e.at ?? Date.now();
+    const author = e.author ? e.author.slice(0, AUTHOR_MAX) : null;
+    const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
+    const details = e.details || {};
+    const result = this.#db
+      .prepare("INSERT INTO security_events (at, day, type, severity, author, excerpt, details) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(at, argentinaDate(at), e.type, severity, author, excerpt, JSON.stringify(details));
+    return { id: Number(result.lastInsertRowid), at, time: argentinaTime(at), type: e.type, severity, author, excerpt, details };
+  }
+
+  // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
+  fromReport(r: SecurityReport, context: { blockedAuthors?: string[] } = {}): SecurityEvent[] {
+    const out: SecurityEvent[] = [];
+    const base = { at: r.at, details: r.round !== undefined ? { round: r.round } : {} };
+    const blocked = new Set((context.blockedAuthors || []).map((a) => a.toLowerCase()));
+    for (const d of r.dropped) {
+      const type =
+        d.reason === "manipulation" ? "injection"
+        : d.reason === "link" ? "spam_link"
+        : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
+        : null;
+      if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
+    }
+
+    const byAuthor = new Map<string, Message[]>();
+    for (const m of [...r.accepted, ...r.dropped.map((d) => d.message), ...r.greetings]) {
+      const key = m.author.toLowerCase();
+      byAuthor.set(key, [...(byAuthor.get(key) || []), m]);
+    }
+    for (const messages of byAuthor.values()) {
+      if (messages.length < FLOOD_PER_ROUND) continue;
+      out.push(this.record({ ...base, type: "flood", author: messages[0].author, excerpt: messages[0].text, details: { ...base.details, messages: messages.length } }));
+    }
+
+    if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
+    else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
+    if (r.skipped === "hourly-cap") out.push(this.record({ ...base, type: "hourly_cap" }));
+    return out;
+  }
+
+  #where(q: SecurityQuery, now: number) {
+    const range = parseRange(q, now);
+    const where = ["at >= ?", "at < ?"];
+    const args: (string | number)[] = [range.startMs, range.endMs];
+    const types = list(q.type);
+    if (types.length) {
+      where.push(`type IN (${types.map(() => "?").join(", ")})`);
+      args.push(...types);
+    }
+    const severities = list(q.severity);
+    if (severities.length) {
+      where.push(`severity IN (${severities.map(() => "?").join(", ")})`);
+      args.push(...severities);
+    }
+    if (q.minSeverity) {
+      const index = SEVERITIES.indexOf(q.minSeverity as Severity);
+      if (index < 0) throw new RangeError(`minSeverity: one of ${SEVERITIES.join(", ")}`);
+      const at = SEVERITIES.slice(index);
+      where.push(`severity IN (${at.map(() => "?").join(", ")})`);
+      args.push(...at);
+    }
+    if (q.q) {
+      const like = `%${q.q.slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      where.push("(author LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\')");
+      args.push(like, like, like);
+    }
+    return { range, clause: where.join(" AND "), args };
+  }
+
+  #row(r: any): SecurityEvent {
+    return { id: r.id, at: r.at, time: argentinaTime(r.at), type: r.type, severity: r.severity, author: r.author, excerpt: r.excerpt, details: JSON.parse(r.details) };
+  }
+
+  // Newest first.
+  page(q: SecurityQuery, now = Date.now()): Page<SecurityEvent> {
+    const { range, clause, args } = this.#where(q, now);
+    const { page, pageSize, offset } = paging(q);
+    const total = Number((this.#db.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE ${clause}`).get(...args) as any).n);
+    const rows = this.#db.prepare(`SELECT * FROM security_events WHERE ${clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, pageSize, offset);
+    return { from: range.from, to: range.to, page, pageSize, total, items: rows.map((r) => this.#row(r)) };
+  }
+
+  // For an audit: every matching event, oldest first, as CSV.
+  csv(q: SecurityQuery, now = Date.now()): string {
+    const { clause, args } = this.#where(q, now);
+    const rows = this.#db.prepare(`SELECT * FROM security_events WHERE ${clause} ORDER BY at ASC, id ASC LIMIT ?`).all(...args, CSV_MAX_ROWS);
+    const header = ["id", "fecha_hora_argentina", "tipo", "descripcion", "severidad", "autor", "extracto", "detalles"];
+    return toCsv([
+      header,
+      ...rows.map((r) => this.#row(r)).map((e) => [e.id, e.time, e.type, EVENT_TYPES[e.type]?.label ?? "", e.severity, e.author, e.excerpt, e.details]),
+    ]);
+  }
+}

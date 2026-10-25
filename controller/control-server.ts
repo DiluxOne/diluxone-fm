@@ -11,9 +11,11 @@ import path from "node:path";
 import catalog from "../scene/catalog.js";
 import type { Controller } from "./controller.ts";
 import type { ChatMessage } from "./chat.ts";
+import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES } from "./settings.ts";
+import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
 
 import type { Mode } from "./mode.ts";
@@ -31,6 +33,7 @@ export type ControlServerOptions = {
   wsPort: number;
   controller: Controller;
   usage: UsageLog;
+  storage?: Storage; // the records API: security events, rounds, stats and the audit log
   chat?: EventEmitter; // "message" and "reply" events, for the chat column
   chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
   extraConfig?: () => Record<string, unknown>;
@@ -200,6 +203,7 @@ export function startControlServer(o: ControlServerOptions) {
         return json(200, { ok: true });
     }
 
+    if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
     if (o.routes && (await o.routes(route, req, { json, readBody: () => readBody(req), push }))) return;
     res.writeHead(404).end();
   });

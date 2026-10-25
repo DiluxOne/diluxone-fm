@@ -63,6 +63,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 ## Security
 
+- Records (SQLite, `controller/storage.ts`) never keep raw chat text or authors, except security events: the author's handle and an excerpt of at most 200 characters of the offending text.
 - Internal ports only on `127.0.0.1`. SSH restricted to Dilo's IP.
 - Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
 - The `diluxone` service user has no sudo.

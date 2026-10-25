@@ -4,11 +4,18 @@ import type { ChatSink } from "./chat.ts";
 
 export const REPLIES_PER_DAY = 400;
 
-// max can be a function: the control center changes the daily cap while the radio runs.
-export function createReplyLimiter(sink: ChatSink, max: number | (() => number) = REPLIES_PER_DAY, now: () => number = Date.now) {
+// max can be a function: the control center changes the daily cap while the radio runs. onCap hears, once per
+// Argentina day, that the cap was reached (a security event).
+export function createReplyLimiter(
+  sink: ChatSink,
+  max: number | (() => number) = REPLIES_PER_DAY,
+  now: () => number = Date.now,
+  onCap?: (day: string) => void,
+) {
   const cap = typeof max === "function" ? max : () => max;
   let day = "";
   let count = 0;
+  let capped = "";
   return async (text: string): Promise<boolean> => {
     // Argentina is UTC−3: shift the timestamp and take the UTC date.
     const today = new Date(now() - 3 * 3600_000).toISOString().slice(0, 10);
@@ -16,7 +23,13 @@ export function createReplyLimiter(sink: ChatSink, max: number | (() => number) 
       day = today;
       count = 0;
     }
-    if (count >= cap()) return false;
+    if (count >= cap()) {
+      if (capped !== today) {
+        capped = today;
+        onCap?.(today);
+      }
+      return false;
+    }
     count++;
     await sink.send(text);
     return true;
