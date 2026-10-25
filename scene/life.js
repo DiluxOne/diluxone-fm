@@ -196,7 +196,9 @@
     function spawnFriend(item, t, env, dogInfo) {
       const f = (item && item.friend) || {};
       friend = FM.friends.createSession({
-        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
+        // who comes on their own lets her sleep.
+        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -447,7 +449,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
-        else if (kind === "friend" && !friend) spawnFriend(pendingFriend, t, env, dogInfo);
+        else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
     }

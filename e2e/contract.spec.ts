@@ -52,8 +52,6 @@ test("FM.debug.state() exists in development and is read-only data", async () =>
 });
 
 test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", async () => {
-  // Fails today: the friend starts the routine and Estelita sleeps on (#132). Remove this line with the fix.
-  test.fail(true, "#132: Estelita stays asleep when a friend's routine starts");
   await putToSleep();
   // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
   await dev({ command: "estelita_state", state: "auto" });
