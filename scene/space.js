@@ -38,7 +38,7 @@
   };
 
   // Footprints on the ground (radius in meters) for keeping everyone apart.
-  const FOOTPRINT = { estelita: 0.42, estelitaLow: 0.22, person: 0.28, personCrouching: 0.4, personSitting: 0.5 };
+  const FOOTPRINT = { estelita: 0.42, estelitaLow: 0.22, person: 0.28, personCrouching: 0.4, personSitting: 0.5, umbrellaPole: 0.15, umbrellaShade: 0.8 };
 
   FM.space = { CAMERA_HEIGHT_M, HORIZON, FOCAL, ppm, toGround, fromGround, SIZE, FOOTPRINT };
 })(typeof self !== "undefined" ? self : this);
