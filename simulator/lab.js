@@ -457,9 +457,41 @@
       }
     });
     for (const d of c.weatherDescriptions) $("sky").append(el("option", "", d));
+    range($("w-cloud"), $("w-cloud-out"), [0, 100], 5, (v) => `${v}%`)();
+    range($("w-rain"), $("w-rain-out"), [0, 10], 0.1, (v) => (v > 0 ? `${v} mm` : "sin lluvia"))();
+    range($("w-wind"), $("w-wind-out"), [0, 90], 1, (v) => `${v} km/h`)();
+    range($("w-vis"), $("w-vis-out"), [0.2, 40], 0.2, (v) => `${v} km`)();
+    const MOON = (v) => (v < 0.03 || v > 0.97 ? "nueva" : Math.abs(v - 0.5) < 0.03 ? "llena" : v < 0.5 ? "creciente" : "menguante");
+    range($("w-moon"), $("w-moon-out"), [0, 1], 0.01, MOON)();
+    // Presets: a complete simulated reading; "Noche de luna llena" also moves the radio's clock to the night.
+    for (const [id, p] of Object.entries(c.weatherPresets || {})) {
+      const b = ui.button(p.label, () => {
+        api.post("/api/weather", { preset: id });
+        if (typeof p.hour === "number") dev({ command: "clock", hour: p.hour, speed: 1 });
+        ui.toast(`Clima simulado: ${p.label.toLowerCase()}. Tocá "Real" para volver al de Mar de Ajó`);
+      }, { className: "btn sm" });
+      $("weather-presets").append(b);
+    }
     $("weather-apply").addEventListener("click", () => {
-      api.post("/api/weather", { temperature: Number($("temperature").value), description: $("sky").value });
-      ui.toast(`Clima en pantalla: ${$("temperature").value} °C ${$("sky").value}`);
+      const rain = Number($("w-rain").value);
+      const cloud = Number($("w-cloud").value);
+      // Storm, rain and fog name the sky themselves (WMO code and its words); otherwise the chosen words go.
+      const [code, said] = $("w-storm").checked ? [95, "tormenta"] : rain >= 0.5 ? [63, "lluvia"] : rain > 0 ? [53, "llovizna"]
+        : Number($("w-vis").value) < 1 ? [45, "niebla"] : [cloud > 80 ? 3 : cloud > 30 ? 2 : 0, $("sky").value];
+      const reading = {
+        temperature: Number($("temperature").value),
+        description: said,
+        code,
+        cloud,
+        precipitation: { rain, showers: 0, snow: 0 },
+        wind: { speed: Number($("w-wind").value), direction: Number($("w-dir").value), gusts: Math.round(Number($("w-wind").value) * 1.5) },
+        visibility: Math.round(Number($("w-vis").value) * 1000),
+        moon: Number($("w-moon").value),
+        sunrise: $("w-sunrise").value,
+        sunset: $("w-sunset").value,
+      };
+      api.post("/api/weather", reading);
+      ui.toast(`Clima simulado: ${reading.temperature} °C, ${reading.description}`);
     });
     $("weather-real").addEventListener("click", () => {
       api.post("/api/weather", { real: true });
