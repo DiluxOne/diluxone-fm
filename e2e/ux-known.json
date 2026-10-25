@@ -1,6 +1,6 @@
 {
   "issue": "https://github.com/DiluxOne/diluxone-fm/issues/60",
-  "about": "UX problems already filed: reported as annotations, not failures. Remove an entry when it is fixed; then it fails if it comes back. Re-measured on the Administración/Laboratorio backoffice (#61).",
-  "axe": ["color-contrast", "scrollable-region-focusable"],
+  "about": "UX problems already filed: reported as annotations, not failures. Remove an entry when it is fixed; then it fails if it comes back. Re-measured after #67 and #76: production is clean; these are in development (Laboratorio and its dev-only parts).",
+  "axe": ["aria-required-attr", "color-contrast", "scrollable-region-focusable"],
   "offscreen": []
 }

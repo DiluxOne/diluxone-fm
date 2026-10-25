@@ -43,7 +43,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     // Each entry point picks its own mode; an inherited FM_MODE would make one of them refuse to start.
     const merged: Record<string, string | undefined> = { ...process.env, ...env };
     delete merged.FM_MODE;
-    const child = spawn(process.execPath, args, { cwd: ROOT, env: merged, stdio: ["ignore", "pipe", "pipe"] });
+    // Its own process group: stopping it also stops what it spawned (npm run control starts the scene server).
+    const child = spawn(process.execPath, args, { cwd: ROOT, env: merged, stdio: ["ignore", "pipe", "pipe"], detached: true });
     const keep = (d: Buffer) => logs.push(...d.toString().split("\n").filter(Boolean).map((l) => `[${name}] ${l}`));
     child.stdout!.on("data", keep);
     child.stderr!.on("data", keep);
@@ -51,15 +52,27 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     return child;
   }
 
-  const brainEnv: Record<string, string> = REAL_BRAIN ? {} : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir };
+  // The fake CLI is spawned like the real one; production's API billing needs a key, which only the fake sees.
+  // A process that does not come up fails the spec with its own output, not just a timeout.
+  const started = (url: string) =>
+    waitFor(url).catch((err: Error) => {
+      for (const child of children) killGroup(child, "SIGKILL");
+      throw new Error(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`);
+    });
+
+  const brainEnv: Record<string, string> = REAL_BRAIN
+    ? {}
+    : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: "e2e-fake-key-never-sent" };
   const env: Record<string, string> = { FM_SCENE_PORT: String(ports.scene), FM_WS_PORT: String(ports.ws), FM_DATA_DIR: dataDir, ...brainEnv };
 
   if (mode === "production") {
     run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--polling", "200"], {});
-    await waitFor(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
+    await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
     run("control", ["controller/control.ts"], {
       ...env,
       FM_CONTROL_PORT: String(ports.control),
+      // No Cloudflare Access here: the tests come in through the audited emergency door (loopback, no CF headers).
+      FM_ALLOW_LOCAL: "1",
       YT_CLIENT_ID: "fake-client",
       YT_CLIENT_SECRET: "fake-secret",
       YT_REFRESH_TOKEN: "fake-refresh",
@@ -71,7 +84,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600" });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
-  await waitFor(`${controlUrl}/api/config`);
+  await started(`${controlUrl}/api/config`);
 
   const youtube = `http://127.0.0.1:${ports.youtube}/__fake`;
   async function api(method: string, url: string, body?: unknown) {
@@ -142,25 +155,34 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       startBroadcast: () => api("POST", `${youtube}/start-broadcast`),
     },
 
-    // The fake brain: what it answers, and every input it received.
+    // The fake brain: what it answers, and every round input it received (the composer's calls are left out).
     brain: {
       set(m: BrainMode) {
         fs.writeFileSync(path.join(brainDir, "mode"), m);
       },
       calls(): any[] {
         const file = path.join(brainDir, "calls.jsonl");
-        return fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).input) : [];
+        const all = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).input) : [];
+        return all.filter((input) => Array.isArray(input?.messages));
       },
     },
 
     async stop() {
-      for (const child of children.reverse()) child.kill("SIGTERM");
+      for (const child of [...children].reverse()) killGroup(child, "SIGTERM");
       await new Promise((r) => setTimeout(r, 300));
-      for (const child of children) if (child.exitCode === null) child.kill("SIGKILL");
+      for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
     },
   };
   return stack;
+}
+
+function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    if (child.pid) process.kill(-child.pid, signal);
+  } catch {
+    // Already gone.
+  }
 }
 
 export async function until(check: () => boolean | Promise<boolean>, ms = 10_000, every = 100) {

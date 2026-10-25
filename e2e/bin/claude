@@ -18,6 +18,8 @@ process.stdin.on("end", () => {
   if (dir) fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, input }) + "\n");
   const mode = dir && fs.existsSync(path.join(dir, "mode")) ? fs.readFileSync(path.join(dir, "mode"), "utf8").trim() : "ok";
 
+  // The composer asks for track sheets: not emulated, so it falls back to its own generator.
+  if (!Array.isArray(input.messages)) return out({ is_error: true, subtype: "error_during_execution", result: "fake brain: only rounds are emulated" });
   if (mode === "fail") return out({ is_error: true, subtype: "error_during_execution", result: "fake brain failure" });
   if (mode === "usage-limit") return out({ is_error: true, api_error_status: 429, result: "Claude AI usage limit reached" });
   out({ is_error: false, subtype: "success", structured_output: decide(input), usage: { input_tokens: 900, output_tokens: 120 }, total_cost_usd: 0 });

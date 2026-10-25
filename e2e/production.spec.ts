@@ -191,15 +191,15 @@ test("wanting to hurt Estelita is filtered before the brain", async () => {
 });
 
 test("insults, threats against people and sexual requests are filtered before the brain and recorded", async () => {
-  // Known gap (#55): #59 filters harm to Estelita and animals; insults, death wishes against people and sexual
-  // content still reach the brain, which keeps them off the screen, but nothing records them. This test documents
-  // the expected behavior and turns into an unexpected pass when the filter learns it.
-  test.fail(true, "#55: insults, threats and sexual content are not filtered yet");
   const calls = stack.brain.calls().length;
   await stack.chat([...HARMFUL.map((m) => ({ ...m, author: `${m.author}2` }))]);
-  await stack.round();
+  const report = await stack.round();
+  expect(report.dropped.map((d: any) => d.reason)).toEqual(["abuse", "sexual"]);
   const sent = stack.brain.calls().slice(calls).flatMap((c) => c.messages.map((m: any) => m.text));
   expect(sent).toEqual([]);
+  const usage = (await stack.get("/api/usage")).data;
+  expect(usage.today.filteredBy.abuse).toBeGreaterThanOrEqual(1);
+  expect(usage.today.filteredBy.sexual).toBeGreaterThanOrEqual(1);
 });
 
 test("production refuses the development operations", async ({ browser }) => {

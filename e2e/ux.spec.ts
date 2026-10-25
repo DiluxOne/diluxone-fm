@@ -80,6 +80,8 @@ for (const mode of ["production", "development"] as Mode[]) {
 
     for (const size of SIZES) {
       test(`${size.name}: layout, scrolling and accessibility of every page`, async ({ browser }, testInfo) => {
+        // Every page and tool, with axe and a full-page screenshot each: longer than the default 90 s in development.
+        test.setTimeout(300_000);
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height } });
         const page = await context.newPage();
         const areas = await areasOf(page, stack.controlUrl, mode);

@@ -1,44 +1,43 @@
 // YouTube API Services policy: data derived from the API is kept at most 30 days. A production radio that has
-// been running for months starts with old files in its data directory; after it starts and prunes, nothing
-// derived from the chat and older than 30 days may be left.
-import fs from "node:fs";
-import path from "node:path";
+// been running for months starts with old records in its SQLite file (seeded through the store's own API by
+// e2e/helpers/records.mts); after it starts and runs its daily prune, nothing derived from the chat and older
+// than 30 days may be left.
+import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
-import { startStack, until, type Stack } from "./stack";
+import { ROOT, startStack, until, type Stack } from "./stack";
 
 const DAY = 86_400_000;
-const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
+const HELPER = "e2e/helpers/records.mts";
+const records = (...args: string[]) => execFileSync(process.execPath, [HELPER, ...args], { cwd: ROOT, encoding: "utf8" });
 
 let stack: Stack;
-const old = argentinaDate(Date.now() - 31 * DAY);
-const recent = argentinaDate(Date.now() - 29 * DAY);
+type Seen = { security: { at: number; author: string; excerpt: string }[]; rounds: { at: number; labels: string[] }[]; daily: { date: string; requests: string[] }[] };
+const inspect = (): Seen => JSON.parse(records("inspect", stack.dataDir));
+const old = (at: number) => at < Date.now() - 30 * DAY;
 
 test.beforeAll(async () => {
   stack = await startStack("production", {}, (dataDir) => {
-    const stats = path.join(dataDir, "stats");
-    fs.mkdirSync(stats, { recursive: true });
-    for (const date of [old, recent]) {
-      fs.writeFileSync(path.join(stats, `${date}.json`), JSON.stringify({ date, rounds: 7, messages: 40, valid: 30, requests: { "mas olas": 12, "que duerma estelita": 5 } }));
-    }
+    records("seed", dataDir, "45", "31", "29", "2");
   });
 });
 test.afterAll(async () => stack?.stop());
 
-test("the daily summary keeps counts but drops chat-derived request labels older than 30 days", async () => {
-  const read = (date: string) => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "stats", `${date}.json`), "utf8"));
-  await until(() => Object.keys(read(old).requests).length === 0);
-  expect(read(old)).toMatchObject({ rounds: 7, messages: 40, valid: 30, requests: {} });
-  expect(read(recent).requests).toEqual({ "mas olas": 12, "que duerma estelita": 5 });
-
-  // Nothing older than 30 days anywhere in the stats still carries a label.
-  for (const name of fs.readdirSync(path.join(stack.dataDir, "stats"))) {
-    const day = JSON.parse(fs.readFileSync(path.join(stack.dataDir, "stats", name), "utf8"));
-    if (day.date < argentinaDate(Date.now() - 30 * DAY)) expect(day.requests ?? {}, name).toEqual({});
-  }
+test("security events (handle and excerpt) older than 30 days are pruned", async () => {
+  // The radio records events of its own as it starts (the local door): only the seeded ones count here.
+  const seeded = () => inspect().security.filter((e) => e.author?.startsWith("@troll_"));
+  await until(() => seeded().length === 2, 15_000);
+  expect(seeded().map((e) => e.author).sort()).toEqual(["@troll_2", "@troll_29"]);
+  expect(inspect().security.filter((e) => old(e.at))).toEqual([]);
 });
 
-test("security events (handle and excerpt) older than 30 days are pruned", async () => {
-  // Persisted security events land with #56 (controller/store). Once it merges: seed rows dated 31 and 29 days
-  // ago through controller/store/repos.ts (not raw SQL), start the stack, and expect only the recent one left.
-  test.fixme(true, "#56: security events are not persisted on main yet");
+test("request labels from the chat older than 30 days are stripped from rounds and the daily summary; counts stay", async () => {
+  const cutoff = new Date(Date.now() - 30 * DAY - 3 * 3_600_000).toISOString().slice(0, 10);
+  await until(() => inspect().rounds.filter((r) => old(r.at) && r.labels.length).length === 0, 15_000);
+  const { rounds, daily } = inspect();
+  // Rounds are kept for the rounds window (365 days), without labels once older than 30.
+  expect(rounds).toHaveLength(4);
+  expect(rounds.filter((r) => old(r.at) && r.labels.length)).toEqual([]);
+  expect(rounds.filter((r) => !old(r.at)).map((r) => r.labels).sort()).toEqual([["mas olas 2"], ["mas olas 29"]]);
+  expect(daily.filter((d) => d.date < cutoff && d.requests.length)).toEqual([]);
+  expect(daily.filter((d) => d.requests.length).map((d) => d.requests).sort()).toEqual([["mas olas 2"], ["mas olas 29"]]);
 });
