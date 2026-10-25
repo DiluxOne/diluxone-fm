@@ -20,6 +20,7 @@
   const angleTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   const GAIT_MS = { walk: 1.0, trot: 1.9, run: 4.2 }; // the friend's speeds, m/s, before its temperament
+  const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
     shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [40, 60] },
@@ -314,6 +315,8 @@
         return;
       }
       const her = G(dogInfo.x, dogInfo.y);
+      s.herStill = dogInfo.still;
+      s.herAt = her;
       const me = G(fr.x, fr.y);
       const ow = G(owner.x, owner.y);
       if (s.phase === "arriving" && owner.friendState === "standing") {
@@ -423,7 +426,13 @@
     function interest() {
       if (!goals || !s.dog) return null;
       const g = goals.her;
-      const at = P(g.at.X, g.at.Z);
+      let at = P(g.at.X, g.at.Z);
+      // Lying down (asleep, resting) and asked to stand and play where she is: a step toward the friend gets her
+      // up (she only rises to go somewhere).
+      if (LYING.includes(s.herStill) && !LYING.includes(g.still) && s.herAt) {
+        const up = toward(s.herAt, G(s.dog.x, s.dog.y), 0.5);
+        at = P(up.X, up.Z);
+      }
       const face = g.face === "other" ? undefined : g.face;
       return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
     }
@@ -473,9 +482,10 @@
       }
     }
 
-    // The dev center: this routine now (or first, if they are still arriving).
+    // The dev center: this routine now (or first, if they are still arriving). Asked for, it wakes her up.
     function playNow(name) {
       if (!ROUTINES[name] || name === "hello") return;
+      s.wake = true;
       if (s.phase === "play") s.next = name;
       else s.plan.unshift(name);
       s.leaveEarly = false;

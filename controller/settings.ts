@@ -68,7 +68,7 @@ export const DEFAULTS: Settings = Object.freeze({
     schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] },
     override: null,
   },
-  rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 400 },
+  rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 300 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },

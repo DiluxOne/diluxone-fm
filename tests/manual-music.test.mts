@@ -79,9 +79,10 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   const reports: any[] = [];
   controller.on("report", (r: any) => reports.push(r));
   const scene = await fakeScene(PORTS[0]);
+  const reggaeSheet = () => scene.messages.find((m) => m.type === "track_sheet" && m.sheet.genre === "reggae");
   try {
-    // The controller's first track (the autopilot's) reaches the scene before anything is chosen by hand.
-    assert.ok(await until(() => scene.messages.some((m) => m.type === "track_sheet"), PATIENCE), "the first track arrives");
+    // The first track (the autopilot's) is in before anything else happens: nothing of it can race what follows.
+    assert.ok(await until(() => scene.messages.some((m) => m.type === "track_sheet") && results.length > 0, PATIENCE), "the first track");
     // The A mano choice, as the dev center sends it (POST /api/dev → setManualMusic).
     controller.setManualMusic({ genre: "reggae", vibe: "night", bpm: 94 });
     // The bpm asked for lands inside reggae's range.
@@ -90,18 +91,16 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.ok(ok, "the scene plays a reggae sheet");
     assert.deepEqual(scene.messages.find((m) => m.type === "dev"), { type: "dev", command: "music", genre: "reggae", vibe: "night", bpm: 80 });
     // What the composer was asked, and what Claude got: reggae de noche, inside reggae's tempo.
-    assert.equal(asked.at(-1).genre, "reggae");
-    assert.equal(asked.at(-1).vibe, "night");
-    assert.equal(inputs.at(-1).genre, "reggae");
-    assert.equal(inputs.at(-1).vibe, "night");
-    assert.equal(inputs.at(-1).bpm, 80);
+    assert.ok(asked.some((a) => a.genre === "reggae" && a.vibe === "night"));
+    const input = inputs.find((i) => i.genre === "reggae");
+    assert.equal(input.vibe, "night");
+    assert.equal(input.bpm, 80);
     assert.equal(scene.playing.vibe, "night");
-    // The scene told the controller the reggae track started. A busy machine may deliver one more sheet before
-    // a result arrives, so it waits for the result of the reggae sheet the scene is playing.
-    const sheet = scene.messages.filter((m) => m.type === "track_sheet" && m.number === scene.started.at(-1)).at(-1);
-    assert.ok(await until(() => results.some((r) => r.number === sheet.number), PATIENCE), "the controller hears the reggae track started");
-    const result = results.find((r) => r.number === sheet.number);
-    assert.deepEqual(result, { number: sheet.number, started: true, text: `Empezó el tema ${sheet.number}`, at: result.at });
+    // The scene told the controller that this very track started.
+    const { number } = reggaeSheet();
+    assert.ok(await until(() => results.some((r) => r.number === number), PATIENCE), "the scene's line for the reggae track");
+    const result = results.find((r) => r.number === number);
+    assert.deepEqual(result, { number, started: true, text: `Empezó el tema ${number}`, at: result.at });
 
     // A scene that reloads gets the music a mano before the sheet, so it plays it too.
     const reloaded = await fakeScene(PORTS[0]);
@@ -116,7 +115,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.ok(await until(() => reports.length > roundsBefore, PATIENCE), "the round ran");
     assert.equal(asked.length, before);
     controller.composeNow();
-    assert.ok(await until(() => asked.length > before, PATIENCE), "composeNow composes");
+    assert.ok(await until(() => asked.length > before, PATIENCE));
     assert.equal(asked.at(-1).genre, "reggae");
 
     // Back to automatic: the round's cumbia, composed and played.

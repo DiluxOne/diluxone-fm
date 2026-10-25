@@ -1,25 +1,39 @@
 // The YouTube live chat (docs/SPEC.md 4.4): reads the active broadcast's chat and posts the bot's replies with
-// the YouTube Data API v3. OAuth refresh token → access token; liveBroadcasts.list finds the liveChatId;
-// liveChatMessages.list follows nextPageToken and honors pollingIntervalMillis; liveChatMessages.insert replies.
+// the YouTube Data API v3. OAuth refresh token → access token; liveBroadcasts.list finds the liveChatId (cached in
+// the data directory, looked up again only when the chat ends); liveChatMessages.insert replies.
 //
-// Quota: list costs 5 units, insert 20 and liveBroadcasts.list 1, out of 10,000 a day by default, reset at
-// midnight Pacific. The replies of the day are reserved first and polling is paced so the rest of the day's
-// list calls fit: with the default quota that is about one poll every 3.6 minutes (enough for 3-minute rounds);
-// a quota increase from Google makes it follow YouTube's own pollingIntervalMillis.
+// Reading: liveChatMessages.streamList, the server-streaming gRPC call YouTube recommends for live chat
+// (controller/stream_list.proto from the official guide). One connection costs 5 units and stays open while
+// YouTube pushes new messages; when it closes, it resumes from the last nextPageToken. If the stream keeps
+// failing, liveChatMessages.list polling (following nextPageToken, honoring pollingIntervalMillis) takes over
+// for a while.
+//
+// Quota: streamList and list cost 5 units per call, insert 20 and liveBroadcasts.list 1, out of 10,000 a day by
+// default, reset at midnight Pacific. While polling, the replies of the day are reserved first and polling is
+// paced so the rest of the day's list calls fit.
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+import * as grpc from "@grpc/grpc-js";
+import protoLoader from "@grpc/proto-loader";
 import type { ChatMessage, ChatSink, ChatSource } from "./chat.ts";
+import { REPLIES_PER_DAY } from "./reply.ts";
 
-export const COSTS = { broadcasts: 1, list: 5, insert: 20 } as const;
+export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 } as const;
 export const QUOTA_PER_DAY = 10_000;
 const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GRPC_TARGET = "youtube.googleapis.com:443";
+const PROTO = path.join(import.meta.dirname, "stream_list.proto");
 const BOT_NAME = "DiluxOne FM";
 const REPLY_MAX = 200;
 const DAY_MS = 86_400_000;
+const CACHE_MAX_MS = 30 * DAY_MS;
 
 export type YouTubeState = "starting" | "waiting-broadcast" | "live" | "quota-exhausted" | "auth-error" | "error" | "stopped";
 export type YouTubeStatus = {
   state: YouTubeState;
+  transport: "stream" | "list"; // how it is reading right now
   liveChatId: string | null;
   quota: { day: string; used: number; perDay: number };
   nextPollAt: number | null;
@@ -34,11 +48,17 @@ export type YouTubeOptions = {
   refreshToken: string;
   apiBase?: string; // FM_YOUTUBE_API_BASE
   tokenUrl?: string; // FM_YOUTUBE_TOKEN_URL
+  transport?: "stream" | "list"; // FM_YOUTUBE_TRANSPORT: streamList (default), or list polling only
+  grpcTarget?: string; // FM_YOUTUBE_GRPC_TARGET
+  grpcInsecure?: boolean; // plaintext gRPC, only for the fake YouTube in tests
+  cacheFile?: string; // where the liveChatId is kept across restarts (FM_DATA_DIR/youtube-chat.json)
   quotaPerDay?: number; // YT_QUOTA_PER_DAY, when Google grants more
   replyReserve?: number | (() => number); // replies a day to keep quota for (the control center's repliesPerDay)
   backoffMs?: number;
   maxBackoffMs?: number;
-  idlePollMs?: number; // how often to look for a broadcast when none is live
+  idlePollMs?: number; // the first wait before looking for a broadcast again when none is live; it doubles
+  idleMaxMs?: number; // up to this
+  streamRetryMs?: number; // after the stream fails 3 times in a row, list polling for this long
   pageSize?: number; // maxResults, 200 to 2000
   now?: () => number;
   log?: (line: string) => void;
@@ -113,7 +133,7 @@ export class QuotaBudget {
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve">> & { replyReserve: () => number };
+type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -125,6 +145,19 @@ class ApiError extends Error {
   }
 }
 
+// The gRPC client for liveChatMessages.streamList, loaded once and only when the stream is used.
+let streamService: any = null;
+function streamClient(target: string, insecure: boolean): any {
+  if (!streamService) {
+    const definition = protoLoader.loadSync(PROTO, { keepCase: false, longs: String, enums: String, defaults: false, oneofs: true });
+    streamService = (grpc.loadPackageDefinition(definition) as any).youtube.api.v3.V3DataLiveChatMessageService;
+  }
+  return new streamService(target, insecure ? grpc.credentials.createInsecure() : grpc.credentials.createSsl());
+}
+
+// Message types that carry something a viewer wrote (REST camelCase, gRPC enum names).
+const TEXT_TYPES = new Set(["textMessageEvent", "superChatEvent", "TEXT_MESSAGE_EVENT", "SUPER_CHAT_EVENT"]);
+
 export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #o: ResolvedOptions;
   #quota: QuotaBudget;
@@ -135,26 +168,37 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #primed = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #backoff = 0;
+  #idle = 0; // consecutive looks for a broadcast that found none
+  #client: any = null;
+  #call: any = null;
+  #streamFailures = 0;
+  #listUntil = 0; // while the stream is unavailable, list polling until then
   #status: YouTubeStatus;
 
   constructor(options: YouTubeOptions) {
     super();
-    const reserve = options.replyReserve ?? 400;
+    const reserve = options.replyReserve ?? REPLIES_PER_DAY;
     this.#o = {
       apiBase: API_BASE,
       tokenUrl: TOKEN_URL,
+      transport: "stream",
+      grpcTarget: GRPC_TARGET,
+      grpcInsecure: false,
       quotaPerDay: QUOTA_PER_DAY,
       backoffMs: 2000,
       maxBackoffMs: 300_000,
-      idlePollMs: 300_000,
+      idlePollMs: 60_000,
+      idleMaxMs: 30 * 60_000,
+      streamRetryMs: 30 * 60_000,
       pageSize: 500,
       now: Date.now,
       log: (line: string) => console.log(line),
       ...options,
+      cacheFile: options.cacheFile ?? null,
       replyReserve: typeof reserve === "function" ? reserve : () => reserve,
     } as ResolvedOptions;
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
-    this.#status = { state: "stopped", liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0 };
+    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0 };
   }
 
   status(): YouTubeStatus {
@@ -163,6 +207,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   start(onMessage: (message: ChatMessage) => void): void {
     this.#onMessage = onMessage;
+    this.#loadCache();
     this.#set("starting");
     this.#schedule(0);
   }
@@ -170,6 +215,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   stop(): void {
     clearTimeout(this.#timer);
     this.#onMessage = null;
+    this.#closeStream();
+    this.#client?.close();
+    this.#client = null;
     this.#set("stopped", { nextPollAt: null });
   }
 
@@ -192,10 +240,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   #set(state: YouTubeState, extra: Partial<YouTubeStatus> = {}) {
-    const changed = state !== this.#status.state;
+    const changed = state !== this.#status.state || (extra.transport && extra.transport !== this.#status.transport);
     this.#status = { ...this.#status, state, ...extra };
     if (changed) {
-      this.#o.log(`youtube: ${state}${this.#status.lastError && state !== "live" ? ` (${this.#status.lastError})` : ""}`);
+      this.#o.log(`youtube: ${state} (${this.#status.transport})${this.#status.lastError && state !== "live" ? ` ${this.#status.lastError}` : ""}`);
       this.emit("status", this.status());
     }
   }
@@ -207,13 +255,27 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#timer = setTimeout(() => void this.#tick(), ms);
   }
 
+  // Reads with the stream when it can, with list polling when it cannot (or when told to).
+  #useStream(): boolean {
+    return this.#o.transport === "stream" && this.#o.now() >= this.#listUntil;
+  }
+
   async #tick() {
     try {
       if (!this.#chat) await this.#findBroadcast();
-      if (!this.#chat) return this.#schedule(this.#o.idlePollMs);
+      if (!this.#chat) {
+        // Nobody live: look again less and less often (liveBroadcasts.list is never looped).
+        const wait = Math.min(this.#o.idleMaxMs, this.#o.idlePollMs * 2 ** this.#idle);
+        this.#idle++;
+        return this.#schedule(wait);
+      }
+      this.#idle = 0;
+      if (this.#useStream()) return await this.#openStream();
+      this.#status.transport = "list";
       const wait = await this.#poll();
       this.#backoff = 0;
-      this.#schedule(wait);
+      // Polling is the fallback: once its time is up, the next tick tries the stream again.
+      this.#schedule(this.#o.transport === "stream" ? Math.min(wait, Math.max(0, this.#listUntil - this.#o.now())) : wait);
     } catch (err) {
       this.#handle(err as Error);
     }
@@ -225,7 +287,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (err instanceof ApiError && (err.reason === "liveChatEnded" || err.reason === "liveChatNotFound" || err.reason === "liveChatDisabled")) {
       this.#forgetChat();
       this.#set("waiting-broadcast", { lastError: message });
-      return this.#schedule(this.#o.idlePollMs);
+      return this.#schedule(0);
     }
     if (err instanceof ApiError && err.reason === "invalid_grant") {
       this.#set("auth-error", { lastError: message });
@@ -237,16 +299,45 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   #quotaExhausted() {
+    this.#closeStream();
     this.#set("quota-exhausted", { lastError: "quotaExceeded" });
     // Until YouTube resets the quota (midnight Pacific), plus a minute.
     this.#schedule(msUntilPacificMidnight(this.#o.now()) + 60_000);
   }
 
+  // ---- the live chat id, cached across restarts ----------------------------------------------------------
+
+  #loadCache() {
+    if (!this.#o.cacheFile || this.#chat) return;
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.#o.cacheFile, "utf8"));
+      // API data is kept at most 30 days: an older cache is dropped and the broadcast looked up again.
+      if (!(this.#o.now() - Date.parse(saved.savedAt) < CACHE_MAX_MS)) {
+        fs.rmSync(this.#o.cacheFile, { force: true });
+        return;
+      }
+      if (typeof saved.liveChatId === "string" && saved.liveChatId) {
+        this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || "") };
+        this.#status.liveChatId = saved.liveChatId;
+      }
+    } catch {
+      // No cache, or a broken one: look the broadcast up.
+    }
+  }
+
+  #saveCache() {
+    if (!this.#o.cacheFile || !this.#chat) return;
+    fs.mkdirSync(path.dirname(this.#o.cacheFile), { recursive: true });
+    fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ liveChatId: this.#chat.id, botChannel: this.#chat.botChannel, savedAt: new Date(this.#o.now()).toISOString() })}\n`);
+  }
+
   #forgetChat() {
+    this.#closeStream();
     this.#chat = null;
     this.#pageToken = null;
     this.#primed = false;
     this.#status.liveChatId = null;
+    if (this.#o.cacheFile) fs.rmSync(this.#o.cacheFile, { force: true });
   }
 
   async #findBroadcast() {
@@ -259,7 +350,92 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#forgetChat();
     this.#chat = { id: live.snippet.liveChatId, botChannel: live.snippet.channelId || "" };
     this.#status.liveChatId = this.#chat.id;
+    this.#saveCache();
   }
+
+  // ---- reading: liveChatMessages.streamList ----------------------------------------------------------------
+
+  async #openStream() {
+    const chat = this.#chat!;
+    const token = await this.#accessToken();
+    if (this.#quota.remaining() < COSTS.stream) return this.#quotaExhausted();
+    this.#quota.spend(COSTS.stream);
+    this.#client ||= streamClient(this.#o.grpcTarget, this.#o.grpcInsecure);
+    const metadata = new grpc.Metadata();
+    metadata.set("authorization", `Bearer ${token}`);
+    const request: Record<string, unknown> = { liveChatId: chat.id, part: ["id", "snippet", "authorDetails"] };
+    if (this.#pageToken) request.pageToken = this.#pageToken;
+    const call = this.#client.StreamList(request, metadata);
+    this.#call = call;
+    const opened = this.#o.now();
+    let answered = false;
+
+    call.on("data", (out: any) => {
+      if (call !== this.#call) return;
+      answered = true;
+      this.#streamFailures = 0;
+      this.#backoff = 0;
+      if (out.offlineAt) {
+        this.#forgetChat();
+        this.#set("waiting-broadcast", { lastError: `the chat went offline at ${out.offlineAt}` });
+        return this.#schedule(0);
+      }
+      if (out.nextPageToken) this.#pageToken = out.nextPageToken;
+      // The first page of a fresh stream is what was said before the radio started listening: it never votes.
+      if (this.#primed) for (const item of out.items || []) this.#deliver(item, chat);
+      this.#primed = true;
+      this.#set("live", { lastError: null, transport: "stream" });
+    });
+    call.on("error", (err: any) => {
+      if (call !== this.#call) return;
+      this.#call = null;
+      if (err.code === grpc.status.CANCELLED) return;
+      void this.#streamError(err);
+    });
+    call.on("end", () => {
+      if (call !== this.#call) return;
+      this.#call = null;
+      // The server closed it: resume from the last nextPageToken. A stream that closes at once is retried
+      // with backoff, so a misbehaving server cannot spend the quota in a loop.
+      const quick = !answered || this.#o.now() - opened < 10_000;
+      if (quick) this.#backoff = Math.min(this.#o.maxBackoffMs, this.#backoff ? this.#backoff * 2 : this.#o.backoffMs);
+      this.#schedule(quick ? this.#backoff : 1000);
+    });
+  }
+
+  async #streamError(err: { code: number; details?: string }) {
+    const details = err.details || `gRPC status ${err.code}`;
+    if (err.code === grpc.status.UNAUTHENTICATED || err.code === grpc.status.PERMISSION_DENIED) {
+      try {
+        await this.#accessToken(true);
+        return this.#schedule(0);
+      } catch (e) {
+        return this.#handle(e as Error);
+      }
+    }
+    if (err.code === grpc.status.FAILED_PRECONDITION || err.code === grpc.status.NOT_FOUND) {
+      return this.#handle(new ApiError(403, err.code === grpc.status.NOT_FOUND ? "liveChatNotFound" : "liveChatEnded", details));
+    }
+    if (err.code === grpc.status.RESOURCE_EXHAUSTED && /quota/i.test(details)) return this.#quotaExhausted();
+    // Unavailable, unimplemented, too fast… after three in a row, list polling for a while.
+    this.#streamFailures++;
+    if (this.#streamFailures >= 3) {
+      this.#streamFailures = 0;
+      this.#listUntil = this.#o.now() + this.#o.streamRetryMs;
+      this.#o.log(`youtube: streamList keeps failing (${details}); list polling for ${Math.round(this.#o.streamRetryMs / 60_000)} min`);
+      this.#status.transport = "list";
+      return this.#schedule(0);
+    }
+    this.#handle(new Error(`streamList: ${details}`));
+  }
+
+  #closeStream() {
+    const call = this.#call;
+    this.#call = null;
+    call?.cancel();
+  }
+
+  // ---- reading, fallback: liveChatMessages.list ------------------------------------------------------------
 
   // One list call (and the next pages right away when a page came full). Returns how long to wait.
   async #poll(): Promise<number> {
@@ -274,7 +450,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       // The first page is what was said before the radio started listening: it never votes.
       if (this.#primed) for (const item of items) this.#deliver(item, chat);
       this.#primed = true;
-      this.#set("live", { lastError: null });
+      this.#set("live", { lastError: null, transport: "list" });
       const pageFull = items.length >= this.#o.pageSize && this.#quota.remaining() >= COSTS.list;
       if (!pageFull) return this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve());
     }
@@ -284,7 +460,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const s = item?.snippet || {};
     const author = item?.authorDetails || {};
     if (author.channelId && author.channelId === chat.botChannel) return; // its own replies
-    if (s.type !== "textMessageEvent" && s.type !== "superChatEvent") return;
+    if (!TEXT_TYPES.has(s.type)) return;
     const text = s.textMessageDetails?.messageText ?? s.superChatDetails?.userComment ?? s.displayMessage;
     if (typeof text !== "string" || !text.trim()) return;
     const at = Date.parse(s.publishedAt) || this.#o.now();
