@@ -389,9 +389,12 @@
     for (const routine of c.dev.routines || []) {
       const [label, hint] = ROUTINES[routine] || [routine, ""];
       const b = ui.action(label, hint, () => {
+        // Pinned to another state, the game moves the pin to "playing with a friend" (the scene does it too).
+        const e = app.state.sceneState && app.state.sceneState.estelita;
+        const plan = e && e.manual && c.dev.plans[e.state] ? c.dev.plans[e.state][routine] : null;
         dev({ command: "friend_routine", routine });
         ui.busy(b, `${label}…`, 3000);
-        ui.toast(`Estelita y su amigo: ${label.toLowerCase()}`);
+        ui.toast(plan && plan.mode === "adapt" ? plan.toast : `Estelita y su amigo: ${label.toLowerCase()}`);
       });
       $("actions").append(b);
     }
