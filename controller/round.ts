@@ -24,7 +24,8 @@ export type SceneMessage =
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
-  | { type: "weather"; temperature: number; description: string };
+  | { type: "weather"; temperature: number; description: string }
+  | { type: "hello"; mode: "development" | "production" };
 
 export type RoundReport = {
   at: number;

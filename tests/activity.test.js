@@ -15,6 +15,8 @@ test("describes what happens on the beach in plain Spanish", () => {
   assert.equal(d({ kind: "estelita_state", state: "sleeping", manual: true }), "Estelita: a mano · durmiendo");
   assert.equal(d({ kind: "estelita_state", state: null, manual: false }), "Estelita: automático");
   assert.equal(d({ kind: "music", genre: "cumbia", vibe: "upbeat", bpm: 90, manual: true }), "Música: a mano · cumbia arriba · 90 BPM");
+  assert.equal(d({ kind: "wake", action: "zoomies", asleep: true }), "Estelita estaba durmiendo: se despierta y corre como loca");
+  assert.equal(d({ kind: "wake", action: "sniff", asleep: false }), "Estelita se levanta y olfatea");
   assert.equal(d({ kind: "unknown" }), "");
 });
 

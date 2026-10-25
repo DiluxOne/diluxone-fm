@@ -16,7 +16,8 @@ import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES } from "./settings.ts";
 import type { UsageLog } from "./usage.ts";
 
-export type Mode = "development" | "production";
+import type { Mode } from "./mode.ts";
+export type { Mode };
 export type Helpers = {
   json: (status: number, data: unknown) => void;
   readBody: () => Promise<Record<string, any>>;

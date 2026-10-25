@@ -1,0 +1,120 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import http from "node:http";
+import path from "node:path";
+import { WebSocket } from "ws";
+import { modeFrom, requireMode } from "../controller/mode.ts";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startController } from "../controller/controller.ts";
+import { startControlServer } from "../controller/control-server.ts";
+import { UsageLog } from "../controller/usage.ts";
+
+const ROOT = path.join(import.meta.dirname, "..");
+
+test("production is the default: only FM_MODE=development opts into emulation", () => {
+  assert.equal(modeFrom({}), "production");
+  assert.equal(modeFrom({ FM_MODE: "" }), "production");
+  assert.equal(modeFrom({ FM_MODE: "dev" }), "production");
+  assert.equal(modeFrom({ FM_MODE: "DEVELOPMENT" }), "production");
+  assert.equal(modeFrom({ FM_MODE: "production" }), "production");
+  assert.equal(modeFrom({ FM_MODE: "development" }), "development");
+});
+
+test("each entry point refuses the other mode", () => {
+  assert.equal(requireMode("development", {}), "development");
+  assert.equal(requireMode("development", { FM_MODE: "development" }), "development");
+  assert.throws(() => requireMode("development", { FM_MODE: "production" }), /FM_MODE=production/);
+  assert.equal(requireMode("production", {}), "production");
+  assert.throws(() => requireMode("production", { FM_MODE: "development" }), /FM_MODE=development/);
+});
+
+test("npm run dev refuses to start when the environment says production, and control refuses development", () => {
+  const dev = spawnSync(process.execPath, [path.join(ROOT, "controller/simulate.ts")], { env: { ...process.env, FM_MODE: "production" }, encoding: "utf8", timeout: 15000 });
+  assert.notEqual(dev.status, 0);
+  assert.match(dev.stderr, /FM_MODE=production/);
+  const control = spawnSync(process.execPath, [path.join(ROOT, "controller/control.ts")], { env: { ...process.env, FM_MODE: "development" }, encoding: "utf8", timeout: 15000 });
+  assert.notEqual(control.status, 0);
+  assert.match(control.stderr, /FM_MODE=development/);
+});
+
+const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+const settle = () => new Promise((r) => setTimeout(r, 80));
+
+test("in production the controller says so, sends no dev commands and ignores the scene's reports", async () => {
+  const chat = new SimulatedChat();
+  const port = 18_795;
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
+  try {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const got: any[] = [];
+    ws.on("message", (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.on("open", r));
+    await settle();
+    assert.deepEqual(got[0], { type: "hello", mode: "production" });
+
+    assert.throws(() => controller.sendToScene({ type: "dev", command: "life", kind: "dog" }), /production/);
+    assert.throws(() => controller.reset(), /production/);
+    assert.throws(() => controller.setWeather({ temperature: 30, description: "despejado" }), /production/);
+    await settle();
+    assert.ok(!got.some((m) => m.type === "dev"), "no dev command reached the scene");
+
+    const heard: string[] = [];
+    controller.on("activity", () => heard.push("activity"));
+    controller.on("scene", () => heard.push("scene"));
+    ws.send(JSON.stringify({ type: "activity", kind: "dog", text: "Pasa un perro" }));
+    ws.send(JSON.stringify({ type: "scene_state", estelita: { manual: true, state: "sleeping" }, music: { manual: false, genre: "lofi", vibe: "night", bpm: 70 }, clock: { forced: false, hour: null, speed: 1 }, mode: "normal" }));
+    await settle();
+    assert.deepEqual(heard, []);
+    ws.close();
+  } finally {
+    controller.close();
+  }
+});
+
+test("in development the hello says development", async () => {
+  const chat = new SimulatedChat();
+  const port = 18_796;
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  try {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const got: any[] = [];
+    ws.on("message", (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.on("open", r));
+    await settle();
+    assert.deepEqual(got[0], { type: "hello", mode: "development" });
+    ws.close();
+  } finally {
+    controller.close();
+  }
+});
+
+test("the production control server has none of the emulation routes", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 18_797, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
+  const server = startControlServer({ mode: "production", port: 18_798, scenePort: 1, wsPort: 18_797, controller, usage: new UsageLog({}) });
+  await new Promise((r) => server.server.once("listening", r));
+  const post = (route: string) =>
+    new Promise<number>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port: 18_798, path: route, method: "POST", headers: { "content-type": "application/json" } }, (res) => {
+        res.resume();
+        resolve(res.statusCode || 0);
+      });
+      req.end("{}");
+    });
+  try {
+    for (const route of ["/api/dev", "/api/messages", "/api/crowd/start", "/api/crowd/stop", "/api/reset", "/api/weather", "/api/brain-down"]) {
+      assert.equal(await post(route), 404, route);
+    }
+    const config = await new Promise<any>((resolve) => http.get({ host: "127.0.0.1", port: 18_798, path: "/api/config" }, (res) => {
+      let body = "";
+      res.on("data", (d) => (body += d));
+      res.on("end", () => resolve(JSON.parse(body)));
+    }));
+    assert.equal(config.mode, "production");
+    assert.equal(config.dev, undefined);
+  } finally {
+    server.close();
+    controller.close();
+  }
+});

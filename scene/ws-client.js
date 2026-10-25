@@ -7,7 +7,8 @@
 
   // options.dev: also accept the dev center's commands (scene/dev.js); only ever true in dev mode.
   function connect(url, onMessage, onConnection, options) {
-    const dev = Boolean(options && options.dev);
+    // options.dev() is asked at every message: the controller's hello can turn dev mode on or off.
+    const dev = () => Boolean(options && options.dev && options.dev());
     let delay = MIN_DELAY;
     let socket = null;
 
@@ -29,7 +30,7 @@
         } catch (err) {
           return;
         }
-        const message = FM.messages.validate(data) || (dev ? FM.dev.validate(data) : null);
+        const message = FM.messages.validate(data) || (dev() ? FM.dev.validate(data) : null);
         if (message) onMessage(message);
       };
       socket.onclose = () => {
@@ -47,7 +48,7 @@
     return {
       // Dev mode only: the scene's activity and who controls what, back to the dev center.
       send(message) {
-        if (!dev || !socket || socket.readyState !== 1) return;
+        if (!dev() || !socket || socket.readyState !== 1) return;
         socket.send(JSON.stringify(message));
       },
     };
