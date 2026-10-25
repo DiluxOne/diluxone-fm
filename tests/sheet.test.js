@@ -121,7 +121,7 @@ test("track_sheet messages are validated by the scene", () => {
 test("each genre plays only its own instruments: what is off the list is replaced", () => {
   // The allow-lists that keep the band in style (no harp in a cumbia, no kalimba in a reggae).
   assert.ok(!sheet.PALETTES.cumbia.comp.includes("harp") && !sheet.PALETTES.cumbia.lead.includes("flute"));
-  assert.deepEqual(sheet.PALETTES.reggae, { comp: ["skank", "organ"], lead: ["melodica", "trumpet", "sax"], bass: ["electric", "round"] });
+  assert.deepEqual(sheet.PALETTES.reggae, { comp: ["skank", "organ"], lead: ["trumpet", "sax", "melodica"], bass: ["electric", "round"] });
   for (const genre of catalog.GENRES) {
     const good = sheet.generate({ ...base, genre, seed: 3 });
     for (const [role, name] of Object.entries({ comp: "harp", lead: "kalimba", bass: "punch" })) {

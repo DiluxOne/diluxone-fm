@@ -52,6 +52,13 @@ const LIBRARIES = {
     author: "Karoryfer Samples",
     licenseFile: "LICENSE",
   },
+  freepats: {
+    name: "FreePats Spanish classical guitar",
+    repo: "https://github.com/freepats/spanish-classical-guitar",
+    commit: "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+    author: "Roberto Gordo Saez (FreePats project)",
+    licenseFile: "LICENSE",
+  },
   swag: {
     name: "Swagbass",
     repo: "https://github.com/sfzinstruments/karoryfer.swagbass",
@@ -145,6 +152,9 @@ const notesEvery3 = (from, count) => {
 const LAYERED = {
   // Fingered pizzicato at late-night practice volume: one layer, the velocity is the gain.
   upright: { lib: "sneaky", seconds: 1.8, octave: -1, notes: notesEvery3("e2", 10), layers: (n) => [sub(`Samples/finger/sneakybass_${n}_finger_rr{rr}.wav`, [1, 2, 3].map((rr) => ({ rr })))] },
+  // Nylon-string classical guitar (bossa's batida): one sample per note, the velocity is the gain. Named in
+  // scientific pitch (E2 is the low E string; checked with --check).
+  nylon: { lib: "freepats", seconds: 2.4, octave: 0, notes: ["E2", "G2", "A2", "C3", "D3", "E3", "G3", "A3", "C4", "D4", "E4", "G4", "A4", "C5"], name: (n) => n, layers: (n) => [[`samples/${n}.flac`]] },
   // Electric bass with flatwounds, neck pickup: soft and medium picking.
   electric: { lib: "swag", seconds: 2.2, octave: -1, notes: notesEvery3("a1", 10), layers: (n) => ["p", "f"].map((dyn) => sub(`notes/${n}_${dyn}_rr{rr}.wav`, [1, 2].map((rr) => ({ rr })))) },
 };
@@ -320,7 +330,7 @@ function writeInventory(entries) {
   for (const [instrument, def] of Object.entries(LAYERED)) {
     map.layered[instrument] = {};
     for (const n of def.notes) {
-      const named = flatToSharp(n);
+      const named = def.name ? def.name(n) : flatToSharp(n);
       const sounding = shift(named, def.octave);
       const layers = def.layers(n);
       map.layered[instrument][sounding] = await group(`${instrument}/${named.replace("#", "s")}`, def.lib, def.seconds, layers);

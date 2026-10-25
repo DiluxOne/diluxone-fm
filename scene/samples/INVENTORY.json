@@ -44,6 +44,14 @@
       "licenseText": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/LICENSE"
     },
     {
+      "name": "FreePats Spanish classical guitar",
+      "repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/LICENSE"
+    },
+    {
       "name": "Swagbass",
       "repo": "https://github.com/sfzinstruments/karoryfer.swagbass",
       "commit": "9d10fcae71af1975988ddecd5af1c95d372c7355",
@@ -55,7 +63,7 @@
   "files": [
     {
       "file": "clarinet/As3.ogg",
-      "sha256": "2ccaa917d9f71e5464280fe38edf8a07be9e2fc52205015a0a12671011a612fe",
+      "sha256": "f0aa50837459b0f7aa2ee58b939c8cc0d2ea676c24a9d081fac5c8b5cf3790d7",
       "bytes": 23885,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -68,7 +76,7 @@
     },
     {
       "file": "clarinet/As4.ogg",
-      "sha256": "12caaf23163e86f163f9e798b1ea2784179c9fc6b99a006e3d19a5d78c0147cc",
+      "sha256": "36cb0636369cb455d1e9c73d283049a94a3fcce43707a7fd94f32ce648c2640b",
       "bytes": 25173,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -81,7 +89,7 @@
     },
     {
       "file": "clarinet/D3.ogg",
-      "sha256": "ba3448644f0d973a42bdb0d2f08c85420dcef32f2f5a306439648bdbc04138a4",
+      "sha256": "b2b553e774690e711b703fc8839d0954ffd40b85257e5041387532cd012c1ba1",
       "bytes": 23055,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -94,7 +102,7 @@
     },
     {
       "file": "clarinet/D4.ogg",
-      "sha256": "0e8ba2138e0351ec19dfd61d4d5a633ed1596459a0588092aa4cdfd4ef3a8de9",
+      "sha256": "27664d19a2caf01381d05ee4bab975d3920f0bba9ab7fda9565205c6f037baaf",
       "bytes": 24887,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -107,7 +115,7 @@
     },
     {
       "file": "clarinet/D5.ogg",
-      "sha256": "dd2c2221cc55ad5b99c2e09723e15f14532f81157a069c9e9727c6e994dee529",
+      "sha256": "65e7cf51738ced28285de69474eb4325886f7229b7ba12fbff16c74d40a38dd0",
       "bytes": 20551,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -120,7 +128,7 @@
     },
     {
       "file": "clarinet/F3.ogg",
-      "sha256": "6ee36beca9c63f3c3ce16828c0c8a0d4780eceffc8164a6c26c4b4ed32098c94",
+      "sha256": "a7a4ff5ceedd12d8b630cf30d2ff875440e62a3e3aeffc8a161895ebc409cb10",
       "bytes": 22908,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -133,7 +141,7 @@
     },
     {
       "file": "clarinet/F4.ogg",
-      "sha256": "d44d1f0f343da805b2e10a6cdc48e0be4b0db8a6f441849dea74abe76b226825",
+      "sha256": "660f0497a281559f947a26a4e1bd8997831ec44729d679d9e41f98c2fe7eeeeb",
       "bytes": 25500,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -146,7 +154,7 @@
     },
     {
       "file": "electric/A1/1-1.ogg",
-      "sha256": "b8fd4e8ba5e8aaf194d2f0e74640c5aae051e04224d8d7bf1dac069c871355cd",
+      "sha256": "c5275c87dd00f629fa160e88f70d1eb9a9b811636556ffd04a002c7f0d215094",
       "bytes": 16869,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -159,7 +167,7 @@
     },
     {
       "file": "electric/A1/1-2.ogg",
-      "sha256": "140e7d91d2a494b655d7172c931e96bdb83371778827729cac100295897c547f",
+      "sha256": "3173e32a8109f8c7d9b860a36ad2fa2c53a2f66860f5d22ff8569801937bfade",
       "bytes": 16743,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -172,7 +180,7 @@
     },
     {
       "file": "electric/A1/2-1.ogg",
-      "sha256": "002e618feeb28dd6642250caf99c70d83456295a33a08fb21f7829321eaeb108",
+      "sha256": "fa25e8d16acbfdbe76faca4db2f347956c681709860b7e387b7eb4d26db68974",
       "bytes": 17211,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -185,7 +193,7 @@
     },
     {
       "file": "electric/A1/2-2.ogg",
-      "sha256": "ee05eed361ee20b33e00ad57da809397ea835d501d9faa894afe02a7ff2772ef",
+      "sha256": "9666eafb2f692125d0602c801ae08ae885c3f9b9dd4d39ea40f43e3fc45b8be3",
       "bytes": 17414,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -198,7 +206,7 @@
     },
     {
       "file": "electric/A2/1-1.ogg",
-      "sha256": "f4229c03f9ddac1a876f9f905051d0e36c1aff97fe014982fcdf0651532d9f4e",
+      "sha256": "bd6ffc315ef76b76d722b01d4410a0f50fd8cb2e64cde8012c9167b725857b7e",
       "bytes": 16829,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -211,7 +219,7 @@
     },
     {
       "file": "electric/A2/1-2.ogg",
-      "sha256": "700699c3117e49d24b0a25e88fc539ef346b5e392f714197349b6dc5465d10de",
+      "sha256": "3eb820d705eccaac4d71d642eaee5ddebe509878cb07c5e6332446a81d22f7fc",
       "bytes": 16989,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -224,7 +232,7 @@
     },
     {
       "file": "electric/A2/2-1.ogg",
-      "sha256": "af0d0dddc53221f4b0592046797be9b0dc12719902f0907a1756087ca47d60b8",
+      "sha256": "b5dbd68c77e9930da59026c2b10ba887535e9966b4ec18c8c884070df6d714b3",
       "bytes": 17381,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -237,7 +245,7 @@
     },
     {
       "file": "electric/A2/2-2.ogg",
-      "sha256": "d3e106696d2cec668d48083b19a7f38b019f40ccad8bae9ec105edf9fff4b37a",
+      "sha256": "bafbc71d7bcbccf5d2fe50086492fe8b705f7c340b10efe5eeec134cea3d1388",
       "bytes": 17459,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -250,7 +258,7 @@
     },
     {
       "file": "electric/A3/1-1.ogg",
-      "sha256": "6f165792a4c44a2cd4cd10c0e70918b56c06047b56eb0f7eb14567acfa4a4dec",
+      "sha256": "db7f0bb509a3516263d061b517366a4be3139b0740615dbff97eba8af1d8e014",
       "bytes": 15618,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -263,7 +271,7 @@
     },
     {
       "file": "electric/A3/1-2.ogg",
-      "sha256": "1dba56b06110d59ff1f8751844c8c32b9d4c82a2ad7d3cd4a6069a5a6f03fe9d",
+      "sha256": "8b185bc720bd523695580cb44229354c885bdef476f5ddd19e042f7f2141505b",
       "bytes": 16170,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -276,7 +284,7 @@
     },
     {
       "file": "electric/A3/2-1.ogg",
-      "sha256": "c9b8d329ef9cf950033f6b8716d3794f5ea4fe334b758f731b7b339bb50487d0",
+      "sha256": "3cc289c001741318e41e77783b94a347af1934a0eab5d52f287c959601ced56e",
       "bytes": 16650,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -289,7 +297,7 @@
     },
     {
       "file": "electric/A3/2-2.ogg",
-      "sha256": "0e7c750f4851746d57f91509acd99fa60273ec4d930581ea3182c00ad2f25fe6",
+      "sha256": "950de61e9809715fec2aae8ae7a5b2e94871cc93f976537b8d271bc2ccd53556",
       "bytes": 17019,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -302,7 +310,7 @@
     },
     {
       "file": "electric/C2/1-1.ogg",
-      "sha256": "96f35f54717f27775f93f5bbf162f44b3d50a1273a6230a390d249c77638bd49",
+      "sha256": "94823169857659fb07c6f68881b556ee0bcb04ef3a8c968954c07c05f5f14571",
       "bytes": 16796,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -315,7 +323,7 @@
     },
     {
       "file": "electric/C2/1-2.ogg",
-      "sha256": "4a7c5ece97704b16aba7c152e14b457835c4903c10f0573d5049e66a3176323f",
+      "sha256": "dcfbb35e2a7614802259354caddcff0ab19841b477cb68ffb03d2a1e0287aa0a",
       "bytes": 16931,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -328,7 +336,7 @@
     },
     {
       "file": "electric/C2/2-1.ogg",
-      "sha256": "f612596fc8f27ca81dd088e0346f930070f2828d8e2ea7a3f27b02a0b0796a36",
+      "sha256": "90dec6b654f1fc778c25883ef0ff1fa271c62e6a58c311729f6f36c0eadf206e",
       "bytes": 16975,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -341,7 +349,7 @@
     },
     {
       "file": "electric/C2/2-2.ogg",
-      "sha256": "22d33cc6768682ebe71106b2397eabd5f9c552d200169b2dbfb2257dac189909",
+      "sha256": "f2656cbde4d5aa799205589053e43cb3d5ac1ee310ce63d41b53ccbea4864a50",
       "bytes": 16807,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -354,7 +362,7 @@
     },
     {
       "file": "electric/C3/1-1.ogg",
-      "sha256": "4595e277a8f7824f9f28c2998acc971dbd2e592651f6293d4edfced15b999461",
+      "sha256": "9f3380370bb871759f09f415d30e7280fc9a1e73cee8cb5e4fcaaf8947dab162",
       "bytes": 16708,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -367,7 +375,7 @@
     },
     {
       "file": "electric/C3/1-2.ogg",
-      "sha256": "71df1048e7669e513d4e569f53e6ec588b0b52f3cba9e608d401d6f4cb1c9213",
+      "sha256": "f0d916e15ee51d3544788fb1d472730bd419d03b274706ad0acff1372d0c8260",
       "bytes": 16983,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -380,7 +388,7 @@
     },
     {
       "file": "electric/C3/2-1.ogg",
-      "sha256": "80ea309aab84c9fa32ec9a1dc1763e2626106b4eda9ffb7bd40e47fa11b18b90",
+      "sha256": "0453af7e3b46411fffc7231d49e628dd5328ea9a079f0b76d65d2f40b5b8c2ca",
       "bytes": 16784,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -393,7 +401,7 @@
     },
     {
       "file": "electric/C3/2-2.ogg",
-      "sha256": "84e95c032423002fde84a778e75d75984e60464128176c5a72969d4b9ff91dee",
+      "sha256": "a95a8deae454cedef54bb2d1321b547e5c729dba97c41ef9015e00ca803855c5",
       "bytes": 17223,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -406,7 +414,7 @@
     },
     {
       "file": "electric/C4/1-1.ogg",
-      "sha256": "8057c39169c99ee245af22eae5d6afaa78ce098a494362dd5aa0de931613e10c",
+      "sha256": "155d02ef5b894c0d4127566f7a7ea53bd56e60f4c609130acfe9c71401b737cb",
       "bytes": 16455,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -419,7 +427,7 @@
     },
     {
       "file": "electric/C4/1-2.ogg",
-      "sha256": "8b7adeb1ce1417783292694287e1a826bcaf259878317f303b64a650f082fe68",
+      "sha256": "454b7d6d993c9249b641d4a17ca45b4c10b3f21ee623f637820e228e89d4c08c",
       "bytes": 16716,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -432,7 +440,7 @@
     },
     {
       "file": "electric/C4/2-1.ogg",
-      "sha256": "dda72dfc295642af2348e54c755ad3064de6efc4ab64ba11a573330880cd2afd",
+      "sha256": "cece9616f9f8ad7407b7e0de85a867144d345648d78c6a7c56e8df31d9f37472",
       "bytes": 15088,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -445,7 +453,7 @@
     },
     {
       "file": "electric/C4/2-2.ogg",
-      "sha256": "133e1008a799e52ce14c8612c61dc0bb41c507617f07cde20c7d8d602063e134",
+      "sha256": "ade6cf35b9249fd2f2b61d44d0ec5125b41109ec5756ce48ade742a759fab04b",
       "bytes": 15575,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -458,7 +466,7 @@
     },
     {
       "file": "electric/Ds2/1-1.ogg",
-      "sha256": "60d4142b467ffe453ecc1c944ca93f5ed77b889eb2e8af1e2628779d80e0b693",
+      "sha256": "f9085db3f0d2899730347554ae418136f62ab6c7385e4d806b116372ce101008",
       "bytes": 16571,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -471,7 +479,7 @@
     },
     {
       "file": "electric/Ds2/1-2.ogg",
-      "sha256": "4886a1f4d66b3cfa9dc7ab9d8cdf3b9f84bc804f4e4cb85cdfe9d93684705778",
+      "sha256": "e6809e97ae7dc6696e323cfb4de42106098bc06fb799f060faebc193069b7171",
       "bytes": 16533,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -484,7 +492,7 @@
     },
     {
       "file": "electric/Ds2/2-1.ogg",
-      "sha256": "6985488117b3754b413f9c9184f2bff67df9e924a55aa55b5e415bef5cc80a21",
+      "sha256": "1d32874c21ec4dd011856f819eb62df0b54fefb5c4ca74a7afacec6ff8d0c8ce",
       "bytes": 17279,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -497,7 +505,7 @@
     },
     {
       "file": "electric/Ds2/2-2.ogg",
-      "sha256": "2f32f6f271869ea95e374ead5c9c55b4bd3294c6d3cdcadf4cd1afc1f5b97869",
+      "sha256": "638a41c48926da453546c8fbdc0aa11f00b540bc515cb08ddab17ddceded62b5",
       "bytes": 17011,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -510,7 +518,7 @@
     },
     {
       "file": "electric/Ds3/1-1.ogg",
-      "sha256": "25080ea9129c08580ee38ed179e8199d589e7856c586bdebffef35607f1bde73",
+      "sha256": "2d5f41cb77842c6bb7572d6f97ca80fb36de8c25a0cdf556e73e7e180e207344",
       "bytes": 16288,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -523,7 +531,7 @@
     },
     {
       "file": "electric/Ds3/1-2.ogg",
-      "sha256": "42e510eb1b00d8cf1b8765e5730279de4047469d2d7fffb49ba5e2f26e8c85dc",
+      "sha256": "2263f7bbf34f2d946228d6dcb169871573629a623db44774780bdb53e4d4a906",
       "bytes": 16332,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -536,7 +544,7 @@
     },
     {
       "file": "electric/Ds3/2-1.ogg",
-      "sha256": "7990a7d69e8ff2aa6f16de0a72480e55f6b6a2616c0d04b9a157122778580030",
+      "sha256": "f4584118ae25ee1962e967b5f111ce649b1f3b0075c99f85e94db5abb3b8d0ce",
       "bytes": 16558,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -549,7 +557,7 @@
     },
     {
       "file": "electric/Ds3/2-2.ogg",
-      "sha256": "0bf52365a393c4d25fb160561318be9eb27f66a60e431308e8f295da4150884b",
+      "sha256": "fc1b9c9b4a427c6021e5cf4d929d12766ee4b6cf3c26dd769c3056d4c5a49a18",
       "bytes": 16522,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -562,7 +570,7 @@
     },
     {
       "file": "electric/Fs2/1-1.ogg",
-      "sha256": "f2e48fc544fa5396e215833ea93603daed9d149911f2850542935bb95369a119",
+      "sha256": "c88912bcb43e3ee8c25615dda729382d2f642314b950f2aa01f46962b759dae4",
       "bytes": 16631,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -575,7 +583,7 @@
     },
     {
       "file": "electric/Fs2/1-2.ogg",
-      "sha256": "505b0ea7b9a7d9307c80cd6228ea5631bf9d19d9566368634418dfc16a4427c0",
+      "sha256": "63e4f6d0d32dd82de9efa56d644b3d8e02ec1190b338b7e62e92f86e19b2a327",
       "bytes": 16717,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -588,7 +596,7 @@
     },
     {
       "file": "electric/Fs2/2-1.ogg",
-      "sha256": "7d48e9cd3522ea91c0dd87995a3b3fbbea98b75f4591b325b335b763177a7370",
+      "sha256": "28539c5262b2098339e7f04dd9f0aa457ed5578dfa41240b8bc406500cddd132",
       "bytes": 17034,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -601,7 +609,7 @@
     },
     {
       "file": "electric/Fs2/2-2.ogg",
-      "sha256": "8563445d3f7a24c9a2ebedc6afbc3fd6e29570856561615ef1bea56cc69a5ea0",
+      "sha256": "9145e3a28539628ba5024730bbe2efac8b197ca261b43b29e12ed8a3bc77c481",
       "bytes": 16986,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -614,7 +622,7 @@
     },
     {
       "file": "electric/Fs3/1-1.ogg",
-      "sha256": "115a7b58feafe96adf57513583c5220a3668bc7212e40acd6f6423d67edd933f",
+      "sha256": "05c45b82ffdbe1cf9a75d4aff25685965028bfe2ad98ffd793a865be32ae11ba",
       "bytes": 16132,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -627,7 +635,7 @@
     },
     {
       "file": "electric/Fs3/1-2.ogg",
-      "sha256": "84fe6d990627231b78355dd0e307962a96b6aa67e52c451dfc5b30b523af5439",
+      "sha256": "69f760be2adfc525da09bc414c4d900061c9d983f87366f484f21ede70ac2fbe",
       "bytes": 16047,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -640,7 +648,7 @@
     },
     {
       "file": "electric/Fs3/2-1.ogg",
-      "sha256": "980771cf3e1834c4851a290b13a581f157551e2f58e95156436c573165be885c",
+      "sha256": "1dc4501f7a0a4ad359bb990058337a801f9668053a1b179601cfe6ae51131763",
       "bytes": 16683,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -653,7 +661,7 @@
     },
     {
       "file": "electric/Fs3/2-2.ogg",
-      "sha256": "63f12893d942b423f202f4e04d3308954ae0ef8b41e0d163f2237dd36fb1245c",
+      "sha256": "09fa7fbb14cd5bff05212f56d29c58fc39328572d06f9cf4381559b8613330d0",
       "bytes": 17171,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples (D. Smolken)",
@@ -666,7 +674,7 @@
     },
     {
       "file": "flute/A4.ogg",
-      "sha256": "f6b0bb5655a0d9f028a8ce9a635c9f0ff315c24f83e63c53d3bac9ef0fd7a750",
+      "sha256": "972d0103530522417676c0df854316431cb73bce210ed8b0b60196e756a482d2",
       "bytes": 25384,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -679,7 +687,7 @@
     },
     {
       "file": "flute/A5.ogg",
-      "sha256": "dcc0646b80798dbb9fad397d0b0ef64b3a37d23a588b6607b63126f9cbb33842",
+      "sha256": "1ff7052208eb7ccd3f57cf5b33cafb9975a2e45ce5d579edff98e6eb9dbc7b78",
       "bytes": 22437,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -692,7 +700,7 @@
     },
     {
       "file": "flute/C4.ogg",
-      "sha256": "7c06519d8902f11674402662d11304222cff71ec3378d97e0d12b7d1883944e8",
+      "sha256": "cbb7845e83c7153ef37ac0f413bc56e4edc3bf92e6e2a1f6052206f9c6a0cbd2",
       "bytes": 25588,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -705,7 +713,7 @@
     },
     {
       "file": "flute/C5.ogg",
-      "sha256": "55d807fe0fd9376c545a50b18fcf450b838827c314d610aa37ea4bc7dd0b9a4f",
+      "sha256": "c5d52d74c4419547897b4a0a5bcbc3b80f8d30762acce35260377621962ba4fe",
       "bytes": 24552,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -718,7 +726,7 @@
     },
     {
       "file": "flute/C6.ogg",
-      "sha256": "79ed3d33daf8fc37208ee27ded63f8f04136efa0e40ccdd3443e5ed647abb742",
+      "sha256": "d15074f56ef39654154028ec7b6de6761eaf7375e7930e5f315f48eadab01898",
       "bytes": 22516,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -731,7 +739,7 @@
     },
     {
       "file": "flute/E4.ogg",
-      "sha256": "5b510e0d3b32c17ac6ddc275ff3ab552042a7ded3d12d533f0c24544afa24b60",
+      "sha256": "0ed5f8f2b760cec0affb7ee55fe9aee10658a747434db919125f98d789890470",
       "bytes": 23824,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -744,7 +752,7 @@
     },
     {
       "file": "flute/E5.ogg",
-      "sha256": "ee8009d27946587cd6f996704af3ae756bc328e0f1e96fc429efae8bb2e20767",
+      "sha256": "28ab34b07920eb78d46592ab224cc77d8f0aeada8268ec5a09a6a0fc43b3586d",
       "bytes": 24108,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -757,7 +765,7 @@
     },
     {
       "file": "harp/A2.ogg",
-      "sha256": "df8b13dbc5f1cd5b9862f77860761057a91147ecd4e5799a4e907b08938e7d2e",
+      "sha256": "1a05c9c6127c322a7a692774ca6f9b0ea792275ddac4dcaae2a3754aff6d028a",
       "bytes": 27060,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -770,7 +778,7 @@
     },
     {
       "file": "harp/A4.ogg",
-      "sha256": "320e852d8244547479f8255020f25c60b17ee92f10bd7ad7fc85a3d504353f35",
+      "sha256": "84ebc2ed9787db952cfd289fc02cab346828d70d610fc998b6d3869af78efb9b",
       "bytes": 28178,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -783,7 +791,7 @@
     },
     {
       "file": "harp/B3.ogg",
-      "sha256": "11fef911dfaebd74df85509a435adef6e6aab688a1b7c8044e9c3f4680290b81",
+      "sha256": "a058c10c48979f5b0615449fc8b647cdd12dda7034118977dbad4b646edfd4d4",
       "bytes": 26985,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -796,7 +804,7 @@
     },
     {
       "file": "harp/C3.ogg",
-      "sha256": "574cfabda4c92e920e27ff696fd623d664701170d31c325dcf6962d11dd2d163",
+      "sha256": "e1b6d0d7dbb9f3082f08f4e9171118558b6865ae4314463aed1e3270c5966abf",
       "bytes": 28073,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -809,7 +817,7 @@
     },
     {
       "file": "harp/C5.ogg",
-      "sha256": "14b6864c7a32616131665ce413a104003b806529a346405651e3d8760e020434",
+      "sha256": "92b6f85732c8bed082929b6726070abeb89fbc3eb0d618a4e5f16baf55e229e1",
       "bytes": 27168,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -822,7 +830,7 @@
     },
     {
       "file": "harp/D4.ogg",
-      "sha256": "c60006df08811cc15a2a1c4152582ab8970ae30a701ed5cf956d40a5b075fd25",
+      "sha256": "e16ffa489ab993ef5c5b132f21ac5b12495e5e250a5385c1cb9b05219b16f22b",
       "bytes": 28160,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -835,7 +843,7 @@
     },
     {
       "file": "harp/E3.ogg",
-      "sha256": "67a5b87c7c8041f14b7c088440ad8cfa3509923e747aef85df68b5a92b93a09f",
+      "sha256": "4faff69e9f49e12737c04edd126f27bc81d5d1d5605a0d6c31507849c30df287",
       "bytes": 28287,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -848,7 +856,7 @@
     },
     {
       "file": "harp/E5.ogg",
-      "sha256": "56cb75474825b30c06192bddbcd39c843fe9c4f19fda086c447996811c802da1",
+      "sha256": "5946eae576b154390ddc0faaf398c4c8974574ab4aa3f796b98b03fd2dc0d9ac",
       "bytes": 25835,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -861,7 +869,7 @@
     },
     {
       "file": "harp/F4.ogg",
-      "sha256": "2a7168e4f305c460110b7a86974fb72b9c9be1c77c7ff855573d4b16c2893919",
+      "sha256": "3ba9bf13db8c02572b6b6245354213db7f5dd2ac4570ee8784e0e83d0ac5cbbc",
       "bytes": 26069,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -874,7 +882,7 @@
     },
     {
       "file": "harp/G3.ogg",
-      "sha256": "3fc4ef383fa7fb2d3a5db8d40fc1350650d71cdccc188c3915a3745f61b7032a",
+      "sha256": "edf6ee11d3288cfbc03b56a509c9d0f1bf2b58909d59cfda53aa876440a8a8cc",
       "bytes": 25014,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -887,7 +895,7 @@
     },
     {
       "file": "hits/bongoHigh.ogg",
-      "sha256": "c2e0e4b25e2a1627413ac303a2c87f0a770fb75982c1fc32b72fba8805695667",
+      "sha256": "a1ac1201f55c079dd49a77db9a8703b3ab8b39f190e8c1e130ce171ed89f68ac",
       "bytes": 8304,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -900,7 +908,7 @@
     },
     {
       "file": "hits/bongoLow.ogg",
-      "sha256": "680e91f0fa5fee1e3924b694f78fe078c6b461e1ddf4af2c4e9d988f6a20a957",
+      "sha256": "e47e116e27c9c0dbd146955227ed3aae822b9114fbe3b36457ea1f515ba0fe93",
       "bytes": 8267,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -913,7 +921,7 @@
     },
     {
       "file": "hits/cajonBass.ogg",
-      "sha256": "5a1ff3f010cce61b80eb561250470762c93d097e5dc79aac755c7121287183c4",
+      "sha256": "5925e95ec80a20756ea914a2a2dac6ff1e2c8a8b437b5657c2e394b23130e117",
       "bytes": 8116,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -926,7 +934,7 @@
     },
     {
       "file": "hits/cajonSlap.ogg",
-      "sha256": "99cba1080b21133879a55471896a3c5ccc075288c8c1e809b8da0116dcfb3aaa",
+      "sha256": "7180e7fafdfcc01482430bd3f987a025221039468663bef4f81d288c4cd0e0a5",
       "bytes": 7161,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -939,7 +947,7 @@
     },
     {
       "file": "hits/clap.ogg",
-      "sha256": "4d9143524dafc7396fb65daa774a017805e3ce7bd90eb8934059497f3c345855",
+      "sha256": "af332d101c5d393c4d14d6d8169ff1874bed8d9d3084725a8588c32a2a0cab2e",
       "bytes": 8518,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -952,7 +960,7 @@
     },
     {
       "file": "hits/claves.ogg",
-      "sha256": "b7acd0bddc4f66676d4f53c330fbfe9e7cb5973793de8fa865c9b8107c75a2d4",
+      "sha256": "698bcc82a6748aff165a1389a30caee873c6fe4103eda3a03a52a8c83e5e28ff",
       "bytes": 7672,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -965,7 +973,7 @@
     },
     {
       "file": "hits/conga.ogg",
-      "sha256": "7cac79d8a955a12f019f159f2a22119c65f2ce3e4ece5bb442a6b1f9bde51b6c",
+      "sha256": "afc9c0f2f16ef3abb6d684281642b256354f8b708c09f7a0c80fba227dc4de5b",
       "bytes": 9732,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -978,7 +986,7 @@
     },
     {
       "file": "hits/congaSlap.ogg",
-      "sha256": "f3971250ba0407d08945d446c01b01171f7e0fc61b994cc767bf3d762165d316",
+      "sha256": "9de2bfd1144d25fa2900b7366ada8ea1a8748580ff2c782ac95e79ad1d257176",
       "bytes": 8019,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -991,7 +999,7 @@
     },
     {
       "file": "hits/cowbell.ogg",
-      "sha256": "ff1ba6a0192e428febdb1390446670ad70c20de43b0bfc6af2093d6cdfa878b9",
+      "sha256": "7b2ff8ba2e412070915d32546f51a63726dab0f12643aa8e93701208be727c5d",
       "bytes": 8020,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1004,7 +1012,7 @@
     },
     {
       "file": "hits/cowbellMuted.ogg",
-      "sha256": "3c8061e0ef55dca7ae9e0cd1c7fbbada1e5eeb4810fb03480c7b8dc8a1d9313b",
+      "sha256": "cf4a538b472216145b6ba6d7864e4a4b6ba236b961978dfc1d0419bfadc63554",
       "bytes": 6980,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1017,7 +1025,7 @@
     },
     {
       "file": "hits/guiroLong.ogg",
-      "sha256": "17ed1931f773553069eb41ec67e732da42359ae61dca183b15bc99f1a2931b0a",
+      "sha256": "2a6f3b862f47daf73b050d88844af8f11bdd91a16cff5a35df6e21684a49dda1",
       "bytes": 9018,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1030,7 +1038,7 @@
     },
     {
       "file": "hits/guiroShort.ogg",
-      "sha256": "a53a24ecc20334abb034e313c3c0132a2c58f0f79587686db820b04c2443ec23",
+      "sha256": "315a68b5d3f8b8c686890eacc67c8cc0c6925dcd54b144d537783b3925fc44dd",
       "bytes": 6963,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1043,7 +1051,7 @@
     },
     {
       "file": "hits/quinto.ogg",
-      "sha256": "8d0d40a85c957223b39056d9d4c2a9cae7021f89bc0d69a6ac4aa6b6c9cc709d",
+      "sha256": "4e8d197d2c4e0b915c932c3b5d345d951e97ff03617d2294372d7269a0513900",
       "bytes": 9644,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1056,7 +1064,7 @@
     },
     {
       "file": "hits/shakerDown.ogg",
-      "sha256": "1b773d7e7b3c7b1d80bfc527c8dd2737887d4e1500b57c78d3ace8716b6a1307",
+      "sha256": "9df52c23d552331d401b6a4165289bdb07eedf15626fb57747d0bb2bff305b5e",
       "bytes": 5704,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1069,7 +1077,7 @@
     },
     {
       "file": "hits/shakerUp.ogg",
-      "sha256": "3ffd7fc5d225882ffdb662966433985b2a77978a5beba825f44a77f12a747cd4",
+      "sha256": "d556190431f253d33ce81b8d5baf04084f910ff0ad1a398e63c92c0be812b5d2",
       "bytes": 4064,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1082,7 +1090,7 @@
     },
     {
       "file": "hits/tambourine.ogg",
-      "sha256": "733f7e2160e667611fd2b3c8be895d3b9e6b163a4f6bc5b9e4f636026bbac8b8",
+      "sha256": "cb63c5069910b1c26ee2ef6255d6072e481995a8192c862d689efb08dc807cbb",
       "bytes": 8704,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1095,7 +1103,7 @@
     },
     {
       "file": "hits/tumba.ogg",
-      "sha256": "fdafb890591eeb480843423b4dda042627dceed61ee6aec6a31bc39f1ebfadd1",
+      "sha256": "4e8af533451038d425e4c14ffe80722d972bfc9e88c1c0aeeece5bacce482987",
       "bytes": 10278,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1108,7 +1116,7 @@
     },
     {
       "file": "kalimba/B2.ogg",
-      "sha256": "78628d488f6b4dffd97c7dde792dac55349c1ac3f540258e456ab64634ad6625",
+      "sha256": "255f57e421777832648c62ca29ea65c9f0d6c7860635e9a519bc3847630d7f45",
       "bytes": 19541,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1121,7 +1129,7 @@
     },
     {
       "file": "kalimba/B3.ogg",
-      "sha256": "4ec052458b7433f108bc92414f07da7f533efe5d827a47f0320f2c026c800fd7",
+      "sha256": "e2280d12f8ed43213af0aa8e0eb46feecabc8c315b9b32a82865125fd2459a87",
       "bytes": 19718,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1134,7 +1142,7 @@
     },
     {
       "file": "kalimba/B4.ogg",
-      "sha256": "e0dd51b6e115933a6d7d056cb7d8a33c3af1484a59b3179771742d97e14bbaca",
+      "sha256": "3008d804db2ca591caefaec3cd5f7faf529146fc77c9dd46f08989727e2a76a0",
       "bytes": 19170,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1147,7 +1155,7 @@
     },
     {
       "file": "kalimba/Ds3.ogg",
-      "sha256": "a96f5127e19d2ecee31e4c8c9a2bbb0d3c65bb899909808168dc09de95b9c6f0",
+      "sha256": "076512e99c2a19f90e26b5678cfc2f6ef19553c50d9fb6508c46e0176886e22f",
       "bytes": 20351,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1160,7 +1168,7 @@
     },
     {
       "file": "kalimba/Ds4.ogg",
-      "sha256": "f16e93cb3e09cd5d2d70d3ef12f452ae6e47df26c1a45f013968a5b2d6e0b96e",
+      "sha256": "4d0c4be39b54c5507504925cad0283c766932f57f3a4d1255561b41215d8ecea",
       "bytes": 19407,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1173,7 +1181,7 @@
     },
     {
       "file": "kalimba/Fs3.ogg",
-      "sha256": "c06013557eec04ec434e88147b1a3307e2018d1c3fec6015b4ab38fe2a541dc5",
+      "sha256": "6f93a999b7a070c72a4805a1c6b225d82f7a436cdd2207025b35d8e0ff2b967c",
       "bytes": 20373,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1186,7 +1194,7 @@
     },
     {
       "file": "kalimba/Fs4.ogg",
-      "sha256": "77fa8195a3b789df97012accf7aefc7286a9192c1adbb4eb6cc5cea81049421b",
+      "sha256": "94789ee12b94754fe31c33a0bfa6ef22797c51a5eb5536bd41e5fcf74ecae707",
       "bytes": 19426,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1199,7 +1207,7 @@
     },
     {
       "file": "kits/brushes/brush/1-1.ogg",
-      "sha256": "d4de0d4e301daa0666087a967168f0cb016d7286a563904df40108dd74ce4c03",
+      "sha256": "1982564b198032169088816408e80b89f08820887c5a3c3f74a7f5caa684596f",
       "bytes": 12130,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1212,7 +1220,7 @@
     },
     {
       "file": "kits/brushes/brush/1-2.ogg",
-      "sha256": "f952592b80ca4ca6ca9808bbdd04c7675f417d71342ab60bde17d1665054de4d",
+      "sha256": "b9a7568fc2a24c8f9a385e214ad77e972944585569739020cb270b7e8ad2508a",
       "bytes": 12082,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1225,7 +1233,7 @@
     },
     {
       "file": "kits/brushes/brush/2-1.ogg",
-      "sha256": "2586f89cb1904719ccfe449805202459f4414fcbbc17352f2c8afb3cd63f1230",
+      "sha256": "696733d1e09833c7d923f93b429663fa2a8105cd5f118af04c7b92c1d308a796",
       "bytes": 11842,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1238,7 +1246,7 @@
     },
     {
       "file": "kits/brushes/brush/2-2.ogg",
-      "sha256": "d33167cd5e408c951d63e9b4b6517720c66639073a7766b95b931499c2f0b01f",
+      "sha256": "e2d9375d3647d932be8d756d63c53c907c091edf7ed273610346de213bcd0a9e",
       "bytes": 12205,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1251,7 +1259,7 @@
     },
     {
       "file": "kits/brushes/hat/1-1.ogg",
-      "sha256": "ce5bc6d6e88c14afb271a65ebaa50d89750d7fc295829df2c48210ec3485251b",
+      "sha256": "0576497a206b5d71c1681fcf71aa624398655f5698b1bf615225b518269e5e84",
       "bytes": 6749,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1264,7 +1272,7 @@
     },
     {
       "file": "kits/brushes/hat/1-2.ogg",
-      "sha256": "9ff5696a18256a7d2d953c38d491297c1875e181dbf38bf414391fdfa87557a6",
+      "sha256": "3fe2a8deec6c553ec03551eb660e5d79285e4ee224035daf30d947bae29c0e07",
       "bytes": 6735,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1277,7 +1285,7 @@
     },
     {
       "file": "kits/brushes/hat/2-1.ogg",
-      "sha256": "64b1c86f998be27912e13c076c2d3371090eceb2a58e567cbd4de649ae43aa35",
+      "sha256": "a5d51a7efc9e90a1bfa8f102778ed2c1d5e27fa32646ebf816212a9cacc1ab68",
       "bytes": 6855,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1290,7 +1298,7 @@
     },
     {
       "file": "kits/brushes/hat/2-2.ogg",
-      "sha256": "9cf319258f74ec8690e58672e3f09edf4c83ed4729f92c5b067709c48fd7afeb",
+      "sha256": "dbd0afeb307bd32c0dabecb78cc2ee3f3054730474f5b7984ee9a04fd7acc111",
       "bytes": 6877,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1303,7 +1311,7 @@
     },
     {
       "file": "kits/brushes/hat/3-1.ogg",
-      "sha256": "d32a6bad55d6734071587ae4ddaa670266931e14dc47f97eef9a0a797a3057c5",
+      "sha256": "b6605640ba5ed3eda4bcb54722ab0dc27a476fb09e42f88b82a27b2c63d0f4bb",
       "bytes": 6990,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1316,7 +1324,7 @@
     },
     {
       "file": "kits/brushes/hat/3-2.ogg",
-      "sha256": "6440b1a015e370339f34483fd5d783a3d31755e67b068b7a60bb1fd5adfc2f4c",
+      "sha256": "d20671ee97920d497db8b5fad2823e5196a02bbd348cc0f1ea9c76bb053134cc",
       "bytes": 7014,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1329,7 +1337,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/1-1.ogg",
-      "sha256": "9b2e839dc69933b4e8bc16b3ec7b131db2b5247bc647a5ec1355bc1171463c29",
+      "sha256": "d89c6cbc5441ecdce3eae1007ece861c4e6d019f28565f2a6dacaaf2b8b283c6",
       "bytes": 6821,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1342,7 +1350,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/1-2.ogg",
-      "sha256": "889d821203fc9714e238cdc7be8b6ff21fcef3092d012b8a4b1c8992a37ca083",
+      "sha256": "da85113259275a0f36b190d8f0db2b03117c9e440ebb8f79c519a9dbe95e5edb",
       "bytes": 6814,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1355,7 +1363,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/2-1.ogg",
-      "sha256": "7345d26a27fabeef1c05826920e41692283ddba1d93a5d205cb7fd7975ed132d",
+      "sha256": "f1e4d1c63b1f1abf7007e0335ab1433c56e02559d062a5163c6e7eee90c2eea7",
       "bytes": 6773,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1368,7 +1376,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/2-2.ogg",
-      "sha256": "70a46c63b0b929c609cea1e283cf9417310f1aacab036cf9f4012dee53702b8a",
+      "sha256": "35cfd03848654e41c2c62bc10780c50b07bffa772d51fecb3e16b236b9923809",
       "bytes": 6835,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1381,7 +1389,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/3-1.ogg",
-      "sha256": "cc575a14c762421656d745989c8df05d3900c9063fa7c905a12678e2a9519d4b",
+      "sha256": "a13c3e99fdfd85bdbfd790ad3672418b2dde10110d9f343cee043bcd273be1fe",
       "bytes": 6838,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1394,7 +1402,7 @@
     },
     {
       "file": "kits/brushes/hatPedal/3-2.ogg",
-      "sha256": "8372bef27383c8b8288bc6b3949e1aa7f0a6655ce0c0e7ad6652667622d364c2",
+      "sha256": "45130c6c453f8c89f9f4d634f71bff37f6107f80e0756427d157e64405b07d59",
       "bytes": 6903,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1407,7 +1415,7 @@
     },
     {
       "file": "kits/brushes/ride/1-1.ogg",
-      "sha256": "59e1bf476d7d99c28046c4f3c65319799c95a705146c10cf0b7b45501f5928ae",
+      "sha256": "e316ba32508e752e92e652190b0bb34d93f487c584a81b232654f9d4c9aff5a1",
       "bytes": 22459,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1420,7 +1428,7 @@
     },
     {
       "file": "kits/brushes/ride/1-2.ogg",
-      "sha256": "82a45e5cfff09f43fcc32cc757c08326deed0b0a9685523d0809dbd5c28d1b6b",
+      "sha256": "9fb4cef02e5eb4a39bf4abb6545abee9339d86cc17cd9bac9d59a49a27feb01c",
       "bytes": 22425,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1433,7 +1441,7 @@
     },
     {
       "file": "kits/brushes/ride/2-1.ogg",
-      "sha256": "bba5341572baf487bf97054966d8033fa7b5802991c302d9abacfcb71e7e7f6d",
+      "sha256": "00883b9129f7c8d3e71aa49ca87aff4cf88e30e179da07ccf70dfff40de08a52",
       "bytes": 22762,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1446,7 +1454,7 @@
     },
     {
       "file": "kits/brushes/ride/2-2.ogg",
-      "sha256": "9844994839ad064631eaff4d920db6afceda93612ee952edffca6e4d70982e72",
+      "sha256": "af8df621dfb0dcb3147395efa515cbeabfd2316407bc5439a4c6c9bc4c8c6bb1",
       "bytes": 22543,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1459,7 +1467,7 @@
     },
     {
       "file": "kits/brushes/ride/3-1.ogg",
-      "sha256": "5afe340ffcc31eb782258177f8683d80d4fdfead14ac3f7eddebed3acdcf7a5f",
+      "sha256": "74d3cb21ef847604ee0961a4a9d9f949f3460b5d34451706618770b406858729",
       "bytes": 22993,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1472,7 +1480,7 @@
     },
     {
       "file": "kits/brushes/ride/3-2.ogg",
-      "sha256": "c3de920bf8224a8a4cf7b322f19b6bf54014a03ca5efe057ee0e3c94c6da68ae",
+      "sha256": "fd1aa35be9330e349fe92d62a0499a986e53e5fe1e0593061df05f3afc46b42f",
       "bytes": 22668,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1485,7 +1493,7 @@
     },
     {
       "file": "kits/brushes/snare/1-1.ogg",
-      "sha256": "0dfd176a386842c429e02747fbe4454ce2b7870c99bcbc3b257e9115126d4cc7",
+      "sha256": "282b546fa6958829e95870f72adaf202dc0ad4b61d5f5c2f18a4aa6b7424c0a8",
       "bytes": 8895,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1498,7 +1506,7 @@
     },
     {
       "file": "kits/brushes/snare/1-2.ogg",
-      "sha256": "68785e98caa375c3ad89308a04da7b91eef0a8293a8f259c545687508e1bb7d9",
+      "sha256": "e8e1f8b23722c5935b52950670e31a15b93f3b043e8ee1ca5259e34eb5e4f751",
       "bytes": 8911,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1511,7 +1519,7 @@
     },
     {
       "file": "kits/brushes/snare/1-3.ogg",
-      "sha256": "c29b351227a959d13cbfcf7707a4ff72eec2af3d39dc0ae6d67ec5a71de38130",
+      "sha256": "c25a5872d05db0fd8379388b423a65b4bc88e9a3efe3a781caa40da2305ee14f",
       "bytes": 8917,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1524,7 +1532,7 @@
     },
     {
       "file": "kits/brushes/snare/2-1.ogg",
-      "sha256": "e56e10b1e421363c6f20dd77be250ac104ff10f419a41f87c29889b7ecbba786",
+      "sha256": "6c93a3ce03326a3fece5db308316bc87b547fe730d7837f7e3e22dee2a2a7550",
       "bytes": 9028,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1537,7 +1545,7 @@
     },
     {
       "file": "kits/brushes/snare/2-2.ogg",
-      "sha256": "f3a4be85f9722de19ca98d3ea8bb040ac8173d7ec99c5b7f3551c4548f5dfb0a",
+      "sha256": "fb5a57deb01f87f87be5e7aa6c6d1f72d4748d58970e9e2262f23affc4bb0b52",
       "bytes": 8920,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1550,7 +1558,7 @@
     },
     {
       "file": "kits/brushes/snare/2-3.ogg",
-      "sha256": "e8a17f0b642f7716afa668bcf53537bcae8e006ad6cadf7bffc29753e355bfe9",
+      "sha256": "7f89dee53b3dbd50698547d96a8d4fd990f788e64d47bcc4ae7543c4a8fddef5",
       "bytes": 8856,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1563,7 +1571,7 @@
     },
     {
       "file": "kits/brushes/snare/3-1.ogg",
-      "sha256": "7b3a92cc3ab92c16077a0a38c8c31cca163e87313644b6052652918ee58b5863",
+      "sha256": "69cb62f7f890701b2a4abce45b5760f789dfd1c89da0640c488326c1a7a87ed4",
       "bytes": 8776,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1576,7 +1584,7 @@
     },
     {
       "file": "kits/brushes/snare/3-2.ogg",
-      "sha256": "3382732749a8a9bd08a4673adf25062b9a79cf6039c140366061ad565667c3d0",
+      "sha256": "d52c483fed9db88de988311eafe2694c7d1521831d01038f60c920260da3736b",
       "bytes": 8746,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1589,7 +1597,7 @@
     },
     {
       "file": "kits/brushes/snare/3-3.ogg",
-      "sha256": "be95cf985483d6b64d2fb415ae03d829f59fe41b15dfb278ebe14f8e75f0ffe8",
+      "sha256": "d2cc297dba5ca0e09cafbf85ce2b1b42a8a92662731fc9f5f18f44a980568d83",
       "bytes": 9019,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -1602,7 +1610,7 @@
     },
     {
       "file": "kits/studio/crash/1-1.ogg",
-      "sha256": "ae18d6a218a8c81e8dcb9c9646361b4ae8f6130946676389eb03ba4f9dbcf991",
+      "sha256": "e142e3858a70b2b2eaa87df6c380d52d6345861745f0386330f558175a822f5d",
       "bytes": 25968,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1615,7 +1623,7 @@
     },
     {
       "file": "kits/studio/crash/1-2.ogg",
-      "sha256": "934a06b541278f2aa3dca135bc44b075fba1b8429df950902d2325ead11e1f9f",
+      "sha256": "1b45bfc83edfe4e38071cd1edfabbb773aea84c4d4cea609239fe2ab4dde764c",
       "bytes": 25701,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1628,7 +1636,7 @@
     },
     {
       "file": "kits/studio/crash/2-1.ogg",
-      "sha256": "b21b5830db1a9ad9bce7aa5eee49f9835dcdc2f0551ad010dd4a7c963dc9e1d0",
+      "sha256": "0fcab177bffe432e145a64b2885b712e41af1c8ce0b0805fcebfacef14a1e6b3",
       "bytes": 26300,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1641,7 +1649,7 @@
     },
     {
       "file": "kits/studio/crash/2-2.ogg",
-      "sha256": "4580e2a36afd21e62db94119221ac91d7ccb97534d1651090ed118f5c9de3e42",
+      "sha256": "c6067bed6877e554483fc690d97f868afc1871c6a02f45d19cc3afdf6b044cee",
       "bytes": 26165,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1654,7 +1662,7 @@
     },
     {
       "file": "kits/studio/hat/1-1.ogg",
-      "sha256": "79d73ace36b925f32c8139b3a3555e00a880c9a235cae544a72b999ff3c0bf77",
+      "sha256": "10a7915c63eb708fe4a03fb26743c392e9b1643f81a429b9731004aad0f7ca5b",
       "bytes": 6355,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1667,7 +1675,7 @@
     },
     {
       "file": "kits/studio/hat/1-2.ogg",
-      "sha256": "a55550dd83b12ec8656eda9a7d724ce55348446088d8f0d52ab6cec7ba614da0",
+      "sha256": "c882e2a909c4fa50a1c141dd6a314bb6a14aadba29e341b9bac7f5ff9f6b0580",
       "bytes": 6359,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1680,7 +1688,7 @@
     },
     {
       "file": "kits/studio/hat/1-3.ogg",
-      "sha256": "64f1b231de24a379b7ba40ad25ec06449eea47b3b649a79b33aef0283902c19e",
+      "sha256": "32a9caf8e7f138efc1228d0ea13ea54908474b674da89a002ff2a4da159415ee",
       "bytes": 6381,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1693,7 +1701,7 @@
     },
     {
       "file": "kits/studio/hat/2-1.ogg",
-      "sha256": "94363282f1653ddd9092469fca25fa0a36ecd30636a2e86b0c73d52bf732946b",
+      "sha256": "bb3362992e9fa188b6ad4faa092e15cf47124b2e4e49174e17345ae32881c974",
       "bytes": 6459,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1706,7 +1714,7 @@
     },
     {
       "file": "kits/studio/hat/2-2.ogg",
-      "sha256": "ceaac2624b17b80b832e74f1a8aaaefbae288eef1c1a8819158381bcfde4f312",
+      "sha256": "f35ed31220352a2c44a53d98c19451ef01562ee4f3496dec423b69a0094f171f",
       "bytes": 6454,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1719,7 +1727,7 @@
     },
     {
       "file": "kits/studio/hat/2-3.ogg",
-      "sha256": "52b57731dbbed18db5c25336ab151d22046f425d93fed4e140ec1718c38cd97e",
+      "sha256": "0af22941f15352b6243f2c0423d2b1a07c273c996a78352562369b638b514053",
       "bytes": 6491,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1732,7 +1740,7 @@
     },
     {
       "file": "kits/studio/hat/3-1.ogg",
-      "sha256": "8f153eef29c0ad789ce9698475b924132918025441161a51f7551182b1a26f3a",
+      "sha256": "0dd38aa62e28f59f04039675e216dc1dafe0686b035ca95430c80887d413854e",
       "bytes": 6794,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1745,7 +1753,7 @@
     },
     {
       "file": "kits/studio/hat/3-2.ogg",
-      "sha256": "1e12d0abd7397e4a8723584ef327b0b8768c9e94c14f92c645886042fa23fecd",
+      "sha256": "0185f70d2b61ab30bf812a3a5054e1597cbe16262ca019667c4d38b6bbed3d10",
       "bytes": 6720,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1758,7 +1766,7 @@
     },
     {
       "file": "kits/studio/hat/3-3.ogg",
-      "sha256": "d88adac0c1c80cc291a5db9f539813c608b961ce4883ed38403bc890ed4299fd",
+      "sha256": "f63233712235bb2471a3aa1f8a63fff4bb73c7175815d7d2335bebc7d2748ff5",
       "bytes": 6719,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1771,7 +1779,7 @@
     },
     {
       "file": "kits/studio/hatOpen/1-1.ogg",
-      "sha256": "74ec607422ded18ab8d92e95319c70301c4562716b3fb49d047347ee3d81d339",
+      "sha256": "3212b0052f46834f31ed8c0ab0e48158b1349dd8964310cb05e73ea02d200c7d",
       "bytes": 14711,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1784,7 +1792,7 @@
     },
     {
       "file": "kits/studio/hatOpen/1-2.ogg",
-      "sha256": "0cabd73323a934a66368c2b42df8dd0317dc6a6ed9e0824dbdd079585064fbe6",
+      "sha256": "ba7db0756dd3d188d32e1907787dcb0e8a48d50251476e350f766db9af81278f",
       "bytes": 14762,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1797,7 +1805,7 @@
     },
     {
       "file": "kits/studio/hatOpen/2-1.ogg",
-      "sha256": "e217855903335215624e5a53170a128255a560c0a9cbdaa6427b7966a0eeec21",
+      "sha256": "50511ebffe710b7ea91ea822f4e46766adb3f3dc2e1bb2fbdd1c8261381d0bf8",
       "bytes": 15079,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1810,7 +1818,7 @@
     },
     {
       "file": "kits/studio/hatOpen/2-2.ogg",
-      "sha256": "d2c672ed03a94b2b8cf89151f8cadc79f81641d52b5e6bf02dc2dbb9d62bda5d",
+      "sha256": "19587c6025a5355847946a3e5d58d685a80bc27bd73a3474277473bf56e39e1e",
       "bytes": 15255,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1823,7 +1831,7 @@
     },
     {
       "file": "kits/studio/hatPedal/1-1.ogg",
-      "sha256": "4f29ce1904061029c71dbac93fa77a1b275f73f1bcce1025f91f0a42c3f34c25",
+      "sha256": "6129e7bb044d6b40ef02dbcfcca0759d09faafff836a80dde67766f5de425b52",
       "bytes": 6735,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1836,7 +1844,7 @@
     },
     {
       "file": "kits/studio/hatPedal/1-2.ogg",
-      "sha256": "ffde7592c807520896b89f1cc8050aaf3932ca0f4c1b201f5f44eac5708f9a04",
+      "sha256": "71284dfd42fa65d13a91844ad3aaa1d03d9382ccae20618f4442d9f3087ca812",
       "bytes": 6811,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1849,7 +1857,7 @@
     },
     {
       "file": "kits/studio/hatPedal/2-1.ogg",
-      "sha256": "07fec832e6ee8f2ca163ac58969bc8d575aacebef49a4434fa8634e7cf4dfbe2",
+      "sha256": "a58eb3dc9062414b71b241bcebb77104ec1d8f40a01effc4f9974842e71cb563",
       "bytes": 6961,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1862,7 +1870,7 @@
     },
     {
       "file": "kits/studio/hatPedal/2-2.ogg",
-      "sha256": "3fb644ea95c9b5a2fa69b756b51bac9a5e5ab41aa2cb4b2a1f98f496a2c4c02a",
+      "sha256": "1a0168aeb5a4579bfed7ad4ea2cd3666b04296515d61e41b3875aafd7969c380",
       "bytes": 6966,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1875,7 +1883,7 @@
     },
     {
       "file": "kits/studio/kick/1-1.ogg",
-      "sha256": "b4cad9053c2ae44303f62dc86f836f425db15c1971ae5962bfcfbe10e7485b5a",
+      "sha256": "e3ce2838869083a443c862408e22bc6561723f9b3740c32fb1bda1a37f7ec181",
       "bytes": 6227,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1888,7 +1896,7 @@
     },
     {
       "file": "kits/studio/kick/1-2.ogg",
-      "sha256": "fce6a1d227cc74b4dad5d541db6cf594fe32216b2c9e27beab8c945e6e234d53",
+      "sha256": "960664291d1e769576959b961751b91f24be0ea8fc3d9b7e5db1ca8835af7d5e",
       "bytes": 6232,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1901,7 +1909,7 @@
     },
     {
       "file": "kits/studio/kick/1-3.ogg",
-      "sha256": "49696ba5eed128fd02289c398c088a58f15a6f09d08ccd9347be25747764e36d",
+      "sha256": "cb1b7036ed7b79ed20e8f9dd0670c89d1977d4b3a7b03c3753aeca4b00ca2ea6",
       "bytes": 6230,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1914,7 +1922,7 @@
     },
     {
       "file": "kits/studio/kick/2-1.ogg",
-      "sha256": "ee34dbc9564008155a8db2a4783f0cd1184cff0df48780576a90e830bb14e2e6",
+      "sha256": "3b8d3a5b5a7146625a570c3f641f2bb1ac3f87847eea57f3f81330fbc5eb1218",
       "bytes": 5975,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1927,7 +1935,7 @@
     },
     {
       "file": "kits/studio/kick/2-2.ogg",
-      "sha256": "83133b4112dcc496415fc179b518bc1945d7fcae5aab8a5260e0dbaf99f46462",
+      "sha256": "fa0d020ff9731b3ae949157be47e57a338122a7d41a086e266525f099ed15069",
       "bytes": 6064,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1940,7 +1948,7 @@
     },
     {
       "file": "kits/studio/kick/2-3.ogg",
-      "sha256": "ddd79e0eecfdc10466a501033e871c63f4ef1204ad6bcca6bf6fea76a16c31a1",
+      "sha256": "75b94838f5cdb4bdae1c64e5742fae86415040b07949e58b6e82f00e73a36e52",
       "bytes": 6016,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1953,7 +1961,7 @@
     },
     {
       "file": "kits/studio/kick/3-1.ogg",
-      "sha256": "a0286d10b618fb9bd5f16ce4ba2c6af2af779d56e8ea508be2e6f78d4c9e46c1",
+      "sha256": "6d1aaf397e5e047344f4f85e9fb6e4c9d67ba225210edaa74bcbf8d125e5812b",
       "bytes": 6292,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1966,7 +1974,7 @@
     },
     {
       "file": "kits/studio/kick/3-2.ogg",
-      "sha256": "0cba061cec5e4cc7eeb45380db4c954ce84c82691790ae089f72e989821f77e2",
+      "sha256": "7ceac9eac41284ef590e2145180ebba1efc73410b4fd403c64c2ece643609b96",
       "bytes": 6269,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1979,7 +1987,7 @@
     },
     {
       "file": "kits/studio/kick/3-3.ogg",
-      "sha256": "a1f57f732c21f420b496b2c2e1a435b3eb95b4111683db39891e7a875982fb24",
+      "sha256": "9278e8d17b6e0dde58cb1e584cda47b9e2724c6830ec88bcdf81a598dc5de208",
       "bytes": 6201,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -1992,7 +2000,7 @@
     },
     {
       "file": "kits/studio/ride/1-1.ogg",
-      "sha256": "7561c834a11026ab5c0e422da3d45251f75c5e7869c611b0967c7804584880e8",
+      "sha256": "9ecbd87e65caff6547234d7ef4d64a71a023d3e5e7aca01c18f11db32f40a8e3",
       "bytes": 20638,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2005,7 +2013,7 @@
     },
     {
       "file": "kits/studio/ride/1-2.ogg",
-      "sha256": "e4b9ac97c4531b0cb7167b78127ca5d4d1c36b1a28139e8c956810cb95ccab69",
+      "sha256": "0b9a73e824e0b65497ee203cc02bde751106d9f20a7536d7897e0b6a234e7ec5",
       "bytes": 20938,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2018,7 +2026,7 @@
     },
     {
       "file": "kits/studio/ride/2-1.ogg",
-      "sha256": "dce1cd092e330fbcfb65057e0c9651d4f37f7a006cca53e41316f50670fd6fe5",
+      "sha256": "36aa936784237eaf291aa354f32ee1eaa56168041bd08baee05509200255c2f0",
       "bytes": 21281,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2031,7 +2039,7 @@
     },
     {
       "file": "kits/studio/ride/2-2.ogg",
-      "sha256": "e3c04486ff9dfe8411c4cb2f980739a600d57b09fe4cb12567badc8315eddceb",
+      "sha256": "bde8fc65550a6853686dfb935e4ce66934c15b1e78e123a87cd3e643eff179d8",
       "bytes": 21341,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2044,7 +2052,7 @@
     },
     {
       "file": "kits/studio/ride/3-1.ogg",
-      "sha256": "4a79b782c4fc0ae09e72d4e8090f5e5f2f0a9327a8ea7487c5c3decc6d8727c9",
+      "sha256": "75562dfa1b244d9479ec3c66605cb3dbf1c9bc237035afabef73e563a52011da",
       "bytes": 21532,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2057,7 +2065,7 @@
     },
     {
       "file": "kits/studio/ride/3-2.ogg",
-      "sha256": "bdefa7755cb2f986cedba3f79b336564749ae50dd553a9a847fb6dff36451a9c",
+      "sha256": "e247b501b7f8fbbfe7bfd6478b128a6f00987e2d4c26db774cc4b33aa9937992",
       "bytes": 21579,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2070,7 +2078,7 @@
     },
     {
       "file": "kits/studio/rideBell/1-1.ogg",
-      "sha256": "7538da6ec694d11ddb9a58857d23b65b468ff8da8f61e89f157863b512032f99",
+      "sha256": "abd526d9feb351cd3a8fabc6afa6a2a23dc206c5451d62f502298a3e722f3e24",
       "bytes": 18226,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2083,7 +2091,7 @@
     },
     {
       "file": "kits/studio/rideBell/1-2.ogg",
-      "sha256": "97483ecf4d978d09e83423a71cd23d50082c21000fd36be10dc4c1365e3827aa",
+      "sha256": "74a94ece964febbaa56f2f5583c30ebc1dd56172b4bc5712788ba0bcce2d2c7d",
       "bytes": 18597,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2096,7 +2104,7 @@
     },
     {
       "file": "kits/studio/rideBell/2-1.ogg",
-      "sha256": "3ff81ef8304e667d39e8cf72806dec504c33068279c91e60c53ffc86cba767d6",
+      "sha256": "ad7814c4032b1f47b9a6618115939dff6d1d0d49820c7f01c6491eee0c400eea",
       "bytes": 18653,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2109,7 +2117,7 @@
     },
     {
       "file": "kits/studio/rideBell/2-2.ogg",
-      "sha256": "f911f46df058dd521ee020f1893bf3d9f8e1c86b47a8a9331b90ee3fba79be72",
+      "sha256": "0b2da90d4258e630ee1c1cb975e820b206f98e2d4e4456253d0f73d66bbfa125",
       "bytes": 18730,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2122,7 +2130,7 @@
     },
     {
       "file": "kits/studio/rim/1-1.ogg",
-      "sha256": "947dea79985a77c6907d006d1835b97f387c75236a553c8609fe9b6c61847520",
+      "sha256": "b24210fdd87944358b5bc5d9ae4a33c84f5e85e842573669a7b5db147962d8ef",
       "bytes": 5886,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2135,7 +2143,7 @@
     },
     {
       "file": "kits/studio/rim/1-2.ogg",
-      "sha256": "647f0eb444476d1d4638bd9d33194f1e789249ebf56a78bd2a4f728e223919c0",
+      "sha256": "7e32ce57a44097a919c4b66c24962b45b235672fd78a1845edeb4b546d6888a8",
       "bytes": 5988,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2148,7 +2156,7 @@
     },
     {
       "file": "kits/studio/rim/1-3.ogg",
-      "sha256": "9917ed0388dadc9690e96828ee66b7a0abb157b1c5f2c827b1069265413e7bde",
+      "sha256": "4c27ebef293017a5707d467754a61c56dbb572b7a6c7ef862b9ed70b0002e83d",
       "bytes": 5942,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2161,7 +2169,7 @@
     },
     {
       "file": "kits/studio/rim/2-1.ogg",
-      "sha256": "7b4349d33667e0aff04316fbd41a0120a3363607c4ddd46284be63316142ce91",
+      "sha256": "ca7301917fb6a5196c2daa64b1b76e285ead11050878c93160ea03962908f958",
       "bytes": 6128,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2174,7 +2182,7 @@
     },
     {
       "file": "kits/studio/rim/2-2.ogg",
-      "sha256": "2bef0a84806033d19afcf9f31dcec6b07f7bcb35170f825612f5200a4214b044",
+      "sha256": "05dca7ada7726774061eaaa72d4159bb9097ffe5a83b8524e73b293edc9deff0",
       "bytes": 6134,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2187,7 +2195,7 @@
     },
     {
       "file": "kits/studio/rim/2-3.ogg",
-      "sha256": "64c294ad5483c32f9875865c1ddcc6d02334f3122bc0d1a9130b29693d225832",
+      "sha256": "1b6d7ea2337e4aaa0cc23e5b60a1471da23d9abec34f8c60397dab914b5d0777",
       "bytes": 6135,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2200,7 +2208,7 @@
     },
     {
       "file": "kits/studio/rim/3-1.ogg",
-      "sha256": "001f0fb1e9a55157786f86a0f0f5a58cdd95fa067c50b01a8e054f1bd2594efc",
+      "sha256": "f409f57aaade7d7431b505f9d8201e61e34305cc1fda62df4116f4c386194dfa",
       "bytes": 6243,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2213,7 +2221,7 @@
     },
     {
       "file": "kits/studio/rim/3-2.ogg",
-      "sha256": "7b3ef2493f2c3810bf6586ed8b98990c6a2905ce66a79ee35bc8ae823978507e",
+      "sha256": "a111d84553c957581640f422831d4cdb9d28b59329311b2c9e2bbd5252c382bc",
       "bytes": 6160,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2226,7 +2234,7 @@
     },
     {
       "file": "kits/studio/rim/3-3.ogg",
-      "sha256": "769003ac52e905579a213eff5f0ed6f659696000bb7aa2543b62cf9adc73f323",
+      "sha256": "ed2f9739e4ac040a308e09bf7e6df4fc462519a08526f05f3a61de76d3f17999",
       "bytes": 6179,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2239,7 +2247,7 @@
     },
     {
       "file": "kits/studio/snare/1-1.ogg",
-      "sha256": "4ab78510b4b06cd87c40cc5c873643cec6466f66604e45d151f83e56a0267545",
+      "sha256": "cf96be4e87cae62d6f9e375ff8d0dee7bc31fe0bafa051ce7756bc4bf1739026",
       "bytes": 7817,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2252,7 +2260,7 @@
     },
     {
       "file": "kits/studio/snare/1-2.ogg",
-      "sha256": "3d42c3f733f9bd5490155adf5771f0cdcf1f39b7e0be6b00a4c2f4d44703dd59",
+      "sha256": "7b0b87a2f2455aa639dc005487d3fc6ac4535a6b908cd7c56c24b1641d33980b",
       "bytes": 7889,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2265,7 +2273,7 @@
     },
     {
       "file": "kits/studio/snare/1-3.ogg",
-      "sha256": "745441ac74a019228d460ecf33880b5715133f50c51a17dbdd6742e4c383520f",
+      "sha256": "03f4b4f75ff0709db9770820900d5914ab142c5a1bb79f9ee11de32deee9e367",
       "bytes": 7888,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2278,7 +2286,7 @@
     },
     {
       "file": "kits/studio/snare/2-1.ogg",
-      "sha256": "4d48e7e634bb1df31ce9915575191fe5ef19082b93be0efb8763879b9dac946a",
+      "sha256": "4501e66935382229e97fe1cf49dc0ab9a905f6f87e98b6913ddc1a93166391d3",
       "bytes": 8107,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2291,7 +2299,7 @@
     },
     {
       "file": "kits/studio/snare/2-2.ogg",
-      "sha256": "1ad4fac820ca245d03a2b2d1344451fc08e6bea380db33224f464767404387af",
+      "sha256": "07a68c37b09d64b2bd7731530bb54fd8c218056269a7affb1682ea298f1a2af3",
       "bytes": 8151,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2304,7 +2312,7 @@
     },
     {
       "file": "kits/studio/snare/2-3.ogg",
-      "sha256": "cfb19d6a4d22b7e7c5159ff2e184b5f0e6fd872bdfee7a73830a463950fdde18",
+      "sha256": "27d0757aa4d57c6b7688703ef98d26f200b960f770fda45810bf2d4cc3c9a55a",
       "bytes": 8381,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2317,7 +2325,7 @@
     },
     {
       "file": "kits/studio/snare/3-1.ogg",
-      "sha256": "4668dd5db8ec7638a6823859cdc0749aff4d65a99d64c894f0ecdef8d5e75be7",
+      "sha256": "1f9ba5479b5bfc40b9e9d56b575600a4d2757e6ad50de5adf4367475d2a4cceb",
       "bytes": 8539,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2330,7 +2338,7 @@
     },
     {
       "file": "kits/studio/snare/3-2.ogg",
-      "sha256": "f0e8fdd0fa5f34a04602412ce13be9a7f04db88af929e79a0e2719b806df6d68",
+      "sha256": "045732d177d39243105e6eed3d00af1c18f4a4d992ae83507bb04cf013a21a30",
       "bytes": 8639,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2343,7 +2351,7 @@
     },
     {
       "file": "kits/studio/snare/3-3.ogg",
-      "sha256": "e018c566325d8d6d7470dd7cb544ff9d146202581d759c1cf7f0d0eb5144fa52",
+      "sha256": "b0cea3ed17499874d8834dff2d754c1f6117b60349718913a47b61ab23b0cc79",
       "bytes": 8545,
       "license": "CC0-1.0",
       "author": "Versilian Studios and Karoryfer Samples",
@@ -2356,7 +2364,7 @@
     },
     {
       "file": "marimba/C2.ogg",
-      "sha256": "67c3cc39e3ef455392a8a412d7ef803b12d281628b16835a13424bc19aae3d5c",
+      "sha256": "31d2574a533d157676d7838deb855de12a76cce38e183a83d4066c224c697d11",
       "bytes": 10066,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2369,7 +2377,7 @@
     },
     {
       "file": "marimba/C4.ogg",
-      "sha256": "4dbee440f5218eadaca2eeb77c69c592fbb6921b02936d64b6149cd97c905ccf",
+      "sha256": "d273314b3e849ac2c80439e01e1819b3412e93b4008ca52265c068a530fc5a02",
       "bytes": 8830,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2382,7 +2390,7 @@
     },
     {
       "file": "marimba/C6.ogg",
-      "sha256": "9bec9934457bed39a30a9405cacbf94e8008b5026881183643cb60b176087dfe",
+      "sha256": "2067b306f2a08f9b9cd2a7f5e8a7574f54be01a649516fdd05af4145a7cf2543",
       "bytes": 8535,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2395,7 +2403,7 @@
     },
     {
       "file": "marimba/F3.ogg",
-      "sha256": "68733b2def2f333903df96f28959e3a7c659f90924feacfc4bbddff613c93e05",
+      "sha256": "95ade74a8302d6aeb83bf47da207fac4b6c15f41ee0edd18f2f810b3494d0b31",
       "bytes": 8840,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2408,7 +2416,7 @@
     },
     {
       "file": "marimba/F5.ogg",
-      "sha256": "c1e4db54c5e955e8b25538f37752e1707a39eb50e112145abd0ef85a93d18d08",
+      "sha256": "3c0ba7b8226538b137e8cf0d69eefd70ecf7793ae964ae717c4593f252c3e2e1",
       "bytes": 9255,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2421,7 +2429,7 @@
     },
     {
       "file": "marimba/G2.ogg",
-      "sha256": "e3b801b0747f2d3f60712fe7e9de74848722446811adab8ebc8117616151a3db",
+      "sha256": "22209d77fc827df18724fbb92945ba6fa03d5d604d189ec21cb79912a0034a9f",
       "bytes": 9524,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2434,7 +2442,7 @@
     },
     {
       "file": "marimba/G4.ogg",
-      "sha256": "f59ffaaef7200b85a14aef8bf45a869c4ea28188a140b858e33f2eb85550edba",
+      "sha256": "3b668955775a9335f174576d268d3babdf9cd5c3a2e98b73563804290545b54c",
       "bytes": 8795,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2446,8 +2454,190 @@
       "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "nylon/A2/1-1.ogg",
+      "sha256": "fa3e7567aad2d61af66eab83bdc0531270d3d22f1438edebcc0bafed87cb339d",
+      "bytes": 12781,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A2.flac",
+        "sha256": "692be630714f59824b612502034b53e9c376374386cb255b81a0bd3c4cdcdd92"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/A3/1-1.ogg",
+      "sha256": "3b3924f888fc2f5aae585044980b05b30520f500387a9356e7a2fd2f0b17f072",
+      "bytes": 17430,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A3.flac",
+        "sha256": "08d2e90e80839bdb77342d7dcc8a73e0ec8849607d1a750ce433f9e7f0789e06"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/A4/1-1.ogg",
+      "sha256": "ac3b45b9232cdf030acdc9b6753793cb6bbfe399ac716b2ee14fc07d5e4a4188",
+      "bytes": 17623,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A4.flac",
+        "sha256": "bac918520eb26172cd734e79df9c53fc206e5aab60884583dd7d9ab5b17d16d1"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C3/1-1.ogg",
+      "sha256": "b90a196e645849af693eb0bf667b3a2544827aba830feffdd9c9836f65801b34",
+      "bytes": 12834,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C3.flac",
+        "sha256": "eac0fe1fc03225d81f813667babee072662c101800bc5ad7fb12d9ef3324b986"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C4/1-1.ogg",
+      "sha256": "233b264c44bf42f6e701efb5fe16c5202041aa424d2cc573401e12cc854bb034",
+      "bytes": 18554,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C4.flac",
+        "sha256": "e8fcd63c262ebef3e84d1f24242918cc578f8b0db54049ad109815b01d1226f0"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C5/1-1.ogg",
+      "sha256": "52ac54cc763f99f7dc163dc34990cbe7d9871001f1833bb99f8ded408081df14",
+      "bytes": 14318,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C5.flac",
+        "sha256": "84b8a00c7caff015d8b7165330f0c868fd73d300adb3199cb15452841d1c5444"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/D3/1-1.ogg",
+      "sha256": "3e195bab084345b693c46701dece7d28d28bbd3c053779d3623c2ec0dad3426c",
+      "bytes": 12394,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/D3.flac",
+        "sha256": "c4c08268b1147446afcd7c872355aa71d03822c12fb1b56c7f275617ab2b01a1"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/D4/1-1.ogg",
+      "sha256": "10c2ea84c5f75e633ba80ef59bd8d15b15c7724b554424db69f1836771969189",
+      "bytes": 16486,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/D4.flac",
+        "sha256": "1fe411c50d107374e59bc6a89e6513d32f4608783c8be8c36f0b81fdab5dd321"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E2/1-1.ogg",
+      "sha256": "1d7ed4e73b2a09e0180d257365faa11dd0605ec22b5411fa26c8b164e4a196fa",
+      "bytes": 12680,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E2.flac",
+        "sha256": "18ce73f4243991132901b47efe3affa155c1b934d838cf02a29df5c62c8706a8"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E3/1-1.ogg",
+      "sha256": "27ae0d91aeaf9a12d2446727301fdc8b0159f192ffe0e2ac0971bad11fce8ef4",
+      "bytes": 12476,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E3.flac",
+        "sha256": "f8cc3192a328f10cdb774ff3bf5efb06d1015e64c5ae141c1c31143bb329c915"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E4/1-1.ogg",
+      "sha256": "ce5acfefeecdeea0ac719ab733fa290a8ff3fe53af83ed38dd6aca77a3cf0dba",
+      "bytes": 14870,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E4.flac",
+        "sha256": "b8882fbba2b6a9d0cbae02867be4273aa8f0fddd00bc6f3d993dff6c77997246"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G2/1-1.ogg",
+      "sha256": "dec59a5598154eb3b79bab35fbef0a67197a14181dc72e40769eff8085f61988",
+      "bytes": 13095,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G2.flac",
+        "sha256": "71e69e5eff738f668b4e3e2f53f72de7725fd3b7969339bb44aba8e7c1df78d2"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G3/1-1.ogg",
+      "sha256": "a389202f8217687b6a860b3aa4a7a8c8cff600f4346eeb35a1783fbb6a27f343",
+      "bytes": 14095,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G3.flac",
+        "sha256": "d4f3277f48067a3b7e1818b34d08eeec66d727101c744554632397aeb7dd844d"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G4/1-1.ogg",
+      "sha256": "908c54ddb38b870f80b20ac5e83bb95d101facf872ac4295aa2f3f0ffc5ee744",
+      "bytes": 18945,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G4.flac",
+        "sha256": "5e3423ab0440fe8cc337ada529c2bb1696914e4465b336d3635630b4ea7b4916"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
       "file": "piano/C2.ogg",
-      "sha256": "c4b425a953475e0318c004a9666c9ae473d9022008a10e27a2ba27d5c122329e",
+      "sha256": "7438781adc109ebabae1c71ad5c3a58097891708b9c8e3c7ab131b77b8718915",
       "bytes": 20623,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2460,7 +2650,7 @@
     },
     {
       "file": "piano/C3.ogg",
-      "sha256": "dfb50a704044981f29ced9647f95dff146375eb15faa5cfff096d138b117d68c",
+      "sha256": "3f1e08c73f01dd8666e07f36cbcbca32adb24943318df0117f4e846e1e6e57cc",
       "bytes": 19882,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2473,7 +2663,7 @@
     },
     {
       "file": "piano/C4.ogg",
-      "sha256": "094d397c447334ac0a356a403cfb643c444efe8c3009d689651d49e14d0a54c5",
+      "sha256": "9f359609dbd59778c339ce70ff9a9a083ff135cdcd8fb3c39850a019abdd5ce0",
       "bytes": 20934,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2486,7 +2676,7 @@
     },
     {
       "file": "piano/C5.ogg",
-      "sha256": "c34522a988c291a6d1d43e5ac0cfd7820452cd0d3b027f97827944673840ebd1",
+      "sha256": "83417188beddb700f15c973a9846ba3860005396f1806d34438f8f6af7c6e0b5",
       "bytes": 17661,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2499,7 +2689,7 @@
     },
     {
       "file": "piano/C6.ogg",
-      "sha256": "f14f496dc93ebf1285367422f3af23c67a6af656bd5c54ad47ebed37d7d17e36",
+      "sha256": "e0aee272f09a8b3a77bcd4b86731126a496856b4da1c8113736433c08afde3c5",
       "bytes": 10485,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2512,7 +2702,7 @@
     },
     {
       "file": "piano/G2.ogg",
-      "sha256": "6faba55c23db25e642ff39e7bc61f82caec346bd72ace362e2f2725039e37ecf",
+      "sha256": "b5d6391cb8e3d0c493f93cfa730e6771bee34480bbe65d81c25538c890b076d1",
       "bytes": 22062,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2525,7 +2715,7 @@
     },
     {
       "file": "piano/G3.ogg",
-      "sha256": "74418543842f776a72580eca4aba3d027701201f3193c6157ef87743c41c0234",
+      "sha256": "8d23785c2bf24eba45253986469843277c35a52e093d8a6462cda6df4b1699ae",
       "bytes": 19740,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2538,7 +2728,7 @@
     },
     {
       "file": "piano/G4.ogg",
-      "sha256": "cc6f4a0fe5bf2069d020e1cd803ce3bb646f6f24b14df824b3185c9d39c8c459",
+      "sha256": "34a8cc075a834601a16d8354b879f79c707301c98dc75351d0bcca343b25b354",
       "bytes": 18552,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2551,7 +2741,7 @@
     },
     {
       "file": "piano/G5.ogg",
-      "sha256": "9bd306a10d6a02d656dc73e09aa546cd778076aff7af958947ee5b5ebceba83f",
+      "sha256": "1f3cc7e702de1c1864d87b6a03c87bfd6a5224ed6ba5fc0c2d8021c48eb57837",
       "bytes": 15961,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2564,7 +2754,7 @@
     },
     {
       "file": "sax/As3.ogg",
-      "sha256": "62e353026508cee431e392a368e213857fa4f2fcec1279a749f828690c7fdf33",
+      "sha256": "cedd3a2f6c664b829a54843c9ba3b157115f78d577aa7a7dbc7d8bff1ff483cd",
       "bytes": 25448,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2577,7 +2767,7 @@
     },
     {
       "file": "sax/C3.ogg",
-      "sha256": "5ef1726adb823a4aa6eb4808b6de89622284b307273faee2d4b2d1057c49bac7",
+      "sha256": "bc37f5439150a7c972fc46c19e11dabf0ec2085ca66b50b53ee5ea80fe46b226",
       "bytes": 22964,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2590,7 +2780,7 @@
     },
     {
       "file": "sax/C5.ogg",
-      "sha256": "1023ffa75527dcf8e18c2144e02ed5c7e0f4071b2e4b9ba7bbbd5cd24b9fb4bb",
+      "sha256": "3cc3541f2bb564b69947a9631d826c8b09d1b1dd8b30b0b17ded620ef4fa3fa0",
       "bytes": 22863,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2603,7 +2793,7 @@
     },
     {
       "file": "sax/D4.ogg",
-      "sha256": "1c51988ed920017781fa6857dd2f260f3e22cac7fa40f05fa0ec26246620a949",
+      "sha256": "2c92583f4be808e7e0eff664ee078f0912293ae496180fb6a66f1bb0795c1bc7",
       "bytes": 27390,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2616,7 +2806,7 @@
     },
     {
       "file": "sax/E3.ogg",
-      "sha256": "68376a437e9e8fddf768448695dfaeec280883d978d26c467d05a80ad20346eb",
+      "sha256": "cc1bb908fd3a3acad0bbf63a1107813de35ea2d3e09d74d53c93b3c5be25e3c6",
       "bytes": 21922,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2629,7 +2819,7 @@
     },
     {
       "file": "sax/G4.ogg",
-      "sha256": "a0595b8ba2181670835ec2d844e26f68ad1d89c33dc70804b4aeca44b923b11e",
+      "sha256": "94bdcf3e815a18bbb9ab4708811622b9c8d05ce5329fc5fe8107d7e86911dc87",
       "bytes": 25408,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2642,7 +2832,7 @@
     },
     {
       "file": "trumpet/A4.ogg",
-      "sha256": "b8f61170e05eaa8de44f1be7374191b0ea64cf080f047c533dd90da5d369c2b9",
+      "sha256": "5f2387f48984c93b15936e93008105e00a2d6f346eb6d6a4e26026352532e15a",
       "bytes": 25053,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2655,7 +2845,7 @@
     },
     {
       "file": "trumpet/As3.ogg",
-      "sha256": "95738647e4b9c21a5c10c239a061b269eb49175f558ebe4f755f9652f6272083",
+      "sha256": "a168334fb51cc395786bd300d0c030de19463ccb0a6e80973e44a5a39484e1b9",
       "bytes": 24453,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2668,7 +2858,7 @@
     },
     {
       "file": "trumpet/C3.ogg",
-      "sha256": "5ff45f769cf5d76b798d1c5500edde00c0b7db592051d3c7b7de0b49d3b12a47",
+      "sha256": "ba49e183a8325ff471fcac878b5bc34ebc5c9bf21ec7041addf07595db825388",
       "bytes": 24180,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2681,7 +2871,7 @@
     },
     {
       "file": "trumpet/D3.ogg",
-      "sha256": "0fcff6a3406c133ef4c2b25b333cfc70bdd546a32262cd209ec0e4d4789a82b5",
+      "sha256": "f48d536f2bd99ef7d14103dd794e128a8a1f402d8ac8a41689f4a63247759e88",
       "bytes": 23972,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2694,7 +2884,7 @@
     },
     {
       "file": "trumpet/D4.ogg",
-      "sha256": "2a630148ef5ebe3fc1894e1b4d86f1434b17d17a70a45072af739099afef50bc",
+      "sha256": "02b668be72ecc2449bf9aac0b3307f5298037841ea97add810183cbd73ed2bf7",
       "bytes": 25650,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2707,7 +2897,7 @@
     },
     {
       "file": "trumpet/F4.ogg",
-      "sha256": "dfc8ade528e85df563343e79b101c5dfaf89619bebf10b6572983b4d5fc54669",
+      "sha256": "c1408f8fab71103fd5847968c558ea89cd5391f84cbc9108e8022d6f1e955065",
       "bytes": 25389,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2720,7 +2910,7 @@
     },
     {
       "file": "trumpet/G3.ogg",
-      "sha256": "1434ec00aa9db602d463b4a7976d600a7246162ba67f66102cf5fa450cc260da",
+      "sha256": "937654a866ce68f50a92673d688d88934f915f96abad6364aa72dbd3f4bd479f",
       "bytes": 23674,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -2733,7 +2923,7 @@
     },
     {
       "file": "upright/As2/1-1.ogg",
-      "sha256": "ac489b2e466355961ce0463270deebe7f45a5a8eb9c2ad84ec246d97a4bb092c",
+      "sha256": "3c849e899b79ac343bdcc0eee5a69a5382c9f597739f4a5183f5d33434768dc4",
       "bytes": 10779,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2746,7 +2936,7 @@
     },
     {
       "file": "upright/As2/1-2.ogg",
-      "sha256": "ec6421cb4529b72933ebf616537cb4501a31cf06824ca7bce9ff2163260ac30d",
+      "sha256": "2a69332ccd90a9a591ed9af1562f9c8822d2b5fa9c847fac1db241c1da45ec5d",
       "bytes": 10679,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2759,7 +2949,7 @@
     },
     {
       "file": "upright/As2/1-3.ogg",
-      "sha256": "f2a78308f861e9b8af5993b04fc1a957f25e543ebb57e97ea152d692ff1b5157",
+      "sha256": "143527cca8623a54e260929fee551c208eda89d47f1222846c90151fff275a2b",
       "bytes": 10661,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2772,7 +2962,7 @@
     },
     {
       "file": "upright/As3/1-1.ogg",
-      "sha256": "d23fe8904fd3a858ab497fa54566bd8aaca76277a89345670704bf4f6837d2c9",
+      "sha256": "086da0c698cd72fb1518580d60a4e0a9b8293609501c7a9b639253a353b84b05",
       "bytes": 13801,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2785,7 +2975,7 @@
     },
     {
       "file": "upright/As3/1-2.ogg",
-      "sha256": "d1df83a072f319105211aa1a4ac7d9000001185ceb27e2d8385163b0bcb22502",
+      "sha256": "a95fd4df940459f487e6f9a32338d4d06efbce75918a6d28a0a150ecf8318a86",
       "bytes": 13991,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2798,7 +2988,7 @@
     },
     {
       "file": "upright/As3/1-3.ogg",
-      "sha256": "b41210d369a7b3df91f6ee05323b1f0cee6f858616aab7b9220e02be8ec46c27",
+      "sha256": "dc644855070a6579f9cd10007bbbbaaf3e4c50b5e47627d34cda5ce325a46bda",
       "bytes": 13395,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2811,7 +3001,7 @@
     },
     {
       "file": "upright/Cs3/1-1.ogg",
-      "sha256": "cc4fab8c8a4fb9946c365894758e72c91a582f1fc721ebaedf1263760e0a2a44",
+      "sha256": "48acd819ef7100a4768e9624b26654e4e30d0f5e3b772d4e1ee67582654b7696",
       "bytes": 12232,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2824,7 +3014,7 @@
     },
     {
       "file": "upright/Cs3/1-2.ogg",
-      "sha256": "8c1a1bc2a3c67dd7e0a8f819cc9d04d0654388b3d0e33c7046a20f6dee83f762",
+      "sha256": "baec3cfa7f43d3f53179c52313ec670524ae775e88f9b1c0174cede3646a4902",
       "bytes": 13694,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2837,7 +3027,7 @@
     },
     {
       "file": "upright/Cs3/1-3.ogg",
-      "sha256": "b4436badf7ba64712a74d362f1a398aeda7f24a927f63c0c137c215537640fa6",
+      "sha256": "fcb5b6cb8b470b78972609f32ecfab9253e93c0a3f2ebde5fe8372d47c9e26e0",
       "bytes": 12625,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2850,7 +3040,7 @@
     },
     {
       "file": "upright/Cs4/1-1.ogg",
-      "sha256": "98292760bc39a61a54cd6d803c12ba6e8a5b862c1b56cd67f489dbbf094c6ffb",
+      "sha256": "375789f5fed1b915267537aa9046a914fb30a08b70e4e54fd1aab2f78a9ec467",
       "bytes": 12637,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2863,7 +3053,7 @@
     },
     {
       "file": "upright/Cs4/1-2.ogg",
-      "sha256": "7b9697ac26def604f6a69986399d98b35e07d688eaf6f0ab1e5487f84f69f715",
+      "sha256": "50fd7799625c570010624798dcc6a4c97e52ce1d500faa76648d1f4690eed3af",
       "bytes": 15001,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2876,7 +3066,7 @@
     },
     {
       "file": "upright/Cs4/1-3.ogg",
-      "sha256": "1bca7bc694d10a070be9acd98980d6ea9b8c74e8f7e8236a56354e087988a4d9",
+      "sha256": "55214fa376da0f49c62ee4cedec375bc1ba8407ffde572c5af24314f753cab00",
       "bytes": 13739,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2889,7 +3079,7 @@
     },
     {
       "file": "upright/E2/1-1.ogg",
-      "sha256": "1522e74bfe84ca3fc857e331b205937eb560fb9aca91c919869690905a6c5b16",
+      "sha256": "c7d8b4fff4d271cd566d853e65e646a1f84852119a39cc819be2aa75ed4a4ba0",
       "bytes": 12353,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2902,7 +3092,7 @@
     },
     {
       "file": "upright/E2/1-2.ogg",
-      "sha256": "dbb8d48faa5c50b5f5be5b0360e324bf844b4ae4d74fe03877443ae63080b5ea",
+      "sha256": "eaab0b6e7b1b13c3896841e8ad5ac1c536f18ada00b11bd9c15fd3e7e50eec41",
       "bytes": 17083,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2915,7 +3105,7 @@
     },
     {
       "file": "upright/E2/1-3.ogg",
-      "sha256": "433b0c01834a005b52378e17184d8be7dd93f77f524e6ac92430a37def9635f3",
+      "sha256": "0397bee29da2c00b63818cd568f2fdeb6d0af2d5d7eed7315e19c999bd5b014f",
       "bytes": 15922,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2928,7 +3118,7 @@
     },
     {
       "file": "upright/E3/1-1.ogg",
-      "sha256": "e7e1d9e26f80b800bcc21a09972b40f68779c12482ebb69dd3840bd3890135b7",
+      "sha256": "814e31b53204719a51090b541a4aff9a6af2b89c149d567e306658a91ef479a1",
       "bytes": 14191,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2941,7 +3131,7 @@
     },
     {
       "file": "upright/E3/1-2.ogg",
-      "sha256": "54871b0acad3e41acf7e87ab41390d7181f690fc65c8841d9aeccef2f65ef2c6",
+      "sha256": "c3d53b1179bd24cdf8a504a49788cad088d3324813b817b862611c5eeb1996dc",
       "bytes": 13285,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2954,7 +3144,7 @@
     },
     {
       "file": "upright/E3/1-3.ogg",
-      "sha256": "019bac478f0dba5fea02ed311e8d057b241aa360e951ba390822f1abb9533bc9",
+      "sha256": "9a4bd07305f2d4a7407d09f45eace8f0aa3a523d97eb8c8a473e5b3c3d02b547",
       "bytes": 13442,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2967,7 +3157,7 @@
     },
     {
       "file": "upright/E4/1-1.ogg",
-      "sha256": "aa26762bb223ea17182364f09bb2aa51dbc4eedca8632eb2520689b8df4d4778",
+      "sha256": "aba776b3b88ff3275a65c132af11c2a07b88e5262ea1987f8c65daa707337dd3",
       "bytes": 15688,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2980,7 +3170,7 @@
     },
     {
       "file": "upright/E4/1-2.ogg",
-      "sha256": "d57be72bf85581428a2034e3a44402d18d0626f8940e8d1731be9d15b4b060d1",
+      "sha256": "b2f8e84d446373078796dce2fcf053178d9339db64689012131678e5d0b8aff3",
       "bytes": 12293,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -2993,7 +3183,7 @@
     },
     {
       "file": "upright/E4/1-3.ogg",
-      "sha256": "12934741c022effc23cb9c7329fee38af0680e2245cf4b87038ee322e35f99ad",
+      "sha256": "2987c7884115de2a6acb8430985aec838e2a3117f0ddeea38c5698a94e4f94bd",
       "bytes": 14444,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3006,7 +3196,7 @@
     },
     {
       "file": "upright/G2/1-1.ogg",
-      "sha256": "ea2e8a363d758fea4bef52d2b942594ba7c6669b008b39fbd86d424665ec355c",
+      "sha256": "6dc7cd1fdb1afee2ea9491de7198ad464663b5636f4df9310e7c82ac2732a4d4",
       "bytes": 10465,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3019,7 +3209,7 @@
     },
     {
       "file": "upright/G2/1-2.ogg",
-      "sha256": "38671427f53687c5daaff4294b043fa68b4ca1dded335a78284650c462f022d9",
+      "sha256": "9f695a8e70f1665567bdf73bfb361782ac9b5b95d03844fc02af28dcccf2ab81",
       "bytes": 11425,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3032,7 +3222,7 @@
     },
     {
       "file": "upright/G2/1-3.ogg",
-      "sha256": "c7c65e82569e9f723a65f04012ef07c53510c174900c7b4e423f53974c1a67e1",
+      "sha256": "b5448c898a14099c797975150f464dd792e716f0c0ec09e02edbb7d263bca218",
       "bytes": 12048,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3045,7 +3235,7 @@
     },
     {
       "file": "upright/G3/1-1.ogg",
-      "sha256": "f18a281b3fc58c1a3388c7a51a41d67a4069a6f32648ca1a40e983ad3de05452",
+      "sha256": "dfb9dc8579d623ccdc0774e653f94d54e6356ffb6c5acedab889a919efbce9cb",
       "bytes": 12668,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3058,7 +3248,7 @@
     },
     {
       "file": "upright/G3/1-2.ogg",
-      "sha256": "ae022d10d8592c5ad01bc75c7b400638820da09bfaa419d788dda489543897a3",
+      "sha256": "eb8b63498a8ac005d730e4cd7c5b85bc201e24435093cdf5bc3c36e1e3020af1",
       "bytes": 13384,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3071,7 +3261,7 @@
     },
     {
       "file": "upright/G3/1-3.ogg",
-      "sha256": "3c2a2cbe98da36c7395c6a4019ea867c99229bc5d45276210ab8b03c0ff29c5b",
+      "sha256": "2899e9e9bfe93097a48c955272c6689d4c017a93634fe7b86d78ecb965e46572",
       "bytes": 13207,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3084,7 +3274,7 @@
     },
     {
       "file": "upright/G4/1-1.ogg",
-      "sha256": "fab2cd8bd0cf7fa8875795373b7e48296d9739396a228e6f4ad555e249538cc6",
+      "sha256": "606ce4fe158ca1b415104e25f422fa3147f55581175adfe8dbfdba0aefb8ee03",
       "bytes": 14572,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3097,7 +3287,7 @@
     },
     {
       "file": "upright/G4/1-2.ogg",
-      "sha256": "07b20923cdcb5c771fa628601ce0774b99aa4ff40ccd1d652b53f3c52aa4626f",
+      "sha256": "8ad33eb6d89808d1cf6dbf4c1a9388139f96be1ef40a82c79f669edde3a6fdc9",
       "bytes": 12130,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3110,7 +3300,7 @@
     },
     {
       "file": "upright/G4/1-3.ogg",
-      "sha256": "1facdf2640d333c4804a8fa1a4b86f645439262c11d4fca0c48130d07f95b09b",
+      "sha256": "92e2f964aa4105582a91288f6f9e4be47d9aa266f7860076c62a0503681a3179",
       "bytes": 14074,
       "license": "CC0-1.0",
       "author": "Karoryfer Samples",
@@ -3123,7 +3313,7 @@
     },
     {
       "file": "vibes/A2.ogg",
-      "sha256": "d1e6d5351ad3c25b452fc04cb489895a6839084ebe9c6bafe2e9beefc0f33086",
+      "sha256": "e35c962c58a496fa7ee983cabcbea71dfe64f0720a1648674de64640c8e5532f",
       "bytes": 31238,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3136,7 +3326,7 @@
     },
     {
       "file": "vibes/A4.ogg",
-      "sha256": "62f94d0d6432ad9548106d5533d4d0cf1da5596265fdcb393a0b57f8fb9f4ed8",
+      "sha256": "e92cdef6150d5defb4d1843114ccf79b37ad9592c55f74f512e4fc80dbce7b08",
       "bytes": 27477,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3149,7 +3339,7 @@
     },
     {
       "file": "vibes/B3.ogg",
-      "sha256": "0d63e325d9b762a31ba9f13365316795133d260fc299fba78b63c1c7fda0bb44",
+      "sha256": "882dad6318b64e973b306a84478181afb9b6003045b98b92863fd39200a3b2bb",
       "bytes": 24376,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3162,7 +3352,7 @@
     },
     {
       "file": "vibes/C3.ogg",
-      "sha256": "94f0452e5f565be12ddf145ec27572f7fe1cd5b6c2e0d45d44d56a65323a4447",
+      "sha256": "7d516e51b90028959c31d3aef78eaabcb2f7bb080bfee4993e4b63152fa5fb14",
       "bytes": 23042,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3175,7 +3365,7 @@
     },
     {
       "file": "vibes/C5.ogg",
-      "sha256": "59413d349e9efaf2c4387f2726e160b29d54d049c54f6e3c8d19eb530ea3f8d6",
+      "sha256": "de767c6d565360678aafe19f521ea1f3c9ea180454ff6135e359f6632d3d032f",
       "bytes": 27004,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3188,7 +3378,7 @@
     },
     {
       "file": "vibes/D4.ogg",
-      "sha256": "283f0ecbbeaa719a4d79f8794271e13c7c4ddddcf9e8bf49ed8032ff006fa132",
+      "sha256": "91e1a0622180364e6f03638fbc041b4047689959e42a86a20ec02e04ddd5adae",
       "bytes": 20309,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3201,7 +3391,7 @@
     },
     {
       "file": "vibes/E3.ogg",
-      "sha256": "1440143a0c6c12109148f2bdbd3b990aa6cc14c05f5b28aa1af038632f01984b",
+      "sha256": "c046d8348ddc49e5d0262a9aadf35eea6cddf3377754d01450e538bcccb66c77",
       "bytes": 20291,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3214,7 +3404,7 @@
     },
     {
       "file": "vibes/E5.ogg",
-      "sha256": "3a72144ba1743af977d69c75fb2e8e5fe6097c6bfaea2d7e28c53464b861cce9",
+      "sha256": "d414c381772fbc88ae75ea7416bc7851cae45a935540bca11dd021f82e97353e",
       "bytes": 28546,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3227,7 +3417,7 @@
     },
     {
       "file": "vibes/F2.ogg",
-      "sha256": "18fc4bb42fbe8ed4e25033efa47be3553afafb334fcd4bbfbfdd508d0cca033f",
+      "sha256": "30dda4774430d0ab441623f5469d25a5ba6f5705c8f7adc3d133f69edbd2702d",
       "bytes": 3352,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3240,7 +3430,7 @@
     },
     {
       "file": "vibes/F4.ogg",
-      "sha256": "048078fd5ef92a6ea2db59b326d5d7d4d0860615b9f90daefc8199dcc998aa89",
+      "sha256": "f4ba4731050786e3fa87bf2fe8c15480a59bf426b51e4bc6b07d9a11c042c544",
       "bytes": 24094,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -3253,7 +3443,7 @@
     },
     {
       "file": "vibes/G3.ogg",
-      "sha256": "489c03970eace7a61ee4fc6c706fb0be3cb2a35c43b8192df631791462ee2a93",
+      "sha256": "c64b22bdeb9685a61a026a74e49c896f9646aa2ca2fdc3e9081f8a68cf085958",
       "bytes": 22684,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",

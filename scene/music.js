@@ -77,7 +77,7 @@
   const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
-  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 } };
+  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -9, release: 0.25, strum: 0.012 } };
   const HIT_VOLUME = {
     kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
@@ -106,7 +106,9 @@
         const zones = c.bank.layered(name);
         if (!zones) return (synth || (synth = makeSynth())).triggerAttackRelease(Array.isArray(notes) ? notes.map(mtof) : mtof(notes), duration, time, velocity);
         if (!out) out = c.track(new c.Tone.Gain(c.Tone.dbToGain(LAYERED[name].volume))).connect(c.outFor(options.bus));
-        for (const midi of Array.isArray(notes) ? notes : [notes]) c.player.note(zones, out, midi, time, duration, velocity, LAYERED[name].release);
+        const list = Array.isArray(notes) ? notes : [notes];
+        const strum = LAYERED[name].strum || 0;
+        list.forEach((midi, i) => c.player.note(zones, out, midi, time + i * strum, duration, velocity * (1 - i * 0.04), LAYERED[name].release));
       },
     };
   }
@@ -294,6 +296,39 @@
     };
   }
 
+  // ---- the room ------------------------------------------------------------------------------------------
+
+  // The level (RMS dBFS of the music before the master) the radio steers toward: about -14 LUFS on air.
+  const LOUDNESS_TARGET = -21;
+
+  // A small warm room as an impulse response, made here (no recording, nothing to license): early reflections
+  // a little different left and right, then a dense tail that loses its highs as it decays.
+  function roomImpulse(Tone, seconds) {
+    const rate = Tone.getContext().sampleRate;
+    const length = Math.floor(seconds * rate);
+    const buffer = Tone.getContext().createBuffer(2, length, rate);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    const REFLECTIONS = [[0.011, 0.5], [0.017, 0.42], [0.023, 0.36], [0.029, 0.3], [0.037, 0.26], [0.046, 0.21], [0.057, 0.17], [0.069, 0.13]];
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let low = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / rate;
+        // RT60 about 1.7 s for the body, the brightness gone in about 0.6 s.
+        const n = rnd();
+        low += (n - low) * (0.08 + 0.5 * Math.exp(-t / 0.18));
+        const tail = t < 0.012 ? 0 : low * Math.exp((-6.9 * t) / 1.7) * Math.min(1, (t - 0.012) / 0.03);
+        data[i] = tail * 0.5;
+      }
+      for (const [at, gain] of REFLECTIONS) {
+        const i = Math.floor((at + ch * 0.0023 * (1 + at * 10)) * rate);
+        if (i < length) data[i] += gain * (ch ? -1 : 1) * (0.8 + 0.2 * rnd());
+      }
+    }
+    return new Tone.ToneAudioBuffer(buffer);
+  }
+
   // ---- the sheet player -------------------------------------------------------------------------------------
 
   function barSeconds(bpm) {
@@ -368,6 +403,7 @@
       if (mix.sidechain && mix.sidechain.buses.includes(name)) ducks.push(duck);
       let head = track(new Tone.Panner(m.pan || 0)).connect(duck);
       if (m.comp) head = track(new Tone.Compressor({ threshold: m.comp[0], ratio: m.comp[1], attack: 0.008, release: 0.2 })).connect(head);
+      if (name !== "bass") head = track(new Tone.Filter({ type: "peaking", frequency: 320, Q: 1, gain: -2.5 })).connect(head); // no mud in 200–500 Hz
       buses[name] = track(new Tone.EQ3({ low: m.eq[0], mid: m.eq[1], high: m.eq[2], lowFrequency: 220, highFrequency: 2800 })).connect(head);
       const reverbSend = track(new Tone.Gain(VIBES[opts.vibe].reverb * m.reverb)).connect(wet);
       level.connect(reverbSend);
@@ -392,12 +428,16 @@
     const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
     const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad }[compName];
-    const comp = pitchedVoice(c, compName, compSynth, { bus: "comp" });
+    const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
     const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead") }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
     const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
+    // Which parts play in each kind of section (the preset's arrangement); a section it does not list plays all.
+    const LAYERS = {};
+    for (const a of preset.arrangement || []) if (!LAYERS[a.section]) LAYERS[a.section] = new Set(a.layers);
+    const plays = (section, part) => !LAYERS[section.name] || LAYERS[section.name].has(part);
     const key = KEY_PC[sheet.key];
     const scale = FM.sheet.MODES[sheet.mode];
     const grooves = preset.grooves;
@@ -460,16 +500,17 @@
       const breakBar = bar.surprise === "drum_break";
 
       // Drums: the groove, its feel, the fill at the end of the section, a crash into a new one.
+      const drumsIn = plays(section, "perc");
       const fill = section.fill && bar.last && s >= 8;
       const g = bar.feel === "half_time" ? (n % 2) * 8 + Math.floor(s / 2) : bar.feel === "double_time" ? (s * 2) % 16 : s;
       const onGrid = bar.feel !== "half_time" || s % 2 === 0;
-      if (s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
+      if (drumsIn && s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
       if (stop) {
         if (s === 0) {
           drums.kick(t, vel(1));
           drums.hit("crash", t, vel(0.8));
         }
-      } else if (onGrid) {
+      } else if (onGrid && (drumsIn || fill)) {
         const lines = fill ? { ...groove.percussion, ...preset.fills } : groove.percussion;
         for (const [voiceName, line] of Object.entries(lines)) {
           if (muted.has(voiceName) && !(fill && voiceName in preset.fills)) continue; // the vibe leaves it out
@@ -495,7 +536,7 @@
 
       // Bass.
       const root = bassRoot(bar.chord);
-      if (energy >= 0.25 && (!stop || s === 0)) {
+      if (plays(section, "bass") && energy >= 0.25 && (!stop || s === 0)) {
         if (groove.bass === "walk" && s % 4 === 0) {
           const b = s / 4;
           const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
@@ -522,7 +563,8 @@
 
       // Comping: hits from the groove; electronic plays an arpeggio over the pad.
       const compMark = at(groove.comp, groove.comp.length === 32 ? (n % 2) * 16 + s : s);
-      if (compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
+      const compIn = plays(section, "comp");
+      if (compIn && compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
         let len = 1;
         while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
         const tc = straight("comp");
@@ -534,7 +576,7 @@
         }
       }
       // The organ bubble (reggae): short double chops under the skank.
-      if (groove.bubble && energy >= 0.45 && at(groove.bubble, s) === "x" && (!stop || s === 0)) {
+      if (compIn && groove.bubble && energy >= 0.45 && at(groove.bubble, s) === "x" && (!stop || s === 0)) {
         if (!bubble) bubble = make.bubble();
         bubble.triggerAttackRelease(voice(bar.chord.pc, bar.chord.quality, null, 55, 70).map(mtof), six * 0.6, straight("bubble"), vel(0.4));
       }
@@ -548,7 +590,7 @@
       }
 
       // Melody: the motif and its development, or a solo over the chords.
-      if (section.melody === "rest" || stop) return;
+      if (section.melody === "rest" || stop || !plays(section, "lead")) return;
       if (section.melody === "solo") {
         if (s % 2 === 0 && rnd() < 0.45 + energy * 0.4) {
           const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
@@ -631,17 +673,28 @@
 
     function build() {
       const Tone = root.Tone;
-      const limiter = new Tone.Limiter(-1).toDestination();
+      // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
+      const ceiling = new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), 2048).toDestination();
+      const limiter = new Tone.Limiter(-2).connect(ceiling);
       const master = new Tone.Gain(2).connect(limiter); // about +6 dB, the limiter catches the peaks
       // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
       const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
       const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
-      const level = new Tone.Gain(0.68).connect(soften); // the music's level; the sea keeps its own
-      const meter = new Tone.Meter({ smoothing: 0.5 });
+      // Warmth: a touch of body under 110 Hz and a little tape-like saturation in parallel.
+      const warm = new Tone.Filter({ type: "lowshelf", frequency: 110, gain: 1.5 }).connect(soften);
+      const tape = new Tone.WaveShaper((x) => Math.tanh(1.6 * x) / Math.tanh(1.6), 2048);
+      tape.connect(new Tone.Gain(0.18).connect(warm));
+      // The music's level, steered slowly toward a steady loudness (about -14 LUFS on air): quiet genres come
+      // up, loud ones down, like a radio's processor. The sea keeps its own level.
+      const autoGain = new Tone.Gain(1).connect(warm);
+      autoGain.connect(tape);
+      const level = new Tone.Gain(0.68).connect(autoGain);
+      const meter = new Tone.Meter({ smoothing: 0.8 });
       level.connect(meter);
-      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(level);
+      const glue = new Tone.Compressor({ threshold: -20, ratio: 2, attack: 0.03, release: 0.3, knee: 12 }).connect(level);
       const bus = new Tone.Gain(1).connect(glue);
-      const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: 1 }).connect(glue);
+      // One room for the whole band: every part sends to the same space, each at its own amount (the mix).
+      const reverb = new Tone.Convolver(roomImpulse(Tone, 2.4)).connect(new Tone.Filter(180, "highpass").connect(new Tone.Filter(6500, "lowpass").connect(glue)));
       const reverbIn = new Tone.Gain(1).connect(reverb);
       const delay = new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.32, wet: 1 }).connect(reverbIn);
       const delayOut = new Tone.Filter(350, "highpass").connect(bus);
@@ -661,6 +714,14 @@
       transport.bpm.value = music.bpm;
       transport.start();
       graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter, player: FM.multisample.create(Tone) };
+      // The loudness steering: every half second, a small step toward the target, within -8…+8 dB.
+      let gainDb = 0;
+      setInterval(() => {
+        const db = meter.getValue();
+        if (!(db > -50)) return; // silence or a pause: hold
+        gainDb = Math.max(-8, Math.min(8, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.04));
+        autoGain.gain.setTargetAtTime(Tone.dbToGain(gainDb), Tone.now(), 1.5);
+      }, 500);
       if (pending) play(pending, 1, pendingStart);
     }
 

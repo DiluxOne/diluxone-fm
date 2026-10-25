@@ -1623,9 +1623,9 @@
             "organ"
           ],
           "lead": [
-            "melodica",
             "trumpet",
-            "sax"
+            "sax",
+            "melodica"
           ],
           "bass": [
             "electric",
