@@ -781,9 +781,7 @@
       rampTempo();
     }
 
-    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time, from now:
-    // overlapping ramps on the transport's tempo corrupt its tick timeline.
-    // One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
+    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
     // the bar line a new track waits for never comes (silence). A change during a ramp waits for it to end.
     let tempo = music.bpm;
     let rampEnds = 0;
