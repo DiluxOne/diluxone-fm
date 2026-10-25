@@ -1,0 +1,20 @@
+# Cloudflare Tunnel for the DiluxOne FM control center (docs/SPEC.md 4.7). A template: replace the <...> values.
+# No secrets here. The tunnel's credentials file is created by `cloudflared tunnel create diluxone-fm` and lives
+# in /etc/cloudflared/<TUNNEL_ID>.json (mode 600, owned by root); it is never committed.
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+
+ingress:
+  # The control center, only through Cloudflare Access. FM_PUBLIC_ORIGIN must be https://<ADMIN_HOSTNAME>.
+  - hostname: <ADMIN_HOSTNAME>
+    service: http://127.0.0.1:8083
+    originRequest:
+      # Defense in depth: the tunnel also rejects requests without a valid Access JWT for this application,
+      # before they reach the control center (which checks it again, controller/access.ts).
+      access:
+        required: true
+        teamName: <TEAM_NAME>
+        audTag:
+          - <ACCESS_AUD_TAG>
+  # Nothing else is exposed: the scene (8080), the WebSocket (8081) and SSH stay off the tunnel.
+  - service: http_status:404
