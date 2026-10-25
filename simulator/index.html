@@ -33,7 +33,10 @@
         <button id="round-now" class="primary" type="button">Ronda ahora</button>
         <button id="reset" class="reset dev-only" type="button" title="Borra el chat, las rondas y todo lo emulado, y arranca como una transmisión recién empezada. Los ajustes del centro de control se mantienen.">Empezar transmisión nueva</button>
       </div>
-      <div id="last-activity" class="last-activity dev-only" aria-live="polite"></div>
+      <section class="activity-strip dev-only" aria-label="Actividad en la playa">
+        <span class="activity-title">Actividad</span>
+        <ol id="last-activity" class="last-activity" aria-live="polite"><li class="muted">Todavía nada: tocá algo en Estelita o Playa y vida.</li></ol>
+      </section>
 
       <div class="tabs" role="tablist" aria-label="Controles">
         <button type="button" role="tab" id="tab-status" aria-controls="panel-status">Estado</button>
@@ -276,12 +279,18 @@
 
       <!-- Estelita -->
       <section class="panel dev-only" role="tabpanel" id="panel-estelita" aria-labelledby="tab-estelita" tabindex="0" hidden>
-        <div id="estelita-mode" class="control-mode"></div>
-        <p class="explain">Las <b>acciones</b> pasan una vez y ella sigue con lo suyo. El <b>estado</b> queda "a mano": no lo cambian ni las rondas ni el autopiloto hasta que toques <b>Automático</b>.</p>
-        <h4>Acciones</h4>
-        <div id="actions" class="buttons described"></div>
+        <div class="who-decides" data-who="estelita">
+          <span class="who-label">¿Quién decide su estado?</span>
+          <div class="segmented" role="radiogroup" aria-label="¿Quién decide el estado de Estelita?">
+            <button type="button" role="radio" data-mode="auto">Automático<small>el chat y el autopiloto</small></button>
+            <button type="button" role="radio" data-mode="manual">A mano<small>vos</small></button>
+          </div>
+          <p id="estelita-explain" class="who-explain"></p>
+        </div>
         <h4>Estado</h4>
-        <div id="states" class="buttons"></div>
+        <div id="states" class="buttons chips"></div>
+        <h4>Acciones <span class="h-note">pasan una vez y ella vuelve a su estado</span></h4>
+        <div id="actions" class="buttons described"></div>
       </section>
 
       <!-- Beach and life -->
@@ -306,8 +315,14 @@
 
       <!-- Time and weather -->
       <section class="panel dev-only" role="tabpanel" id="panel-time" aria-labelledby="tab-time" tabindex="0" hidden>
-        <div id="clock-mode" class="control-mode"></div>
-        <p class="explain">Probá la playa a otra hora o con otro clima, sin esperar.</p>
+        <div class="who-decides" data-who="clock">
+          <span class="who-label">¿Qué hora es en la radio?</span>
+          <div class="segmented" role="radiogroup" aria-label="Reloj de la radio">
+            <button type="button" role="radio" data-mode="auto">Automático<small>la hora real</small></button>
+            <button type="button" role="radio" data-mode="manual">A mano<small>la que elijas abajo</small></button>
+          </div>
+          <p id="clock-explain" class="who-explain"></p>
+        </div>
         <div class="split">
           <div class="column">
             <h4>Momento del día</h4>
@@ -329,8 +344,7 @@
               </div>
             </div>
             <div class="buttons">
-              <button id="clock-apply" type="button">Aplicar reloj</button>
-              <button id="clock-real" type="button">Volver a la hora real</button>
+              <button id="clock-apply" type="button">Ir a esta hora</button>
             </div>
           </div>
           <div class="column">
@@ -355,15 +369,20 @@
 
       <!-- Music -->
       <section class="panel dev-only" role="tabpanel" id="panel-music" aria-labelledby="tab-music" tabindex="0" hidden>
-        <div id="music-mode" class="control-mode"></div>
-        <p class="explain">Cambiá lo que suena sin pasar por el chat. Lo que elijas queda "a mano" hasta que toques <b>Automático</b>.</p>
+        <div class="who-decides" data-who="music">
+          <span class="who-label">¿Quién elige la música?</span>
+          <div class="segmented" role="radiogroup" aria-label="¿Quién elige la música?">
+            <button type="button" role="radio" data-mode="auto">Automático<small>el chat y el autopiloto</small></button>
+            <button type="button" role="radio" data-mode="manual">A mano<small>vos</small></button>
+          </div>
+          <p id="music-explain" class="who-explain"></p>
+        </div>
         <div class="split">
           <div class="column">
             <h4>Género</h4>
-            <div id="genres" class="buttons"></div>
+            <div id="genres" class="buttons chips"></div>
             <h4>Onda</h4>
-            <div id="vibes" class="buttons"></div>
-            <div class="buttons"><button id="music-auto" type="button">Automático</button></div>
+            <div id="vibes" class="buttons chips"></div>
           </div>
           <div class="column">
             <div class="field">

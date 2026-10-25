@@ -9,6 +9,7 @@
   const traffic = window.FMSim.traffic;
   const CHAT_MAX = 400; // lines kept in the chat column
   const ACTIVITY_MAX = 60;
+  const STRIP_MAX = 3; // activity lines under the status bar
   const TZ = "America/Argentina/Buenos_Aires";
 
   const REASONS = { link: "link", manipulation: "intento de manipular a Claude", repeat: "repetido (un voto por persona)", empty: "vacío", blocked: "bloqueado" };
@@ -32,6 +33,11 @@
     lie_down: ["Acostarse", "Se acuesta un rato (25 s) donde está."],
     zoomies: ["Correr como loca", "Corre por la playa unos 9 segundos."],
     wander: ["Pasear", "Elige otro lugar y sale caminando."],
+  };
+  // What she does after getting up for an action (the inline note and the toast).
+  const ACTION_THEN = {
+    bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
+    sit: "se sienta", lie_down: "se acuesta", zoomies: "corre", wander: "sale a pasear",
   };
   const STATES = { sitting: "Sentada", watching_sea: "Mirando el mar", trotting: "Paseando", chasing_foam: "Persiguiendo la espuma", sleeping: "Durmiendo" };
   const KINDS = {
@@ -293,8 +299,9 @@
       const e = sceneState.estelita;
       badges.append(el("span", e.manual ? "badge hand" : "badge", e.manual ? `Estelita: a mano · ${(STATES[e.state] || e.state).toLowerCase()}` : "Estelita: automático"));
       const m = sceneState.music;
-      if (m.manual) badges.append(el("span", "badge hand", `Música: a mano · ${config.catalog.genreLabels[m.genre]} ${config.catalog.vibeLabels[m.vibe]}`));
-      if (sceneState.clock.forced) badges.append(el("span", "badge hand", "Reloj forzado"));
+      const tune = `${config.catalog.genreLabels[m.genre]} ${config.catalog.vibeLabels[m.vibe]}`;
+      badges.append(el("span", m.manual ? "badge hand" : "badge", m.manual ? `Música: a mano · ${tune}` : `Música: automática · ${tune}`));
+      if (sceneState.clock.forced) badges.append(el("span", "badge hand", `Reloj: a mano${sceneState.clock.hour !== null ? ` · ${hourLabel(sceneState.clock.hour)}` : ""}`));
     }
     if (brainDown) badges.append(el("span", "badge bad", "Claude caído (simulado)"));
     if (crowdRunning) badges.append(el("span", "badge live", "Audiencia emulada en curso"));
@@ -309,7 +316,13 @@
     li.append(el("time", "", clockTime(a.at || Date.now())), document.createTextNode(` ${a.text}`));
     list.prepend(li);
     while (list.children.length > ACTIVITY_MAX) list.lastElementChild.remove();
-    $("last-activity").textContent = `Actividad: ${a.text}`;
+    // The strip under the status bar keeps the last three, newest first.
+    const strip = $("last-activity");
+    if (strip.firstElementChild && strip.firstElementChild.classList.contains("muted")) strip.replaceChildren();
+    const line = el("li", quiet ? "" : "new");
+    line.append(el("time", "", clockTime(a.at || Date.now())), document.createTextNode(` ${a.text}`));
+    strip.prepend(line);
+    while (strip.children.length > STRIP_MAX) strip.lastElementChild.remove();
     if (!quiet) toast(a.text);
   }
 
@@ -433,7 +446,7 @@
     seen.clear();
     $("history").replaceChildren();
     $("activity").replaceChildren(el("li", "muted", "Todavía nada."));
-    $("last-activity").textContent = "";
+    $("last-activity").replaceChildren(el("li", "muted", "Todavía nada: tocá algo en Estelita o Playa y vida."));
     lastReport = null;
     running = false;
     nextAt = data.next;
@@ -626,22 +639,80 @@
     renderStatus();
   }
 
+  // "¿Quién decide?": the segmented switch shows the mode, one line explains it.
+  function renderWho(name, manual, explain) {
+    for (const b of document.querySelectorAll(`[data-who="${name}"] [role="radio"]`)) {
+      b.setAttribute("aria-checked", String((b.dataset.mode === "manual") === manual));
+    }
+    $(`${name}-explain`).textContent = explain;
+  }
+  // The chips always show what is active: "ahora" in automatic, held "a mano" in manual.
+  function markChips(container, value, manual) {
+    for (const b of container.querySelectorAll("button")) {
+      const on = b.dataset.value === value;
+      b.classList.toggle("now", on && !manual);
+      b.classList.toggle("held", on && manual);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
+
+  // What an action will do from her pose right now, said on the button before you click it.
+  function actionNote(action) {
+    const pose = sceneState && sceneState.estelita.pose;
+    const then = ACTION_THEN[action] || "lo hace";
+    if (pose === "asleep") return `Está durmiendo: la despierto y ${then}`;
+    if (pose === "down" || pose === "rest") return `Está acostada: se levanta y ${then}`;
+    if (pose === "sit" && (action === "sniff" || action === "shake")) return `Está sentada: se para y ${then}`;
+    return "";
+  }
+  function renderActionNotes() {
+    for (const b of $("actions").querySelectorAll("button")) {
+      const note = actionNote(b.dataset.action);
+      b.querySelector(".note").textContent = note;
+      b.classList.toggle("wakes", Boolean(note));
+    }
+  }
+
   // Who controls Estelita, the music and the clock, as the scene reports it.
   function renderScene(s) {
     sceneState = s;
     const e = s.estelita;
-    $("estelita-mode").replaceChildren(
-      el("span", e.manual ? "badge hand" : "badge ok", e.manual ? `Estelita: a mano · ${(STATES[e.state] || e.state).toLowerCase()}` : "Estelita: automático"),
-      el("span", "hint", e.manual ? " No la cambian ni las rondas ni el autopiloto hasta que toques Automático." : " Deciden las rondas del chat y, sin Claude, el autopiloto."),
+    const stateLabel = (STATES[e.state] || e.state).toLowerCase();
+    renderWho(
+      "estelita",
+      e.manual,
+      e.manual
+        ? `A mano: queda ${stateLabel} hasta que toques Automático; ni el chat ni el autopiloto la cambian.`
+        : `Automático: ahora está ${stateLabel}. Deciden las rondas del chat y, sin Claude, el autopiloto. Si tocás un estado, pasa a mano.`,
     );
-    for (const b of $("states").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.state === (e.manual ? e.state : "auto")));
+    markChips($("states"), e.state, e.manual);
+    renderActionNotes();
+
     const m = s.music;
     const labels = config.catalog;
-    $("music-mode").replaceChildren(
-      el("span", m.manual ? "badge hand" : "badge ok", m.manual ? `Música: a mano · ${labels.genreLabels[m.genre]} ${labels.vibeLabels[m.vibe]} · ${m.bpm} BPM` : `Música: automática · ${labels.genreLabels[m.genre]} ${labels.vibeLabels[m.vibe]}`),
+    const playing = `${labels.genreLabels[m.genre]} ${labels.vibeLabels[m.vibe]} · ${m.bpm} BPM`;
+    renderWho(
+      "music",
+      m.manual,
+      m.manual
+        ? `A mano: suena ${playing} hasta que toques Automático.`
+        : `Automático: suena ${playing}, como lo deciden el chat y el autopiloto. Si tocás un género o una onda, pasa a mano.`,
     );
+    markChips($("genres"), m.genre, m.manual);
+    markChips($("vibes"), m.vibe, m.manual);
+    if (document.activeElement !== $("bpm")) {
+      $("bpm").value = m.bpm;
+      $("bpm-out").textContent = `${m.bpm} BPM`;
+    }
+
     const c = s.clock;
-    $("clock-mode").replaceChildren(el("span", c.forced ? "badge hand" : "badge ok", c.forced ? `Reloj forzado${c.hour !== null ? ` a las ${hourLabel(c.hour)}` : ""}${c.speed > 1 ? ` · ×${c.speed}` : ""}` : "Reloj: hora real"));
+    renderWho(
+      "clock",
+      c.forced,
+      c.forced
+        ? `A mano: la radio cree que son las ${c.hour !== null ? hourLabel(c.hour) : "—"}${c.speed > 1 ? `, y el tiempo corre ${c.speed} veces más rápido` : ""}. Afecta los colores, el autopiloto y la hora en pantalla.`
+        : "Automático: la radio usa la hora real de Argentina.",
+    );
     renderStatus();
   }
 
@@ -723,23 +794,23 @@
     for (const action of c.dev.actions) {
       const [label, hint] = ACTIONS[action] || [action, ""];
       const b = described(label, hint, () => {
+        const note = actionNote(action);
         devCommand({ command: "estelita_act", action });
-        busy(b, `${label}…`);
+        busy(b, note ? "Despertando…" : `${label}…`, note ? 4500 : 2500);
+        toast(note || `Estelita: ${label.toLowerCase()}`);
       });
+      b.dataset.action = action;
+      b.append(el("small", "note"));
       $("actions").append(b);
     }
-    const auto = button("Automático", () => {
-      devCommand({ command: "estelita_state", state: "auto" });
-      toast("Estelita vuelve a automático: deciden las rondas y el autopiloto");
-    }, "Deciden las rondas del chat y, sin Claude, el autopiloto");
-    auto.dataset.state = "auto";
-    $("states").append(auto);
+    const stateManual = () => Boolean(sceneState && sceneState.estelita.manual);
     for (const state of c.catalog.estelita) {
+      const label = (STATES[state] || state).toLowerCase();
       const b = button(STATES[state] || state, () => {
         devCommand({ command: "estelita_state", state });
-        toast(`Estelita a mano: ${(STATES[state] || state).toLowerCase()} hasta que toques Automático`);
+        toast(stateManual() ? `A mano: ${label}` : `Pasaste a mano: ${label}. Tocá Automático para devolverlo`);
       });
-      b.dataset.state = state;
+      b.dataset.value = state;
       $("states").append(b);
     }
 
@@ -775,10 +846,9 @@
     }
     const syncHour = range($("hour"), $("hour-out"), [0, 23.5], 0.5, hourLabel);
     syncHour();
-    $("clock-apply").addEventListener("click", () => devCommand({ command: "clock", hour: Number($("hour").value), speed: Number($("speed").value) }));
-    $("clock-real").addEventListener("click", () => {
-      $("speed").value = "1";
-      devCommand({ command: "clock", hour: null, speed: 1 });
+    $("clock-apply").addEventListener("click", () => {
+      devCommand({ command: "clock", hour: Number($("hour").value), speed: Number($("speed").value) });
+      toast(`Reloj a mano: las ${hourLabel(Number($("hour").value))}. Tocá Automático para volver a la hora real`);
     });
 
     for (const d of c.weatherDescriptions) $("sky").append(el("option", "", d));
@@ -791,27 +861,62 @@
       toast("Clima real de Mar de Ajó");
     });
 
+    const musicManual = () => Boolean(sceneState && sceneState.music.manual);
+    const handPick = (what) => toast(musicManual() ? `A mano: ${what}` : `Pasaste a mano: ${what}. Tocá Automático para devolverlo`);
     for (const g of c.catalog.genres) {
       const b = button(c.catalog.genreLabels[g], () => {
         devCommand({ command: "music", genre: g });
-        press($("genres"), b);
+        handPick(c.catalog.genreLabels[g]);
       });
+      b.dataset.value = g;
       $("genres").append(b);
     }
     for (const v of c.catalog.vibes) {
       const b = button(c.catalog.vibeLabels[v], () => {
         devCommand({ command: "music", vibe: v });
-        press($("vibes"), b);
+        handPick(c.catalog.vibeLabels[v]);
       });
+      b.dataset.value = v;
       $("vibes").append(b);
     }
-    $("music-auto").addEventListener("click", () => {
-      devCommand({ command: "music", auto: true });
-      for (const id of ["genres", "vibes"]) for (const b of $(id).querySelectorAll("button")) b.removeAttribute("aria-pressed");
-    });
     const syncBpm = range($("bpm"), $("bpm-out"), c.ranges.bpm, 1, (v) => `${v} BPM`);
     syncBpm();
-    $("bpm").addEventListener("change", () => devCommand({ command: "music", bpm: Number($("bpm").value) }));
+    $("bpm").addEventListener("change", () => {
+      devCommand({ command: "music", bpm: Number($("bpm").value) });
+      handPick(`${$("bpm").value} BPM`);
+    });
+
+    // "¿Quién decide?" switches. A mano keeps what is active right now until you change it.
+    function onWho(name, handler) {
+      for (const b of document.querySelectorAll(`[data-who="${name}"] [role="radio"]`)) b.addEventListener("click", () => handler(b.dataset.mode === "manual"));
+    }
+    onWho("estelita", (manual) => {
+      if (manual) {
+        const state = sceneState ? sceneState.estelita.state : "watching_sea";
+        devCommand({ command: "estelita_state", state });
+        toast(`A mano: Estelita queda ${(STATES[state] || state).toLowerCase()}. Elegí otro estado abajo`);
+      } else {
+        devCommand({ command: "estelita_state", state: "auto" });
+        toast("Automático: deciden el chat y el autopiloto");
+      }
+    });
+    onWho("music", (manual) => {
+      if (manual) {
+        const m = sceneState ? sceneState.music : { genre: c.catalog.genres[0], vibe: c.catalog.vibes[0], bpm: 84 };
+        devCommand({ command: "music", genre: m.genre, vibe: m.vibe, bpm: m.bpm });
+        toast(`A mano: sigue ${c.catalog.genreLabels[m.genre]} ${c.catalog.vibeLabels[m.vibe]}. Elegí otro abajo`);
+      } else {
+        devCommand({ command: "music", auto: true });
+        toast("Automático: la música la eligen el chat y el autopiloto");
+      }
+    });
+    onWho("clock", (manual) => {
+      if (manual) devCommand({ command: "clock", hour: Number($("hour").value), speed: Number($("speed").value) });
+      else {
+        $("speed").value = "1";
+        devCommand({ command: "clock", hour: null, speed: 1 });
+      }
+    });
     $("next-track").addEventListener("click", () => {
       devCommand({ command: "next_track" });
       toast("Próximo tema: arranca en unos segundos");
