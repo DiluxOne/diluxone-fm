@@ -63,7 +63,8 @@
   const sheetText = el("pre", { className: "muted" });
   sheetBox.append(sheetText);
   const recentBody = el("tbody");
-  const recent = el("div", { className: "table-wrap" }, [
+  // It may scroll sideways on a phone: reachable by keyboard, and named.
+  const recent = el("div", { className: "table-wrap", tabIndex: 0, role: "region", ariaLabel: "Últimos temas compuestos" }, [
     el("table", { className: "data" }, [
       el("thead", {}, [el("tr", {}, ["Hora", "Tema", "Género", "Compuso", "Tokens", "US$", "Escena"].map((h) => el("th", { textContent: h })))]),
       recentBody,

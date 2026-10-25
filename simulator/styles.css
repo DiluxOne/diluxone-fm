@@ -124,7 +124,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .action:hover { border-color: var(--line-strong); background: var(--surface-3); }
 .action b { font-size: var(--fs-md); }
-.action small { color: var(--text-3); font-size: var(--fs-sm); line-height: 1.35; }
+.action small { color: var(--text-2); font-size: var(--fs-sm); line-height: 1.35; } /* readable on the hover background too */
 .action small.note { color: var(--warn); font-weight: 600; }
 .action small.note:empty { display: none; }
 .action.busy { border-color: var(--warn); }
