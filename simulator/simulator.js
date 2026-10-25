@@ -106,6 +106,64 @@
       selectTab(tabs[(next + tabs.length) % tabs.length], true);
     });
   });
+  // Video size: drag the handle under it, use the buttons or the arrow keys. Remembered between visits.
+  const SIZE_KEY = "fm-dev-player-h";
+  const player = $("player");
+  const handle = $("player-handle");
+  const minH = 160;
+  const maxH = () => Math.max(minH, Math.min(window.innerHeight - 140, ((player.parentElement.clientWidth || 1) * 9) / 16));
+  function setPlayerHeight(h, save = true) {
+    const px = Math.round(Math.max(minH, Math.min(maxH(), h)));
+    document.documentElement.style.setProperty("--player-h", `${px}px`);
+    if (!save) return;
+    try {
+      localStorage.setItem(SIZE_KEY, String(px));
+    } catch {
+      // Storage blocked: the size just won't be remembered.
+    }
+  }
+  const currentHeight = () => player.getBoundingClientRect().height;
+  handle.addEventListener("pointerdown", (e) => {
+    const startY = e.clientY;
+    const startH = currentHeight();
+    handle.setPointerCapture(e.pointerId);
+    player.classList.add("resizing");
+    const move = (ev) => setPlayerHeight(startH + (ev.clientY - startY));
+    const up = () => {
+      player.classList.remove("resizing");
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  });
+  handle.addEventListener("keydown", (e) => {
+    const step = { ArrowDown: 40, ArrowUp: -40 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    setPlayerHeight(currentHeight() + step);
+  });
+  document.querySelectorAll(".player-buttons button").forEach((b) =>
+    b.addEventListener("click", () => {
+      const size = b.dataset.size;
+      if (size === "max") setPlayerHeight(maxH());
+      else if (size === "fit") {
+        document.documentElement.style.removeProperty("--player-h");
+        try {
+          localStorage.removeItem(SIZE_KEY);
+        } catch {
+          // Nothing to forget.
+        }
+      } else setPlayerHeight(currentHeight() + Number(size) * 60);
+    }),
+  );
+  try {
+    const saved = Number(localStorage.getItem(SIZE_KEY));
+    if (saved) setPlayerHeight(saved, false);
+  } catch {
+    // Storage blocked: start with the default size.
+  }
+
   let savedTab = null;
   try {
     savedTab = localStorage.getItem(TAB_KEY);

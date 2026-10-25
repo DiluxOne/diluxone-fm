@@ -15,7 +15,16 @@
 
   <main class="layout">
     <section class="watch">
-      <div class="player"><iframe id="scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
+      <div id="player" class="player"><iframe id="scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
+      <div class="player-size">
+        <div id="player-handle" class="player-handle" role="separator" aria-orientation="horizontal" aria-label="Tamaño del video: arrastrá para agrandar o achicar" tabindex="0" title="Arrastrá para agrandar o achicar el video"></div>
+        <div class="player-buttons" role="group" aria-label="Tamaño del video">
+          <button type="button" data-size="-1" aria-label="Achicar el video">−</button>
+          <button type="button" data-size="1" aria-label="Agrandar el video">+</button>
+          <button type="button" data-size="max">Grande</button>
+          <button type="button" data-size="fit">Que entre todo</button>
+        </div>
+      </div>
 
       <div class="statusbar">
         <div id="status" class="status">Conectando…</div>
