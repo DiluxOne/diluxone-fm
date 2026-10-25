@@ -123,14 +123,16 @@
     const H = L.H;
     const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null };
 
-    // Advance the walk by the ground covered (units). speed in units/s decides walk or jog and the stride.
-    function step(dt, speed, style) {
+    // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
+    function step(dt, speed, style, turn) {
       const jog = style === "jog" ? 1 : 0;
+      // Turning on the spot is done in small steps: the turn rate drives the legs like a slow walk.
+      const stepping = Math.max(speed, Math.abs(turn || 0) * 0.35 * H);
       state.jog = lerp(state.jog, jog, 1 - Math.exp(-dt * 4));
-      state.walk = lerp(state.walk, clamp(speed / 40, 0, 1), 1 - Math.exp(-dt * 6));
-      const stride = strideFor(speed);
-      if (speed > 0.01) state.phase = (state.phase + (speed * dt) / stride) % 1;
-      state.speed = speed;
+      state.walk = lerp(state.walk, clamp(stepping / 40, 0, 1), 1 - Math.exp(-dt * 6));
+      const stride = strideFor(stepping);
+      if (stepping > 0.01) state.phase = (state.phase + (stepping * dt) / stride) % 1;
+      state.speed = stepping;
     }
 
     function strideFor(speed) {
@@ -172,7 +174,10 @@
       hipH = lerp(hipH, 0.27 * H, sit);
       const hipF = lerp(0, -0.12 * H, crouch) + lerp(0, -0.02 * H, sit);
       for (const ft of feet) [ft.knee, ft.ankle] = solve([hipF, hipH], [ft.f, ft.h], 0.225 * H, 0.235 * H, 1);
-      return { feet, hipH, hipF, moving };
+      // Pelvis and shoulders counter-rotate a little with the walk (never more than about 10° apart); the
+      // whole body otherwise shares one heading.
+      const cyc = p * Math.PI * 2;
+      return { feet, hipH, hipF, moving, pelvisYaw: 0.07 * Math.sin(cyc) * moving, shoulderYaw: -0.1 * Math.sin(cyc) * moving };
     }
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
@@ -186,11 +191,7 @@
       const sit = o.sit || 0;
       const jog = state.jog;
       const cyc = state.phase * Math.PI * 2;
-      const { feet, hipH, hipF, moving } = legs(o);
-
-      // Pelvis and shoulders counter-rotate; the pelvis tips a little over the standing leg.
-      const pelvisYaw = 0.07 * Math.sin(cyc) * moving;
-      const shoulderYaw = -0.1 * Math.sin(cyc) * moving;
+      const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw } = legs(o);
       const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.6 - sit * 0.05;
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
@@ -590,5 +591,5 @@
     return { step, draw, legs, look: L, get hand() { return state.hand; }, get phase() { return state.phase; }, strideFor };
   }
 
-  FM.human = { create, randomLook, foot, reach, K };
+  FM.human = { create, randomLook, foot, reach, project, K };
 })(typeof self !== "undefined" ? self : this);

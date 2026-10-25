@@ -48,3 +48,48 @@ test("a walking foot is planted in stance: it moves back exactly as far as the b
     assert.ok(Math.abs(a[0] - b[0] - stride * 0.01) < 1e-9, `phase ${q.toFixed(2)}`);
   }
 });
+
+// Every action and every heading: the knee sits in front of the hip–ankle line along the direction the pelvis
+// faces, on screen too, and the torso never twists more than 30° away from the pelvis.
+test("knees point where the pelvis faces, and the torso follows the pelvis, in every action and heading", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const walk = 1.2 / FM.estelita.UNIT_M;
+  const actions = {
+    walk: { style: "walk", speed: walk, o: {} },
+    jog: { style: "jog", speed: 2.8 / FM.estelita.UNIT_M, o: {} },
+    approach: { style: "walk", speed: walk * 0.3, o: {} },
+    stop: { style: "walk", speed: 0, o: {} },
+    greet: { style: "walk", speed: 0, o: { wave: 1 } },
+    wave: { style: "walk", speed: walk * 0.5, o: { wave: 1 } },
+    crouch: { style: "walk", speed: 0, o: { crouch: 1 } },
+    pet: { style: "walk", speed: 0, o: { crouch: 1, pet: 0.4 } },
+    chair: { style: "walk", speed: 0, o: { sit: 1, prop: "chair" } },
+    leave: { style: "walk", speed: walk, o: { wave: 0.3 } },
+    turnaround: { style: "walk", speed: 0, turn: 2.4, o: {} },
+  };
+  const headings = Array.from({ length: 16 }, (_, i) => -Math.PI + (i * Math.PI) / 8);
+  for (const [name, a] of Object.entries(actions)) {
+    const p = person(FM);
+    for (let i = 0; i < 60; i++) p.step(1 / 30, a.speed, a.style, a.turn);
+    for (let k = 0; k < 24; k++) {
+      const L = p.legs(a.o);
+      assert.ok(Math.abs(L.shoulderYaw - L.pelvisYaw) <= Math.PI / 6, `${name}: torso twisted ${(L.shoulderYaw - L.pelvisYaw).toFixed(2)} rad`);
+      for (const heading of headings) {
+        const pelvis = heading + L.pelvisYaw;
+        const facing = [Math.cos(pelvis), Math.sin(pelvis) * FM.human.K];
+        for (const ft of L.feet) {
+          // In the body's own side view.
+          assert.ok(kneeAhead(L.hipF, L.hipH, ft) > -0.01, `${name} heading ${heading.toFixed(2)}: knee behind`);
+          // On screen: the knee's offset from the hip–ankle line goes along the pelvis facing vector.
+          const t = (ft.knee[1] - L.hipH) / (ft.ankle[1] - L.hipH);
+          const lineF = L.hipF + (ft.ankle[0] - L.hipF) * t;
+          const k = FM.human.project(ft.knee[0], 0, ft.knee[1], pelvis);
+          const q = FM.human.project(lineF, 0, ft.knee[1], pelvis);
+          const along = (k[0] - q[0]) * facing[0] + (k[1] - q[1]) * facing[1];
+          assert.ok(along > -1e-6, `${name} heading ${heading.toFixed(2)}: knee points away from where the pelvis faces`);
+        }
+      }
+      p.step(1 / 30 * 4, a.speed, a.style, a.turn);
+    }
+  }
+});

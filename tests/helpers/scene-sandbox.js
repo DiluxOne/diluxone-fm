@@ -42,6 +42,7 @@ function load(files) {
       receding: (t) => Math.cos(t / 1000 / 6 * Math.PI * 2) < 0,
       mixColor: (a) => a,
       pier: { at: (k) => ({ x: 1250 - 160 * k, y: 500 - 200 * k, width: 6 }) },
+      PIER_WIDTH_M: 3,
     },
   };
   // Every scene module sizes things through the shared perspective.

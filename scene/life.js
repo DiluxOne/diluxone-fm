@@ -90,10 +90,27 @@
       };
       person.vx = person.speed;
       person.y = person.lane;
+      person.x = entryX(dir, person.y, FM.space.FOOTPRINT.person);
       const canGreet = !dogInfo.asleep && style !== "jog" && t - lastGreet > 50000 && !entities.some((e) => e.greet);
       if (greets === true || (greets === undefined && canGreet && rnd() < 0.42)) person.greet = { state: "walking", stopGap: 90 + rnd() * 80, since: 0 };
       entities.push(person);
       if (style === "leash") entities.push(makeDog(t, env, { owner: person }));
+    }
+
+    // Off-screen start for someone arriving from one side: further out if that spot is taken.
+    function entryX(dir, y, r) {
+      let x = dir === 1 ? -80 : W + 80;
+      for (let i = 0; i < 12; i++) {
+        const g = FM.space.toGround(x, y);
+        const taken = entities.some((e) => {
+          if (e.kind !== "person" && e.kind !== "dog") return false;
+          const o = FM.space.toGround(e.x, e.y || y);
+          return Math.hypot(o.X - g.X, o.Z - g.Z) < r + radius(e) + 0.5;
+        });
+        if (!taken) return x;
+        x -= dir * (1.3 * FM.space.ppm(y));
+      }
+      return x;
     }
 
     function makeDog(t, env, extra) {
@@ -102,15 +119,29 @@
       const dir = owner ? owner.dir : rnd() < 0.5 ? 1 : -1;
       const running = !owner && rnd() < 0.35;
       const ms = running ? DOG_RUN_MS : DOG_WALK_MS;
-      return {
+      const lane = owner ? Math.min(owner.y + 8, LANE_BOTTOM) : laneY(t, env, 640, running);
+      const d = {
         kind: "dog", id: nextId++, leashed: Boolean(owner), owner, breed, rig: FM.estelita.createRig(breed, rnd),
-        x: owner ? owner.x + dir * 60 : dir === 1 ? -90 : W + 90, y: 0, lane: owner ? Math.min(owner.y + 8, LANE_BOTTOM) : laneY(t, env, 640, running), dir,
+        x: owner ? owner.x + dir * units(0.9) * scaleAt(owner.y) : entryX(dir, lane, breed.withers * 0.7), y: lane, lane, dir,
         heading: dir === 1 ? 0 : Math.PI, omega: 0, speed: owner ? owner.speed : units(ms[0] + rnd() * (ms[1] - ms[0])), vx: 0, running,
         pauseUntil: 0, met: false, nextBark: t + 4000 + rnd() * 20000, sniff: false, excite: 0, phase: rnd(),
       };
+      return d;
     }
 
     // ---- nobody walks through anybody -------------------------------------------------------------------
+
+    // Changing lane (screen row) is a pure step in depth: keep the ground position along the beach, or
+    // perspective would slide them sideways.
+    function setRow(e, y) {
+      if (!e.y || Math.abs(y - e.y) < 1e-6) {
+        e.y = y;
+        return;
+      }
+      const X = FM.space.toGround(e.x, e.y).X;
+      e.y = y;
+      e.x = FM.space.fromGround(X, FM.space.toGround(e.x, y).Z)[0];
+    }
 
     function radius(e) {
       if (e.kind === "person") return e.sit > 0.5 ? FM.space.FOOTPRINT.personSitting : e.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person;
@@ -144,7 +175,7 @@
         const farther = g.Z + need + 0.05;
         const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
         shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
-        slow = Math.min(slow, Math.max(0.12, (ahead - need) / 1.4));
+        slow = Math.min(slow, Math.max(0, (ahead - need) / 1.4)); // stop short rather than tread into them
       }
       if (shiftZ !== null) e.avoidY = FM.space.fromGround(me.X, Math.max(1, shiftZ))[1];
       else if (e.avoidY !== undefined && Math.abs(e.y - e.lane) > 0.5) e.avoidY = e.lane;
@@ -152,41 +183,57 @@
       return slow;
     }
 
-    // Any footprints that still touch are pushed apart on the ground; Estelita yields first, someone
-    // sitting on a chair never moves.
+    // Any footprints that still touch are pushed apart on the ground. Each body has a weight along the beach
+    // and one in depth: a person is never pushed along their walk (their legs would tread one way while the
+    // body slides the other) and only steps a little aside in depth; dogs and Estelita give way to people,
+    // a dog standing still barely moves, someone on a chair never does.
     function separate(dogInfo) {
       const bodies = [];
       for (const e of entities) {
         if (e.kind !== "person" && e.kind !== "dog") continue;
-        bodies.push({ e, x: e.x, y: e.y, r: radius(e), w: e.kind === "person" ? (e.sit > 0.5 ? 0 : 0.6) : 1 });
+        if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3 });
+        else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
+        else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
       }
-      bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, w: dogInfo.asleep ? 0.4 : 1.4 });
-      for (let pass = 0; pass < 4; pass++) {
+      const we = dogInfo.asleep ? 0.4 : 1.4;
+      bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, wx: we, wz: we });
+      const move = (body, g, mx, mz) => {
+        if (!mx && !mz) return;
+        const to = FM.space.fromGround(g.X + mx, Math.max(1, g.Z + mz));
+        if (body.estelita) dogInfo.nudge(to[0] - body.x, to[1] - body.y);
+        else {
+          body.e.x = to[0];
+          body.e.y = to[1];
+        }
+        body.x = to[0];
+        body.y = to[1];
+      };
+      for (let pass = 0; pass < 5; pass++) {
         for (let i = 0; i < bodies.length; i++) {
           for (let j = i + 1; j < bodies.length; j++) {
             const a = bodies[i];
             const b = bodies[j];
             const ga = FM.space.toGround(a.x, a.y);
             const gb = FM.space.toGround(b.x, b.y);
-            let dx = gb.X - ga.X;
-            let dz = gb.Z - ga.Z;
-            const d = Math.hypot(dx, dz) || 1e-6;
+            let nx = gb.X - ga.X;
+            let nz = gb.Z - ga.Z;
+            const d = Math.hypot(nx, nz) || 1e-6;
             const overlap = a.r + b.r + 0.03 - d;
-            if (overlap <= 0 || a.w + b.w === 0) continue;
-            dx /= d;
-            dz /= d;
-            const move = (body, g, k) => {
-              const to = FM.space.fromGround(g.X + dx * k, Math.max(1, g.Z + dz * k));
-              if (body.estelita) dogInfo.nudge(to[0] - body.x, to[1] - body.y);
-              else {
-                body.e.x = to[0];
-                body.e.y = to[1];
-              }
-              body.x = to[0];
-              body.y = to[1];
-            };
-            move(a, ga, (-overlap * a.w) / (a.w + b.w));
-            move(b, gb, (overlap * b.w) / (a.w + b.w));
+            if (overlap <= 0) continue;
+            nx /= d;
+            nz /= d;
+            // Push b along +n and a along −n, each by its weights, so that together they open the gap.
+            let denom = (a.wx + b.wx) * nx * nx + (a.wz + b.wz) * nz * nz;
+            if (denom < 1e-4) {
+              // Only depth can move (two people in line): step aside in depth.
+              nz = nz >= 0 ? 1 : -1;
+              nx = 0;
+              denom = a.wz + b.wz;
+              if (denom === 0) continue;
+            }
+            const k = Math.min(overlap / denom, 1.5 / Math.max(0.1, a.wz + b.wz + a.wx + b.wx));
+            move(a, ga, -k * a.wx * nx, -k * a.wz * nz);
+            move(b, gb, k * b.wx * nx, k * b.wz * nz);
           }
         }
       }
@@ -317,16 +364,20 @@
       p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
       if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
 
-      // Face the way they walk, or the dog while greeting; turning takes a moment.
-      steer(p, p.face !== null ? p.face : p.dir === 1 ? 0 : Math.PI, 3, dt);
+      // One heading drives the whole body. To face the dog (or turn back to their way) they turn with small
+      // steps on the spot, and they only walk once they face where they go: never sideways or backwards.
+      const travel = p.dir === 1 ? 0 : Math.PI;
+      const omega = steer(p, p.face !== null ? p.face : travel, 2.4, dt);
+      const aligned = Math.max(0, Math.min(1, (Math.cos(p.heading - travel) - 0.6) / 0.4)); // walks only once facing its way
+      speed *= aligned * aligned;
       if (speed > 0) speed *= giveWay(p, dt, t, env, dogInfo, g && g.state !== "done");
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
-      p.x += p.dir * p.vx * dt * s;
-      p.human.step(dt, p.vx, p.style);
+      if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
+      p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
+      p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
       p.lane = clamp(p.lane, FM.beach.shoreline(t, env.waves, p.x) + 14, LANE_BOTTOM);
-      p.y = lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6));
-      p.y = clamp(p.y, FM.beach.shoreline(t, env.waves, p.x) + 12, LANE_BOTTOM);
+      setRow(p, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), FM.beach.shoreline(t, env.waves, p.x) + 12, LANE_BOTTOM));
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -355,8 +406,9 @@
         speed = clamp(o.vx + gapUnits * 1.6, 0, o.speed * 1.8);
         d.dir = o.dir;
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
-        d.y = lerp(d.y || d.lane, d.lane, 1 - Math.exp(-dt * 2));
+        setRow(d, lerp(d.y || d.lane, d.lane, 1 - Math.exp(-dt * 2)));
         d.sniff = o.vx < 5;
+        if (speed > 0) speed *= giveWay(d, dt, t, env, dogInfo, false);
         if (o.gone) d.gone = true;
       } else {
         // Loose: if Estelita is awake and close, stop to meet her at sniffing distance for a moment.
@@ -376,7 +428,7 @@
         if (t > d.nextBark) d.nextBark = t + 15000 + rnd() * 30000;
         if (d.running) d.lane = clamp(lerp(d.lane, FM.beach.shoreline(t, env.waves, d.x) + 30, 1 - Math.exp(-dt)), 0, LANE_BOTTOM);
         if (speed > 0) speed *= giveWay(d, dt, t, env, dogInfo, false);
-        d.y = clamp(lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)), 0, LANE_BOTTOM);
+        setRow(d, clamp(lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)), 0, LANE_BOTTOM));
         if ((d.dir === 1 && d.x > W + 110) || (d.dir === -1 && d.x < -110)) d.gone = true;
       }
       // Meeting Estelita it turns to her; otherwise it faces the way it goes.
@@ -384,8 +436,11 @@
       const target = t < d.pauseUntil ? toHer : d.dir === 1 ? 0 : Math.PI;
       d.omega = steer(d, target, 3.2, dt);
       if (Math.hypot(dogInfo.x - d.x, dogInfo.y - d.y) < 420) look = Math.atan2(Math.sin(toHer - d.heading), Math.cos(toHer - d.heading));
+      const aligned = Math.max(0, Math.min(1, (Math.cos(d.heading - (d.dir === 1 ? 0 : Math.PI)) - 0.6) / 0.4));
+      speed *= aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
-      d.x += d.dir * d.vx * dt * s;
+      if (speed === 0 && d.vx < 6) d.vx = 0;
+      d.x += d.dir * d.vx * aligned * aligned * dt * s;
       d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
 
@@ -725,10 +780,10 @@
       ctx.stroke();
     }
 
-    // The fisherman stands on the deck facing the sea, his size taken from the pier's own width (about 3.2 m).
+    // The fisherman stands on the deck facing the sea, his size taken from the pier's own width in meters.
     function drawFisherman(ctx, t, env) {
       const at = FM.beach.pier.at(fisherman.along);
-      const s = (at.width / 3.2) * FM.estelita.UNIT_M;
+      const s = (at.width / FM.beach.PIER_WIDTH_M) * FM.estelita.UNIT_M;
       const H = fisherman.human.look.H;
       const cast = fisherman.castAt ? Math.max(0, 1 - (t - fisherman.castAt) / 2500) : 0;
       ctx.save();

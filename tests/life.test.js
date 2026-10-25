@@ -117,6 +117,42 @@ test("nobody walks through anybody: footprints never overlap, even with the beac
   assert.ok(worst < 0.08, `deepest overlap ${worst.toFixed(3)} m`);
 });
 
+// Pablo's case: someone walking one way while their legs walk the other. Nobody may move against the way
+// their body faces, and nobody standing still may slide.
+test("people and dogs only move where they face, and never slide while standing", () => {
+  for (const period of ["night", "day"]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(period === "night" ? 21 : 22) });
+    const dog = FM.estelita.create({ random: seeded(23) });
+    FM.life.setDensity(2);
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: period === "night" ? 0.42 : 1, period, life };
+    const states = ["watching_sea", "trotting", "sitting", "chasing_foam"];
+    let checked = 0;
+    for (let i = 0; i < 30 * 60 * 5; i++) {
+      const t = i * FRAME;
+      if (i % (30 * 20) === 0) {
+        FM.life.trigger("person_greets");
+        FM.life.trigger(i % 2 ? "dog" : "leash");
+        env.estelita = states[(i / (30 * 20)) % states.length];
+      }
+      dog.update(1 / 30, t, env);
+      // Motion along the beach in ground meters (a sidestep in depth also shifts screen x by perspective).
+      const before = new Map(life.entities.filter((e) => e.kind === "person" || e.kind === "dog").map((e) => [e.id, FM.space.toGround(e.x, e.y).X]));
+      life.update(1 / 30, t, env, dog.info());
+      for (const e of life.entities) {
+        if (!before.has(e.id)) continue;
+        const moved = (FM.space.toGround(e.x, e.y).X - before.get(e.id)) * 30; // m/s along the beach
+        if (Math.abs(moved) > 0.06) {
+          assert.ok(Math.cos(e.heading) * Math.sign(moved) > 0.5, `${period} ${e.kind} ${e.id}: moves ${moved.toFixed(2)} m/s facing ${e.heading.toFixed(2)}`);
+          checked++;
+        }
+        if (e.kind === "person" && e.vx < 0.5) assert.ok(Math.abs(moved) < 0.02, `${period} person ${e.id} slides ${moved.toFixed(2)} m/s while standing`);
+      }
+    }
+    assert.ok(checked > 500, `${period}: moves checked ${checked}`);
+  }
+});
+
 test("dev API: trigger, density and clear", () => {
   const FM = load(["estelita.js", "human.js", "life.js"]);
   const life = FM.life.create({ random: seeded(4) });
