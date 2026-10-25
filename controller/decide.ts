@@ -4,7 +4,10 @@
 // changes a round, the most voted first; bpm moves 8 and waves 0.3 at most; a new genre or vibe holds for a few
 // minutes unless a clear majority asks again. Claude only resolves what the classifier couldn't read and writes
 // the texts (prompts/round.md); a template reply covers a slow or failed brain. Takes well under 50 ms.
+// The sky, the hour and the rain are always real: time_of_day stays "auto" (requests for it are counted as
+// "real_time", for the reply) and the waves stay within what the weather allows (scene/weather-model.js).
 import genres from "../scene/genres.js";
+import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
 import { understand, type Understanding } from "./understand.ts";
@@ -66,8 +69,11 @@ export function tally(asks: Ask[]): Tally {
 export type Tie = { field: Field; values: [string, string]; commands?: [string, string] };
 export type Held = { field: Field; current: string; asked: string; votes: number };
 export type Change = { field: Field; from: string | number; to: string | number; value: string; votes: number; authors: string[] };
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[] };
-export type State = { round: number; scene: Scene; music: Music; screen: string; lastMusicChangeAt?: number; now: number; holdMinutes?: number };
+export type RealTime = { asked: string; votes: number };
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[] };
+// The weather reading the waves are clamped to (real, or simulated in the dev center); none: the chat decides.
+export type Weather = { code?: number; wind?: { speed: number } } | null;
+export type State = { round: number; scene: Scene; music: Music; screen: string; lastMusicChangeAt?: number; now: number; holdMinutes?: number; weather?: Weather };
 
 const current = (field: Field, s: State): string => {
   const [group, key] = field.split(".") as ["music" | "scene", string];
@@ -77,6 +83,7 @@ const current = (field: Field, s: State): string => {
 export function decide(t: Tally, s: State): Outcome {
   const ties: Tie[] = [];
   const held: Held[] = [];
+  const realTime: RealTime[] = [];
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
@@ -84,6 +91,10 @@ export function decide(t: Tally, s: State): Outcome {
     const list = t[field];
     if (!list?.length) continue;
     const [first, second] = list;
+    if (field === "scene.time_of_day") {
+      if (first.value !== "auto") realTime.push({ asked: first.value, votes: first.votes });
+      continue;
+    }
     // bpm and waves are directions: "more" against "less" is a race; a genre against another genre too.
     if (second && first.votes - second.votes <= 1) {
       if (OPPOSITE[field] || field.startsWith("music.") || first.votes === second.votes) {
@@ -115,19 +126,21 @@ export function decide(t: Tally, s: State): Outcome {
     if (field === "music.genre") music.genre = w.value;
     if (field === "music.vibe") music.vibe = w.value;
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
-    if (field === "scene.waves") scene.waves = Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100;
+    if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
     if (field === "scene.estelita") scene.estelita = w.value;
-    if (field === "scene.time_of_day") scene.time_of_day = w.value;
     const settled = genres.settle(music, s.music);
     music.bpm = settled.bpm;
     const to = field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)];
     if (to !== from) changes.push({ field, from, to, value: w.value, votes: w.votes, authors: w.authors });
   }
+  // Real time and real weather, whatever was asked: a storm brings big waves even if nobody asked.
+  scene.time_of_day = "auto";
+  scene.waves = weatherModel.clampWaves(scene.waves, s.weather ?? null);
   const groups: Group[] = FIELDS.flatMap((field) => (t[field] || []).map((c) => ({ field, c })))
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.includes(c) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
@@ -198,6 +211,7 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
     changes: o.changes.map((c) => ({ what: label(c.field, c.value), field: c.field, from: c.from, to: c.to, votes: c.votes, authors: c.authors })),
     held: o.held.map((h) => ({ field: h.field, stays: label(h.field, h.current), asked: label(h.field, h.asked), votes: h.votes })),
     ties: o.ties.map((t) => ({ field: t.field, between: t.values.map((v) => label(t.field, v)), ...(t.commands && { commands: t.commands }) })),
+    ...(o.realTime.length && { real_time: o.realTime.map((r) => ({ asked: label("scene.time_of_day", r.asked), votes: r.votes })) }),
     visits,
   };
 }
@@ -218,6 +232,7 @@ export function templateReply(o: Outcome, visits: { names: string[]; tier: strin
     const [a, b] = tie.values.map((v) => label(tie.field, v));
     parts.push(tie.commands ? `Empate entre ${a} y ${b}: escribí ${tie.commands[0]} o ${tie.commands[1]}.` : `Empate entre ${a} y ${b}: ¡desempaten!`);
   }
+  if (o.realTime.length) parts.push("Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊");
   if (visits.tier === "crowd") parts.push("¡Son un montón! Estelita los saluda a todos desde la orilla.");
   else if (visits.names.length) parts.push(`¡${visits.names.slice(0, 3).join(", ")} pasa${visits.names.length > 1 ? "n" : ""} a saludar a Estelita!`);
   let text = "";

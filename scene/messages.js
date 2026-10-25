@@ -1,14 +1,13 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets) {
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel) {
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
-  const WEATHER_MAX = 40;
   const NAME_MAX = 20;
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
@@ -90,10 +89,9 @@
       if (m.mode !== "normal" && m.mode !== "autopilot" && m.mode !== "off") return null;
       return { type: "status", mode: m.mode };
     },
+    // The full reading (clouds, rain, wind, fog, sunrise/sunset, moon) is validated by the weather model.
     weather(m) {
-      if (typeof m.temperature !== "number" || !(m.temperature >= -30 && m.temperature <= 50)) return null;
-      if (!isText(m.description, WEATHER_MAX)) return null;
-      return { type: "weather", temperature: Math.round(m.temperature), description: m.description };
+      return weatherModel.validate(m);
     },
     track_sheet(m) {
       if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;

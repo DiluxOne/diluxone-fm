@@ -74,7 +74,7 @@ export type Controller = EventEmitter & {
   // Development only (npm run dev); in production they throw.
   addVisit(kind: InteractionKind, name: string): Interaction | null;
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
-  setWeather(weather: Omit<Weather, "type"> | null): void;
+  setWeather(weather: Partial<Omit<Weather, "type">> & { temperature: number; description: string } | null): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
   // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
@@ -200,6 +200,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
         options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
       ),
       maxPerHour: hourlyCap(current.rounds),
+      // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
+      weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -476,7 +478,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     setWeather(next) {
       devOnly("setWeather");
-      weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
+      // A simulation from the dev center (full reading, marked forced) wins over the real readings until "real".
+      weatherOverride = next ? { ...next, type: "weather", forced: true } : null;
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
     },
