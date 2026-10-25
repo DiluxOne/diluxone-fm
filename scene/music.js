@@ -1,10 +1,9 @@
-// Generative music with Tone.js (vendored; nothing comes from the internet at runtime).
-//
-// One engine per genre (lofi, bossa, cumbia, reggae, electronic, jazz), each with its own groove, instruments
-// and chord progressions. The vibe (chill, upbeat, night) changes brightness, energy, reverb and harmony
-// color inside the same engine; the bpm ramps on the transport. A track reseeds the engine: key, progression,
-// melodic motif and arrangement (intro, A, B, breakdown) change. A genre change crossfades on bar lines.
-// The sea is synthesized noise that follows the breaker and stays under the music.
+// The music engine: it plays track sheets (schema/track.schema.json), written by Claude through the controller
+// or by scene/sheet.js. A sheet brings the form, the chords, a groove per section, the instruments, a motif and
+// how to develop it, fills, surprises and the dynamics; the engine turns it into notes with real CC0 samples
+// (scene/samples/, loaded without blocking; synths until they are ready) and synths where they sound better
+// (kick, basses, pads, organ, accordion). Grooves are written as readable 16-step patterns per genre.
+// The vibe changes brightness and energy inside a track; the sea follows the breaker under the music.
 (function (root) {
   const FM = (root.FM = root.FM || {});
 
@@ -13,13 +12,12 @@
   const QUALITIES = {
     maj: [0, 4, 7], min: [0, 3, 7], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], maj9: [0, 4, 7, 11, 14], 6: [0, 4, 7, 9],
     m7: [0, 3, 7, 10], m9: [0, 3, 7, 10, 14], m6: [0, 3, 7, 9], 9: [0, 4, 7, 10, 14], 13: [0, 4, 10, 14, 21],
-    "7b9": [0, 4, 7, 10, 13], m7b5: [0, 3, 6, 10], sus: [0, 5, 7, 10],
+    "7b9": [0, 4, 7, 10, 13], m7b5: [0, 3, 6, 10], sus: [0, 5, 7, 10], dim7: [0, 3, 6, 9],
   };
-  const SCALES = { major: [0, 2, 4, 7, 9], minor: [0, 3, 5, 7, 10] }; // pentatonics: safe over every chord
-  const KEYS = [0, 2, 5, 7, 9, 10]; // C, D, F, G, A, Bb
-
+  const KEY_PC = { C: 0, "C#": 1, D: 2, Eb: 3, E: 4, F: 5, "F#": 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const mod = (a, n) => ((a % n) + n) % n;
 
   function seeded(seed) {
     let s = seed >>> 0;
@@ -31,12 +29,11 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  const pickOf = (rnd, list) => list[Math.floor(rnd() * list.length)];
 
   // Close voicing in [low, high] that moves as little as possible from the previous chord.
-  function voice(root, quality, prev, low, high) {
+  function voice(rootPc, quality, prev, low, high) {
     const intervals = QUALITIES[quality];
-    const tones = (intervals.length > 4 ? intervals.slice(1) : intervals).map((i) => (root + i) % 12);
+    const tones = (intervals.length > 4 ? intervals.slice(1) : intervals).map((i) => (rootPc + i) % 12);
     const center = prev && prev.length ? prev.reduce((a, b) => a + b, 0) / prev.length : (low + high) / 2;
     const notes = tones.map((pc) => {
       let best = null;
@@ -46,452 +43,502 @@
     return [...new Set(notes)].sort((a, b) => a - b);
   }
 
-  // ---- arrangement and melody --------------------------------------------------------------------------
+  // ---- grooves -------------------------------------------------------------------------------------------
+  // Drum lines are 16 (or 32) steps: "x" accent, "o" normal, "." ghost, "-" rest. Bass lines: "R" root, "3"
+  // third, "5" fifth, "7" seventh, "8" octave, "a" chromatic approach to the next root, "~" hold, "-" rest.
+  // Comp lines: "x" short hit, "X" long hit, "~" hold, "-" rest. `walk` makes a walking bass instead.
 
-  const SECTIONS = {
-    intro: { drums: 0.35, kick: false, bass: false, melody: false },
-    A: { drums: 1, kick: true, bass: true, melody: false },
-    B: { drums: 1, kick: true, bass: true, melody: true },
-    break: { drums: 0.25, kick: false, bass: false, melody: true },
+  const GROOVES = {
+    lofi: [
+      { kick: "x------o--x-----", snare: "----x-------x---", hat: "o-.-o-.-o-.-o-.-", bass: "R~~~~~----5~R~--", comp: "X~~~~~~~--x~~~~~" },
+      { kick: "x-------x-o-----", snare: "----x-------x--.", hat: "o---o---o---o-.-", bass: "R~~~----R~~-5~--", comp: "X~~~~~~~X~~~~~~~" },
+      { kick: "x-----x---x-----", snare: "----x-------x---", shakerDown: "o.o.o.o.o.o.o.o.", bass: "R~~~~~~~-5~~R~~-", comp: "--x~~~~~--x~~~~~" },
+      { kick: "x-------------o-", snare: "--------x-------", hat: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~~~~~5~~~", comp: "X~~~~~~~~~~~~~~~" },
+      { kick: "x--o------x-----", rim: "----x-------x---", hatPedal: "--o---o---o---o-", hat: "o-.-o-.-o-.-o-.-", bass: "R~~-R~--5~~-8~--", comp: "X~~~~~x~~~--x~~~" },
+      { kick: "x-------x-------", snareGhost: ".-.-x-.-.-.-x-.-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~5~~~~~~~", comp: "X~~~~~~~~~~~x~~~" },
+    ],
+    bossa: [
+      { kick: "x-----o-x-----o-", rim: "x--x--x-----x-----x---x---x-----", shakerDown: "x.o.x.o.x.o.x.o.", bass: "R~~~~~5~5~~~~~R~", comp: "x--x--x---x--x----x--x---x--x---" },
+      { kick: "x--ox--ox--ox--o", tambourine: "o.oxo.oxo.oxo.ox", bass: "R~~~5~~~R~~~5~~~", comp: "x-x--x-x-x--x-x-" },
+      { rim: "------x-------x-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~5~~~~~~~", comp: "X~~~~~~~x~~~~~~~" },
+      { kick: "x-----x-x-----x-", rim: "x--x---x--x---x-", shakerUp: "-o-o-o-o-o-o-o-o", bass: "R~~~~~5~5~~~~~R~", comp: "x--x--x-x--x-x--" },
+      { hatPedal: "----x-------x---", brush: "x---x---x---x---", bass: "R~~~5~~~R~~~5~~~", comp: "x~~-x~~--~x~~-x~" },
+    ],
+    cumbia: [
+      { kick: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", tumba: "------oo------oo", conga: "----x-------x---", bass: "R~~~--8-5~~~--5-", comp: "--x---x---x---x-" },
+      { kick: "x-------x-------", snare: "----x-------x---", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", cowbellMuted: "o---o---o---o---", bass: "R~~~--R-5~~~--5-", comp: "--x---x---x---x-" },
+      { kick: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--o---o---o---o-", congaSlap: "----x--o----x--o", tumba: "------o-------o-", bass: "R~~~~~R~5~~~~~5~", comp: "--x~--x~--x~--x~" },
+      { kick: "x-----o-x-----o-", guiroShort: "o-ooo-ooo-ooo-oo", bongoHigh: "--o---o---o---o-", bongoLow: "x-------x-------", bass: "R~5~R~5~R~5~R~5~", comp: "--x---x---x-x-x-" },
+      { kick: "x-------x-------", tambourine: "--o---o---o---o-", cowbell: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", bass: "R~~~--8-5~~~--3-", comp: "--x---x---x---x-" },
+      { kick: "x-------x-------", guiroLong: "x-------x-------", guiroShort: "----o-o-----o-o-", conga: "------o-------o-", bass: "R~~~~~~~5~~~~~~~", comp: "--x~~~x~--x~~~x~" },
+    ],
+    reggae: [
+      { kick: "--------x-------", rim: "--------x-------", hat: "o-o-o-o-o-o-o-o-", hatOpen: "--------------o-", bass: "--R~5~--R~~-8~5~", comp: "----x-------x---" },
+      { kick: "x---x---x---x---", rim: "--------x-------", hat: "o-o-o-o-o-o-o-o-", bass: "R~~-R~5~R~~-3~5~", comp: "----x-------x---" },
+      { kick: "x-------x-------", snare: "--------x-------", hat: ".oo..oo..oo..oo.", bass: "R~-R~-5~R~-R~-8~", comp: "----x-x-----x-x-" },
+      { kick: "--------x-------", rim: "--------x-----.-", hatOpen: "--o---o---o---o-", bass: "R~~~~~~~--5~~~--", comp: "----x-----------" },
+      { kick: "x-------x-------", rim: "--------x-------", shakerDown: "o.o.o.o.o.o.o.o.", bass: "R~~~3~5~R~~~5~3~", comp: "----x-x-----x-x-" },
+    ],
+    electronic: [
+      { kick: "x---x---x---x---", clap: "----x-------x---", hatOpen: "--o---o---o---o-", hat: "-.-.-.-.-.-.-.-.", bass: "--R---R---R---8-", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
+      { kick: "x---x---x---x---", rim: "----x-------x---", shakerDown: "o.o.o.o.o.o.o.o.", hatOpen: "--o---o---o---o-", bass: "--R---R---R---R-", comp: "X~~~~~~~~~~~~~~~", arp: 4 },
+      { kick: "x-----x---x-----", clap: "----x-------x--.", hat: "o-oo-o-oo-o-oo-o", bass: "R~-R~--5~-R~--8-", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
+      { kick: "x-------x-x-----", snare: "----x-------x---", hat: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~R~5~~~~~", comp: "X~~~~~~~~~~~~~~~", arp: 4 },
+      { kick: "x------x--x-----", clap: "----x-------x---", hat: "o-o-o-oo-o-o-o-o", bass: "R~-8~-R~--5~-R~-", comp: "--x~--x~--x~--x~", arp: 1 },
+      { kick: "x-------x-------", hatOpen: "--o---o---o---o-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~~~~~~~~~", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
+    ],
+    jazz: [
+      { ride: "x---x-o-x---x-o-", hatPedal: "----x-------x---", kick: "o---o---o---o---", comp: "x-----x---------", walk: true },
+      { brush: "x---x---x---x---", hatPedal: "----x-------x---", comp: "X~~~~~~~--x~~~~~", bass: "R~~~~~~~5~~~~~~~" },
+      { ride: "x-x-x-x-x-x-x-x-", rim: "--x--x-----x--x-", kick: "x-----x-x-----x-", comp: "x--x--x---x--x--", bass: "R~~~~~5~5~~~~~R~" },
+      { ride: "x---x-o-x---x-o-", snareGhost: "------o-----o---", hatPedal: "----x-------x---", comp: "--x-------x-x---", walk: true },
+      { ride: "x---x-o-x---x-o-", hatPedal: "----x-------x---", comp: "------x-------x-", bass: "R~~~~~~~5~~~~~~~" },
+    ],
   };
-  const FORM = [["A", 8], ["B", 8], ["break", 4], ["A", 8], ["B", 8]];
 
-  function sectionAt(bar, withIntro) {
-    let b = bar;
-    if (withIntro) {
-      if (b < 4) return { name: "intro", ...SECTIONS.intro, last: b === 3 };
-      b -= 4;
-    }
-    const total = FORM.reduce((n, [, bars]) => n + bars, 0);
-    b %= total;
-    for (const [name, bars] of FORM) {
-      if (b < bars) return { name, ...SECTIONS[name], last: b === bars - 1 };
-      b -= bars;
-    }
-    return { name: "A", ...SECTIONS.A, last: false };
-  }
+  // The last bar of a section with a fill: these lines replace the drums from step 8 on.
+  const FILLS = {
+    lofi: { snare: "--------o-.-x-oo", kick: "--------x-----x-" },
+    bossa: { rim: "--------x-xx-x-x", kick: "--------x-------" },
+    cumbia: { conga: "--------xoxo----", tumba: "------------xoxx", kick: "--------x-------" },
+    reggae: { snare: "--------o-o-xoxo", kick: "--------x-------" },
+    electronic: { snare: "--------o.o.ooxx", kick: "--------x---x---" },
+    jazz: { snare: "--------o-.-x-ox", kick: "--------------x-" },
+  };
 
-  // A two-bar motif (call) and its answer, so melodies repeat and vary like phrases.
-  function makeMelody(rnd) {
-    const count = 4 + Math.floor(rnd() * 3);
-    const steps = new Set();
-    while (steps.size < count) steps.add(2 * Math.floor(rnd() * 15));
-    const sorted = [...steps].sort((a, b) => a - b);
-    let degree = 3 + Math.floor(rnd() * 3);
-    const call = sorted.map((step, i) => {
-      if (i) degree = clamp(degree + pickOf(rnd, [-2, -1, -1, 1, 1, 2, 0]), 0, 9);
-      const next = sorted[i + 1] === undefined ? 32 : sorted[i + 1];
-      return { step, degree, len: Math.min(next - step, 2 + Math.floor(rnd() * 4)) };
-    });
-    const answer = call.map((n, i) => ({ ...n, degree: clamp(n.degree + (i % 2 ? -1 : 1), 0, 9) }));
-    answer[answer.length - 1].degree = rnd() < 0.5 ? 0 : 5; // resolve on the tonic
-    return { call, answer };
-  }
-
-  // ---- instruments (synthesized: no samples to download) -----------------------------------------------
-
-  function kit(c) {
-    const { Tone, out, track } = c;
-    const filtered = (type, frequency, Q) => track(new Tone.Filter({ type, frequency, Q })).connect(out);
-    const noise = (opts, filter) =>
-      track(new Tone.NoiseSynth({ noise: { type: opts.type || "white" }, envelope: { attack: opts.attack || 0.001, decay: opts.decay, sustain: 0, release: 0.02 }, volume: opts.volume })).connect(filter);
-    return {
-      kick: (o = {}) => track(new Tone.MembraneSynth({ pitchDecay: o.pitchDecay || 0.05, octaves: o.octaves || 6, envelope: { attack: 0.001, decay: o.decay || 0.4, sustain: 0, release: 0.1 }, volume: o.volume ?? -4 })).connect(out),
-      snare(o = {}) {
-        const body = track(new Tone.MembraneSynth({ pitchDecay: 0.02, octaves: 2, envelope: { attack: 0.001, decay: 0.1, sustain: 0, release: 0.05 }, volume: (o.volume ?? -12) - 6 })).connect(out);
-        const snap = noise({ decay: o.decay || 0.16, volume: o.volume ?? -12 }, filtered("bandpass", o.freq || 1800, 0.8));
-        return { hit: (t, v) => (body.triggerAttackRelease("G3", 0.05, t, v), snap.triggerAttackRelease(0.05, t, v)) };
-      },
-      hat: (o = {}) => noise({ decay: o.decay || 0.03, volume: (o.volume ?? -22) - 4 }, filtered("highpass", o.freq || 7000, 0.5)),
-      shaker: (o = {}) => noise({ decay: 0.05, attack: 0.008, volume: o.volume ?? -26 }, filtered("bandpass", 6500, 1)),
-      rim: (o = {}) => track(new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.035, sustain: 0, release: 0.01 }, volume: o.volume ?? -14 })).connect(out),
-      conga: (o = {}) => track(new Tone.MembraneSynth({ pitchDecay: 0.008, octaves: 1.6, envelope: { attack: 0.001, decay: 0.22, sustain: 0, release: 0.05 }, volume: o.volume ?? -12 })).connect(out),
-      guiro(o = {}) {
-        const s = noise({ decay: 0.011, volume: o.volume ?? -16 }, filtered("bandpass", 4200, 1.5));
-        return { scrape: (t, ticks, span, v) => { for (let i = 0; i < ticks; i++) s.triggerAttackRelease(0.01, t + (i * span) / ticks, v * (0.7 + 0.3 * (i / ticks))); } };
-      },
-      clap(o = {}) {
-        const s = noise({ decay: 0.12, volume: o.volume ?? -14 }, filtered("bandpass", 1500, 0.7));
-        return { hit: (t, v) => { for (let i = 0; i < 3; i++) s.triggerAttackRelease(0.02, t + i * 0.011, v); } };
-      },
-      ride: (o = {}) => noise({ decay: 0.45, volume: o.volume ?? -27 }, filtered("bandpass", 6800, 0.6)),
-      brush: (o = {}) => noise({ type: "pink", attack: 0.06, decay: 0.16, volume: o.volume ?? -24 }, filtered("bandpass", 3600, 0.8)),
-      crackle(o = {}) {
-        const hissGain = track(new Tone.Gain(o.hiss ?? 0.0012)).connect(out);
-        const hiss = track(new Tone.Filter({ type: "bandpass", frequency: 3500, Q: 0.7 })).connect(hissGain);
-        track(new Tone.Noise("pink")).connect(hiss).start();
-        return noise({ decay: 0.003, volume: o.volume ?? -34 }, filtered("bandpass", 2500, 0.8));
-      },
-    };
-  }
-
-  function rhodes(c, volume = -14) {
-    const { Tone, out, track } = c;
-    const trem = track(new Tone.Tremolo(3.2, 0.25).start()).connect(out);
-    const p = track(new Tone.PolySynth(Tone.FMSynth, {
-      harmonicity: 1, modulationIndex: 6, oscillator: { type: "sine" }, modulation: { type: "sine" },
-      envelope: { attack: 0.003, decay: 2.2, sustain: 0.15, release: 1.2 },
-      modulationEnvelope: { attack: 0.002, decay: 0.35, sustain: 0.05, release: 0.4 }, volume,
-    })).connect(trem);
-    p.maxPolyphony = 10;
-    return p;
-  }
-
-  function nylon(c) {
-    const { Tone, out, track } = c;
-    const filter = track(new Tone.Filter(2800, "lowpass")).connect(out);
-    const voices = Array.from({ length: 5 }, () => track(new Tone.PluckSynth({ attackNoise: 0.8, dampening: 2600, resonance: 0.95, release: 1, volume: -3 })).connect(filter));
-    let i = 0;
-    return { strum: (notes, t, spread) => notes.forEach((m, k) => voices[i++ % voices.length].triggerAttack(mtof(m), t + k * spread)) };
-  }
-
-  function bass(c, kind) {
-    const { Tone, out, track } = c;
-    const presets = {
-      upright: { oscillator: { type: "triangle" }, envelope: { attack: 0.006, decay: 0.4, sustain: 0.2, release: 0.25 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.3, baseFrequency: 110, octaves: 2.6 }, volume: -5 },
-      round: { oscillator: { type: "sine" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.6, release: 0.2 }, filterEnvelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.2, baseFrequency: 300, octaves: 1 }, volume: -13 },
-      punch: { oscillator: { type: "square" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.35, release: 0.12 }, filterEnvelope: { attack: 0.002, decay: 0.15, sustain: 0.2, release: 0.2, baseFrequency: 160, octaves: 2.2 }, volume: -10 },
-      synth: { oscillator: { type: "sawtooth" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.25, release: 0.1 }, filterEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.1, release: 0.2, baseFrequency: 90, octaves: 3.4 }, volume: -11 },
-    };
-    return track(new Tone.MonoSynth({ filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] })).connect(out);
-  }
-
-  function lead(c, kind) {
-    const { Tone, out, delay, track } = c;
-    if (kind === "vibes") {
-      const trem = track(new Tone.Tremolo(5, 0.35).start()).connect(out);
-      trem.connect(delay);
-      return track(new Tone.FMSynth({ harmonicity: 4, modulationIndex: 1.6, envelope: { attack: 0.001, decay: 1.4, sustain: 0, release: 1 }, modulationEnvelope: { attack: 0.001, decay: 0.25, sustain: 0, release: 0.2 }, volume: -13 })).connect(trem);
-    }
-    const presets = {
-      flute: [{ oscillator: { type: "sine" }, envelope: { attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.35 }, volume: -12 }, 4.8, 0.07, 5000],
-      accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -22 }, 5.5, 0.06, 2300],
-      melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -23 }, 5, 0.05, 1500],
-      pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -20 }, 0.1, 0, 3200],
-    };
-    const [options, rate, depth, cutoff] = presets[kind];
-    const filter = track(new Tone.Filter(cutoff, "lowpass")).connect(out);
-    filter.connect(delay);
-    const vib = track(new Tone.Vibrato(rate, depth)).connect(filter);
-    return track(new Tone.Synth(options)).connect(vib);
-  }
-
-  function chords(c, kind) {
-    const { Tone, out, track } = c;
-    const presets = {
-      stab: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -24 }, 2400, "lowpass"],
-      skank: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.09, sustain: 0, release: 0.05 }, volume: -24 }, 500, "highpass"],
-      pad: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -27 }, 1400, "lowpass"],
-    };
-    const [options, cutoff, type] = presets[kind];
-    const filter = track(new Tone.Filter(cutoff, type)).connect(out);
-    const p = track(new Tone.PolySynth(Tone.Synth, options)).connect(filter);
-    p.maxPolyphony = 8;
-    return p;
-  }
-
-  // ---- genres ------------------------------------------------------------------------------------------
-  // Each genre: progressions for daytime vibes (chill, upbeat) and for night, its swing, its instruments and
-  // what it plays on every 16th step. p = { s, bar, t, six, beat, chord, next, sec, V, rnd, leadNote }.
-
-  const prog = (mode, ...c) => ({ mode, chords: c });
-
-  const GENRES = {
-    lofi: {
-      level: 0.9,
-      day: [prog("major", [0, "maj9"], [9, "m9"], [2, "m9"], [7, "9"]), prog("major", [5, "maj9"], [4, "m7"], [2, "m9"], [0, "maj9"]), prog("major", [2, "m9"], [7, "13"], [0, "maj9"], [0, "maj9"])],
-      night: [prog("minor", [0, "m9"], [5, "m9"], [10, "9"], [3, "maj9"]), prog("minor", [0, "m9"], [8, "maj7"], [5, "m7"], [7, "7b9"])],
-      swing: (s) => (s % 2 ? 0.28 : 0),
-      leadOctave: 0,
-      build(c) {
-        const k = kit(c);
-        return { kick: k.kick({ decay: 0.35, octaves: 5, volume: -5 }), snare: k.snare({ freq: 1400, decay: 0.2, volume: -13 }), hat: k.hat({ volume: -25 }), crackle: k.crackle(), keys: rhodes(c, -13), bass: bass(c, "upright"), lead: lead(c, "flute") };
-      },
-      play(i, p) {
-        const { s, t, six, beat, chord, sec, V, rnd } = p;
-        if (sec.kick) {
-          if (s === 0 || s === 10 || (s === 7 && rnd() < 0.35)) i.kick.triggerAttackRelease("C1", "8n", t, s === 0 ? 0.9 : 0.7);
-          if (s === 4 || s === 12) i.snare.hit(t, 0.75 * V.energy);
-          if (s === 15 && rnd() < 0.2) i.snare.hit(t, 0.18);
-        }
-        if (rnd() < sec.drums && (s % 2 === 0 || rnd() < 0.15 * V.energy)) i.hat.triggerAttackRelease(0.02, t, (s % 4 === 0 ? 0.5 : s % 2 ? 0.16 : 0.32) * V.energy);
-        if (rnd() < 0.22) i.crackle.triggerAttackRelease(0.003, t + rnd() * six * 0.5, 0.2 + rnd() * 0.5);
-        if (s === 0) i.keys.triggerAttackRelease(chord.notes.map(mtof), beat * 1.8, t, 0.42);
-        if (s === 10 && rnd() < 0.5) i.keys.triggerAttackRelease(chord.notes.slice(-3).map(mtof), beat * 1.2, t, 0.28);
-        if (sec.bass) {
-          if (s === 0) i.bass.triggerAttackRelease(mtof(chord.bass), six * 6, t, 0.8);
-          if (s === 10) i.bass.triggerAttackRelease(mtof(chord.bass + (rnd() < 0.5 ? 7 : 12)), six * 4, t, 0.65);
-          if (s === 14 && rnd() < 0.3) i.bass.triggerAttackRelease(mtof(p.next.bass - 1), six * 2, t, 0.5);
-        }
-      },
-    },
-
-    bossa: {
-      level: 0.9,
-      day: [prog("major", [2, "m9"], [7, "9"], [0, "maj9"], [9, "7b9"]), prog("major", [0, "maj7"], [0, "6"], [2, "m7"], [7, "9"]), prog("major", [0, "maj9"], [5, "maj7"], [4, "m7"], [9, "7"])],
-      night: [prog("minor", [0, "m6"], [0, "m6"], [2, "m7b5"], [7, "7b9"]), prog("minor", [0, "m9"], [5, "m9"], [2, "m7b5"], [7, "7b9"])],
-      swing: (s) => (s % 2 ? 0.06 : 0),
-      leadOctave: 0,
-      build(c) {
-        const k = kit(c);
-        return { kick: k.kick({ decay: 0.3, octaves: 4, volume: -10 }), rim: k.rim({ volume: -16 }), shaker: k.shaker({ volume: -25 }), guitar: nylon(c), bass: bass(c, "upright"), lead: lead(c, "flute") };
-      },
-      play(i, p) {
-        const { s, bar, t, six, chord, sec, V, rnd } = p;
-        const comp = bar % 2 === 0 ? [0, 3, 6, 10, 13] : [2, 5, 8, 12];
-        if (comp.includes(s)) i.guitar.strum(chord.low, t, 0.016);
-        if (sec.bass) {
-          const hits = { 0: [0, 6], 6: [7, 2], 8: [7, 6], 14: [0, 2] };
-          if (hits[s]) i.bass.triggerAttackRelease(mtof(chord.bass + hits[s][0]), six * hits[s][1], t, 0.75);
-        }
-        if (sec.kick && (s === 0 || s === 8)) i.kick.triggerAttackRelease("D1", "8n", t, 0.5);
-        if (sec.kick && (s === 6 || s === 14)) i.kick.triggerAttackRelease("D1", "16n", t, 0.25);
-        const clave = bar % 2 === 0 ? [0, 6, 12] : [4, 10];
-        if (clave.includes(s) && rnd() < sec.drums + 0.3) i.rim.triggerAttackRelease(1650, 0.03, t, 0.55 * V.energy);
-        if (rnd() < sec.drums) i.shaker.triggerAttackRelease(0.04, t, (s % 4 === 0 ? 0.4 : s % 2 === 0 ? 0.26 : 0.15) * V.energy);
-      },
-    },
-
-    cumbia: {
-      level: 1.1,
-      day: [prog("minor", [0, "min"], [5, "min"], [7, "7"], [0, "min"]), prog("minor", [0, "min"], [10, "maj"], [8, "maj"], [7, "7"]), prog("major", [0, "maj"], [5, "maj"], [7, "7"], [0, "maj"])],
-      night: [prog("minor", [0, "min"], [8, "maj"], [5, "min"], [7, "7"]), prog("minor", [0, "m7"], [5, "m7"], [7, "7"], [0, "m7"])],
-      swing: () => 0,
-      leadOctave: 0,
-      build(c) {
-        const k = kit(c);
-        return { kick: k.kick({ decay: 0.3, volume: -6 }), guiro: k.guiro(), conga: k.conga(), rim: k.rim({ volume: -15 }), stabs: chords(c, "stab"), bass: bass(c, "punch"), lead: lead(c, "accordion") };
-      },
-      play(i, p) {
-        const { s, t, six, chord, sec, V, rnd } = p;
-        if (rnd() < sec.drums + 0.4) {
-          if (s % 4 === 0) i.guiro.scrape(t, 6, six * 0.9, 0.7 * V.energy);
-          if (s % 4 === 2 || s % 4 === 3) i.guiro.scrape(t, 2, six * 0.3, 0.5 * V.energy);
-        }
-        if (sec.kick && (s === 0 || s === 8)) i.kick.triggerAttackRelease("E1", "8n", t, 0.8);
-        if (sec.kick && rnd() < V.energy) {
-          if (s === 6 || s === 7) i.conga.triggerAttackRelease("A3", "16n", t, 0.55);
-          if (s === 14 || s === 15) i.conga.triggerAttackRelease("D4", "16n", t, 0.6);
-          if ((s === 4 || s === 12) && V.energy > 0.8) i.rim.triggerAttackRelease(1500, 0.03, t, 0.6);
-        }
-        if (s % 4 === 2) i.stabs.triggerAttackRelease(chord.notes.map(mtof), six * 0.8, t, 0.5 * (0.6 + 0.4 * V.energy));
-        if (sec.bass) {
-          const hits = { 0: [0, 3], 6: [12, 1], 8: [7, 3], 14: [7, 1] };
-          if (hits[s]) i.bass.triggerAttackRelease(mtof(chord.bass + hits[s][0]), six * hits[s][1], t, 0.8);
-        }
-      },
-    },
-
-    reggae: {
-      level: 0.95,
-      day: [prog("major", [0, "maj"], [5, "maj"], [0, "maj"], [5, "maj"]), prog("major", [0, "maj"], [7, "maj"], [9, "min"], [5, "maj"])],
-      night: [prog("minor", [0, "min"], [5, "min"], [0, "min"], [5, "min"]), prog("minor", [0, "min"], [10, "maj"], [0, "min"], [10, "maj"])],
-      swing: (s) => (s % 4 === 2 ? 0.2 : 0),
-      leadOctave: 0,
-      build(c) {
-        const k = kit(c);
-        const riff = [];
-        const slots = [2, 3, 6, 8, 10, 11, 14, 18, 22, 24, 27, 30];
-        for (const step of slots) if (c.rnd() < 0.55) riff.push({ step, interval: pickOf(c.rnd, [0, 0, 7, 12, 3, 5, 10]), len: 2 + Math.floor(c.rnd() * 2) });
-        return { riff, kick: k.kick({ decay: 0.45, volume: -4 }), rim: k.rim({ volume: -12 }), hat: k.hat({ volume: -24 }), open: k.hat({ decay: 0.22, volume: -28 }), skank: chords(c, "skank"), bass: bass(c, "round"), lead: lead(c, "melodica") };
-      },
-      play(i, p) {
-        const { s, bar, t, six, chord, sec, V, rnd } = p;
-        if (sec.kick) {
-          const steppers = V.energy > 0.8;
-          if (s === 8 || (steppers && s % 4 === 0)) i.kick.triggerAttackRelease("D1", "8n", t, 0.85);
-          if (s === 8) i.rim.triggerAttackRelease(1600, 0.03, t, 0.7);
-          if (sec.last && s >= 12 && rnd() < 0.4) i.rim.triggerAttackRelease(1600, 0.03, t, 0.4);
-        }
-        if (rnd() < sec.drums && s % 2 === 0) i.hat.triggerAttackRelease(0.02, t, (s % 4 === 2 ? 0.42 : 0.3) * V.energy);
-        if (s === 14 && rnd() < 0.25 * sec.drums) i.open.triggerAttackRelease(0.1, t, 0.35);
-        if (s === 4 || s === 12 || (s === 6 && V.energy > 0.8 && rnd() < 0.5)) i.skank.triggerAttackRelease(chord.high.map(mtof), six * 0.6, t, 0.6);
-        if (sec.bass) {
-          const pos = (bar % 2) * 16 + s;
-          for (const n of i.riff) if (n.step === pos) i.bass.triggerAttackRelease(mtof(chord.bass + n.interval), six * n.len, t, 0.85);
-        }
-      },
-    },
-
-    electronic: {
-      level: 1.05,
-      day: [prog("minor", [9, "m9"], [5, "maj9"], [0, "maj9"], [7, "sus"]), prog("major", [0, "maj9"], [9, "m9"], [5, "maj9"], [7, "sus"])],
-      night: [prog("minor", [0, "m9"], [8, "maj9"], [3, "maj9"], [10, "sus"]), prog("minor", [0, "m9"], [0, "m9"], [5, "m9"], [7, "m9"])],
-      swing: (s) => (s % 2 ? 0.04 : 0),
-      leadOctave: 0,
-      build(c) {
-        const { Tone, track } = c;
-        const k = kit(c);
-        // Sidechain-style pumping: pad and bass duck on every kick.
-        const pump = track(new Tone.Gain(1)).connect(c.out);
-        const pumped = { ...c, out: pump };
-        return { pump, arp: 0, kick: k.kick({ decay: 0.35, octaves: 7, volume: -3 }), clap: k.clap(), rim: k.rim({ volume: -16 }), hat: k.hat({ volume: -26 }), open: k.hat({ decay: 0.18, volume: -25 }), shaker: k.shaker(), pad: chords(pumped, "pad"), bass: bass(pumped, "synth"), lead: lead(c, "pluck") };
-      },
-      play(i, p) {
-        const { s, t, six, beat, chord, sec, V, rnd } = p;
-        if (sec.kick && s % 4 === 0) {
-          i.kick.triggerAttackRelease("C1", "8n", t, 0.95 * (0.7 + 0.3 * V.energy));
-          i.pump.gain.setValueAtTime(0.3, t);
-          i.pump.gain.linearRampToValueAtTime(1, t + beat * 0.75);
-        }
-        if (sec.kick && (s === 4 || s === 12)) {
-          if (V.energy > 0.8) i.clap.hit(t, 0.7);
-          else if (s === 12 || V.energy > 0.6) i.rim.triggerAttackRelease(1700, 0.03, t, 0.45);
-        }
-        if (rnd() < sec.drums) {
-          if (s % 4 === 2) i.open.triggerAttackRelease(0.08, t, 0.4 * V.energy);
-          else if (V.energy > 0.8 && s % 2) i.hat.triggerAttackRelease(0.02, t, 0.18);
-          else if (V.energy <= 0.8) i.shaker.triggerAttackRelease(0.04, t, (s % 2 ? 0.12 : 0.22) * V.energy);
-        }
-        if (s === 0) i.pad.triggerAttackRelease(chord.notes.map(mtof), beat * 3.8, t, 0.4);
-        if (sec.bass && s % 4 === 2) i.bass.triggerAttackRelease(mtof(chord.bass + (s === 14 && rnd() < 0.4 ? 12 : 0)), six * 1.6, t, 0.85);
-        const arpOn = sec.melody ? s % 2 === 0 || V.energy > 0.8 : s % 4 === 0 && sec.name !== "intro";
-        if (arpOn && sec.name !== "break") {
-          const notes = chord.notes;
-          const up = Math.floor(i.arp / notes.length) % 2 === 0;
-          const n = notes[up ? i.arp % notes.length : notes.length - 1 - (i.arp % notes.length)];
-          i.arp++;
-          i.lead.triggerAttackRelease(mtof(n + 12), six * 0.9, t, 0.3 + 0.15 * V.energy);
-        }
-      },
-      melodyInBreakOnly: true,
-    },
-
-    jazz: {
-      level: 0.95,
-      day: [prog("major", [2, "m9"], [7, "13"], [0, "maj9"], [9, "7b9"]), prog("major", [0, "maj9"], [9, "7"], [2, "m9"], [7, "9"])],
-      night: [prog("minor", [2, "m7b5"], [7, "7b9"], [0, "m9"], [0, "m6"]), prog("minor", [0, "m9"], [5, "m9"], [2, "m7b5"], [7, "7b9"])],
-      // Swung eighths: the "and" lands two thirds into the beat.
-      swing: (s) => (s % 4 === 2 ? 2 / 3 : 0),
-      leadOctave: 0,
-      build(c) {
-        const k = kit(c);
-        return { walk: null, comp: [], kick: k.kick({ decay: 0.3, octaves: 3, volume: -16 }), ride: k.ride(), brush: k.brush(), tap: k.hat({ decay: 0.04, freq: 2500, volume: -22 }), hat: k.hat({ decay: 0.03, volume: -27 }), keys: rhodes(c, -15), bass: bass(c, "upright"), lead: lead(c, "vibes") };
-      },
-      play(i, p) {
-        const { s, t, six, chord, next, sec, V, rnd } = p;
-        if (rnd() < sec.drums + 0.3) {
-          if (V.energy > 0.8) {
-            if ([0, 4, 6, 8, 12, 14].includes(s)) i.ride.triggerAttackRelease(0.05, t, s % 4 === 2 ? 0.28 : 0.42);
-          } else {
-            if (s % 4 === 0) i.brush.triggerAttackRelease(0.1, t, 0.5 * V.energy + 0.2);
-            if (s === 6 || s === 14) i.tap.triggerAttackRelease(0.02, t, 0.3);
-          }
-          if (s === 4 || s === 12) i.hat.triggerAttackRelease(0.02, t, 0.35);
-        }
-        if (sec.kick && s % 4 === 0) i.kick.triggerAttackRelease("D1", "16n", t, 0.15);
-        if (s === 0) i.comp = pickOf(rnd, [[0, 6], [6, 14], [2, 10], [0, 10], [6, 12]]);
-        if (i.comp.includes(s) && rnd() < 0.85) i.keys.triggerAttackRelease(chord.notes.map(mtof), six * 1.5, t, 0.32 + rnd() * 0.12);
-        if (sec.bass && s % 4 === 0) {
-          // Walking bass: root, chord tones, then a chromatic approach to the next root.
-          const b = s / 4;
-          const third = QUALITIES[chord.quality].includes(3) ? 3 : 4;
-          let target = b === 0 ? chord.bass : b === 1 ? chord.bass + pickOf(rnd, [third, 7, 12]) : b === 2 ? chord.bass + pickOf(rnd, [7, 10, third + 12]) : next.bass + pickOf(rnd, [-1, 1, -5]);
-          if (i.walk !== null) while (Math.abs(target - i.walk) > 7) target += target > i.walk ? -12 : 12;
-          target = clamp(target, 28, 50);
-          i.walk = target;
-          i.bass.triggerAttackRelease(mtof(target), six * 3.6, t, 0.75);
-        }
-      },
-    },
+  const SWING = {
+    lofi: (s) => (s % 2 ? 0.26 : 0),
+    bossa: (s) => (s % 2 ? 0.06 : 0),
+    cumbia: () => 0,
+    reggae: (s) => (s % 4 === 2 ? 0.18 : 0),
+    electronic: (s) => (s % 2 ? 0.03 : 0),
+    jazz: (s) => (s % 4 === 2 ? 2 / 3 : 0), // swung eighths: the "and" two thirds into the beat
   };
 
   const VIBES = {
-    chill: { bright: 4200, energy: 0.7, reverb: 0.22, minor: false },
-    upbeat: { bright: 10000, energy: 1, reverb: 0.15, minor: false },
-    night: { bright: 2000, energy: 0.55, reverb: 0.34, minor: true },
+    chill: { bright: 5200, energy: 0.8, reverb: 0.22 },
+    upbeat: { bright: 9000, energy: 1, reverb: 0.15 },
+    night: { bright: 2600, energy: 0.7, reverb: 0.34 },
   };
+
+  const ACCENT = { x: 1, o: 0.7, ".": 0.32 };
+  const at = (line, step) => (line ? line[step % line.length] : "-");
+
+  // ---- instruments -----------------------------------------------------------------------------------------
+
+  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72 };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
+  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, upright: -3, harp: -9, kalimba: -9 };
+  const HIT_VOLUME = {
+    hat: -17, hatSoft: -17, hatOpen: -21, hatPedal: -19, snare: -10, snareHard: -10, snareGhost: -16, rim: -14, ride: -17, rideBell: -20, crash: -19,
+    conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
+    cowbell: -21, cowbellMuted: -19, clap: -13, shakerDown: -20, shakerUp: -20, tambourine: -19, cajonBass: -9, cajonSlap: -11,
+  };
+
+  // A pitched voice that uses its samples once they are loaded and its synth until then.
+  function pitchedVoice(c, name, makeSynth, options) {
+    let synth = null;
+    let sampler = null;
+    let last = 0;
+    return {
+      play(notes, duration, at, velocity) {
+        // Two parts can land on the same instant (arpeggio and melody); a voice needs strictly later starts.
+        const time = at <= last ? last + 0.003 : at;
+        last = time;
+        if (!sampler && PITCHED_VOLUME[name] !== undefined) {
+          const buffers = c.bank.pitched(name);
+          if (buffers) sampler = c.track(new c.Tone.Sampler({ urls: buffers, release: (options && options.release) || 0.6, volume: PITCHED_VOLUME[name] })).connect(c.outFor(options && options.bus));
+        }
+        const instrument = sampler || synth || (synth = makeSynth());
+        const pitches = Array.isArray(notes) ? notes.map(mtof) : mtof(notes);
+        instrument.triggerAttackRelease(pitches, duration, time, velocity);
+      },
+    };
+  }
+
+  function synths(c) {
+    const { Tone, track } = c;
+    const to = (node, bus) => node.connect(c.outFor(bus));
+    const filtered = (type, frequency, Q, bus) => to(track(new Tone.Filter({ type, frequency, Q })), bus);
+    const poly = (voice, options, bus, cutoff) => {
+      const p = track(new Tone.PolySynth(voice, options));
+      p.maxPolyphony = 10;
+      if (cutoff) p.connect(filtered(cutoff[0], cutoff[1], 0.7, bus));
+      else to(p, bus);
+      return p;
+    };
+    const mono = (Voice, options, bus) => to(track(new Voice(options)), bus);
+    return {
+      rhodes: () => {
+        const trem = to(track(new Tone.Tremolo(3.2, 0.22).start()), "comp");
+        const p = track(new Tone.PolySynth(Tone.FMSynth, { harmonicity: 1, modulationIndex: 5, envelope: { attack: 0.003, decay: 2, sustain: 0.15, release: 0.8 }, modulationEnvelope: { attack: 0.002, decay: 0.35, sustain: 0.05, release: 0.4 }, volume: -15 }));
+        p.maxPolyphony = 16;
+        return p.connect(trem);
+      },
+      piano: (bus) => poly(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.004, decay: 1.4, sustain: 0.05, release: 0.8 }, volume: -16 }, bus),
+      vibes: (bus) => poly(Tone.FMSynth, { harmonicity: 4, modulationIndex: 1.6, envelope: { attack: 0.001, decay: 1.4, sustain: 0, release: 1 }, modulationEnvelope: { attack: 0.001, decay: 0.25, sustain: 0, release: 0.2 }, volume: -16 }, bus),
+      marimba: (bus) => poly(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: 0.002, decay: 0.35, sustain: 0, release: 0.2 }, volume: -12 }, bus),
+      kalimba: (bus) => poly(Tone.FMSynth, { harmonicity: 5.07, modulationIndex: 3, envelope: { attack: 0.002, decay: 0.8, sustain: 0, release: 0.4 }, modulationEnvelope: { decay: 0.1, sustain: 0 }, volume: -16 }, bus),
+      harp: (bus) => {
+        const voices = Array.from({ length: 6 }, () => to(track(new Tone.PluckSynth({ attackNoise: 0.5, dampening: 3800, resonance: 0.97, release: 1, volume: -6 })), bus));
+        let i = 0;
+        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.03)) };
+      },
+      nylon: () => {
+        const filter = filtered("lowpass", 2800, 0.7, "comp");
+        const voices = Array.from({ length: 6 }, () => track(new Tone.PluckSynth({ attackNoise: 0.8, dampening: 2600, resonance: 0.95, release: 1, volume: -4 })).connect(filter));
+        let i = 0;
+        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.016)) };
+      },
+      stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
+      skank: () => poly(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.09, sustain: 0, release: 0.05 }, volume: -25 }, "comp", ["highpass", 500]),
+      organ: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.6, 0.35, 0, 0.2, 0, 0.1] }, envelope: { attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.08 }, volume: -24 }, "comp", ["lowpass", 3000]),
+      pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "pumped", ["lowpass", 1400]),
+      lead: (kind) => {
+        const presets = {
+          flute: [{ oscillator: { type: "sine" }, envelope: { attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.35 }, volume: -13 }, 4.8, 0.07, 5000],
+          clarinet: [{ oscillator: { type: "square" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.3 }, volume: -24 }, 4.5, 0.03, 1800],
+          trumpet: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.04, 2200],
+          sax: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.25 }, volume: -25 }, 5, 0.05, 1600],
+          accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -24 }, 5.5, 0.06, 2300],
+          melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
+          pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
+        };
+        const [options, rate, depth, cutoff] = presets[kind] || presets.flute;
+        const filter = filtered("lowpass", cutoff, 0.7, "lead");
+        const vib = track(new Tone.Vibrato(rate, depth)).connect(filter);
+        return track(new Tone.Synth(options)).connect(vib);
+      },
+      bass: (kind) => {
+        const presets = {
+          upright: { oscillator: { type: "triangle" }, envelope: { attack: 0.006, decay: 0.4, sustain: 0.2, release: 0.25 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.3, baseFrequency: 110, octaves: 2.6 }, volume: -6 },
+          round: { oscillator: { type: "sine" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.6, release: 0.2 }, filterEnvelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.2, baseFrequency: 300, octaves: 1 }, volume: -13 },
+          punch: { oscillator: { type: "square" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.35, release: 0.12 }, filterEnvelope: { attack: 0.002, decay: 0.15, sustain: 0.2, release: 0.2, baseFrequency: 160, octaves: 2.2 }, volume: -11 },
+          synth: { oscillator: { type: "sawtooth" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.25, release: 0.1 }, filterEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.1, release: 0.2, baseFrequency: 90, octaves: 3.4 }, volume: -12 },
+        };
+        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, kind === "synth" ? "pumped" : "bass");
+      },
+    };
+  }
+
+  // Drum and percussion hits: samples when loaded, a synth stand-in until then. The kick is always a synth.
+  function kit(c) {
+    const { Tone, track } = c;
+    const out = c.outFor("drums");
+    const samplers = {};
+    const filtered = (type, frequency, Q) => track(new Tone.Filter({ type, frequency, Q })).connect(out);
+    const noise = (decay, volume, type, frequency, attack) =>
+      track(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: attack || 0.001, decay, sustain: 0, release: 0.02 }, volume })).connect(filtered(type, frequency, 0.8));
+    const membrane = (decay, volume) => track(new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 1.6, envelope: { attack: 0.001, decay, sustain: 0, release: 0.05 }, volume })).connect(out);
+    const click = (volume) => track(new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.035, sustain: 0, release: 0.01 }, volume })).connect(out);
+    const kick = track(new Tone.MembraneSynth({ pitchDecay: 0.05, octaves: 6, envelope: { attack: 0.001, decay: 0.38, sustain: 0, release: 0.1 }, volume: -5 })).connect(out);
+    const lazy = {};
+    const make = (key, fn) => lazy[key] || (lazy[key] = fn());
+    // Synth stand-ins, built only when a hit is needed before its sample is ready.
+    const stand = {
+      hat: () => make("hat", () => noise(0.03, -27, "highpass", 7000)),
+      open: () => make("open", () => noise(0.2, -30, "highpass", 6500)),
+      snare: () => make("snare", () => noise(0.16, -15, "bandpass", 1800)),
+      ride: () => make("ride", () => noise(0.4, -29, "bandpass", 6000)),
+      crash: () => make("crash", () => noise(1.2, -30, "bandpass", 5000)),
+      shaker: () => make("shaker", () => noise(0.05, -29, "bandpass", 6500, 0.008)),
+      guiro: () => make("guiro", () => noise(0.011, -20, "bandpass", 4200)),
+      clap: () => make("clap", () => noise(0.12, -16, "bandpass", 1500)),
+      drum: () => make("drum", () => membrane(0.22, -13)),
+      click: () => make("click", () => click(-16)),
+      brush: () => make("brush", () => track(new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.06, decay: 0.16, sustain: 0, release: 0.02 }, volume: -25 })).connect(filtered("bandpass", 3600, 0.8))),
+      crackle: () => make("crackle", () => noise(0.003, -36, "bandpass", 2500)),
+    };
+    const FALLBACK = {
+      hat: "hat", hatSoft: "hat", hatPedal: "hat", hatOpen: "open", snare: "snare", snareHard: "snare", snareGhost: "snare", clap: "clap",
+      ride: "ride", rideBell: "ride", crash: "crash", shakerDown: "shaker", shakerUp: "shaker", tambourine: "shaker",
+      guiroShort: "guiro", guiroLong: "guiro", conga: "drum", congaSlap: "drum", quinto: "drum", tumba: "drum", bongoHigh: "drum", bongoLow: "drum",
+      cajonBass: "drum", cajonSlap: "drum", rim: "click", claves: "click", cowbell: "click", cowbellMuted: "click",
+    };
+    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2" };
+    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560 };
+
+    return {
+      kick(t, v, note) {
+        kick.triggerAttackRelease(note || "C1", "8n", t, v);
+      },
+      hit(name, t, v) {
+        if (name === "brush") return stand.brush().triggerAttackRelease(0.1, t, v);
+        if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, t, v);
+        if (!samplers[name]) {
+          const buffer = c.bank.hit(name);
+          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4, volume: HIT_VOLUME[name] ?? -14 })).connect(out);
+        }
+        if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
+        const f = FALLBACK[name];
+        if (!f) return;
+        if (f === "drum") return stand.drum().triggerAttackRelease(DRUM_PITCH[name], "16n", t, v);
+        if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, t, v);
+        if (f === "guiro") {
+          const ticks = name === "guiroLong" ? 6 : 2;
+          for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, t + i * 0.018, v);
+          return;
+        }
+        stand[f]().triggerAttackRelease(f === "crash" ? 0.5 : 0.05, t, v);
+      },
+    };
+  }
+
+  // ---- the sheet player -------------------------------------------------------------------------------------
 
   function barSeconds(bpm) {
     return (60 / bpm) * 4;
   }
 
-  // One genre playing: its instruments, its sequence and its own fader.
-  function genreEngine(Tone, name, vibe, seed, bus, reverbIn, delayIn, withIntro) {
-    const G = GENRES[name];
-    const rnd = seeded(seed * 97 + Object.keys(GENRES).indexOf(name) * 13);
+  // Bar-by-bar plan of a sheet: section, chord, key shift and the surprise of each bar.
+  function planOf(sheet) {
+    const bars = [];
+    let shift = 0;
+    const surprises = new Map(sheet.surprises.map((s) => [s.bar, s.kind]));
+    sheet.sections.forEach((section, index) => {
+      for (let b = 0; b < section.bars; b++) {
+        const n = bars.length;
+        const kind = surprises.get(n);
+        if (kind === "key_up") shift += 2;
+        if (kind === "key_down") shift -= 2;
+        const chord = FM.sheet.parseChord(section.chords[b % section.chords.length]);
+        bars.push({ index, section, inSection: b, last: b === section.bars - 1, chord: { pc: mod(chord.pc + shift, 12), quality: chord.quality }, shift, surprise: kind || null });
+      }
+    });
+    // Half and double time last a whole section.
+    for (const bar of bars) {
+      if (bar.surprise === "half_time" || bar.surprise === "double_time") for (const b of bars) if (b.index === bar.index) b.feel = bar.surprise;
+    }
+    const firstBody = bars.findIndex((b) => b.section.name !== "intro");
+    const outro = bars.findIndex((b) => b.section.name === "outro");
+    return { bars, loopFrom: Math.max(0, firstBody), loopTo: outro > firstBody ? outro : bars.length };
+  }
+
+  // The motif developed the way a section asks.
+  function develop(motif, how, rnd) {
+    const notes = motif.map((n) => ({ ...n }));
+    const pitched = notes.filter((n) => n.degree !== null);
+    if (how === "answer") {
+      pitched.forEach((n, i) => (n.degree += i >= pitched.length / 2 ? -1 : 0));
+      if (pitched.length) pitched[pitched.length - 1].degree = 0;
+    } else if (how === "vary") pitched.forEach((n, i) => i % 2 && (n.degree += Math.round((rnd() * 2 - 1) * 2)));
+    else if (how === "invert" && pitched.length) {
+      const axis = pitched[0].degree;
+      pitched.forEach((n) => (n.degree = axis - (n.degree - axis)));
+    }
+    let step = how === "rhythm_shift" ? 2 : 0;
+    const total = motif.reduce((n, m) => n + m.len, 0) <= 16 ? 16 : 32;
+    return { total, notes: notes.map((n) => ({ ...n, step: (step += n.len) - n.len })).filter((n) => n.step < total) };
+  }
+
+  function sheetEngine(Tone, sheet, opts) {
+    const { bus, reverbIn, delayIn, bank } = opts;
+    const genre = sheet.genre;
+    const rnd = seeded(opts.seed);
     const transport = Tone.getTransport();
     const nodes = [];
     const track = (node) => (nodes.push(node), node);
 
     const fader = track(new Tone.Gain(0)).connect(bus);
-    const tone = track(new Tone.Filter({ type: "lowpass", frequency: VIBES[vibe].bright, rolloff: -12 })).connect(fader);
-    const out = track(new Tone.Gain(G.level)).connect(tone);
-    const send = track(new Tone.Gain(VIBES[vibe].reverb)).connect(reverbIn);
+    const tone = track(new Tone.Filter({ type: "lowpass", frequency: VIBES[opts.vibe].bright, rolloff: -12 })).connect(fader);
+    const send = track(new Tone.Gain(VIBES[opts.vibe].reverb)).connect(reverbIn);
     fader.connect(send);
     const delay = track(new Tone.Gain(0)).connect(delayIn);
-    const inst = G.build({ Tone, out, delay, track, rnd });
+    const buses = {
+      drums: track(new Tone.Gain(1.2)).connect(tone),
+      bass: track(new Tone.Gain(1.3)).connect(tone),
+      comp: track(new Tone.Gain(1.1)).connect(tone),
+      lead: track(new Tone.Gain(1.05)).connect(tone),
+    };
+    buses.lead.connect(delay);
+    // Sidechain-style pumping for electronic pads and bass.
+    const pump = track(new Tone.Gain(1)).connect(tone);
+    buses.pumped = pump;
+    const c = { Tone, track, bank, outFor: (name) => buses[name || "comp"] };
 
-    const key = pickOf(rnd, KEYS);
-    const progressions = { day: pickOf(rnd, G.day), night: pickOf(rnd, G.night) };
-    const melody = makeMelody(rnd);
-    let V = VIBES[vibe];
-    let progression = V.minor ? progressions.night : progressions.day;
+    const make = synths(c);
+    const drums = kit(c);
+    const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad }[compName];
+    const comp = pitchedVoice(c, compName, compSynth, { bus: "comp" });
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead") }[leadName] || (() => make.lead(leadName));
+    const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+    const bassVoice = pitchedVoice(c, bassName, () => make.bass(bassName), { bus: bassName === "synth" ? "pumped" : "bass", release: 0.2 });
+
+    const plan = planOf(sheet);
+    const key = KEY_PC[sheet.key];
+    const scale = FM.sheet.MODES[sheet.mode];
+    const grooves = GROOVES[genre];
+    let V = VIBES[opts.vibe];
+    let step = 0;
     let voicing = null;
-    let lowVoicing = null;
-    let highVoicing = null;
+    let walk = null;
+    let arp = 0;
+    let developed = null;
+    let developedFor = -1;
+    let loops = 0;
+    let lastSection = -1;
 
-    function chordFor(bar) {
-      const [degree, quality] = progression.chords[bar % progression.chords.length];
-      const rootPc = (key + degree) % 12;
-      let bassRoot = 36 + rootPc;
-      if (bassRoot > 43) bassRoot -= 12;
-      return { quality, rootPc, bass: bassRoot };
+    function barAt(n) {
+      if (n < plan.bars.length) return plan.bars[n];
+      const span = Math.max(1, plan.loopTo - plan.loopFrom);
+      loops = Math.floor((n - plan.bars.length) / span) + 1;
+      return plan.bars[plan.loopFrom + ((n - plan.bars.length) % span)];
     }
 
-    let step = 0;
-    let chord = null;
+    function bassRoot(chord) {
+      let m = 36 + chord.pc;
+      if (m > 43) m -= 12;
+      return m;
+    }
+
+    function degreeToMidi(degree, shift) {
+      const base = LEAD_OCTAVE[leadName] || 67;
+      return base + key + shift + scale[mod(degree, 7)] + 12 * Math.floor(degree / 7);
+    }
+
     const id = transport.scheduleRepeat((time) => {
       const s = step % 16;
-      const bar = Math.floor(step / 16);
+      const n = Math.floor(step / 16);
       step++;
+      const bar = barAt(n);
+      const section = bar.section;
+      const next = barAt(n + 1);
+      const groove = grooves[section.groove % grooves.length];
+      const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
       const six = Tone.Time("16n").toSeconds();
-      if (s === 0) {
-        if (bar % 4 === 0) progression = V.minor ? progressions.night : progressions.day;
-        const c = chordFor(bar);
-        voicing = voice(c.rootPc, c.quality, voicing, 55, 74);
-        lowVoicing = voice(c.rootPc, c.quality, lowVoicing, 50, 67);
-        highVoicing = voice(c.rootPc, c.quality, highVoicing, 62, 79);
-        chord = { ...c, notes: voicing, low: lowVoicing, high: highVoicing };
-      }
-      const sec = sectionAt(bar, withIntro);
-      const t = time + G.swing(s) * six + rnd() * 0.004;
-      const p = { s, bar, t, six, beat: six * 4, chord, next: chordFor(bar + 1), sec, V, rnd };
-      G.play(inst, p);
+      const beat = six * 4;
+      const human = (genre === "electronic" ? 0.002 : 0.007) * rnd();
+      const t = time + SWING[genre](s) * six + human;
+      const vel = (v) => clamp(v * (0.55 + 0.45 * energy) * (0.88 + rnd() * 0.24), 0.05, 1);
 
-      // The melody: a call over two bars, the answer over the next two.
-      const melodyOn = G.melodyInBreakOnly ? sec.name === "break" : sec.melody;
-      if (melodyOn && inst.lead) {
-        const pos = (bar % 4) * 16 + s;
-        const phrase = pos < 32 ? melody.call : melody.answer;
-        const n = phrase.find((m) => m.step === pos % 32);
-        if (n && rnd() < 0.9) {
-          const scale = SCALES[progression.mode];
-          let midi = 60 + key + G.leadOctave + scale[n.degree % 5] + 12 * Math.floor(n.degree / 5);
-          if (s % 8 === 0) {
-            const tones = QUALITIES[chord.quality].map((i) => (chord.rootPc + i) % 12);
-            const near = [0, -1, 1, -2, 2].find((d) => tones.includes((midi + d + 120) % 12));
-            if (near !== undefined) midi += near;
-          }
-          inst.lead.triggerAttackRelease(mtof(midi), six * n.len * 0.95, t, 0.5 + rnd() * 0.2);
+      if (s === 0) {
+        voicing = voice(bar.chord.pc, bar.chord.quality, voicing, ...(COMP_RANGE[compName] || [55, 74]));
+        if (bar.index !== lastSection) {
+          lastSection = bar.index;
+          // At the callback's own time, as an approach: no ramp from "now" that could cross another one.
+          tone.frequency.setTargetAtTime(V.bright * (0.55 + 0.45 * energy), time, beat * 0.7);
         }
       }
+      const stop = bar.surprise === "stop_time";
+      const breakBar = bar.surprise === "drum_break";
+
+      // Drums: the groove, its feel, the fill at the end of the section, a crash into a new one.
+      const fill = section.fill && bar.last && s >= 8;
+      const g = bar.feel === "half_time" ? (n % 2) * 8 + Math.floor(s / 2) : bar.feel === "double_time" ? (s * 2) % 16 : s;
+      const onGrid = bar.feel !== "half_time" || s % 2 === 0;
+      if (s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
+      if (stop) {
+        if (s === 0) {
+          drums.kick(t, vel(1));
+          drums.hit("crash", t, vel(0.8));
+        }
+      } else if (onGrid) {
+        const lines = fill ? { ...groove, ...FILLS[genre] } : groove;
+        for (const [voiceName, line] of Object.entries(lines)) {
+          if (typeof line !== "string" || voiceName === "bass" || voiceName === "comp") continue;
+          const mark = at(line, voiceName === "rim" && line.length === 32 ? (n % 2) * 16 + g : g);
+          if (mark === "-") continue;
+          if (mark === "." && energy < 0.4) continue;
+          const v = vel(ACCENT[mark]);
+          if (voiceName === "kick") {
+            if (energy < 0.3 && !fill) continue;
+            drums.kick(t, v, genre === "cumbia" ? "E1" : genre === "jazz" || genre === "bossa" ? "D1" : "C1");
+            if (genre === "electronic") {
+              pump.gain.setValueAtTime(0.3, t);
+              pump.gain.linearRampToValueAtTime(1, t + beat * 0.75);
+            }
+          } else drums.hit(voiceName, t, v);
+        }
+        if (genre === "lofi" && rnd() < 0.2) drums.hit("crackle", t + rnd() * six * 0.5, 0.2 + rnd() * 0.5);
+      }
+      if (breakBar) return;
+
+      // Bass.
+      const root = bassRoot(bar.chord);
+      if (energy >= 0.25 && (!stop || s === 0)) {
+        if (groove.walk && s % 4 === 0) {
+          const b = s / 4;
+          const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
+          let target = b === 0 ? root : b === 1 ? root + [third, 7, 12][Math.floor(rnd() * 3)] : b === 2 ? root + [7, 10, third + 12][Math.floor(rnd() * 3)] : bassRoot(next.chord) + [-1, 1, -5][Math.floor(rnd() * 3)];
+          if (walk !== null) while (Math.abs(target - walk) > 7) target += target > walk ? -12 : 12;
+          walk = clamp(target, 28, 52);
+          bassVoice.play(walk, six * 3.6, t, vel(0.8));
+        } else if (groove.bass) {
+          const mark = at(groove.bass, s);
+          if (mark !== "-" && mark !== "~") {
+            let len = 1;
+            while (len < 16 - s && at(groove.bass, s + len) === "~") len++;
+            const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
+            const seventh = QUALITIES[bar.chord.quality].includes(10) ? 10 : 11;
+            const interval = { R: 0, 3: third, 5: 7, 7: seventh, 8: 12, a: bassRoot(next.chord) - 1 - root, b: bassRoot(next.chord) + 1 - root }[mark] || 0;
+            bassVoice.play(root + interval, six * len * 0.95, t, vel(0.85));
+          }
+        }
+      }
+
+      // Comping: hits from the groove; electronic plays an arpeggio over the pad.
+      const compMark = at(groove.comp, groove.comp && groove.comp.length === 32 ? (n % 2) * 16 + s : s);
+      if ((compMark === "x" || compMark === "X") && (!stop || s === 0)) {
+        let len = 1;
+        while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
+        const notes = compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+        comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, t, vel(compName === "pad" ? 0.45 : 0.55));
+      }
+      if (groove.arp && energy >= 0.45 && s % groove.arp === 0 && section.melody !== "solo") {
+        const up = Math.floor(arp / voicing.length) % 2 === 0;
+        const note = voicing[up ? arp % voicing.length : voicing.length - 1 - (arp % voicing.length)] + 12;
+        arp++;
+        lead.play(note, six * 0.9, t, vel(0.35));
+      }
+
+      // Melody: the motif and its development, or a solo over the chords.
+      if (section.melody === "rest" || stop) return;
+      if (section.melody === "solo") {
+        if (s % 2 === 0 && rnd() < 0.45 + energy * 0.4) {
+          const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
+          const base = (LEAD_OCTAVE[leadName] || 67) + 2;
+          const choices = [];
+          for (let m = base - 7; m <= base + 9; m++) if (tones.includes(m % 12) || scale.includes(mod(m - key - bar.shift, 12))) choices.push(m);
+          const pick = choices[Math.floor(rnd() * choices.length)];
+          lead.play(pick, six * (rnd() < 0.3 ? 4 : 2) * 0.9, t, vel(0.6));
+        }
+        return;
+      }
+      if (groove.arp && section.melody === "motif" && section.name !== "break" && genre === "electronic" && energy > 0.7) return;
+      if (developedFor !== bar.index * 100 + (loops % 2)) {
+        const how = loops % 2 && section.melody === "motif" ? "vary" : section.melody.startsWith("sequence") ? "motif" : section.melody;
+        developed = develop(sheet.motif, how, rnd);
+        developedFor = bar.index * 100 + (loops % 2);
+      }
+      const pos = bar.inSection * 16 + s;
+      const rep = Math.floor(pos / developed.total);
+      const note = developed.notes.find((m) => m.step === pos % developed.total);
+      if (!note || note.degree === null) return;
+      const seq = section.melody === "sequence_up" ? rep % 4 : section.melody === "sequence_down" ? -(rep % 4) : 0;
+      let midi = degreeToMidi(note.degree + seq, bar.shift);
+      if (s % 8 === 0) {
+        const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
+        const near = [0, -1, 1, -2, 2].find((d) => tones.includes(mod(midi + d, 12)));
+        if (near !== undefined) midi += near;
+      }
+      lead.play(midi, six * note.len * 0.92, t, vel(0.62));
     }, "16n", "@1m");
 
     let fading = false;
     return {
-      name,
-      setVibe(next) {
+      sheet,
+      setVibe(next, time) {
         V = VIBES[next];
         const seconds = barSeconds(transport.bpm.value);
-        tone.frequency.rampTo(V.bright, seconds);
-        send.gain.rampTo(V.reverb, seconds);
+        tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
+        send.gain.setTargetAtTime(V.reverb, time, seconds / 3);
       },
       fadeIn(seconds) {
         transport.scheduleOnce((time) => {
           if (fading) return;
           fader.gain.linearRampTo(1, seconds, time);
-          delay.gain.linearRampTo(0.35, seconds, time);
+          delay.gain.linearRampTo(0.3, seconds, time);
         }, "@1m");
       },
       fadeOutAndDispose(seconds) {
@@ -512,8 +559,9 @@
   function create() {
     let graph = null;
     let music = { genre: "bossa", vibe: "chill", bpm: 84 };
-    let seed = 1;
     let engine = null;
+    let pending = null;
+    let seed = 1;
 
     function build() {
       const Tone = root.Tone;
@@ -522,7 +570,8 @@
       // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
       const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
       const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
-      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(soften);
+      const level = new Tone.Gain(0.68).connect(soften); // the music's level; the sea keeps its own
+      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(level);
       const bus = new Tone.Gain(1).connect(glue);
       const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: 1 }).connect(glue);
       const reverbIn = new Tone.Gain(1).connect(reverb);
@@ -538,21 +587,37 @@
       const foamFilter = new Tone.Filter(1800, "bandpass").connect(foamGain);
       new Tone.Noise("pink").connect(foamFilter).start();
 
+      const bank = FM.instruments.create(Tone, "samples/");
+      bank.load();
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
-      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain };
-      engine = genreEngine(Tone, music.genre, music.vibe, seed, bus, reverbIn, delay, true);
-      engine.fadeIn(barSeconds(music.bpm));
+      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank };
+      if (pending) play(pending, 1);
     }
 
-    function swapEngine(bars, withIntro) {
-      if (!graph) return;
+    function play(sheet, bars) {
+      if (!graph) {
+        pending = sheet;
+        return;
+      }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
-      engine = genreEngine(graph.Tone, music.genre, music.vibe, seed, graph.bus, graph.reverbIn, graph.delay, withIntro);
+      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, vibe: music.vibe, seed: ++seed });
       engine.fadeIn(seconds);
-      old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+      if (old) old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+      rampTempo();
+    }
+
+    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time, from now:
+    // overlapping ramps on the transport's tempo corrupt its tick timeline.
+    let tempo = music.bpm;
+    function rampTempo() {
+      if (!graph || !engine) return;
+      const target = clamp(music.bpm + (engine.sheet.tempo_nudge || 0), 50, 120);
+      if (target === tempo) return;
+      tempo = target;
+      graph.transport.bpm.rampTo(target, 4);
     }
 
     return {
@@ -566,21 +631,20 @@
       running() {
         return Boolean(root.Tone) && root.Tone.getContext().state === "running";
       },
+      // A new track: crossfades on the next bar into the sheet.
+      playSheet(sheet) {
+        play(sheet, 2);
+      },
+      current: () => (engine ? engine.sheet : pending),
+      // The audience's music: bpm and vibe apply inside the current track; a genre change needs a new sheet.
       set(next) {
         const previous = music;
         music = { ...next };
         if (!graph) return;
-        if (next.bpm !== previous.bpm) {
-          graph.transport.scheduleOnce((time) => graph.transport.bpm.linearRampTo(next.bpm, 4, time), "@1m");
-        }
-        if (next.genre !== previous.genre) swapEngine(2, false);
-        else if (next.vibe !== previous.vibe) graph.transport.scheduleOnce(() => engine.setVibe(next.vibe), "@1m");
+        if (next.bpm !== previous.bpm) rampTempo();
+        if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), "@1m");
       },
-      newTrack(number) {
-        if (number === seed) return;
-        seed = number;
-        swapEngine(2, true);
-      },
+      samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total() } : { ready: 0, total: 0 }),
       sea(level, waves) {
         if (!graph) return;
         graph.seaGain.gain.rampTo(0.006 + 0.035 * level * (0.45 + waves), 0.15);
@@ -590,5 +654,5 @@
     };
   }
 
-  FM.music = { create, GENRES, VIBES };
+  FM.music = { create, GENRES: GROOVES, VIBES, FILLS };
 })(typeof self !== "undefined" ? self : this);

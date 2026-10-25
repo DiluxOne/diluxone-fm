@@ -139,6 +139,29 @@ test("every catalog genre has a music engine", () => {
   sandbox.self = sandbox;
   vm.runInNewContext(fs.readFileSync(require.resolve("../scene/music.js"), "utf8"), sandbox);
   assert.deepEqual(Object.keys(sandbox.FM.music.GENRES), catalog.GENRES);
+  // Every groove a sheet can ask for exists, and every genre has a fill.
+  const sheets = require("../scene/sheet.js");
+  for (const genre of catalog.GENRES) {
+    assert.ok(sandbox.FM.music.GENRES[genre].length >= sheets.GROOVES[genre], genre);
+    assert.ok(sandbox.FM.music.FILLS[genre], genre);
+    for (const groove of sandbox.FM.music.GENRES[genre]) {
+      for (const [name, line] of Object.entries(groove)) {
+        if (typeof line === "string") assert.ok(line.length === 16 || line.length === 32, `${genre} ${name} "${line}"`);
+      }
+    }
+  }
+});
+
+test("every sample the scene loads is in the repo", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const sandbox = {};
+  sandbox.self = sandbox;
+  vm.runInNewContext(fs.readFileSync(require.resolve("../scene/samples/samples.js"), "utf8"), sandbox);
+  const files = [...Object.values(sandbox.FM.samples.pitched).flatMap((notes) => Object.values(notes)), ...Object.values(sandbox.FM.samples.hits)];
+  assert.ok(files.length > 80);
+  for (const f of files) assert.ok(fs.existsSync(path.join(__dirname, "..", "scene", "samples", f)), f);
 });
 
 test("on-air clock in AM/PM, Argentina time", () => {

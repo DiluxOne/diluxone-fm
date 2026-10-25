@@ -2,7 +2,10 @@
 // date through the WebSocket and writes one JSON log line per round.
 import { EventEmitter } from "node:events";
 import type { Brain } from "./brain.ts";
+import { autopilotState } from "./autopilot.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
+import type { Composer, Composition } from "./composer.ts";
+import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
 import { startWeather, type Weather } from "./weather.ts";
@@ -16,6 +19,9 @@ export type ControllerOptions = {
   roundSeconds: number;
   maxPerHour: number;
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
+  // Writes the track sheets; without it the scene's own generator does (standalone).
+  composer?: Composer;
+  musicSettings?: () => MusicSettings;
   log?: (line: string) => void;
 };
 
@@ -28,6 +34,8 @@ export type Controller = EventEmitter & {
   // Dev center only (npm run simulate): never used on air.
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
   setWeather(weather: Omit<Weather, "type"> | null): void;
+  // A new track now (dev center), optionally with a title hint.
+  composeNow(titleHint?: string): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, the
@@ -66,6 +74,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   const socket = await startSceneSocket(options.wsPort, (send) => {
     for (const message of runner.snapshot()) send(message);
+    if (sheetMessage) send(sheetMessage);
     const reading = weatherOverride || weather?.last();
     if (reading) send(reading);
     send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
@@ -76,6 +85,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       broadcast: socket.broadcast,
       reply: createReplyLimiter(options.sink),
       maxPerHour: settings.maxPerHour,
+      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void newTrack(change.titleHint) } : {}),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
@@ -85,6 +95,53 @@ export async function startController(options: ControllerOptions): Promise<Contr
     return fresh;
   }
   let runner = createRunner();
+
+  // ---- tracks: one sheet per track, from the composer -------------------------------------------------
+  let sheetMessage: SceneMessage | null = null;
+  let trackTimer: ReturnType<typeof setTimeout> | undefined;
+  let composing = false;
+  let again: { hint?: string } | null = null;
+  const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
+
+  // The music the scene is playing: the round's, or the autopilot's while the brain is down.
+  const currentMusic = () => (runner.mode === "autopilot" ? autopilotState(Date.now()).music : runner.music);
+
+  function scheduleTrack() {
+    clearTimeout(trackTimer);
+    if (options.composer) trackTimer = setTimeout(() => void newTrack(), musicSettings().trackMinutes * 60_000);
+  }
+
+  async function newTrack(titleHint?: string) {
+    if (!options.composer) return;
+    if (composing) {
+      again = { hint: titleHint ?? again?.hint };
+      return;
+    }
+    composing = true;
+    const music = { ...currentMusic() };
+    let composition: Composition | null = null;
+    try {
+      composition = await options.composer.compose(music, titleHint);
+    } finally {
+      composing = false;
+    }
+    const now = currentMusic();
+    if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
+    if (composition && !again) {
+      const track = runner.setTrack(composition.sheet.title);
+      sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
+      socket.broadcast({ type: "track", ...track });
+      socket.broadcast(sheetMessage);
+      log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
+      events.emit("composition", { ...composition, number: track.number, at: Date.now() });
+    }
+    scheduleTrack();
+    if (again) {
+      const next = again;
+      again = null;
+      void newTrack(next.hint);
+    }
+  }
   const weather =
     options.weather === false
       ? null
@@ -113,11 +170,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   schedule();
+  void newTrack();
   const controller = Object.assign(events, {
     nextAt: () => nextAt,
     runNow: () => void tick(),
     sendToScene(message) {
       socket.broadcast(message as SceneMessage);
+    },
+    composeNow(titleHint) {
+      void newTrack(titleHint);
     },
     setWeather(next) {
       weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
@@ -145,9 +206,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
       for (const message of runner.snapshot()) socket.broadcast(message);
       controller.setWeather(null);
       schedule();
+      void newTrack();
     },
     close() {
       clearTimeout(timer);
+      clearTimeout(trackTimer);
       weather?.stop();
       options.chat.stop();
       socket.close();

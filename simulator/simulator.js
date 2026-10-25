@@ -501,7 +501,7 @@
     const syncBpm = range($("bpm"), $("bpm-out"), c.ranges.bpm, 1, (v) => `${v} BPM`);
     syncBpm();
     $("bpm").addEventListener("change", () => devCommand({ command: "music", bpm: Number($("bpm").value) }));
-    $("next-track").addEventListener("click", () => devCommand({ command: "next_track" }));
+    $("next-track").addEventListener("click", () => post("/api/music", { compose: true }));
     $("mute").addEventListener("click", () => {
       const muted = $("mute").getAttribute("aria-pressed") !== "true";
       devCommand({ command: "mute", muted });

@@ -59,3 +59,9 @@ npm test
 ```
 
 `npm run vendor` copies Tone.js from `node_modules` into `scene/vendor/` after a version bump.
+
+`node scripts/build-samples.js [--check]` rebuilds `scene/samples/` from the CC0 libraries listed in `scene/samples/LICENSES.md` (needs ffmpeg with libvorbis; `--check` verifies each sample's pitch). Dev-time only: the scene never fetches samples from the internet.
+
+## Music
+
+Each track is a sheet (`schema/track.schema.json`): Claude composes it through the controller (`prompts/track.md`), or the procedural generator (`scene/sheet.js`) does when Claude is off or fails. In the dev center, the Música tab has the creative controls (creativity, motif repetition, complexity, surprises, track length), who composes and the model, "Componer tema nuevo", and the last composition with its time, tokens and cost.

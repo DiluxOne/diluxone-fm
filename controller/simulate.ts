@@ -9,6 +9,8 @@ import catalog from "../scene/catalog.js";
 import dev from "../scene/dev.js";
 import { createBrain, type Brain } from "./brain.ts";
 import { SimulatedChat, type ChatMessage } from "./chat.ts";
+import { createComposer, type Composition } from "./composer.ts";
+import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { MAX_PER_HOUR_RANGE, ROUND_SECONDS_RANGE, startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
 import type { RoundReport } from "./round.ts";
@@ -36,8 +38,24 @@ const realBrain = createBrain({ promptFile: path.join(ROOT, "prompts/round.md"),
 let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
+// The composer: Claude writes a track sheet per track (prompts/track.md), with the creative controls below.
+let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
+const composerBrains = new Map<string, Brain>();
+const composer = createComposer({
+  settings: () => musicSettings,
+  brain: (input, s) => {
+    const key = `${s.model}:${s.composerTimeoutSeconds}`;
+    if (!composerBrains.has(key)) {
+      composerBrains.set(key, createBrain({ promptFile: path.join(ROOT, "prompts/track.md"), schemaFile: path.join(ROOT, "schema/track.schema.json"), model: s.model, timeoutMs: s.composerTimeoutSeconds * 1000 }));
+    }
+    return composerBrains.get(key)!(input);
+  },
+});
+const COMPOSITIONS = 10;
+const compositions: (Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string })[] = [];
+
 const chat = new SimulatedChat();
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
@@ -64,6 +82,12 @@ controller.on("report", (report: RoundReport) => {
   push("report", report);
 });
 controller.on("next", (at: number) => push("next", { at }));
+controller.on("composition", (c: Composition & { number: number; at: number }) => {
+  const { sheet, ...rest } = c;
+  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  if (compositions.length > COMPOSITIONS) compositions.shift();
+  push("composition", compositions.at(-1));
+});
 controller.on("running", () => push("running", {}));
 
 // Audience counters, once a second while it runs and once more when it stops.
@@ -74,13 +98,14 @@ setInterval(() => {
   crowdWasRunning = stats.running;
 }, 1000);
 
-const state = () => ({ settings: controller.settings(), brainDown, weatherOverride, crowd: crowd.stats() });
+const state = () => ({ settings: controller.settings(), brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions });
 
 const STATIC: Record<string, string> = {
   "/": "simulator/index.html",
   "/simulator.js": "simulator/simulator.js",
   "/simulator.css": "simulator/simulator.css",
   "/traffic.js": "simulator/traffic.js",
+  "/music-controls.js": "simulator/music-controls.js",
 };
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
 
@@ -123,6 +148,7 @@ const server = http.createServer(async (req, res) => {
         catalog: { estelita: catalog.ESTELITA, timesOfDay: catalog.TIMES_OF_DAY, genres: catalog.GENRES, vibes: catalog.VIBES, genreLabels: catalog.GENRE_LABELS, vibeLabels: catalog.VIBE_LABELS },
         dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX },
         weatherDescriptions: WEATHER_DESCRIPTIONS,
+        musicRanges: MUSIC_RANGES,
         ...state(),
       });
 
@@ -173,6 +199,18 @@ const server = http.createServer(async (req, res) => {
         weatherOverride = { temperature: Math.round(body.temperature), description: body.description };
       } else return json(400, { error: "temperature (-30..50) and a known description, or real: true" });
       controller.setWeather(weatherOverride);
+      push("state", state());
+      return json(200, state());
+    }
+
+    case "POST /api/music": {
+      // The creative controls; "compose": true writes a new track now.
+      const body = await readBody(req);
+      const { compose, ...change } = body;
+      const checked = validateMusicSettings(change, musicSettings);
+      if (!checked.ok) return json(400, { error: checked.errors.join("; ") });
+      musicSettings = checked.settings;
+      if (compose === true) controller.composeNow();
       push("state", state());
       return json(200, state());
     }

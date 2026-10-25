@@ -119,3 +119,58 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     controller.close();
   }
 });
+
+test("tracks: the composer writes a sheet at start, on a genre change, and on request", async () => {
+  const { createComposer } = await import("../controller/composer.ts");
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const chat = new SimulatedChat();
+  const asked: any[] = [];
+  const composer = createComposer({ brain: async () => ({ ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
+  const spying = { ...composer, compose: (ctx: any, hint?: string) => (asked.push({ ...ctx, hint }), composer.compose(ctx, hint)) };
+  const decide = async (input: any) => ({
+    ok: true as const,
+    durationMs: 1,
+    decision: {
+      round: input.round,
+      groups: [{ request: "cumbia", votes: 3, applied: true }],
+      scene: input.current_state.scene,
+      music: { ...input.current_state.music, genre: "cumbia" },
+      track_title: "Cumbia del muelle",
+      screen: "ganó la cumbia",
+      chat_reply: null,
+    },
+  });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  try {
+    await settle();
+    assert.equal(asked.length, 1, "a sheet for the first track");
+    const scene = await listen(PORT + 2);
+    await settle();
+    const first = scene.messages.find((m) => m.type === "track_sheet");
+    assert.ok(first, "a scene that connects gets the current sheet");
+    assert.equal(first.sheet.genre, "bossa");
+    assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
+
+    chat.post("@a", "pongan cumbia");
+    controller.runNow();
+    await settle();
+    await settle();
+    assert.equal(asked.length, 2);
+    assert.equal(asked[1].genre, "cumbia");
+    assert.equal(asked[1].hint, "Cumbia del muelle");
+    const sheets = scene.messages.filter((m) => m.type === "track_sheet");
+    assert.equal(sheets.at(-1).sheet.genre, "cumbia");
+    assert.equal(sheets.at(-1).number, first.number + 1);
+
+    const composed: any[] = [];
+    controller.on("composition", (c: any) => composed.push(c));
+    controller.composeNow();
+    await settle();
+    assert.equal(composed.length, 1);
+    assert.equal(composed[0].source, "procedural");
+    assert.equal(composed[0].error, "off");
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});

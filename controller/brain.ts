@@ -5,8 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+export type Usage = { input_tokens: number; output_tokens: number; cost_usd: number };
+
 export type BrainResult =
-  | { ok: true; decision: unknown; durationMs: number }
+  | { ok: true; decision: unknown; durationMs: number; usage?: Usage }
   | { ok: false; error: string; usageLimit: boolean; durationMs: number };
 
 export type Brain = (input: unknown) => Promise<BrainResult>;
@@ -51,7 +53,19 @@ export function brainEnv(source: Record<string, string | undefined>): Record<str
   return env;
 }
 
-export function parseOutput(stdout: string, stderr: string): { ok: true; decision: unknown } | { ok: false; error: string; usageLimit: boolean } {
+// Tokens (input counts the cached ones too) and the cost the CLI reports for the call.
+function usageOf(out: Record<string, unknown>): Usage | undefined {
+  const u = out.usage as Record<string, number> | undefined;
+  if (!u || typeof u !== "object") return undefined;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return {
+    input_tokens: n(u.input_tokens) + n(u.cache_read_input_tokens) + n(u.cache_creation_input_tokens),
+    output_tokens: n(u.output_tokens),
+    cost_usd: n(out.total_cost_usd),
+  };
+}
+
+export function parseOutput(stdout: string, stderr: string): { ok: true; decision: unknown; usage?: Usage } | { ok: false; error: string; usageLimit: boolean } {
   let out: Record<string, unknown>;
   try {
     out = JSON.parse(stdout);
@@ -64,7 +78,8 @@ export function parseOutput(stdout: string, stderr: string): { ok: true; decisio
     const usageLimit = out.api_error_status === 429 || USAGE_LIMIT.test(text) || USAGE_LIMIT.test(stderr);
     return { ok: false, error: out.is_error ? text : `no structured_output: ${text}`, usageLimit };
   }
-  return { ok: true, decision: out.structured_output };
+  const usage = usageOf(out);
+  return usage ? { ok: true, decision: out.structured_output, usage } : { ok: true, decision: out.structured_output };
 }
 
 export function createBrain(options: BrainOptions): Brain {

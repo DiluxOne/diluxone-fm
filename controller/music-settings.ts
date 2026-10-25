@@ -1,0 +1,59 @@
+// The music's creative controls and the composer's switches, with their defaults and ranges. Small and
+// self-contained so the control center can import it and own where it is stored.
+export type MusicSettings = {
+  creativity: number; // 0 standard … 1 experimental (composer and generator)
+  repetition: number; // how much the motif comes back
+  complexity: number; // triads and straight rhythms … extended chords and syncopation
+  surprises: number; // how often: key changes, stop-time, drum breaks
+  trackMinutes: number; // length of a track
+  composer: "claude" | "procedural"; // who writes the track sheets
+  model: "haiku" | "sonnet";
+  composerTimeoutSeconds: number;
+  maxCompositionsPerHour: number;
+};
+
+export const MUSIC_DEFAULTS: MusicSettings = {
+  creativity: 0.55,
+  repetition: 0.5,
+  complexity: 0.5,
+  surprises: 0.35,
+  trackMinutes: 5,
+  composer: "claude",
+  model: "haiku",
+  composerTimeoutSeconds: 60,
+  maxCompositionsPerHour: 20,
+};
+
+export const MUSIC_RANGES = {
+  creativity: [0, 1],
+  repetition: [0, 1],
+  complexity: [0, 1],
+  surprises: [0, 1],
+  trackMinutes: [2, 12],
+  composerTimeoutSeconds: [10, 180],
+  maxCompositionsPerHour: [0, 60],
+} as const;
+
+const CHOICES = { composer: ["claude", "procedural"], model: ["haiku", "sonnet"] } as const;
+
+export type MusicValidation = { ok: true; settings: MusicSettings } | { ok: false; errors: string[] };
+
+// Merges a partial change over `base`; every value is checked, nothing is coerced.
+export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_DEFAULTS): MusicValidation {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, errors: ["settings must be an object"] };
+  const input = raw as Record<string, unknown>;
+  const settings: Record<string, unknown> = { ...base };
+  const errors: string[] = [];
+  for (const [key, [min, max]] of Object.entries(MUSIC_RANGES)) {
+    if (input[key] === undefined) continue;
+    const v = input[key];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < min || v > max) errors.push(`${key}: a number from ${min} to ${max}`);
+    else settings[key] = key === "maxCompositionsPerHour" || key === "composerTimeoutSeconds" ? Math.round(v) : v;
+  }
+  for (const [key, options] of Object.entries(CHOICES)) {
+    if (input[key] === undefined) continue;
+    if (!(options as readonly unknown[]).includes(input[key])) errors.push(`${key}: one of ${options.join(", ")}`);
+    else settings[key] = input[key];
+  }
+  return errors.length ? { ok: false, errors } : { ok: true, settings: settings as MusicSettings };
+}

@@ -8,14 +8,8 @@
 
   const FPS = 30;
   const PALETTE_FADE_MS = 12000;
-  const TRACK_MIN_MS = 4 * 60 * 1000;
-  const TRACK_MAX_MS = 6 * 60 * 1000;
-  const TITLES = [
-    "Estelita persigue la espuma", "Siesta en el médano", "Viento sur en la bajada", "Caracoles en la orilla",
-    "Bajamar en Mar de Ajó", "Sombrilla amarilla", "Mate en la arena", "La espuma no se deja agarrar",
-    "Gaviotas sobre el muelle", "Orejas al viento", "Médano tibio", "Marea de las seis", "Luna sobre el Atlántico",
-    "Patitas blancas en la arena mojada", "Pescadores del muelle", "Brisa del este",
-  ];
+  // Standalone tracks (no controller): the scene writes its own sheets with FM.sheet.generate.
+  const TRACK_MINUTES = 5;
 
   const state = {
     target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 },
@@ -25,8 +19,10 @@
     mode: "normal",
     autopilotEnabled: true,
     lastAutopilot: "",
-    track: { number: 1, title: TITLES[0] },
-    nextTrackAt: 0,
+    track: { number: 0, title: "" },
+    trackEndsAt: 0,
+    controllerTracks: false, // the controller's composer is sending the sheets
+    history: [], // summaries of the last sheets, so a new one does not repeat them
     fade: { from: null, to: null, start: 0 },
   };
 
@@ -55,10 +51,16 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
+      const genreChanged = change.music.genre !== state.target.genre;
+      const vibeChanged = change.music.vibe !== state.target.vibe;
       state.target.genre = change.music.genre;
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
+      // A new genre needs a new sheet: ours right away, the composer's when it arrives.
+      if (state.controllerTracks) {
+        if (genreChanged) playSheet(localSheet());
+      } else if (genreChanged || vibeChanged) nextLocalTrack();
       overlay.playing(change.music);
     }
     panel.sync();
@@ -66,15 +68,24 @@
 
   function setTrack(number, title) {
     state.track = { number, title };
-    state.nextTrackAt = Date.now() + TRACK_MIN_MS + Math.random() * (TRACK_MAX_MS - TRACK_MIN_MS);
+    state.trackEndsAt = Date.now() + TRACK_MINUTES * 60 * 1000;
     overlay.track(number, title);
-    music.newTrack(number);
+  }
+
+  function localSheet() {
+    const t = state.target;
+    return FM.sheet.generate({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
+  }
+
+  function playSheet(sheet) {
+    music.playSheet(sheet);
+    state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
   }
 
   function nextLocalTrack() {
-    const used = state.track.title;
-    const options = TITLES.filter((t) => t !== used);
-    setTrack(state.track.number + 1, options[Math.floor(Math.random() * options.length)]);
+    const sheet = localSheet();
+    setTrack(state.track.number + 1, sheet.title);
+    playSheet(sheet);
   }
 
   function autopilotActive() {
@@ -99,6 +110,10 @@
       overlay.greetings(m.items);
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
+    } else if (m.type === "track_sheet") {
+      // Only a sheet for what is playing now; a stale one is dropped (the next one is on its way).
+      state.controllerTracks = true;
+      if (m.sheet.genre === state.target.genre) playSheet(m.sheet);
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";
@@ -116,6 +131,7 @@
   function onConnection(connected) {
     state.connected = connected;
     state.lastAutopilot = "";
+    if (!connected) state.controllerTracks = false;
     if (!connected) overlay.nap(false);
     panel.sync();
   }
@@ -164,7 +180,8 @@
     state.autopilotEnabled = true;
     state.lastAutopilot = "";
     apply(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
-    setTrack(1, TITLES[0]);
+    state.track = { number: 0, title: "" };
+    nextLocalTrack();
     overlay.tick(Date.now());
   }
 
@@ -297,11 +314,11 @@
   setInterval(() => {
     const now = Date.now();
     overlay.tick(now);
-    if (now > state.nextTrackAt) nextLocalTrack();
+    if (!state.controllerTracks && now > state.trackEndsAt) nextLocalTrack();
     runAutopilot();
   }, 1000);
 
-  setTrack(state.track.number, state.track.title);
+  nextLocalTrack();
   overlay.tick(Date.now());
   runAutopilot();
   FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: devMode });
