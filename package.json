@@ -1,7 +1,7 @@
 {
   "name": "diluxone-fm",
   "private": true,
-  "description": "24/7 generative YouTube live stream from Mar de Aj\u00f3, starring Estelita",
+  "description": "24/7 generative YouTube live stream from Mar de Ajó, starring Estelita",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22.18"
@@ -16,7 +16,9 @@
     "dev": "node controller/simulate.ts",
     "control": "node controller/control.ts",
     "bench:brain": "node controller/bench.ts",
-    "eval:understanding": "node controller/eval-understanding.ts"
+    "eval:understanding": "node controller/eval-understanding.ts",
+    "coverage": "rm -rf coverage && NODE_V8_COVERAGE=coverage/raw/node npm test && COVERAGE=1 NODE_V8_COVERAGE=coverage/raw/node npm run e2e && npm run coverage:report",
+    "coverage:report": "node scripts/coverage-report.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.3.0",
@@ -29,6 +31,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@playwright/test": "1.64.1",
+    "monocart-coverage-reports": "3.0.0",
     "tone": "15.1.22"
   },
   "allowScripts": {

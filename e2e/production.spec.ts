@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import { REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
 
 let stack: Stack;

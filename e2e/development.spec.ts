@@ -1,6 +1,6 @@
 // Development mode (npm run dev): Laboratorio, with its emulated chat and the scene in its iframe, and the
 // operations production refuses: emulated messages, brain down, visits by hand, a fresh-stream reset.
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import { REAL_BRAIN, startStack, until, type Stack } from "./stack";
 
 let stack: Stack;
