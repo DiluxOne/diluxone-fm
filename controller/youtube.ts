@@ -7,13 +7,12 @@
 // list calls fit: with the default quota that is about one poll every 3.6 minutes (enough for 3-minute rounds);
 // a quota increase from Google makes it follow YouTube's own pollingIntervalMillis.
 import { EventEmitter } from "node:events";
-import type { ChatMessage, ChatSink, ChatSource } from "./chat.ts";
+import { BOT_NAME, type ChatMessage, type ChatSink, type ChatSource } from "./chat.ts";
 
 export const COSTS = { broadcasts: 1, list: 5, insert: 20 } as const;
 export const QUOTA_PER_DAY = 10_000;
 const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const BOT_NAME = "DiluxOne FM";
 const REPLY_MAX = 200;
 const DAY_MS = 86_400_000;
 

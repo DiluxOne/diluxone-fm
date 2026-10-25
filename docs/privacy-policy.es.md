@@ -51,6 +51,8 @@ La transmisión no está pensada para niños ni está marcada como contenido par
 
 Las respuestas en el chat, las decisiones sobre la escena y la música de la transmisión son generadas por inteligencia artificial y por algoritmos de música generativa. Pueden contener errores; no son la opinión de ninguna persona.
 
+Lo avisamos siempre a la vista: en la pantalla, debajo del logo, dice "radio con IA"; en el chat, las respuestas de la radio salen como "DiluxOne FM (IA)"; y la descripción del canal lo explica.
+
 ## YouTube y Google
 
 Al usar el chat de YouTube aceptás los [Términos del Servicio de YouTube](https://www.youtube.com/t/terms). YouTube y Google tratan tus datos según la [Política de Privacidad de Google](https://policies.google.com/privacy).
