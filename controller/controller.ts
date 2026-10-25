@@ -5,6 +5,7 @@
 import { EventEmitter } from "node:events";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
+import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
@@ -21,6 +22,7 @@ export type ControllerOptions = {
   maxPerHour: number;
   settings?: SettingsStore;
   usage?: UsageLog;
+  mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   log?: (line: string) => void;
 };
@@ -33,13 +35,14 @@ export type Controller = EventEmitter & {
   nextAt(): number;
   runNow(): void;
   brainStatus(): BrainStatus;
-  // Dev center only (npm run dev): never used on air.
+  mode: Mode;
+  // Development only (npm run dev); in production they throw.
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
   setWeather(weather: Omit<Weather, "type"> | null): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
-  // weather, and a reset command for the scene. The control center's settings are kept.
+  // weather, and a reset command for the scene. The control center's settings are kept. Development only.
   reset(): void;
   close(): void;
 };
@@ -69,6 +72,10 @@ export function logLine(report: RoundReport): string {
 export async function startController(options: ControllerOptions): Promise<Controller> {
   const events = new EventEmitter() as Controller;
   const log = options.log || ((line: string) => console.log(line));
+  const mode: Mode = options.mode ?? "production";
+  const devOnly = (what: string) => {
+    if (mode !== "development") throw new Error(`${what} is development only; this controller runs in production`);
+  };
   const store = options.settings || new SettingsStore({ defaults: { rounds: { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour } } });
   let current: Settings = store.get();
   let brain: BrainStatus = brainStatus(current, Date.now());
@@ -79,13 +86,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const socket = await startSceneSocket(
     options.wsPort,
     (send) => {
+      // First the mode: the scene turns its dev features on only when this says "development".
+      send({ type: "hello", mode });
       for (const message of runner.snapshot()) send(message);
       const reading = weatherOverride || weather?.last();
       if (reading) send(reading);
       send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
     },
-    // Dev mode only: what happens on the beach ("activity") and who controls what ("scene").
-    (report) => events.emit(report.type === "activity" ? "activity" : "scene", report),
+    // Development only: what happens on the beach ("activity") and who controls what ("scene").
+    (report) => {
+      if (mode === "development") events.emit(report.type === "activity" ? "activity" : "scene", report);
+    },
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
@@ -159,15 +170,24 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   schedule();
   checkBrain();
+  function useRealWeather() {
+    weatherOverride = null;
+    const reading = weather?.last();
+    if (reading) socket.broadcast(reading);
+  }
+
   const controller = Object.assign(events, {
     store,
+    mode,
     nextAt: () => nextAt,
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
     sendToScene(message) {
+      devOnly("sendToScene");
       socket.broadcast(message as SceneMessage);
     },
     setWeather(next) {
+      devOnly("setWeather");
       weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
@@ -177,11 +197,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
     reset() {
+      devOnly("reset");
       runner = createRunner();
       socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
       for (const message of runner.snapshot()) socket.broadcast(message);
       runner.refreshStatus();
-      controller.setWeather(null);
+      useRealWeather();
       schedule();
     },
     close() {

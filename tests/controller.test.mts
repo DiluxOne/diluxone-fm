@@ -21,7 +21,7 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
 
 test("dev controls: weather override, round settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const scene = await listen(PORT);
     await settle();
@@ -75,7 +75,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
             chat_reply: "Ganaron las olas.",
           },
         };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
 

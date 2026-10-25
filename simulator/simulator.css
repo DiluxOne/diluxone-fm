@@ -207,9 +207,12 @@ td { font-variant-numeric: tabular-nums; }
 
 /* Two modes of the same page: production hides the emulation, development hides production-only notes. */
 .mode-production .dev-only, .mode-development .prod-only { display: none !important; }
-.mode-tag { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); }
-.mode-development .mode-tag { border-color: var(--sun); color: var(--sun); }
-.mode-production .mode-tag { border-color: var(--ok); color: var(--ok); }
+/* The mode, big and colored, so nobody mistakes one for the other. */
+.mode-tag { font-size: 18px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 16px; border-radius: 8px; color: #111; background: var(--muted); }
+.mode-development .mode-tag { background: var(--sun); }
+.mode-production .mode-tag { background: var(--live); color: #fff; }
+.mode-production .topbar { border-bottom: 3px solid var(--live); }
+.mode-development .topbar { border-bottom: 3px solid var(--sun); }
 .tab-group { align-self: center; margin-left: 14px; padding-left: 14px; border-left: 1px solid var(--line); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
 .badge.hand { color: #ffb38a; }
 
