@@ -23,7 +23,8 @@
 
   const commands = {
     estelita_act: (m) => (ESTELITA_ACTIONS.includes(m.action) ? { action: m.action } : null),
-    estelita_state: (m) => (catalog.ESTELITA.includes(m.state) ? { state: m.state } : null),
+    // A state holds "a mano" until "auto" gives control back to the rounds and the autopilot.
+    estelita_state: (m) => (catalog.ESTELITA.includes(m.state) || m.state === "auto" ? { state: m.state } : null),
     life: (m) => (LIFE_KINDS.includes(m.kind) ? { kind: m.kind } : null),
     life_density: (m) => (inRange(m.value, 0, 2) ? { value: m.value } : null),
     life_clear: () => ({}),
@@ -45,6 +46,7 @@
       return { hour: m.hour, speed: m.speed };
     },
     music(m) {
+      if (m.auto === true) return { auto: true }; // back to the rounds and the autopilot
       const out = {};
       if (has(m, "genre")) {
         if (!catalog.GENRES.includes(m.genre)) return null;

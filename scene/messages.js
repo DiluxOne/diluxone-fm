@@ -50,7 +50,7 @@
       return { type: "track", title: m.title, number: m.number };
     },
     status(m) {
-      if (m.mode !== "normal" && m.mode !== "autopilot") return null;
+      if (m.mode !== "normal" && m.mode !== "autopilot" && m.mode !== "off") return null;
       return { type: "status", mode: m.mode };
     },
     weather(m) {

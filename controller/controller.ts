@@ -1,10 +1,14 @@
 // The round controller: reads a chat source, runs a round every ROUND_SECONDS, keeps the scene up to
-// date through the WebSocket and writes one JSON log line per round.
+// date through the WebSocket and writes one JSON log line per round. The control center's settings
+// (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
+// on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
+import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
+import type { UsageLog } from "./usage.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 
@@ -13,8 +17,10 @@ export type ControllerOptions = {
   sink: ChatSink;
   brain: Brain;
   wsPort: number;
-  roundSeconds: number;
+  roundSeconds: number; // defaults for a store created here; a given store wins
   maxPerHour: number;
+  settings?: SettingsStore;
+  usage?: UsageLog;
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   log?: (line: string) => void;
 };
@@ -23,21 +29,24 @@ export type RoundSettings = { roundSeconds: number; maxPerHour: number };
 
 export type Controller = EventEmitter & {
   runner: RoundRunner;
+  store: SettingsStore;
   nextAt(): number;
   runNow(): void;
-  // Dev center only (npm run simulate): never used on air.
+  brainStatus(): BrainStatus;
+  // Dev center only (npm run dev): never used on air.
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
   setWeather(weather: Omit<Weather, "type"> | null): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
-  // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, the
-  // initial settings, real weather, and a reset command for the scene.
+  // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
+  // weather, and a reset command for the scene. The control center's settings are kept.
   reset(): void;
   close(): void;
 };
 
-export const ROUND_SECONDS_RANGE = [5, 3600];
-export const MAX_PER_HOUR_RANGE = [1, 720];
+export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
+export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
+const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 
 export function logLine(report: RoundReport): string {
   return JSON.stringify({
@@ -47,9 +56,11 @@ export function logLine(report: RoundReport): string {
     received: report.accepted.length + report.dropped.length + report.greetings.length,
     accepted: report.accepted.length,
     greetings: report.greetings.length,
+    shown: report.shown?.length ?? 0,
     filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
     brain_ms: report.brainMs ?? null,
+    tokens: report.usage ? { out: report.usage.outputTokens, usd: report.usage.costUsd } : null,
     errors: report.errors ?? [],
     mode: report.mode,
   });
@@ -58,29 +69,43 @@ export function logLine(report: RoundReport): string {
 export async function startController(options: ControllerOptions): Promise<Controller> {
   const events = new EventEmitter() as Controller;
   const log = options.log || ((line: string) => console.log(line));
+  const store = options.settings || new SettingsStore({ defaults: { rounds: { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour } } });
+  let current: Settings = store.get();
+  let brain: BrainStatus = brainStatus(current, Date.now());
   let nextAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let weatherOverride: Weather | null = null;
-  const initialSettings: RoundSettings = { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour };
-  const settings: RoundSettings = { ...initialSettings };
 
-  const socket = await startSceneSocket(options.wsPort, (send) => {
-    for (const message of runner.snapshot()) send(message);
-    const reading = weatherOverride || weather?.last();
-    if (reading) send(reading);
-    send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
-  });
+  const socket = await startSceneSocket(
+    options.wsPort,
+    (send) => {
+      for (const message of runner.snapshot()) send(message);
+      const reading = weatherOverride || weather?.last();
+      if (reading) send(reading);
+      send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
+    },
+    // Dev mode only: what happens on the beach ("activity") and who controls what ("scene").
+    (report) => events.emit(report.type === "activity" ? "activity" : "scene", report),
+  );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink),
-      maxPerHour: settings.maxPerHour,
+      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay),
+      maxPerHour: current.rounds.maxPerHour,
+      policy: () => ({
+        brainOn: brain.on,
+        onScreen: current.onScreen,
+        blockedAuthors: current.moderation.blockedAuthors,
+        blockedWords: current.moderation.blockedWords,
+      }),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
       log(logLine(report));
+      options.usage?.record(report);
       events.emit("report", report);
+      if (options.usage) events.emit("usage", options.usage.today());
     });
     return fresh;
   }
@@ -94,12 +119,32 @@ export async function startController(options: ControllerOptions): Promise<Contr
         });
   options.chat.start((message) => runner.receive(message));
 
+  // Claude on or off right now: by hand, by an override, or by the schedule.
+  function checkBrain() {
+    const next = brainStatus(current, Date.now());
+    const changed = JSON.stringify(next) !== JSON.stringify(brain);
+    brain = next;
+    runner.refreshStatus();
+    if (changed) events.emit("brain", brain);
+  }
+  const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
+
+  store.on("change", (next: Settings) => {
+    const before = current;
+    current = next;
+    if (next.rounds.maxPerHour !== before.rounds.maxPerHour) runner.setMaxPerHour(next.rounds.maxPerHour);
+    if (next.rounds.roundSeconds !== before.rounds.roundSeconds) schedule();
+    checkBrain();
+    events.emit("settings", next);
+  });
+
   function schedule() {
     clearTimeout(timer);
-    nextAt = Date.now() + settings.roundSeconds * 1000;
-    socket.broadcast({ type: "next_round", seconds: settings.roundSeconds });
+    const seconds = current.rounds.roundSeconds;
+    nextAt = Date.now() + seconds * 1000;
+    socket.broadcast({ type: "next_round", seconds });
     events.emit("next", nextAt);
-    timer = setTimeout(tick, settings.roundSeconds * 1000);
+    timer = setTimeout(tick, seconds * 1000);
   }
 
   async function tick() {
@@ -113,9 +158,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   schedule();
+  checkBrain();
   const controller = Object.assign(events, {
+    store,
     nextAt: () => nextAt,
     runNow: () => void tick(),
+    brainStatus: () => ({ ...brain }),
     sendToScene(message) {
       socket.broadcast(message as SceneMessage);
     },
@@ -125,29 +173,20 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (reading) socket.broadcast(reading);
     },
     configure(next) {
-      const inRange = (v: number, [min, max]: number[]) => Number.isInteger(v) && v >= min && v <= max;
-      if (next.roundSeconds !== undefined && !inRange(next.roundSeconds, ROUND_SECONDS_RANGE)) throw new RangeError("roundSeconds");
-      if (next.maxPerHour !== undefined && !inRange(next.maxPerHour, MAX_PER_HOUR_RANGE)) throw new RangeError("maxPerHour");
-      if (next.maxPerHour !== undefined) {
-        settings.maxPerHour = next.maxPerHour;
-        runner.setMaxPerHour(next.maxPerHour);
-      }
-      if (next.roundSeconds !== undefined) {
-        settings.roundSeconds = next.roundSeconds;
-        schedule();
-      }
+      store.update({ rounds: next });
     },
-    settings: () => ({ ...settings }),
+    settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
     reset() {
-      Object.assign(settings, initialSettings);
       runner = createRunner();
       socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
       for (const message of runner.snapshot()) socket.broadcast(message);
+      runner.refreshStatus();
       controller.setWeather(null);
       schedule();
     },
     close() {
       clearTimeout(timer);
+      clearInterval(brainTimer);
       weather?.stop();
       options.chat.stop();
       socket.close();

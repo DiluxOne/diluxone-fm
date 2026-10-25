@@ -28,6 +28,10 @@
     track: { number: 1, title: TITLES[0] },
     nextTrackAt: 0,
     fade: { from: null, to: null, start: 0 },
+    // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
+    manual: { estelita: null, music: null },
+    external: { scene: null, music: null }, // the latest from rounds or the autopilot, to go back to
+    clock: { hour: null, speed: 1 },
   };
 
   const canvas = document.getElementById("canvas");
@@ -47,6 +51,16 @@
   fit();
 
   // ---- applying changes --------------------------------------------------------------------------------
+
+  // A change from a round or the autopilot: remembered, and bent to whatever the dev center holds "a mano".
+  function applyExternal(change) {
+    if (change.scene) state.external.scene = change.scene;
+    if (change.music) state.external.music = change.music;
+    const held = { ...change };
+    if (held.scene && state.manual.estelita) held.scene = { ...held.scene, estelita: state.manual.estelita };
+    if (held.music && state.manual.music) held.music = state.manual.music;
+    apply(held);
+  }
 
   function apply(change) {
     if (change.scene) {
@@ -78,7 +92,8 @@
   }
 
   function autopilotActive() {
-    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot");
+    // "autopilot" is Claude failing (with the siesta note); "off" is Claude switched off on purpose.
+    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off");
   }
 
   function runAutopilot() {
@@ -87,12 +102,12 @@
     const key = JSON.stringify(proposal);
     if (key === state.lastAutopilot) return;
     state.lastAutopilot = key;
-    apply(proposal);
+    applyExternal(proposal);
   }
 
   function onMessage(m) {
     if (m.type === "round") {
-      apply(m);
+      applyExternal(m);
       overlay.round(m.round, m.screen);
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
@@ -128,8 +143,13 @@
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
-    else if (m.command === "estelita_state") apply({ scene: scene({ estelita: m.state }) });
-    else if (m.command === "life") FM.life.trigger(m.kind);
+    else if (m.command === "estelita_state") {
+      // "a mano" holds until "auto"; then the latest round or autopilot state comes back.
+      state.manual.estelita = m.state === "auto" ? null : m.state;
+      const back = state.external.scene ? state.external.scene.estelita : t.estelita;
+      apply({ scene: scene({ estelita: state.manual.estelita || back }) });
+      FM.activity.emit({ kind: "estelita_state", state: state.manual.estelita, manual: Boolean(state.manual.estelita) });
+    } else if (m.command === "life") FM.life.trigger(m.kind);
     else if (m.command === "life_density") FM.life.setDensity(m.value);
     else if (m.command === "life_clear") FM.life.clear();
     else if (m.command === "scene") {
@@ -139,17 +159,43 @@
       apply({ scene: scene(s) });
     } else if (m.command === "clock") {
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
+      state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
       overlay.tick(Date.now());
       runAutopilot();
+      FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
     } else if (m.command === "music") {
-      const s = {};
-      for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
-      apply({ music: tune(s) });
+      if (m.auto) {
+        state.manual.music = null;
+        if (state.external.music) apply({ music: state.external.music });
+      } else {
+        const s = {};
+        for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
+        state.manual.music = tune(s);
+        apply({ music: state.manual.music });
+      }
+      FM.activity.emit({ kind: "music", ...(state.manual.music || {}), manual: Boolean(state.manual.music) });
     } else if (m.command === "next_track") nextLocalTrack();
     else if (m.command === "reset") freshStream();
     else if (m.command === "mute") setMuted(m.muted);
+    reportControl();
   }
+
+  // Dev center only: who is in control of Estelita, the music and the clock, and what happens on the beach,
+  // sent back to the controller so the page can show it.
+  let sendToController = () => {};
+  function reportControl() {
+    if (!devMode) return;
+    const t = state.target;
+    sendToController({
+      type: "scene_state",
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita },
+      music: { manual: Boolean(state.manual.music), genre: t.genre, vibe: t.vibe, bpm: t.bpm },
+      clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
+      mode: state.mode,
+    });
+  }
+  if (devMode) FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text }));
 
   // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
   // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
@@ -163,7 +209,9 @@
     state.mode = "normal";
     state.autopilotEnabled = true;
     state.lastAutopilot = "";
-    apply(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    state.manual = { estelita: null, music: null };
+    state.clock = { hour: null, speed: 1 };
+    applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
     setTrack(1, TITLES[0]);
     overlay.tick(Date.now());
   }
@@ -304,6 +352,13 @@
   setTrack(state.track.number, state.track.title);
   overlay.tick(Date.now());
   runAutopilot();
-  FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: devMode });
+  const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, (connected) => {
+    onConnection(connected);
+    if (connected) reportControl();
+  }, { dev: devMode });
+  if (devMode) {
+    sendToController = link.send;
+    setInterval(reportControl, 5000); // the round or the autopilot may have changed things meanwhile
+  }
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

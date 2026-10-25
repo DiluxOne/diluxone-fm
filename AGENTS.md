@@ -44,6 +44,16 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
 - The bot never answers message by message: one reply per round, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
 - The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized requests, so a crowd costs the same as a few viewers.
+- Viewer messages reach the screen only in the categories the control center enables (greetings; kind messages and dedications picked by the brain), and only as the author's own words that passed the filter.
+
+## Control center
+
+- One app in two modes (`docs/SPEC.md` 4.5): production has only the key controls; development adds the emulation. Production never exposes emulation or scene commands.
+- Claude can be switched off by hand, by schedule or by a temporary exception, to save the subscription. Off means no `claude -p` calls at all; the scene runs on its own without the "siesta" note, which is only for failures.
+- Settings live in a JSON file outside the repo, are validated on every change and apply live, without a restart. A new stream keeps them.
+- The usage meter keeps only daily counts (rounds, tokens, API-equivalent cost, latency), never the chat.
+- In development every control gives visible feedback (what it does, a busy state, the scene's activity), and Estelita's state or the music chosen by hand hold until "Automático".
+- The control server listens on `127.0.0.1` only; remote access goes through Cloudflare Tunnel + Access, checked in the server's `authorize` hook.
 
 ## Security
 

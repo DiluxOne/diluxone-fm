@@ -55,7 +55,7 @@ test("rejects anything that is not a known message", () => {
   assert.equal(messages.validate(null), null);
   assert.equal(messages.validate("round"), null);
   assert.equal(messages.validate({ type: "exec", cmd: "rm -rf /" }), null);
-  assert.equal(messages.validate({ type: "status", mode: "off" }), null);
+  assert.equal(messages.validate({ type: "status", mode: "sleeping" }), null);
   assert.equal(messages.validate({ type: "toString" }), null);
 });
 
@@ -78,6 +78,8 @@ test("track and status", () => {
   });
   assert.equal(messages.validate({ type: "track", title: "x".repeat(49), number: 1 }), null);
   assert.deepEqual(messages.validate({ type: "status", mode: "autopilot" }), { type: "status", mode: "autopilot" });
+  // Claude switched off on purpose: the scene runs on its own, without the siesta note.
+  assert.deepEqual(messages.validate({ type: "status", mode: "off" }), { type: "status", mode: "off" });
 });
 
 test("next round countdown", () => {

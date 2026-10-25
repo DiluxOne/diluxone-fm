@@ -35,27 +35,36 @@ export function isGreeting(text: string): boolean {
   return GREETING.test(normalize(text));
 }
 
-function reasonFor(text: string, author: string, blocked: ReadonlySet<string>): DropReason | null {
+function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {
   if (blocked.has(author.toLowerCase())) return "blocked";
   if (!text) return "empty";
   if (LINK.test(text)) return "link";
   const plain = normalize(text);
+  if (words && words.test(plain)) return "blocked";
   if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
+}
+
+// The control center's blocked words, as one whole-word pattern over text without accents.
+function wordPattern(words: readonly string[]): RegExp | null {
+  const clean = words.map((w) => normalize(w.trim()).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).filter(Boolean);
+  return clean.length ? new RegExp(`(^|[^\\p{L}\\p{N}])(${clean.join("|")})(?=$|[^\\p{L}\\p{N}])`, "u") : null;
 }
 
 export function filterMessages(
   messages: ChatMessage[],
   blocked: ReadonlySet<string> = new Set(),
+  blockedWords: readonly string[] = [],
 ): { accepted: ChatMessage[]; dropped: Dropped[] } {
   const accepted: ChatMessage[] = [];
   const dropped: Dropped[] = [];
   const voted = new Set<string>();
   const blockedLower = new Set([...blocked].map((a) => a.toLowerCase()));
+  const words = wordPattern(blockedWords);
 
   for (const message of messages) {
     const text = message.text.trim().slice(0, TEXT_MAX);
-    const reason = reasonFor(text, message.author, blockedLower);
+    const reason = reasonFor(text, message.author, blockedLower, words);
     if (reason) {
       dropped.push({ message, reason });
       continue;

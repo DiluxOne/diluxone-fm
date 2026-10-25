@@ -19,6 +19,26 @@ export interface ChatSink {
   send(text: string): Promise<void> | void;
 }
 
+// Production until YouTube is plugged in: no messages arrive, and replies only go to the log.
+export class PendingYouTubeChat extends EventEmitter implements ChatSource, ChatSink {
+  #log: (line: string) => void;
+
+  constructor(log: (line: string) => void = console.log) {
+    super();
+    this.#log = log;
+  }
+
+  start(): void {
+    this.#log("chat: YouTube is not connected yet (docs/SPEC.md 4.4); no messages will arrive");
+  }
+
+  stop(): void {}
+
+  send(text: string): void {
+    this.#log(`chat: reply not sent, YouTube is not connected: ${text}`);
+  }
+}
+
 // A chat that lives in memory: the simulator page posts viewer messages into it and reads the
 // bot's replies back from its events ("message" and "reply").
 export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink {

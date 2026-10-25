@@ -1,0 +1,112 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DEFAULTS, SettingsStore, brainStatus, mergeSettings, validateSettings } from "../controller/settings.ts";
+
+// Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
+const ar = (iso: string) => Date.parse(`${iso}-03:00`);
+const withBrain = (brain: Record<string, unknown>) => mergeSettings(DEFAULTS, { brain } as any);
+
+test("the defaults are valid", () => {
+  assert.equal(validateSettings(DEFAULTS).ok, true);
+});
+
+test("rejects bad values with a reason", () => {
+  const bad = (patch: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, patch as any));
+    assert.equal(r.ok, false, JSON.stringify(patch));
+  };
+  bad({ rounds: { roundSeconds: 1 } });
+  bad({ rounds: { maxPerHour: 0 } });
+  bad({ rounds: { repliesPerDay: -1 } });
+  bad({ brain: { schedule: { windows: [{ days: [7], from: "10:00", to: "12:00" }] } } });
+  bad({ brain: { schedule: { windows: [{ days: [], from: "10:00", to: "12:00" }] } } });
+  bad({ brain: { schedule: { windows: [{ days: [1], from: "25:00", to: "12:00" }] } } });
+  bad({ brain: { schedule: { windows: [{ days: [1], from: "24:00", to: "12:00" }] } } });
+  bad({ brain: { enabled: "yes" } });
+  bad({ onScreen: { greetings: 1 } });
+  bad({ moderation: { blockedWords: ["x".repeat(61)] } });
+});
+
+test("a patch only changes what it names", () => {
+  const next = mergeSettings(DEFAULTS, { rounds: { maxPerHour: 60 }, onScreen: { dedications: true } } as any);
+  assert.equal(next.rounds.maxPerHour, 60);
+  assert.equal(next.rounds.roundSeconds, DEFAULTS.rounds.roundSeconds);
+  assert.equal(next.onScreen.dedications, true);
+  assert.equal(next.onScreen.greetings, DEFAULTS.onScreen.greetings);
+  assert.deepEqual(next.brain, DEFAULTS.brain);
+});
+
+test("Claude off by hand wins over everything", () => {
+  const s = withBrain({ enabled: false, override: { on: true, until: ar("2026-10-24T23:00") } });
+  assert.deepEqual(brainStatus(s, ar("2026-10-24T20:00")), { on: false, reason: "manual" });
+});
+
+test("without a schedule, Claude is always on", () => {
+  assert.equal(brainStatus(DEFAULTS, ar("2026-10-24T04:00")).on, true);
+  assert.equal(brainStatus(DEFAULTS, ar("2026-10-24T04:00")).reason, "always");
+});
+
+test("schedule windows in Argentina time, including the end of the day", () => {
+  const s = withBrain({ schedule: { enabled: true, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] } });
+  const at = (t: string) => brainStatus(s, ar(t));
+  assert.equal(at("2026-10-24T17:59").on, false);
+  assert.equal(at("2026-10-24T18:00").on, true);
+  assert.equal(at("2026-10-24T23:59").on, true);
+  assert.equal(at("2026-10-25T00:00").on, false);
+  assert.equal(at("2026-10-24T17:00").reason, "schedule");
+  // When it changes next: on at 18:00, off at midnight.
+  assert.equal(at("2026-10-24T17:00").until, ar("2026-10-24T18:00"));
+  assert.equal(at("2026-10-24T20:00").until, ar("2026-10-25T00:00"));
+});
+
+test("a window that crosses midnight belongs to the day it starts", () => {
+  // Fridays 22:00 to 02:00: on Friday night and the first two hours of Saturday, not Saturday night.
+  const s = withBrain({ schedule: { enabled: true, windows: [{ days: [5], from: "22:00", to: "02:00" }] } });
+  const at = (t: string) => brainStatus(s, ar(t)).on;
+  assert.equal(at("2026-10-23T21:59"), false);
+  assert.equal(at("2026-10-23T22:30"), true);
+  assert.equal(at("2026-10-24T01:59"), true);
+  assert.equal(at("2026-10-24T02:00"), false);
+  assert.equal(at("2026-10-24T23:00"), false);
+});
+
+test("an override lasts until its time and then the schedule takes back", () => {
+  const schedule = { enabled: true, windows: [{ days: [6], from: "18:00", to: "24:00" }] };
+  const on = withBrain({ schedule, override: { on: true, until: ar("2026-10-24T12:00") } });
+  assert.deepEqual(brainStatus(on, ar("2026-10-24T10:00")), { on: true, reason: "override", until: ar("2026-10-24T12:00") });
+  assert.equal(brainStatus(on, ar("2026-10-24T12:00")).on, false);
+  assert.equal(brainStatus(on, ar("2026-10-24T12:00")).reason, "schedule");
+
+  const off = withBrain({ schedule, override: { on: false, until: ar("2026-10-24T21:00") } });
+  assert.equal(brainStatus(off, ar("2026-10-24T19:00")).on, false);
+  assert.equal(brainStatus(off, ar("2026-10-24T19:00")).reason, "override");
+  assert.equal(brainStatus(off, ar("2026-10-24T21:00")).on, true);
+});
+
+test("the store saves to its file, validates and announces changes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-"));
+  const file = path.join(dir, "settings.json");
+  const store = new SettingsStore({ file });
+  const seen: number[] = [];
+  store.on("change", (s) => seen.push(s.rounds.maxPerHour));
+  store.update({ rounds: { maxPerHour: 30 } });
+  assert.deepEqual(seen, [30]);
+  assert.throws(() => store.update({ rounds: { maxPerHour: 0 } }));
+  assert.equal(store.get().rounds.maxPerHour, 30);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rounds.maxPerHour, 30);
+
+  // A new store reads it back; a broken file falls back to the defaults instead of crashing.
+  assert.equal(new SettingsStore({ file }).get().rounds.maxPerHour, 30);
+  fs.writeFileSync(file, "{ not json");
+  assert.deepEqual(new SettingsStore({ file }).get(), DEFAULTS);
+});
+
+test("a store without a file lives in memory, with its own defaults", () => {
+  const store = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
+  assert.equal(store.get().rounds.roundSeconds, 30);
+  store.update({ brain: { enabled: false } });
+  assert.equal(store.get().brain.enabled, false);
+});

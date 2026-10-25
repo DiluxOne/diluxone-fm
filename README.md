@@ -28,22 +28,38 @@ npm run fake-round -- --every 20 --autopilot # also shows "Estelita está de sie
 
 If you change a port, pass the WebSocket URL to the scene: `?ws=ws://127.0.0.1:<port>`.
 
-## Dev center
+## Control center
 
-Emulates the YouTube chat and an audience, runs the real rounds with the real brain (`claude -p` with the subscription you are logged in with) and lets you drive everything on the beach by hand. Needs Node 22.18+ and the `claude` CLI logged in.
+One app, two modes. Needs Node 22.18+ and the `claude` CLI logged in.
 
 ```bash
-npm run dev            # open http://localhost:8182 (npm run simulate does the same)
+npm run dev            # development: open http://localhost:8182 (npm run simulate does the same)
+npm run control        # production-like: open http://localhost:8083, as it will run on the VM
 ```
 
+Both have the control tabs:
+
+- **Estado:** the last round in detail (what Claude received, what it filtered and decided, tokens) and the history.
+- **Claude:** switch it on or off, a temporary exception ("Prender 1 hora", "Apagar 8 horas"), a weekly schedule in Argentina time, the round length and caps, and today's usage (tokens read and written, API-equivalent cost, latency). With Claude off nothing is spent: the radio runs on its own and greetings still show.
+- **En pantalla:** which viewer messages may appear: greetings (free), kind messages for Estelita and dedications (picked by Claude).
+- **Moderación:** blocked users and words.
+- **Resumen:** the last 7 days, without storing the chat.
+
+Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
+
+Development adds the emulation:
+
 - On the right, the live chat exactly as YouTube would show it: write as anyone ("Otra persona" picks another viewer).
-- Under the video, the round status with "Ronda ahora" and "Empezar transmisión nueva" (asks once, then clears the chat, the rounds and everything emulated, as if a new stream started), then the settings in tabs:
-  - **Emular audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
-  - **Claude y rondas:** round length, hourly cap, "Simular caída de Claude" (after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back), the last round in detail and the history.
-  - **Estelita**, **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, next track, mute).
+- Under the video, the round status with badges (Claude on/off and why, autopilot, who controls Estelita, the music and the clock), "Ronda ahora" and "Empezar transmisión nueva" (asks once, then clears the chat, the rounds and everything emulated, as if a new stream started; the settings stay), and one line with the latest activity on the beach.
+- After "Emular":
+  - **Audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
+  - **Estelita:** actions (each button says what it does) and states that hold "a mano" until "Automático".
+  - **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, "Automático", next track, mute).
+- Every button gives feedback (a busy state and a toast), and the scene reports what happens ("Pasa un perro suelto (labrador) →", "Estelita ladró") in the activity feed of the Estado tab.
+- "Simular caída de Claude" (Claude tab): after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back.
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
 - Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour unless you raise the cap.
-- Ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20).
+- Development ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20). Production-like: `FM_SCENE_PORT` (8080), `FM_WS_PORT` (8081), `FM_CONTROL_PORT` (8083), `FM_DATA_DIR`, `FM_SPAWN_SCENE=0` when the scene runs as its own service.
 
 ## Test stream with OBS
 

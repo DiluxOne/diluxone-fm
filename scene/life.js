@@ -34,6 +34,8 @@
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   const pick = (rnd, list) => list[Math.floor(rnd() * list.length)];
+  // What happens on the beach, for the dev center's activity feed (scene/activity.js).
+  const report = (event) => FM.activity && FM.activity.emit(event);
   const lerp = (a, b, k) => a + (b - a) * k;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -94,6 +96,7 @@
       const canGreet = !dogInfo.asleep && style !== "jog" && t - lastGreet > 50000 && !entities.some((e) => e.greet);
       if (greets === true || (greets === undefined && canGreet && rnd() < 0.42)) person.greet = { state: "walking", stopGap: 90 + rnd() * 80, since: 0 };
       entities.push(person);
+      report({ kind: "person", style, dir, greets: Boolean(person.greet) });
       if (style === "leash") entities.push(makeDog(t, env, { owner: person }));
     }
 
@@ -114,9 +117,11 @@
     }
 
     function makeDog(t, env, extra) {
-      const breed = FM.estelita.BREEDS[pick(rnd, Object.keys(FM.estelita.BREEDS))];
+      const breedKey = pick(rnd, Object.keys(FM.estelita.BREEDS));
+      const breed = FM.estelita.BREEDS[breedKey];
       const owner = extra && extra.owner;
       const dir = owner ? owner.dir : rnd() < 0.5 ? 1 : -1;
+      if (!owner) report({ kind: "dog", breed: breedKey, dir, leashed: false });
       const running = !owner && rnd() < 0.35;
       const ms = running ? DOG_RUN_MS : DOG_WALK_MS;
       const lane = owner ? Math.min(owner.y + 8, LANE_BOTTOM) : laneY(t, env, 640, running);
@@ -256,6 +261,7 @@
         });
       }
       entities.push(group);
+      report({ kind: "birds", species: kind });
     }
 
     function schedule(kind, t, env) {
@@ -334,6 +340,7 @@
             g.state = "waiting";
             g.since = t;
             lastGreet = t;
+            report({ kind: "greet", phase: "waiting" });
           }
         }
         if (g.state === "waiting" || g.state === "petting" || g.state === "bye") speed = 0;
@@ -343,6 +350,7 @@
             g.state = "petting";
             g.since = t;
             g.petFor = 3500 + rnd() * 3500;
+            report({ kind: "greet", phase: "petting" });
           } else if (t - g.since > 9000) {
             g.state = "bye";
             g.since = t;
@@ -533,7 +541,10 @@
     function updateFisherman(t, env) {
       const pier = FM.beach.pier;
       const wanted = pier && typeof pier.at === "function" && (env.period === "dawn" || (env.period === "day" && fisherman) || t < forceFisherman);
-      if (wanted && !fisherman) fisherman = { along: 0.35 + rnd() * 0.3, human: FM.human.create({ ...FM.human.randomLook(rnd, false), hat: "cap", shorts: false, sleeves: "long" }), cast: 0, nextCast: t + 20000 + rnd() * 40000, since: t };
+      if (wanted && !fisherman) {
+        fisherman = { along: 0.35 + rnd() * 0.3, human: FM.human.create({ ...FM.human.randomLook(rnd, false), hat: "cap", shorts: false, sleeves: "long" }), cast: 0, nextCast: t + 20000 + rnd() * 40000, since: t };
+        report({ kind: "fisherman" });
+      }
       if (!wanted || (fisherman && env.period === "day" && t > forceFisherman && t - fisherman.since > 600000)) fisherman = null;
       if (fisherman && t > fisherman.nextCast) {
         fisherman.castAt = t;
@@ -829,6 +840,7 @@
         entities.length = 0;
         fisherman = null;
         forceFisherman = 0;
+        report({ kind: "clear" });
       },
     };
     live = api;
