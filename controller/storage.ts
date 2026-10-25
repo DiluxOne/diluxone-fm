@@ -10,7 +10,7 @@ import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, t
 import { SecurityLog } from "./security.ts";
 import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
 import { AuditRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
-import { argentinaDate, requestLabel, type DayStats } from "./usage.ts";
+import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
 export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
@@ -45,7 +45,10 @@ export type RoundRecord = {
   usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number };
 };
 
-export type RoundRow = {
+// A round as the backoffice reads it (Registros). chatReply and input are always null: the bot's reply and what
+// Claude received carry chat text and handles, and rounds never keep YouTube user data (only security events
+// do, for 30 days at most).
+export type RoundRecord = {
   id: number;
   at: number;
   time: string;
@@ -53,21 +56,25 @@ export type RoundRow = {
   round: number | null;
   skipped: string | null;
   mode: string;
+  outcome: "ok" | "skipped" | "error";
+  summary: string;
   messages: number;
   valid: number;
-  greetings: number;
   filtered: number;
+  greetings: number;
   filteredBy: Record<string, number>;
   brainMs: number | null;
+  outputTokens: number;
   costUsd: number;
-  outcome: string;
-};
-export type RoundDetail = RoundRow & {
-  groups: { label: string; votes: number; applied: boolean }[];
-  decision: { scene: unknown; music: unknown; screen: string; trackTitle?: string } | null;
-  errors: string[];
   tokens: { input: number; output: number; cacheRead: number; cacheCreation: number };
+  screen: string | null;
+  chatReply: null;
+  input: null;
+  decision: { scene: unknown; music: unknown; screen: string; trackTitle?: string } | null;
+  groups: { label: string; votes: number; applied: boolean }[];
+  errors: string[];
 };
+export const OUTCOMES = ["ok", "skipped", "error"] as const;
 
 const SKIPPED: Record<string, string> = {
   "no-requests": "sin pedidos válidos",
@@ -79,13 +86,23 @@ export type AuditEntry = { at?: number; actor: string; action: string; target?: 
 export type AuditRow = { id: number; at: number; time: string; actor: string; action: string; target: string | null; ip: string | null; details: Record<string, unknown> };
 export type Backup = { file: string; at: number; bytes: number };
 
-const emptyCounts = () => ({
-  rounds: 0, brainCalls: 0, brainErrors: 0, rejected: 0, skippedCap: 0, skippedOff: 0,
-  messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: {} as Record<string, number>,
-  inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0, brainMs: 0,
-  security: { total: 0, bySeverity: {} as Record<string, number>, byType: {} as Record<string, number> },
-});
-export type DayCounts = ReturnType<typeof emptyCounts>;
+export type StatsDay = DayStats & { security: { total: number; bySeverity: Record<string, number>; byType: Record<string, number> } };
+
+// Adds days up: numbers are summed and maps of numbers are merged key by key (works for any new field).
+export function sumDays(days: Record<string, any>[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  const add = (target: Record<string, any>, source: Record<string, any>) => {
+    for (const [key, value] of Object.entries(source)) {
+      if (key === "date") continue;
+      if (typeof value === "number") target[key] = (target[key] || 0) + value;
+      else if (value && typeof value === "object" && !Array.isArray(value)) add((target[key] ??= {}), value);
+    }
+  };
+  for (const d of days) add(out, d);
+  if (typeof out.costUsd === "number") out.costUsd = Math.round(out.costUsd * 1e6) / 1e6;
+  return out;
+}
+
 
 export class Storage {
   readonly db: Db;
@@ -159,79 +176,64 @@ export class Storage {
     });
   }
 
-  #roundRow(row: any): RoundRow {
+  #roundRow(row: any): RoundRecord {
     const decision = parse(row.decision);
     const errors: string[] = parse(row.errors);
-    const outcome = row.skipped ? SKIPPED[row.skipped] || row.skipped : errors.length ? `descartada: ${errors.join("; ")}` : decision?.screen || "—";
+    const outcome = row.skipped ? "skipped" : errors.length ? "error" : "ok";
+    const summary = row.skipped ? SKIPPED[row.skipped] || row.skipped : errors.length ? `descartada: ${errors.join("; ")}` : decision?.screen || "—";
     return {
       id: row.id, at: row.at, time: argentinaTime(row.at), day: row.day, round: row.round, skipped: row.skipped, mode: row.mode,
-      messages: row.messages, valid: row.valid, greetings: row.greetings, filtered: row.filtered, filteredBy: parse(row.filtered_by),
-      brainMs: row.brain_ms, costUsd: row.cost_usd, outcome,
+      outcome, summary,
+      messages: row.messages, valid: row.valid, filtered: row.filtered, greetings: row.greetings, filteredBy: parse(row.filtered_by),
+      brainMs: row.brain_ms, outputTokens: row.output_tokens, costUsd: row.cost_usd,
+      tokens: { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheCreation: row.cache_creation_tokens },
+      screen: decision?.screen ?? null, chatReply: null, input: null, decision, groups: parse(row.groups), errors,
     };
   }
 
-  rounds(q: PageQuery, now = Date.now()): Page<RoundRow> {
+  rounds(q: PageQuery & { outcome?: string; q?: string }, now = Date.now()): Page<RoundRecord> {
     const range = parseRange(q, now);
+    if (q.outcome && !(OUTCOMES as readonly string[]).includes(q.outcome)) throw new RangeError(`outcome: one of ${OUTCOMES.join(", ")}`);
     const { page, pageSize, offset } = paging(q);
+    const filter = { ...range, outcome: (q.outcome as RoundRecord["outcome"]) || null, text: q.q ? q.q.slice(0, 100) : null };
     return {
       from: range.from, to: range.to, page, pageSize,
-      total: this.#rounds.count(range),
-      items: this.#rounds.list(range, { limit: pageSize, offset }).map((r) => this.#roundRow(r)),
+      total: this.#rounds.count(filter),
+      items: this.#rounds.list(filter, { limit: pageSize, offset }).map((r) => this.#roundRow(r)),
     };
   }
 
-  round(id: number): RoundDetail | null {
+  round(id: number): RoundRecord | null {
     const row = this.#rounds.get(id);
-    if (!row) return null;
-    return {
-      ...this.#roundRow(row),
-      groups: parse(row.groups),
-      decision: parse(row.decision),
-      errors: parse(row.errors),
-      tokens: { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheCreation: row.cache_creation_tokens },
-    };
+    return row ? this.#roundRow(row) : null;
   }
 
-  // ---- per-day aggregates (from rounds and security events) ------------------------------------------
+  // ---- per-day stats (the daily summary, plus security counts) --------------------------------------
 
-  stats(q: { from?: string; to?: string; month?: string }, now = Date.now()): { from: string; to: string; days: (DayCounts & { day: string })[]; totals: DayCounts } {
+  // Every day of the range (empty days with zeros), the totals, and the top requests of the whole range.
+  stats(q: { from?: string; to?: string; month?: string }, now = Date.now()): { from: string; to: string; days: StatsDay[]; totals: Omit<StatsDay, "date">; top: { label: string; votes: number }[] } {
     const range = parseRange(q, now);
-    const byDay = new Map<string, DayCounts>();
-    for (let t = range.startMs; t < range.endMs; t += DAY_MS) byDay.set(argentinaDate(t + 3_600_000), emptyCounts());
-    const totals = emptyCounts();
-    const add = (target: DayCounts, row: any) => {
-      const called = row.round !== null && !row.skipped;
-      const errors: string[] = parse(row.errors);
-      target.rounds += called ? 1 : 0;
-      target.brainCalls += called ? 1 : 0;
-      target.brainErrors += called && errors.length ? 1 : 0;
-      target.rejected += called && errors.length && !row.decision ? 1 : 0;
-      target.skippedCap += row.skipped === "hourly-cap" ? 1 : 0;
-      target.skippedOff += row.skipped === "brain-off" ? 1 : 0;
-      target.messages += row.messages;
-      target.valid += row.valid;
-      target.greetings += row.greetings;
-      target.filtered += row.filtered;
-      for (const [reason, n] of Object.entries(parse(row.filtered_by) as Record<string, number>)) target.filteredBy[reason] = (target.filteredBy[reason] || 0) + n;
-      target.inputTokens += row.input_tokens;
-      target.outputTokens += row.output_tokens;
-      target.cacheReadTokens += row.cache_read_tokens;
-      target.cacheCreationTokens += row.cache_creation_tokens;
-      target.costUsd = Math.round((target.costUsd + row.cost_usd) * 1e6) / 1e6;
-      target.brainMs += row.brain_ms || 0;
-    };
-    for (const row of this.#rounds.all(range)) {
-      add(byDay.get(row.day)!, row);
-      add(totals, row);
-    }
+    const security = new Map<string, StatsDay["security"]>();
     for (const e of this.security.countsByDay(range)) {
-      for (const target of [byDay.get(e.day)!, totals]) {
-        target.security.total += e.n;
-        target.security.byType[e.type] = (target.security.byType[e.type] || 0) + e.n;
-        target.security.bySeverity[e.severity] = (target.security.bySeverity[e.severity] || 0) + e.n;
-      }
+      const s = security.get(e.day) || { total: 0, bySeverity: {}, byType: {} };
+      s.total += e.n;
+      s.byType[e.type] = (s.byType[e.type] || 0) + e.n;
+      s.bySeverity[e.severity] = (s.bySeverity[e.severity] || 0) + e.n;
+      security.set(e.day, s);
     }
-    return { from: range.from, to: range.to, days: [...byDay].map(([day, c]) => ({ day, ...c })), totals };
+    const store = this.dailyStore();
+    const days: StatsDay[] = [];
+    for (let t = range.startMs; t < range.endMs; t += DAY_MS) {
+      const date = argentinaDate(t + 3_600_000);
+      const saved = store.load(date);
+      days.push({ ...emptyDay(date), ...(saved || {}), date, security: security.get(date) || { total: 0, bySeverity: {}, byType: {} } });
+    }
+    const totals = sumDays(days);
+    const top = Object.entries((totals.requests || {}) as Record<string, number>)
+      .map(([label, votes]) => ({ label, votes }))
+      .sort((a, b) => b.votes - a.votes || a.label.localeCompare(b.label))
+      .slice(0, 10);
+    return { from: range.from, to: range.to, days, totals, top };
   }
 
   // ---- daily summary (controller/usage.ts) -----------------------------------------------------------

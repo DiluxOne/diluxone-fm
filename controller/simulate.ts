@@ -18,6 +18,7 @@ import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
+import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 
@@ -67,6 +68,7 @@ const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), 
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.

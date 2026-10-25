@@ -6,36 +6,38 @@ import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Rang
 import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate } from "./usage.ts";
 
-export type Severity = "info" | "low" | "medium" | "high" | "critical";
-export const SEVERITIES: Severity[] = ["info", "low", "medium", "high", "critical"];
+export type Severity = "info" | "warn" | "high";
+export const SEVERITIES: Severity[] = ["info", "warn", "high"];
 
 // Types, their default severity and how the backoffice names them.
 export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> = {
   // from the chat filter
   injection: { severity: "high", label: "Intento de manipular a Claude" },
-  spam_link: { severity: "low", label: "Spam o link" },
+  spam_link: { severity: "info", label: "Spam o link" },
   blocked_author: { severity: "info", label: "Mensaje de un autor bloqueado" },
-  blocked_word: { severity: "low", label: "Mensaje con una palabra bloqueada" },
-  flood: { severity: "low", label: "Un autor inunda el chat" },
-  // from the harm filter and its strikes (recorded by that filter through SecurityLog.record)
-  harm: { severity: "high", label: "Pedido dañino" },
-  sexual: { severity: "high", label: "Pedido sexual" },
-  strike: { severity: "medium", label: "Advertencia a un autor" },
+  blocked_word: { severity: "info", label: "Mensaje con una palabra bloqueada" },
+  flood: { severity: "warn", label: "Un autor inunda el chat" },
+  // the harm filter: every harmful message is a strike; the third in a day blocks the author
+  harm: { severity: "high", label: "Pedido para lastimar a Estelita" },
   auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
+  // from the wider chat filter (insults and threats against people, sexual content)
+  insult: { severity: "warn", label: "Insulto" },
+  threat: { severity: "high", label: "Amenaza" },
+  sexual: { severity: "high", label: "Contenido sexual" },
   // from the brain and the caps
-  brain_rejected: { severity: "medium", label: "Respuesta de Claude rechazada por la validación" },
+  brain_rejected: { severity: "warn", label: "Respuesta de Claude rechazada por la validación" },
   hourly_cap: { severity: "info", label: "Tope de rondas por hora" },
   reply_cap: { severity: "info", label: "Tope diario de respuestas del bot" },
-  usage_limit: { severity: "medium", label: "Límite de uso de Claude" },
+  usage_limit: { severity: "warn", label: "Límite de uso de Claude" },
   // from the control center (controller/control-server.ts)
   admin_login: { severity: "info", label: "Ingreso al panel" },
   admin_settings: { severity: "info", label: "Cambio de configuración" },
   admin_block_added: { severity: "info", label: "Bloqueo agregado" },
   admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
-  local_access: { severity: "medium", label: "Acceso local de emergencia" },
+  local_access: { severity: "warn", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   // from storage
-  db_size: { severity: "medium", label: "La base de datos pasó el tamaño de aviso" },
+  db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };
 
 export const EXCERPT_MAX = 200;
@@ -52,13 +54,17 @@ export type SecurityInput = {
   excerpt?: string;
   details?: Record<string, unknown>;
 };
+// As the backoffice reads it: actor is the chat author's handle or the admin's email; message is the excerpt of
+// the offending text, or the type's label when there is none.
 export type SecurityEvent = {
   id: number;
   at: number;
   time: string; // Argentina, YYYY-MM-DD HH:MM:SS
   type: string;
+  label: string;
   severity: Severity;
-  author: string | null;
+  actor: string | null;
+  message: string;
   excerpt: string | null;
   details: Record<string, unknown>;
 };
@@ -76,6 +82,7 @@ export type SecurityReport = {
   errors?: string[];
   rejected?: boolean; // the brain answered, and validation turned the answer down
   usageLimit?: boolean;
+  struck?: string[]; // authors the harm filter blocked in this round (their third strike of the day)
 };
 
 const list = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : []);
@@ -106,7 +113,7 @@ export class SecurityLog {
     const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
     const details = e.details || {};
     const id = this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, excerpt, details: JSON.stringify(details) });
-    return { id, at, time: argentinaTime(at), type: e.type, severity, author, excerpt, details };
+    return this.#event({ id, at, type: e.type, severity, author, excerpt, details });
   }
 
   // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
@@ -119,6 +126,7 @@ export class SecurityLog {
         d.reason === "manipulation" ? "injection"
         : d.reason === "link" ? "spam_link"
         : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
+        : d.reason === "harm" ? "harm"
         : null;
       if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
     }
@@ -136,6 +144,7 @@ export class SecurityLog {
     if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
     else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
     if (r.skipped === "hourly-cap") out.push(this.record({ ...base, type: "hourly_cap" }));
+    for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, details: { ...base.details, reason: "third harmful message of the day" } }));
     return out;
   }
 
@@ -152,8 +161,13 @@ export class SecurityLog {
     return { range, filter: { ...range, types: list(q.type), severities, text: q.q ? q.q.slice(0, 100) : null } };
   }
 
+  #event(r: { id: number; at: number; type: string; severity: Severity; author: string | null; excerpt: string | null; details: Record<string, unknown> }): SecurityEvent {
+    const label = EVENT_TYPES[r.type]?.label ?? r.type;
+    return { id: r.id, at: r.at, time: argentinaTime(r.at), type: r.type, label, severity: r.severity, actor: r.author, message: r.excerpt ?? label, excerpt: r.excerpt, details: r.details };
+  }
+
   #row(r: any): SecurityEvent {
-    return { id: r.id, at: r.at, time: argentinaTime(r.at), type: r.type, severity: r.severity, author: r.author, excerpt: r.excerpt, details: JSON.parse(r.details) };
+    return this.#event({ ...r, details: JSON.parse(r.details) });
   }
 
   // Newest first.
@@ -167,10 +181,10 @@ export class SecurityLog {
   // For an audit: every matching event, oldest first, as CSV.
   csv(q: SecurityQuery, now = Date.now()): string {
     const rows = this.#repo.list(this.#filter(q, now).filter, { limit: CSV_MAX_ROWS, offset: 0 }, "oldest");
-    const header = ["id", "fecha_hora_argentina", "tipo", "descripcion", "severidad", "autor", "extracto", "detalles"];
+    const header = ["id", "fecha_hora_argentina", "tipo", "descripcion", "severidad", "actor", "extracto", "detalles"];
     return toCsv([
       header,
-      ...rows.map((r) => this.#row(r)).map((e) => [e.id, e.time, e.type, EVENT_TYPES[e.type]?.label ?? "", e.severity, e.author, e.excerpt, e.details]),
+      ...rows.map((r) => this.#row(r)).map((e) => [e.id, e.time, e.type, e.label, e.severity, e.actor, e.excerpt, e.details]),
     ]);
   }
 

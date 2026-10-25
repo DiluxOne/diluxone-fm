@@ -11,6 +11,8 @@ export type RoundInsert = {
   inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number;
 };
 
+export type RoundFilter = Window & { outcome?: "ok" | "skipped" | "error" | null; text?: string | null };
+
 export class RoundsRepo {
   #db: Db;
   constructor(db: Db) {
@@ -27,14 +29,26 @@ export class RoundsRepo {
       .run(r);
     return Number(result.lastInsertRowid);
   }
-  count(w: Window): number {
-    return (this.#db.prepare("SELECT COUNT(*) AS n FROM rounds WHERE at >= ? AND at < ?").get(w.startMs, w.endMs) as { n: number }).n;
+  #where(f: RoundFilter) {
+    const where = ["at >= ?", "at < ?"];
+    const args: (string | number)[] = [f.startMs, f.endMs];
+    if (f.outcome === "ok") where.push("skipped IS NULL AND errors = '[]'");
+    if (f.outcome === "skipped") where.push("skipped IS NOT NULL");
+    if (f.outcome === "error") where.push("errors <> '[]'");
+    if (f.text) {
+      const like = `%${f.text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      where.push("(decision LIKE ? ESCAPE '\\' OR groups LIKE ? ESCAPE '\\' OR errors LIKE ? ESCAPE '\\')");
+      args.push(like, like, like);
+    }
+    return { clause: where.join(" AND "), args };
   }
-  list(w: Window, s: Slice): any[] {
-    return this.#db.prepare("SELECT * FROM rounds WHERE at >= ? AND at < ? ORDER BY at DESC, id DESC LIMIT ? OFFSET ?").all(w.startMs, w.endMs, s.limit, s.offset);
+  count(f: RoundFilter): number {
+    const { clause, args } = this.#where(f);
+    return (this.#db.prepare(`SELECT COUNT(*) AS n FROM rounds WHERE ${clause}`).get(...args) as { n: number }).n;
   }
-  all(w: Window): any[] {
-    return this.#db.prepare("SELECT * FROM rounds WHERE at >= ? AND at < ?").all(w.startMs, w.endMs);
+  list(f: RoundFilter, s: Slice): any[] {
+    const { clause, args } = this.#where(f);
+    return this.#db.prepare(`SELECT * FROM rounds WHERE ${clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, s.limit, s.offset);
   }
   get(id: number): any {
     return this.#db.prepare("SELECT * FROM rounds WHERE id = ?").get(id);

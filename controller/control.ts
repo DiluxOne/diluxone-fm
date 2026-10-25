@@ -17,6 +17,7 @@ import { requireMode } from "./mode.ts";
 import { MUSIC_DEFAULTS } from "./music-settings.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
+import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
 // On the laptop a git-ignored .env.local may hold ANTHROPIC_API_KEY; on the VM systemd loads secrets.env.
@@ -58,6 +59,7 @@ const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), 
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
 const chat =
   env.YT_CLIENT_ID && env.YT_CLIENT_SECRET && env.YT_REFRESH_TOKEN

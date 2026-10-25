@@ -45,7 +45,7 @@ test("GET /api/security: filtered page with the type catalog", async () => {
     const r = await api.get("/api/security?from=2026-10-01&to=2026-10-31&type=injection");
     assert.equal(r.status, 200);
     assert.equal(r.body.total, 1);
-    assert.deepEqual(Object.keys(r.body.items[0]).sort(), ["at", "author", "details", "excerpt", "id", "severity", "time", "type"]);
+    assert.deepEqual(Object.keys(r.body.items[0]).sort(), ["actor", "at", "details", "excerpt", "id", "label", "message", "severity", "time", "type"]);
     assert.equal(r.body.items[0].time, "2026-10-24 21:00:00");
     assert.equal(r.body.types.injection.severity, "high");
     assert.equal(r.body.from, "2026-10-01");
@@ -84,8 +84,12 @@ test("GET /api/rounds, /api/rounds/:id, /api/stats and /api/audit", async () => 
 
     const stats = await api.get("/api/stats?from=2026-10-23&to=2026-10-24");
     assert.equal(stats.body.days.length, 2);
-    assert.equal(stats.body.totals.rounds, 1);
+    assert.equal(stats.body.days[1].date, "2026-10-24");
     assert.equal(stats.body.totals.security.total, 1);
+    assert.ok(Array.isArray(stats.body.top));
+    const statsCsv = await api.get("/api/stats.csv?from=2026-10-23&to=2026-10-24");
+    assert.equal(statsCsv.disposition, 'attachment; filename="diluxone-fm-resumen-2026-10-23-a-2026-10-24.csv"');
+    assert.ok(statsCsv.raw.subarray(3).toString("utf8").startsWith("fecha,"));
 
     const audit = await api.get("/api/audit?from=2026-10-24&to=2026-10-24");
     assert.deepEqual(audit.body.items.map((a: any) => [a.actor, a.action, a.target, a.ip, a.details]), [["pablo@example.com", "settings.update", "rounds", "203.0.113.5", { roundSeconds: 120 }]]);
@@ -99,9 +103,11 @@ test("GET /api/rounds, /api/rounds/:id, /api/stats and /api/audit", async () => 
 });
 
 test("retention is a setting with sane bounds", () => {
-  assert.deepEqual(DEFAULTS.retention, { roundsDays: 365, securityDays: 90, auditDays: 365 });
-  assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 30 } })).ok, true);
-  assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 3 } })).ok, false);
+  // Security events hold YouTube users' handles and text: 30 days by default and at most.
+  assert.deepEqual(DEFAULTS.retention, { roundsDays: 365, securityDays: 30, auditDays: 365 });
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 7 } })).ok, true);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 31 } })).ok, false);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { roundsDays: 3 } })).ok, false);
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { auditDays: 5000 } })).ok, false);
   assert.deepEqual(DEFAULTS.storage, { warnMb: 1500, backupsKept: 14 });
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 10 } })).ok, false);

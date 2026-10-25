@@ -236,7 +236,7 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
-| `retention` | `roundsDays` (365), `securityDays` (90), `auditDays` (365): whole days from 7 to 3650 (4.6) |
+| `retention` | `roundsDays` (365; 7–3650), `securityDays` (30; at most 30: YouTube user data), `auditDays` (365; 7–3650) (4.6) |
 | `storage` | `warnMb` (1500; 50–100000): the database size warning; `backupsKept` (14; 1–90): daily backups kept (4.6) |
 
 **Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
@@ -302,61 +302,76 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 
 | Table | One row per | Keeps |
 |---|---|---|
-| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors, brain ms, tokens and cost. **Never chat text, never authors, never the bot's reply.** |
-| `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON |
-| `security_events` | event | time, type, severity, author's handle, excerpt of the offending text (200 characters at most; the only place chat text is kept), details |
+| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors, brain ms, tokens and cost. **No YouTube user data: never chat text, never authors, never the bot's reply or what Claude received.** |
+| `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON: counts only |
+| `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
 
-**Retention** (setting `retention`, whole days from 7 to 3650): rounds and the daily summary 365, security events 90, audit 365.
+**Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
 
 **Daily job** (at start and once per Argentina day, `controller/controller.ts`): prune by retention, then `PRAGMA incremental_vacuum` and `PRAGMA optimize`; check the file's size (file + WAL) against `storage.warnMb` (default 1500 MB, 50–100000): over it, one `db_size` security event per day, and the home tab shows it (`GET /api/storage` → `{ bytes, warnMb, over, lastBackup: { file, at, bytes } | null }`, also in the page's state); take an online backup (`db.backup()`, consistent while the radio writes) to `FM_DATA_DIR/backups/diluxone-YYYY-MM-DD-HHMMSS.db` (Argentina time) unless today's exists, keeping the newest `storage.backupsKept` (default 14, 1–90). The controller's `backupUpload(file)` hook is where the off-site copy to Azure Blob plugs in (iteration 2).
 
 **Expected sizes.** A round row is about 0.5–1.5 KB (labels, decision summary and counts; no chat text). The worst case, a round every minute all day with full groups, is about 1,440 rows ≈ 2–3 MB per day including indexes; at 3-minute rounds, about 1 MB. Security events are ~0.3–0.5 KB each; even a heavy spam day (5,000 events) is about 2.5 MB. With the default retention (365 days of rounds, 90 of events) the file stays within 1–2 GB in the worst case and around a few hundred MB normally; each backup is a full copy, so `backupsKept` × the file size is the disk the backups need.
 
-**Security events** (`controller/security.ts`):
+**Security events** (`controller/security.ts`). Severity is `info`, `warn` or `high`.
 
 | Type | Severity | Raised by |
 |---|---|---|
 | `injection` | high | the filter: manipulation attempt |
-| `spam_link` | low | the filter: link or domain |
-| `blocked_author` / `blocked_word` | info / low | the filter: the moderation lists |
-| `flood` | low | 6 or more messages from one author in one round (one event, with the count) |
-| `harm` / `sexual` / `strike` / `auto_block` | high / high / medium / high | the harm filter and its strikes, through `SecurityLog.record` |
-| `brain_rejected` | medium | Claude answered and validation turned it down (`details.errors`) |
+| `spam_link` | info | the filter: link or domain |
+| `blocked_author` / `blocked_word` | info | the filter: the moderation lists |
+| `flood` | warn | 6 or more messages from one author in one round (one event, with the count) |
+| `harm` | high | the harm filter: a message that wants to hurt Estelita (each one is a strike) |
+| `auto_block` | high | the third strike in an Argentina day blocks the author |
+| `insult` / `threat` / `sexual` | warn / high / high | the wider chat filter (being added), through `recordSecurityEvent` |
+| `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap; the bot's daily reply cap (once per day) |
-| `usage_limit` | medium | the Claude plan's usage limit |
-| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure` | info … high | the control center (admin security) |
+| `usage_limit` | warn | the Claude plan's usage limit |
+| `db_size` | warn | the database passed `storage.warnMb` (once per day) |
+| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure`, `csrf_blocked` | info … high | the control center (admin security, 4.7) |
+
+**Recording from any module.** `recordSecurityEvent({ type, severity?, author?, excerpt?, details?, at? })` from `controller/store/events.ts` is the one hook. The entry points connect it to the database (`useSecurityLog(storage.security)`). Without that, as in unit tests, it does nothing. It never throws: an unknown type is dropped with a log line. The severity defaults to the type's.
+
+**Repositories** (`controller/store/repos.ts`, a stable API that the E2E suite uses to seed rows):
+- `RoundsRepo`: `insert(row)`, `count(filter)`, `list(filter, { limit, offset })`, `get(id)`, `deleteBefore(ms)`.
+- `SecurityRepo`: `insert({ at, day, type, severity, author, excerpt, details })`, `count`, `list(filter, slice, "newest" | "oldest")`, `countsByDay`, `existsOn`, `deleteBefore`.
+- `AuditRepo`: `insert`, `count`, `list`, `deleteBefore`.
+- `DailyRepo`: `load`, `save`, `insertIfMissing`, `deleteBefore(day)`.
+
+`at` is epoch ms, `day` the Argentina date (`YYYY-MM-DD`), and JSON columns are strings. Build them over `Storage.open(file).db`, or use `Storage`'s own methods.
 
 **Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
 
 ```text
-GET /api/security?from&to|month&type=injection,flood&severity=high,medium&minSeverity=medium&q=texto&page&pageSize
+GET /api/security?from&to|month&type=injection,flood&severity=high,warn&minSeverity=warn&q=texto&page&pageSize
 → { from, to, page, pageSize, total,
-    items: [{ id, at, time, type, severity, author, excerpt, details }],
-    types: { <type>: { severity, label } } }            // the catalog above, with Spanish labels
+    items: [{ id, at, time, type, label, severity: "info"|"warn"|"high", actor, message, excerpt, details }],
+    types: { <type>: { severity, label } } }
+  // actor: the chat author's handle or the admin's email; message: the excerpt, or the type's label when there is none
 
 GET /api/security.csv  (same filters)
 → text/csv; UTF-8 with BOM; attachment "diluxone-fm-seguridad-<from>-a-<to>.csv"; oldest first;
-  columns id, fecha_hora_argentina, tipo, descripcion, severidad, autor, extracto, detalles;
+  columns id, fecha_hora_argentina, tipo, descripcion, severidad, actor, extracto, detalles;
   cells that would start a formula (= + - @) get a leading apostrophe
 
-GET /api/rounds?from&to|month&page&pageSize
-→ { from, to, page, pageSize, total,
-    items: [{ id, at, time, day, round, skipped, mode, messages, valid, greetings, filtered,
-              filteredBy: { <reason>: n }, brainMs, costUsd, outcome }] }   // outcome: screen line, skip or "descartada: …"
+GET /api/rounds?from&to|month&outcome=ok|skipped|error&q=texto&page&pageSize
+→ { from, to, page, pageSize, total, items: RoundRecord[] }
+GET /api/rounds/:id → RoundRecord (404 if missing)
+  RoundRecord = { id, at, time, day, round, skipped, mode, outcome, summary, messages, valid, filtered, greetings,
+                  filteredBy: { <reason>: n }, brainMs, outputTokens, costUsd,
+                  tokens: { input, output, cacheRead, cacheCreation },
+                  screen, chatReply: null, input: null,       // never kept: they carry chat text and handles
+                  decision: { scene, music, screen, trackTitle? } | null,
+                  groups: [{ label, votes, applied }], errors: [string] }
 
-GET /api/rounds/:id
-→ the item above + { groups: [{ label, votes, applied }], decision: { scene, music, screen, trackTitle? } | null,
-                     errors: [string], tokens: { input, output, cacheRead, cacheCreation } }    // 404 if missing
-
-GET /api/stats?from&to|month
-→ { from, to, days: [{ day, ...counts }], totals: counts }      // every day of the range, zeros included
-  counts = { rounds, brainCalls, brainErrors, rejected, skippedCap, skippedOff, messages, valid, greetings,
-             filtered, filteredBy: { <reason>: n }, inputTokens, outputTokens, cacheReadTokens,
-             cacheCreationTokens, costUsd, brainMs, security: { total, bySeverity, byType } }
+GET /api/stats?from&to|month   (+ /api/stats.csv: one row per day, the numeric fields)
+→ { from, to, days: [DayStats & { security: { total, bySeverity, byType } }], totals, top: [{ label, votes }] }
+  // DayStats is the daily summary (controller/usage.ts); every day of the range, zeros included
 
 GET /api/audit?from&to|month&actor&action&page&pageSize
 → { from, to, page, pageSize, total, items: [{ id, at, time, actor, action, target, ip, details }] }
+
+GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | null }
 ```
 
 ## 5. Brain: Claude Code or the API

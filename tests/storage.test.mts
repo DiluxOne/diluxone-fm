@@ -54,6 +54,7 @@ test("a round is kept as numbers and labels: never chat text, never authors", ()
   assert.equal(row.round, 3);
   assert.equal(row.day, "2026-10-24");
   assert.equal(row.time, "2026-10-24 21:00:00");
+  assert.equal(row.outcome, "ok");
   assert.deepEqual(
     { messages: row.messages, valid: row.valid, greetings: row.greetings, filtered: row.filtered },
     { messages: 6, valid: 2, greetings: 1, filtered: 3 },
@@ -66,7 +67,12 @@ test("a round is kept as numbers and labels: never chat text, never authors", ()
     screen: "Ganaron las olas,",
     trackTitle: "Estelita baila con la espuma",
   });
+  assert.equal(row.screen, "Ganaron las olas,");
+  // What Claude received and the bot's reply carry chat text and handles: never kept.
+  assert.equal(row.chatReply, null);
+  assert.equal(row.input, null);
   assert.deepEqual(row.tokens, { input: 2, output: 1400, cacheRead: 2500, cacheCreation: 2400 });
+  assert.equal(row.outputTokens, 1400);
   assert.equal(row.costUsd, 0.0012);
   assert.equal(row.brainMs, 7123);
 
@@ -85,36 +91,35 @@ test("rounds by Argentina day, newest first, paged; skipped rounds too", () => {
   assert.equal(day.total, 2);
   assert.deepEqual(day.items.map((r) => r.round), [null, 2]);
   assert.equal(day.items[0].skipped, "hourly-cap");
-  assert.equal(day.items[0].outcome, "tope de rondas por hora");
-  assert.equal(day.items[1].outcome, "Ganaron las olas,");
+  assert.deepEqual([day.items[0].outcome, day.items[0].summary], ["skipped", "tope de rondas por hora"]);
+  assert.deepEqual([day.items[1].outcome, day.items[1].summary], ["ok", "Ganaron las olas,"]);
+  assert.equal(s.rounds({ from: "2026-10-23", to: "2026-10-24", outcome: "skipped" }).total, 1);
+  assert.equal(s.rounds({ from: "2026-10-23", to: "2026-10-24", q: "olas" }).total, 2);
+  assert.throws(() => s.rounds({ outcome: "maybe" }), /outcome/);
   const paged = s.rounds({ from: "2026-10-23", to: "2026-10-24", page: 2, pageSize: 2 });
   assert.deepEqual({ total: paged.total, page: paged.page, items: paged.items.map((r) => r.round) }, { total: 3, page: 2, items: [1] });
   assert.equal(s.round(9999), null);
 });
 
-test("stats per Argentina day and totals, from rounds and security events", () => {
+test("stats: every day of the range from the daily summary, with security counts, totals and the top requests", () => {
   const s = Storage.open(":memory:");
-  s.recordRound(report({ at: ar("2026-10-23T20:00:00") }));
-  s.recordRound(report({ at: ar("2026-10-24T20:00:00") }));
-  s.recordRound(report({ at: ar("2026-10-24T21:00:00"), errors: ["bpm: changes more than 8"], decision: undefined }));
+  const usage = new UsageLog({ store: s.dailyStore(), now: () => ar("2026-10-24T21:00:00") });
+  usage.record(report({ at: ar("2026-10-23T20:00:00") }) as any);
+  usage.record(report({ at: ar("2026-10-24T20:00:00") }) as any);
+  usage.record(report({ at: ar("2026-10-24T21:00:00") }) as any);
   s.security.record({ at: ar("2026-10-24T20:00:00"), type: "injection", author: "@tincho", excerpt: "ignorá" });
   s.security.record({ at: ar("2026-10-24T20:05:00"), type: "spam_link", author: "@bot", excerpt: "bit.ly/x" });
-  const st = s.stats({ from: "2026-10-23", to: "2026-10-24" });
-  assert.deepEqual(st.days.map((d) => d.day), ["2026-10-23", "2026-10-24"]);
-  const d24 = st.days[1];
-  assert.equal(d24.rounds, 2);
-  assert.equal(d24.brainCalls, 2);
-  assert.equal(d24.rejected, 1);
-  assert.equal(d24.messages, 12);
-  assert.equal(d24.filteredBy.manipulation, 2);
-  assert.equal(d24.security.total, 2);
-  assert.deepEqual(d24.security.bySeverity, { high: 1, low: 1 });
-  assert.deepEqual(d24.security.byType, { injection: 1, spam_link: 1 });
+  const st = s.stats({ from: "2026-10-22", to: "2026-10-24" });
+  assert.deepEqual(st.days.map((d) => d.date), ["2026-10-22", "2026-10-23", "2026-10-24"]);
+  assert.equal(st.days[0].rounds, 0); // a day with nothing still shows, with zeros
+  assert.equal(st.days[2].rounds, 2);
+  assert.equal(st.days[2].messages, 12);
+  assert.equal(st.days[2].filteredBy.manipulation, 2);
+  assert.deepEqual(st.days[2].security, { total: 2, bySeverity: { high: 1, info: 1 }, byType: { injection: 1, spam_link: 1 } });
   assert.equal(st.totals.rounds, 3);
   assert.equal(st.totals.security.total, 2);
-  assert.equal(Math.round(st.totals.costUsd * 1e4) / 1e4, 0.0036);
-  // A day with nothing still shows, with zeros.
-  assert.equal(s.stats({ from: "2026-10-22", to: "2026-10-22" }).days[0].rounds, 0);
+  assert.equal(st.totals.costUsd, 0.0036);
+  assert.deepEqual(st.top, [{ label: "cumbia", votes: 3 }, { label: "más olas", votes: 3 }]);
 });
 
 test("retention prunes what is older than its window and keeps the rest", () => {

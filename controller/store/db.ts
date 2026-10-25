@@ -37,7 +37,7 @@ export const MIGRATIONS: string[] = [
      at INTEGER NOT NULL,
      day TEXT NOT NULL,
      type TEXT NOT NULL,
-     severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high', 'critical')),
+     severity TEXT NOT NULL CHECK (severity IN ('info', 'warn', 'high')),
      author TEXT,
      excerpt TEXT,
      details TEXT NOT NULL DEFAULT '{}'

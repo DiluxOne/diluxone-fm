@@ -113,7 +113,7 @@ export function requestLabel(request: string, names: string[]): string | null {
 // Argentina is UTC−3, no daylight saving.
 export const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
 
-function emptyDay(date: string): DayStats {
+export function emptyDay(date: string): DayStats {
   return {
     date, rounds: 0, brainCalls: 0, brainErrors: 0, skippedOff: 0, skippedCap: 0, brainMs: 0,
     messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0 },

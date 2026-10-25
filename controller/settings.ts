@@ -35,7 +35,9 @@ export const RANGES = {
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
-export const RETENTION_RANGE = [7, 3650] as const; // days
+// Days. Security events hold YouTube users' handles and text: 30 days at most (YouTube API data rules); rounds,
+// stats and the audit hold no YouTube user data.
+export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 90] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -52,7 +54,7 @@ export const DEFAULTS: Settings = Object.freeze({
   rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
-  retention: { roundsDays: 365, securityDays: 90, auditDays: 365 },
+  retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   storage: { warnMb: 1500, backupsKept: 14 },
 }) as Settings;
 
@@ -113,8 +115,9 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
   const keep = s.retention || {};
-  for (const key of ["roundsDays", "securityDays", "auditDays"]) {
-    if (!isInt(keep[key], RETENTION_RANGE)) errors.push(`retention.${key}: whole days from ${RETENTION_RANGE[0]} to ${RETENTION_RANGE[1]}`);
+  for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
+    const [min, max] = RETENTION_RANGES[key];
+    if (!isInt(keep[key], RETENTION_RANGES[key])) errors.push(`retention.${key}: whole days from ${min} to ${max}`);
   }
   const db = s.storage || {};
   for (const key of Object.keys(STORAGE_RANGES) as (keyof typeof STORAGE_RANGES)[]) {
