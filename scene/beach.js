@@ -1,4 +1,5 @@
-// Sky, sea, waves, shoreline, dune, pier and umbrella on a fixed 1280×720 canvas.
+// Sky, sea, waves, shoreline, dune and umbrella on a fixed 1280×720 canvas; the pier (scene/pier.js) is drawn
+// between the sand and the dune.
 // The Mar de Ajó coast faces east: the sun rises out of the sea and sets behind the beach.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -325,164 +326,6 @@
     ctx.fill();
   }
 
-  // The Mar de Ajó pier, on the right, running straight out to sea. Both deck edges converge on the
-  // vanishing point at the center of the horizon; pilings get closer together with distance.
-  // Sized in meters with the shared perspective (scene/space.js): a 3 m wide deck 1.6 m above the sand, a 1 m
-  // rail, a 0.3 m thick deck. Its near end sits where the deck spans x 1196–1420, which puts it on ground row
-  // GROUND (where 3 m are 224 px); every height follows from the pixels per meter there.
-  const PIER_M = { width: 3, deck: 1.6, rail: 1, thickness: 0.3 };
-  const PIER = (() => {
-    const x0 = 1196;
-    const x1 = 1420;
-    const ppm = (x1 - x0) / PIER_M.width;
-    const ground = HORIZON + ppm * FM.space.CAMERA_HEIGHT_M;
-    const deckY = ground - PIER_M.deck * ppm;
-    return {
-      inner: [x0, deckY], // near end of the edge facing the camera
-      outer: [x1, deckY], // near end of the far edge: same height, the deck is level
-      end: 0.56, // how far toward the vanishing point the pier reaches
-      thickness: PIER_M.thickness * ppm,
-      height: PIER_M.deck * ppm, // deck above the sand and the water at the near end
-      rail: PIER_M.rail * ppm,
-      meters: PIER_M,
-    };
-  })();
-  const toVanishing = (p, t) => [p[0] + (W / 2 - p[0]) * t, p[1] + (HORIZON - p[1]) * t];
-  const PILINGS = [];
-  for (let i = 0; ; i++) {
-    const t = 1 - 1 / (1 + i * 0.32);
-    if (t > PIER.end) break;
-    PILINGS.push(t);
-  }
-  PILINGS.push(PIER.end);
-
-  // Geometry along the deck for other layers (t from 0, the near end, to 1, the far end).
-  const pier = {
-    at(t) {
-      const k = t * PIER.end;
-      const a = toVanishing(PIER.inner, k);
-      const b = toVanishing(PIER.outer, k);
-      return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, width: Math.hypot(b[0] - a[0], b[1] - a[1]), scale: 1 - k };
-    },
-  };
-
-  function drawPier(ctx, P) {
-    const wood = mixColor(P.dune, "#4a3b2e", 0.55);
-    const woodDark = mixColor(wood, "#000000", 0.35);
-    const deckTop = mixColor(P.dune, "#8a7560", 0.45);
-    const lamp = P.light < 0.75;
-    const inner = (t) => toVanishing(PIER.inner, t);
-    const outer = (t) => toVanishing(PIER.outer, t);
-    const end = PIER.end;
-
-    // Far pilings first, darker, then their reflections on the water.
-    for (const t of PILINGS) {
-      const [x, y] = outer(t);
-      const s = 1 - t;
-      ctx.fillStyle = woodDark;
-      ctx.fillRect(x - 2.2 * s, y, 4.4 * s, PIER.height * s + 6 * s);
-    }
-    for (const t of PILINGS) {
-      const [x, y] = inner(t);
-      const s = 1 - t;
-      const bottom = y + PIER.thickness * s + PIER.height * s;
-      ctx.fillStyle = rgba(woodDark, 0.25);
-      ctx.fillRect(x - 2 * s, bottom, 4 * s, 14 * s);
-      ctx.fillStyle = wood;
-      ctx.fillRect(x - 3 * s, y, 6 * s, PIER.thickness * s + PIER.height * s);
-      ctx.fillStyle = rgba("#ffffff", 0.08 + 0.1 * P.light);
-      ctx.fillRect(x - 3 * s, y, 1.5 * s, PIER.thickness * s + PIER.height * s);
-    }
-
-    // Deck: the top surface, then the side that faces the camera.
-    ctx.fillStyle = deckTop;
-    ctx.beginPath();
-    ctx.moveTo(...inner(0));
-    ctx.lineTo(...inner(end));
-    ctx.lineTo(...outer(end));
-    ctx.lineTo(...outer(0));
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = rgba(woodDark, 0.35);
-    ctx.lineWidth = 0.8;
-    for (let i = 1; i < 40; i++) {
-      const t = (1 - 1 / (1 + i * 0.09)) * 1.12;
-      if (t > end) break;
-      ctx.beginPath();
-      ctx.moveTo(...inner(t));
-      ctx.lineTo(...outer(t));
-      ctx.stroke();
-    }
-    ctx.fillStyle = woodDark;
-    ctx.beginPath();
-    ctx.moveTo(...inner(0));
-    ctx.lineTo(...inner(end));
-    const [ex, ey] = inner(end);
-    ctx.lineTo(ex, ey + PIER.thickness * (1 - end));
-    ctx.lineTo(inner(0)[0], inner(0)[1] + PIER.thickness);
-    ctx.closePath();
-    ctx.fill();
-
-    // Railings on both edges, with posts at the pilings.
-    for (const edge of [outer, inner]) {
-      ctx.strokeStyle = edge === inner ? wood : woodDark;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (const [i, t] of [0, ...PILINGS].entries()) {
-        const [x, y] = edge(t);
-        const top = y - PIER.rail * (1 - t);
-        if (i === 0) ctx.moveTo(x, top);
-        else ctx.lineTo(x, top);
-      }
-      ctx.stroke();
-      ctx.lineWidth = 1;
-      for (const t of PILINGS) {
-        const [x, y] = edge(t);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y - PIER.rail * (1 - t));
-        ctx.stroke();
-      }
-    }
-
-    // Lamp posts along the far rail; they glow from dusk on.
-    for (const t of PILINGS.filter((_, i) => i % 3 === 1)) {
-      const [x, y] = outer(t);
-      const s = 1 - t;
-      const top = y - 46 * s;
-      ctx.strokeStyle = woodDark;
-      ctx.lineWidth = 1.6 * s;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, top);
-      ctx.stroke();
-      if (lamp) {
-        const glow = ctx.createRadialGradient(x, top, 0, x, top, 18 * s);
-        glow.addColorStop(0, rgba("#ffd98a", 0.75 * (1 - P.light)));
-        glow.addColorStop(1, rgba("#ffd98a", 0));
-        ctx.fillStyle = glow;
-        ctx.fillRect(x - 18 * s, top - 18 * s, 36 * s, 36 * s);
-      }
-      ctx.fillStyle = lamp ? "#ffe3a3" : woodDark;
-      ctx.beginPath();
-      ctx.arc(x, top, 2.2 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // A small shelter at the far end.
-    const [hx, hy] = outer(end);
-    const hs = 1 - end;
-    ctx.fillStyle = woodDark;
-    ctx.fillRect(hx - 22 * hs, hy - 26 * hs, 20 * hs, 26 * hs);
-    ctx.fillStyle = mixColor(wood, "#9c4a3a", 0.35);
-    ctx.beginPath();
-    ctx.moveTo(hx - 27 * hs, hy - 25 * hs);
-    ctx.lineTo(hx - 12 * hs, hy - 36 * hs);
-    ctx.lineTo(hx + 3 * hs, hy - 25 * hs);
-    ctx.closePath();
-    ctx.fill();
-  }
-
   function drawSand(ctx, P, t, waves) {
     // Wet sand from the foam down to the dry sand.
     ctx.fillStyle = P.wetSand;
@@ -611,13 +454,13 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, PIER_WIDTH_M: PIER_M.width, UMBRELLA, drawUmbrella, setWeather,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
       drawSea(ctx, P, t, waves);
       drawSand(ctx, P, t, waves);
-      drawPier(ctx, P);
+      if (FM.pier) FM.pier.draw(ctx, P, t, waves);
       drawDune(ctx, P, t);
       if (!options || options.umbrella !== false) drawUmbrella(ctx, P);
     },
