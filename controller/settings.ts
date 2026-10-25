@@ -4,6 +4,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
 export type Settings = {
@@ -32,6 +33,9 @@ export type Settings = {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
     rates: { vmPerHour: number; egressGbPerHour: number; egressPerGb: number; diskIpPerMonth: number };
   };
+  // The engine chosen by hand in development (Laboratorio), kept across restarts. null: the environment's choice.
+  // Production never reads it: its engine is fixed by FM_BRAIN_ENGINE (controller/control.ts).
+  engine: EngineSettings | null;
 };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
@@ -42,6 +46,7 @@ export type SettingsPatch = {
   review?: Partial<Settings["review"]>;
   storage?: Partial<Settings["storage"]>;
   budget?: Partial<Settings["budget"]>;
+  engine?: EngineSettings | null;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -77,6 +82,7 @@ export const DEFAULTS: Settings = Object.freeze({
   budget: { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: false },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
+  engine: null,
 }) as Settings;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -99,6 +105,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.budget) Object.assign(out.budget, p.budget);
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
+  if (p.engine !== undefined) out.engine = p.engine;
   return clone(out);
 }
 
@@ -172,6 +179,11 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const db = s.storage || {};
   for (const key of Object.keys(STORAGE_RANGES) as (keyof typeof STORAGE_RANGES)[]) {
     if (!isInt(db[key], STORAGE_RANGES[key])) errors.push(`storage.${key}: an integer from ${STORAGE_RANGES[key][0]} to ${STORAGE_RANGES[key][1]}`);
+  }
+
+  if (s.engine !== null && s.engine !== undefined) {
+    const e = validateEngineSettings(s.engine, ENGINE_DEFAULTS, "development");
+    if (!e.ok) errors.push(...e.errors.map((m) => `engine: ${m}`));
   }
 
   return errors.length ? { ok: false, errors } : { ok: true, settings: s as Settings };
