@@ -8,7 +8,7 @@
 
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
   const MODES = { autopilot: "autopiloto", off: "Claude apagado", normal: "normal" };
-  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados" };
+  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales" };
   const SECURITY_TYPES = { manipulation: "Manipulación", spam: "Spam o links", blocked: "Bloqueado", access: "Acceso", settings: "Ajustes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
