@@ -1,6 +1,6 @@
 // Estelita, drawn from the character sheet in docs/SPEC.md: black sighthound, big upright ears with a dark
 // pink inside, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle,
-// honey eyes, tongue out, tail wagging to the BPM.
+// honey eyes, tongue out, tail that tells her mood (tailPose).
 //
 // She is a small 3D model projected onto the beach, so every view comes from the same body: profile,
 // three-quarter front and rear, facing the camera or walking away toward the sea.
@@ -228,6 +228,63 @@
     s.v += ((target - s.x) * stiffness - s.v * damping) * dt;
     s.x += s.v * dt;
     return s.x;
+  }
+
+  // The tail by what the dog is doing. Pure: `state` is one of "playing" | "greeting" | "friend" (up, wagging
+  // fast), "walking" | "trotting" (mid-height, slow wag), "alert" | "sniffing" (up and still), "resting" |
+  // "sleeping" (low, relaxed); anything else counts as walking. `mood` (0..1) is how lively she is, `speed` the
+  // ground speed in rig units/s. Returns { height, amp, hz, wag }: the height uses the rig's tail scale (lower
+  // is higher), amp and hz are the wag's target size and frequency, and wag = amp sin(2 pi hz t) for a fixed t.
+  // A caller that animates it integrates its own phase (a phase of t x hz would jump whenever hz changes).
+  const TAIL_UP = -0.15;
+  const TAIL_MID = 0.4;
+  const TAIL_LOW = 0.55;
+  function tailPose(state, mood, t, speed) {
+    const m = clamp01(mood || 0);
+    const sp = Math.max(0, speed || 0);
+    let height = TAIL_MID;
+    let amp = 0.2;
+    let hz = 1.1;
+    switch (state) {
+      case "playing":
+      case "greeting":
+      case "friend":
+        height = TAIL_UP;
+        amp = 0.5 + 0.2 * m;
+        hz = 3.2 + 1.4 * m;
+        break;
+      case "alert":
+      case "sniffing":
+        height = state === "alert" ? 0.1 : 0.2;
+        amp = 0;
+        hz = 0;
+        break;
+      case "resting":
+      case "sleeping":
+        height = TAIL_LOW;
+        amp = state === "resting" ? 0.05 * m : 0;
+        hz = 0.5;
+        break;
+      case "trotting":
+        hz = 1.4 + 0.5 * m + 0.4 * clamp01(sp / 240);
+        amp = 0.24;
+        break;
+      default:
+        hz = 1.0 + 0.4 * m;
+        amp = 0.2;
+    }
+    return { height, amp, hz, wag: amp * Math.sin(2 * Math.PI * hz * ((t || 0) / 1000)) };
+  }
+
+  // Runs tailPose on a dog's own springs: height, size and frequency ease toward the target, the phase
+  // advances by the frequency and the wag itself lags behind on a spring, so it never jumps. Sets v.tail, v.wag.
+  function driveTail(st, v, dt, t, state, mood, speed, hold) {
+    const target = tailPose(state, mood, t, speed);
+    spring(st.tailAmp, target.amp, dt, 14, 6);
+    spring(st.tailHz, target.hz, dt, 10, 6);
+    st.tailPhase = (st.tailPhase + 2 * Math.PI * Math.max(0, st.tailHz.x) * dt) % (2 * Math.PI);
+    v.tail = spring(st.tail, target.height, dt, 40, 7);
+    v.wag = spring(st.wagS, Math.sin(st.tailPhase) * st.tailAmp.x, dt, 70, 12) * (1 - (hold || 0));
   }
 
   // Breathing and panting. The phase advances by the rate (a phase of t × rate would jump whenever the rate
@@ -1002,7 +1059,7 @@
       still: { name: "alert", from: ALERT, k: 1, down: false }, stillPose: ALERT, pose: { ...ALERT },
       sleepTimer: 0, sleepDepth: { x: 0, v: 0 }, wet: 0, shake: 0, drops: [], exertion: 0,
       bend: { x: 0, v: 0 }, headTurn: { x: 0, v: 0 }, neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 },
-      roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
+      roll: { x: 0, v: 0 }, tail: { x: ALERT.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, earNear: { x: 1, v: 0 }, earFar: { x: 1, v: 0 },
       excite: { x: 0, v: 0 }, eyelid: { x: 0, v: 0 },
       goal: null, goalState: null, goalUntil: 0, pauseUntil: 0,
       look: 0, lookUntil: 0, sniffUntil: 0, nextIdle: 2500, cam: null, nextCam: 9000 + rnd() * 12000,
@@ -1545,13 +1602,15 @@
       const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
       spring(dog.playMouth, interest && interest.mouth ? interest.mouth * Math.sin(t / 160) ** 2 : 0, dt, 40, 9);
       spring(dog.excite, excited, dt, 6, 4);
-      const beatRate = (env.bpm / 60) * (1 + dog.excite.x);
-      const beat = (t / 1000) * beatRate * Math.PI;
       dog.exertion = clamp01(dog.exertion + (dog.speed / SPEED.run) * dt * 0.35 - dt * 0.03);
       const bob = moving * Math.cos(dog.phase * Math.PI * 4);
       const alive = 0.025 * Math.sin(t / 1300) + 0.018 * Math.sin(t / 2170 + 1); // never quite still
-      v.tail = spring(dog.tail, pose.tail - 0.25 * dog.excite.x, dt, 40, 7);
-      v.wag = Math.sin(beat) * (pose.wag + 0.35 * dog.excite.x) * (1 - 0.6 * dog.run) * (1 - dog.sleepDepth.x);
+      const tailState = dog.sleepDepth.x > 0.3 || (LOW[dog.still.name] >= 2 && moving < 0.2) ? "resting"
+        : state === "playing_with_friend" || dog.excite.x > 0.4 ? (interest && interest.kind === "dog" ? "playing" : "greeting")
+        : t < dog.sniffUntil ? "sniffing"
+        : moving < 0.2 ? (dog.still.name === "alert" ? "alert" : "walking")
+        : dog.speed > 100 ? "trotting" : "walking";
+      driveTail(dog, v, dt, t, tailState, dog.excite.x, dog.speed, dog.sleepDepth.x);
       // Biting the foam: how far the neck and head go down (0..1 of NECK_REACH and PITCH_REACH) for the nose
       // to reach the white band at the water's edge, found on the same geometry the drawing uses.
       const biting = state === "chasing_foam" && dog.play && dog.play.mode === "bite";
@@ -1709,7 +1768,7 @@
     const rnd = random || Math.random;
     const st = {
       phase: rnd(), run: 0, exertion: 0, pose: STAND, bend: { x: 0, v: 0 }, head: { x: 0, v: 0 },
-      neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
+      neckOff: { x: 0, v: 0 }, pitchOff: { x: 0, v: 0 }, tail: { x: STAND.tail, v: 0 }, tailAmp: { x: 0, v: 0 }, tailHz: { x: 1, v: 0 }, tailPhase: 0, wagS: { x: 0, v: 0 }, ears: [{ x: 1, v: 0 }, { x: 1, v: 0 }],
       excite: { x: 0, v: 0 }, sniff: { x: 0, v: 0 }, blinkAt: 2000 + rnd() * 3000, lastBlink: -1000, twitchAt: 1500 + rnd() * 3000,
       still: { name: "stand", from: STAND, k: 1, down: false }, stillPose: STAND, mouth: { x: 0, v: 0 }, breathing: { phase: rnd(), rate: 0.3 },
     };
@@ -1751,10 +1810,13 @@
       const sniff = spring(st.sniff, o.sniff ? 1 : 0, dt, 10, 6);
       spring(st.excite, o.excite || 0, dt, 6, 4);
       st.exertion = clamp01(st.exertion + (speed / SPEED.run) * dt * 0.35 - dt * 0.03);
-      const beat = (t / 1000) * ((o.bpm || 84) / 60) * (1 + st.excite.x) * Math.PI;
       const bob = moving * Math.cos(st.phase * Math.PI * 4);
-      v.tail = spring(st.tail, pose.tail - 0.25 * st.excite.x, dt, 40, 7);
-      v.wag = Math.sin(beat) * (pose.wag + 0.4 * st.excite.x) * (1 - 0.6 * st.run);
+      const tailState = LOW[st.still.name] >= 2 && moving < 0.2 ? "resting"
+        : st.excite.x > 0.4 ? "playing"
+        : sniff > 0.4 ? "sniffing"
+        : moving < 0.2 ? (st.still.name === "alert" ? "alert" : "walking")
+        : speed > 100 ? "trotting" : "walking";
+      driveTail(st, v, dt, t, tailState, st.excite.x, speed);
       v.neck = pose.neck + spring(st.neckOff, -1.0 * sniff, dt, 18, 7) + 0.02 * Math.sin(t / 1300);
       const pitch = pose.pitch + spring(st.pitchOff, -0.7 * sniff, dt, 22, 8);
       if (t > st.twitchAt) {
@@ -1814,6 +1876,9 @@
       get jaw() {
         return v.face ? v.face.jaw : 0;
       },
+      get tail() {
+        return { height: v.tail, wag: v.wag };
+      },
     };
   }
 
@@ -1834,7 +1899,7 @@
   }
 
   FM.estelita = {
-    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, withersUnits,
+    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, withersUnits,
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),
