@@ -1341,6 +1341,17 @@
       ctx.restore();
       const hand = p.human.hand;
       if (hand) p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      // The dog is loose: the leash stays in the owner's hand, hanging in a loose loop.
+      if (p.leash && p.leash.held && !p.leash.onDog && p.hand) {
+        const [hx, hy] = p.hand;
+        const len = FM.space.ppm(p.y) * 0.55;
+        ctx.strokeStyle = tint("#c0392b", env.light);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.bezierCurveTo(hx + 2, hy + len * 0.8, hx - len * 0.35, hy + len * 0.9, hx - len * 0.2, hy + len * 0.5);
+        ctx.stroke();
+      }
     }
 
     // Where Estelita's head is, in the person's own frame (f forward, l lateral, h up, in units): the petting
@@ -1580,7 +1591,7 @@
       // The dog friend playing with her: { name, breed, temperament, phase, routine, plan }.
       get friend() {
         if (!friend) return null;
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, routine: friend.routine && friend.routine.name, plan: [...friend.plan] };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan] };
       },
       setDensity(d) {
         density = clamp(Number(d) || 0, 0, 2);
