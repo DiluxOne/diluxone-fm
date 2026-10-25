@@ -51,6 +51,7 @@ const control = startControlServer({
   controller,
   usage,
   chat,
+  chatInfo: { source: "youtube", connected: false }, // iteration 3 plugs YouTube in
   // Where Cloudflare Access's JWT (Cf-Access-Jwt-Assertion) will be checked before anything else.
   authorize: () => true,
 });

@@ -119,3 +119,31 @@ test("the production control server has none of the emulation routes", async () 
     controller.close();
   }
 });
+
+test("the control server serves only the page's own files, and reports health for Inicio", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 18_799, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
+  const server = startControlServer({ mode: "production", port: 18_800, scenePort: 1, wsPort: 18_799, controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false } });
+  await new Promise((r) => server.server.once("listening", r));
+  const get = (route: string) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      http.get({ host: "127.0.0.1", port: 18_800, path: route }, (res) => {
+        let body = "";
+        res.on("data", (d) => (body += d));
+        res.on("end", () => resolve({ status: res.statusCode || 0, body }));
+      });
+    });
+  try {
+    assert.equal((await get("/")).status, 200);
+    assert.equal((await get("/styles.css")).status, 200);
+    assert.equal((await get("/app.js")).status, 200);
+    for (const route of ["/package.json", "/../package.json", "/%2e%2e/package.json", "/controller/mode.ts", "/simulator/app.js", "/.env", "/missing.js"]) {
+      assert.equal((await get(route)).status, 404, route);
+    }
+    const config = JSON.parse((await get("/api/config")).body);
+    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false } });
+  } finally {
+    server.close();
+    controller.close();
+  }
+});

@@ -64,6 +64,7 @@ const control = startControlServer({
   controller,
   usage,
   chat,
+  chatInfo: { source: "simulated", connected: true },
   extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {

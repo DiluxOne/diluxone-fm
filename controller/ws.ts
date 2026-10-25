@@ -8,6 +8,7 @@ const REPORT_MAX_BYTES = 2000;
 
 export type SceneSocket = {
   broadcast(message: SceneMessage): void;
+  clients(): number; // scenes connected right now (the stream's browser, a preview)
   close(): void;
 };
 
@@ -38,6 +39,9 @@ export function startSceneSocket(
         broadcast(message) {
           const text = JSON.stringify(message);
           for (const client of server.clients) if (client.readyState === WebSocket.OPEN) client.send(text);
+        },
+        clients() {
+          return [...server.clients].filter((c) => c.readyState === WebSocket.OPEN).length;
         },
         close() {
           server.close();
