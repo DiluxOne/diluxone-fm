@@ -278,3 +278,26 @@ export class BacklogRepo {
     return this.#db.prepare("UPDATE catalog_backlog SET status = ?, updated_at = ? WHERE id = ?").run(status, at, id).changes > 0;
   }
 }
+
+export type ReviewRow = { id: number; at: number; text: string; understood: Record<string, unknown>; expected: Record<string, unknown>; note: string | null };
+
+export class ReviewsRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(r: { at: number; day: string; text: string; understood: string; expected: string; note: string | null }): number {
+    return Number(this.#db.prepare("INSERT INTO understanding_reviews (at, day, text, understood, expected, note) VALUES (@at, @day, @text, @understood, @expected, @note)").run(r).lastInsertRowid);
+  }
+  list(limit: number): ReviewRow[] {
+    return (this.#db.prepare("SELECT * FROM understanding_reviews ORDER BY at DESC, id DESC LIMIT ?").all(limit) as any[]).map((r) => ({
+      id: r.id, at: r.at, text: r.text, understood: JSON.parse(r.understood), expected: JSON.parse(r.expected), note: r.note,
+    }));
+  }
+  delete(id: number): boolean {
+    return this.#db.prepare("DELETE FROM understanding_reviews WHERE id = ?").run(id).changes > 0;
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM understanding_reviews WHERE at < ?").run(ms).changes;
+  }
+}

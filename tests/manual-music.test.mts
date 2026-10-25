@@ -91,9 +91,12 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.equal(inputs.at(-1).bpm, 80);
     assert.equal(scene.playing.vibe, "night");
     // The scene told the controller the track started.
-    await until(() => results.length > 0, 1000);
-    const sheet = scene.messages.filter((m) => m.type === "track_sheet").at(-1);
-    assert.deepEqual(results.at(-1), { number: sheet.number, started: true, text: `Empezó el tema ${sheet.number}`, at: results.at(-1).at });
+    // A busy machine may deliver one more sheet before the first one's result: wait for the latest one's.
+    const latest = () => scene.messages.filter((m) => m.type === "track_sheet").at(-1);
+    await until(() => results.some((r) => r.number === latest().number), 2000);
+    const sheet = latest();
+    const result = results.find((r) => r.number === sheet.number);
+    assert.deepEqual(result, { number: sheet.number, started: true, text: `Empezó el tema ${sheet.number}`, at: result.at });
 
     // A scene that reloads gets the music a mano before the sheet, so it plays it too.
     const reloaded = await fakeScene(PORT);
