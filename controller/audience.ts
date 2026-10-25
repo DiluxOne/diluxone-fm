@@ -3,12 +3,14 @@
 // and at most BRAIN_ITEMS_MAX items reach the model (docs/SPEC.md 6.1).
 import type { ChatMessage } from "./chat.ts";
 import { normalize } from "./filter.ts";
+import { hintFor } from "./understand.ts";
 
 export const BRAIN_ITEMS_MAX = 50;
 const QUESTIONS_MAX = 15;
 const SAMPLE_AUTHORS = 3;
 
-export type Request = { text: string; authors: number; sample_authors: string[] };
+// reading/confidence: the pre-classifier's interpretation of the item (controller/understand.ts), for the brain.
+export type Request = { text: string; authors: number; sample_authors: string[]; reading?: string[]; confidence?: number };
 export type Summary = { audience: { authors: number; messages: number }; messages: Request[] };
 
 const QUESTION = /^(que|como|cual|cuales|cuando|donde|quien|por que|what|how|which|when|where|who|why|qual|quais|onde|quando)\b/;
@@ -27,7 +29,7 @@ function isQuestion(text: string): boolean {
 }
 
 // Expects one message per author (filterMessages already applied the one-vote rule).
-export function summarize(messages: ChatMessage[]): Summary {
+export function summarize(messages: ChatMessage[], hints = true): Summary {
   const groups = new Map<string, Request & { question: boolean; order: number }>();
   for (const m of messages) {
     const k = key(m.text) || m.text;
@@ -45,6 +47,8 @@ export function summarize(messages: ChatMessage[]): Summary {
   const picked = new Set([...questions, ...rest]);
   return {
     audience: { authors: new Set(messages.map((m) => m.author.toLowerCase())).size, messages: messages.length },
-    messages: ranked.filter((g) => picked.has(g)).map(({ text, authors, sample_authors }) => ({ text, authors, sample_authors })),
+    messages: ranked
+      .filter((g) => picked.has(g))
+      .map(({ text, authors, sample_authors }) => ({ text, authors, sample_authors, ...(hints ? hintFor(text) : {}) })),
   };
 }

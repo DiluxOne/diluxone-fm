@@ -10,9 +10,11 @@ test("groups near-identical requests with their author count", () => {
   const s = summarize([msg("@a", "más olas!!"), msg("@b", "MAS OLAS"), msg("@c", "más olaaas"), msg("@d", "cumbia")]);
   assert.deepEqual(s.audience, { authors: 4, messages: 4 });
   assert.deepEqual(s.messages, [
-    { text: "más olas!!", authors: 3, sample_authors: ["@a", "@b", "@c"] },
-    { text: "cumbia", authors: 1, sample_authors: ["@d"] },
+    { text: "más olas!!", authors: 3, sample_authors: ["@a", "@b", "@c"], reading: ["waves=up"], confidence: 1 },
+    { text: "cumbia", authors: 1, sample_authors: ["@d"], reading: ["genre=cumbia"], confidence: 1 },
   ]);
+  // without hints, only what the chat said
+  assert.deepEqual(summarize([msg("@d", "cumbia")], false).messages, [{ text: "cumbia", authors: 1, sample_authors: ["@d"] }]);
 });
 
 test("keeps at most three sample authors per request", () => {

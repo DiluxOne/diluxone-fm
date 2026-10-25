@@ -2,7 +2,7 @@
 
 Presets de géneros argentinos y latinoamericanos (y la familia reggae, más los 6 géneros que ya tiene el motor) para el motor generativo de DiluxOne FM (Tone.js, grillas de pasos). Cada género tiene una sección para leer y su objeto en `genres.json`, validado contra `genre-preset.schema.json`. Las fuentes de cada género están al pie de su sección y todas juntas en `SOURCES.md`.
 
-Generado el 2026-10-25 · 55 presets · versión 1.0.0.
+Generado el 2026-10-25 · 63 presets · versión 1.0.0.
 
 ## Índice
 
@@ -63,6 +63,14 @@ Generado el 2026-10-25 · 55 presets · versión 1.0.0.
 | 53 | [Cumbia digital / nu-cumbia](#nu-cumbia) | `nu_cumbia` | Buenos Aires (ZZK, Zizek) y región andina | 2/4 (escrito también en 4/4) | 86-104 (94) | 5 | media | sí |
 | 54 | [Tropical house](#tropical-house) | `tropical_house` | Global (2013-) | 4/4 | 100-110 (104) | 5 | alta | sí |
 | 55 | [Bossa lofi](#bossa-lofi) | `bossa_lofi` | Global | 4/4 (bossa en half time) | 74-88 (80) | 5 | media |  |
+| 56 | [Pop electrónico](#pop-electro) | `pop_electro` | Argentina (2000s-2010s) / global | 4/4 | 96-110 (106) | 2 | media |  |
+| 57 | [Pop latino](#latin-pop) | `latin_pop` | Latinoamérica (2010s-2020s) | 4/4 | 86-106 (94) | 3 | media |  |
+| 58 | [Trap argentino](#trap-argentino) | `trap_argentino` | Argentina (2017-) | 4/4 (half time) | 64-80 (70) | 2 | media |  |
+| 59 | [Hip hop argentino (boom bap / freestyle)](#hip-hop-argentino) | `hip_hop_argentino` | Argentina (escena de batallas, 2010s-) | 4/4 | 82-98 (90) | 3 | media |  |
+| 60 | [Rock barrial (rock chabón)](#rock-barrial) | `rock_barrial` | Conurbano bonaerense, Argentina (90s-) | 4/4 | 60-76 (66) | 1 | media |  |
+| 61 | [Pop-rock latino](#pop-rock-latino) | `pop_rock_latino` | Latinoamérica (80s-2000s) | 4/4 | 76-106 (92) | 3 | media |  |
+| 62 | [Murga uruguaya](#murga-uruguaya) | `murga_uruguaya` | Montevideo, Uruguay (Carnaval) | 2/4 | 90-110 (100) | 2 | baja |  |
+| 63 | [Flamenco pop / rumba](#flamenco-pop) | `flamenco_pop` | España (con mucha llegada en Argentina) | 4/4 | 90-110 (100) | 3 | media |  |
 
 ## Convenciones
 
@@ -4614,5 +4622,616 @@ célula 3  x-x- x~~~ --x- x~~~
 **Confianza media:** Estilo de playlist; bossa (fuentes de bossa) a medio tiempo.
 
 **Fuentes:** [Premier Guitar — Rhythm Rules: Brazilian Guitar 101](https://www.premierguitar.com/rhythm-rules-brazilian-guitar-101) · [Wikipedia — Lo-fi music (lo-fi hip hop)](https://en.wikipedia.org/wiki/Lo-fi_music)
+
+---
+
+### Pop electrónico
+<a id="pop-electro"></a>
+
+`pop_electro` · Argentina (2000s-2010s) / global · familia `pop` · confianza **media** · playa 2/5
+
+Electropop bailable: bombo en negras, bajo sinte en corcheas, palmas en 2 y 4, sintes brillantes y estribillos que levantan.
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
+- **Tempo motor:** 96-110, punto dulce **106** · real: ♩ = 110-128 (el motor topa en 110).
+- **Feel:** straight — Cuantizado.
+
+**Percusión** (definitorios: `kick`, `clap`)
+
+```
+kick     x--- x--- x--- x---
+clap     ---- x--- ---- x---
+hat      -.o. -.o. -.o. -.o.
+hatOpen  --o- --o- --o- --o-
+```
+
+Four on the floor con palmas en 2 y 4; hats abiertos en el '&'.
+
+**Bajo**
+
+```
+octavas  R-8- R-8- R-8- R-8-
+pulso    R-R- R-R- R-R- R-R-
+```
+
+- `octavas`: Bajo sinte en corcheas con octava (disco/electro).
+- `pulso`: Corcheas en la raíz.
+
+**Armonía** — modos: major, minor · extensiones: tríadas, add9, sus2 · ritmo armónico: 1 acorde por compás
+
+- `vi – IV – I – V` — estribillo
+- `I – V – vi – IV` — pop
+- `i – VI – III – VII` — menor dramático
+- Diatónica, foco en el gancho.
+
+**Comping**
+
+```
+stabs  --x- --x- --x- --x-
+pad    X~~~ ~~~~ ~~~~ ~~~~
+```
+
+- `stabs`: Sinte corto en contratiempo.
+- `pad`: Pad brillante (sin pasar 5 kHz).
+
+**Melodía** — rango 1 octava · lead: `pluck`, `keytar`, `marimba` · adornos: arpegios de sinte, pitch-up en el pre-estribillo. Motivos cortos repetidos (originales).
+
+```
+célula 1  x-x- x-x- x~~~ ----
+célula 2  --x- x-x~ x-x- x~~~
+```
+
+**Instrumentación** — comp: stabs, pad, piano · lead: pluck, keytar, marimba · bajo: synth · color: electricGuitar · percusión sampleada: clap, hat, hatOpen · percusión sintetizada: kick.
+
+**Forma** (112 compases del motor ≈ 4.23 min a 106): intro 8 → A 16 → B 8 → A 16 → B 8 → break 8 → B 16 → A 16 → B 8 → outro 8.
+
+**Vibes**
+
+- **tranqui** (98): Sin palmas, pad y pluck suave, bajo en negras. (apaga `clap`, `hatOpen`)
+- **arriba** (110): Completo, key_up final.
+- **de noche** (100): Filtro, delay en el lead, menor. (apaga `hat`)
+
+**Pedidos que lo activan** — es: pop electrónico, electropop, pop bailable · en: electropop, synth pop · pt: pop eletrônico · artistas (sólo como palabra clave): Miranda!, Tan Biónica, Virus. **Fallback:** `chill_house`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Convenciones de producción de electropop.
+
+**Fuentes:** [Wikipedia — Electropop](https://en.wikipedia.org/wiki/Electropop)
+
+---
+
+### Pop latino
+<a id="latin-pop"></a>
+
+`latin_pop` · Latinoamérica (2010s-2020s) · familia `pop` · confianza **media** · playa 3/5
+
+Pop latino actual: base de dembow liviano o pop en 4/4, guitarra nylon o sintes, estribillo grande y producción limpia.
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
+- **Tempo motor:** 86-106, punto dulce **94** · real: ♩ = 86-106.
+- **Feel:** straight — Cuantizado.
+
+**Percusión** (definitorios: `kick`)
+
+```
+kick        x--- x--- x--- x---
+snareClap   ---x --x- ---x --x-
+hat         o-o- o-o- o-o- o-o-
+shakerDown  o.o. o.o. o.o. o.o.
+```
+
+Dembow suave (snare 3+3+2) o kick en negras con snare en 2 y 4 según la sección.
+
+En la sección `A`:
+
+```
+snareClap  ---- x--- ---- x---
+```
+
+**Bajo**
+
+```
+pop_latino  R~~~ ~~R~ R~~~ ~~R~
+balada      R~~~ ~~~~ 5~~~ ~~~~
+```
+
+- `pop_latino`: Sub en 3-3-2.
+- `balada`: Largo para baladas.
+
+**Armonía** — modos: minor, major · extensiones: add9, m7 · ritmo armónico: 1 acorde por compás
+
+- `i – VI – III – VII` — loop
+- `vi – IV – I – V` — estribillo
+- `i – iv – VII – III` — loop
+- Loops de 4.
+
+**Comping**
+
+```
+nylon  X~~~ ~~x~ ~~x~ ~~~~
+pad    X~~~ ~~~~ ~~~~ ~~~~
+```
+
+- `nylon`: Nylon en tresillo.
+- `pad`: Pad.
+
+**Melodía** — rango 1 octava · lead: `marimba`, `pluck`, `flute`, `nylon` · adornos: notas repetidas, slides cortos. Hook corto de 2 compases (original).
+
+```
+célula 1  --x- x-x~ --x- x~~~
+célula 2  x~~x ~~x~ x-x- x~~~
+```
+
+**Instrumentación** — comp: nylon, pad, piano · lead: marimba, pluck, flute · bajo: sub808, synth · color: brass · percusión sampleada: hat, shakerDown · percusión sintetizada: kick, snareClap.
+
+**Forma** (100 compases del motor ≈ 4.26 min a 94): intro 4 → A 16 → B 8 → A 16 → B 8 → break 4 → B 16 → A 16 → B 8 → outro 4.
+
+**Vibes**
+
+- **tranqui** (88): Balada pop: snare en 2 y 4 suave, nylon. (apaga `snareClap`)
+- **arriba** (102): Dembow pleno, brass en el estribillo. (suma `brass`)
+- **de noche** (90): Filtrado, sub largo. (apaga `hat`)
+
+**Pedidos que lo activan** — es: pop latino, pop, pop en español · en: latin pop · pt: pop latino · artistas (sólo como palabra clave): Shakira, Lali, Tini, Karol G, Emilia. **Fallback:** `reggaeton`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Convenciones de producción actuales.
+
+**Fuentes:** [Wikipedia — Latin pop](https://en.wikipedia.org/wiki/Latin_pop) · [Wikipedia — Dembow beat](https://en.wikipedia.org/wiki/Dembow_beat)
+
+**El motor necesita:** lane snareClap; bass sub808.
+
+---
+
+### Trap argentino
+<a id="trap-argentino"></a>
+
+`trap_argentino` · Argentina (2017-) · familia `urbano` · confianza **media** · playa 2/5
+
+Trap en half time: 808 largo con glides, snare/clap en el 3, hats en semicorcheas con redobles, pads oscuros.
+
+- **Compás:** 4/4 (half time) · 16 pasos por compás del motor (16n), el bpm cuenta la negra · 16 pasos = 1 compás en half time.
+- **Tempo motor:** 64-80, punto dulce **70** · real: ♩ = 130-160 contado en doble (half time 65-80).
+- **Feel:** straight — Cuantizado; redobles de hat en tresillos de 16avo.
+
+**Percusión** (definitorios: `kick808`, `snareClap`, `hat`)
+
+```
+kick808    x--- ---x --x- ----
+snareClap  ---- ---- x--- ----
+hat        oooo oooo .ooo oooo
+hatOpen    ---- ---- ---- --o-
+```
+
+Snare/clap en el 3 (half time). Hats en 16avos con un hueco y redobles (el motor puede subdividir un paso en 3).
+
+**Bajo**
+
+```
+808  R~~~ ~~~R ~~R~ ~~~~
+```
+
+- `808`: 808 siguiendo al bombo, glide a la octava en el último.
+
+**Armonía** — modos: minor, harmonic_minor, phrygian · extensiones: m7, m9 · ritmo armónico: 1 acorde cada 1-2 compases
+
+- `i – VI` — loop
+- `i – iv – VI – V` — loop menor armónico
+- `i – bII` — frigio oscuro
+- Loops de 2-4 compases, oscuros.
+
+**Comping**
+
+```
+pad    X~~~ ~~~~ ~~~~ ~~~~
+piano  X~~~ ---- x~~~ ----
+```
+
+- `pad`: Pad oscuro.
+- `piano`: Piano/campana melancólico.
+
+**Melodía** — rango 1 octava · lead: `pluck`, `flute`, `vibes`, `kalimba` · adornos: notas largas con vibrato, pitch slides. Melodía de 'loop' minimal (original).
+
+```
+célula 1  x~x~ x~x~ ---- x~~~
+célula 2  x-x- x~~~ x-x- x~~~
+```
+
+**Instrumentación** — comp: pad, piano · lead: pluck, flute, vibes · bajo: sub808 · color: kalimba · percusión sampleada: hat, hatOpen · percusión sintetizada: kick808, snareClap.
+
+**Forma** (84 compases del motor ≈ 4.8 min a 70): intro 4 → A 16 → B 8 → A 16 → break 4 → B 8 → A 8 → A 16 → outro 4.
+
+**Vibes**
+
+- **tranqui** (66): Hats menos densos, piano, sin redobles. (apaga `hatOpen`)
+- **arriba** (78): Redobles de hat, 808 más saturado.
+- **de noche** (68): Pad y reverb, piano filtrado.
+
+**Pedidos que lo activan** — es: trap, trap argentino, trapero · en: trap, latin trap · pt: trap · artistas (sólo como palabra clave): Duki, YSY A, Cazzu, Khea. **Fallback:** `reggaeton`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Convenciones de trap ampliamente documentadas.
+
+**Fuentes:** [Wikipedia — Latin trap](https://en.wikipedia.org/wiki/Latin_trap) · [Wikipedia — Trap music](https://en.wikipedia.org/wiki/Trap_music)
+
+**El motor necesita:** lanes kick808/snareClap; bass sub808; subdivisión de pasos para redobles de hat.
+
+---
+
+### Hip hop argentino (boom bap / freestyle)
+<a id="hip-hop-argentino"></a>
+
+`hip_hop_argentino` · Argentina (escena de batallas, 2010s-) · familia `urbano` · confianza **media** · playa 3/5 · hereda de `lofi_hiphop`
+
+Boom bap de batalla y freestyle: bombo y redoblante secos, samples de soul/jazz (aquí, Rhodes y piano), bajo gordo.
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
+- **Tempo motor:** 82-98, punto dulce **90** · real: ♩ = 82-98.
+- **Feel:** swing16 0.2 — Swing de MPC.
+
+**Percusión** (definitorios: `kick`, `snare`)
+
+```
+kick     x--- ---- x-x- -x--
+snare    ---- x--- ---- x---
+hat      o.o. o.o. o.o. o.o.
+crackle  ---- ---- ---- ----
+```
+
+Kick en 1 y 3-&, snare en 2 y 4 con ghosts, hats en corcheas swingueadas con velocidad variable. Crujido de vinilo siempre.
+
+**Bajo**
+
+```
+boom_bap  R~~~ ~~~~ R~R~ -5~-
+```
+
+- `boom_bap`: Sigue al bombo.
+
+**Armonía** — modos: major, dorian, minor · extensiones: maj7, maj9, m9, 13, sus · ritmo armónico: 1 acorde por compás
+
+- `ii9 – V13 – Imaj9 – vi9` — clásica
+- `IVmaj7 – iii7 – vi9 – V7sus` — bajada
+- `i9 – iv9` — vamp dórico
+- `Imaj7 – bIIImaj7 – bVImaj7 – bIImaj7` — noche
+- Voicings de jazz con 9nas; loops de 4.
+
+**Comping**
+
+```
+rhodes  X~~~ ~~~~ --x~ ~~~~
+```
+
+- `rhodes`: Rhodes con tremolo + wow de cinta (Vibrato 0.5 Hz depth 0.02).
+
+**Melodía** — rango 1 octava · lead: `kalimba`, `flute`, `vibes`, `sax` · adornos: pocas notas, repetición con variación mínima. Motivo corto y nostálgico.
+
+```
+célula 1  --x~ x~x~ ---- x~~~
+célula 2  x~~~ ---- x~x~ ----
+```
+
+**Instrumentación** — comp: rhodes, piano, vibes, harp · lead: flute, vibes, kalimba, clarinet, sax · bajo: upright, round · color: pad · percusión sampleada: snare, hat · percusión sintetizada: kick, crackle.
+
+**Forma** (108 compases del motor ≈ 4.8 min a 90): intro 4 → A 16 → B 16 → break 4 → A 16 → B 16 → A 16 → B 16 → outro 4.
+
+**Vibes**
+
+- **tranqui** (84): Rhodes y piano, hats suaves.
+- **arriba** (96): Bombo más lleno, scratch-like stabs.
+- **de noche** (86): Filtrado, reverb. (suma `pad`)
+
+**Pedidos que lo activan** — es: hip hop, rap, freestyle, boom bap, batalla · en: hip hop, rap, boom bap · pt: rap, hip hop · artistas (sólo como palabra clave): Wos, Trueno, Acru, Paulo Londra. **Fallback:** `lofi_hiphop`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Convenciones de boom bap.
+
+**Fuentes:** [Wikipedia — Boom bap](https://en.wikipedia.org/wiki/Boom_bap) · [Wikipedia — Freestyle Master Series (escena de batallas en español)](https://es.wikipedia.org/wiki/Freestyle_Master_Series)
+
+---
+
+### Rock barrial (rock chabón)
+<a id="rock-barrial"></a>
+
+`rock_barrial` · Conurbano bonaerense, Argentina (90s-) · familia `rock` · confianza **media** · playa 1/5 · hereda de `rock_nacional`
+
+Rock and roll de estadio y bandera: batería stone en corcheas, guitarras con crunch, bajo en corcheas, coros de cancha (aquí, unísonos de guitarra o vientos).
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (8n), el bpm cuenta la blanca · 16 pasos = 2 compases de 4/4 en corcheas.
+- **Tempo motor:** 60-76, punto dulce **66** · real: ♩ = 120-152 (el motor cuenta blancas).
+- **Feel:** shuffle 0.1 — Corcheas apenas arrastradas (stone).
+
+**Percusión** (definitorios: `snare`)
+
+```
+kick     x--- xx-- x--- xx--
+snare    --x- --x- --x- --x-
+hat      oooo oooo oooo oooo
+hatOpen  ---- ---- ---- ----
+```
+
+Kick 1, 3, 3& y snare 2 y 4, hats en corcheas (en el grid de corcheas: 16 pasos = 2 compases).
+
+**Bajo**
+
+```
+corcheas  RRRR RRRR RRRR 5555
+```
+
+- `corcheas`: Corcheas en la raíz, cambio con quintas.
+
+**Armonía** — modos: major, mixolydian, minor · extensiones: power chords, sus4, 7 · ritmo armónico: 1 acorde por compás
+
+- `I – IV – I – V` — rock and roll
+- `I – bVII – IV – I` — mixolidio
+- `i – bVI – bVII` — épica menor
+- Power chords y préstamos modales.
+
+**Comping**
+
+```
+electricGuitar  X~x~ X~x~ X~x~ X~x~
+piano           --x- --x- --x- --x-
+```
+
+- `electricGuitar`: Guitarra rítmica con crunch (Distortion 0.25, lowpass 3 kHz).
+- `piano`: Piano rock and roll (opcional).
+
+**Melodía** — rango 1 octava · lead: `electricGuitar`, `sax`, `brass` · adornos: bends, unísonos de guitarra, coro en terceras. Melodías de canto de cancha llevadas por guitarra o vientos.
+
+```
+célula 1  x~x~ x~x~ x~~~ ----
+célula 2  x-x- x~~~ x-x- x~~~
+```
+
+**Instrumentación** — comp: electricGuitar, piano · lead: electricGuitar, sax, brass · bajo: punch · color: organ · percusión sampleada: snare, hat · percusión sintetizada: kick.
+
+**Forma** (92 compases del motor ≈ 5.58 min a 66): intro 8 → A 16 → B 8 → A 16 → B 8 → solo 16 → break 4 → B 8 → outro 8.
+
+**Vibes**
+
+- **tranqui** (62): Balada barrial: guitarras limpias, armónica-like (melodica), half time. (apaga `hatOpen`)
+- **arriba** (76): Rock and roll pleno, vientos. (suma `brass`)
+- **de noche** (64): Guitarras con delay, reverb. (suma `pad`)
+
+**Pedidos que lo activan** — es: rock barrial, rock chabón, rock de estadio, ricotero · en: argentine stadium rock · artistas (sólo como palabra clave): Los Redondos, La Renga, Los Piojos, Callejeros, Ciro y los Persas. **Fallback:** `rock_nacional`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Etiqueta sociocultural más que rítmica; grillas de rock stone estándar.
+
+**Fuentes:** [Wikipedia — Rock barrial](https://es.wikipedia.org/wiki/Rock_barrial) · [Wikipedia — Argentine rock](https://en.wikipedia.org/wiki/Argentine_rock)
+
+**El motor necesita:** engineBeat half; comp electricGuitar.
+
+---
+
+### Pop-rock latino
+<a id="pop-rock-latino"></a>
+
+`pop_rock_latino` · Latinoamérica (80s-2000s) · familia `rock` · confianza **media** · playa 3/5 · hereda de `rock_nacional`
+
+Pop-rock radial latino: backbeat, guitarra acústica + eléctrica limpia, percusión latina de color (congas, shaker) y estribillos cantables.
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
+- **Tempo motor:** 76-106, punto dulce **92** · real: ♩ = 76-120.
+- **Feel:** straight — Recto; baladas con leve swing de 16avos.
+
+**Percusión** (definitorios: `snare`)
+
+```
+kick        x--- --x- x--- ----
+snare       ---- x--- ---- x---
+hat         o-o- o-o- o-o- o-o-
+conga       ---- ---- --o- o---
+shakerDown  o.o. o.o. o.o. o.o.
+hatOpen     ---- ---- ---- ----
+```
+
+Backbeat 2 y 4, bombo con la 'a' del 2; en baladas, cross-stick (rim) en vez de redoblante.
+
+**Bajo**
+
+```
+rock_melodico  R~R~ R~5~ R~R~ 3~a~
+balada         R~~~ ~~~~ 5~~~ 3~~~
+```
+
+- `rock_melodico`: Corcheas con notas de paso.
+- `balada`: Blancas y negras.
+
+**Armonía** — modos: major, minor, mixolydian · extensiones: add9, maj7, sus4, iv menor prestado · ritmo armónico: 1 acorde por compás
+
+- `I – V – vi – IV` — himno
+- `I – iii – IV – iv` — toque spinetteano
+- `vi – IV – I – V` — estribillo
+- `I – bVII – IV – I` — mixolidio
+- Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico.
+
+**Comping**
+
+```
+nylon           x-x- xmx- x-x- xmx-
+electricGuitar  X~~~ ~~~~ X~~~ ~~~~
+```
+
+- `nylon`: Acústica rasgueada con chasquido.
+- `electricGuitar`: Eléctrica limpia con chorus.
+
+**Melodía** — rango 1.5 octavas · lead: `electricGuitar`, `piano`, `sax`, `flute` · adornos: notas largas con vibrato, frases que empiezan anacrúsicas. Melodías vocales tocadas por guitarra o sax; motivos de 2 compases.
+
+```
+célula 1  x~x~ x~x~ x~~~ ----
+célula 2  --x- x-x~ x~~~ x~~~
+```
+
+**Instrumentación** — comp: nylon, electricGuitar, piano · lead: electricGuitar, sax, flute · bajo: punch, round · color: organ, strings · percusión sampleada: snare, hat, conga, shakerDown · percusión sintetizada: kick.
+
+**Forma** (108 compases del motor ≈ 4.7 min a 92): intro 8 → A 16 → B 8 → A 16 → B 8 → solo 16 → break 4 → B 8 → A 16 → outro 8.
+
+**Vibes**
+
+- **tranqui** (80): Balada: rim en vez de redoblante, Rhodes, guitarra arpegiada. (apaga `hatOpen`; suma `rhodes`)
+- **arriba** (106): Pop-rock: hat en corcheas, guitarra con crunch suave (sin pasar de 5 kHz). (suma `organ`)
+- **de noche** (86): Dream-pop: guitarras con delay, pad, bajo largo. (apaga `hatOpen`; suma `pad`)
+
+**Pedidos que lo activan** — es: pop rock, rock latino, rock en español · en: latin pop rock · pt: pop rock latino · artistas (sólo como palabra clave): Maná, Juanes, Enanitos Verdes, Diego Torres. **Fallback:** `rock_nacional`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Plantilla de producción.
+
+**Fuentes:** [Wikipedia — Rock en español / rock argentino](https://en.wikipedia.org/wiki/Rock_en_espa%C3%B1ol)
+
+**El motor necesita:** comp electricGuitar.
+
+---
+
+### Murga uruguaya
+<a id="murga-uruguaya"></a>
+
+`murga_uruguaya` · Montevideo, Uruguay (Carnaval) · familia `afro_rioplatense` · confianza **baja** · playa 2/5
+
+La batería de murga (bombo, platillo y redoblante) en marcha camión, con coro polifónico (aquí, vientos/cuerdas en bloque) y retirada.
+
+- **Compás:** 2/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra · 16 pasos = 2 compases de 2/4.
+- **Tempo motor:** 90-110, punto dulce **100** · real: ♩ ≈ 95-120.
+- **Feel:** swing16 0.08 — Leve.
+
+**Percusión** (definitorios: `kick`, `snare`)
+
+```
+kick        x--x --x- x--x --x-
+snare       x.o. o.x. x.o. o.x.
+tambourine  --x- --x- --x- --x-
+```
+
+Plantilla: bombo (con platillo encima) en 3-3-2 por compás de 2/4 y redoblante en semicorcheas acentuadas ('marcha camión'). Validar con transcripción.
+
+**Bajo**
+
+```
+murga  R~~5 ~~R~ R~~5 ~~R~
+```
+
+- `murga`: Opcional (la murga no usa bajo).
+
+**Armonía** — modos: major, minor · extensiones: tríadas, 7 · ritmo armónico: 1 acorde por compás
+
+- `I – IV – V7 – I` — cuplé
+- `i – iv – V7 – i` — retirada
+- Coro a 3-4 voces.
+
+**Comping**
+
+```
+strings  X~~~ ~~~~ X~~~ ~~~~
+nylon    x-xx -x-x x-xx -x-x
+```
+
+- `strings`: Bloque coral.
+- `nylon`: Guitarra opcional.
+
+**Melodía** — rango 1 octava · lead: `brass`, `accordion`, `strings` · adornos: voces en bloque (terceras/sextas), remates del bombo. Melodías corales homofónicas.
+
+```
+célula 1  x-x- x-x- x~~~ x~~~
+célula 2  x~~x ~~x~ x~~~ ----
+```
+
+**Instrumentación** — comp: strings, nylon · lead: brass, accordion, strings · bajo: upright · percusión sampleada: snare, tambourine · percusión sintetizada: kick.
+
+**Forma** (116 compases del motor ≈ 4.64 min a 100): intro 8 → A 16 → B 16 → A 16 → break 4 → B 16 → A 16 → B 16 → outro 8.
+
+**Vibes**
+
+- **tranqui** (92): Retirada: coro lento, redoblante con escobillas. (apaga `tambourine`)
+- **arriba** (108): Marcha camión completa.
+- **de noche** (94): Coro con reverb, bombo suave. (apaga `tambourine`; suma `pad`)
+
+**Pedidos que lo activan** — es: murga, murga uruguaya, carnaval uruguayo, retirada, marcha camión · en: uruguayan murga · pt: murga · artistas (sólo como palabra clave): Agarrate Catalina, Falta y Resto, Curtidores de Hongos, La Mojigata. **Fallback:** `candombe`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza baja:** Instrumentación verificada en referencias generales; grilla de marcha camión sin transcripción.
+
+**Fuentes:** [Wikipedia — Murga uruguaya](https://es.wikipedia.org/wiki/Murga_uruguaya)
+
+---
+
+### Flamenco pop / rumba
+<a id="flamenco-pop"></a>
+
+`flamenco_pop` · España (con mucha llegada en Argentina) · familia `flamenco` · confianza **media** · playa 3/5
+
+Rumba flamenca y pop aflamencado: rasgueo de nylon 'ventilador', palmas en contratiempo, cajón y cadencia andaluza.
+
+- **Compás:** 4/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
+- **Tempo motor:** 90-110, punto dulce **100** · real: ♩ = 95-120.
+- **Feel:** straight — Recto, con empuje.
+
+**Percusión** (definitorios: `clap`)
+
+```
+clap       --x- --x- --x- --x-
+cajonBass  x--- --x- x--- ----
+cajonSlap  ---- x--- ---- x---
+```
+
+Palmas en cada contratiempo (sordas en estrofa, claras en estribillo) y cajón con bombo en tresillo.
+
+**Bajo**
+
+```
+rumba  R~~~ ~~5~ R~~~ ~~5~
+```
+
+- `rumba`: Tresillo.
+
+**Armonía** — modos: phrygian_dominant, minor, major · extensiones: tríadas, 7, b9 en el V · ritmo armónico: 1 acorde por compás
+
+- `i – VII – VI – V` — cadencia andaluza
+- `vi – IV – I – V` — pop
+- `I – bII – I` — frigio flamenco
+- La cadencia andaluza manda.
+
+**Comping**
+
+```
+nylon  xmxx xmxx xmxx xmxx
+piano  --x- --x- --x- --x-
+```
+
+- `nylon`: Rasgueo de rumba con golpe (m).
+- `piano`: Piano opcional.
+
+**Melodía** — rango 1.5 octavas · lead: `nylon`, `flute`, `trumpet` · adornos: melismas, falsetas de guitarra, 2da menor descendente. Falsetas de guitarra entre frases.
+
+```
+célula 1  x-xx -x-x -xx- x~~~
+célula 2  x~x~ x~x~ x~~~ ----
+```
+
+**Instrumentación** — comp: nylon, piano · lead: nylon, flute, trumpet · bajo: upright, round · color: strings · percusión sampleada: clap, cajonBass, cajonSlap.
+
+**Forma** (112 compases del motor ≈ 4.48 min a 100): intro 4 → A 16 → B 8 → A 16 → solo 8 → B 16 → A 16 → B 8 → A 16 → outro 4.
+
+**Vibes**
+
+- **tranqui** (92): Guitarra sola + palmas sordas. (apaga `cajonSlap`)
+- **arriba** (108): Rumba completa.
+- **de noche** (94): Frigio, reverb, flauta. (suma `pad`)
+
+**Pedidos que lo activan** — es: flamenco, rumba, rumba flamenca, flamenquito · en: flamenco pop, rumba flamenca · pt: flamenco · artistas (sólo como palabra clave): Rosalía, Bebe, Gipsy Kings, Alejandro Sanz. **Fallback:** `bossa_nova`.
+
+**Licencia:** Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.
+
+**Confianza media:** Rumba flamenca: convenciones estándar (palmas, rasgueo, andaluza).
+
+**Fuentes:** [Wikipedia — Rumba flamenca](https://es.wikipedia.org/wiki/Rumba_flamenca)
 
 ---

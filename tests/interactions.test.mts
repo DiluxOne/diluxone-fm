@@ -173,7 +173,8 @@ test("a round decides the tier, tells the brain, and sends the visit with name a
   r.receive(msg("@rogelio", "quiero saludar a Estelita, soy Rogelio, morocho y con gorra"));
   r.receive(msg("@mar", "más olas"));
   const report = await r.runRound();
-  assert.deepEqual(inputs[0].visits, { tier: "individual", requesters: 1, now: null, waiting: [], slots_left: 12, last_author: null });
+  // the name and the look come from the pre-classifier; the brain only hears them
+  assert.deepEqual(inputs[0].decided.visits, { tier: "individual", requesters: 1, names: ["Rogelio"], now: null, waiting: [], slots_left: 12 });
   assert.equal(report.visits?.tier, "individual");
   assert.deepEqual(sent.filter((m) => m.type === "interaction"), [{ type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" } }]);
 });
@@ -209,7 +210,7 @@ test("the brain sees the line as it is: who is on the beach, who waits, how many
   advance(5000);
   r.receive(msg("@leo", "le doy un premio, soy Leo"));
   await r.runRound();
-  const v = inputs[1].visits;
+  const v = inputs[1].decided.visits;
   assert.deepEqual(v.now, { kind: "greet", name: "Rogelio" }, "Rogelio is already with her");
   assert.deepEqual(v.waiting, [{ kind: "play", name: "Ana" }], "Ana is next");
   assert.equal(v.slots_left, 12);

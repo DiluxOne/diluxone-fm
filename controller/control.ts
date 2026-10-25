@@ -52,7 +52,7 @@ const scene =
 const engine = engineDefaults(env, mode);
 const brain = createConfiguredBrain({
   promptFile: path.join(ROOT, "prompts/round.md"),
-  schemaFile: path.join(ROOT, "schema/round.schema.json"),
+  schemaFile: path.join(ROOT, "schema/brain.schema.json"),
   mode,
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });

@@ -4,9 +4,11 @@ import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
-import type { Brain } from "./brain.ts";
+import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
-import { summarize } from "./audience.ts";
+import { summarize, type Request } from "./audience.ts";
+import { CLEAR_CONFIDENCE, decide, describe, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { asksSomething, understand } from "./understand.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
@@ -22,12 +24,14 @@ import {
   type Music,
   type OnScreenItem,
   type Scene,
+  type ValidationContext,
 } from "./validation.ts";
 
 export const ROUNDS_PER_HOUR = 20;
 export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
+export const BRAIN_TIMEOUT_MS = 20_000; // past it, the round's decision stands with the template reply
 
 // What the scene shows: "off" is Claude switched off on purpose (the scene runs on its own, quietly);
 // "autopilot" is Claude failing (the scene shows the siesta note).
@@ -47,7 +51,7 @@ export type SceneMessage =
 export type RoundReport = {
   at: number;
   round?: number;
-  skipped?: "no-requests" | "hourly-cap" | "brain-off";
+  skipped?: "no-requests" | "hourly-cap" | "brain-off" | "running";
   accepted: ChatMessage[];
   dropped: Dropped[];
   greetings: ChatMessage[];
@@ -64,6 +68,11 @@ export type RoundReport = {
   brainMs?: number;
   usage?: Usage;
   normalized?: string[]; // what the api engine trimmed to the schema's limits
+  withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist)
+  decideMs?: number; // the counting part of the round (controller/decide.ts)
+  decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
+  fallback?: boolean; // the brain failed, was late or wrote something invalid: the template reply went out
+  uncovered?: Uncovered[]; // requests for artists, songs or styles we don't have (the brain says what they were)
   mode: SceneStatus;
 };
 
@@ -87,6 +96,10 @@ export type RoundDeps = {
   // suggested title as a hint. Without it the runner announces the brain's track_title itself.
   onMusic?: (change: { music: Music; previous: Music; titleHint?: string }) => void;
   policy?: () => RoundPolicy;
+  // Each item sent to the brain carries the pre-classifier's reading (default on; the eval turns it off to compare).
+  hints?: boolean;
+  holdMinutes?: number; // a new genre or vibe holds at least this long (decide.ts HOLD_MINUTES)
+  brainTimeoutMs?: number;
   // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
   block?: (author: string) => void;
   // Every dropped message that is a security event (SECURITY_REASONS), once: the author and an excerpt of at
@@ -115,6 +128,10 @@ export class RoundRunner extends EventEmitter {
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
+  #musicChangedAt: number | undefined;
+  // What each author asks for so far this round, and the likely music (the composer can start early).
+  #early = new Map<string, Record<string, string>>();
+  #likely = "";
 
   constructor(deps: RoundDeps) {
     super();
@@ -162,6 +179,29 @@ export class RoundRunner extends EventEmitter {
 
   receive(message: ChatMessage): void {
     this.#queue.push(message);
+    this.#earlyTally(message);
+  }
+
+  // As messages arrive: the genre and vibe most asked for so far, with its share of the music votes. Emitted
+  // as "tally" when it changes, for the composer to start on the likely track before the round ends.
+  #earlyTally(message: ChatMessage): void {
+    const u = understand(message.text);
+    if (!u.music?.genre && !u.music?.vibe) return;
+    this.#early.set(message.author.toLowerCase(), { ...this.#early.get(message.author.toLowerCase()), ...(u.music.genre && { genre: u.music.genre }), ...(u.music.vibe && { vibe: u.music.vibe }) });
+    const top = (key: "genre" | "vibe") => {
+      const votes = new Map<string, number>();
+      for (const a of this.#early.values()) if (a[key]) votes.set(a[key], (votes.get(a[key]) || 0) + 1);
+      const [best] = [...votes].sort((a, b) => b[1] - a[1]);
+      const all = [...votes.values()].reduce((n, v) => n + v, 0);
+      return best ? { value: best[0], votes: best[1], share: Math.round((100 * best[1]) / all) / 100 } : null;
+    };
+    const genre = top("genre");
+    const vibe = top("vibe");
+    const likely = { genre: genre?.value ?? this.music.genre, vibe: vibe?.value ?? this.music.vibe, votes: genre?.votes ?? vibe?.votes ?? 0, share: genre?.share ?? vibe?.share ?? 0 };
+    const key = `${likely.genre}|${likely.vibe}`;
+    if (key === this.#likely) return;
+    this.#likely = key;
+    this.emit("tally", likely);
   }
 
   // What a scene that just connected needs to show the current state.
@@ -176,7 +216,8 @@ export class RoundRunner extends EventEmitter {
   }
 
   async runRound(): Promise<RoundReport> {
-    if (this.#running) return this.#report({ accepted: [], dropped: [], greetings: [], skipped: "no-requests" });
+    // Rounds never overlap: one that is still waiting for the brain keeps the next one out (its messages wait).
+    if (this.#running) return this.#report({ accepted: [], dropped: [], greetings: [], skipped: "running" });
     this.#running = true;
     try {
       return await this.#run();
@@ -192,10 +233,12 @@ export class RoundRunner extends EventEmitter {
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
 
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
-    const greet = filterMessages(batch.filter((m) => isGreeting(m.text)), blocked, policy.blockedWords);
-    const requests = filterMessages(batch.filter((m) => !isGreeting(m.text)), blocked, policy.blockedWords);
+    // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
+    const greeting = batch.filter((m) => isGreeting(m.text));
+    const greet = filterMessages(greeting, blocked, policy.blockedWords);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
     const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...requests.dropped];
+    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
     const struck = this.#strike(dropped, now);
     for (const d of dropped) {
       if (!SECURITY_REASONS.has(d.reason)) continue;
@@ -214,59 +257,119 @@ export class RoundRunner extends EventEmitter {
 
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
-    const summary = summarize(accepted);
-    // How many different people asked to visit her decides what happens on the beach (the brain fills names).
+    this.#early.clear();
+    this.#likely = "";
+
+    // The decision, by counting (controller/decide.ts).
+    const started = performance.now();
+    const asks = accepted.map((m) => readAsk(m).ask);
+    const summary = summarize(accepted, this.#deps.hints !== false);
+    const items = summary.messages.map((m, id) => ({ id, ...m }));
+    const toBrain = unclear(items);
+    const state = (): State => ({ round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) });
+    const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
+    const counted = tally(asks);
+    let outcome = decide(counted, state());
+    const picks = visitsOf(asks);
+    const decideMs = Math.round((performance.now() - started) * 10) / 10;
+
+    // How many different people asked to visit her decides what happens on the beach.
     const requesters = requestersOf(accepted);
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
-    const visitors = requesters.filter((r) => r.kind !== "play_friend").length;
+    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
     const tier = tierFor(visitors);
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
       current_state: { scene: this.scene, music: this.music, current_track: this.track.title },
-      pending_requests: this.#pending,
-      audience: { ...summary.audience, messages: batch.length - greet.accepted.length - greet.dropped.length },
-      messages: summary.messages,
+      audience: { ...summary.audience, messages: accepted.length + requests.dropped.length },
+      decided: describe(outcome, { tier, requesters: visitors, names: picks.map((p) => p.name), ...this.visits() }),
+      messages: toBrain.map(({ id, text, authors, sample_authors, reading }) => ({ id, text, authors, sample_authors, ...(reading && { reading }) })),
       // Which viewer messages the brain may pick for the screen; none means it should not pick any.
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
-      // Visits to Estelita: what this round's number of requesters makes happen, who is on the beach now, who
-      // waits, how many more can join, and who had the last turn (never twice in a row).
-      visits: { tier, requesters: visitors, ...this.visits(), last_author: this.#visits.lastAuthor },
     };
 
-    const result = await this.#deps.brain(input);
-    const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
-    if (!result.ok) return this.#fail({ ...base, ...spent, ...(result.usageLimit && { usageLimit: true }) }, [result.error], result.usageLimit);
+    // Clear requests go on air now; what the classifier couldn't read waits for the brain (or its timeout).
+    const waits = toBrain.some((m) => (m.confidence ?? 0) < CLEAR_CONFIDENCE);
+    if (!waits) this.#apply(outcome.decision);
+    const result = await this.#ask(input);
+    const spent = { round, input, brainMs: result.durationMs, decideMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
+    const errors: string[] = [];
+    let texts: Pick<Decision, "screen" | "chat_reply" | "track_title" | "on_screen"> | null = null;
+    let resolved: Interaction[] = [];
+    let uncovered: Uncovered[] = [];
+    let rejected = false;
+    if (result.ok) {
+      const brain = result.decision as BrainAnswer;
+      if (waits && brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), state());
+      resolved = visitsResolved(items, brain.resolved || []);
+      uncovered = uncoveredOf(items, brain.resolved || []);
+      texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.track_title && { track_title: brain.track_title }), ...(brain.on_screen && { on_screen: brain.on_screen }) };
+    } else errors.push(result.error);
 
-    const check = validateDecision(result.decision, { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) });
-    if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, check.errors, false);
-
+    // The brain's texts go through the same checks as ever; a bad one is replaced by the template reply.
+    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors) };
+    let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
+    if (!check.ok && texts) {
+      errors.push(...check.errors);
+      rejected = true;
+      check = validateDecision({ ...outcome.decision, ...template }, context);
+    }
+    if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, [...errors, ...check.errors], false);
     const decision = check.decision;
-    const previous = this.music;
-    this.scene = decision.scene;
-    this.music = decision.music;
-    this.#pending = decision.groups.filter((g) => !g.applied).map((g) => g.request).slice(0, PENDING_KEPT);
-    this.#last = { type: "round", round, scene: decision.scene, music: decision.music, screen: decision.screen };
-    this.#deps.broadcast(this.#last);
-    if (this.#deps.onMusic) {
-      if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
-        this.#deps.onMusic({ music: decision.music, previous, titleHint: decision.track_title });
-      }
-    } else if (decision.track_title && decision.track_title !== this.track.title) {
+    // A reply that named an artist goes out as the template instead.
+    const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
+    if (withheldReply) decision.chat_reply = template.chat_reply;
+    if (waits) this.#apply(decision);
+    else if (decision.screen !== this.#last?.screen && this.#last) {
+      this.#last = { ...this.#last, screen: decision.screen };
+      this.#deps.broadcast(this.#last);
+    }
+    if (decision.track_title && !this.#deps.onMusic && decision.track_title !== this.track.title && (outcome.changes.some((c) => c.field === "music.genre" || c.field === "music.vibe"))) {
       this.track = { number: this.track.number + 1, title: decision.track_title };
       this.#deps.broadcast({ type: "track", ...this.track });
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions(decision.interactions, accepted.map((m) => m.author));
+    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
     if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
-    this.#health.success();
+    if (result.ok && !rejected) this.#health.success();
+    else this.#health.failure(!result.ok && result.usageLimit);
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: visitors, planned } });
+    return this.#report({
+      ...base,
+      ...spent,
+      decision,
+      decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: waits },
+      ...(check.withheld && { withheld: check.withheld }),
+      ...(errors.length && { errors }),
+      ...(rejected && { rejected }),
+      ...(!result.ok && result.usageLimit && { usageLimit: true }),
+      ...(!texts || rejected || withheldReply ? { fallback: true } : {}),
+      ...(uncovered.length && { uncovered }),
+      shown: onScreen.kept,
+      interactions: visits.kept,
+      visits: { tier, requesters: visitors, planned },
+    });
+  }
+
+  // The brain, with a time limit: past it the round goes on with the template reply.
+  async #ask(input: unknown): Promise<BrainResult> {
+    const limit = this.#deps.brainTimeoutMs ?? BRAIN_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<BrainResult>((resolve) => {
+      timer = setTimeout(() => resolve({ ok: false, error: `no answer in ${limit} ms`, usageLimit: false, durationMs: limit }), limit);
+    });
+    try {
+      return await Promise.race([this.#deps.brain(input), late]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
@@ -318,6 +421,20 @@ export class RoundRunner extends EventEmitter {
   #showOnScreen(items: { author: string; text: string }[]): void {
     this.#greetings = [...this.#greetings, ...items.map((m) => ({ author: m.author, text: m.text }))].slice(-GREETINGS_KEPT);
     this.#deps.broadcast({ type: "greetings", items: this.#greetings });
+  }
+
+  // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
+  #apply(decision: Decision): void {
+    const previous = this.music;
+    this.scene = decision.scene;
+    this.music = decision.music;
+    this.#pending = decision.groups.filter((g) => !g.applied).map((g) => g.request).slice(0, PENDING_KEPT);
+    this.#last = { type: "round", round: decision.round, scene: decision.scene, music: decision.music, screen: decision.screen };
+    this.#deps.broadcast(this.#last);
+    if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
+      this.#musicChangedAt = this.#now();
+      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title });
+    }
   }
 
   #fail(report: Omit<RoundReport, "at" | "mode">, errors: string[], usageLimit: boolean): RoundReport {

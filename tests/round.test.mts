@@ -9,19 +9,12 @@ type Sent = { type: string; [key: string]: unknown };
 let next = 0;
 const msg = (author: string, text: string): ChatMessage => ({ id: String(++next), author, text, at: 0 });
 
-function decisionFor(input: any, change: Record<string, unknown> = {}) {
-  return {
-    round: input.round,
-    groups: [{ request: "más olas", votes: 2, applied: true }, { request: "algo más tranquilo", votes: 1, applied: false }],
-    scene: { ...input.current_state.scene, waves: 0.8 },
-    music: input.current_state.music,
-    screen: `Ronda ${input.round} · ganaron las olas`,
-    chat_reply: "Ganaron las olas, @mar_azul.",
-    ...change,
-  };
+// What Claude adds to a round (schema/brain.schema.json): the texts, and what it resolved.
+function answerFor(_input: any, change: Record<string, unknown> = {}) {
+  return { resolved: [], screen: "Ganaron las olas", chat_reply: "Ganaron las olas, @mar_azul.", ...change };
 }
 
-function setup(brainImpl?: (input: any) => BrainResult, options: { maxPerHour?: number } = {}) {
+function setup(brainImpl?: (input: any) => BrainResult | Promise<BrainResult>, options: { maxPerHour?: number; brainTimeoutMs?: number } = {}) {
   const sent: Sent[] = [];
   const replies: string[] = [];
   const inputs: any[] = [];
@@ -29,7 +22,7 @@ function setup(brainImpl?: (input: any) => BrainResult, options: { maxPerHour?: 
   const runner = new RoundRunner({
     brain: async (input) => {
       inputs.push(input);
-      return brainImpl ? brainImpl(input) : { ok: true, decision: decisionFor(input), durationMs: 5 };
+      return brainImpl ? brainImpl(input) : { ok: true, decision: answerFor(input), durationMs: 5 };
     },
     broadcast: (m) => sent.push(m as Sent),
     reply: (text) => {
@@ -37,6 +30,7 @@ function setup(brainImpl?: (input: any) => BrainResult, options: { maxPerHour?: 
     },
     now: () => clock,
     maxPerHour: options.maxPerHour ?? 20,
+    ...(options.brainTimeoutMs && { brainTimeoutMs: options.brainTimeoutMs }),
   });
   return { runner, sent, replies, inputs, advance: (ms: number) => (clock += ms) };
 }
@@ -55,71 +49,162 @@ test("greetings go to the scene and never to the brain", async () => {
   runner.receive(msg("@mar_azul", "más olas!!"));
   await runner.runRound();
   assert.deepEqual(sent.find((m) => m.type === "greetings"), { type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba!" }] });
-  assert.deepEqual(inputs[0].messages, [{ text: "más olas!!", authors: 1, sample_authors: ["@mar_azul"] }]);
+  // "más olas" was read clearly: the brain only hears the outcome
+  assert.deepEqual(inputs[0].messages, []);
+  assert.equal(inputs[0].decided.changes[0].what, "más olas");
   assert.deepEqual(inputs[0].audience, { authors: 1, messages: 1 });
 });
 
-test("builds the brain input from the current state, one message per author", async () => {
+test("a greeting that also asks for something counts as a request", async () => {
+  const { runner, sent } = setup();
+  runner.receive(msg("@lean", "saludos desde Córdoba! pongan cumbia"));
+  const report = await runner.runRound();
+  assert.ok(sent.some((m) => m.type === "greetings"));
+  assert.equal(report.decision?.music.genre, "cumbia");
+});
+
+test("the round is decided by counting, one vote per author", async () => {
   const { runner, inputs } = setup();
   runner.receive(msg("@mar_azul", "más olas!!"));
   runner.receive(msg("@mar_azul", "MÁS OLAS"));
   runner.receive(msg("@vale", "que estelita persiga la espuma"));
-  await runner.runRound();
+  const report = await runner.runRound();
   const input = inputs[0];
   assert.equal(input.round, 1);
   assert.equal(input.argentina_time, "17:00");
   assert.deepEqual(input.current_state.scene, { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" });
   assert.deepEqual(input.current_state.music, { genre: "bossa", vibe: "chill", bpm: 64 });
-  assert.equal(typeof input.current_state.current_track, "string");
-  assert.deepEqual(input.pending_requests, []);
-  assert.equal(input.messages.length, 2);
+  assert.deepEqual(report.decision?.scene, { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" });
+  assert.deepEqual(report.decision?.groups.map((g) => [g.request, g.votes]), [["más olas", 1], ["que corra", 1]]);
+  assert.ok((report.decideMs ?? 99) < 50);
 });
 
-test("a valid decision changes the scene, replies once and becomes the new state", async () => {
-  const { runner, sent, replies, inputs } = setup((input) => ({
-    ok: true,
-    decision: decisionFor(input, { track_title: "Siesta en el médano" }),
-    durationMs: 5,
-  }));
+test("clear requests go on air before the brain answers; the brain writes the texts", async () => {
+  let release: (r: BrainResult) => void = () => {};
+  const { runner, sent, replies } = setup(() => new Promise((resolve) => (release = resolve)));
   runner.receive(msg("@mar_azul", "más olas!!"));
-  const report = await runner.runRound();
-  assert.equal(report.decision?.scene.waves, 0.8);
-  const round = sent.find((m) => m.type === "round");
-  assert.deepEqual(round, {
-    type: "round",
-    round: 1,
-    scene: { waves: 0.8, estelita: "watching_sea", time_of_day: "auto" },
-    music: { genre: "bossa", vibe: "chill", bpm: 64 },
-    screen: "Ronda 1 · ganaron las olas",
-  });
-  assert.deepEqual(sent.find((m) => m.type === "track"), { type: "track", title: "Siesta en el médano", number: 2 });
+  const done = runner.runRound();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(runner.scene.waves, 0.8);
+  assert.equal(sent.filter((m) => m.type === "round").length, 1);
+  release({ ok: true, decision: answerFor(null, { screen: "Olas grandes en Mar de Ajó" }), durationMs: 5 });
+  const report = await done;
   assert.deepEqual(replies, ["Ganaron las olas, @mar_azul."]);
-
-  runner.receive(msg("@ana", "algo más tranquilo"));
-  await runner.runRound();
-  assert.equal(inputs[1].round, 2);
-  assert.equal(inputs[1].current_state.scene.waves, 0.8);
-  assert.equal(inputs[1].current_state.current_track, "Siesta en el médano");
-  assert.deepEqual(inputs[1].pending_requests, ["algo más tranquilo"]);
+  assert.equal((sent.filter((m) => m.type === "round").at(-1) as any).screen, "Olas grandes en Mar de Ajó");
+  assert.equal(report.fallback, undefined);
 });
 
-test("an invalid decision is discarded and the scene stays as it is", async () => {
-  const { runner, sent, replies } = setup((input) => ({
+test("what the classifier couldn't read waits for the brain, and its resolution counts", async () => {
+  const { runner, inputs } = setup((input) => ({
     ok: true,
-    decision: decisionFor(input, { music: { genre: "bossa", vibe: "chill", bpm: 110 } }),
+    decision: answerFor(input, { resolved: [{ id: input.messages[0].id, genre: "cumbia", uncovered: "artist", asked: "los wachiturros" }], chat_reply: "¡Va cumbia villera de la nuestra!" }),
     durationMs: 5,
   }));
-  runner.receive(msg("@mar_azul", "más rápido"));
+  runner.receive(msg("@a", "algo de los wachiturros"));
   const report = await runner.runRound();
-  assert.ok(report.errors?.some((e) => /bpm/.test(e)));
-  assert.equal(sent.filter((m) => m.type === "round").length, 0);
-  assert.equal(replies.length, 0);
+  assert.equal(inputs[0].messages[0].text, "algo de los wachiturros");
+  assert.equal(report.decision?.music.genre, "cumbia");
+  assert.deepEqual(report.uncovered, [{ kind: "artist", name: "los wachiturros", mapped_to: "cumbia", votes: 1 }]);
+});
+
+test("a reply that names an artist is replaced by the template; the changes stand", async () => {
+  const { runner, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { chat_reply: "¡Va Gilda para todos!" }), durationMs: 5 }));
+  runner.receive(msg("@a", "una de la gilda porfa"));
+  const report = await runner.runRound();
+  assert.equal(report.decision?.music.genre, "cumbia");
+  assert.ok(report.fallback);
+  assert.deepEqual(replies, ["¡Va cumbia!"]);
+});
+
+test("when the brain fails or is late, the decision stands with the template reply", async () => {
+  const { runner, replies } = setup(() => ({ ok: false, error: "timeout", usageLimit: false, durationMs: 60000 }));
+  runner.receive(msg("@a", "MÁS OLAS!!!"));
+  runner.receive(msg("@b", "más olas porfa"));
+  runner.receive(msg("@c", "que duerma la perri"));
+  const report = await runner.runRound();
+  assert.deepEqual(report.errors, ["timeout"]);
+  assert.ok(report.fallback);
+  assert.deepEqual(runner.scene, { waves: 0.8, estelita: "sleeping", time_of_day: "auto" });
+  assert.deepEqual(replies, ["¡Va más olas y que duerma!"]);
+
+  const slow = setup(() => new Promise(() => {}), { brainTimeoutMs: 30 });
+  slow.runner.receive(msg("@a", "cumbia!!"));
+  const late = await slow.runner.runRound();
+  assert.match(late.errors?.[0] || "", /no answer in 30 ms/);
+  assert.equal(slow.runner.music.genre, "cumbia");
+  assert.deepEqual(slow.replies, ["¡Va cumbia!"]);
+});
+
+test("rounds never overlap: a round waiting for the brain keeps the next one out, and its messages wait", async () => {
+  let release: (r: BrainResult) => void = () => {};
+  let calls = 0;
+  const { runner } = setup(() => (calls++, new Promise((resolve) => (release = resolve))));
+  runner.receive(msg("@a", "algo raro que nadie entiende"));
+  const first = runner.runRound();
+  await new Promise((r) => setImmediate(r));
+  runner.receive(msg("@b", "más olas"));
+  assert.equal((await runner.runRound()).skipped, "running");
+  release({ ok: true, decision: answerFor(null), durationMs: 40_000 });
+  await first;
+  const next = runner.runRound();
+  await new Promise((r) => setImmediate(r));
+  release({ ok: true, decision: answerFor(null), durationMs: 5 });
+  assert.equal((await next).decision?.scene.waves, 0.8);
+  assert.equal(calls, 2);
+});
+
+test("a tie keeps it as it is and asks the chat to break it", async () => {
+  const { runner, inputs } = setup();
+  runner.receive(msg("@a", "más rápido"));
+  runner.receive(msg("@b", "más lento"));
+  const report = await runner.runRound();
+  assert.equal(runner.music.bpm, 64);
+  assert.deepEqual(inputs[0].decided.ties, [{ field: "music.bpm", between: ["más rápido", "más lento"], commands: ["!rapido", "!lento"] }]);
+  assert.equal(report.decided?.ties.length, 1);
+});
+
+test("a new genre holds a few minutes unless a clear majority asks again", async () => {
+  const { runner, advance, inputs } = setup();
+  runner.receive(msg("@a", "cumbia!!"));
+  await runner.runRound();
+  assert.equal(runner.music.genre, "cumbia");
+  advance(60_000);
+  // one person can't flip it back within the hold
+  runner.receive(msg("@b", "lofi porfa"));
+  await runner.runRound();
+  assert.equal(runner.music.genre, "cumbia");
+  assert.deepEqual(inputs[1].decided.held, [{ field: "music.genre", stays: "cumbia", asked: "lofi", votes: 1 }]);
+  // a clear majority: 60 % of the votes and twice the current genre's
+  advance(30_000);
+  for (const a of ["@e", "@f", "@g", "@h"]) runner.receive(msg(a, "lofi"));
+  runner.receive(msg("@i", "cumbia"));
+  await runner.runRound();
+  assert.equal(runner.music.genre, "lofi");
+  // and past the hold, a plain win is enough
+  advance(4 * 60_000);
+  runner.receive(msg("@j", "jazz"));
+  await runner.runRound();
+  assert.equal(runner.music.genre, "jazz");
+});
+
+test("the likely music is announced as messages arrive", async () => {
+  const { runner } = setup();
+  const seen: any[] = [];
+  runner.on("tally", (t) => seen.push(t));
+  runner.receive(msg("@a", "cumbia!!"));
+  runner.receive(msg("@b", "cumbia porfa"));
+  runner.receive(msg("@c", "más olas"));
+  runner.receive(msg("@d", "jazz de noche"));
+  assert.deepEqual(seen, [
+    { genre: "cumbia", vibe: "chill", votes: 1, share: 1 },
+    { genre: "cumbia", vibe: "night", votes: 2, share: 0.67 },
+  ]);
 });
 
 test("three failures in a row hand over to the autopilot, a good round takes it back", async () => {
   let fail = true;
   const { runner, sent } = setup((input) =>
-    fail ? { ok: false, error: "timeout", usageLimit: false, durationMs: 60000 } : { ok: true, decision: decisionFor(input), durationMs: 5 },
+    fail ? { ok: false, error: "timeout", usageLimit: false, durationMs: 60000 } : { ok: true, decision: answerFor(input), durationMs: 5 },
   );
   for (let i = 0; i < 2; i++) {
     runner.receive(msg("@mar_azul", "más olas"));
@@ -148,7 +233,7 @@ test("a usage limit error hands over to the autopilot at once", async () => {
 test("while on autopilot the brain sees what the scene is showing", async () => {
   let fail = true;
   const { runner, inputs } = setup((input) =>
-    fail ? { ok: false, error: "x", usageLimit: true, durationMs: 1 } : { ok: true, decision: decisionFor(input), durationMs: 5 },
+    fail ? { ok: false, error: "x", usageLimit: true, durationMs: 1 } : { ok: true, decision: answerFor(input), durationMs: 5 },
   );
   runner.receive(msg("@a", "más olas"));
   await runner.runRound();
@@ -198,20 +283,11 @@ test("the bot replies at most the daily cap, counted per Argentina day", async (
 
 test("answers a question even when nothing changes", async () => {
   const answer = "Podés pedir cumbia, bossa, reggae, lofi, electrónica o jazz, tranqui, arriba o de noche.";
-  const { runner, replies, sent } = setup((input) => ({
-    ok: true,
-    decision: {
-      ...decisionFor(input, { chat_reply: answer }),
-      groups: [],
-      scene: input.current_state.scene,
-      screen: "",
-    },
-    durationMs: 5,
-  }));
+  const { runner, replies, inputs } = setup((input) => ({ ok: true, decision: answerFor(input, { chat_reply: answer, screen: "" }), durationMs: 5 }));
   runner.receive(msg("@pablo", "¿qué música hay?"));
   await runner.runRound();
+  assert.equal(inputs[0].messages[0].text, "¿qué música hay?");
   assert.deepEqual(replies, [answer]);
-  assert.ok(sent.some((m) => m.type === "round"));
 });
 
 test("a crowd of 1000 costs one brain call with a short summary", async () => {
@@ -219,10 +295,14 @@ test("a crowd of 1000 costs one brain call with a short summary", async () => {
   const kinds = ["más olas", "cumbia!!", "que duerma Estelita", "más tranqui", "¿qué música hay?", "jazz de noche"];
   for (let i = 0; i < 1000; i++) runner.receive(msg(`@viewer${i}`, `${kinds[i % kinds.length]}${i % 7 === 0 ? " porfa" : ""}`));
   const started = Date.now();
-  await runner.runRound();
-  assert.ok(Date.now() - started < 500);
+  const report = await runner.runRound();
+  // each message is read as it arrives; the round itself only counts (decideMs below)
+  assert.ok(Date.now() - started < 2000);
   assert.equal(inputs.length, 1);
   assert.ok(inputs[0].messages.length <= 50);
   assert.deepEqual(inputs[0].audience, { authors: 1000, messages: 1000 });
   assert.ok(inputs[0].messages.some((m: any) => m.text.startsWith("¿qué música hay?")));
+  // counted, not asked: the most voted change and the second one, in a few milliseconds
+  assert.ok((report.decideMs ?? 999) < 200, "headroom for a busy test machine; ~10 ms alone");
+  assert.equal(inputs[0].decided.changes.length, 2);
 });

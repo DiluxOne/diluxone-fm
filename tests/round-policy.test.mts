@@ -138,5 +138,5 @@ test("policy authors and words are applied by the runner", async () => {
   runner.receive(msg("@b", "cumbia"));
   const report = await runner.runRound();
   assert.equal(report.dropped.length, 2);
-  assert.equal(inputs[0].messages.length, 1);
+  assert.deepEqual(inputs[0].decided.changes.map((c: any) => c.what), ["cumbia"]);
 });

@@ -21,6 +21,7 @@ export type BrainOptions = {
   schemaFile: string;
   model?: string;
   billing?: Billing; // which credential Claude Code gets (default: the subscription)
+  effort?: Effort; // claude --effort: rounds run at low
   timeoutMs?: number;
   sandboxDir?: string;
   command?: string;
@@ -31,11 +32,12 @@ const TIMEOUT_MS = 60_000;
 const USAGE_LIMIT = /usage limit|rate limit|hit your limit|limit reached|too many requests/i;
 
 // The CLI's schema validator does not resolve the draft 2020-12 meta-schema URI, so "$schema" is left out.
-export function brainArgs(options: { promptFile: string; schema: Record<string, unknown>; model: string }): string[] {
+export function brainArgs(options: { promptFile: string; schema: Record<string, unknown>; model: string; effort?: Effort }): string[] {
   const { $schema, ...schema } = options.schema;
   return [
     "-p",
     "--model", options.model,
+    ...(options.effort ? ["--effort", options.effort] : []),
     "--tools", "",
     "--strict-mcp-config",
     "--system-prompt-file", options.promptFile,
@@ -84,7 +86,7 @@ export function parseOutput(
 export function createBrain(options: BrainOptions): Brain {
   const schema = JSON.parse(fs.readFileSync(options.schemaFile, "utf8"));
   const model = options.model || "haiku";
-  const args = [...(options.commandArgs || []), ...brainArgs({ promptFile: options.promptFile, schema, model })];
+  const args = [...(options.commandArgs || []), ...brainArgs({ promptFile: options.promptFile, schema, model, effort: options.effort })];
   const sandbox = options.sandboxDir || path.join(os.tmpdir(), "diluxone-fm-sandbox");
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
 
@@ -142,7 +144,7 @@ export function createConfiguredBrain(options: ConfiguredBrainOptions): Brain {
     ((c: BrainConfig) =>
       c.engine === "api"
         ? createApiBrain({ promptFile: options.promptFile, schemaFile: options.schemaFile, model: c.model, effort: c.effort, thinking: c.thinking, timeoutMs: options.timeoutMs, apiKey: env.ANTHROPIC_API_KEY })
-        : createBrain({ promptFile: options.promptFile, schemaFile: options.schemaFile, model: c.model, billing: c.billing, timeoutMs: options.timeoutMs }));
+        : createBrain({ promptFile: options.promptFile, schemaFile: options.schemaFile, model: c.model, billing: c.billing, effort: c.effort, timeoutMs: options.timeoutMs }));
 
   return async (input) => {
     const c = options.config();
@@ -150,7 +152,7 @@ export function createConfiguredBrain(options: ConfiguredBrainOptions): Brain {
     const usesKey = c.engine === "api" || c.billing === "api";
     if (!usesKey && options.mode === "production") return refuse("the subscription is for development only; production uses an API key (billing: api)");
     if (usesKey && !env.ANTHROPIC_API_KEY) return refuse("ANTHROPIC_API_KEY is not set");
-    const key = `${c.engine}|${c.billing}|${c.model}|${c.engine === "api" ? `${c.effort}|${c.thinking}` : ""}`;
+    const key = `${c.engine}|${c.billing}|${c.model}|${c.effort}|${c.engine === "api" ? c.thinking : ""}`;
     if (!brains.has(key)) brains.set(key, make(c));
     return brains.get(key)!(input);
   };
