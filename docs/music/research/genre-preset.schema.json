@@ -1,0 +1,855 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diluxone.fm/schema/genre-preset.schema.json",
+  "title": "DiluxOne FM · genre preset library",
+  "description": "Presets de género: restricciones musicales (ritmo, bajo, armonía, comping, orquestación, forma, vibes) que el compositor IA respeta y varía. Claves y enums en inglés; textos descriptivos en español rioplatense.",
+  "type": "object",
+  "required": [
+    "version",
+    "notation",
+    "engineConstraints",
+    "lanes",
+    "instruments",
+    "synthRecipes",
+    "sources",
+    "genres"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "generated": {
+      "type": "string",
+      "format": "date"
+    },
+    "notation": {
+      "type": "object"
+    },
+    "engineConstraints": {
+      "type": "object",
+      "required": [
+        "bpm",
+        "currentGenres",
+        "vibes"
+      ],
+      "properties": {
+        "bpm": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "currentGenres": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "vibes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "lanes": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "status",
+          "source",
+          "recipe"
+        ],
+        "properties": {
+          "status": {
+            "enum": [
+              "engine",
+              "new"
+            ]
+          },
+          "source": {
+            "enum": [
+              "sample",
+              "synth"
+            ]
+          },
+          "recipe": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "instruments": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "sample",
+              "synth"
+            ]
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "synthRecipes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "toneJs",
+          "chain"
+        ],
+        "properties": {
+          "toneJs": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "firstSet": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "title",
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        }
+      }
+    },
+    "genres": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/genre"
+      }
+    }
+  },
+  "$defs": {
+    "genre": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "region",
+        "countries",
+        "family",
+        "description",
+        "meter",
+        "tempo",
+        "swing",
+        "percussion",
+        "defining",
+        "bass",
+        "harmony",
+        "comping",
+        "melody",
+        "instruments",
+        "arrangement",
+        "vibes",
+        "keywords",
+        "fallback",
+        "licensing",
+        "beach",
+        "confidence",
+        "sources",
+        "engine"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nombre para mostrar, en español rioplatense."
+        },
+        "extends": {
+          "type": "string",
+          "description": "id del preset padre (ya resuelto: el objeto trae todo heredado)."
+        },
+        "region": {
+          "type": "string"
+        },
+        "countries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "family": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "meter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "notated",
+            "stepsPerBar",
+            "stepValue",
+            "engineBeat",
+            "feel"
+          ],
+          "properties": {
+            "notated": {
+              "type": "string"
+            },
+            "stepsPerBar": {
+              "enum": [
+                12,
+                16,
+                24
+              ]
+            },
+            "stepValue": {
+              "enum": [
+                "8n",
+                "16n"
+              ],
+              "description": "Figura real de cada paso."
+            },
+            "engineBeat": {
+              "enum": [
+                "quarter",
+                "half",
+                "dotted_quarter",
+                "dotted_half"
+              ],
+              "description": "Figura real que cuenta el bpm del motor (el compás del motor = 4 de estas)."
+            },
+            "feel": {
+              "enum": [
+                "binary",
+                "ternary",
+                "sesquialtera"
+              ]
+            },
+            "gridSpan": {
+              "type": "string"
+            }
+          }
+        },
+        "tempo": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "range",
+            "sweet",
+            "real"
+          ],
+          "properties": {
+            "range": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 110
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "sweet": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 110,
+              "description": "Punto dulce para la radio de playa."
+            },
+            "real": {
+              "type": "string",
+              "description": "Tempo real del género en su figura habitual."
+            }
+          }
+        },
+        "swing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "amount"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "straight",
+                "swing8",
+                "swing16",
+                "shuffle",
+                "ternary"
+              ]
+            },
+            "amount": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Fracción de la subdivisión que se atrasa el paso débil (0.667 = tresillo en swing8)."
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        "percussion": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[xo.\\-]+$",
+            "description": "x acento, o normal/abierto, . ghost, - silencio. Largo = stepsPerBar o 2*stepsPerBar."
+          },
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+          }
+        },
+        "defining": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+          },
+          "description": "Lanes que definen el género: el compositor no los puede quitar ni alterar en más de 1 golpe."
+        },
+        "percussionNotes": {
+          "type": "string"
+        },
+        "sectionPercussion": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[xo.\\-]+$",
+              "description": "x acento, o normal/abierto, . ghost, - silencio. Largo = stepsPerBar o 2*stepsPerBar."
+            },
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+            }
+          },
+          "description": "Reemplazos por sección (p. ej. 'montuno' en salsa; 'B' en bachata)."
+        },
+        "fills": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[xo.\\-]+$",
+            "description": "x acento, o normal/abierto, . ghost, - silencio. Largo = stepsPerBar o 2*stepsPerBar."
+          },
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+          }
+        },
+        "fx": {
+          "type": "object",
+          "description": "Efectos que forman parte del género (dub, sonidera, nu-cumbia). 'lanes' = envíos por paso.",
+          "properties": {
+            "lanes": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[xo.\\-]+$",
+                "description": "x acento, o normal/abierto, . ghost, - silencio. Largo = stepsPerBar o 2*stepsPerBar."
+              },
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+              }
+            }
+          }
+        },
+        "bass": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "grid"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "grid": {
+                "type": "string",
+                "pattern": "^[R2345678aNd~\\-]+$",
+                "description": "R raíz, 2-8 grados del acorde, a aprox. cromática, d aprox. diatónica, N raíz del próximo acorde anticipada, ~ sostener, - silencio."
+              },
+              "notes": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "harmony": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "modes",
+            "progressions",
+            "extensions"
+          ],
+          "properties": {
+            "modes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "progressions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "roman"
+                ],
+                "properties": {
+                  "roman": {
+                    "type": "string"
+                  },
+                  "use": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "extensions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "harmonicRhythm": {
+              "type": "string"
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        "comping": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instrument",
+              "grid"
+            ],
+            "properties": {
+              "instrument": {
+                "type": "string"
+              },
+              "grid": {
+                "type": "string",
+                "pattern": "^[xXbm~\\-]+$",
+                "description": "X acorde largo, x corto, b nota grave sola, m chasquido/chop, ~ sostener, - silencio."
+              },
+              "notes": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "melody": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "range",
+            "cells",
+            "lead"
+          ],
+          "properties": {
+            "range": {
+              "type": "string"
+            },
+            "cells": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[x~\\-]+$"
+              }
+            },
+            "ornaments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "lead": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "notes": {
+              "type": "string"
+            }
+          }
+        },
+        "instruments": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "comp",
+            "lead",
+            "bass"
+          ],
+          "properties": {
+            "comp": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "lead": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "bass": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "color": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "percussionSample": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "percussionSynth": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "arrangement": {
+          "type": "array",
+          "minItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "section",
+              "bars",
+              "layers",
+              "energy"
+            ],
+            "properties": {
+              "section": {
+                "enum": [
+                  "intro",
+                  "A",
+                  "B",
+                  "C",
+                  "break",
+                  "solo",
+                  "outro"
+                ]
+              },
+              "bars": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 32
+              },
+              "layers": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "perc",
+                    "bass",
+                    "comp",
+                    "lead",
+                    "pad",
+                    "fx"
+                  ]
+                }
+              },
+              "energy": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "arrangementBars": {
+          "type": "integer"
+        },
+        "durationMinutesAtSweet": {
+          "type": "number"
+        },
+        "vibes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chill",
+            "upbeat",
+            "night"
+          ],
+          "properties": {
+            "chill": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bpm",
+                "changes",
+                "mute",
+                "add"
+              ],
+              "properties": {
+                "bpm": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 110
+                },
+                "changes": {
+                  "type": "string"
+                },
+                "mute": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "upbeat": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bpm",
+                "changes",
+                "mute",
+                "add"
+              ],
+              "properties": {
+                "bpm": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 110
+                },
+                "changes": {
+                  "type": "string"
+                },
+                "mute": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "night": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "bpm",
+                "changes",
+                "mute",
+                "add"
+              ],
+              "properties": {
+                "bpm": {
+                  "type": "integer",
+                  "minimum": 60,
+                  "maximum": 110
+                },
+                "changes": {
+                  "type": "string"
+                },
+                "mute": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "add": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keywords": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "es",
+            "en",
+            "pt",
+            "artists"
+          ],
+          "properties": {
+            "es": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "en": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "pt": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "artists": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Sólo para reconocer pedidos; nunca se tocan canciones reales."
+            }
+          }
+        },
+        "fallback": {
+          "type": "string",
+          "description": "id del preset más cercano si este no está disponible."
+        },
+        "licensing": {
+          "type": "string"
+        },
+        "beach": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "chillFit",
+            "firstSet"
+          ],
+          "properties": {
+            "chillFit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            },
+            "firstSet": {
+              "type": "boolean"
+            }
+          }
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "confidenceNotes": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "engine": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mapsTo"
+          ],
+          "properties": {
+            "mapsTo": {
+              "enum": [
+                "lofi",
+                "bossa",
+                "cumbia",
+                "reggae",
+                "electronic",
+                "jazz",
+                null
+              ],
+              "description": "Género actual del motor más cercano (para fallback de grooves)."
+            },
+            "needs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

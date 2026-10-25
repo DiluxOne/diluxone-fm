@@ -1,0 +1,388 @@
+{
+  "id": "lofi",
+  "name": "lofi",
+  "research": "lofi_hiphop",
+  "region": "Global (internet, 2010s-)",
+  "countries": [
+    "JP",
+    "US",
+    "global"
+  ],
+  "family": "lofi",
+  "description": "Boom bap lento con swing de MPC, acordes de jazz en Rhodes, vinilo, cinta y filtro: la base de la radio.",
+  "meter": {
+    "notated": "4/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      68,
+      90
+    ],
+    "sweet": 78,
+    "real": "♩ = 68-90"
+  },
+  "swing": {
+    "type": "swing16",
+    "amount": 0.26,
+    "humanize": 0.007,
+    "notes": "Swing de 16avos ~ 56-62% (MPC); snare un pelo tarde ('lazy')."
+  },
+  "grooves": [
+    {
+      "name": "boom bap",
+      "percussion": {
+        "kick": "x------o--x-----",
+        "snare": "----x-------x---",
+        "hat": "o-.-o-.-o-.-o-.-"
+      },
+      "bass": "R~~~~~----5~R~--",
+      "comp": "X~~~~~~~--x~~~~~"
+    },
+    {
+      "name": "lazy",
+      "percussion": {
+        "kick": "x-------x-o-----",
+        "snare": "----x-------x--.",
+        "hat": "o---o---o---o-.-"
+      },
+      "bass": "R~~~----R~~-5~--",
+      "comp": "X~~~~~~~X~~~~~~~"
+    },
+    {
+      "name": "shaker",
+      "percussion": {
+        "kick": "x-----x---x-----",
+        "snare": "----x-------x---",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "bass": "R~~~~~~~-5~~R~~-",
+      "comp": "--x~~~~~--x~~~~~"
+    },
+    {
+      "name": "half",
+      "percussion": {
+        "kick": "x-------------o-",
+        "snare": "--------x-------",
+        "hat": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~~~~~5~~~",
+      "comp": "X~~~~~~~~~~~~~~~"
+    },
+    {
+      "name": "rim",
+      "percussion": {
+        "kick": "x--o------x-----",
+        "rim": "----x-------x---",
+        "hatPedal": "--o---o---o---o-",
+        "hat": "o-.-o-.-o-.-o-.-"
+      },
+      "bass": "R~~-R~--5~~-8~--",
+      "comp": "X~~~~~x~~~--x~~~"
+    },
+    {
+      "name": "ghost",
+      "percussion": {
+        "kick": "x-------x-------",
+        "snareGhost": ".-.-x-.-.-.-x-.-",
+        "shakerDown": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "X~~~~~~~~~~~x~~~"
+    }
+  ],
+  "fills": {
+    "snare": "--------o-.-x-oo",
+    "kick": "--------x-----x-"
+  },
+  "defining": [
+    "kick",
+    "snare"
+  ],
+  "kick": "C1",
+  "fx": {
+    "crackle": 0.2
+  },
+  "harmony": {
+    "modes": [
+      "major",
+      "dorian",
+      "minor"
+    ],
+    "byVibe": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "dorian"
+      ],
+      "upbeat": [
+        "dorian"
+      ],
+      "night": [
+        "dorian"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "ii9 – V13 – Imaj9 – vi9",
+        "use": "clásica"
+      },
+      {
+        "roman": "IVmaj7 – iii7 – vi9 – V7sus",
+        "use": "bajada"
+      },
+      {
+        "roman": "i9 – iv9",
+        "use": "vamp dórico"
+      },
+      {
+        "roman": "Imaj7 – bIIImaj7 – bVImaj7 – bIImaj7",
+        "use": "noche"
+      }
+    ],
+    "extensions": [
+      "maj7",
+      "maj9",
+      "m9",
+      "13",
+      "sus"
+    ],
+    "generator": [
+      [
+        0,
+        5,
+        1,
+        4
+      ],
+      [
+        3,
+        2,
+        1,
+        0
+      ],
+      [
+        1,
+        4,
+        0,
+        0
+      ],
+      [
+        0,
+        3,
+        1,
+        4
+      ],
+      [
+        5,
+        3,
+        0,
+        4
+      ],
+      [
+        3,
+        4,
+        2,
+        5
+      ],
+      [
+        0,
+        2,
+        3,
+        3
+      ]
+    ],
+    "color": {
+      "minLevel": 1,
+      "sixths": true,
+      "tritoneSubs": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Voicings de jazz con 9nas; loops de 4."
+  },
+  "instruments": {
+    "comp": [
+      "rhodes",
+      "piano"
+    ],
+    "lead": [
+      "flute",
+      "vibes",
+      "sax"
+    ],
+    "bass": [
+      "upright",
+      "round"
+    ]
+  },
+  "melody": {
+    "range": "1 octava",
+    "cells": [
+      "--x~x~x~----x~~~",
+      "x~~~----x~x~----"
+    ],
+    "ornaments": [
+      "pocas notas",
+      "repetición con variación mínima"
+    ],
+    "notes": "Motivo corto y nostálgico."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "fx"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "fx"
+      ],
+      "energy": 0.35
+    }
+  ],
+  "surprises": [
+    "half_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 78,
+      "changes": "Base.",
+      "mute": [],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 88,
+      "changes": "Jazzhop: hats más llenos, bajo más activo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 70,
+      "changes": "Filtro más cerrado, reverb, acordes bVImaj7.",
+      "mute": [],
+      "add": [
+        "pad"
+      ]
+    }
+  },
+  "keywords": {
+    "es": [
+      "lofi",
+      "lo-fi",
+      "para estudiar",
+      "chill"
+    ],
+    "en": [
+      "lofi",
+      "lo-fi hip hop",
+      "chillhop",
+      "study beats"
+    ],
+    "pt": [
+      "lofi"
+    ],
+    "artists": [
+      "Nujabes",
+      "J Dilla",
+      "ChilledCow/Lofi Girl",
+      "Jinsang",
+      "Idealism"
+    ]
+  },
+  "fallback": "lofi",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 5,
+    "firstSet": false
+  },
+  "confidence": "high",
+  "confidenceNotes": "Convenciones ampliamente documentadas; coincide con los grooves actuales del motor.",
+  "sources": [
+    "wiki_lofi"
+  ],
+  "engine": {
+    "mapsTo": "lofi"
+  }
+}

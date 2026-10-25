@@ -2,16 +2,17 @@
 // or when the controller reports that the brain is down.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./clock.js") : root.FM.clock);
+  const mod = isNode ? factory(require("./clock.js"), require("./genres.js")) : factory(root.FM.clock, root.FM.genres);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).autopilot = mod;
-})(typeof self !== "undefined" ? self : this, function (clock) {
-  // Music slots by Argentina hour; the genre alternates hour by hour inside each slot.
+})(typeof self !== "undefined" ? self : this, function (clock, genres) {
+  // Music slots by Argentina hour; the genre alternates hour by hour inside each slot, at its preset's bpm for
+  // the vibe (reggae arriba at 78, never at cumbia's 98).
   const MUSIC = [
-    { from: 6, to: 12, genres: ["bossa", "lofi"], vibe: "chill", bpm: 78 },
-    { from: 12, to: 18.5, genres: ["cumbia", "reggae"], vibe: "upbeat", bpm: 94 },
-    { from: 18.5, to: 20.5, genres: ["jazz", "bossa"], vibe: "chill", bpm: 82 },
-    { from: 20.5, to: 30, genres: ["lofi", "electronic"], vibe: "night", bpm: 72 },
+    { from: 6, to: 12, genres: ["bossa", "lofi"], vibe: "chill" },
+    { from: 12, to: 18.5, genres: ["cumbia", "reggae"], vibe: "upbeat" },
+    { from: 18.5, to: 20.5, genres: ["jazz", "bossa"], vibe: "chill" },
+    { from: 20.5, to: 30, genres: ["lofi", "electronic"], vibe: "night" },
   ];
   const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
 
@@ -27,7 +28,8 @@
   function musicAt(h) {
     const wrapped = h < 6 ? h + 24 : h;
     const slot = MUSIC.find((s) => wrapped >= s.from && wrapped < s.to);
-    return { genre: slot.genres[Math.floor(h) % slot.genres.length], vibe: slot.vibe, bpm: slot.bpm };
+    const genre = slot.genres[Math.floor(h) % slot.genres.length];
+    return { genre, vibe: slot.vibe, bpm: genres.get(genre).vibes[slot.vibe].bpm };
   }
 
   function estelitaAt(h, block) {

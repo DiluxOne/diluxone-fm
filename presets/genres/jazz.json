@@ -1,0 +1,408 @@
+{
+  "id": "jazz",
+  "name": "jazz",
+  "research": "jazz_lounge",
+  "region": "EE.UU. / global",
+  "countries": [
+    "US",
+    "global"
+  ],
+  "family": "jazz",
+  "description": "Swing de corcheas en tresillo, ride 'ding ding-a ding', hi-hat en 2 y 4, walking bass y comping de piano en Charleston; cool y relajado.",
+  "meter": {
+    "notated": "4/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      72,
+      110
+    ],
+    "sweet": 90,
+    "real": "♩ = 70-140 (balada 60-72 = half time)"
+  },
+  "swing": {
+    "type": "swing8",
+    "amount": 0.667,
+    "humanize": 0.007,
+    "notes": "Corcheas en tresillo: el '&' cae a 2/3 del tiempo (en el motor: paso 2 de cada negra +2/3 de semicorchea)."
+  },
+  "grooves": [
+    {
+      "name": "swing",
+      "percussion": {
+        "ride": "x---x-o-x---x-o-",
+        "hatPedal": "----x-------x---",
+        "kick": "o---o---o---o---"
+      },
+      "bass": "walk",
+      "comp": "x-----x---------"
+    },
+    {
+      "name": "escobillas",
+      "percussion": {
+        "brush": "x---x---x---x---",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "X~~~~~~~--x~~~~~"
+    },
+    {
+      "name": "latin",
+      "percussion": {
+        "ride": "x-x-x-x-x-x-x-x-",
+        "rim": "--x--x-----x--x-",
+        "kick": "x-----x-x-----x-"
+      },
+      "bass": "R~~~~~5~5~~~~~R~",
+      "comp": "x--x--x---x--x--",
+      "swing": {
+        "type": "straight",
+        "amount": 0
+      }
+    },
+    {
+      "name": "ghost",
+      "percussion": {
+        "ride": "x---x-o-x---x-o-",
+        "snareGhost": "------o-----o---",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "walk",
+      "comp": "--x-------x-x---"
+    },
+    {
+      "name": "dos",
+      "percussion": {
+        "ride": "x---x-o-x---x-o-",
+        "hatPedal": "----x-------x---"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "------x-------x-"
+    }
+  ],
+  "fills": {
+    "snare": "--------o-.-x-ox",
+    "kick": "--------------x-"
+  },
+  "defining": [
+    "ride",
+    "hatPedal"
+  ],
+  "kick": "D1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "major",
+      "minor",
+      "dorian"
+    ],
+    "byVibe": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "dorian"
+      ],
+      "upbeat": [
+        "dorian"
+      ],
+      "night": [
+        "dorian"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "ii7 – V7 – Imaj7",
+        "use": "la cadencia"
+      },
+      {
+        "roman": "Imaj7 – vi7 – ii7 – V7",
+        "use": "turnaround"
+      },
+      {
+        "roman": "iii7 – VI7 – ii7 – V7",
+        "use": "turnaround extendido"
+      },
+      {
+        "roman": "ii7b5 – V7b9 – i6",
+        "use": "menor"
+      },
+      {
+        "roman": "Imaj7 – bII7 – Imaj7",
+        "use": "sustituto tritonal"
+      }
+    ],
+    "extensions": [
+      "7",
+      "9",
+      "13",
+      "b9",
+      "#11",
+      "m7b5",
+      "6/9"
+    ],
+    "generator": [
+      [
+        1,
+        4,
+        0,
+        0
+      ],
+      [
+        0,
+        5,
+        1,
+        4
+      ],
+      [
+        2,
+        5,
+        1,
+        4
+      ],
+      [
+        0,
+        3,
+        2,
+        5
+      ],
+      [
+        1,
+        4,
+        2,
+        5
+      ],
+      [
+        3,
+        6,
+        2,
+        5
+      ]
+    ],
+    "color": {
+      "minLevel": 1,
+      "sixths": true,
+      "minorSixths": true,
+      "richDominants": true,
+      "tritoneSubs": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1-2 acordes por compás",
+    "notes": "Guide tones (3ra y 7ma) por grado conjunto."
+  },
+  "instruments": {
+    "comp": [
+      "piano",
+      "rhodes"
+    ],
+    "lead": [
+      "sax",
+      "trumpet",
+      "vibes",
+      "piano"
+    ],
+    "bass": [
+      "upright"
+    ]
+  },
+  "melody": {
+    "range": "2 octavas",
+    "cells": [
+      "x-x-x-x-x~~~----",
+      "--x-x-x-x-x~~~~~"
+    ],
+    "ornaments": [
+      "notas de aproximación",
+      "enclosures",
+      "blue notes"
+    ],
+    "notes": "Head de 8 compases + solos sobre la forma.",
+    "eighths": 0.4
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "bass"
+      ],
+      "energy": 0.45
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "solo",
+      "bars": 32,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "bass"
+      ],
+      "energy": 0.45
+    }
+  ],
+  "surprises": [
+    "double_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 84,
+      "changes": "Escobillas (brush) en vez de ride, two-feel.",
+      "mute": [
+        "snareGhost"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 108,
+      "changes": "Walking todo el tema, ride pleno, solos.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 72,
+      "changes": "Balada: half time, Rhodes, sax con reverb.",
+      "mute": [
+        "kick"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "jazz",
+      "jazzy",
+      "swing",
+      "lounge"
+    ],
+    "en": [
+      "jazz",
+      "cool jazz",
+      "lounge",
+      "swing"
+    ],
+    "pt": [
+      "jazz"
+    ],
+    "artists": [
+      "Miles Davis",
+      "Chet Baker",
+      "Bill Evans",
+      "Dave Brubeck",
+      "Stan Getz"
+    ]
+  },
+  "fallback": "bossa",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 4,
+    "firstSet": true
+  },
+  "confidence": "high",
+  "confidenceNotes": "Convenciones estándar de swing; coinciden con los grooves 'jazz' del motor.",
+  "sources": [
+    "wiki_swing",
+    "wiki_cool_jazz"
+  ],
+  "engine": {
+    "mapsTo": "jazz"
+  }
+}

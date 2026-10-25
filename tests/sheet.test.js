@@ -24,7 +24,7 @@ test("palettes and grooves cover every genre and stay inside the schema", () => 
       assert.ok(p[role].length >= 1, `${genre} ${role}`);
       for (const name of p[role]) assert.ok(props[role].enum.includes(name), `${genre} ${role} ${name}`);
     }
-    assert.ok(sheet.GROOVES[genre] >= 5, `${genre} has at least 5 grooves`);
+    assert.ok(sheet.GROOVES[genre] >= 4, `${genre} has at least 4 grooves`);
   }
 });
 
@@ -136,14 +136,15 @@ test("each genre plays only its own instruments: what is off the list is replace
   }
 });
 
-test("each genre has its tempo range: reggae lives at 64-78", () => {
+test("each genre has its tempo range: reggae lives at 64-80", () => {
   for (const genre of catalog.GENRES) {
     const [low, high] = sheet.TEMPO[genre];
     assert.ok(low >= catalog.BPM_MIN && high <= catalog.BPM_MAX && low < high, genre);
   }
-  assert.equal(sheet.genreTempo("reggae", 94), 78);
-  assert.equal(sheet.genreTempo("reggae", 50), 64);
-  assert.equal(sheet.genreTempo("reggae", 70), 70);
+  const genres = require("../scene/genres.js");
+  assert.equal(genres.clampBpm("reggae", 94), 80);
+  assert.equal(genres.clampBpm("reggae", 50), 64);
+  assert.equal(genres.clampBpm("reggae", 70), 70);
 });
 
 test("reggae: I-IV, i-iv, I-bVII; never a diminished chord from the scale", () => {

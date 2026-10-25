@@ -322,7 +322,7 @@
     }
     const m = s.music;
     const cat = app.state.config.catalog;
-    const playing = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]} · ${m.bpm} BPM`;
+    const playing = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]} · ${bpmText(m.genre, m.bpm)}`;
     renderWho(
       "music",
       m.manual,
@@ -331,8 +331,9 @@
     markChips($("genres"), m.genre, m.manual);
     markChips($("vibes"), m.vibe, m.manual);
     if (document.activeElement !== $("bpm")) {
-      $("bpm").value = m.bpm;
-      $("bpm-out").textContent = `${m.bpm} BPM`;
+      const [min, max] = cat.tempo[m.genre].range;
+      Object.assign($("bpm"), { min, max, value: m.bpm });
+      $("bpm-out").textContent = bpmText(m.genre, m.bpm);
     }
     const c = s.clock;
     renderWho(
@@ -466,6 +467,13 @@
       ui.toast("Clima real de Mar de Ajó");
     });
   }
+  // The engine's bpm and, when the genre counts another beat, the real tempo: "66 BPM (♩ = 132)".
+  function bpmText(genre, bpm) {
+    const real = app.state.config.catalog.tempo[genre].real;
+    const [symbol, factor] = real.split(" = ");
+    return factor === "1" && symbol === "♩" ? `${bpm} BPM` : `${bpm} BPM (${symbol} = ${Math.round(bpm * Number(factor))})`;
+  }
+
   function setupMusic(c) {
     const manual = () => Boolean(app.state.sceneState && app.state.sceneState.music.manual);
     const handPick = (what) => ui.toast(manual() ? `A mano: ${what}` : `Pasaste a mano: ${what}. Tocá Automático para devolverlo`);
@@ -485,10 +493,10 @@
       b.dataset.value = v;
       $("vibes").append(b);
     }
-    range($("bpm"), $("bpm-out"), c.ranges.bpm, 1, (v) => `${v} BPM`)();
+    range($("bpm"), $("bpm-out"), c.ranges.bpm, 1, (v) => bpmText(app.state.sceneState ? app.state.sceneState.music.genre : c.catalog.genres[0], v))();
     $("bpm").addEventListener("change", () => {
       dev({ command: "music", bpm: Number($("bpm").value) });
-      handPick(`${$("bpm").value} BPM`);
+      handPick($("bpm-out").textContent);
     });
     onWho("music", (toManual) => {
       if (toManual) {

@@ -2,10 +2,11 @@
 // "Actividad" feed so every button gives visible feedback. Only sent out in dev mode (scene/main.js); on air
 // nobody listens.
 (function (root, factory) {
-  const mod = factory();
-  if (typeof module === "object" && module.exports) module.exports = mod;
+  const isNode = typeof module === "object" && module.exports;
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
+  if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).activity = mod;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (catalog) {
   const BREEDS = {
     lab: "labrador", chocolate: "labrador chocolate", golden: "golden", shepherd: "ovejero", street: "callejero",
     white: "blanco de cola enrulada", terrier: "terrier", dachshund: "salchicha",
@@ -22,8 +23,8 @@
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
   };
   const VISIT_WHAT = { greet: "saludarla", play: "jugar con ella", treat: "darle un premio", pet: "acariciarla" };
-  const GENRES = { lofi: "lofi", bossa: "bossa", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz" };
-  const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
+  const GENRES = catalog.GENRE_LABELS;
+  const VIBES = catalog.VIBE_LABELS;
 
   // Who arrives from the left walks right (→); from the right, left (←).
   const way = (dir, text) => (dir === -1 ? `← ${text}` : `${text} →`);
@@ -51,7 +52,7 @@
       case "estelita_state":
         return e.manual ? `Estelita: a mano · ${STATES[e.state] || e.state}` : "Estelita: automático";
       case "music":
-        return e.manual ? `Música: a mano · ${GENRES[e.genre]} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
+        return e.manual ? `Música: a mano · ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
       case "track_started":
         return `Empezó el tema ${e.track} «${e.title}» (${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe})`;
       case "track_skipped":

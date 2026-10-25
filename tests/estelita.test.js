@@ -110,7 +110,7 @@ test("actions always do something, from every state, and she goes back to her st
   const ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
   for (const state of STATES) {
     for (const action of ACTIONS) {
-      const FM = load(["activity.js", "estelita.js"]);
+      const FM = load(["genre-data.js", "genres.js", "catalog.js", "activity.js", "estelita.js"]);
       const events = [];
       FM.activity.on((e) => events.push(e));
       const dog = FM.estelita.create({ random: seeded(11) });

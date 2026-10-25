@@ -1,6 +1,8 @@
 // Every brain decision goes through here before it touches the scene (AGENTS.md, docs/SPEC.md 4.4):
-// the schema, the change limits per round, no links and no @ that is not among the round's authors.
+// the schema, the change limits per round, no links, no @ that is not among the round's authors and no real
+// artist on screen or in a title. The bpm lands inside the genre's preset (scene/genres.js).
 import Ajv2020 from "ajv/dist/2020.js";
+import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { LINK, normalize } from "./filter.ts";
 
@@ -39,8 +41,12 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
 
   if (decision.round !== context.round) errors.push(`round: expected ${context.round}, got ${decision.round}`);
 
+  // Same genre and vibe: the bpm moves a little, inside the genre's range. A new genre or vibe starts at its
+  // typical bpm, whatever the brain wrote.
+  const sameMusic = decision.music.genre === context.music.genre && decision.music.vibe === context.music.vibe;
   const bpmStep = Math.abs(decision.music.bpm - context.music.bpm);
-  if (bpmStep > BPM_STEP_MAX) errors.push(`bpm: moved ${bpmStep}, at most ${BPM_STEP_MAX}`);
+  if (sameMusic && bpmStep > BPM_STEP_MAX) errors.push(`bpm: moved ${bpmStep}, at most ${BPM_STEP_MAX}`);
+  decision.music = genres.settle(decision.music, context.music);
   const wavesStep = Math.abs(decision.scene.waves - context.scene.waves);
   if (wavesStep > WAVES_STEP_MAX + 1e-9) errors.push(`waves: moved ${wavesStep.toFixed(2)}, at most ${WAVES_STEP_MAX}`);
 
@@ -53,6 +59,9 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   for (const [field, text] of texts) {
     if (!text) continue;
     if (LINK.test(text)) errors.push(`${field}: contains a link`);
+    // Artists only map a request to a genre: the radio never names them on screen or in a title.
+    const artist = field === "chat_reply" ? null : genres.namesArtist(text);
+    if (artist) errors.push(`${field}: names ${artist}`);
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }

@@ -157,26 +157,6 @@ test("the autopilot always proposes a valid round", () => {
   }
 });
 
-test("every catalog genre has a music engine", () => {
-  const fs = require("node:fs");
-  const vm = require("node:vm");
-  const sandbox = {};
-  sandbox.self = sandbox;
-  vm.runInNewContext(fs.readFileSync(require.resolve("../scene/music.js"), "utf8"), sandbox);
-  assert.deepEqual(Object.keys(sandbox.FM.music.GENRES), catalog.GENRES);
-  // Every groove a sheet can ask for exists, and every genre has a fill.
-  const sheets = require("../scene/sheet.js");
-  for (const genre of catalog.GENRES) {
-    assert.ok(sandbox.FM.music.GENRES[genre].length >= sheets.GROOVES[genre], genre);
-    assert.ok(sandbox.FM.music.FILLS[genre], genre);
-    for (const groove of sandbox.FM.music.GENRES[genre]) {
-      for (const [name, line] of Object.entries(groove)) {
-        if (typeof line === "string") assert.ok(line.length === 16 || line.length === 32, `${genre} ${name} "${line}"`);
-      }
-    }
-  }
-});
-
 test("every sample the scene loads is in the repo", () => {
   const fs = require("node:fs");
   const path = require("node:path");

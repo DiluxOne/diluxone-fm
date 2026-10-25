@@ -2,6 +2,7 @@
 // validate, apply to the scene and reply once.
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
+import genres from "../scene/genres.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
@@ -98,7 +99,7 @@ export const SECURITY_EXCERPT_MAX = 200;
 
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
-  music: Music = { genre: "bossa", vibe: "chill", bpm: 84 };
+  music: Music = { genre: "bossa", vibe: "chill", bpm: genres.get("bossa").vibes.chill.bpm };
   track = { number: 1, title: "Estelita persigue la espuma" };
 
   #deps: RoundDeps;
