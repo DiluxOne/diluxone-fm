@@ -228,14 +228,26 @@
 
   // The Mar de Ajó pier, on the right, running straight out to sea. Both deck edges converge on the
   // vanishing point at the center of the horizon; pilings get closer together with distance.
-  const PIER = {
-    inner: [1196, 468], // near end of the edge facing the camera
-    outer: [1420, 468], // near end of the far edge: same height, the deck is level
-    end: 0.56, // how far toward the vanishing point the pier reaches
-    thickness: 12,
-    height: 52, // deck above the sand and the water at the near end
-    rail: 22,
-  };
+  // Sized in meters with the shared perspective (scene/space.js): a 3 m wide deck 1.6 m above the sand, a 1 m
+  // rail, a 0.3 m thick deck. Its near end sits where the deck spans x 1196–1420, which puts it on ground row
+  // GROUND (where 3 m are 224 px); every height follows from the pixels per meter there.
+  const PIER_M = { width: 3, deck: 1.6, rail: 1, thickness: 0.3 };
+  const PIER = (() => {
+    const x0 = 1196;
+    const x1 = 1420;
+    const ppm = (x1 - x0) / PIER_M.width;
+    const ground = HORIZON + ppm * FM.space.CAMERA_HEIGHT_M;
+    const deckY = ground - PIER_M.deck * ppm;
+    return {
+      inner: [x0, deckY], // near end of the edge facing the camera
+      outer: [x1, deckY], // near end of the far edge: same height, the deck is level
+      end: 0.56, // how far toward the vanishing point the pier reaches
+      thickness: PIER_M.thickness * ppm,
+      height: PIER_M.deck * ppm, // deck above the sand and the water at the near end
+      rail: PIER_M.rail * ppm,
+      meters: PIER_M,
+    };
+  })();
   const toVanishing = (p, t) => [p[0] + (W / 2 - p[0]) * t, p[1] + (HORIZON - p[1]) * t];
   const PILINGS = [];
   for (let i = 0; ; i++) {
@@ -496,7 +508,7 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, UMBRELLA, drawUmbrella,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, PIER_WIDTH_M: PIER_M.width, UMBRELLA, drawUmbrella,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
