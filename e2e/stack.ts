@@ -84,7 +84,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       FM_YOUTUBE_GRPC_INSECURE: "1",
     });
   } else {
-    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600" });
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600", FM_SIM_RATE_PER_MINUTE: "100000" });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
