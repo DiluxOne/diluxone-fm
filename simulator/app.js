@@ -6,9 +6,9 @@
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $ } = ui;
-  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "pedidos", "seguridad", "registros", "resumen", "costos", "configuracion"];
   const LAB = "laboratorio";
-  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
   const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, pace: null };
@@ -23,7 +23,10 @@
       for (const fn of listeners[event] || []) fn(data);
     },
     isLab: () => route === LAB,
+    // Production frames the scene only from its public origin (FM_SCENE_PUBLIC_ORIGIN, allowed by the CSP), where
+    // it runs by itself; without one there is no scene on the page (null). Development frames the local scene.
     sceneUrl() {
+      if (state.config.sceneOrigin !== undefined) return state.config.sceneOrigin ? `${state.config.sceneOrigin}/` : null;
       const host = location.hostname;
       return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}`;
     },

@@ -108,6 +108,8 @@ const control = startControlServer({
   storage,
   chat,
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
+  // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
+  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
   // The chat connection's state and the day's quota, for the status tab.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
   guard,

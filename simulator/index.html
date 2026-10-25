@@ -63,7 +63,7 @@
           </div>
         </div>
         <div id="monitor-split" class="split">
-          <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
+          <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor).</p></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head">Chat en vivo <span id="monitor-chat-source" class="muted"></span></div>
@@ -107,6 +107,7 @@
               <div class="field">
                 <label for="round-seconds">Una ronda cada (normal)</label>
                 <select id="round-seconds" class="select">
+                  <option value="30">30 segundos</option>
                   <option value="60">1 minuto</option>
                   <option value="120">2 minutos</option>
                   <option value="180">3 minutos (al aire)</option>
@@ -169,12 +170,12 @@
           </div>
           <p id="account-engine"></p>
           <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
-            <button type="button" class="choice" role="radio" data-billing="subscription">
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="subscription">
               <b>Tu suscripción</b>
               <span>Claude usa tu plan (Pro o Max). No se paga por token: cada ronda consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
               <span class="cred" data-cred="subscription"></span>
             </button>
-            <button type="button" class="choice" role="radio" data-billing="api">
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="api">
               <b>API (pago por uso)</b>
               <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada ronda cuesta: mirá Costos y poné un presupuesto.</span>
               <span class="cred" data-cred="api"></span>

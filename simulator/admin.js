@@ -69,6 +69,8 @@
   let previewOn = false;
   function renderPreview() {
     const box = $("home-preview");
+    box.hidden = !app.sceneUrl(); // no scene to show (production without its public origin)
+    if (box.hidden) return;
     const head = el("div", "card-head");
     head.append(el("h2", "", "Vista previa"));
     head.append(ui.button(previewOn ? "Ocultar" : "Mostrar", () => {
@@ -85,7 +87,7 @@
     const frame = el("iframe");
     frame.title = "Vista previa de la escena";
     frame.tabIndex = -1;
-    frame.src = app.sceneUrl();
+    frame.src = app.sceneUrl() || "about:blank";
     a.append(frame, el("span", "", "Abrir Monitor"));
     box.replaceChildren(head, a);
   }
@@ -102,7 +104,7 @@
   const seen = new Set();
   function chatLine(m) {
     const li = el("li", m.bot ? "bot" : "");
-    const name = m.bot ? "DiluxOne FM" : m.author;
+    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
@@ -668,7 +670,6 @@
     { label: "Autopiloto (min)", value: (d) => n(d.autopilotMinutes), num: true },
     { label: "Visitas", value: (d) => n(d.visitsDone), num: true },
     { label: "En pantalla", value: (d) => n((d.greetingsShown || 0) + d.shownOnScreen), num: true },
-    { label: "Equivale a", value: (d) => usd(d.costUsd), num: true },
     { label: "Seguridad", value: (d) => n(d.security ? d.security.total : 0), num: true },
   ];
   function setupStats() {
@@ -887,7 +888,9 @@
     }
     // The monitor's scene runs only while the Monitor is on screen.
     const frame = $("monitor-scene");
-    if (page === "monitor" && !frame.src) frame.src = app.sceneUrl();
+    const url = app.sceneUrl();
+    $("monitor-no-scene").hidden = Boolean(url);
+    if (page === "monitor" && url && !frame.src) frame.src = url;
     if (page === "monitor") $("monitor-chat").scrollTop = $("monitor-chat").scrollHeight;
     if (page !== "monitor" && frame.src) frame.removeAttribute("src");
     if (page !== "inicio" && previewOn) {
