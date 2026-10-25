@@ -1,0 +1,241 @@
+// The on-air overlay (scene/overlay.js) and the ?panel=1 debug panel (scene/panel.js), on a small fake DOM.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { loadBrowser } = require("./helpers/browser-module.js");
+const { fakeDocument } = require("./helpers/fake-dom.js");
+
+const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
+const IDS = ["clock", "weather", "weather-line", "strip", "strip-text", "strip-extra", "greetings", "panel"];
+
+function overlayWorld() {
+  const timers = [];
+  const frames = [];
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+    requestAnimationFrame: (fn) => frames.push(fn),
+    setTimeout: (fn, ms) => timers.push({ fn, ms }),
+  });
+  const doc = fakeDocument(IDS);
+  return { overlay: ctx.FM.overlay.create(doc), doc, timers, frames, FM: ctx.FM };
+}
+
+test("overlay: a round line shows on the strip with the countdown to the next round, and goes away when cleared", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.nextRound(now + 125_000);
+  overlay.round("Ronda 7 · ganaron las olas");
+  overlay.update(now + 1, []);
+  assert.equal(doc.nodes["strip-text"].textContent, "Ronda 7 · ganaron las olas");
+  assert.match(doc.nodes["strip-extra"].textContent, /^próxima ronda en 2:0\d$/);
+  assert.ok(doc.nodes.strip.classList.contains("on"));
+  assert.ok(doc.nodes.strip.classList.contains("round"));
+  overlay.screen("");
+  overlay.update(now + 2, []);
+  assert.ok(!doc.nodes.strip.classList.contains("on"));
+});
+
+test("overlay: the strip kind switches classes, and a visit outranks a round", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.screen("Ronda 1");
+  overlay.update(now + 1, []);
+  overlay.visit("Estelita saluda a todos");
+  overlay.update(now + 2, []);
+  assert.equal(doc.nodes["strip-text"].textContent, "Estelita saluda a todos");
+  assert.ok(doc.nodes.strip.classList.contains("visit"));
+  assert.ok(!doc.nodes.strip.classList.contains("round"));
+});
+
+test("overlay: a track is announced after the music settles, with the genre and vibe in its label", () => {
+  const { overlay, doc, timers, FM } = overlayWorld();
+  overlay.playing({ genre: "bossa", vibe: "chill" });
+  overlay.track(3, "Mar de Ajó");
+  assert.equal(timers.length, 1);
+  assert.equal(timers[0].ms, 1500);
+  timers[0].fn();
+  overlay.update(Date.now() + 1, []);
+  const label = `${FM.catalog.GENRE_LABELS.bossa.charAt(0).toUpperCase()}${FM.catalog.GENRE_LABELS.bossa.slice(1)} ${FM.catalog.VIBE_LABELS.chill}`;
+  assert.equal(doc.nodes["strip-text"].textContent, `♪ ${label} · Mar de Ajó`);
+});
+
+test("overlay: with no music known a track shows only its title", () => {
+  const { overlay, doc, timers } = overlayWorld();
+  overlay.track(1, "Solo título");
+  timers[0].fn();
+  overlay.update(Date.now() + 1, []);
+  assert.equal(doc.nodes["strip-text"].textContent, "♪ Solo título");
+});
+
+test("overlay: the nap note shows while Estelita naps and leaves when she wakes", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.nap(true);
+  overlay.update(Date.now() + 1, []);
+  assert.match(doc.nodes["strip-text"].textContent, /siesta/);
+  assert.ok(doc.nodes.strip.classList.contains("nap"));
+  overlay.nap(false);
+  overlay.update(Date.now() + 100_000, []);
+  assert.ok(!doc.nodes.strip.classList.contains("nap"));
+});
+
+test("overlay: custom rotating messages replace the defaults", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.messages([{ id: "c1", kind: "custom", enabled: true, texts: ["Hola custom"], everySec: 1, showSec: 5 }]);
+  overlay.update(Date.now() + 60_000, []);
+  assert.equal(doc.nodes["strip-text"].textContent, "Hola custom");
+});
+
+test("overlay: greetings come in as bubbles with the author's name set as text, then fade out and are removed", () => {
+  const { overlay, doc, timers, frames } = overlayWorld();
+  const now = Date.now();
+  overlay.greetings([{ author: "@lean", text: "<b>hola</b> desde Córdoba" }]);
+  overlay.update(now, []);
+  const [bubble] = doc.nodes.greetings.children;
+  assert.equal(bubble.children[0].textContent, "@lean");
+  assert.match(bubble.children[0].style.color, /^hsl\(\d+ 75% 72%\)$/);
+  assert.equal(bubble.children[1].text, "<b>hola</b> desde Córdoba"); // a text node, never markup
+  frames.forEach((f) => f());
+  assert.ok(bubble.classList.contains("in"));
+  overlay.update(now, []); // the same greeting does not duplicate
+  assert.equal(doc.nodes.greetings.children.length, 1);
+  overlay.update(now + 7000, []);
+  assert.ok(bubble.classList.contains("out"));
+  overlay.update(now + 7100, []); // already leaving: not scheduled twice
+  assert.equal(timers.length, 1);
+  timers[0].fn();
+  assert.equal(doc.nodes.greetings.children.length, 0);
+});
+
+test("overlay: after a quiet while with nothing to show, the call to action shows", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.greetings([]);
+  overlay.update(Date.now() + 100_000, []);
+  const [cta] = doc.nodes.greetings.children;
+  assert.ok(cta.classList.contains("cta"));
+  assert.ok(cta.textContent.length > 0);
+});
+
+test("overlay: strip and greetings dodge a guarded box they would cover", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  Object.assign(doc.nodes.strip, { offsetLeft: 10, offsetTop: 10, offsetWidth: 100, offsetHeight: 20 });
+  Object.assign(doc.nodes.greetings, { offsetLeft: 500, offsetTop: 10, offsetWidth: 100, offsetHeight: 20 });
+  overlay.round("Ronda 2");
+  overlay.greetings([{ author: "@a", text: "hola" }]);
+  overlay.update(now + 1, [{ x: 50, y: 15, w: 20, h: 5 }]);
+  assert.ok(doc.nodes.strip.classList.contains("dodge"));
+  assert.ok(!doc.nodes.greetings.classList.contains("dodge"));
+  overlay.update(now + 2, [{ x: 520, y: 15, w: 20, h: 5 }]);
+  assert.ok(!doc.nodes.strip.classList.contains("dodge"));
+  assert.ok(doc.nodes.greetings.classList.contains("dodge"));
+});
+
+test("overlay: the weather line shows with the temperature, and the clock shows the hour", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.weather({ temperature: 11, description: "nublado" });
+  assert.equal(doc.nodes.weather.textContent, "11 °C · nublado");
+  assert.equal(doc.nodes["weather-line"].hidden, false);
+  overlay.tick();
+  assert.match(doc.nodes.clock.textContent, /\d/);
+});
+
+// ---- debug panel -------------------------------------------------------------------------------------------
+
+function panelWorld(visible = true) {
+  const ctx = loadBrowser(["genre-data.js", "genres.js", "catalog.js", "panel.js"]);
+  const doc = fakeDocument(["panel"]);
+  const applied = [];
+  const messages = [];
+  const api = {
+    state: { target: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto", genre: "bossa", vibe: "chill", bpm: 84 }, autopilotEnabled: true, connected: false, mode: "normal" },
+    apply: (c) => applied.push(c),
+    message: (m) => messages.push(m),
+    setAutopilot: (on) => (api.state.autopilotEnabled = on),
+    nextTrack: () => messages.push("next"),
+  };
+  return { panel: ctx.FM.panel.create(doc, visible, api), doc, api, applied, messages, FM: ctx.FM };
+}
+
+const find = (node, pred, out = []) => {
+  if (pred(node)) out.push(node);
+  for (const c of node.children || []) find(c, pred, out);
+  return out;
+};
+const button = (doc, text) => find(doc.nodes.panel, (n) => n.tag === "button" && n.textContent === text)[0];
+
+test("panel: hidden unless ?panel=1, and then it does nothing", () => {
+  const { panel, doc } = panelWorld(false);
+  panel.sync();
+  panel.close();
+  assert.equal(doc.nodes.panel.children.length, 0);
+});
+
+test("panel: choosing a value applies the whole current scene and music with that one change", () => {
+  const { doc, applied, FM } = panelWorld();
+  const time = FM.catalog.TIMES_OF_DAY.find((t) => t !== "auto");
+  button(doc, time).onclick();
+  assert.deepEqual(plain(applied[0].scene), { waves: 0.5, estelita: "watching_sea", time_of_day: time });
+  assert.deepEqual(plain(applied[0].music), { genre: "bossa", vibe: "chill", bpm: 84 });
+  const genre = FM.catalog.GENRES.find((g) => g !== "bossa");
+  button(doc, genre).onclick();
+  assert.equal(applied[1].music.genre, genre);
+});
+
+test("panel: sync marks the current choice pressed and shows the connection and mode", () => {
+  const { panel, doc, api, FM } = panelWorld();
+  panel.sync();
+  assert.equal(button(doc, "bossa").attributes["aria-pressed"], "true");
+  assert.equal(button(doc, FM.catalog.GENRES.find((g) => g !== "bossa")).attributes["aria-pressed"], "false");
+  const status = find(doc.nodes.panel, (n) => n.className === "status")[0];
+  assert.equal(status.textContent, "ws offline · mode normal");
+  api.state.connected = true;
+  api.state.mode = "autopilot";
+  panel.sync();
+  assert.equal(status.textContent, "ws connected · mode autopilot");
+});
+
+test("panel: a slider sends its number, and sync leaves the slider being dragged alone", () => {
+  const { panel, doc, applied } = panelWorld();
+  const [waves, bpm] = find(doc.nodes.panel, (n) => n.tag === "input");
+  waves.value = "0.8";
+  waves.oninput();
+  assert.equal(applied[0].scene.waves, 0.8);
+  bpm.value = "100";
+  bpm.oninput();
+  assert.equal(applied[1].music.bpm, 100);
+  doc.activeElement = waves;
+  waves.value = "dragging";
+  panel.sync();
+  assert.equal(waves.value, "dragging");
+  doc.activeElement = null;
+  panel.sync();
+  assert.equal(waves.value, 0.5);
+});
+
+test("panel: the actions drive the scene through the same messages as the WebSocket", () => {
+  const { doc, messages, api } = panelWorld();
+  button(doc, "sample round").onclick();
+  assert.equal(messages[0].type, "round");
+  assert.equal(messages[0].round, 101);
+  assert.match(messages[0].screen, /Ronda 101/);
+  button(doc, "sample round").onclick();
+  assert.equal(messages[1].round, 102);
+  button(doc, "greetings").onclick();
+  assert.equal(messages[2].items.length, 3);
+  button(doc, "nap").onclick();
+  assert.deepEqual(plain(messages[3]), { type: "status", mode: "autopilot" });
+  api.state.mode = "autopilot";
+  button(doc, "nap").onclick();
+  assert.equal(messages[4].mode, "normal");
+  button(doc, "autopilot").onclick();
+  assert.equal(api.state.autopilotEnabled, false);
+  button(doc, "next track").onclick();
+  assert.equal(messages[5], "next");
+});
+
+test("panel: close() removes the controls and hides it for good", () => {
+  const { panel, doc } = panelWorld();
+  assert.ok(doc.nodes.panel.children.length > 0);
+  panel.close();
+  assert.equal(doc.nodes.panel.children.length, 0);
+  assert.equal(doc.nodes.panel.hidden, true);
+  panel.sync(); // a no-op now
+});
