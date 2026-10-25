@@ -104,6 +104,50 @@ test("when someone stops to greet her she goes to them and sits", () => {
   assert.ok(sat, `she should be sitting at the greeter, is at ${JSON.stringify(dog.sample())}`);
 });
 
+// Every action does something visible from every state; asleep or lying, she gets up first.
+test("actions always do something, from every state, and she goes back to her state afterwards", () => {
+  const STATES = ["sleeping", "sitting", "trotting", "chasing_foam", "watching_sea"];
+  const ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
+  for (const state of STATES) {
+    for (const action of ACTIONS) {
+      const FM = load(["activity.js", "estelita.js"]);
+      const events = [];
+      FM.activity.on((e) => events.push(e));
+      const dog = FM.estelita.create({ random: seeded(11) });
+      const env = { estelita: state, waves: 0.4, bpm: 84, light: 1 };
+      let t = 0;
+      const step = (seconds, until) => {
+        for (let i = 0; i < seconds * 30; i++) {
+          t += FRAME;
+          dog.update(1 / 30, t, env);
+          if (until && until()) return true;
+        }
+        return false;
+      };
+      step(40); // settle into the state (asleep on the dune for "sleeping")
+      if (state === "sleeping") assert.ok(dog.info().asleep, "she should be asleep before the action");
+      const [x0, y0] = [dog.sample().x, dog.sample().y];
+      events.length = 0;
+      FM.estelita.act(action);
+      const label = `${action} from ${state}`;
+      let ok;
+      if (action === "zoomies" || action === "wander") ok = step(10, () => Math.hypot(dog.sample().x - x0, dog.sample().y - y0) > 50);
+      else if (action === "sit") ok = step(10, () => dog.sample().still === "sit");
+      else if (action === "lie_down") ok = step(10, () => dog.sample().still === "down" || dog.sample().still === "rest");
+      else if (action === "bark") ok = step(8, () => events.some((e) => e.kind === "bark" && !e.asleep));
+      else {
+        // Sniffing and shaking need her on her feet; looking at the camera or tilting the head, at least awake and up.
+        const up = action === "sniff" || action === "shake" ? ["stand", "alert"] : ["stand", "alert", "sit"];
+        ok = step(8, () => up.includes(dog.sample().still) && !dog.info().asleep);
+      }
+      assert.ok(ok, `${label}: nothing visible happened (still ${dog.sample().still})`);
+      assert.ok(events.some((e) => e.kind === "wake" || e.kind === "estelita_action"), `${label}: no activity reported`);
+      if (state === "sleeping") assert.ok(events.some((e) => e.kind === "wake" && e.asleep), `${label}: should say she wakes up`);
+      if (state === "sleeping" && action === "zoomies") assert.ok(step(60, () => dog.info().asleep), "after the run she goes back to sleep");
+    }
+  }
+});
+
 test("dev API: actions she understands, and nothing else", () => {
   const FM = load(["estelita.js"]);
   const dog = FM.estelita.create({ random: seeded(5) });

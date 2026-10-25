@@ -16,6 +16,11 @@
     bark: "va a ladrar", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea la arena",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
   };
+  // What she does after getting up for an action.
+  const THEN = {
+    bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
+    sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
+  };
   const GENRES = { lofi: "lofi", bossa: "bossa", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz" };
   const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
 
@@ -38,6 +43,10 @@
         return e.asleep ? "Estelita está dormida: no ladra" : "Estelita ladró";
       case "estelita_action":
         return `Estelita ${ACTIONS[e.action] || e.action}`;
+      case "wake":
+        return e.asleep
+          ? `Estelita estaba durmiendo: se despierta y ${THEN[e.action] || e.action}`
+          : `Estelita se levanta y ${THEN[e.action] || e.action}`;
       case "estelita_state":
         return e.manual ? `Estelita: a mano · ${STATES[e.state] || e.state}` : "Estelita: automático";
       case "music":

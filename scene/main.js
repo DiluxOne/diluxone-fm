@@ -189,7 +189,8 @@
     const t = state.target;
     sendToController({
       type: "scene_state",
-      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita },
+      // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
+      estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
       music: { manual: Boolean(state.manual.music), genre: t.genre, vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
@@ -358,7 +359,7 @@
   }, { dev: devMode });
   if (devMode) {
     sendToController = link.send;
-    setInterval(reportControl, 5000); // the round or the autopilot may have changed things meanwhile
+    setInterval(reportControl, 2000); // rounds, the autopilot and her own pose change things meanwhile
   }
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);
