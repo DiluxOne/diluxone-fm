@@ -65,15 +65,19 @@
   };
 
   const ACCENT = { x: 1, o: 0.7, ".": 0.32 };
+  // Bus levels in dB that each genre's mix moves from.
+  const BUS_LEVEL = { drums: 1.6, bass: 2.3, comp: 0.8, lead: 0.4 };
   const at = (line, step) => (line ? line[step % line.length] : "-");
 
   // ---- instruments -----------------------------------------------------------------------------------------
 
   const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72 };
   const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
-  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, upright: -3, harp: -9, kalimba: -9 };
+  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
+  // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
+  const LAYERED = { upright: { volume: -4, release: 0.12 }, electric: { volume: -7, release: 0.08 } };
   const HIT_VOLUME = {
-    hat: -17, hatSoft: -17, hatOpen: -21, hatPedal: -19, snare: -10, snareHard: -10, snareGhost: -16, rim: -14, ride: -17, rideBell: -20, crash: -19,
+    kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
     cowbell: -21, cowbellMuted: -19, clap: -13, shakerDown: -20, shakerUp: -20, tambourine: -19, cajonBass: -9, cajonSlap: -11,
   };
@@ -86,6 +90,23 @@
     const at = t <= last ? last + 0.001 : t;
     lastStart.set(node, at);
     return at;
+  }
+
+  // A voice from layered multisamples (velocity layers × round robins), its synth until they load.
+  function layeredVoice(c, name, makeSynth, options) {
+    let synth = null;
+    let out = null;
+    let last = 0;
+    return {
+      play(notes, duration, at, velocity) {
+        const time = at <= last ? last + 0.003 : at;
+        last = time;
+        const zones = c.bank.layered(name);
+        if (!zones) return (synth || (synth = makeSynth())).triggerAttackRelease(Array.isArray(notes) ? notes.map(mtof) : mtof(notes), duration, time, velocity);
+        if (!out) out = c.track(new c.Tone.Gain(c.Tone.dbToGain(LAYERED[name].volume))).connect(c.outFor(options.bus));
+        for (const midi of Array.isArray(notes) ? notes : [notes]) c.player.note(zones, out, midi, time, duration, velocity, LAYERED[name].release);
+      },
+    };
   }
 
   // A pitched voice that uses its samples once they are loaded and its synth until then.
@@ -161,7 +182,7 @@
       // Hammond-like organ for the bubble: short, round, under everything.
       bubble: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.9, 0.7, 0, 0.45, 0, 0.2] }, envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.05 }, volume: -29 }, "comp", ["lowpass", 2500]),
       organ: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.6, 0.35, 0, 0.2, 0, 0.1] }, envelope: { attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.08 }, volume: -24 }, "comp", ["lowpass", 3000]),
-      pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "pumped", ["lowpass", 1400]),
+      pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "comp", ["lowpass", 1400]),
       lead: (kind) => {
         const presets = {
           flute: [{ oscillator: { type: "sine" }, envelope: { attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.35 }, volume: -13 }, 4.8, 0.07, 5000],
@@ -179,20 +200,36 @@
       },
       bass: (kind) => {
         const presets = {
+          electric: { oscillator: { type: "triangle" }, envelope: { attack: 0.005, decay: 0.3, sustain: 0.5, release: 0.15 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.4, release: 0.2, baseFrequency: 140, octaves: 2 }, volume: -8 },
           upright: { oscillator: { type: "triangle" }, envelope: { attack: 0.006, decay: 0.4, sustain: 0.2, release: 0.25 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.3, baseFrequency: 110, octaves: 2.6 }, volume: -6 },
           round: { oscillator: { type: "sine" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.6, release: 0.2 }, filterEnvelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.2, baseFrequency: 300, octaves: 1 }, volume: -13 },
           punch: { oscillator: { type: "square" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.35, release: 0.12 }, filterEnvelope: { attack: 0.002, decay: 0.15, sustain: 0.2, release: 0.2, baseFrequency: 160, octaves: 2.2 }, volume: -11 },
           synth: { oscillator: { type: "sawtooth" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.25, release: 0.1 }, filterEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.1, release: 0.2, baseFrequency: 90, octaves: 3.4 }, volume: -12 },
         };
-        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, kind === "synth" ? "pumped" : "bass");
+        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, "bass");
       },
     };
   }
 
-  // Drum and percussion hits: samples when loaded, a synth stand-in until then. The kick is always a synth.
-  function kit(c) {
+  // Drum and percussion hits. The kit lanes (kick, snare, hats, cymbals, brushes) are multisamples with velocity
+  // layers and round robins from the genre's kits (mix.kit, and mix.lanes per lane, the studio kit for the rest);
+  // the percussion is one sample per hit; a synth stands in until a sample loads. Each lane sits where the mix
+  // pans it. Softer and harder snares and hats are the same lane at another velocity.
+  const KIT_ALIAS = { snareGhost: ["snare", 0.35], snareHard: ["snare", 1.25], hatSoft: ["hat", 0.6] };
+  function kit(c, mix) {
     const { Tone, track } = c;
     const out = c.outFor("drums");
+    const lanes = {};
+    const laneOut = (name) =>
+      lanes[name] || (lanes[name] = track(new Tone.Gain(Tone.dbToGain(HIT_VOLUME[name] ?? -14))).connect(track(new Tone.Panner((mix.pan && mix.pan[name]) || 0)).connect(out)));
+    function sampled(name, t, v) {
+      const [lane, scale] = KIT_ALIAS[name] || [name, 1];
+      const from = (mix.lanes && mix.lanes[lane]) || mix.kit;
+      const layers = c.bank.kit(from, lane) || c.bank.kit("studio", lane);
+      if (!layers) return false;
+      c.player.hit(layers, laneOut(name), t, Math.min(1, v * scale));
+      return true;
+    }
     const samplers = {};
     const filtered = (type, frequency, Q) => track(new Tone.Filter({ type, frequency, Q })).connect(out);
     const noise = (decay, volume, type, frequency, attack) =>
@@ -228,14 +265,16 @@
 
     return {
       kick(t, v, note) {
+        if (mix.kick === "sample" && sampled("kick", t, v)) return;
         kick.triggerAttackRelease(note || "C1", "8n", later(kick, t), v);
       },
       hit(name, t, v) {
+        if (sampled(name, t, v)) return;
         if (name === "brush") return stand.brush().triggerAttackRelease(0.1, later(stand.brush(), t), v);
         if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, later(stand.crackle(), t), v);
         if (!samplers[name]) {
           const buffer = c.bank.hit(name);
-          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4, volume: HIT_VOLUME[name] ?? -14 })).connect(out);
+          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4 })).connect(laneOut(name));
         }
         if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
         const f = FALLBACK[name];
@@ -310,20 +349,28 @@
 
     const fader = track(new Tone.Gain(0)).connect(bus);
     const tone = track(new Tone.Filter({ type: "lowpass", frequency: VIBES[opts.vibe].bright, rolloff: -12 })).connect(fader);
-    const send = track(new Tone.Gain(VIBES[opts.vibe].reverb)).connect(reverbIn);
-    fader.connect(send);
     const delay = track(new Tone.Gain(0)).connect(delayIn);
-    const buses = {
-      drums: track(new Tone.Gain(1.2)).connect(tone),
-      bass: track(new Tone.Gain(1.3)).connect(tone),
-      comp: track(new Tone.Gain(1.1)).connect(tone),
-      lead: track(new Tone.Gain(1.05)).connect(tone),
-    };
-    buses.lead.connect(delay);
-    // Sidechain-style pumping for electronic pads and bass.
-    const pump = track(new Tone.Gain(1)).connect(tone);
-    buses.pumped = pump;
-    const c = { Tone, track, bank, outFor: (name) => buses[name || "comp"] };
+    const wet = track(new Tone.Gain(0)).connect(reverbIn); // the reverb sends, faded with the track
+    // Each part's bus, as the genre's mix asks: EQ → compressor → pan → duck (under the kick) → level → the
+    // vibe's tone filter, with its own reverb and delay sends.
+    const mix = preset.mix;
+    const sends = [];
+    const ducks = [];
+    const buses = {};
+    for (const name of ["drums", "bass", "comp", "lead"]) {
+      const m = mix.buses[name];
+      const level = track(new Tone.Gain(Tone.dbToGain(BUS_LEVEL[name] + m.level))).connect(tone);
+      const duck = track(new Tone.Gain(1)).connect(level);
+      if (mix.sidechain && mix.sidechain.buses.includes(name)) ducks.push(duck);
+      let head = track(new Tone.Panner(m.pan || 0)).connect(duck);
+      if (m.comp) head = track(new Tone.Compressor({ threshold: m.comp[0], ratio: m.comp[1], attack: 0.008, release: 0.2 })).connect(head);
+      buses[name] = track(new Tone.EQ3({ low: m.eq[0], mid: m.eq[1], high: m.eq[2], lowFrequency: 220, highFrequency: 2800 })).connect(head);
+      const reverbSend = track(new Tone.Gain(VIBES[opts.vibe].reverb * m.reverb)).connect(wet);
+      level.connect(reverbSend);
+      sends.push([reverbSend, m.reverb]);
+      if (m.delay) level.connect(track(new Tone.Gain(m.delay)).connect(delay));
+    }
+    const c = { Tone, track, bank, player: opts.player, outFor: (name) => buses[name || "comp"] };
 
     const make = synths(c);
     // Reggae extras: the organ bubble and a dub delay for the throws at phrase ends.
@@ -338,13 +385,13 @@
       }
       dub.triggerAttackRelease(notes, 0.07, t, v);
     }
-    const drums = kit(c);
+    const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
     const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad }[compName];
     const comp = pitchedVoice(c, compName, compSynth, { bus: "comp" });
     const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead") }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
-    const bassVoice = pitchedVoice(c, bassName, () => make.bass(bassName), { bus: bassName === "synth" ? "pumped" : "bass", release: 0.2 });
+    const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
     const key = KEY_PC[sheet.key];
@@ -429,9 +476,10 @@
           if (voiceName === "kick") {
             if (energy < 0.3 && !fill) continue;
             drums.kick(t, v, preset.kick);
-            if (fx.sidechain) {
-              pump.gain.setValueAtTime(0.3, t);
-              pump.gain.linearRampToValueAtTime(1, t + beat * 0.75);
+            // The sidechain: what the mix ducks dips on every kick and comes back within the beat.
+            for (const duck of ducks) {
+              duck.gain.setValueAtTime(1 - mix.sidechain.depth, t);
+              duck.gain.linearRampToValueAtTime(1, t + beat * 0.75);
             }
           } else drums.hit(voiceName, t, v);
         }
@@ -537,7 +585,7 @@
         muted = new Set(preset.vibes[next].mute);
         const seconds = barSeconds(transport.bpm.value);
         tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
-        send.gain.setTargetAtTime(V.reverb, time, seconds / 3);
+        for (const [g, amount] of sends) g.gain.setTargetAtTime(V.reverb * amount, time, seconds / 3);
       },
       fadeIn(seconds, onStart) {
         // From the next bar line, scheduled on the audio clock itself: no transport callback has to arrive for the
@@ -546,7 +594,8 @@
         let at = transport.nextSubdivision("1m");
         if (!(at > now) || at - now > barSeconds(transport.bpm.value) * 1.5) at = now + 0.05;
         fader.gain.linearRampTo(1, seconds, at);
-        delay.gain.linearRampTo(0.3, seconds, at);
+        delay.gain.linearRampTo(1, seconds, at);
+        wet.gain.linearRampTo(1, seconds, at);
         // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
         // pauses, and drops late callbacks, so the "it started" line would never come.
         if (onStart) setTimeout(() => fading || onStart(), (at - now) * 1000);
@@ -556,8 +605,10 @@
         const now = Tone.now();
         fader.gain.cancelScheduledValues(now);
         delay.gain.cancelScheduledValues(now);
+        wet.gain.cancelScheduledValues(now);
         fader.gain.linearRampTo(0, seconds);
         delay.gain.linearRampTo(0, seconds);
+        wet.gain.linearRampTo(0, seconds);
         setTimeout(() => {
           transport.clear(id);
           for (const node of nodes) node.dispose();
@@ -605,7 +656,7 @@
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
-      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter };
+      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter, player: FM.multisample.create(Tone) };
       if (pending) play(pending, 1, pendingStart);
     }
 
@@ -617,7 +668,7 @@
       }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
-      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, vibe: music.vibe, seed: ++seed });
+      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed });
       engine.fadeIn(seconds, onStart);
       if (old) old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
       rampTempo();

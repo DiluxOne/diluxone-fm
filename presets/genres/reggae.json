@@ -103,6 +103,71 @@
     "dubThrows": 0.5,
     "hatTriplets": 0.2
   },
+  "mix": {
+    "kit": "studio",
+    "kick": "sample",
+    "buses": {
+      "drums": {
+        "level": 0,
+        "eq": [
+          1,
+          0,
+          0
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -20,
+          3
+        ]
+      },
+      "bass": {
+        "level": 2,
+        "eq": [
+          4,
+          -1,
+          -9
+        ],
+        "pan": 0,
+        "reverb": 0.15,
+        "delay": 0,
+        "comp": [
+          -24,
+          4
+        ]
+      },
+      "comp": {
+        "level": -1,
+        "eq": [
+          -2,
+          0,
+          0
+        ],
+        "pan": 0.1,
+        "reverb": 0.9,
+        "delay": 0
+      },
+      "lead": {
+        "level": -1,
+        "eq": [
+          0,
+          1,
+          -1
+        ],
+        "pan": -0.2,
+        "reverb": 1.2,
+        "delay": 0.4
+      }
+    },
+    "pan": {
+      "hat": 0.25,
+      "hatOpen": 0.25,
+      "rim": 0.05,
+      "shakerDown": -0.3,
+      "snare": 0.05
+    }
+  },
   "harmony": {
     "modes": [
       "major",
@@ -224,6 +289,7 @@
       "sax"
     ],
     "bass": [
+      "electric",
       "round"
     ]
   },

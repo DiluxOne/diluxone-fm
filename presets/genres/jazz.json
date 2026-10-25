@@ -94,6 +94,72 @@
   ],
   "kick": "D1",
   "fx": {},
+  "mix": {
+    "kit": "studio",
+    "kick": "sample",
+    "lanes": {
+      "brush": "brushes",
+      "snare": "brushes"
+    },
+    "buses": {
+      "drums": {
+        "level": -1.5,
+        "eq": [
+          0,
+          0,
+          0
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -24,
+          2
+        ]
+      },
+      "bass": {
+        "level": 1,
+        "eq": [
+          1,
+          0,
+          -2
+        ],
+        "pan": 0,
+        "reverb": 0.5,
+        "delay": 0
+      },
+      "comp": {
+        "level": 0,
+        "eq": [
+          0,
+          0,
+          -1
+        ],
+        "pan": -0.25,
+        "reverb": 1.1,
+        "delay": 0
+      },
+      "lead": {
+        "level": -0.5,
+        "eq": [
+          0,
+          0,
+          -1
+        ],
+        "pan": 0.2,
+        "reverb": 1.2,
+        "delay": 0.1
+      }
+    },
+    "pan": {
+      "ride": -0.2,
+      "rideBell": -0.2,
+      "hatPedal": 0.2,
+      "brush": 0.05,
+      "snareGhost": 0.05,
+      "rim": 0.05
+    }
+  },
   "harmony": {
     "modes": [
       "major",

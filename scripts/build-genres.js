@@ -20,7 +20,7 @@ const OUT = {
 };
 const VIBE_LABELS = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
 // What the scene and the controller use; the long texts stay in the preset files.
-const ENGINE_FIELDS = ["id", "name", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
+const ENGINE_FIELDS = ["id", "name", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));
