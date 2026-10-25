@@ -37,6 +37,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
   local_access: { severity: "warn", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
+  csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };

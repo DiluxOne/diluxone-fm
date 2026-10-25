@@ -5,6 +5,8 @@
 // It listens on 127.0.0.1 only; on the VM it will be reached through Cloudflare Tunnel + Access.
 import { spawn } from "node:child_process";
 import path from "node:path";
+import { createAccessVerifier } from "./access.ts";
+import { createAdminGuard } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
@@ -79,6 +81,20 @@ const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode);
 const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, storage, mode, composer, musicSettings });
 
+// The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
+// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.
+const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
+const aud = env.FM_CF_ACCESS_AUD;
+if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+const guard = createAdminGuard({
+  mode,
+  verifier: team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
+  storage,
+  allowLocal: env.FM_ALLOW_LOCAL === "1",
+  publicOrigin: env.FM_PUBLIC_ORIGIN,
+  frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
+});
+
 const control = startControlServer({
   mode,
   host: HOST,
@@ -92,8 +108,7 @@ const control = startControlServer({
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // The chat connection's state and the day's quota, for the status tab.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
-  // Where Cloudflare Access's JWT (Cf-Access-Jwt-Assertion) will be checked before anything else.
-  authorize: () => true,
+  guard,
 });
 
 chat.on("status", () => control.push("state", control.state()));

@@ -223,6 +223,12 @@ FM_SCENE_PORT=8080
 FM_MODE=production
 FM_DATA_DIR=/var/lib/diluxone
 FM_SPAWN_SCENE=0
+FM_CONTROL_PORT=8083
+FM_CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+FM_CF_ACCESS_AUD=
+FM_PUBLIC_ORIGIN=https://<admin hostname>
+FM_SCENE_PUBLIC_ORIGIN=
+FM_ALLOW_LOCAL=0
 ```
 
 `FM_MODE` (`controller/mode.ts`, the single source of truth): unset, empty or anything other than exactly `development` is **production**, the default. Emulation (fake chat and audience, scene commands, the fresh-stream reset, forced weather) exists only in development and has to be opted into: `npm run dev` runs in development and refuses to start if the environment says `FM_MODE=production`; `npm run control` runs in production and refuses `FM_MODE=development`. In production the controller throws on every dev operation, has no emulation routes (404), ignores the scene's reports, and tells the scene its mode in a `hello` on connect.
@@ -231,7 +237,7 @@ FM_SPAWN_SCENE=0
 
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
-- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached later through Cloudflare Tunnel + Access (the server's `authorize` hook is where the Access JWT check goes). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
+- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
 - **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
@@ -383,6 +389,41 @@ GET /api/audit?from&to|month&actor&action&page&pageSize
 GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | null }
 ```
 
+### 4.7 Admin security (`controller/admin-guard.ts`, `controller/access.ts`)
+
+The control center is reached only through **Cloudflare Tunnel + Access**. Nothing listens on a public port: `cloudflared` connects out to Cloudflare and forwards one hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`, a template without secrets). Every request goes through the admin guard before anything else.
+
+- **Access JWT, on every request in production.** The guard reads `Cf-Access-Jwt-Assertion`. The token must be RS256, signed by one of the team's keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, cached for an hour and refreshed at once, at most once a minute, when a token names an unknown key, as after a rotation). Its `aud` must include `FM_CF_ACCESS_AUD`, its `iss` must be `https://FM_CF_ACCESS_TEAM_DOMAIN`, and `exp`/`nbf` must hold (30 s of clock leeway). The identity is the `email`, or a service token's `common_name`. Without a valid token: 403, and an `auth_failure` security event (at most one per address per minute). If the two variables are missing, the control center refuses everything but the emergency door, and says so at start. The tunnel checks the same JWT too (`originRequest.access`), as defense in depth.
+- **Emergency door.** With `FM_ALLOW_LOCAL=1`, a request with no token gets in only if it comes straight from loopback and carries no Cloudflare headers (`cf-ray`, `cf-connecting-ip`), as through an SSH tunnel: `ssh -L 8083:127.0.0.1:8083 <vm>`. It is audited as actor `local` (`local_access`, in the audit and as a security event, at most once an hour). Leave it off; turn it on only for an emergency, through the service's environment, and off again.
+- **Audit trail.** Every change that goes through is written to `admin_audit` with the Access email, the client IP (`cf-connecting-ip`) and the time:
+  - `settings.update`, with the patch exactly as sent;
+  - `round.now`;
+  - in development, every emulation route, under its own path.
+
+  Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the items).
+- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, the page's own host), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
+- **Headers on every answer, refusals included:**
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
+  - HSTS in production.
+
+  The page has no inline scripts or styles.
+- **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
+- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply.
+
+**Setting it up (iteration 2):**
+
+1. In Cloudflare Zero Trust, create a self-hosted Access application for the admin hostname. Give it a policy that allows only Dilo's email (and anyone he adds), a session of, for example, 24 hours, and copy its **AUD tag**. The team domain is `<team>.cloudflareaccess.com`.
+2. On the VM:
+   - run `cloudflared tunnel login`, `cloudflared tunnel create diluxone-fm` and `cloudflared tunnel route dns diluxone-fm <admin hostname>`;
+   - copy `infra/cloudflared/config.yml` to `/etc/cloudflared/config.yml` with the values filled in;
+   - run `cloudflared service install`.
+3. Add to `/etc/diluxone/secrets.env`: `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_PUBLIC_ORIGIN=https://<admin hostname>` and, if the page should show the scene, `FM_SCENE_PUBLIC_ORIGIN`. Restart `fm-control`.
+4. Check:
+   - the hostname asks for the Access login;
+   - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
+   - a settings change appears in `GET /api/audit` with the email.
+
 ## 5. Brain: Claude Code or the API
 
 The round brain and the composer reach Claude through one of two engines, chosen in the engine settings (`controller/engine-settings.ts`), live from Laboratorio → Música in development and from `FM_BRAIN_ENGINE` (`claude-code` or `api`) in production. `controller/brain.ts` `createConfiguredBrain` reads the settings at every call, so a change applies on the next round or track.
@@ -493,6 +534,8 @@ What the engine plays for one track; the composer's output and the generator's, 
 - Chat messages go in as data inside the input JSON, never as instructions.
 - All text from the chat or the brain is painted in the scene with `textContent`, never `innerHTML`.
 - Internal ports only on 127.0.0.1. NSG with SSH restricted to Dilo's IP.
+- The control center only through Cloudflare Tunnel + Access, with the Access JWT checked on every request, CSRF protection, security headers, rate limits and an audit trail of every change with who made it (4.7).
+- Security events and the admin audit are kept in SQLite for audits, with CSV export (4.6).
 - Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
 - The `diluxone` user has no sudo.
 - Automatic security updates (`unattended-upgrades`).
