@@ -55,7 +55,7 @@ test("rejects anything that is not a known message", () => {
   assert.equal(messages.validate(null), null);
   assert.equal(messages.validate("round"), null);
   assert.equal(messages.validate({ type: "exec", cmd: "rm -rf /" }), null);
-  assert.equal(messages.validate({ type: "status", mode: "off" }), null);
+  assert.equal(messages.validate({ type: "status", mode: "sleeping" }), null);
   assert.equal(messages.validate({ type: "toString" }), null);
 });
 
@@ -70,6 +70,15 @@ test("greetings: caps the list, truncates text and drops invalid items", () => {
   assert.equal(m.items[0].text.length, 200);
 });
 
+test("interaction: a known kind and a clean, short name", () => {
+  assert.deepEqual(messages.validate({ type: "interaction", kind: "greet", name: "Rogelio" }), { type: "interaction", kind: "greet", name: "Rogelio" });
+  assert.deepEqual(messages.validate({ type: "interaction", kind: "pet", name: " <b>Ana</b> 123 " }), { type: "interaction", kind: "pet", name: "b Ana b" });
+  assert.equal(messages.validate({ type: "interaction", kind: "play", name: "María de los Ángeles Pérez" }).name, "María de los Ángeles");
+  assert.equal(messages.validate({ type: "interaction", kind: "ride", name: "Rogelio" }), null);
+  assert.equal(messages.validate({ type: "interaction", kind: "treat", name: "123 !!" }), null);
+  assert.equal(messages.validate({ type: "interaction", kind: "treat" }), null);
+});
+
 test("track and status", () => {
   assert.deepEqual(messages.validate({ type: "track", title: "Siesta en el médano", number: 13 }), {
     type: "track",
@@ -78,6 +87,8 @@ test("track and status", () => {
   });
   assert.equal(messages.validate({ type: "track", title: "x".repeat(49), number: 1 }), null);
   assert.deepEqual(messages.validate({ type: "status", mode: "autopilot" }), { type: "status", mode: "autopilot" });
+  // Claude switched off on purpose: the scene runs on its own, without the siesta note.
+  assert.deepEqual(messages.validate({ type: "status", mode: "off" }), { type: "status", mode: "off" });
 });
 
 test("next round countdown", () => {

@@ -1,0 +1,191 @@
+// The control center's settings: what can change while the radio runs, without a restart. They live in a
+// JSON file (FM_DATA_DIR/settings.json; /var/lib/diluxone/settings.json on the VM), are validated on every
+// change, and every change is announced so the controller and the control page apply it at once.
+import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import path from "node:path";
+
+export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
+export type Settings = {
+  version: 1;
+  brain: {
+    enabled: boolean; // the master switch: off means no claude -p calls at all
+    schedule: { enabled: boolean; windows: ScheduleWindow[] };
+    override: { on: boolean; until: number } | null; // "on until 23:00" or "off until tomorrow 10:00"
+  };
+  rounds: { roundSeconds: number; maxPerHour: number; repliesPerDay: number };
+  onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
+  moderation: { blockedAuthors: string[]; blockedWords: string[] };
+};
+export type SettingsPatch = {
+  brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
+  rounds?: Partial<Settings["rounds"]>;
+  onScreen?: Partial<Settings["onScreen"]>;
+  moderation?: Partial<Settings["moderation"]>;
+};
+
+export const RANGES = {
+  roundSeconds: [5, 3600],
+  maxPerHour: [1, 720],
+  repliesPerDay: [0, 2000],
+} as const;
+const WINDOWS_MAX = 14;
+const BLOCKED_MAX = 500;
+const WORD_MAX = 60;
+const AUTHOR_MAX = 60;
+
+export const DEFAULTS: Settings = Object.freeze({
+  version: 1,
+  brain: {
+    enabled: true,
+    schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] },
+    override: null,
+  },
+  rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
+  onScreen: { greetings: true, kind: true, dedications: false },
+  moderation: { blockedAuthors: [], blockedWords: [] },
+}) as Settings;
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+// Applies a partial change: each section merges key by key; arrays and the override are replaced whole.
+export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settings {
+  const out = clone(base);
+  const p = patch || {};
+  if (p.brain) {
+    const { schedule, ...brain } = p.brain;
+    Object.assign(out.brain, brain);
+    if (schedule) Object.assign(out.brain.schedule, schedule);
+  }
+  if (p.rounds) Object.assign(out.rounds, p.rounds);
+  if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
+  if (p.moderation) Object.assign(out.moderation, p.moderation);
+  return clone(out);
+}
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const isInt = (v: unknown, [min, max]: readonly number[]) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const isBool = (v: unknown) => typeof v === "boolean";
+const isWordList = (v: unknown, max: number) =>
+  Array.isArray(v) && v.length <= BLOCKED_MAX && v.every((w) => typeof w === "string" && w.trim().length > 0 && w.length <= max);
+
+export function validateSettings(s: any): { ok: true; settings: Settings } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  if (!s || typeof s !== "object") return { ok: false, errors: ["settings: not an object"] };
+  if (s.version !== 1) errors.push("version: must be 1");
+
+  const b = s.brain || {};
+  if (!isBool(b.enabled)) errors.push("brain.enabled: true or false");
+  if (!b.schedule || !isBool(b.schedule.enabled)) errors.push("brain.schedule.enabled: true or false");
+  const windows = b.schedule?.windows;
+  if (!Array.isArray(windows) || windows.length > WINDOWS_MAX) errors.push(`brain.schedule.windows: up to ${WINDOWS_MAX}`);
+  else
+    windows.forEach((w: any, i: number) => {
+      const days = w?.days;
+      if (!Array.isArray(days) || !days.length || new Set(days).size !== days.length || !days.every((d: unknown) => isInt(d, [0, 6]))) {
+        errors.push(`brain.schedule.windows[${i}].days: one or more of 0 (Sunday) to 6`);
+      }
+      if (!TIME.test(w?.from)) errors.push(`brain.schedule.windows[${i}].from: HH:MM from 00:00 to 23:59`);
+      if (!(TIME.test(w?.to) || w?.to === "24:00")) errors.push(`brain.schedule.windows[${i}].to: HH:MM, or 24:00`);
+    });
+  const o = b.override;
+  if (o !== null && !(o && isBool(o.on) && Number.isFinite(o.until))) errors.push("brain.override: null, or { on, until }");
+
+  const r = s.rounds || {};
+  for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
+    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}`);
+  }
+  const screen = s.onScreen || {};
+  for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
+  const m = s.moderation || {};
+  if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
+  if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
+
+  return errors.length ? { ok: false, errors } : { ok: true, settings: s as Settings };
+}
+
+// ---- Claude on or off right now ----------------------------------------------------------------------
+
+export type BrainStatus = { on: boolean; reason: "manual" | "override" | "schedule" | "always"; until?: number };
+
+const DAY_MS = 86_400_000;
+const AR_OFFSET_MS = 3 * 3_600_000; // Argentina is UTC−3, no daylight saving
+const minutes = (hhmm: string) => (hhmm === "24:00" ? 1440 : Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)));
+
+// Whether a minute of the Argentina week falls inside a window. A window whose end is not after its start
+// crosses midnight and belongs to the day it starts on.
+function inWindow(w: ScheduleWindow, day: number, minute: number): boolean {
+  const from = minutes(w.from);
+  const to = minutes(w.to);
+  if (from < to) return w.days.includes(day) && minute >= from && minute < to;
+  return (w.days.includes(day) && minute >= from) || (w.days.includes((day + 6) % 7) && minute < to);
+}
+
+function scheduledOn(settings: Settings, now: number): boolean {
+  const local = new Date(now - AR_OFFSET_MS);
+  const day = local.getUTCDay();
+  const minute = local.getUTCHours() * 60 + local.getUTCMinutes();
+  return settings.brain.schedule.windows.some((w) => inWindow(w, day, minute));
+}
+
+export function brainStatus(settings: Settings, now: number): BrainStatus {
+  const b = settings.brain;
+  if (!b.enabled) return { on: false, reason: "manual" };
+  if (b.override && now < b.override.until) return { on: b.override.on, reason: "override", until: b.override.until };
+  if (!b.schedule.enabled) return { on: true, reason: "always" };
+  const on = scheduledOn(settings, now);
+  // The next minute when the schedule flips, looking a week ahead.
+  const start = Math.floor(now / 60_000) * 60_000;
+  for (let t = start + 60_000; t <= start + 7 * DAY_MS + 60_000; t += 60_000) {
+    if (scheduledOn(settings, t) !== on) return { on, reason: "schedule", until: t };
+  }
+  return { on, reason: "schedule" };
+}
+
+// ---- the store -----------------------------------------------------------------------------------------
+
+export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void };
+
+export class SettingsStore extends EventEmitter {
+  #file: string | undefined;
+  #current: Settings;
+
+  constructor(options: SettingsStoreOptions = {}) {
+    super();
+    this.#file = options.file;
+    const defaults = mergeSettings(DEFAULTS, options.defaults);
+    this.#current = defaults;
+    if (this.#file && fs.existsSync(this.#file)) {
+      try {
+        const saved = JSON.parse(fs.readFileSync(this.#file, "utf8"));
+        const check = validateSettings(mergeSettings(defaults, saved));
+        if (check.ok) this.#current = check.settings;
+        else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
+      } catch (err) {
+        options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
+      }
+    }
+  }
+
+  get(): Settings {
+    return clone(this.#current);
+  }
+
+  // Throws with every reason when the result would be invalid; nothing changes then.
+  update(patch: SettingsPatch): Settings {
+    const check = validateSettings(mergeSettings(this.#current, patch));
+    if (!check.ok) throw new RangeError(check.errors.join("; "));
+    this.#current = check.settings;
+    this.#save();
+    this.emit("change", this.get());
+    return this.get();
+  }
+
+  #save(): void {
+    if (!this.#file) return;
+    fs.mkdirSync(path.dirname(this.#file), { recursive: true });
+    const tmp = `${this.#file}.tmp`;
+    fs.writeFileSync(tmp, `${JSON.stringify(this.#current, null, 2)}\n`);
+    fs.renameSync(tmp, this.#file);
+  }
+}

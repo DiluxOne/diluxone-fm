@@ -2,7 +2,7 @@
 // the schema, the change limits per round, no links and no @ that is not among the round's authors.
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
-import { LINK } from "./filter.ts";
+import { LINK, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
 export type Music = { genre: string; vibe: string; bpm: number };
@@ -15,6 +15,8 @@ export type Decision = {
   track_title?: string;
   screen: string;
   chat_reply: string | null;
+  on_screen?: OnScreenItem[];
+  interactions?: Interaction[];
 };
 
 export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[] };
@@ -57,4 +59,79 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   }
 
   return errors.length ? { ok: false, errors } : { ok: true, decision };
+}
+
+// ---- what viewers wrote that may go on screen ----------------------------------------------------------
+
+export type OnScreenCategory = "kind" | "dedication";
+export type OnScreenItem = { author: string; text: string; category: OnScreenCategory };
+const ON_SCREEN_MIN_CUT = 8; // a shortened quote keeps at least this much of the message
+const plain = (text: string) => normalize(text).replace(/\s+/g, " ").trim();
+
+// The brain's picks are kept only when they are an enabled category and the author's own words from this
+// round (whole, or a cut of them), without links. A bad pick drops that pick, never the round.
+export function validateOnScreen(
+  items: OnScreenItem[] | undefined,
+  messages: { author: string; text: string }[],
+  enabled: Record<OnScreenCategory, boolean>,
+): { kept: OnScreenItem[]; dropped: { item: OnScreenItem; reason: string }[] } {
+  const kept: OnScreenItem[] = [];
+  const dropped: { item: OnScreenItem; reason: string }[] = [];
+  for (const item of items || []) {
+    const quote = plain(item.text);
+    const own = messages.filter((m) => m.author.toLowerCase() === item.author.toLowerCase()).map((m) => plain(m.text));
+    let reason = "";
+    if (!enabled[item.category]) reason = "category off";
+    else if (!own.length) reason = "author not in this round";
+    else if (LINK.test(item.text)) reason = "contains a link";
+    else if (!own.some((text) => text.includes(quote) && quote.length >= Math.min(ON_SCREEN_MIN_CUT, text.length))) reason = "not the author's words";
+    if (reason) dropped.push({ item, reason });
+    else kept.push({ author: item.author, text: item.text.trim(), category: item.category });
+  }
+  return { kept, dropped };
+}
+
+// ---- viewers who come to the beach to greet, play with, feed or pet Estelita -----------------------------
+
+export const INTERACTION_KINDS = ["greet", "play", "treat", "pet"] as const;
+export type InteractionKind = (typeof INTERACTION_KINDS)[number];
+export type Interaction = { kind: InteractionKind; author: string; name: string };
+export const INTERACTIONS_PER_ROUND = 2;
+export const NAME_MAX = 20;
+
+// The name shown on the beach: letters and spaces only, at most NAME_MAX characters. Empty when nothing is left.
+export function sanitizeName(name: string): string {
+  const clean = name.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  return clean.slice(0, NAME_MAX).trim();
+}
+
+// The brain's picks are kept only when the author asked in this round, is not the one who just had a turn
+// (lastAuthor) and has a usable name (the given one, or their handle without @); at most two per round,
+// one per author. A bad pick drops that pick, never the round.
+export function validateInteractions(
+  items: Interaction[] | undefined,
+  authors: string[],
+  lastAuthor: string | null,
+): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[] } {
+  const kept: Interaction[] = [];
+  const dropped: { item: Interaction; reason: string }[] = [];
+  const inRound = new Set(authors.map((a) => a.toLowerCase()));
+  const taken = new Set<string>();
+  for (const item of items || []) {
+    const author = item.author.toLowerCase();
+    const name = (LINK.test(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
+    let reason = "";
+    if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
+    else if (!inRound.has(author)) reason = "author not in this round";
+    else if (lastAuthor && author === lastAuthor.toLowerCase()) reason = "same author twice in a row";
+    else if (taken.has(author)) reason = "one per author";
+    else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
+    else if (!name) reason = "no usable name";
+    if (reason) dropped.push({ item, reason });
+    else {
+      taken.add(author);
+      kept.push({ kind: item.kind, author: item.author, name });
+    }
+  }
+  return { kept, dropped };
 }

@@ -1,0 +1,102 @@
+// What is happening on the beach, as events with a plain Spanish line each. The dev center shows them in its
+// "Actividad" feed so every button gives visible feedback. Only sent out in dev mode (scene/main.js); on air
+// nobody listens.
+(function (root, factory) {
+  const mod = factory();
+  if (typeof module === "object" && module.exports) module.exports = mod;
+  else (root.FM = root.FM || {}).activity = mod;
+})(typeof self !== "undefined" ? self : this, function () {
+  const BREEDS = {
+    lab: "labrador", chocolate: "labrador chocolate", golden: "golden", shepherd: "ovejero", street: "callejero",
+    white: "blanco de cola enrulada", terrier: "terrier", dachshund: "salchicha",
+  };
+  const STYLES = { walk: "caminando", jog: "corriendo", leash: "con su perro", mate: "con el mate", chair: "con reposera" };
+  const STATES = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "persiguiendo la espuma", sleeping: "durmiendo" };
+  const ACTIONS = {
+    bark: "va a ladrar", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea la arena",
+    sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
+  };
+  // What she does after getting up for an action.
+  const THEN = {
+    bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
+    sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
+  };
+  const VISIT_WHAT = { greet: "saludarla", play: "jugar con ella", treat: "darle un premio", pet: "acariciarla" };
+  const GENRES = { lofi: "lofi", bossa: "bossa", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz" };
+  const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
+
+  // Who arrives from the left walks right (→); from the right, left (←).
+  const way = (dir, text) => (dir === -1 ? `← ${text}` : `${text} →`);
+
+  function describe(e) {
+    switch (e && e.kind) {
+      case "dog":
+        return way(e.dir, `Pasa un perro ${e.leashed ? "con correa" : "suelto"} (${BREEDS[e.breed] || "perro"})`);
+      case "person":
+        return way(e.dir, e.greets ? "Viene alguien a saludar a Estelita" : `Pasa alguien ${STYLES[e.style] || "caminando"}`);
+      case "birds":
+        return e.species === "gulls" ? "Aterrizan gaviotas" : "Llegan chorlitos a la orilla";
+      case "greet":
+        return e.phase === "petting" ? "Una persona acaricia a Estelita" : "Una persona espera para saludar a Estelita";
+      case "fisherman":
+        return "Llega un pescador al muelle";
+      case "bark":
+        return e.asleep ? "Estelita está dormida: no ladra" : "Estelita ladró";
+      case "estelita_action":
+        return `Estelita ${ACTIONS[e.action] || e.action}`;
+      case "wake":
+        return e.asleep
+          ? `Estelita estaba durmiendo: se despierta y ${THEN[e.action] || e.action}`
+          : `Estelita se levanta y ${THEN[e.action] || e.action}`;
+      case "estelita_state":
+        return e.manual ? `Estelita: a mano · ${STATES[e.state] || e.state}` : "Estelita: automático";
+      case "music":
+        return e.manual ? `Música: a mano · ${GENRES[e.genre]} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
+      case "clock":
+        return e.hour === null ? "Reloj: hora real" : `Reloj: forzado a las ${Math.floor(e.hour)}:${e.hour % 1 ? "30" : "00"}${e.speed > 1 ? ` (×${e.speed})` : ""}`;
+      case "visit": {
+        // A viewer's visit (greet, play, treat, pet), step by step; quiet steps say nothing.
+        const what = VISIT_WHAT[e.visit] || "visitar a Estelita";
+        const steps = {
+          queued: `${e.name} está en la fila para ${what}`,
+          arriving: `${e.name} entra a la playa para ${what}`,
+          waiting: `${e.name} espera a Estelita`,
+          with: `${e.name} está con Estelita`,
+          throw: `${e.name} le tira la pelota`,
+          fetched: `Estelita le trae la pelota a ${e.name}`,
+          treat_given: `${e.name} le da el premio a Estelita`,
+          bye: `${e.name} se despide de Estelita`,
+        };
+        return steps[e.phase] || "";
+      }
+      case "clear":
+        return "Se despejó la playa";
+      default:
+        return "";
+    }
+  }
+
+  function createBus() {
+    const listeners = [];
+    return {
+      on(fn) {
+        listeners.push(fn);
+      },
+      emit(event) {
+        const text = describe(event);
+        if (!text) return; // steps with nothing to say (a visit picking up the ball, leaving)
+        const full = { ...event, text, at: Date.now() };
+        for (const fn of listeners) {
+          try {
+            fn(full);
+          } catch (err) {
+            // A listener that breaks never stops the scene.
+          }
+        }
+      },
+    };
+  }
+
+  const bus = createBus();
+  return { describe, createBus, on: bus.on, emit: bus.emit };
+});

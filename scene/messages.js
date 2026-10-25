@@ -9,6 +9,8 @@
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
   const WEATHER_MAX = 40;
+  const NAME_MAX = 20;
+  const INTERACTIONS = ["greet", "play", "treat", "pet"];
 
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isText = (v, max) => typeof v === "string" && v.length <= max;
@@ -49,8 +51,13 @@
       if (!isText(m.title, catalog.TITLE_MAX) || !isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
       return { type: "track", title: m.title, number: m.number };
     },
+    // The controller's mode (FM_MODE): only "development" turns the scene's dev features on.
+    hello(m) {
+      if (m.mode !== "development" && m.mode !== "production") return null;
+      return { type: "hello", mode: m.mode };
+    },
     status(m) {
-      if (m.mode !== "normal" && m.mode !== "autopilot") return null;
+      if (m.mode !== "normal" && m.mode !== "autopilot" && m.mode !== "off") return null;
       return { type: "status", mode: m.mode };
     },
     weather(m) {
@@ -63,6 +70,12 @@
       const sheet = sheets.validate(m.sheet);
       return sheet ? { type: "track_sheet", number: m.number, sheet } : null;
     },
+    // A viewer comes to the beach to greet, play with, feed or pet Estelita; the name is shown on a tiny tag.
+    interaction(m) {
+      if (!INTERACTIONS.includes(m.kind) || typeof m.name !== "string") return null;
+      const name = m.name.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
+      return name ? { type: "interaction", kind: m.kind, name } : null;
+    },
     next_round(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
       return { type: "next_round", seconds: m.seconds };
@@ -74,5 +87,5 @@
     return validators[m.type](m);
   }
 
-  return { validate, GREETINGS_MAX };
+  return { validate, GREETINGS_MAX, INTERACTIONS };
 });

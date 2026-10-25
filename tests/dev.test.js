@@ -6,12 +6,24 @@ const messages = require("../scene/messages.js");
 const clock = require("../scene/clock.js");
 const { load } = require("./helpers/scene-sandbox.js");
 
-test("dev commands only work in dev mode: inside an iframe or with ?panel=1", () => {
-  assert.equal(dev.enabled({ search: "", framed: false }), false); // on air
-  assert.equal(dev.enabled({ search: "?ws=ws://127.0.0.1:8081", framed: false }), false);
-  assert.equal(dev.enabled({ search: "?panel=0", framed: false }), false);
-  assert.equal(dev.enabled({ search: "?panel=1", framed: false }), true);
-  assert.equal(dev.enabled({ search: "", framed: true }), true); // the dev center's iframe
+test("dev commands only work when the controller says development (or ?panel=1 with no controller)", () => {
+  // The controller's hello decides.
+  assert.equal(dev.enabled({ search: "", controllerMode: "development" }), true);
+  assert.equal(dev.enabled({ search: "", controllerMode: "production" }), false);
+  assert.equal(dev.enabled({ search: "?panel=1", controllerMode: "production" }), false); // production always wins
+  // No controller yet: only ?panel=1, for opening the scene by itself on the laptop.
+  assert.equal(dev.enabled({ search: "" }), false); // on air before the hello
+  assert.equal(dev.enabled({ search: "?ws=ws://127.0.0.1:8081" }), false);
+  assert.equal(dev.enabled({ search: "?panel=0" }), false);
+  assert.equal(dev.enabled({ search: "?panel=1" }), true);
+  // Being inside an iframe means nothing anymore.
+  assert.equal(dev.enabled({ search: "", framed: true }), false);
+});
+
+test("the controller's hello tells the scene its mode", () => {
+  assert.deepEqual(messages.validate({ type: "hello", mode: "production" }), { type: "hello", mode: "production" });
+  assert.deepEqual(messages.validate({ type: "hello", mode: "development" }), { type: "hello", mode: "development" });
+  assert.equal(messages.validate({ type: "hello", mode: "dev" }), null);
 });
 
 test("the on-air message path never accepts a dev message", () => {
@@ -28,6 +40,8 @@ test("valid dev commands come back normalized, without extra fields", () => {
   const ok = (m, expected) => assert.deepEqual(dev.validate({ type: "dev", ...m, extra: "<script>" }), { type: "dev", ...expected });
   ok({ command: "estelita_act", action: "bark" }, { command: "estelita_act", action: "bark" });
   ok({ command: "estelita_state", state: "sleeping" }, { command: "estelita_state", state: "sleeping" });
+  ok({ command: "estelita_state", state: "auto" }, { command: "estelita_state", state: "auto" });
+  ok({ command: "music", auto: true }, { command: "music", auto: true });
   ok({ command: "life", kind: "person_greets" }, { command: "life", kind: "person_greets" });
   ok({ command: "life_density", value: 1.5 }, { command: "life_density", value: 1.5 });
   ok({ command: "life_clear" }, { command: "life_clear" });

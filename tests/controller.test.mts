@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
+import { SettingsStore } from "../controller/settings.ts";
+import { UsageLog } from "../controller/usage.ts";
 
 const PORT = 18_791;
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
@@ -19,7 +21,7 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
 
 test("dev controls: weather override, round settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const scene = await listen(PORT);
     await settle();
@@ -73,7 +75,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
             chat_reply: "Ganaron las olas.",
           },
         };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
 
@@ -97,14 +99,15 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     await settle();
 
     assert.deepEqual(controller.runner.snapshot(), initial.snapshot);
-    assert.deepEqual(controller.settings(), initial.settings);
+    // The control center's settings are configuration, not stream state: a new stream keeps them.
+    assert.deepEqual(controller.settings(), { roundSeconds: 10, maxPerHour: 60 });
     assert.deepEqual(controller.runner.scene, initial.scene);
     assert.deepEqual(controller.runner.music, initial.music);
     assert.equal(controller.runner.mode, "normal");
     // The scene hears it: a reset command, the fresh state and a full countdown.
     assert.ok(scene.messages.some((m) => m.type === "dev" && m.command === "reset"));
     assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
-    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 30 });
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 10 });
 
     // Counting starts over: the next round is round 1 again and the bot replies.
     fail = false;
@@ -169,6 +172,89 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
     assert.equal(composed.length, 1);
     assert.equal(composed[0].source, "procedural");
     assert.equal(composed[0].error, "off");
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
+
+test("control center settings apply live: Claude off, overrides, round length and the usage meter", async () => {
+  const chat = new SimulatedChat();
+  const calls: any[] = [];
+  const decide = async (input: any) => {
+    calls.push(input);
+    return {
+      ok: true as const,
+      durationMs: 4,
+      usage: { inputTokens: 2, cacheCreationTokens: 100, cacheReadTokens: 200, outputTokens: 300, costUsd: 0.001 },
+      decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: null },
+    };
+  };
+  const settings = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
+  const usage = new UsageLog({});
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, usage });
+  try {
+    const scene = await listen(PORT + 2);
+    await settle();
+    const brainEvents: any[] = [];
+    controller.on("brain", (s) => brainEvents.push(s));
+
+    // Claude switched off by hand: the scene hears "off" and rounds skip the brain.
+    settings.update({ brain: { enabled: false } });
+    await settle();
+    assert.deepEqual(controller.brainStatus(), { on: false, reason: "manual" });
+    assert.deepEqual(brainEvents.at(-1), { on: false, reason: "manual" });
+    assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "off" });
+    chat.post("@a", "más olas");
+    const off = await controller.runner.runRound();
+    assert.equal(off.skipped, "brain-off");
+    assert.equal(calls.length, 0);
+
+    // Back on with an override that ends later: the round calls the brain and the meter counts it.
+    settings.update({ brain: { enabled: true, override: { on: true, until: Date.now() + 3600_000 } } });
+    await settle();
+    assert.equal(controller.brainStatus().reason, "override");
+    assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
+    chat.post("@b", "cumbia");
+    await controller.runner.runRound();
+    assert.equal(calls.length, 1);
+    const today = usage.today();
+    assert.equal(today.brainCalls, 1);
+    assert.equal(today.skippedOff, 1);
+    assert.equal(today.outputTokens, 300);
+
+    // The round length from the settings restarts the countdown.
+    settings.update({ rounds: { roundSeconds: 12 } });
+    await settle();
+    assert.equal(controller.settings().roundSeconds, 12);
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 12 });
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
+
+test("a visit by hand joins the line, plays on the beach and is counted in the summary", async () => {
+  const chat = new SimulatedChat();
+  const usage = new UsageLog({});
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 3, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", usage });
+  try {
+    const scene = await listen(PORT + 3);
+    await settle();
+    const lines: any[] = [];
+    controller.on("visits", (line) => lines.push(line));
+    // The name is cleaned like the chat's (letters and spaces only).
+    assert.deepEqual(controller.addVisit("greet", "Rogelio 123!"), { kind: "greet", name: "Rogelio", author: "@dev-center" });
+    await settle();
+    assert.deepEqual(scene.messages.filter((m) => m.type === "interaction").at(-1), { type: "interaction", kind: "greet", name: "Rogelio" });
+    // A second one waits its turn behind the first.
+    controller.addVisit("play", "Ana");
+    assert.deepEqual(controller.visits(), { now: { kind: "greet", name: "Rogelio" }, waiting: [{ kind: "play", name: "Ana" }] });
+    assert.deepEqual(lines.at(-1), controller.visits());
+    assert.equal(controller.addVisit("dance" as any, "Ana"), null);
+    assert.equal(controller.addVisit("pet", "!!!"), null);
+    assert.equal(usage.today().visitsDone, 1);
+    assert.equal(usage.today().visitsQueued, 2);
     scene.close();
   } finally {
     controller.close();

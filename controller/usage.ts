@@ -1,0 +1,268 @@
+// The daily summary: what the radio did each Argentina day, in a small file (FM_DATA_DIR/stats/YYYY-MM-DD.json).
+// Brain usage (tokens, API-equivalent cost, latency from every claude -p result) and the audience (rounds,
+// messages and filters, distinct authors, top requests, minutes per genre and vibe, Claude on/off/autopilot,
+// visits, what went on screen). Only counts and normalized request labels are kept: never message text, never
+// authors' names. Distinct authors are counted in memory and only the count is written, so across a restart
+// someone who writes again may be counted twice.
+import fs from "node:fs";
+import path from "node:path";
+
+export type Usage = { inputTokens: number; cacheCreationTokens: number; cacheReadTokens: number; outputTokens: number; costUsd: number };
+
+export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked"] as const;
+
+export type DayStats = {
+  date: string;
+  // rounds and the brain
+  rounds: number; // rounds that called the brain
+  brainCalls: number;
+  brainErrors: number;
+  skippedOff: number; // rounds with requests while Claude was off
+  skippedCap: number;
+  brainMs: number;
+  // the audience
+  messages: number;
+  valid: number;
+  greetings: number;
+  filtered: number;
+  filteredBy: Record<(typeof FILTER_REASONS)[number], number>;
+  authors: number;
+  requests: Record<string, number>; // normalized request label → votes (the top REQUESTS_KEPT)
+  // on screen and visits
+  greetingsShown: number;
+  shownOnScreen: number; // kind messages and dedications picked by the brain
+  visitsQueued: number;
+  visitsDone: number;
+  visitsDropped: number;
+  // time
+  genreMinutes: Record<string, number>;
+  vibeMinutes: Record<string, number>;
+  brainOnMinutes: number;
+  brainOffMinutes: number;
+  autopilotMinutes: number;
+  autopilotEntries: number;
+  // compositions (one per track; their tokens are in the totals below too)
+  compositions: number;
+  compositionsByClaude: number;
+  compositionErrors: number;
+  composerMs: number;
+  // tokens
+  inputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUsd: number;
+};
+
+// What the round runner reports, as far as the summary cares.
+type Message = { author: string; text: string };
+export type UsageReport = {
+  at: number;
+  round?: number;
+  skipped?: string;
+  accepted: Message[];
+  dropped: { message: Message; reason: string }[];
+  greetings: Message[];
+  greetingsShown?: number;
+  shown?: unknown[];
+  decision?: { groups?: { request: string; votes: number }[] };
+  interactions?: { name: string; author: string }[];
+  errors?: string[];
+  brainMs?: number;
+  usage?: Usage;
+};
+
+// What plays and who decides, sampled once a minute by the controller.
+export type MinuteSample = { at: number; genre: string; vibe: string; brainOn: boolean; status: string };
+
+const REQUESTS_KEPT = 50;
+const LABEL_MAX = 40;
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+export function usageFrom(out: any): Usage | null {
+  const u = out?.usage;
+  if (!u || typeof u !== "object") return null;
+  return {
+    inputTokens: num(u.input_tokens),
+    cacheCreationTokens: num(u.cache_creation_input_tokens),
+    cacheReadTokens: num(u.cache_read_input_tokens),
+    outputTokens: num(u.output_tokens),
+    costUsd: num(out.total_cost_usd),
+  };
+}
+
+// A request as the summary keeps it: lowercase words, without @handles or the names of the round's people.
+export function requestLabel(request: string, names: string[]): string | null {
+  let text = request.toLowerCase().replace(/@[\p{L}\p{N}_.-]+/gu, " ");
+  for (const name of names) {
+    const clean = name.toLowerCase().replace(/^@/, "").trim();
+    if (clean.length > 1) text = text.split(clean).join(" ");
+  }
+  const label = text.replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, LABEL_MAX).trim();
+  return label || null;
+}
+
+// Argentina is UTC−3, no daylight saving.
+export const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
+
+function emptyDay(date: string): DayStats {
+  return {
+    date, rounds: 0, brainCalls: 0, brainErrors: 0, skippedOff: 0, skippedCap: 0, brainMs: 0,
+    messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0 },
+    authors: 0, requests: {},
+    greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
+    genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
+    compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0,
+    inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0,
+  };
+}
+
+export class UsageLog {
+  #dir: string | undefined;
+  #now: () => number;
+  #days = new Map<string, DayStats>();
+  #seen = new Map<string, Set<string>>(); // distinct authors per day, in memory only
+
+  constructor(options: { dir?: string; now?: () => number } = {}) {
+    this.#dir = options.dir;
+    this.#now = options.now || Date.now;
+  }
+
+  record(report: UsageReport): DayStats {
+    const day = this.day(argentinaDate(report.at));
+    day.messages += report.accepted.length + report.dropped.length + report.greetings.length;
+    day.valid += report.accepted.length;
+    day.greetings += report.greetings.length;
+    day.filtered += report.dropped.length;
+    for (const d of report.dropped) if (d.reason in day.filteredBy) day.filteredBy[d.reason as keyof DayStats["filteredBy"]]++;
+    this.#countAuthors(day, [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]);
+    day.greetingsShown += report.greetingsShown ?? 0;
+    day.shownOnScreen += report.shown?.length ?? 0;
+    if (report.skipped === "brain-off") day.skippedOff++;
+    if (report.skipped === "hourly-cap") day.skippedCap++;
+    if (report.round !== undefined && !report.skipped) {
+      day.rounds++;
+      day.brainCalls++;
+      if (report.errors?.length) day.brainErrors++;
+      day.brainMs += num(report.brainMs);
+    }
+    const names = [...(report.interactions || []).map((i) => i.name), ...report.accepted.map((m) => m.author)];
+    for (const g of report.decision?.groups || []) {
+      const label = requestLabel(g.request, names);
+      if (label) day.requests[label] = (day.requests[label] || 0) + Math.max(0, Math.round(num(g.votes)));
+    }
+    day.requests = Object.fromEntries(Object.entries(day.requests).sort((a, b) => b[1] - a[1]).slice(0, REQUESTS_KEPT));
+    if (report.usage) {
+      day.inputTokens += report.usage.inputTokens;
+      day.cacheCreationTokens += report.usage.cacheCreationTokens;
+      day.cacheReadTokens += report.usage.cacheReadTokens;
+      day.outputTokens += report.usage.outputTokens;
+      day.costUsd = Math.round((day.costUsd + report.usage.costUsd) * 1e6) / 1e6;
+    }
+    this.#save(day);
+    return { ...day };
+  }
+
+  // A track sheet: who wrote it, how long Claude took and what it cost (added to the day's tokens).
+  composition(c: { at: number; source: "claude" | "procedural"; durationMs: number; usage?: Usage; failed: boolean }): void {
+    const day = this.day(argentinaDate(c.at));
+    day.compositions++;
+    if (c.source === "claude") day.compositionsByClaude++;
+    if (c.failed) day.compositionErrors++;
+    day.composerMs += num(c.durationMs);
+    if (c.usage) {
+      day.inputTokens += c.usage.inputTokens;
+      day.cacheCreationTokens += c.usage.cacheCreationTokens;
+      day.cacheReadTokens += c.usage.cacheReadTokens;
+      day.outputTokens += c.usage.outputTokens;
+      day.costUsd = Math.round((day.costUsd + c.usage.costUsd) * 1e6) / 1e6;
+    }
+    this.#save(day);
+  }
+
+  // One minute of air: what played and who was deciding.
+  minute(sample: MinuteSample): void {
+    const day = this.day(argentinaDate(sample.at));
+    day.genreMinutes[sample.genre] = (day.genreMinutes[sample.genre] || 0) + 1;
+    day.vibeMinutes[sample.vibe] = (day.vibeMinutes[sample.vibe] || 0) + 1;
+    if (sample.brainOn) day.brainOnMinutes++;
+    else day.brainOffMinutes++;
+    if (sample.status === "autopilot") day.autopilotMinutes++;
+    this.#save(day);
+  }
+
+  // Visits that joined the line (from the chat or by hand), played on the beach, or were dropped (line full).
+  visit(what: "queued" | "done" | "dropped", count: number, at: number): void {
+    if (!count) return;
+    const day = this.day(argentinaDate(at));
+    if (what === "queued") day.visitsQueued += count;
+    else if (what === "done") day.visitsDone += count;
+    else day.visitsDropped += count;
+    this.#save(day);
+  }
+
+  autopilotEntered(at: number): void {
+    const day = this.day(argentinaDate(at));
+    day.autopilotEntries++;
+    this.#save(day);
+  }
+
+  topRequests(date: string, n = 10): { label: string; votes: number }[] {
+    return Object.entries(this.day(date).requests)
+      .map(([label, votes]) => ({ label, votes }))
+      .sort((a, b) => b.votes - a.votes || a.label.localeCompare(b.label))
+      .slice(0, n);
+  }
+
+  // The live record for a date (read from its file the first time; older files lack the newer fields).
+  day(date: string): DayStats {
+    let day = this.#days.get(date);
+    if (!day) {
+      day = emptyDay(date);
+      const file = this.#file(date);
+      if (file && fs.existsSync(file)) {
+        try {
+          const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+          day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
+        } catch {
+          // A broken file starts the day over rather than stopping the radio.
+        }
+      }
+      this.#days.set(date, day);
+    }
+    return day;
+  }
+
+  today(): DayStats {
+    return { ...this.day(argentinaDate(this.#now())) };
+  }
+
+  lastDays(n: number): DayStats[] {
+    const out: DayStats[] = [];
+    for (let i = 0; i < n; i++) out.push({ ...this.day(argentinaDate(this.#now() - i * 86_400_000)) });
+    return out;
+  }
+
+  #countAuthors(day: DayStats, messages: Message[]): void {
+    let seen = this.#seen.get(day.date);
+    if (!seen) this.#seen.set(day.date, (seen = new Set()));
+    for (const m of messages) {
+      const who = m.author.toLowerCase();
+      if (seen.has(who)) continue;
+      seen.add(who);
+      day.authors++;
+    }
+  }
+
+  #file(date: string): string | null {
+    return this.#dir ? path.join(this.#dir, `${date}.json`) : null;
+  }
+
+  #save(day: DayStats): void {
+    const file = this.#file(day.date);
+    if (!file) return;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(day, null, 2)}\n`);
+    fs.renameSync(`${file}.tmp`, file);
+  }
+}

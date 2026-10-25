@@ -164,4 +164,5 @@ test("tips are short, one example in quotes, about real things to ask for", () =
   assert.ok([...seen].some((t) => t.includes("Estelita")), "some tips are about Estelita");
   assert.ok([...seen].some((t) => t.includes("saludos")), "some tips invite greetings");
   assert.ok([...seen].some((t) => t.includes("?")), "some tips suggest a question");
+  assert.ok([...seen].some((t) => t.startsWith("Visitá a Estelita")), "some tips invite a visit");
 });

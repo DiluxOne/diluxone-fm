@@ -43,6 +43,34 @@
     },
     "track_title": { "type": "string", "maxLength": 48 },
     "screen": { "type": "string", "maxLength": 60 },
-    "chat_reply": { "type": ["string", "null"], "maxLength": 200 }
+    "chat_reply": { "type": ["string", "null"], "maxLength": 200 },
+    "on_screen": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["author", "text", "category"],
+        "properties": {
+          "author": { "type": "string", "maxLength": 60 },
+          "text": { "type": "string", "maxLength": 120 },
+          "category": { "enum": ["kind", "dedication"] }
+        }
+      }
+    },
+    "interactions": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "author", "name"],
+        "properties": {
+          "kind": { "enum": ["greet", "play", "treat", "pet"] },
+          "author": { "type": "string", "maxLength": 60 },
+          "name": { "type": "string", "maxLength": 20 }
+        }
+      }
+    }
   }
 }

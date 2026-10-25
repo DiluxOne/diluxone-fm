@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { MUSIC_DEFAULTS, validateMusicSettings } from "../controller/music-settings.ts";
 import { createComposer, composerInput } from "../controller/composer.ts";
-import { parseOutput } from "../controller/brain.ts";
 import type { BrainResult } from "../controller/brain.ts";
 
 const require = createRequire(import.meta.url);
@@ -11,7 +10,7 @@ const sheet = require("../scene/sheet.js");
 
 const context = { genre: "cumbia", vibe: "upbeat", bpm: 94 };
 const good = (input: any) => sheet.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 4, seed: 42 });
-const usage = { input_tokens: 2100, output_tokens: 900, cost_usd: 0.004 };
+const usage = { inputTokens: 300, cacheCreationTokens: 1800, cacheReadTokens: 0, outputTokens: 900, costUsd: 0.004 };
 
 test("music settings: defaults, ranges and validation", () => {
   assert.equal(validateMusicSettings({}).ok, true);
@@ -102,9 +101,25 @@ test("an hourly cap keeps the plan safe", async () => {
   assert.equal(calls, 3);
 });
 
-test("the CLI's usage and cost come back with the result", () => {
-  const out = JSON.stringify({ is_error: false, structured_output: { a: 1 }, total_cost_usd: 0.0123, usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 5, cache_creation_input_tokens: 0 } });
-  const r = parseOutput(out, "");
-  assert.equal(r.ok, true);
-  if (r.ok) assert.deepEqual(r.usage, { input_tokens: 15, output_tokens: 20, cost_usd: 0.0123 });
+test("with Claude switched off by the control center, the generator writes the sheet", async () => {
+  let called = false;
+  const composer = createComposer({ brain: async (input: any) => ((called = true), { ok: true, decision: good(input), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  const r = await composer.compose(context, undefined, { claude: false });
+  assert.equal(called, false);
+  assert.equal(r.source, "procedural");
+});
+
+test("compositions go to the daily usage summary", async () => {
+  const { UsageLog } = await import("../controller/usage.ts");
+  const log = new UsageLog({ now: () => Date.parse("2026-10-25T15:00:00Z") });
+  log.composition({ at: Date.parse("2026-10-25T15:00:00Z"), source: "claude", durationMs: 21000, usage, failed: false });
+  log.composition({ at: Date.parse("2026-10-25T15:05:00Z"), source: "procedural", durationMs: 60000, failed: true });
+  const day = log.today();
+  assert.equal(day.compositions, 2);
+  assert.equal(day.compositionsByClaude, 1);
+  assert.equal(day.compositionErrors, 1);
+  assert.equal(day.composerMs, 81000);
+  assert.equal(day.outputTokens, 900);
+  assert.equal(day.cacheCreationTokens, 1800);
+  assert.equal(day.costUsd, 0.004);
 });

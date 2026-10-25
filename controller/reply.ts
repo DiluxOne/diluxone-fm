@@ -4,7 +4,9 @@ import type { ChatSink } from "./chat.ts";
 
 export const REPLIES_PER_DAY = 400;
 
-export function createReplyLimiter(sink: ChatSink, max = REPLIES_PER_DAY, now: () => number = Date.now) {
+// max can be a function: the control center changes the daily cap while the radio runs.
+export function createReplyLimiter(sink: ChatSink, max: number | (() => number) = REPLIES_PER_DAY, now: () => number = Date.now) {
+  const cap = typeof max === "function" ? max : () => max;
   let day = "";
   let count = 0;
   return async (text: string): Promise<boolean> => {
@@ -14,7 +16,7 @@ export function createReplyLimiter(sink: ChatSink, max = REPLIES_PER_DAY, now: (
       day = today;
       count = 0;
     }
-    if (count >= max) return false;
+    if (count >= cap()) return false;
     count++;
     await sink.send(text);
     return true;

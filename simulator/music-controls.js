@@ -63,7 +63,8 @@
   function renderComposition(c) {
     if (!c) return;
     const who = c.source === "claude" ? "Claude" : "el generador";
-    const tokens = c.usage ? ` · ${c.usage.input_tokens + c.usage.output_tokens} tokens · US$ ${c.usage.cost_usd.toFixed(4)}` : "";
+    const u = c.usage;
+    const tokens = u ? ` · ${u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens + u.outputTokens} tokens · US$ ${u.costUsd.toFixed(4)}` : "";
     const why = c.error ? ` (Claude no pudo: ${c.error})` : "";
     last.textContent = `Tema ${c.number}: «${c.title}», ${c.genre} ${c.vibe}, lo compuso ${who}${why} en ${(c.durationMs / 1000).toFixed(1)} s${tokens}.`;
   }
