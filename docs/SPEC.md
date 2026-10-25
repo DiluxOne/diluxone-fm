@@ -99,7 +99,7 @@ Static page opened in Chromium. Three stacked layers:
 
 **Overlay** (48 px safe margins). The scene is what people came to see, often on a big screen: the overlay is quiet, nothing ever sits in the middle, and nothing covers Estelita.
 
-- Always on screen, and nothing else: the small text logo "DiluxOne FM" at the top left, and at the top right one subtle line "En vivo · Mar de Ajó · 8:54 PM · 12 °C nublado" (Argentina time in AM/PM; the weather when the controller provides it).
+- Always on screen, and nothing else: the small text logo "DiluxOne FM" at the top left, and at the top right one subtle line "En vivo · Mar de Ajó · 8:54 PM · 12 °C nublado · respuestas por IA" (Argentina time in AM/PM; the weather when the controller provides it; the AI disclosure always). Whenever the weather shows, a smaller "Clima: Open-Meteo.com" sits right under the line: Open-Meteo's data is CC BY 4.0 and asks for attribution next to it.
 - Bottom left: a slim one-line strip, hidden most of the time (`scene/ticker.js`). It shows only at moments, with a fade and slide: a round result ("Ronda 3 · ganó la cumbia", 10 s, interrupts anything else), a new track ("♪ Cumbia arriba · Estelita baila con la espuma", 10 s), the nap note while on autopilot ("Estelita está de siesta · la radio sigue sola", 10 s, again every 4 minutes), and every few minutes a tip ("Pedí en el chat: «que Estelita duerma»", 8 s; `scene/help.js`, never the same twice in a row). While it shows, it carries the "próxima ronda en m:ss" countdown.
 - Bottom right: chat greetings as small bubbles that slide in one at a time, stay a few seconds and fade (at most two at once); nothing when nobody greets. Only when it has been quiet for a while, now and then and briefly, an invitation ("Mandá tus saludos y salen en pantalla", varied).
 - Out of Estelita's way: five times a second the scene checks her screen box (and anyone standing next to her); a strip or a greeting that would cover them fades out meanwhile.
@@ -257,7 +257,7 @@ Distinct authors are counted in memory and only the count is written, so after a
 - **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
   - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, next round) and an optional live preview that opens Monitor.
   - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open.
-  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: subscription or API (pay per use), a plain explanation of each, whether each credential is present on the server (never its value) and a confirm step before switching.
+  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Production offers only the API (pay per use), saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
   - **En pantalla**, **Moderación** (blocked authors and words, strikes).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
   - **Registros:** the round history with date and outcome filters, pagination, and a drawer with what Claude received and decided.
@@ -266,7 +266,7 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Configuración:** general data and retention.
 - **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
-Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, and fully usable by keyboard with a visible focus ring.
+Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
 **History APIs** (served by the data store; `simulator/api.js` falls back to a stub, flagged on the page, while a route answers 404):
 
