@@ -102,6 +102,12 @@
     return FM.beach.SHORE + 10 + 46 * env.waves + 8;
   }
 
+  // The dune lifts whoever stands on it and leans them a little toward its uphill side: [pixels up, radians].
+  function onDune(x, y) {
+    const b = FM.beach;
+    return b && b.liftAt ? [b.liftAt(x, y), 0.3 * b.slopeAt(x, y)] : [0, 0];
+  }
+
   // The weather now (scene/sky-weather.js), or the one a test passes in env.weather.
   function weatherOf(env) {
     if (env.weather) return env.weather;
@@ -319,6 +325,8 @@
       for (const e of entities) if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner });
       const u = umbrella();
       if (u) out.push(u);
+      // The pier's piles on the sand: everyone walks between them, under the deck.
+      if (FM.pier && FM.pier.near) for (const p of FM.pier.near()) out.push(p);
       return out;
     }
 
@@ -1273,6 +1281,7 @@
         }
       }
       if (env.palette && FM.beach.drawUmbrella && behind(FM.beach.UMBRELLA[1])) items.push([FM.beach.UMBRELLA[1], () => FM.beach.drawUmbrella(ctx, env.palette)]);
+      if (FM.pier && FM.pier.near) for (const pile of FM.pier.near()) if (behind(pile.y)) items.push([pile.y, () => pile.draw(ctx)]);
       if (ball && ball.state !== "carried" && behind(ballScreen()[2])) items.push([ballScreen()[2], () => drawBall(ctx, env, null)]);
       items.sort((a, b) => a[0] - b[0]);
       for (const item of items) item[1]();
@@ -1296,17 +1305,20 @@
     function drawPersonShadow(ctx, p) {
       const s = scaleAt(p.y);
       const H = p.human.look.H;
+      const [lift] = onDune(p.x, p.y);
       ctx.fillStyle = "rgba(0,0,0,0.18)";
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y, 0.12 * H * s, 0.03 * H * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y - lift, 0.12 * H * s, 0.03 * H * s, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     function drawPerson(ctx, p, t, env) {
       const s = scaleAt(p.y);
       const H = p.human.look.H;
+      const [lift, lean] = onDune(p.x, p.y);
       ctx.save();
-      ctx.translate(p.x, p.y);
+      ctx.translate(p.x, p.y - lift);
+      ctx.rotate(lean);
       ctx.scale(s, s);
       if (p.prop === "flashlight") {
         const ahead = Math.cos(p.heading) * 0.9 * H;
@@ -1326,7 +1338,7 @@
       });
       ctx.restore();
       const hand = p.human.hand;
-      if (hand) p.hand = [p.x + hand[0] * s, p.y + hand[1] * s];
+      if (hand) p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
     }
 
     // Where Estelita's head is, in the person's own frame (f forward, l lateral, h up, in units): the petting

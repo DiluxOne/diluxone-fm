@@ -1,62 +1,74 @@
 // The Mar de Ajó fishing pier (opened in 1936, 270 m of reinforced concrete, the longest in La Costa) and the
-// fisherman who walks onto it. Everything is built in meters and projected with the shared camera
-// (scene/space.js): the pier runs straight out to sea on the left of the frame, so both rails converge on the
-// vanishing point at the center of the horizon. Its root stands on the sand behind the dune, where a short
-// stair comes up from the beach.
+// fisherman on it. Everything is built in meters and projected with the shared camera (scene/space.js): a tall
+// deck on square piles topped with cap blocks, running straight out to sea along the left edge of the frame.
+// Its landward start is out of the frame, so the beach (and whoever walks on it) passes under the deck, between
+// the piles: the piles standing on the sand are sorted by depth with the figures (FM.pier.near), and are
+// footprints the walkers and the dogs steer around.
 //
 // World coordinates: X across (negative to the left of the camera axis), h up from the sand and the mean sea
-// level, Z away from the camera. The camera sits CAMERA_HEIGHT_M above the sand at X = 0, Z = 0.
+// level, Z away from the camera. The camera sits CAMERA_HEIGHT_M above the sand at X = 0, Z = 0, below the
+// deck: we see its underside, its beams and the near rail, like from the beach.
 //
 // Drawing: the static structure is rendered into two offscreen layers (behind and in front of the fisherman)
 // and redrawn only when the light, the fog or the wetness change; every frame only adds the water at the
-// piles, the lamps' glow and the fisherman.
+// piles, the near piles, the lamps' glow and the fisherman.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const { FOCAL: F, HORIZON: HZ, CAMERA_HEIGHT_M: CAM } = FM.space;
   const CX = FM.space.CENTER_X;
 
-  // Sizes in meters. The deck is lower than the real one (about 5 m over the water) so its surface reads
-  // from the beach camera; everything else is to scale.
+  // Sizes in meters, close to the real pier.
   const M = {
-    inner: -3.0, // the deck edge closer to the camera axis
-    width: 3.0,
-    deck: 1.5, // top of the deck above the sand and the mean water line
+    inner: -4.3, // the deck edge closer to the camera axis
+    width: 4.0,
+    deck: 5.4, // top of the deck above the sand and the mean water line
     slab: 0.35,
+    girder: 0.45, // the beams along both edges, under the slab
+    beam: 0.35, // the beam across each row of piles
+    cap: { h: 0.5, x: 1.0, z: 0.8 }, // the block on top of each pile
+    pile: 0.5,
+    inset: 0.25, // piles stand this far inside the deck edges
     rail: 1.0,
-    start: 11.4, // the root, on the sand just above the swash
+    start: 2.5, // the landward start, behind the camera's view
     length: 270,
-    bent: 6, // piles every 6 m
-    pile: 0.42,
-    stairBase: 10.0,
-    stairX: -5.4, // a narrow stair against the outer edge, coming up from the beach toward the root
-    stairWidth: 1.1,
-    head: { length: 16, width: 8 }, // the wider platform at the end
-    lampFirst: 24,
+    bent: 4.5, // a row of piles every 4.5 m
+    head: { length: 16, width: 9 }, // the wider platform at the end
+    lampFirst: 31,
     lampEvery: 30,
-    lampHeight: 3.6,
+    lampHeight: 4.0,
+    nearZ: 13, // rows of piles up to here stand on the sand, among the figures
   };
   const OUTER = M.inner - M.width;
+  const CENTER_X_OF_DECK = M.inner - M.width / 2;
   const END = M.start + M.length;
-  const CENTER = M.inner - M.width / 2;
-  const FISH_X = M.inner - 0.75; // where the fisherman stands, close to the inner rail
+  const UNDER = M.deck - M.slab; // the slab's underside
+  const GIRDER_BOTTOM = UNDER - M.girder;
+  const BEAM_BOTTOM = GIRDER_BOTTOM - M.beam;
+  const CAP_BOTTOM = BEAM_BOTTOM - M.cap.h;
+  const PILE_X = [OUTER + M.inset, M.inner - M.inset];
+  const FISH_X = M.inner - 1.0; // where the fisherman walks and stands, a step from the near rail
+  const REF_Z = 8; // gradients along the pier start here (the part before it is above the frame)
 
   const project = (X, h, Z) => [CX + (X * F) / Z, HZ + ((CAM - h) * F) / Z];
   const ppmAt = (Z) => F / Z;
+  const groundAt = (X, Z) => (FM.beach && FM.beach.heightAt ? FM.beach.heightAt(X, Z) : 0);
 
-  // Piles and lamps along the pier.
+  // Rows of piles along the pier.
   const BENTS = [];
-  for (let Z = M.start + 0.25; Z < END - 0.5; Z += M.bent) BENTS.push(Z);
+  for (let Z = M.start; Z < END - 0.5; Z += M.bent) BENTS.push(Z);
   BENTS.push(END - 0.3);
-  // Single piles are drawn while bents are at least 3 px apart on screen; further out they merge into a band.
-  const NEAR_BENTS = BENTS.filter((Z) => (Math.abs(M.inner) * F * M.bent) / (Z * (Z + M.bent)) > 3);
-  const BAND_FROM = NEAR_BENTS.length ? NEAR_BENTS[NEAR_BENTS.length - 1] : M.start;
+  // Single piles are drawn while rows are at least 3 px apart on screen; further out they merge into a band.
+  const DRAWN = BENTS.filter((Z) => (Math.abs(PILE_X[1]) * F * M.bent) / (Z * (Z + M.bent)) > 3);
+  const BAND_FROM = DRAWN[DRAWN.length - 1];
+  const NEAR = DRAWN.filter((Z) => Z <= M.nearZ);
+  const SEA = DRAWN.filter((Z) => Z > M.nearZ);
   const LAMPS = [];
-  for (let Z = M.lampFirst; Z < END - M.head.length; Z += M.lampEvery) LAMPS.push([OUTER + 0.6, Z]);
-  LAMPS.push([CENTER - M.head.width / 2 + 0.6, END - 1], [CENTER + M.head.width / 2 - 0.6, END - 1]);
+  for (let Z = M.lampFirst; Z < END - M.head.length; Z += M.lampEvery) LAMPS.push([M.inner - 0.6, Z]);
+  LAMPS.push([M.inner - 0.6, END - 1]);
 
   // The offscreen area that holds the structure (screen pixels).
-  const BOX = { x: 0, y: 150, w: 700, h: 400 };
-  const DRY_TOP = 0.3; // the cached piles stop here, above the highest swell; each frame adds the rest to the water
+  const BOX = { x: 0, y: 0, w: 680, h: 480 };
+  const DRY_TOP = 0.3; // cached piles in the sea stop here, above the highest swell; each frame adds the rest
 
   function makeCanvas(w, h) {
     if (typeof document !== "undefined" && document.createElement) {
@@ -85,21 +97,21 @@
     const haze = mix(P.skyBottom, fogColor, Math.min(1, wx.fog * 1.3));
     const visibility = 45 + 900 * (1 - wx.fog) ** 2;
     const sun = Array.isArray(P.sun) ? P.sun[2] : 0;
-    let concrete = mix("#d9d3c7", "#6b665e", 0.45 * wx.wetness);
+    let concrete = mix("#d4cdbf", "#6b665e", 0.45 * wx.wetness);
     concrete = mix(concrete, P.glow, 0.18 * sun * (1 - Math.min(1, Math.abs(light - 0.85) * 4)));
     const night = (c) => mix(c, "#1a2238", (1 - light) * 0.95);
     const tone = (k, c) => night(mix(c || concrete, "#000000", 1 - k));
     const hazed = (c, Z) => mix(c, haze, Math.min(0.97, 1 - Math.exp(-Z / visibility)));
-    return { tone, hazed, haze, light, lampOn: Math.max(0, Math.min(1, (0.8 - light) / 0.3)), fog: wx.fog };
+    return { tone, hazed, haze, light, sun, lampOn: Math.max(0, Math.min(1, (0.8 - light) / 0.3)), fog: wx.fog };
   }
 
-  // A gradient along a line of the pier at (X, h), from the root to the end, that fades into the haze.
+  // A gradient along a line of the pier at (X, h), toward the end, that fades into the haze.
   function along(ctx, X, h, color, C) {
-    const a = project(X, h, M.start);
+    const a = project(X, h, REF_Z);
     const b = project(X, h, END);
     const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
-    const inv = (Z) => (1 / M.start - 1 / Z) / (1 / M.start - 1 / END);
-    for (const Z of [M.start, 20, 35, 60, 100, 160, END]) g.addColorStop(Math.min(1, inv(Z)), C.hazed(color, Z));
+    const inv = (Z) => (1 / REF_Z - 1 / Z) / (1 / REF_Z - 1 / END);
+    for (const Z of [REF_Z, 20, 35, 60, 100, 160, END]) g.addColorStop(Math.min(1, inv(Z)), C.hazed(color, Z));
     return g;
   }
 
@@ -118,126 +130,104 @@
     ctx.stroke();
   }
 
+  // A box seen from below and from the camera's side: its front face, the side toward the camera axis and,
+  // when it is above the eye, its underside.
+  function box(ctx, X, Z, wx, wz, h0, h1, front, side, under) {
+    const x0 = X - wx / 2;
+    const x1 = X + wx / 2;
+    const z0 = Z - wz / 2;
+    const z1 = Z + wz / 2;
+    if (under && h0 > CAM) {
+      ctx.fillStyle = under;
+      quad(ctx, [project(x0, h0, z0), project(x1, h0, z0), project(x1, h0, z1), project(x0, h0, z1)]);
+    }
+    if (x1 < 0) {
+      ctx.fillStyle = side;
+      quad(ctx, [project(x1, h1, z0), project(x1, h1, z1), project(x1, h0, z1), project(x1, h0, z0)]);
+    }
+    ctx.fillStyle = front;
+    quad(ctx, [project(x0, h1, z0), project(x1, h1, z0), project(x1, h0, z0), project(x0, h0, z0)]);
+  }
+
+  // A pile with its cap block, from the ground (or the water) at h0 up to the beam.
+  function pile(ctx, C, X, Z, h0, k) {
+    const front = C.hazed(C.tone(0.66 * k), Z);
+    const side = C.hazed(C.tone(0.86 * k), Z);
+    box(ctx, X, Z, M.pile, M.pile, h0, CAP_BOTTOM, front, side, null);
+    box(ctx, X, Z, M.cap.x, M.cap.z, CAP_BOTTOM, BEAM_BOTTOM, C.hazed(C.tone(0.72 * k), Z), C.hazed(C.tone(0.9 * k), Z), C.hazed(C.tone(0.42 * k), Z));
+  }
+
   // ---- the static structure -------------------------------------------------------------------------------
 
-  // Everything behind the fisherman: piles, the deck, the stair, the far rail and the lamps.
+  // Everything behind the fisherman: the deck's underside, the far girder, the rows of piles with their caps
+  // and beams, the far piles merging into a band.
   function drawBack(ctx, C) {
-    const top = C.tone(1);
-    const side = C.tone(0.8);
-    const front = C.tone(0.9);
-    const pileNear = C.tone(0.72);
-    const pileFar = C.tone(0.5);
-    const beam = C.tone(0.6);
-    const capBottom = M.deck - M.slab;
-
     // Far out the piles merge into one dark band under the deck, standing in the water.
-    ctx.fillStyle = along(ctx, M.inner, 0, pileFar, C);
-    quad(ctx, [project(M.inner - 0.3, capBottom, BAND_FROM), project(M.inner - 0.3, capBottom, END), project(M.inner - 0.3, -0.1, END), project(M.inner - 0.3, -0.1, BAND_FROM)]);
-    ctx.globalAlpha = 0.55;
-    for (let i = BENTS.indexOf(BAND_FROM) + 1; i < BENTS.length; i++) {
-      const Z = BENTS[i];
-      const w = Math.max(0.6, (M.pile * F) / Z);
-      const [x, y0] = project(M.inner - 0.3, capBottom, Z);
-      const y1 = project(0, -0.1, Z)[1];
-      ctx.fillStyle = C.hazed(pileNear, Z);
-      ctx.fillRect(x - w / 2, y0, w, y1 - y0);
+    ctx.fillStyle = along(ctx, PILE_X[1], 0, C.tone(0.5), C);
+    quad(ctx, [project(PILE_X[1], BEAM_BOTTOM, BAND_FROM), project(PILE_X[1], BEAM_BOTTOM, END), project(PILE_X[1], -0.1, END), project(PILE_X[1], -0.1, BAND_FROM)]);
+
+    // The slab's underside between the girders, and the far girder's face toward the camera.
+    ctx.fillStyle = along(ctx, M.inner, UNDER, C.tone(0.38), C);
+    quad(ctx, [project(M.inner, UNDER, M.start), project(M.inner, UNDER, END), project(OUTER, UNDER, END), project(OUTER, UNDER, M.start)]);
+    ctx.fillStyle = along(ctx, OUTER + 0.3, UNDER, C.tone(0.55), C);
+    quad(ctx, [project(OUTER + 0.3, UNDER, M.start), project(OUTER + 0.3, UNDER, END), project(OUTER + 0.3, GIRDER_BOTTOM, END), project(OUTER + 0.3, GIRDER_BOTTOM, M.start)]);
+    // The near girder's underside.
+    ctx.fillStyle = along(ctx, M.inner, GIRDER_BOTTOM, C.tone(0.45), C);
+    quad(ctx, [project(M.inner, GIRDER_BOTTOM, M.start), project(M.inner, GIRDER_BOTTOM, END), project(M.inner - 0.3, GIRDER_BOTTOM, END), project(M.inner - 0.3, GIRDER_BOTTOM, M.start)]);
+
+    // Rows of piles, far to near: outer pile, the beam across, the inner pile. The inner piles on the sand are
+    // not here: they are drawn among the figures (near). Piles in the sea stop at DRY_TOP: the water at their
+    // feet moves every frame.
+    for (let i = DRAWN.length - 1; i >= 0; i--) {
+      const Z = DRAWN[i];
+      const inSea = Z > M.nearZ;
+      const base = inSea ? DRY_TOP : groundAt(PILE_X[0], Z);
+      pile(ctx, C, PILE_X[0], Z, base, 0.8);
+      const z0 = Z - M.cap.z / 2;
+      ctx.fillStyle = C.hazed(C.tone(0.42), Z);
+      quad(ctx, [project(OUTER, BEAM_BOTTOM, z0), project(M.inner, BEAM_BOTTOM, z0), project(M.inner, BEAM_BOTTOM, z0 + M.cap.z), project(OUTER, BEAM_BOTTOM, z0 + M.cap.z)]);
+      ctx.fillStyle = C.hazed(C.tone(0.6), Z);
+      quad(ctx, [project(OUTER, GIRDER_BOTTOM, z0), project(M.inner, GIRDER_BOTTOM, z0), project(M.inner, BEAM_BOTTOM, z0), project(OUTER, BEAM_BOTTOM, z0)]);
+      if (inSea) pile(ctx, C, PILE_X[1], Z, DRY_TOP, 1);
     }
-    ctx.globalAlpha = 1;
 
-    // The shade under the deck on the sand by the root.
-    ctx.fillStyle = `rgba(20,24,30,${0.05 + 0.06 * C.light})`;
-    quad(ctx, [project(OUTER - 0.3, 0, M.start - 0.2), project(M.inner + 0.5, 0, M.start - 0.2), project(M.inner + 0.5, 0, 13.5), project(OUTER - 0.3, 0, 13.5)]);
-
-    // Near bents, far to near: the outer pile, the tie beam, the cap under the deck, then the inner pile. Piles
-    // in the sea stop at DRY_TOP here; the water at their feet moves every frame (drawWater). The root bent
-    // stands on the sand on two footings.
-    C.piles = [];
-    for (let i = NEAR_BENTS.length - 1; i >= 0; i--) {
-      const Z = NEAR_BENTS[i];
-      const onSand = i === 0;
-      const w = (M.pile * F) / Z;
-      const xo = project(OUTER + 0.3, 0, Z)[0];
-      const xi = project(M.inner - 0.3, 0, Z)[0];
-      const yTop = project(0, capBottom, Z)[1];
-      const yBase = project(0, onSand ? 0 : DRY_TOP, Z)[1];
-      const colors = { far: C.hazed(pileFar, Z), near: C.hazed(pileNear, Z), lit: C.hazed(C.tone(0.92), Z) };
-      if (!onSand) C.piles.push([Z, colors]);
-      ctx.fillStyle = colors.far;
-      ctx.fillRect(xo - w / 2, yTop, w, yBase - yTop);
-      ctx.fillStyle = C.hazed(beam, Z);
-      const [, t0] = project(0, 0.8, Z);
-      const [, t1] = project(0, 0.62, Z);
-      ctx.fillRect(xo, t0, xi - xo, t1 - t0);
-      const [, c0] = project(0, capBottom, Z);
-      const [, c1] = project(0, capBottom - 0.22, Z);
-      ctx.fillRect(project(OUTER, 0, Z)[0], c0, project(M.inner, 0, Z)[0] - project(OUTER, 0, Z)[0], c1 - c0);
-      ctx.fillStyle = colors.near;
-      ctx.fillRect(xi - w / 2, yTop, w, yBase - yTop);
-      ctx.fillStyle = colors.lit;
-      ctx.fillRect(xi + w * 0.18, yTop, w * 0.32, yBase - yTop);
-      if (onSand) {
-        ctx.fillStyle = C.tone(0.62);
-        for (const x of [xo, xi]) {
-          ctx.beginPath();
-          ctx.ellipse(x, yBase, w * 0.9, Math.max(1.5, (w * 0.9 * CAM) / Z), 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-    // The slab's front at the root.
-    const Za = M.start;
-    ctx.fillStyle = front;
-    quad(ctx, [project(OUTER, M.deck, Za), project(M.inner, M.deck, Za), project(M.inner, capBottom, Za), project(OUTER, capBottom, Za)]);
-
-    // The deck slab's side face, then the walking surface.
-    ctx.fillStyle = along(ctx, M.inner, M.deck, side, C);
-    quad(ctx, [project(M.inner, M.deck, Za), project(M.inner, M.deck, END), project(M.inner, capBottom, END), project(M.inner, capBottom, Za)]);
-    ctx.fillStyle = along(ctx, CENTER, M.deck, top, C);
-    quad(ctx, [project(OUTER, M.deck, M.start), project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(OUTER, M.deck, END)]);
     // The platform at the end, a little wider.
-    const hx0 = CENTER - M.head.width / 2;
-    const hx1 = CENTER + M.head.width / 2;
+    const hx0 = CENTER_X_OF_DECK - M.head.width / 2;
+    const hx1 = CENTER_X_OF_DECK + M.head.width / 2;
     const hz = END - M.head.length;
-    ctx.fillStyle = C.hazed(top, END);
-    quad(ctx, [project(hx0, M.deck, hz), project(hx1, M.deck, hz), project(hx1, M.deck, END), project(hx0, M.deck, END)]);
-    ctx.fillStyle = C.hazed(side, END);
-    quad(ctx, [project(hx0, M.deck, hz), project(hx1, M.deck, hz), project(hx1, capBottom, hz), project(hx0, capBottom, hz)]);
-    // Expansion joints across the deck at every bent.
-    ctx.lineWidth = 0.8;
-    for (const Z of NEAR_BENTS) {
-      ctx.strokeStyle = C.hazed(C.tone(0.84), Z);
-      line(ctx, project(OUTER, M.deck, Z), project(M.inner, M.deck, Z));
-    }
-    // The stair comes up from the beach to the root.
-    drawStair(ctx, C);
+    ctx.fillStyle = C.hazed(C.tone(0.4), END);
+    quad(ctx, [project(hx0, UNDER, hz), project(hx1, UNDER, hz), project(hx1, UNDER, END), project(hx0, UNDER, END)]);
+  }
 
-    // The far rail (and the rail across the root, beside the stair opening).
-    drawRail(ctx, C, OUTER + 0.06, 0.62);
-    ctx.strokeStyle = C.tone(0.95, "#eceff1");
-    ctx.lineWidth = 1.6;
-    for (const h of [M.deck + M.rail, M.deck + M.rail / 2]) {
-      line(ctx, project(OUTER, h, M.start), project(M.stairX - M.stairWidth / 2, h, M.start));
-      line(ctx, project(M.stairX + M.stairWidth / 2, h, M.start), project(M.inner, h, M.start));
-    }
-    for (const X of [OUTER, M.stairX - M.stairWidth / 2, M.stairX + M.stairWidth / 2]) {
-      ctx.lineWidth = 2.6;
-      line(ctx, project(X, M.deck, M.start), project(X, M.deck + M.rail, M.start));
-    }
 
-    // Lamp posts on the far side: a slim post, a short arm over the deck and a lantern with a white globe.
+  // In front of the fisherman: the near edge of the deck (girder and slab), the near rail and the lamp posts.
+  function drawFront(ctx, C) {
+    ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.84), C);
+    quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, GIRDER_BOTTOM, END), project(M.inner, GIRDER_BOTTOM, M.start)]);
+    // A lit drip edge along the top of the slab.
+    ctx.fillStyle = along(ctx, M.inner, M.deck, C.tone(0.96), C);
+    quad(ctx, [project(M.inner, M.deck, M.start), project(M.inner, M.deck, END), project(M.inner, M.deck - 0.08, END), project(M.inner, M.deck - 0.08, M.start)]);
+    // The line where the slab meets the girder.
+    ctx.strokeStyle = along(ctx, M.inner, UNDER, C.tone(0.7), C);
+    ctx.lineWidth = 1;
+    line(ctx, project(M.inner, UNDER, REF_Z), project(M.inner, UNDER, END));
+
+    drawRail(ctx, C, M.inner - 0.06, 0.95);
+
+    // Lamp posts on the near rail: a slim post, a short arm over the deck and a lantern with a white globe.
     for (const [X, Z] of LAMPS) {
       const s = ppmAt(Z);
-      const postX = X - 0.55;
+      const postX = M.inner - 0.08;
       const post = C.hazed(C.tone(0.7, "#46524f"), Z);
       ctx.strokeStyle = post;
-      ctx.lineWidth = Math.max(0.6, 0.08 * s);
+      ctx.lineWidth = Math.max(0.6, 0.1 * s);
       const base = project(postX, M.deck, Z);
       const topP = project(postX, M.deck + M.lampHeight, Z);
       const [lx, ly] = project(X, M.deck + M.lampHeight - 0.05, Z);
       line(ctx, base, topP);
-      ctx.lineWidth = Math.max(0.5, 0.05 * s);
+      ctx.lineWidth = Math.max(0.5, 0.06 * s);
       line(ctx, topP, [lx, ly]);
-      const r = Math.max(0.7, 0.13 * s);
+      const r = Math.max(0.7, 0.16 * s);
       const globe = C.tone(1, "#f2efe6");
       ctx.fillStyle = C.hazed(C.lampOn > 0.05 ? FM.beach.mixColor(globe, "#ffe9b0", C.lampOn) : globe, Z);
       ctx.beginPath();
@@ -248,17 +238,12 @@
     }
   }
 
-  // The near rail, in front of the fisherman.
-  function drawFront(ctx, C) {
-    drawRail(ctx, C, M.inner - 0.06, 0.95);
-  }
-
   // A rail along the pier at X: posts every 2 m while they are far enough apart, then just the two bars,
   // which are straight lines in perspective.
   function drawRail(ctx, C, X, k) {
     const color = C.tone(k, "#eceff1");
     ctx.lineCap = "round";
-    for (let Z = M.start + 1.6; Z < END - M.head.length; Z += 2) {
+    for (let Z = REF_Z; Z < END - M.head.length; Z += 2) {
       const step = (Math.abs(X) * F * 2) / (Z * (Z + 2));
       if (step < 2.5) break;
       ctx.strokeStyle = C.hazed(color, Z);
@@ -266,45 +251,13 @@
       line(ctx, project(X, M.deck, Z), project(X, M.deck + M.rail, Z));
     }
     for (const [h, w] of [[M.deck + M.rail, 0.08], [M.deck + M.rail / 2, 0.05]]) {
-      const a = project(X, h, M.start);
+      const a = project(X, h, REF_Z);
       const b = project(X, h, END - M.head.length);
-      // A bar thins with distance: drawn as a thin quad.
-      const wa = Math.max(1, (w * F) / M.start);
+      const wa = Math.max(1, (w * F) / REF_Z);
       ctx.fillStyle = along(ctx, X, h, color, C);
       quad(ctx, [[a[0], a[1] - wa / 2], [b[0], b[1] - 0.4], [b[0], b[1] + 0.4], [a[0], a[1] + wa / 2]]);
     }
     ctx.lineCap = "butt";
-  }
-
-  function drawStair(ctx, C) {
-    const steps = 8;
-    const x0 = M.stairX - M.stairWidth / 2;
-    const x1 = M.stairX + M.stairWidth / 2;
-    const tread = C.tone(0.97);
-    const riser = C.tone(0.8);
-    for (let i = 0; i < steps; i++) {
-      const h0 = (M.deck * i) / steps;
-      const h1 = (M.deck * (i + 1)) / steps;
-      const z0 = M.stairBase + ((M.start - M.stairBase) * i) / steps;
-      const z1 = M.stairBase + ((M.start - M.stairBase) * (i + 1)) / steps;
-      ctx.fillStyle = riser;
-      quad(ctx, [project(x0, h1, z0), project(x1, h1, z0), project(x1, h0, z0), project(x0, h0, z0)]);
-      ctx.fillStyle = tread;
-      quad(ctx, [project(x0, h1, z0), project(x1, h1, z0), project(x1, h1, z1), project(x0, h1, z1)]);
-    }
-    // The stringer on the side toward the camera.
-    ctx.fillStyle = C.tone(0.7);
-    quad(ctx, [project(x1, 0, M.stairBase), project(x1, 0, M.start), project(x1, M.deck, M.start), project(x1, M.deck / steps, M.stairBase)]);
-    // The far handrail.
-    stairRail(ctx, C, x0, 0.7);
-  }
-
-  function stairRail(ctx, C, X, k) {
-    ctx.strokeStyle = C.tone(k, "#eceff1");
-    ctx.lineWidth = 2.2;
-    line(ctx, project(X, M.deck + M.rail, M.start), project(X, 0.95, M.stairBase));
-    ctx.lineWidth = 2.4;
-    line(ctx, project(X, 0, M.stairBase), project(X, 0.95, M.stairBase));
   }
 
   // ---- cache ----------------------------------------------------------------------------------------------
@@ -351,49 +304,38 @@
     return (0.06 + 0.2 * waves) * Math.sin((t / 1000 / period) * Math.PI * 2 + Z * 0.45);
   }
 
+  function foamRing(ctx, P, x, y, rx, Z, alpha) {
+    ctx.fillStyle = FM.beach.rgba(P.foam, alpha);
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, Math.max(0.8, (rx * CAM) / Z), 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Piles in the sea: the pile down to the water, its wet foot, a broken reflection and a ring of foam.
   function drawWater(ctx, P, C, t, waves) {
     const rgba = FM.beach.rgba;
     const period = 6.5 - 2.5 * waves;
     const foamAlpha = 1 - 0.6 * C.fog;
-    for (const [Z, colors] of C.piles || []) {
+    for (const Z of SEA) {
       const s = ppmAt(Z);
       const hw = waterLevel(t, waves, Z);
       const yTop = project(0, DRY_TOP, Z)[1];
       const yw = project(0, hw, Z)[1];
       const surge = 0.5 + 0.5 * Math.cos((t / 1000 / period) * Math.PI * 2 + Z * 0.45);
       const w = M.pile * s;
-      for (const [X, color] of [[OUTER + 0.3, colors.far], [M.inner - 0.3, colors.near]]) {
+      for (const [X, k] of [[PILE_X[0], 0.8], [PILE_X[1], 1]]) {
         const x = CX + X * s;
-        // The pile down to the water, its wet foot darker; a broken reflection; a ring of foam around it.
-        ctx.fillStyle = color;
+        ctx.fillStyle = C.hazed(C.tone(0.66 * k), Z);
         ctx.fillRect(x - w / 2, yTop - 0.5, w, yw - yTop + 0.5);
-        ctx.fillStyle = rgba("#14202a", 0.14);
-        ctx.fillRect(x - w / 2, yw - 0.14 * s, w, 0.14 * s);
+        ctx.fillStyle = rgba("#14202a", 0.18);
+        ctx.fillRect(x - w / 2, yw - 0.18 * s, w, 0.18 * s);
         ctx.fillStyle = rgba("#14202a", 0.07 * (0.4 + 0.6 * C.light));
-        for (let k = 0; k < 3; k++) {
-          const yy = yw + 1 + k * 0.2 * s;
-          ctx.fillRect(x - w * 0.35 + Math.sin(t * 0.003 + Z + k * 1.9) * 0.06 * s, yy, w * 0.7 * (1 - k * 0.25), 0.1 * s);
+        for (let j = 0; j < 3; j++) {
+          const yy = yw + 1 + j * 0.2 * s;
+          ctx.fillRect(x - w * 0.35 + Math.sin(t * 0.003 + Z + j * 1.9) * 0.06 * s, yy, w * 0.7 * (1 - j * 0.25), 0.1 * s);
         }
-        const rx = w * 0.7 + 0.1 * s * (0.5 + waves) * (0.5 + 0.5 * surge);
-        const ry = Math.max(0.8, (rx * CAM) / Z);
-        ctx.fillStyle = rgba(P.foam, (0.35 + 0.45 * waves * surge) * foamAlpha);
-        ctx.beginPath();
-        ctx.ellipse(x, yw, rx, ry, 0, 0, Math.PI * 2);
-        ctx.fill();
+        foamRing(ctx, P, x, yw, w * 0.7 + 0.1 * s * (0.5 + waves) * (0.5 + 0.5 * surge), Z, (0.35 + 0.45 * waves * surge) * foamAlpha);
       }
-    }
-    // The swash reaching the footings at the root now and then.
-    const Z = NEAR_BENTS[0];
-    for (const X of [OUTER + 0.3, M.inner - 0.3]) {
-      const [x, y] = project(X, 0, Z);
-      const reach = FM.beach.shoreline(t, waves, x) - y;
-      if (reach < -2) continue;
-      const k = Math.min(1, (reach + 2) / 8);
-      const rx = (M.pile * 1.6 * F) / Z;
-      ctx.fillStyle = rgba(P.foam, 0.7 * k * foamAlpha);
-      ctx.beginPath();
-      ctx.ellipse(x, y, rx, Math.max(1.5, (rx * CAM) / Z), 0, 0, Math.PI * 2);
-      ctx.fill();
     }
   }
 
@@ -404,7 +346,7 @@
 
   // The lamps on the water: each reflection shows under its mirror image (the lamp as far below the surface as
   // it is above), broken by the swell, and only where that falls on open sea.
-  function drawReflections(ctx, P, C, t) {
+  function drawReflections(ctx, C, t) {
     if (C.lampOn < 0.02) return;
     for (const [X, Z] of LAMPS) {
       const fade = lampFade(C, Z);
@@ -425,7 +367,7 @@
   }
 
   // Lamps: a glow and a pool of light on the deck. They fade in at dusk.
-  function drawLights(ctx, C, t) {
+  function drawLights(ctx, C) {
     if (C.lampOn < 0.02) return;
     const prev = ctx.globalCompositeOperation;
     ctx.globalCompositeOperation = "lighter";
@@ -440,37 +382,73 @@
       g.addColorStop(1, "rgba(255,214,140,0)");
       ctx.fillStyle = g;
       ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
-      // The pool on the deck below.
-      const [px, py] = project(X + 0.4, M.deck, Z);
-      const prx = 1.8 * s;
-      ctx.fillStyle = `rgba(255,205,130,${0.16 * fade})`;
-      ctx.beginPath();
-      ctx.ellipse(px, py, prx, Math.max(0.6, (prx * (CAM - M.deck)) / Z), 0, 0, Math.PI * 2);
-      ctx.fill();
     }
     ctx.globalCompositeOperation = prev;
   }
 
+  // The deck's shade on the sand under it while the sun is up: everything left of the near edge's line on the
+  // ground, its edge softened by a few widening bands.
+  function drawShade(ctx, P) {
+    const k = Array.isArray(P.sun) ? P.sun[2] * P.light : 0;
+    if (k < 0.05) return;
+    const a = project(M.inner + 0.4, 0, 5.4);
+    const b = project(M.inner + 0.4, 0, M.nearZ + 1.5);
+    ctx.fillStyle = `rgba(40,30,22,${0.05 * k})`;
+    for (const d of [0, 10, 20]) quad(ctx, [[-10, b[1]], [b[0] - d * 0.5, b[1]], [a[0] - d, a[1]], [-10, a[1]]]);
+  }
+
+  // ---- the piles among the figures ------------------------------------------------------------------------
+
+  const frame = { C: null, P: null, t: 0, waves: 0.5 };
+
+  // The inner piles standing on the sand (or the dune), one per near row: the beach's figures pass between them
+  // and are sorted with them by their ground row y. x, y: where the pile stands on the flat beach; r: its
+  // footprint in meters.
+  const NEAR_PILES = NEAR.map((Z, i) => {
+    const X = PILE_X[1];
+    const [x, y] = project(X, 0, Z);
+    return {
+      id: `pier-pile-${i}`,
+      x,
+      y,
+      r: M.pile * 0.75,
+      X,
+      Z,
+      draw(ctx) {
+        const C = frame.C;
+        if (!C) return;
+        const h0 = groundAt(X, Z);
+        pile(ctx, C, X, Z, h0, 1);
+        // A little sand piled at its foot, and the swash around it now and then.
+        const [bx, by] = project(X, h0, Z);
+        const w = M.pile * ppmAt(Z);
+        ctx.fillStyle = FM.beach.rgba("#3b3024", 0.18 * (0.4 + 0.6 * C.light));
+        ctx.beginPath();
+        ctx.ellipse(bx, by, w * 0.9, Math.max(1.5, (w * 0.9 * CAM) / Z), 0, 0, Math.PI * 2);
+        ctx.fill();
+        if (frame.P && h0 === 0) {
+          const reach = FM.beach.shoreline(frame.t, frame.waves, bx) - by;
+          if (reach > -2) foamRing(ctx, frame.P, bx, by, w * 1.1, Z, 0.7 * Math.min(1, (reach + 2) / 8) * (1 - 0.6 * C.fog));
+        }
+      },
+    };
+  });
+  const VISIBLE_NEAR = NEAR_PILES.filter((p) => p.x + (M.pile * F) / p.Z > 0);
+
   // ---- the fisherman --------------------------------------------------------------------------------------
 
-  const WALK = 1.1; // m/s on the deck and the sand
-  const CLIMB = 0.45; // m/s up and down the stair
-  const OFF_FRAME_X = -8.2; // on the sand behind the dune, just past the left edge
-  const FISH_HEADING = -0.35; // facing the inner rail and the sea, a little toward the camera
+  const WALK = 1.1; // m/s
+  const ENTER_Z = 6; // he comes walking along the deck from here, out of the frame above the top-left corner
+  const FISH_HEADING = -0.35; // facing the near rail and the sea, a little toward the camera
   const CAST_MS = 2600;
   const REEL_MS = 1600;
   const smooth = (k) => k * k * (3 - 2 * k);
   const lerp = (a, b, k) => a + (b - a) * k;
   const lerp3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
 
-  // The way onto the pier: along the sand behind the dune from off the left edge, up the stair, along the deck.
   function arrivalPath(spotZ) {
     return [
-      [OFF_FRAME_X, 0, M.stairBase],
-      [M.stairX, 0, M.stairBase],
-      [M.stairX, M.deck, M.start],
-      [M.stairX, M.deck, M.start + 0.6],
-      [FISH_X, M.deck, M.start + 2],
+      [FISH_X, M.deck, ENTER_Z],
       [FISH_X, M.deck, spotZ],
     ];
   }
@@ -480,9 +458,9 @@
   function arrive(t, human, random) {
     if (fisher) return false;
     const rnd = random || Math.random;
-    const spotZ = 17 + rnd() * 13;
+    const spotZ = 24 + rnd() * 14;
     const path = arrivalPath(spotZ);
-    fisher = { human, rnd, state: "walk", path, seg: 0, pos: path[0].slice(), heading: 0, spotZ, since: t, castAt: 0, nextCast: 0, gone: false };
+    fisher = { human, rnd, state: "walk", path, seg: 0, pos: path[0].slice(), heading: -Math.PI / 2, spotZ, since: t, castAt: 0, nextCast: 0 };
     return true;
   }
 
@@ -524,15 +502,13 @@
         f.human.step(dt, 0, "walk", 0);
         return;
       }
-      const climbing = a[1] !== b[1];
       const total = Math.hypot(b[0] - a[0], b[2] - a[2], b[1] - a[1]);
-      const speed = climbing ? CLIMB * 1.6 : WALK;
-      const done = Math.hypot(f.pos[0] - a[0], f.pos[2] - a[2], f.pos[1] - a[1]) + speed * dt;
+      const done = Math.hypot(f.pos[0] - a[0], f.pos[2] - a[2], f.pos[1] - a[1]) + WALK * dt;
       f.pos = done >= total ? b.slice() : lerp3(a, b, done / total);
       if (done >= total) f.seg++;
       const want = Math.atan2(-(b[2] - a[2]), b[0] - a[0]);
       f.heading = turnToward(f.heading, want, dt * 5);
-      f.human.step(dt, units(speed), "walk", 0);
+      f.human.step(dt, units(WALK), "walk", 0);
     } else if (f.state === "turn") {
       const k = Math.min(1, (t - f.stateAt) / 1500);
       const before = f.heading;
@@ -572,7 +548,7 @@
   function tackle(f, t) {
     const [X, h, Z] = f.pos;
     const rest = [X + 2.1, h + 2.2, Z + 0.7];
-    const sink = [M.inner + 2.0, 0, f.spotZ + 6];
+    const sink = [M.inner + 3.0, 0, f.spotZ + 8];
     if (f.state === "cast") {
       const k = Math.min(1, (t - f.stateAt) / CAST_MS);
       const back = [X - 0.7, h + 2.9, Z - 0.8];
@@ -585,7 +561,7 @@
       const u = (k - 0.45) / 0.55;
       const fly = lerp3(tip, sink, u);
       fly[1] += Math.sin(u * Math.PI) * 2.2;
-      return { tip, sinker: u >= 1 ? sink : fly, flying: u < 1, landed: k };
+      return { tip, sinker: u >= 1 ? sink : fly, flying: u < 1 };
     }
     if (f.state === "reel") {
       const k = Math.min(1, (t - f.stateAt) / REEL_MS);
@@ -608,16 +584,6 @@
     const H = f.human.look.H;
     const fishing = f.state !== "walk";
 
-    // His bucket, set down beside him while he fishes.
-    if (fishing) {
-      const [bx, by] = project(X - 0.45, M.deck, Z - 0.2);
-      const bw = 0.3 * ppmAt(Z - 0.2);
-      ctx.fillStyle = C.tone(0.85, "#e8e2d4");
-      ctx.fillRect(bx - bw / 2, by - bw * 1.1, bw, bw * 1.1);
-      ctx.fillStyle = C.tone(0.6, "#2f6f8f");
-      ctx.fillRect(bx - bw / 2, by - bw * 1.1, bw, bw * 0.22);
-    }
-
     ctx.save();
     ctx.translate(fx, fy);
     ctx.scale(s, s);
@@ -627,7 +593,7 @@
     const hx = fx + hand[0] * s;
     const hy = fy + hand[1] * s;
 
-    // The rod: carried upright while he walks, then cast over the inner rail and held out over the water.
+    // The rod: carried upright while he walks, then cast over the near rail and held out over the water.
     const T = fishing ? tackle(f, t) : null;
     let tip;
     if (T) tip = project(...T.tip);
@@ -651,17 +617,17 @@
     ctx.stroke();
     // A small splash where the sinker lands, then a float bobbing on the swell.
     const age = T.splashAge !== undefined ? T.splashAge : -1;
-    const ps = ppmAt(f.spotZ + 6);
+    const ps = ppmAt(f.spotZ + 8);
     if (age >= 0 && age < 1200) {
       const r = (0.15 + age / 1200) * ps;
       ctx.strokeStyle = FM.beach.rgba(P.foam, 0.6 * (1 - age / 1200));
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.ellipse(sk[0], sk[1], r, Math.max(0.6, (r * CAM) / (f.spotZ + 6)), 0, 0, Math.PI * 2);
+      ctx.ellipse(sk[0], sk[1], r, Math.max(0.6, (r * CAM) / (f.spotZ + 8)), 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (!T.flying) {
-      const bob = waterLevel(t, waves, f.spotZ + 6) * ps;
+      const bob = waterLevel(t, waves, f.spotZ + 8) * ps;
       ctx.fillStyle = C.tone(0.95, "#e8572a");
       ctx.beginPath();
       ctx.arc(sk[0], sk[1] - bob, Math.max(0.8, 0.07 * ps), 0, Math.PI * 2);
@@ -671,29 +637,32 @@
 
   // ---- public ---------------------------------------------------------------------------------------------
 
+  // The pier behind the figures: water at the piles, the structure, the fisherman behind the near rail, the
+  // lamps. The piles on the sand come later, sorted with the figures (near).
   function draw(ctx, P, t, waves) {
     const C = layers(P, t);
-    // The feet of the piles and the reflections go first: the cached structure covers whatever is behind it.
+    frame.C = C;
+    frame.P = P;
+    frame.t = t;
+    frame.waves = waves;
     drawWater(ctx, P, C, t, waves);
-    drawReflections(ctx, P, C, t);
+    drawReflections(ctx, C, t);
     paintLayer(ctx, "back", C);
-    const onStair = fisher && fisher.pos[2] < M.start + 0.1;
-    if (!onStair) drawFisherman(ctx, C, P, t, waves);
+    drawFisherman(ctx, C, P, t, waves);
     paintLayer(ctx, "front", C);
-    if (onStair) drawFisherman(ctx, C, P, t, waves);
-    stairRail(ctx, C, M.stairX + M.stairWidth / 2, 0.95);
-    drawLights(ctx, C, t);
+    drawLights(ctx, C);
   }
 
   FM.pier = {
     METERS: M,
-    BENTS, // the Z of every row of piles, root first
+    BENTS, // the Z of every row of piles
     END,
     project,
-    // The deck under the fisherman's feet, and the root on the sand (for tests and other layers).
     deckAt: (X, Z) => project(X, M.deck, Z),
-    rootOnSand: () => project(CENTER, 0, M.start),
     draw,
+    drawShade,
+    // The piles standing on the sand in the frame: [{ id, x, y, r, X, Z, draw(ctx) }].
+    near: () => VISIBLE_NEAR,
     fisherman: {
       arrive,
       leave,
