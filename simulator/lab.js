@@ -91,7 +91,7 @@
     seen.add(m.id);
     const list = $("lab-chat");
     const li = el("li", m.bot ? "bot" : "");
-    const name = m.bot ? "DiluxOne FM" : m.author;
+    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
@@ -122,6 +122,7 @@
     if (s.lastReport && s.lastReport.round) parts.push(`Ronda ${s.lastReport.round}`);
     parts.push(s.running ? "Claude está decidiendo…" : `próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`);
     $("lab-status").textContent = parts.join(" · ");
+    $("lab-pace").textContent = app.paceLine(s.pace);
     const badges = $("lab-badges");
     badges.replaceChildren();
     const b = s.brain;
@@ -316,10 +317,8 @@
         : `Automático: ahora está ${stateLabel}. Deciden las rondas del chat y, sin Claude, el autopiloto. Si tocás un estado, pasa a mano.`,
     );
     markChips($("states"), e.state, e.manual);
-    for (const b of $("actions").querySelectorAll("button")) {
-      const note = actionNote(b.dataset.action);
-      b.querySelector(".note").textContent = note;
-    }
+    // Only the action buttons carry a note (the routines next to them do not).
+    for (const span of $("actions").querySelectorAll("button .note")) span.textContent = actionNote(span.closest("button").dataset.action);
     const m = s.music;
     const cat = app.state.config.catalog;
     const playing = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]} · ${bpmText(m.genre, m.bpm)}`;
@@ -575,7 +574,7 @@
       renderVisits();
       renderScene();
     });
-    for (const evt of ["report", "brain", "settings", "tick"]) app.on(evt, () => app.isLab() && renderStatus());
+    for (const evt of ["report", "brain", "settings", "tick", "pace"]) app.on(evt, () => app.isLab() && renderStatus());
     app.on("reset", reset);
   }
 

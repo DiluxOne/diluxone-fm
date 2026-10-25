@@ -1,0 +1,205 @@
+// Boots the whole radio for a spec: the scene server, the round controller and the control center, in production
+// mode (npm run control) wired to the fake YouTube, or in development mode (npm run dev). The brain is the fake
+// `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export const ROOT = path.join(__dirname, "..");
+export const REAL_BRAIN = process.env.FM_E2E_REAL_BRAIN === "1";
+const BIN = path.join(ROOT, "e2e", "bin");
+
+export type Mode = "production" | "development";
+export type BrainMode = "ok" | "fail" | "usage-limit";
+
+const DEFAULT_SETTINGS = {
+  version: 1,
+  brain: { enabled: true, schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] }, override: null },
+  // Rounds only when a test asks for one (POST /api/round-now): the timer is an hour away.
+  rounds: { roundSeconds: 3600, maxPerHour: 720, repliesPerDay: 400 },
+  onScreen: { greetings: true, kind: true, dedications: false },
+  moderation: { blockedAuthors: [], blockedWords: [] },
+};
+
+let nextBase = Number(process.env.FM_E2E_PORT_BASE || 8400);
+
+export type Stack = Awaited<ReturnType<typeof startStack>>;
+
+// `seed` writes into the data directory before anything starts (what a radio that ran before left behind).
+export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
+  const base = nextBase;
+  nextBase += 10;
+  const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3 };
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
+  const brainDir = path.join(dataDir, "fake-claude");
+  fs.mkdirSync(brainDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+  seed?.(dataDir);
+  const logs: string[] = [];
+  const children: ChildProcess[] = [];
+
+  function run(name: string, args: string[], env: Record<string, string>) {
+    // Each entry point picks its own mode; an inherited FM_MODE would make one of them refuse to start.
+    const merged: Record<string, string | undefined> = { ...process.env, ...env };
+    delete merged.FM_MODE;
+    // Its own process group: stopping it also stops what it spawned (npm run control starts the scene server).
+    const child = spawn(process.execPath, args, { cwd: ROOT, env: merged, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const keep = (d: Buffer) => logs.push(...d.toString().split("\n").filter(Boolean).map((l) => `[${name}] ${l}`));
+    child.stdout!.on("data", keep);
+    child.stderr!.on("data", keep);
+    children.push(child);
+    return child;
+  }
+
+  // The fake CLI is spawned like the real one; production's API billing needs a key, which only the fake sees.
+  // A process that does not come up fails the spec with its own output, not just a timeout.
+  const started = (url: string) =>
+    waitFor(url).catch((err: Error) => {
+      for (const child of children) killGroup(child, "SIGKILL");
+      throw new Error(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`);
+    });
+
+  const brainEnv: Record<string, string> = REAL_BRAIN
+    ? {}
+    : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: "e2e-fake-key-never-sent" };
+  const env: Record<string, string> = { FM_SCENE_PORT: String(ports.scene), FM_WS_PORT: String(ports.ws), FM_DATA_DIR: dataDir, ...brainEnv };
+
+  if (mode === "production") {
+    run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--polling", "200"], {});
+    await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
+    run("control", ["controller/control.ts"], {
+      ...env,
+      FM_CONTROL_PORT: String(ports.control),
+      // No Cloudflare Access here: the tests come in through the audited emergency door (loopback, no CF headers).
+      FM_ALLOW_LOCAL: "1",
+      YT_CLIENT_ID: "fake-client",
+      YT_CLIENT_SECRET: "fake-secret",
+      YT_REFRESH_TOKEN: "fake-refresh",
+      YT_QUOTA_PER_DAY: "100000000", // polling follows the fake's 200 ms, not the daily pacing
+      FM_YOUTUBE_API_BASE: `http://127.0.0.1:${ports.youtube}/youtube/v3`,
+      FM_YOUTUBE_TOKEN_URL: `http://127.0.0.1:${ports.youtube}/token`,
+    });
+  } else {
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600" });
+  }
+  const controlUrl = `http://127.0.0.1:${ports.control}`;
+  await started(`${controlUrl}/api/config`);
+
+  const youtube = `http://127.0.0.1:${ports.youtube}/__fake`;
+  async function api(method: string, url: string, body?: unknown) {
+    const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+    const text = await res.text();
+    let data: any = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+    return { status: res.status, data };
+  }
+
+  const stack = {
+    mode,
+    ports,
+    dataDir,
+    controlUrl,
+    // The scene as the VM's Chromium opens it, pointed at this stack's WebSocket.
+    sceneUrl: `http://127.0.0.1:${ports.scene}/?ws=${encodeURIComponent(`ws://127.0.0.1:${ports.ws}`)}`,
+    logs,
+    get: (p: string) => api("GET", `${controlUrl}${p}`),
+    post: (p: string, body?: unknown) => api("POST", `${controlUrl}${p}`, body ?? {}),
+    config: async () => (await api("GET", `${controlUrl}/api/config`)).data,
+
+    // The first event of the control center's stream: chat history, round reports, activity and state.
+    async hello(): Promise<any> {
+      const controller = new AbortController();
+      const res = await fetch(`${controlUrl}/api/events`, { signal: controller.signal });
+      const reader = res.body!.getReader();
+      let text = "";
+      while (!text.includes("\n\n")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        text += Buffer.from(value!).toString();
+      }
+      controller.abort();
+      const data = text.split("\n").find((l) => l.startsWith("data: "))!;
+      return JSON.parse(data.slice(6));
+    },
+
+    // Runs a round now and returns its report.
+    async round(): Promise<any> {
+      const before = (await stack.hello()).reports.length;
+      await stack.post("/api/round-now");
+      let reports: any[] = [];
+      await until(async () => (reports = (await stack.hello()).reports).length > before, REAL_BRAIN ? 90_000 : 15_000);
+      return reports.at(-1);
+    },
+
+    // Viewers writing: in production through the fake YouTube (and read back by the controller), in development
+    // through the dev center's emulated chat.
+    async chat(messages: { author: string; text: string }[]) {
+      if (mode === "production") {
+        const before = (await stack.config()).youtube?.received ?? 0;
+        await api("POST", `${youtube}/messages`, { messages });
+        await until(async () => ((await stack.config()).youtube?.received ?? 0) >= before + messages.length);
+      } else {
+        for (const m of messages) await stack.post("/api/messages", m);
+      }
+    },
+    youtube: {
+      posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string }[],
+      stats: async () => (await api("GET", `${youtube}/stats`)).data,
+      fail: (mode: string, times = 1) => api("POST", `${youtube}/fail`, { mode, times }),
+      endBroadcast: () => api("POST", `${youtube}/end-broadcast`),
+      startBroadcast: () => api("POST", `${youtube}/start-broadcast`),
+    },
+
+    // The fake brain: what it answers, and every round input it received (the composer's calls are left out).
+    brain: {
+      set(m: BrainMode) {
+        fs.writeFileSync(path.join(brainDir, "mode"), m);
+      },
+      calls(): any[] {
+        const file = path.join(brainDir, "calls.jsonl");
+        const all = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).input) : [];
+        return all.filter((input) => Array.isArray(input?.messages));
+      },
+    },
+
+    async stop() {
+      for (const child of [...children].reverse()) killGroup(child, "SIGTERM");
+      await new Promise((r) => setTimeout(r, 300));
+      for (const child of children) killGroup(child, "SIGKILL");
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    },
+  };
+  return stack;
+}
+
+function killGroup(child: ChildProcess, signal: NodeJS.Signals) {
+  try {
+    if (child.pid) process.kill(-child.pid, signal);
+  } catch {
+    // Already gone.
+  }
+}
+
+export async function until(check: () => boolean | Promise<boolean>, ms = 10_000, every = 100) {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() > end) throw new Error(`timed out after ${ms} ms`);
+    await new Promise((r) => setTimeout(r, every));
+  }
+}
+
+async function waitFor(url: string, ms = 20_000) {
+  await until(async () => {
+    try {
+      return (await fetch(url)).ok;
+    } catch {
+      return false;
+    }
+  }, ms);
+}

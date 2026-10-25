@@ -30,12 +30,12 @@
       <a href="#/claude" data-page="claude">Claude</a>
       <a href="#/pantalla" data-page="pantalla">En pantalla</a>
       <a href="#/moderacion" data-page="moderacion">Moderación</a>
+      <a href="#/pedidos" data-page="pedidos">Pedidos sin cubrir</a>
       <div class="sep" role="separator"></div>
       <a href="#/seguridad" data-page="seguridad">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
       <a href="#/registros" data-page="registros">Registros</a>
       <a href="#/resumen" data-page="resumen">Resumen</a>
       <a href="#/costos" data-page="costos" class="sub">Costos</a>
-      <a href="#/sin-cubrir" data-page="sin-cubrir" class="sub">Pedidos sin cubrir</a>
       <div class="sep" role="separator"></div>
       <a href="#/configuracion" data-page="configuracion">Configuración</a>
     </nav>
@@ -63,7 +63,7 @@
           </div>
         </div>
         <div id="monitor-split" class="split">
-          <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe></div>
+          <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor).</p></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head">Chat en vivo <span id="monitor-chat-source" class="muted"></span></div>
@@ -102,23 +102,40 @@
           </div>
           <div class="card">
             <h2>Rondas</h2>
+            <p id="pace-now" class="pace" aria-live="polite"></p>
             <div class="form-row">
               <div class="field">
-                <label for="round-seconds">Una ronda cada</label>
+                <label for="round-seconds">Una ronda cada (normal)</label>
                 <select id="round-seconds" class="select">
                   <option value="30">30 segundos</option>
                   <option value="60">1 minuto</option>
+                  <option value="120">2 minutos</option>
                   <option value="180">3 minutos (al aire)</option>
                   <option value="300">5 minutos</option>
                   <option value="600">10 minutos</option>
                 </select>
               </div>
               <div class="field">
+                <label for="min-seconds">Lo más seguido</label>
+                <select id="min-seconds" class="select">
+                  <option value="30">30 segundos</option>
+                  <option value="45">45 segundos</option>
+                  <option value="60">1 minuto (al aire)</option>
+                  <option value="90">1 minuto y medio</option>
+                  <option value="120">2 minutos</option>
+                </select>
+              </div>
+            </div>
+            <label class="check"><input id="rounds-adaptive" type="checkbox"> <span><b>Adaptar al tráfico</b><br><span class="muted">Con mucha gente pidiendo, las rondas se acercan hasta "lo más seguido"; con poca, vuelven a lo normal.</span></span></label>
+            <label class="check"><input id="rounds-early" type="checkbox"> <span><b>Ronda anticipada ante avalanchas</b><br><span class="muted">Si de golpe piden 20 personas o más en 30 segundos, la ronda se adelanta (nunca antes de "lo más seguido").</span></span></label>
+            <div class="form-row">
+              <div class="field">
                 <label for="max-per-hour">Tope por hora</label>
                 <select id="max-per-hour" class="select">
+                  <option value="auto">Automático</option>
                   <option value="6">6</option>
                   <option value="12">12</option>
-                  <option value="20">20 (al aire)</option>
+                  <option value="20">20</option>
                   <option value="60">60</option>
                   <option value="120">120</option>
                 </select>
@@ -128,6 +145,7 @@
                 <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
               </div>
             </div>
+            <p id="max-per-hour-note" class="muted"></p>
           </div>
           <div class="card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
@@ -150,13 +168,14 @@
             <h2>Cuenta: cómo se paga Claude</h2>
             <span id="account-now" class="badge"></span>
           </div>
+          <p id="account-engine"></p>
           <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
-            <button type="button" class="choice" role="radio" data-billing="subscription">
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="subscription">
               <b>Tu suscripción</b>
               <span>Claude usa tu plan (Pro o Max). No se paga por token: cada ronda consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
               <span class="cred" data-cred="subscription"></span>
             </button>
-            <button type="button" class="choice" role="radio" data-billing="api">
+            <button type="button" class="choice" role="radio" aria-checked="false" data-billing="api">
               <b>API (pago por uso)</b>
               <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada ronda cuesta: mirá Costos y poné un presupuesto.</span>
               <span class="cred" data-cred="api"></span>
@@ -226,26 +245,26 @@
         <p id="moderation-saved" class="muted" aria-live="polite"></p>
       </section>
 
-      <!-- Seguridad -->
-      <!-- Pedidos sin cubrir -->
-      <section class="page" data-page="sin-cubrir" hidden>
+      <!-- Pedidos sin cubrir: what the audience asks for that the radio cannot do yet (the understanding agent's API) -->
+      <section class="page" data-page="pedidos" hidden>
         <div class="page-head">
           <div>
             <h1>Pedidos sin cubrir</h1>
-            <p class="lead">Artistas, temas y estilos que pidieron y no tenemos, con lo que sonó en su lugar. Los conteos y ejemplos se borran a los 30 días; lo que pasás al backlog queda (solo el nombre y el total).</p>
+            <p class="lead">Lo que el público pide y la radio todavía no sabe hacer, agrupado y contado: ideas para lo próximo. Los conteos y ejemplos se borran a los 30 días; lo que pasás al backlog queda (solo el nombre y el total).</p>
           </div>
-          <button id="uncovered-csv" class="btn" type="button">Exportar CSV</button>
+          <button id="pedidos-csv" class="btn" type="button">Exportar CSV</button>
         </div>
-        <form id="uncovered-filters" class="card form-row">
-          <div class="field"><label for="unc-from">Desde</label><input id="unc-from" class="input" type="date"></div>
-          <div class="field"><label for="unc-to">Hasta</label><input id="unc-to" class="input" type="date"></div>
+        <form id="pedidos-filters" class="card form-row">
+          <div class="field"><label for="ped-from">Desde</label><input id="ped-from" class="input" type="date"></div>
+          <div class="field"><label for="ped-to">Hasta</label><input id="ped-to" class="input" type="date"></div>
           <button class="btn primary" type="submit">Filtrar</button>
         </form>
-        <div id="uncovered-table" class="card"></div>
+        <div id="pedidos-body" class="card"></div>
         <h2>Backlog del catálogo</h2>
-        <div id="backlog-table" class="card"></div>
+        <div id="backlog-body" class="card"></div>
       </section>
 
+      <!-- Seguridad -->
       <section class="page" data-page="seguridad" hidden>
         <div class="page-head">
           <div>
@@ -261,11 +280,6 @@
             <label for="sec-type">Tipo</label>
             <select id="sec-type" class="select">
               <option value="">Todos</option>
-              <option value="manipulation">Intento de manipular a Claude</option>
-              <option value="spam">Spam o links</option>
-              <option value="blocked">Usuario o palabra bloqueada</option>
-              <option value="access">Acceso al centro de control</option>
-              <option value="settings">Cambio de ajustes</option>
             </select>
           </div>
           <div class="field">
@@ -299,7 +313,7 @@
             <label for="rnd-outcome">Resultado</label>
             <select id="rnd-outcome" class="select">
               <option value="">Todos</option>
-              <option value="decided">Claude decidió</option>
+              <option value="ok">Claude decidió</option>
               <option value="skipped">Salteadas</option>
               <option value="error">Con error</option>
             </select>
@@ -398,7 +412,18 @@
         </div>
         <div class="grid-2">
           <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl></div>
-          <div class="card"><h2>Retención de datos</h2><div id="config-retention"></div></div>
+          <div class="card">
+            <h2>Retención de datos</h2>
+            <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
+            <div class="form-row">
+              <div class="field"><label for="ret-rounds">Rondas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
+              <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
+              <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
+            </div>
+            <div class="btn-row"><button id="retention-save" class="btn primary" type="button">Guardar retención</button></div>
+            <h3>Base de datos</h3>
+            <dl id="config-storage" class="kv"></dl>
+          </div>
         </div>
       </section>
     </main>
@@ -427,7 +452,7 @@
     </div>
 
     <div class="statusbar">
-      <div id="lab-status" class="status">Conectando…</div>
+      <div class="status-col"><div id="lab-status" class="status">Conectando…</div><div id="lab-pace" class="pace"></div></div>
       <div id="lab-badges" class="badges"></div>
       <button id="round-now" class="btn primary" type="button">Ronda ahora</button>
       <button id="brain-down" class="btn" type="button" aria-pressed="false" title="Claude falla a propósito: después de 3 rondas, autopiloto con siesta">Simular caída de Claude</button>
