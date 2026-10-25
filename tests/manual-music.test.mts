@@ -68,7 +68,9 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     durationMs: 1,
     decision: { round: input.round, groups: [], scene: input.current_state.scene, music: { ...input.current_state.music, genre: "cumbia", vibe: "upbeat" }, track_title: "Cumbia", screen: "cumbia", chat_reply: null },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  // Claude composes even with a quiet chat here (the cost guard has its own test).
+  const musicSettings = () => ({ ...MUSIC_DEFAULTS, claudeOnlyWithChat: false });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const scene = await fakeScene(PORT);
@@ -76,16 +78,17 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     await settle();
     // The A mano choice, as the dev center sends it (POST /api/dev → setManualMusic).
     controller.setManualMusic({ genre: "reggae", vibe: "night", bpm: 94 });
-    assert.deepEqual(controller.music(), { manual: true, genre: "reggae", vibe: "night", bpm: 94 });
+    // The bpm asked for lands inside reggae's range.
+    assert.deepEqual(controller.music(), { manual: true, genre: "reggae", vibe: "night", bpm: 80 });
     const ok = await until(() => scene.playing?.genre === "reggae", 3000);
     assert.ok(ok, "the scene plays a reggae sheet within 3 s");
-    assert.deepEqual(scene.messages.find((m) => m.type === "dev"), { type: "dev", command: "music", genre: "reggae", vibe: "night", bpm: 94 });
+    assert.deepEqual(scene.messages.find((m) => m.type === "dev"), { type: "dev", command: "music", genre: "reggae", vibe: "night", bpm: 80 });
     // What the composer was asked, and what Claude got: reggae de noche, inside reggae's tempo.
     assert.equal(asked.at(-1).genre, "reggae");
     assert.equal(asked.at(-1).vibe, "night");
     assert.equal(inputs.at(-1).genre, "reggae");
     assert.equal(inputs.at(-1).vibe, "night");
-    assert.equal(inputs.at(-1).bpm, 78);
+    assert.equal(inputs.at(-1).bpm, 80);
     assert.equal(scene.playing.vibe, "night");
     // The scene told the controller the track started.
     await until(() => results.length > 0, 1000);
@@ -141,6 +144,30 @@ test("setManualMusic is development only", async () => {
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
   try {
     assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
+  } finally {
+    controller.close();
+  }
+});
+
+test("cost guard: Claude composes only after a chat message in the last minutes, or when the control center asks", async () => {
+  const chat = new SimulatedChat();
+  const claude: boolean[] = [];
+  const composer = {
+    history: () => [],
+    compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => (claude.push(Boolean(o?.claude)), { sheet: sheets.generate({ ...ctx, minutes: 4, seed: claude.length }), source: "procedural" as const, durationMs: 0 }),
+  };
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 3, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  try {
+    await until(() => claude.length === 1, 1000);
+    assert.equal(claude[0], false, "nobody in the chat: the generator writes it");
+    controller.composeNow();
+    await until(() => claude.length === 2, 1000);
+    assert.equal(claude[1], true, "asked from the control center");
+    chat.post("@ana", "hola");
+    await settle();
+    controller.composeNow();
+    await until(() => claude.length === 3, 1000);
+    assert.equal(claude[2], true);
   } finally {
     controller.close();
   }

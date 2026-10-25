@@ -9,13 +9,18 @@ import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog } from "./security.ts";
 import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
-import { AuditRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
+import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
+import type { Billing } from "./engine-settings.ts";
+import type { Settings } from "./settings.ts";
+import { AuditRepo, CallsRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
 export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
 
 export type Retention = { roundsDays: number; securityDays: number; auditDays: number };
+// YouTube API Services: anything derived from the chat is kept at most 30 days, whatever the rounds window.
+export const CHAT_DERIVED_DAYS = 30;
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
 const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
@@ -111,6 +116,7 @@ export class Storage {
   #rounds: RoundsRepo;
   #audit: AuditRepo;
   #daily: DailyRepo;
+  #calls: CallsRepo;
   #lastBackup: Backup | null = null;
 
   private constructor(file: string, db: Db) {
@@ -120,6 +126,7 @@ export class Storage {
     this.#rounds = new RoundsRepo(db);
     this.#audit = new AuditRepo(db);
     this.#daily = new DailyRepo(db);
+    this.#calls = new CallsRepo(db);
   }
 
   static open(file: string): Storage {
@@ -268,6 +275,24 @@ export class Storage {
     return imported;
   }
 
+  // ---- Claude calls and costs ----------------------------------------------------------------------
+
+  recordCall(c: Omit<CallRow, "day">): number {
+    return this.#calls.insert({ ...c, day: argentinaDate(c.at), ok: c.ok ? 1 : 0, usageLimit: c.usageLimit ? 1 : 0 });
+  }
+
+  calls(window: { startMs: number; endMs: number }): CallRow[] {
+    return this.#calls.between(window).map((r) => ({
+      at: r.at, day: r.day, kind: r.kind, model: r.model, engine: r.engine, billing: r.billing, durationMs: r.duration_ms,
+      inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheCreationTokens: r.cache_creation_tokens,
+      costUsd: r.cost_usd, ok: Boolean(r.ok), usageLimit: Boolean(r.usage_limit),
+    }));
+  }
+
+  costs(q: { from?: string; to?: string; month?: string }, settings: Settings, billing: Billing, now = Date.now()): CostsReport {
+    return computeCosts(this, settings, billing, q, now);
+  }
+
   // ---- admin audit -----------------------------------------------------------------------------------
 
   audit(e: AuditEntry): AuditRow {
@@ -300,14 +325,19 @@ export class Storage {
 
   // ---- retention, size and backups -------------------------------------------------------------------
 
-  // Deletes what is older than each window (whole Argentina days), gives the space back, and returns how many rows went.
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number } {
+  // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
+  // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
+  // and returns how many rows went (and how many lost their labels).
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
-      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)),
+      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
       security: this.security.deleteBefore(cutoff(retention.securityDays)),
       audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+      labels:
+        this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
+        this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
     };
     maintain(this.db);
     return removed;

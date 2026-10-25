@@ -8,6 +8,7 @@ import dev from "../scene/dev.js";
 import { runBench, type BenchOptions } from "./bench.ts";
 import { createConfiguredBrain, type Brain } from "./brain.ts";
 import { SimulatedChat } from "./chat.ts";
+import { createAdminGuard } from "./admin-guard.ts";
 import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
@@ -77,7 +78,7 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
@@ -87,7 +88,12 @@ let composing: { music: unknown; claude: boolean; at: number } | null = null;
 let bench: { running: boolean; result: unknown; error: string | null } = { running: false, result: null, error: null };
 const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions, composing, engine, apiKey: Boolean(env.ANTHROPIC_API_KEY), bench });
 
+// Development: no Access, but the same headers, limits, CSRF checks and audit ("dev-local") as production.
+const guard = createAdminGuard({ mode, storage, frameOrigins: [`http://127.0.0.1:${scenePort}`, `http://localhost:${scenePort}`] });
+
 const control = startControlServer({
+  // The Cuenta page changes the billing through the same engine settings as Laboratorio.
+  engine: { get: () => engine, set: (next) => (engine = next) },
   mode,
   host: HOST,
   port: simPort,
@@ -96,6 +102,7 @@ const control = startControlServer({
   controller,
   usage,
   storage,
+  guard,
   chat,
   chatInfo: { source: "simulated", connected: true },
   extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),

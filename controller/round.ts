@@ -2,6 +2,7 @@
 // validate, apply to the scene and reply once.
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
+import genres from "../scene/genres.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
@@ -62,6 +63,7 @@ export type RoundReport = {
   usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
+  normalized?: string[]; // what the api engine trimmed to the schema's limits
   mode: SceneStatus;
 };
 
@@ -97,7 +99,7 @@ export const SECURITY_EXCERPT_MAX = 200;
 
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
-  music: Music = { genre: "bossa", vibe: "chill", bpm: 84 };
+  music: Music = { genre: "bossa", vibe: "chill", bpm: genres.get("bossa").vibes.chill.bpm };
   track = { number: 1, title: "Estelita persigue la espuma" };
 
   #deps: RoundDeps;
@@ -233,7 +235,7 @@ export class RoundRunner extends EventEmitter {
     };
 
     const result = await this.#deps.brain(input);
-    const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }) };
+    const spent = { round, input, brainMs: result.durationMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
     if (!result.ok) return this.#fail({ ...base, ...spent, ...(result.usageLimit && { usageLimit: true }) }, [result.error], result.usageLimit);
 
     const check = validateDecision(result.decision, { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) });

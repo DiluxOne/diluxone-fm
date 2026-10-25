@@ -1,16 +1,18 @@
-// Scene catalog. It mirrors schema/round.schema.json; a test keeps them in sync.
+// Scene catalog. It mirrors schema/round.schema.json; a test keeps them in sync. The genres come from the
+// presets (scene/genres.js).
 (function (root, factory) {
-  const mod = factory();
-  if (typeof module === "object" && module.exports) module.exports = mod;
+  const isNode = typeof module === "object" && module.exports;
+  const mod = factory(isNode ? require("./genres.js") : root.FM.genres);
+  if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).catalog = mod;
-})(typeof self !== "undefined" ? self : this, function () {
+})(typeof self !== "undefined" ? self : this, function (genres) {
   return {
     ESTELITA: ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"],
     TIMES_OF_DAY: ["auto", "day", "dusk", "night"],
-    GENRES: ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"],
+    GENRES: genres.ORDER,
     VIBES: ["chill", "upbeat", "night"],
     // What people read on screen and write in the chat.
-    GENRE_LABELS: { lofi: "lofi", bossa: "bossa", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz" },
+    GENRE_LABELS: Object.fromEntries(genres.ORDER.map((id) => [id, genres.get(id).name])),
     VIBE_LABELS: { chill: "tranqui", upbeat: "arriba", night: "de noche" },
     BPM_MIN: 60,
     BPM_MAX: 110,

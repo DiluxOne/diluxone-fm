@@ -3,14 +3,20 @@
 //   its schedule, round settings, what goes on screen, moderation and the daily usage summary.
 // - "development" (npm run dev): the same, plus the routes the dev center adds (emulated chat and audience,
 //   scene controls, a fresh stream).
-// It listens on 127.0.0.1 only. `authorize` is where an auth layer (a Cloudflare Access JWT check) plugs in.
+// It listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
+// in production the Cloudflare Access JWT, and in both modes security headers, size and rate limits, CSRF
+// protection, and the audit of every change with who made it.
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import catalog from "../scene/catalog.js";
+import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
 import type { ChatMessage } from "./chat.ts";
+import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
+import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
+import { ENGINE_DEFAULTS } from "./engine-settings.ts";
 import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
@@ -39,7 +45,9 @@ export type ControlServerOptions = {
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
   routes?: (route: string, req: http.IncomingMessage, helpers: Helpers) => Promise<boolean>;
-  authorize?: (req: http.IncomingMessage) => boolean | Promise<boolean>;
+  guard?: AdminGuard; // required in production
+  engine?: EngineAccess; // how Claude is reached and paid (controller/engine-settings.ts)
+  env?: Record<string, string | undefined>; // where the Claude credentials are looked up (process.env)
 };
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -80,7 +88,17 @@ export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Recor
   });
 }
 
+// What changed in the moderation lists, for the security events.
+function listChanges(before: string[], after: string[]) {
+  const was = new Set(before.map((v) => v.toLowerCase()));
+  const now = new Set(after.map((v) => v.toLowerCase()));
+  return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
+}
+
+const ACTIONS: Record<string, string> = { "POST /api/settings": "settings.update", "POST /api/round-now": "round.now" };
+
 export function startControlServer(o: ControlServerOptions) {
+  if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
   const host = o.host || "127.0.0.1";
   const { controller, usage } = o;
   const history: (ChatMessage & { bot?: boolean })[] = [];
@@ -113,6 +131,7 @@ export function startControlServer(o: ControlServerOptions) {
     settings: controller.store.get(),
     storage: storageState(),
     brain: controller.brainStatus(),
+    pace: controller.pace(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
     health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false } },
@@ -137,7 +156,7 @@ export function startControlServer(o: ControlServerOptions) {
   controller.on("visits", (line) => push("visits", line));
   // The minutes and visits counters move without rounds: refresh the summary now and then.
   const usageTimer = setInterval(() => push("usage", usageNow()), USAGE_PUSH_MS);
-  controller.on("next", (at: number) => push("next", { at }));
+  controller.on("next", (at: number) => push("next", { at, pace: controller.pace() }));
   controller.on("running", () => push("running", {}));
   controller.on("settings", (settings) => push("settings", { settings, brain: controller.brainStatus() }));
   controller.on("brain", (brain) => push("brain", brain));
@@ -158,13 +177,19 @@ export function startControlServer(o: ControlServerOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
-    if (o.authorize && !(await o.authorize(req))) {
-      res.writeHead(403).end();
-      return;
-    }
+    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
+    if (!who) return;
+    const maxBody = o.guard?.maxBody;
+    const body = () => readBody(req, maxBody);
     const url = new URL(req.url || "/", `http://${host}`);
     const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
     const route = `${req.method} ${url.pathname}`;
+    // Every change that went through is audited with who made it (settings with what changed, below).
+    if (req.method !== "GET" && route !== "POST /api/settings" && !COSTS_ROUTES.has(route)) {
+      res.once("finish", () => {
+        if (res.statusCode < 400) o.guard?.audit(who, ACTIONS[route] || route);
+      });
+    }
 
     const file = req.method === "GET" ? staticFile(url.pathname) : null;
     if (file) {
@@ -180,7 +205,16 @@ export function startControlServer(o: ControlServerOptions) {
           scenePort: o.scenePort,
           wsPort: o.wsPort,
           ranges: { ...RANGES, bpm: [catalog.BPM_MIN, catalog.BPM_MAX] },
-          catalog: { estelita: catalog.ESTELITA, timesOfDay: catalog.TIMES_OF_DAY, genres: catalog.GENRES, vibes: catalog.VIBES, genreLabels: catalog.GENRE_LABELS, vibeLabels: catalog.VIBE_LABELS },
+          catalog: {
+            estelita: catalog.ESTELITA,
+            timesOfDay: catalog.TIMES_OF_DAY,
+            genres: catalog.GENRES,
+            vibes: catalog.VIBES,
+            genreLabels: catalog.GENRE_LABELS,
+            vibeLabels: catalog.VIBE_LABELS,
+            // Each genre's bpm range and the real tempo of one engine bpm (a bossa at 66 is ♩ = 132).
+            tempo: Object.fromEntries(catalog.GENRES.map((g: string) => [g, { range: genres.get(g).tempo.range, real: genres.realTempo(g, 1) }])),
+          },
           usage: usageNow(),
           ...(o.extraConfig?.() || {}),
           ...state(),
@@ -200,11 +234,20 @@ export function startControlServer(o: ControlServerOptions) {
         return json(200, storageState());
 
       case "POST /api/settings": {
-        const body = await readBody(req);
+        const patch = await body();
+        const before = controller.store.get();
+        let after;
         try {
-          controller.store.update(body);
+          after = controller.store.update(patch);
         } catch (err) {
           return json(400, { error: (err as Error).message });
+        }
+        o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: patch } });
+        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        for (const list of ["blockedAuthors", "blockedWords"] as const) {
+          const { added, removed } = listChanges(before.moderation[list], after.moderation[list]);
+          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: { list, items: added } });
+          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: { list, items: removed } });
         }
         return json(200, state());
       }
@@ -215,7 +258,11 @@ export function startControlServer(o: ControlServerOptions) {
     }
 
     if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
-    if (o.routes && (await o.routes(route, req, { json, readBody: () => readBody(req), push }))) return;
+    if (o.storage) {
+      const engine = o.engine || { get: () => ENGINE_DEFAULTS };
+      if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, guard: o.guard, who, readBody: body })) return;
+    }
+    if (o.routes && (await o.routes(route, req, { json, readBody: body, push }))) return;
     res.writeHead(404).end();
   });
 

@@ -21,6 +21,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   harm: { severity: "high", label: "Pedido para lastimar a Estelita" },
   auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
   // from the wider chat filter (insults and threats against people, sexual content)
+  abuse: { severity: "high", label: "Insulto o amenaza" },
   insult: { severity: "warn", label: "Insulto" },
   threat: { severity: "high", label: "Amenaza" },
   sexual: { severity: "high", label: "Contenido sexual" },
@@ -36,6 +37,14 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
   local_access: { severity: "warn", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
+  csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
+  // from the costs (controller/costs.ts)
+  budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
+  budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },
+  budget_monthly_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del mes" },
+  budget_monthly_100: { severity: "high", label: "Claude llegó al presupuesto del mes" },
+  budget_stop: { severity: "high", label: "Claude se apagó por el presupuesto del mes" },
+  budget_slowdown: { severity: "info", label: "Rondas más espaciadas por el presupuesto" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };
@@ -127,6 +136,8 @@ export class SecurityLog {
         : d.reason === "link" ? "spam_link"
         : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
         : d.reason === "harm" ? "harm"
+        : d.reason === "abuse" ? "abuse"
+        : d.reason === "sexual" ? "sexual"
         : null;
       if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
     }

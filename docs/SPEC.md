@@ -27,7 +27,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
-| Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
+| Round | Every 180 s, shorter down to 60 s when the chat is busy (`controller/pace.ts`), only if there were valid messages. At most 3600 / the minimum per hour |
 | Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
@@ -127,8 +127,11 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per track with the form, the chords, a groove per section, the instruments, a motif and how to develop it, fills, surprises and the dynamics.
 
 - **Who writes the sheets**: with a controller, Claude as composer (section 5.1), or the controller's procedural generator when Claude is off, over its hourly cap, slow or wrong. Standalone (no WebSocket), the scene's own generator (`scene/sheet.js`, the same code). The engine always plays from a sheet.
-- **Parameters**: `genre`, `vibe` and `bpm` (60 to 110). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido". A sheet may nudge the tempo ±4 bpm.
-- **Genres** (`genre`, on screen in Spanish), each with at least 5 groove variants written as 16-step patterns (`scene/music.js`): `lofi` (swung boom-bap and lazy variants, vinyl crackle, Rhodes or piano, flute, vibes, kalimba), `bossa` (nylon-guitar comping, samba and ballad feels, upright bass, rim clave), `cumbia` (güiro, congas, bongos, cowbell, cumbia bass, accordion stabs and lead, sonidera, andina and romántica feels), `reggae` (one drop, steppers, rockers, dub, lovers rock; skank, melodica), `electronic` ("electrónica": house, deep, broken beat, downtempo, 2-step, ambient; pumping pad and bass, arpeggios), `jazz` (swing ride, brushes ballad, latin, hard bop, two-feel; walking bass, comping, sax, trumpet or vibes).
+- **Parameters**: `genre`, `vibe` and `bpm` (60 to 110, inside the genre's range). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido". A new genre or vibe starts at the preset's bpm for that vibe; within the same one the bpm moves at most 8 and stays in the range. A sheet may nudge the tempo ±4 bpm.
+- **Genre presets** (`presets/genres/<id>.json`, validated by `presets/genre.schema.json`; `presets/genres/index.json` says which are enabled and which genres we do not play yet stand in for which). One file per genre holds everything about it: name, meter, tempo range and typical bpm per vibe, swing, the grooves (percussion lanes, bass and comp lines, organ bubble, arpeggio), fills, the defining lanes, the kick, the genre's touches (`fx`: crackle, hi-hat triplets, dub throws, sidechain), harmony (allowed modes, mode per vibe, colors, the bible's progressions for the composer, the generator's progressions, chord color), the instrument allow-list, melody (range, cells, how sparse), surprises, keywords and the artists people name. They come from the research bible in `docs/music/research/` (`genres.json`, `genres.md`, `SOURCES.md`, `legal-musica.md`), and each preset says which bible preset it ports (`research`). `node scripts/build-genres.js` builds from them `scene/genre-data.js` (read through `scene/genres.js` by the scene and the controller), the genre enums of both schemas and the catalog block of `prompts/round.md`; a test fails if any of them is out of date.
+- **Tempo**: the engine's bpm counts the preset's `meter.engineBeat`. Bossa counts half notes, so engine 60–76 is real bossa at ♩ = 120–152 with the clave over one engine bar; the chat prompt and the dev center show the real tempo ("66 BPM (♩ = 132)").
+- **Genres** (`genre`, on screen in Spanish): `lofi` (lofi hip hop: swung boom-bap and lazy variants, vinyl crackle), `bossa` (bossa nova: batida with the thumb, bossa clave on the rim, surdo kick, upright), `cumbia` (cumbia argentina: güiro "ch-chiki", congas, bongos, cowbell, accordion), `reggae` (roots: one drop, rockers, steppers, dub, lovers rock; straight skank and organ bubble over swung sixteenths), `electronic` ("electrónica", chill house: pumping pad and bass, arpeggios), `jazz` (swing ride, brushes, a straight latin groove, walking bass).
+- **Grid tokens**: drums `x` accent, `o` normal, `.` ghost, `-` rest. Bass `R` root, `2`–`8` chord degrees, `a` chromatic approach, `d` diatonic approach, `N` the next chord's root played early, `~` hold, `-` rest, or `walk`. Comp `X` long chord, `x` short chord, `b` the low note alone, `m` a muted chop, `~` hold, `-` rest.
 - **Instruments**: real CC0 multisamples in `scene/samples/` (VSCO 2 CE and VCSL by Versilian Studios: upright piano, vibraphone, marimba, flute, clarinet, muted trumpet, tenor sax, contrabass pizzicato, harp, kalimba, and the percussion: hi-hat, snare, ride, crash, congas, bongos, güiro, claves, cowbell, claps, shaker, tambourine, cajón), about 2 MB of mono OGG built by `scripts/build-samples.js`. `scene/samples/INVENTORY.json` records every file's license, author, pinned source URL and checksums (the evidence against a false Content ID claim); a test keeps it complete and CC0-only. They load in the background: until an instrument is ready its synth plays. Synths stay where they sound better: kick, basses other than the upright, pads, organ, accordion, melodica, Rhodes, nylon guitar (Karplus-Strong).
 - **Playing a sheet**: chords voice-led per bar; the groove per section, half or double time when a surprise asks; a fill on the last bar of a section with `fill` and a crash into the next one when the energy is up; `stop_time` (only the downbeat) and `drum_break` (drums alone) bars; `key_up`/`key_down` move everything a whole step from that bar on. The melody develops the motif per section (`motif`, `answer`, `vary`, `sequence_up`/`down`, `invert`, `rhythm_shift`, `solo` over the chords, `rest`), snapped to chord tones on strong beats. Section energy drives velocities, which layers play and the brightness. Humanized timing and velocity. When the form ends before the next sheet arrives, the body loops with the motif varied.
 - **Vibes** (`vibe`): `chill` ("tranqui"), `upbeat` ("arriba": brighter, more energy), `night` ("de noche": darker, more reverb); a vibe change applies inside the current track on the next bar.
@@ -190,15 +193,27 @@ Node.js 20+ with TypeScript. Modules:
   `harm`, `abuse` and `sexual` are strikes: the third in an Argentina day adds the author to the blocked list. Those three and `manipulation` are security events. `RoundDeps.recordSecurityEvent` receives each one once (time, reason, author, an excerpt of up to 200 characters), and the store keeps them 30 days. The daily summary counts every reason under `filteredBy`.
 
   The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
-- `round.ts`: every `ROUND_SECONDS` (180) gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
+- `pace.ts`: how often rounds run (below).
+- `round.ts`: every round gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
 - `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.
+
+**Round interval** (`controller/pace.ts`, settings `rounds`):
+
+- `roundSeconds` (180) is the default interval and `minSeconds` (60) the shortest; 30 ≤ min ≤ default ≤ 600.
+- With `adaptive` (on), the interval follows the traffic: distinct requesters per minute over the last two minutes, greetings left out. Under 5 a minute → the default; 5–15 → 120 s; 15–30 → 90 s; 30 or more → the minimum. Each step is clamped to [min, default].
+- A shorter interval applies at once; a longer one only after 3 rounds in a row ask for it. A new default from the settings applies at once.
+- With `earlyRound` (on), 20 or more distinct requesters arriving within 30 s (and after the last round) bring the round forward, never sooner than the minimum after the last one.
+- The hourly cap is 3600 / the minimum (3600 / the default with `adaptive` off), unless `maxPerHour` sets a lower one (`null`: none by hand).
+- Past 80% of the daily or monthly budget (4.8), the interval goes back to the default and early rounds stop; a `budget_slowdown` event is recorded once a day.
+- `next_round` always carries the real time left. The control state has `pace`: `{ seconds, reason, perMinute, stretched, early, nextAt, hourlyCap, settings }`, the reason in Spanish (`"cada 60 s · 38 personas pidiendo por minuto"`, `"cada 180 s · fijo"`, `"ronda anticipada · mucha gente pidiendo a la vez"`); the `next` event carries it too.
+- Settings files from before this have their interval brought into 30–600 s, and the old default cap of 20 an hour becomes the derived one.
 - `validation.ts`: validates with ajv against `schema/round.schema.json` and also:
   - `bpm` does not change more than 8 from the current value;
   - `waves` does not change more than 0.3 from the current value;
   - `screen` and `chat_reply` have no URLs, no `@` that are not among the round's authors, and stay within the maximum length.
   If anything fails, the round is discarded, logged, and the scene stays as it is.
 - `audience.ts`: shrinks the round for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
-- `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour: 6 to 12 `bossa`/`lofi` `chill` at 78 bpm; 12 to 18:30 `cumbia`/`reggae` `upbeat` at 94; 18:30 to 20:30 `jazz`/`bossa` `chill` at 82; the rest `lofi`/`electronic` `night` at 72. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
+- `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour, each at its preset's bpm for the vibe: 6 to 12 `bossa`/`lofi` `chill`; 12 to 18:30 `cumbia`/`reggae` `upbeat`; 18:30 to 20:30 `jazz`/`bossa` `chill`; the rest `lofi`/`electronic` `night`. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
@@ -223,6 +238,12 @@ FM_SCENE_PORT=8080
 FM_MODE=production
 FM_DATA_DIR=/var/lib/diluxone
 FM_SPAWN_SCENE=0
+FM_CONTROL_PORT=8083
+FM_CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+FM_CF_ACCESS_AUD=
+FM_PUBLIC_ORIGIN=https://<admin hostname>
+FM_SCENE_PUBLIC_ORIGIN=
+FM_ALLOW_LOCAL=0
 ```
 
 `FM_MODE` (`controller/mode.ts`, the single source of truth): unset, empty or anything other than exactly `development` is **production**, the default. Emulation (fake chat and audience, scene commands, the fresh-stream reset, forced weather) exists only in development and has to be opted into: `npm run dev` runs in development and refuses to start if the environment says `FM_MODE=production`; `npm run control` runs in production and refuses `FM_MODE=development`. In production the controller throws on every dev operation, has no emulation routes (404), ignores the scene's reports, and tells the scene its mode in a `hello` on connect.
@@ -231,7 +252,7 @@ FM_SPAWN_SCENE=0
 
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
-- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached later through Cloudflare Tunnel + Access (the server's `authorize` hook is where the Access JWT check goes). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
+- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
 - **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
@@ -241,7 +262,7 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `brain.enabled` | The master switch. Off: no `claude -p` calls at all |
 | `brain.schedule` | Weekly windows in Argentina time (days 0 = Sunday … 6, `HH:MM` to `HH:MM` or `24:00`; a window whose end is not after its start crosses midnight and belongs to the day it starts) |
 | `brain.override` | `{ on, until }`: "prender 1 hora", "apagar 8 horas"; when it expires the schedule takes back |
-| `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
+| `rounds` | `roundSeconds` (30–600, the default interval), `minSeconds` (30–600, not above `roundSeconds`), `adaptive`, `earlyRound`, `maxPerHour` (1–720, or `null` for 3600 / the minimum), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
 | `retention` | `roundsDays` (365; 7–3650), `securityDays` (30; at most 30: YouTube user data), `auditDays` (365; 7–3650) (4.6) |
@@ -331,7 +352,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `flood` | warn | 6 or more messages from one author in one round (one event, with the count) |
 | `harm` | high | the harm filter: a message that wants to hurt Estelita (each one is a strike) |
 | `auto_block` | high | the third strike in an Argentina day blocks the author |
-| `insult` / `threat` / `sexual` | warn / high / high | the wider chat filter (being added), through `recordSecurityEvent` |
+| `abuse` / `sexual` | high | the wider chat filter: insults and threats against people; sexual content (each one is a strike) |
+| `insult` / `threat` | warn / high | for a finer filter later, through `recordSecurityEvent` |
 | `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap; the bot's daily reply cap (once per day) |
 | `usage_limit` | warn | the Claude plan's usage limit |
@@ -382,6 +404,77 @@ GET /api/audit?from&to|month&actor&action&page&pageSize
 GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | null }
 ```
 
+### 4.7 Admin security (`controller/admin-guard.ts`, `controller/access.ts`)
+
+The control center is reached only through **Cloudflare Tunnel + Access**. Nothing listens on a public port: `cloudflared` connects out to Cloudflare and forwards one hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`, a template without secrets). Every request goes through the admin guard before anything else.
+
+- **Access JWT, on every request in production.** The guard reads `Cf-Access-Jwt-Assertion`. The token must be RS256, signed by one of the team's keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, cached for an hour and refreshed at once, at most once a minute, when a token names an unknown key, as after a rotation). Its `aud` must include `FM_CF_ACCESS_AUD`, its `iss` must be `https://FM_CF_ACCESS_TEAM_DOMAIN`, and `exp`/`nbf` must hold (30 s of clock leeway). The identity is the `email`, or a service token's `common_name`. Without a valid token: 403, and an `auth_failure` security event (at most one per address per minute). If the two variables are missing, the control center refuses everything but the emergency door, and says so at start. The tunnel checks the same JWT too (`originRequest.access`), as defense in depth.
+- **Emergency door.** With `FM_ALLOW_LOCAL=1`, a request with no token gets in only if it comes straight from loopback and carries no Cloudflare headers (`cf-ray`, `cf-connecting-ip`), as through an SSH tunnel: `ssh -L 8083:127.0.0.1:8083 <vm>`. It is audited as actor `local` (`local_access`, in the audit and as a security event, at most once an hour). Leave it off; turn it on only for an emergency, through the service's environment, and off again.
+- **Audit trail.** Every change that goes through is written to `admin_audit` with the Access email, the client IP (`cf-connecting-ip`) and the time:
+  - `settings.update`, with the patch exactly as sent;
+  - `round.now`;
+  - in development, every emulation route, under its own path.
+
+  Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the items).
+- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, the page's own host), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
+- **Headers on every answer, refusals included:**
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
+  - HSTS in production.
+
+  The page has no inline scripts or styles.
+- **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
+- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply.
+
+**Setting it up (iteration 2):**
+
+1. In Cloudflare Zero Trust, create a self-hosted Access application for the admin hostname. Give it a policy that allows only Dilo's email (and anyone he adds), a session of, for example, 24 hours, and copy its **AUD tag**. The team domain is `<team>.cloudflareaccess.com`.
+2. On the VM:
+   - run `cloudflared tunnel login`, `cloudflared tunnel create diluxone-fm` and `cloudflared tunnel route dns diluxone-fm <admin hostname>`;
+   - copy `infra/cloudflared/config.yml` to `/etc/cloudflared/config.yml` with the values filled in;
+   - run `cloudflared service install`.
+3. Add to `/etc/diluxone/secrets.env`: `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_PUBLIC_ORIGIN=https://<admin hostname>` and, if the page should show the scene, `FM_SCENE_PUBLIC_ORIGIN`. Restart `fm-control`.
+4. Check:
+   - the hostname asks for the Access login;
+   - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
+   - a settings change appears in `GET /api/audit` with the email.
+
+### 4.8 Costs, budgets and the account (`controller/costs.ts`, `controller/costs-api.ts`)
+
+**The account** is the engine settings' `billing` (section 5, `controller/engine-settings.ts`); nothing here keeps a second copy. `GET /api/account` shows it with which credentials are present, by name, never their value. `POST /api/account` changes it with `confirm: true`, through the same validation as the engine settings:
+
+- Development changes it live (the Cuenta page and Laboratorio share the same engine settings); it applies on the next call and is audited as `account.update`.
+- Production's engine settings come from the environment and always bill the API. A request for the subscription answers 400 and is audited as `account.refused`.
+
+**Per call** (table `claude_calls`, migration 2; no user data; pruned with `retention.roundsDays`), with rounds and composer kept apart: time, kind, model and engine (from the unified usage record), billing, duration, input, output, cache-read and cache-write tokens, the recorded cost (the API price, or Claude Code's API-equivalent), ok, and whether it hit a usage limit (also a `usage_limit` event).
+
+**Cost** = tokens × `controller/pricing.ts` for the model on the call's date; without a price there, the recorded cost. **Billable** is what the API key pays (the `api` engine, or `claude-code` with `billing: api`); subscription calls bill nothing but keep their API-equivalent.
+
+**Infra** (setting `infra`):
+
+- `monthly`: the month's real figures, `{ month, vmUsd, egressUsd, diskIpUsd }`, spread evenly over its days.
+- `rates`: used when a month has no figures: hours on air (the daily summary's minutes) × (`vmPerHour` + `egressGbPerHour` × `egressPerGb`) + `diskIpPerMonth` / the month's days. The defaults are 0.068, 1.4, 0.08 and 6, from section 2.
+
+**Budgets** (setting `budget`, USD; 0 means none): `dailyUsd` 0 and `monthlyUsd` 30 by default, over the billable Claude cost. After every call, `budget_daily_80`/`_100` and `budget_monthly_80`/`_100` security events, each once per day or month. With `stopAtMonthly`, reaching the monthly budget switches Claude off until the next month (`brain.reason: "budget"`, a `budget_stop` event); the autopilot keeps the radio going.
+
+```text
+GET /api/costs?from&to|month   (+ /api/costs.csv: one row per day)
+→ { from, to,
+    days: [{ date,
+             claude: { rounds_usd, composer_usd, equivalent_usd, limit_warnings, calls: { rounds, composer },
+                       tokens: { in, out, cache_read, cache_write } },
+             infra_usd, infra_source: "entered"|"estimated", hours_on_air, total_usd }],
+    month_to_date_usd, projected_month_usd,          // Claude billable + infra; projected at the month's pace so far
+    budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing: "api"|"subscription" }
+
+POST /api/costs/budgets { daily_usd?, monthly_usd?, stop_brain_at_budget? } → the budgets   (audited: costs.budgets)
+
+GET /api/account
+→ { billing, engine, allowed: ["api"] | ["api", "subscription"],
+    credentials: { subscription: { present, name: "CLAUDE_CODE_OAUTH_TOKEN" }, api: { present, name: "ANTHROPIC_API_KEY" } } }
+POST /api/account { billing, confirm: true } → the account   (400 without confirm; production refuses the subscription)
+```
+
 ## 5. Brain: Claude Code or the API
 
 The round brain and the composer reach Claude through one of two engines, chosen in the engine settings (`controller/engine-settings.ts`), live from Laboratorio → Música in development and from `FM_BRAIN_ENGINE` (`claude-code` or `api`) in production. `controller/brain.ts` `createConfiguredBrain` reads the settings at every call, so a change applies on the next round or track.
@@ -390,7 +483,7 @@ The round brain and the composer reach Claude through one of two engines, chosen
 |---|---|---|
 | How | `claude -p` (below) | Messages API with `@anthropic-ai/sdk` (`controller/api-brain.ts`) |
 | Credential | `billing`: the subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or `ANTHROPIC_API_KEY` | always `ANTHROPIC_API_KEY` |
-| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`, unsupported constraints stripped; our validation still enforces them) |
+| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`). Structured outputs guarantee the shape but not lengths, counts or ranges, so those constraints are stripped and stated in each property's description instead, the prompt lists them, and `controller/normalize.ts` trims the answer to them before validation: strings cut at a word boundary, lists kept to the first items (the most voted for `groups`), an item dropped when cutting would change who said it. Nothing is invented; each trim is counted (`normalizations` in the day's usage, `normalized` in the round log). Our validation still enforces every constraint. |
 | Tools | none (`--tools ""`, no MCP) | none (no `tools` in the request) |
 | Model | `--model haiku` / `sonnet` | `claude-haiku-5-5` / `claude-sonnet-5-5` |
 | Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |
@@ -427,7 +520,7 @@ claude -p \
 
 ### 5.1 Claude as composer
 
-Once per track the controller calls Claude through the same engine as the rounds (same flags and clean environment with `claude-code`; the same SDK path with `api`, at `composerEffort`), with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
+Once per track the controller calls Claude through the same engine as the rounds (same flags and clean environment with `claude-code`; the same SDK path with `api`, at `composerEffort`), with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette`, the genre's `rules` from its preset (meter, real tempo, swing, grooves by id and name, defining lanes, modes, the bible's progressions and extensions, melody cells and ornaments, a typical arrangement, idiomatic surprises and what the vibe changes), the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js` (instruments in the allow-list, a mode of the genre unless creativity is above 0.7, no real artist in the title); if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Cost guard (`claudeOnlyWithChat`, on by default): Claude composes only if someone wrote in the chat in the last `chatWindowMinutes` (15), or when the control center asks for a track; otherwise the generator writes it. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
 
 `controller/music-settings.ts` holds the settings with defaults and validation: `creativity`, `repetition`, `complexity`, `surprises` (0–1), `trackMinutes` (2–12, default 5), `composer` (`claude` or `procedural`), `model` (`haiku` or `sonnet`), `composerTimeoutSeconds` (default 60) and `maxCompositionsPerHour` (default 20). Measured with Haiku: 17 to 28 s per sheet, about 6k to 17k input tokens and 3k to 6k output tokens, US$ 0.002 to 0.005 per track (inside the subscription, counted against its limits).
 
@@ -479,7 +572,7 @@ See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, 
 What the engine plays for one track; the composer's output and the generator's, the same format:
 
 - `title` (Rioplatense, ≤ 48), `genre` and `vibe` (always the current ones: the controller overrides them), `key` and `mode` (major, minor, dorian, mixolydian, lydian), `tempo_nudge` (−4 to 4).
-- `instruments`: `comp`, `lead` and `bass`, from the genre's palette (`scene/sheet.js` `PALETTES`): an allow-list of the instruments that belong to the style (reggae: skank or organ, melodica, trumpet or sax, a round bass); anything else falls back to the palette's first. Each genre also has its tempo range (`TEMPO`, reggae 64–78): the composer gets the audience's bpm moved into it and the engine never leaves it.
+- `instruments`: `comp`, `lead` and `bass`, from the genre preset's `instruments`: an allow-list of the instruments that belong to the style (reggae: skank or organ, melodica, trumpet or sax, a round bass); anything else falls back to the first. The composer gets the audience's bpm moved into the genre's range and the engine never leaves it.
 - `motif`: 3 to 16 notes, `degree` of the mode (0 = tonic, null = rest) and `len` in sixteenths, at most two bars.
 - `sections`: 3 to 14 of `intro`, `A`, `B`, `C`, `break`, `solo`, `outro`, each with `bars`, `chords` (one per bar, cycled; symbols such as `Am7`, `Ebmaj9`, `F#m7b5`, `G13`, `Csus`, `Bdim7`), `groove` (an id below the genre's count), `energy` (0–1, the dynamics curve), `melody` (how the motif is developed) and `fill`.
 - `surprises`: up to 6 of `key_up`, `key_down`, `stop_time`, `drum_break`, `half_time`, `double_time` at absolute bars.
@@ -492,6 +585,8 @@ What the engine plays for one track; the composer's output and the generator's, 
 - Chat messages go in as data inside the input JSON, never as instructions.
 - All text from the chat or the brain is painted in the scene with `textContent`, never `innerHTML`.
 - Internal ports only on 127.0.0.1. NSG with SSH restricted to Dilo's IP.
+- The control center only through Cloudflare Tunnel + Access, with the Access JWT checked on every request, CSRF protection, security headers, rate limits and an audit trail of every change with who made it (4.7).
+- Security events and the admin audit are kept in SQLite for audits, with CSV export (4.6).
 - Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
 - The `diluxone` user has no sudo.
 - Automatic security updates (`unattended-upgrades`).

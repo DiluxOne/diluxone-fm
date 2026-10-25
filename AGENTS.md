@@ -20,6 +20,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
 - Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
+- Genres live only in `presets/genres/*.json` (schema `presets/genre.schema.json`, research in `docs/music/research/`). After changing a preset run `node scripts/build-genres.js`: it rebuilds `scene/genre-data.js`, the schemas' genre enums and the catalog block of `prompts/round.md`. Artists in the presets only map a request to a genre: never on screen, in a title or played.
 - The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules
@@ -65,6 +66,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 - Records (SQLite, `controller/storage.ts`) never keep YouTube user data (chat text, authors, the bot's reply, what Claude received), except security events: the author's handle and an excerpt of at most 200 characters of the offending text, kept 30 days at most (YouTube API data rules). Any module records security events through `recordSecurityEvent` (`controller/store/events.ts`).
 - Internal ports only on `127.0.0.1`. SSH restricted to Dilo's IP.
+- The control center goes through the admin guard (`controller/admin-guard.ts`) first, always: in production a valid Cloudflare Access JWT on every request, and in both modes security headers, size and rate limits, CSRF checks and the audit of every change with who made it. No route may skip it; the production control server refuses to start without it.
 - Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
 - The `diluxone` service user has no sudo.
 

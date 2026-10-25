@@ -5,7 +5,7 @@ import { validateDecision } from "../controller/validation.ts";
 const context = {
   round: 32,
   scene: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" },
-  music: { genre: "bossa", vibe: "chill", bpm: 84 },
+  music: { genre: "cumbia", vibe: "upbeat", bpm: 94 },
   authors: ["@mar_azul", "@vale", "@pepe"],
 };
 
@@ -13,7 +13,7 @@ const decision = () => ({
   round: 32,
   groups: [{ request: "más olas", votes: 2, applied: true }],
   scene: { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" },
-  music: { genre: "bossa", vibe: "chill", bpm: 88 },
+  music: { genre: "cumbia", vibe: "upbeat", bpm: 98 },
   track_title: "Estelita persigue la espuma",
   screen: "Ronda 32 · ganaron las olas",
   chat_reply: "Ganaron las olas, @mar_azul y @pepe. Estelita sale a perseguir la espuma.",
@@ -50,9 +50,9 @@ test("rejects a decision for another round", () => {
 });
 
 test("bpm moves at most 8 and waves at most 0.3", () => {
-  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 92 } }, context).ok, true);
-  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 93 } }, context).ok, false);
-  assert.equal(validateDecision({ ...decision(), music: { genre: "bossa", vibe: "chill", bpm: 75 } }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 102 } }, context).ok, true);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 103 } }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 85 } }, context).ok, false);
   assert.equal(validateDecision({ ...decision(), scene: { ...decision().scene, waves: 0.2 } }, context).ok, true);
   assert.equal(validateDecision({ ...decision(), scene: { ...decision().scene, waves: 0.85 } }, context).ok, false);
 });
@@ -69,4 +69,21 @@ test("no @ that is not among the round's authors", () => {
   if (!r.ok) assert.match(r.errors.join(" "), /@otro_canal/);
   assert.equal(validateDecision({ ...decision(), chat_reply: "Gracias @MAR_AZUL." }, context).ok, true);
   assert.equal(validateDecision({ ...decision(), screen: "saludos a @nadie" }, context).ok, false);
+});
+
+test("a new genre or vibe starts at its typical bpm; the same one stays inside its range", () => {
+  const reggae = validateDecision({ ...decision(), music: { genre: "reggae", vibe: "upbeat", bpm: 94 } }, context);
+  assert.ok(reggae.ok);
+  if (reggae.ok) assert.deepEqual(reggae.decision.music, { genre: "reggae", vibe: "upbeat", bpm: 78 });
+  const top = validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 102 } }, { ...context, music: { genre: "cumbia", vibe: "upbeat", bpm: 100 } });
+  if (top.ok) assert.equal(top.decision.music.bpm, 102);
+  const over = validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 108 } }, { ...context, music: { genre: "cumbia", vibe: "upbeat", bpm: 102 } });
+  assert.ok(over.ok);
+  if (over.ok) assert.equal(over.decision.music.bpm, 104);
+});
+
+test("a real artist never goes on screen or in a title; the chat reply may answer the request", () => {
+  assert.equal(validateDecision({ ...decision(), screen: "Suena Gilda en la playa" }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), track_title: "Como Soda Stereo" }, context).ok, false);
+  assert.equal(validateDecision({ ...decision(), chat_reply: "No pasamos temas de Gilda, pero va una cumbia nuestra" }, context).ok, true);
 });

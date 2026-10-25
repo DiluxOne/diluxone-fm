@@ -13,13 +13,22 @@ export type Settings = {
     schedule: { enabled: boolean; windows: ScheduleWindow[] };
     override: { on: boolean; until: number } | null; // "on until 23:00" or "off until tomorrow 10:00"
   };
-  rounds: { roundSeconds: number; maxPerHour: number; repliesPerDay: number };
+  // roundSeconds is the default interval; with adaptive on, a busy chat shortens it down to minSeconds
+  // (controller/pace.ts). maxPerHour null: the cap is 3600 / the shortest interval.
+  rounds: { roundSeconds: number; minSeconds: number; adaptive: boolean; earlyRound: boolean; maxPerHour: number | null; repliesPerDay: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
   // The SQLite file: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
   storage: { warnMb: number; backupsKept: number };
+  // Claude's budget in USD (0 = none): alerts at 80% and 100%, and optionally Claude off at the monthly one.
+  budget: { dailyUsd: number; monthlyUsd: number; stopAtMonthly: boolean };
+  // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
+  infra: {
+    monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
+    rates: { vmPerHour: number; egressGbPerHour: number; egressPerGb: number; diskIpPerMonth: number };
+  };
 };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
@@ -28,10 +37,13 @@ export type SettingsPatch = {
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
   storage?: Partial<Settings["storage"]>;
+  budget?: Partial<Settings["budget"]>;
+  infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
 export const RANGES = {
-  roundSeconds: [5, 3600],
+  roundSeconds: [30, 600],
+  minSeconds: [30, 600],
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
@@ -51,11 +63,14 @@ export const DEFAULTS: Settings = Object.freeze({
     schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] },
     override: null,
   },
-  rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
+  rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 400 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   storage: { warnMb: 1500, backupsKept: 14 },
+  budget: { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: false },
+  // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
+  infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
 }) as Settings;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -74,6 +89,9 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.moderation) Object.assign(out.moderation, p.moderation);
   if (p.retention) Object.assign(out.retention, p.retention);
   if (p.storage) Object.assign(out.storage, p.storage);
+  if (p.budget) Object.assign(out.budget, p.budget);
+  if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
+  if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   return clone(out);
 }
 
@@ -82,6 +100,10 @@ const isInt = (v: unknown, [min, max]: readonly number[]) => Number.isInteger(v)
 const isBool = (v: unknown) => typeof v === "boolean";
 const isWordList = (v: unknown, max: number) =>
   Array.isArray(v) && v.length <= BLOCKED_MAX && v.every((w) => typeof w === "string" && w.trim().length > 0 && w.length <= max);
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const MONEY_MAX = 100_000;
+const isMoney = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MONEY_MAX;
 
 export function validateSettings(s: any): { ok: true; settings: Settings } | { ok: false; errors: string[] } {
   const errors: string[] = [];
@@ -107,8 +129,13 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
 
   const r = s.rounds || {};
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
-    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}`);
+    if (key === "maxPerHour" && r[key] === null) continue;
+    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}${key === "maxPerHour" ? ", or null" : ""}`);
   }
+  if (isInt(r.minSeconds, RANGES.minSeconds) && isInt(r.roundSeconds, RANGES.roundSeconds) && r.minSeconds > r.roundSeconds) {
+    errors.push("rounds.minSeconds: not more than rounds.roundSeconds");
+  }
+  for (const key of ["adaptive", "earlyRound"]) if (!isBool(r[key])) errors.push(`rounds.${key}: true or false`);
   const screen = s.onScreen || {};
   for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
   const m = s.moderation || {};
@@ -118,6 +145,19 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
     const [min, max] = RETENTION_RANGES[key];
     if (!isInt(keep[key], RETENTION_RANGES[key])) errors.push(`retention.${key}: whole days from ${min} to ${max}`);
+  }
+  const budget = s.budget || {};
+  for (const key of ["dailyUsd", "monthlyUsd"]) if (!isMoney(budget[key])) errors.push(`budget.${key}: USD from 0 (no budget) to ${MONEY_MAX}`);
+  if (!isBool(budget.stopAtMonthly)) errors.push("budget.stopAtMonthly: true or false");
+  const infra = s.infra || {};
+  if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
+  else
+    infra.monthly.forEach((m: any, i: number) => {
+      if (!MONTH.test(m?.month)) errors.push(`infra.monthly[${i}].month: YYYY-MM`);
+      for (const key of ["vmUsd", "egressUsd", "diskIpUsd"]) if (!isMoney(m?.[key])) errors.push(`infra.monthly[${i}].${key}: USD from 0 to ${MONEY_MAX}`);
+    });
+  for (const key of ["vmPerHour", "egressGbPerHour", "egressPerGb", "diskIpPerMonth"]) {
+    if (!isMoney(infra.rates?.[key])) errors.push(`infra.rates.${key}: a number from 0 to ${MONEY_MAX}`);
   }
   const db = s.storage || {};
   for (const key of Object.keys(STORAGE_RANGES) as (keyof typeof STORAGE_RANGES)[]) {
@@ -129,7 +169,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
 
 // ---- Claude on or off right now ----------------------------------------------------------------------
 
-export type BrainStatus = { on: boolean; reason: "manual" | "override" | "schedule" | "always"; until?: number };
+export type BrainStatus = { on: boolean; reason: "manual" | "override" | "schedule" | "always" | "budget"; until?: number };
 
 const DAY_MS = 86_400_000;
 const AR_OFFSET_MS = 3 * 3_600_000; // Argentina is UTC−3, no daylight saving
@@ -169,6 +209,17 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
 
 export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void };
 
+// Round settings from before the adaptive interval (no minSeconds): the interval is brought into 30–600 s, the
+// minimum never above it, and the old default cap of 20 an hour becomes the derived one.
+function olderRounds<T extends SettingsPatch | undefined>(patch: T, base: Settings): T {
+  const r = patch?.rounds;
+  if (!r || r.minSeconds !== undefined || r.roundSeconds === undefined) return patch;
+  const [low, high] = RANGES.roundSeconds;
+  const roundSeconds = Math.min(high, Math.max(low, r.roundSeconds));
+  const maxPerHour = r.maxPerHour === 20 ? null : r.maxPerHour;
+  return { ...patch, rounds: { ...r, roundSeconds, minSeconds: Math.min(base.rounds.minSeconds, roundSeconds), ...(maxPerHour !== undefined && { maxPerHour }) } };
+}
+
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
@@ -176,11 +227,11 @@ export class SettingsStore extends EventEmitter {
   constructor(options: SettingsStoreOptions = {}) {
     super();
     this.#file = options.file;
-    const defaults = mergeSettings(DEFAULTS, options.defaults);
+    const defaults = mergeSettings(DEFAULTS, olderRounds(options.defaults, DEFAULTS));
     this.#current = defaults;
     if (this.#file && fs.existsSync(this.#file)) {
       try {
-        const saved = JSON.parse(fs.readFileSync(this.#file, "utf8"));
+        const saved = olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults);
         const check = validateSettings(mergeSettings(defaults, saved));
         if (check.ok) this.#current = check.settings;
         else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);

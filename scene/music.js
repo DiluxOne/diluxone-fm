@@ -2,7 +2,8 @@
 // or by scene/sheet.js. A sheet brings the form, the chords, a groove per section, the instruments, a motif and
 // how to develop it, fills, surprises and the dynamics; the engine turns it into notes with real CC0 samples
 // (scene/samples/, loaded without blocking; synths until they are ready) and synths where they sound better
-// (kick, basses, pads, organ, accordion). Grooves are written as readable 16-step patterns per genre.
+// (kick, basses, pads, organ, accordion). The grooves, fills, swing and the genre's touches (crackle, dub
+// throws, sidechain…) come from the genre's preset (presets/genres, scene/genres.js) as readable 16-step lines.
 // The vibe changes brightness and energy inside a track; the sea follows the breaker under the music.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -44,77 +45,18 @@
   }
 
   // ---- grooves -------------------------------------------------------------------------------------------
-  // Drum lines are 16 (or 32) steps: "x" accent, "o" normal, "." ghost, "-" rest. Bass lines: "R" root, "3"
-  // third, "5" fifth, "7" seventh, "8" octave, "a" chromatic approach to the next root, "~" hold, "-" rest.
-  // Comp lines: "x" short hit, "X" long hit, "~" hold, "-" rest. `walk` makes a walking bass instead.
+  // Grooves live in the presets. Drum lines are 16 (or 32) steps: "x" accent, "o" normal, "." ghost, "-" rest.
+  // Bass lines: "R" root, "2"-"8" chord degrees ("3" and "7" follow the chord), "a" chromatic approach to the
+  // next root, "d" diatonic approach, "N" the next chord's root played early, "~" hold, "-" rest; "walk" makes
+  // a walking bass. Comp lines: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~"
+  // hold, "-" rest.
 
-  const GROOVES = {
-    lofi: [
-      { kick: "x------o--x-----", snare: "----x-------x---", hat: "o-.-o-.-o-.-o-.-", bass: "R~~~~~----5~R~--", comp: "X~~~~~~~--x~~~~~" },
-      { kick: "x-------x-o-----", snare: "----x-------x--.", hat: "o---o---o---o-.-", bass: "R~~~----R~~-5~--", comp: "X~~~~~~~X~~~~~~~" },
-      { kick: "x-----x---x-----", snare: "----x-------x---", shakerDown: "o.o.o.o.o.o.o.o.", bass: "R~~~~~~~-5~~R~~-", comp: "--x~~~~~--x~~~~~" },
-      { kick: "x-------------o-", snare: "--------x-------", hat: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~~~~~5~~~", comp: "X~~~~~~~~~~~~~~~" },
-      { kick: "x--o------x-----", rim: "----x-------x---", hatPedal: "--o---o---o---o-", hat: "o-.-o-.-o-.-o-.-", bass: "R~~-R~--5~~-8~--", comp: "X~~~~~x~~~--x~~~" },
-      { kick: "x-------x-------", snareGhost: ".-.-x-.-.-.-x-.-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~5~~~~~~~", comp: "X~~~~~~~~~~~x~~~" },
-    ],
-    bossa: [
-      { kick: "x-----o-x-----o-", rim: "x--x--x-----x-----x---x---x-----", shakerDown: "x.o.x.o.x.o.x.o.", bass: "R~~~~~5~5~~~~~R~", comp: "x--x--x---x--x----x--x---x--x---" },
-      { kick: "x--ox--ox--ox--o", tambourine: "o.oxo.oxo.oxo.ox", bass: "R~~~5~~~R~~~5~~~", comp: "x-x--x-x-x--x-x-" },
-      { rim: "------x-------x-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~5~~~~~~~", comp: "X~~~~~~~x~~~~~~~" },
-      { kick: "x-----x-x-----x-", rim: "x--x---x--x---x-", shakerUp: "-o-o-o-o-o-o-o-o", bass: "R~~~~~5~5~~~~~R~", comp: "x--x--x-x--x-x--" },
-      { hatPedal: "----x-------x---", brush: "x---x---x---x---", bass: "R~~~5~~~R~~~5~~~", comp: "x~~-x~~--~x~~-x~" },
-    ],
-    cumbia: [
-      { kick: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", tumba: "------oo------oo", conga: "----x-------x---", bass: "R~~~--8-5~~~--5-", comp: "--x---x---x---x-" },
-      { kick: "x-------x-------", snare: "----x-------x---", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", cowbellMuted: "o---o---o---o---", bass: "R~~~--R-5~~~--5-", comp: "--x---x---x---x-" },
-      { kick: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--o---o---o---o-", congaSlap: "----x--o----x--o", tumba: "------o-------o-", bass: "R~~~~~R~5~~~~~5~", comp: "--x~--x~--x~--x~" },
-      { kick: "x-----o-x-----o-", guiroShort: "o-ooo-ooo-ooo-oo", bongoHigh: "--o---o---o---o-", bongoLow: "x-------x-------", bass: "R~5~R~5~R~5~R~5~", comp: "--x---x---x-x-x-" },
-      { kick: "x-------x-------", tambourine: "--o---o---o---o-", cowbell: "x-------x-------", guiroLong: "x---x---x---x---", guiroShort: "--oo--oo--oo--oo", bass: "R~~~--8-5~~~--3-", comp: "--x---x---x---x-" },
-      { kick: "x-------x-------", guiroLong: "x-------x-------", guiroShort: "----o-o-----o-o-", conga: "------o-------o-", bass: "R~~~~~~~5~~~~~~~", comp: "--x~~~x~--x~~~x~" },
-    ],
-    // Reggae: the drop on beat 3, the skank on 2 and 4, the organ "bubble" double chop, a deep bass with space.
-    reggae: [
-      { kick: "--------x-------", rim: "--------x-------", hat: "o-o-o-o-o-o-o-.o", bass: "--R~5~--R~~-8~5~", comp: "----x-------x---", bubble: "--xx--xx--xx--xx" },
-      { kick: "x-------x-------", rim: "--------x-------", hat: "o-o-o-o-o-o-o-o-", bass: "R~-5R~--R~-5R~8~", comp: "----x-------x---", bubble: "--xx--xx--xx--xx" },
-      { kick: "x---x---x---x---", rim: "--------x-------", hat: "-o-o-o-o-o-o-o-o", bass: "R~R~5~5~R~R~8~5~", comp: "----x-------x---", bubble: "--xx--xx--xx--xx" },
-      { kick: "--------x-------", rim: "--------x-----.-", hatOpen: "------o-------o-", bass: "R~~~~~~~--5~~~--", comp: "----x-----------", dub: true },
-      { kick: "x-------x-------", rim: "--------x-------", shakerDown: "o.o.o.o.o.o.o.o.", bass: "R~~~3~5~R~~~5~3~", comp: "----x-------x---", bubble: "--x---x---x---x-" },
-    ],
-    electronic: [
-      { kick: "x---x---x---x---", clap: "----x-------x---", hatOpen: "--o---o---o---o-", hat: "-.-.-.-.-.-.-.-.", bass: "--R---R---R---8-", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
-      { kick: "x---x---x---x---", rim: "----x-------x---", shakerDown: "o.o.o.o.o.o.o.o.", hatOpen: "--o---o---o---o-", bass: "--R---R---R---R-", comp: "X~~~~~~~~~~~~~~~", arp: 4 },
-      { kick: "x-----x---x-----", clap: "----x-------x--.", hat: "o-oo-o-oo-o-oo-o", bass: "R~-R~--5~-R~--8-", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
-      { kick: "x-------x-x-----", snare: "----x-------x---", hat: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~R~5~~~~~", comp: "X~~~~~~~~~~~~~~~", arp: 4 },
-      { kick: "x------x--x-----", clap: "----x-------x---", hat: "o-o-o-oo-o-o-o-o", bass: "R~-8~-R~--5~-R~-", comp: "--x~--x~--x~--x~", arp: 1 },
-      { kick: "x-------x-------", hatOpen: "--o---o---o---o-", shakerDown: "o-o-o-o-o-o-o-o-", bass: "R~~~~~~~~~~~~~~~", comp: "X~~~~~~~~~~~~~~~", arp: 2 },
-    ],
-    jazz: [
-      { ride: "x---x-o-x---x-o-", hatPedal: "----x-------x---", kick: "o---o---o---o---", comp: "x-----x---------", walk: true },
-      { brush: "x---x---x---x---", hatPedal: "----x-------x---", comp: "X~~~~~~~--x~~~~~", bass: "R~~~~~~~5~~~~~~~" },
-      { ride: "x-x-x-x-x-x-x-x-", rim: "--x--x-----x--x-", kick: "x-----x-x-----x-", comp: "x--x--x---x--x--", bass: "R~~~~~5~5~~~~~R~" },
-      { ride: "x---x-o-x---x-o-", snareGhost: "------o-----o---", hatPedal: "----x-------x---", comp: "--x-------x-x---", walk: true },
-      { ride: "x---x-o-x---x-o-", hatPedal: "----x-------x---", comp: "------x-------x-", bass: "R~~~~~~~5~~~~~~~" },
-    ],
-  };
-
-  // The last bar of a section with a fill: these lines replace the drums from step 8 on.
-  const FILLS = {
-    lofi: { snare: "--------o-.-x-oo", kick: "--------x-----x-" },
-    bossa: { rim: "--------x-xx-x-x", kick: "--------x-------" },
-    cumbia: { conga: "--------xoxo----", tumba: "------------xoxx", kick: "--------x-------" },
-    reggae: { snare: "--------o-o-xoxo", kick: "--------x-------" },
-    electronic: { snare: "--------o.o.ooxx", kick: "--------x---x---" },
-    jazz: { snare: "--------o-.-x-ox", kick: "--------------x-" },
-  };
-
-  const SWING = {
-    lofi: (s) => (s % 2 ? 0.26 : 0),
-    bossa: (s) => (s % 2 ? 0.06 : 0),
-    cumbia: () => 0,
-    reggae: (s) => (s % 4 === 2 ? 0.18 : 0),
-    electronic: (s) => (s % 2 ? 0.03 : 0),
-    jazz: (s) => (s % 4 === 2 ? 2 / 3 : 0), // swung eighths: the "and" two thirds into the beat
-  };
+  // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat.
+  function swingOf(swing, s) {
+    if (swing.type === "swing16") return s % 2 ? swing.amount : 0;
+    if (swing.type === "swing8") return s % 4 === 2 ? swing.amount : 0;
+    return 0;
+  }
 
   const VIBES = {
     chill: { bright: 5200, energy: 0.8, reverb: 0.22 },
@@ -349,7 +291,8 @@
 
   function sheetEngine(Tone, sheet, opts) {
     const { bus, reverbIn, delayIn, bank } = opts;
-    const genre = sheet.genre;
+    const preset = FM.genres.get(sheet.genre);
+    const fx = preset.fx;
     const rnd = seeded(opts.seed);
     const transport = Tone.getTransport();
     const nodes = [];
@@ -396,8 +339,9 @@
     const plan = planOf(sheet);
     const key = KEY_PC[sheet.key];
     const scale = FM.sheet.MODES[sheet.mode];
-    const grooves = GROOVES[genre];
+    const grooves = preset.grooves;
     let V = VIBES[opts.vibe];
+    let muted = new Set(preset.vibes[opts.vibe].mute);
     let step = 0;
     let voicing = null;
     let walk = null;
@@ -433,11 +377,14 @@
       const section = bar.section;
       const next = barAt(n + 1);
       const groove = grooves[section.groove % grooves.length];
+      const swing = groove.swing || preset.swing;
       const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
       const six = Tone.Time("16n").toSeconds();
       const beat = six * 4;
-      const human = (genre === "electronic" ? 0.002 : 0.007) * rnd();
-      const t = time + SWING[genre](s) * six + human;
+      const human = (swing.humanize ?? 0.007) * rnd();
+      const t = time + swingOf(swing, s) * six + human;
+      // Parts the genre keeps straight (reggae's skank and bubble) skip the swing.
+      const straight = (part) => (swing.straight && swing.straight.includes(part) ? time + human : t);
       const vel = (v) => clamp(v * (0.55 + 0.45 * energy) * (0.88 + rnd() * 0.24), 0.05, 1);
 
       if (s === 0) {
@@ -462,66 +409,75 @@
           drums.hit("crash", t, vel(0.8));
         }
       } else if (onGrid) {
-        const lines = fill ? { ...groove, ...FILLS[genre] } : groove;
+        const lines = fill ? { ...groove.percussion, ...preset.fills } : groove.percussion;
         for (const [voiceName, line] of Object.entries(lines)) {
-          if (typeof line !== "string" || voiceName === "bass" || voiceName === "comp" || voiceName === "bubble") continue;
+          if (muted.has(voiceName) && !(fill && voiceName in preset.fills)) continue; // the vibe leaves it out
           const mark = at(line, voiceName === "rim" && line.length === 32 ? (n % 2) * 16 + g : g);
           if (mark === "-") continue;
           if (mark === "." && energy < 0.4) continue;
           const v = vel(ACCENT[mark]);
           if (voiceName === "kick") {
             if (energy < 0.3 && !fill) continue;
-            drums.kick(t, v, genre === "cumbia" ? "E1" : genre === "jazz" || genre === "bossa" ? "D1" : "C1");
-            if (genre === "electronic") {
+            drums.kick(t, v, preset.kick);
+            if (fx.sidechain) {
               pump.gain.setValueAtTime(0.3, t);
               pump.gain.linearRampToValueAtTime(1, t + beat * 0.75);
             }
           } else drums.hit(voiceName, t, v);
         }
-        if (genre === "lofi" && rnd() < 0.2) drums.hit("crackle", t + rnd() * six * 0.5, 0.2 + rnd() * 0.5);
-        // Reggae: now and then a hi-hat triplet on beat 4.
-        if (genre === "reggae" && s === 12 && rnd() < 0.2 * energy) for (let k = 0; k < 3; k++) drums.hit("hat", t + (k * beat) / 3 + 0.001, vel(0.45));
+        if (fx.crackle && rnd() < fx.crackle) drums.hit("crackle", t + rnd() * six * 0.5, 0.2 + rnd() * 0.5);
+        // Now and then a hi-hat triplet on beat 4 (reggae).
+        if (fx.hatTriplets && s === 12 && rnd() < fx.hatTriplets * energy) for (let k = 0; k < 3; k++) drums.hit("hat", time + (k * beat) / 3 + 0.001, vel(0.45));
       }
       if (breakBar) return;
 
       // Bass.
       const root = bassRoot(bar.chord);
       if (energy >= 0.25 && (!stop || s === 0)) {
-        if (groove.walk && s % 4 === 0) {
+        if (groove.bass === "walk" && s % 4 === 0) {
           const b = s / 4;
           const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
           let target = b === 0 ? root : b === 1 ? root + [third, 7, 12][Math.floor(rnd() * 3)] : b === 2 ? root + [7, 10, third + 12][Math.floor(rnd() * 3)] : bassRoot(next.chord) + [-1, 1, -5][Math.floor(rnd() * 3)];
           if (walk !== null) while (Math.abs(target - walk) > 7) target += target > walk ? -12 : 12;
           walk = clamp(target, 28, 52);
           bassVoice.play(walk, six * 3.6, t, vel(0.8));
-        } else if (groove.bass) {
+        } else if (groove.bass !== "walk") {
           const mark = at(groove.bass, s);
           if (mark !== "-" && mark !== "~") {
             let len = 1;
             while (len < 16 - s && at(groove.bass, s + len) === "~") len++;
-            const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
-            const seventh = QUALITIES[bar.chord.quality].includes(10) ? 10 : 11;
-            const interval = { R: 0, 3: third, 5: 7, 7: seventh, 8: 12, a: bassRoot(next.chord) - 1 - root, b: bassRoot(next.chord) + 1 - root }[mark] || 0;
-            bassVoice.play(root + interval, six * len * 0.95, t, vel(0.85));
+            const tones = QUALITIES[bar.chord.quality];
+            const third = tones.includes(3) ? 3 : 4;
+            const seventh = tones.includes(10) ? 10 : 11;
+            const nextRoot = bassRoot(next.chord);
+            // A diatonic approach: the scale tone just below the next root (else a whole step under it).
+            const below = [1, 2].find((d) => scale.includes(mod(nextRoot - d - key - bar.shift, 12))) || 2;
+            const interval = { R: 0, 2: 2, 3: third, 4: 5, 5: 7, 6: 9, 7: seventh, 8: 12, a: nextRoot - 1 - root, d: nextRoot - below - root, N: nextRoot - root }[mark] || 0;
+            bassVoice.play(root + interval, six * len * 0.95, straight("bass"), vel(0.85));
           }
         }
       }
 
       // Comping: hits from the groove; electronic plays an arpeggio over the pad.
-      const compMark = at(groove.comp, groove.comp && groove.comp.length === 32 ? (n % 2) * 16 + s : s);
-      if ((compMark === "x" || compMark === "X") && (!stop || s === 0)) {
+      const compMark = at(groove.comp, groove.comp.length === 32 ? (n % 2) * 16 + s : s);
+      if (compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
         let len = 1;
         while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
-        const notes = compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
-        comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, t, vel(compName === "pad" ? 0.45 : 0.55));
+        const tc = straight("comp");
+        if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
+        else if (compMark === "m") comp.play(voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
+        else {
+          const notes = compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+          comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
+        }
       }
       // The organ bubble (reggae): short double chops under the skank.
       if (groove.bubble && energy >= 0.45 && at(groove.bubble, s) === "x" && (!stop || s === 0)) {
         if (!bubble) bubble = make.bubble();
-        bubble.triggerAttackRelease(voice(bar.chord.pc, bar.chord.quality, null, 55, 70).map(mtof), six * 0.6, t, vel(0.4));
+        bubble.triggerAttackRelease(voice(bar.chord.pc, bar.chord.quality, null, 55, 70).map(mtof), six * 0.6, straight("bubble"), vel(0.4));
       }
       // Dub throws: the last skank of a phrase goes into a long delay.
-      if (genre === "reggae" && bar.last && s === 12 && rnd() < (groove.dub ? 0.9 : 0.5)) dubThrow(voicing.slice(-3).map(mtof), t, vel(0.5));
+      if (fx.dubThrows && bar.last && s === 12 && rnd() < (groove.dub ? 0.9 : fx.dubThrows)) dubThrow(voicing.slice(-3).map(mtof), straight("comp"), vel(0.5));
       if (groove.arp && energy >= 0.45 && s % groove.arp === 0 && section.melody !== "solo") {
         const up = Math.floor(arp / voicing.length) % 2 === 0;
         const note = voicing[up ? arp % voicing.length : voicing.length - 1 - (arp % voicing.length)] + 12;
@@ -542,7 +498,7 @@
         }
         return;
       }
-      if (groove.arp && section.melody === "motif" && section.name !== "break" && genre === "electronic" && energy > 0.7) return;
+      if (groove.arp && fx.arpOwnsMelody && section.melody === "motif" && section.name !== "break" && energy > 0.7) return;
       if (developedFor !== bar.index * 100 + (loops % 2)) {
         const how = loops % 2 && section.melody === "motif" ? "vary" : section.melody.startsWith("sequence") ? "motif" : section.melody;
         developed = develop(sheet.motif, how, rnd);
@@ -552,7 +508,7 @@
       const rep = Math.floor(pos / developed.total);
       const note = developed.notes.find((m) => m.step === pos % developed.total);
       if (!note || note.degree === null) return;
-      if (genre === "reggae" && rnd() < 0.35) return; // a sparse melodica: space is part of the style
+      if (preset.melody.sparse && rnd() < preset.melody.sparse) return; // space is part of the style (reggae's melodica)
       const seq = section.melody === "sequence_up" ? rep % 4 : section.melody === "sequence_down" ? -(rep % 4) : 0;
       let midi = degreeToMidi(note.degree + seq, bar.shift);
       if (s % 8 === 0) {
@@ -568,6 +524,7 @@
       sheet,
       setVibe(next, time) {
         V = VIBES[next];
+        muted = new Set(preset.vibes[next].mute);
         const seconds = barSeconds(transport.bpm.value);
         tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
         send.gain.setTargetAtTime(V.reverb, time, seconds / 3);
@@ -657,9 +614,8 @@
     let tempo = music.bpm;
     function rampTempo() {
       if (!graph || !engine) return;
-      // Each genre has its tempo range (reggae 64–78, house up to 110): the audience's bpm moves inside it.
-      const [low, high] = FM.sheet.TEMPO[engine.sheet.genre] || [50, 120];
-      const target = clamp(music.bpm + (engine.sheet.tempo_nudge || 0), low, high);
+      // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
+      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0));
       if (target === tempo) return;
       tempo = target;
       graph.transport.bpm.rampTo(target, 4);
@@ -699,5 +655,5 @@
     };
   }
 
-  FM.music = { create, GENRES: GROOVES, VIBES, FILLS };
+  FM.music = { create, VIBES };
 })(typeof self !== "undefined" ? self : this);

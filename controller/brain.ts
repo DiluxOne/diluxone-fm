@@ -11,7 +11,7 @@ import type { Mode } from "./mode.ts";
 import { usageFrom, type Usage } from "./usage.ts";
 
 export type BrainResult =
-  | { ok: true; decision: unknown; durationMs: number; usage?: Usage }
+  | { ok: true; decision: unknown; durationMs: number; usage?: Usage; normalized?: string[] } // normalized: what the api engine trimmed
   | { ok: false; error: string; usageLimit: boolean; durationMs: number; usage?: Usage };
 
 export type Brain = (input: unknown) => Promise<BrainResult>;

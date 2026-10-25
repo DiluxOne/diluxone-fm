@@ -26,14 +26,21 @@ test("music settings: defaults, ranges and validation", () => {
   }
 });
 
-test("the composer's input carries the controls, the palette and what not to repeat", () => {
+test("the composer's input carries the controls, the palette, the genre's rules and what not to repeat", () => {
   const previous = sheet.summary(good(context));
   const input = composerInput(context, { ...MUSIC_DEFAULTS, creativity: 0.8 }, [previous], "Cumbia de la espuma");
   assert.equal(input.genre, "cumbia");
   assert.equal(input.vibe, "upbeat");
   assert.equal(input.controls.creativity, 0.8);
   assert.deepEqual(input.palette, sheet.PALETTES.cumbia);
-  assert.equal(input.grooves, sheet.GROOVES.cumbia);
+  // The preset's rules: grooves by id and name, the defining lanes, modes, the bible's progressions, cells.
+  assert.equal(input.rules.grooves.length, sheet.GROOVES.cumbia);
+  assert.deepEqual(input.rules.grooves[0], { id: 0, name: "clásica" });
+  assert.deepEqual(input.rules.defining, ["guiroLong", "guiroShort"]);
+  assert.ok(input.rules.modes.includes("minor"));
+  assert.ok(input.rules.progressions.some((p: string) => p.startsWith("i – iv – V7")));
+  assert.ok(input.rules.melody.cells.length > 0);
+  assert.equal(composerInput({ genre: "jazz", vibe: "night", bpm: 80 }, MUSIC_DEFAULTS, []).rules.grooves[0].walking_bass, true);
   assert.ok(input.target_bars > 40);
   assert.deepEqual(input.previous, [previous]);
   assert.equal(input.title_hint, "Cumbia de la espuma");

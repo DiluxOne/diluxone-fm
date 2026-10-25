@@ -1,0 +1,394 @@
+{
+  "id": "electronic",
+  "name": "electrónica",
+  "research": "chill_house",
+  "region": "Global",
+  "countries": [
+    "global"
+  ],
+  "family": "electronic",
+  "description": "Four on the floor suave, bajo en contratiempo, hats abiertos en el '&', pads con sidechain y arpegios pluck.",
+  "meter": {
+    "notated": "4/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      96,
+      110
+    ],
+    "sweet": 104,
+    "real": "♩ = 96-110 (chill house y tropical; el motor topa en 110)"
+  },
+  "swing": {
+    "type": "swing16",
+    "amount": 0.04,
+    "humanize": 0.002,
+    "notes": "Casi recto, leve swing en hats."
+  },
+  "grooves": [
+    {
+      "name": "house",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "----x-------x---",
+        "hatOpen": "--o---o---o---o-",
+        "hat": "-.-.-.-.-.-.-.-."
+      },
+      "bass": "--R---R---R---8-",
+      "comp": "X~~~~~~~~~~~~~~~",
+      "arp": 2
+    },
+    {
+      "name": "deep",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "rim": "----x-------x---",
+        "shakerDown": "o.o.o.o.o.o.o.o.",
+        "hatOpen": "--o---o---o---o-"
+      },
+      "bass": "--R---R---R---R-",
+      "comp": "X~~~~~~~~~~~~~~~",
+      "arp": 4
+    },
+    {
+      "name": "roto",
+      "percussion": {
+        "kick": "x-----x---x-----",
+        "clap": "----x-------x--.",
+        "hat": "o-oo-o-oo-o-oo-o"
+      },
+      "bass": "R~-R~--5~-R~--8-",
+      "comp": "X~~~~~~~~~~~~~~~",
+      "arp": 2
+    },
+    {
+      "name": "downtempo",
+      "percussion": {
+        "kick": "x-------x-x-----",
+        "snare": "----x-------x---",
+        "hat": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~R~5~~~~~",
+      "comp": "X~~~~~~~~~~~~~~~",
+      "arp": 4
+    },
+    {
+      "name": "stabs",
+      "percussion": {
+        "kick": "x------x--x-----",
+        "clap": "----x-------x---",
+        "hat": "o-o-o-oo-o-o-o-o"
+      },
+      "bass": "R~-8~-R~--5~-R~-",
+      "comp": "--x~--x~--x~--x~",
+      "arp": 1
+    },
+    {
+      "name": "flotando",
+      "percussion": {
+        "kick": "x-------x-------",
+        "hatOpen": "--o---o---o---o-",
+        "shakerDown": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~~~~~~~~~",
+      "comp": "X~~~~~~~~~~~~~~~",
+      "arp": 2
+    }
+  ],
+  "fills": {
+    "snare": "--------o.o.ooxx",
+    "kick": "--------x---x---"
+  },
+  "defining": [
+    "kick",
+    "hatOpen"
+  ],
+  "kick": "C1",
+  "fx": {
+    "sidechain": true,
+    "arpOwnsMelody": true
+  },
+  "harmony": {
+    "modes": [
+      "minor",
+      "dorian",
+      "major",
+      "mixolydian",
+      "lydian"
+    ],
+    "byVibe": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "mixolydian",
+        "dorian",
+        "lydian"
+      ],
+      "upbeat": [
+        "mixolydian",
+        "dorian",
+        "lydian"
+      ],
+      "night": [
+        "dorian",
+        "minor",
+        "lydian"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i7 – iv9",
+        "use": "vamp deep"
+      },
+      {
+        "roman": "vi – IV – I – V",
+        "use": "tropical"
+      },
+      {
+        "roman": "i9 – VImaj7 – III – VII",
+        "use": "emotivo"
+      }
+    ],
+    "extensions": [
+      "m7",
+      "m9",
+      "maj7",
+      "sus"
+    ],
+    "generator": [
+      [
+        5,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        5,
+        2,
+        6
+      ],
+      [
+        0,
+        0,
+        3,
+        4
+      ],
+      [
+        0,
+        6,
+        5,
+        6
+      ],
+      [
+        3,
+        4,
+        5,
+        5
+      ],
+      [
+        0,
+        2,
+        5,
+        3
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "sus": 0.4,
+      "slow": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1 acorde cada 1-2 compases",
+    "notes": "Acordes de stab con 9 y 11."
+  },
+  "instruments": {
+    "comp": [
+      "pad",
+      "piano"
+    ],
+    "lead": [
+      "pluck",
+      "kalimba",
+      "marimba"
+    ],
+    "bass": [
+      "synth"
+    ]
+  },
+  "melody": {
+    "range": "1 octava",
+    "cells": [
+      "x-x-x-x-x-x-x-x-",
+      "--x---x---x-x-x-"
+    ],
+    "ornaments": [
+      "arpegio",
+      "delay 1/8 con punto"
+    ],
+    "notes": "Arpegios y motivos cortos repetitivos."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "pad"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "break",
+      "bars": 8,
+      "layers": [
+        "comp",
+        "lead"
+      ],
+      "energy": 0.45
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "outro",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "pad"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "surprises": [
+    "half_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 104,
+      "changes": "Sin clap, pad y kalimba.",
+      "mute": [
+        "clap"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 110,
+      "changes": "Hats completos, arpegio.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 104,
+      "changes": "Deep: bajo sincopado, filtro.",
+      "mute": [
+        "hat"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "electrónica",
+      "electronica",
+      "house",
+      "chill house",
+      "deep house"
+    ],
+    "en": [
+      "electronic",
+      "chill house",
+      "deep house",
+      "downtempo"
+    ],
+    "pt": [
+      "eletrônica",
+      "house"
+    ],
+    "artists": [
+      "Bonobo",
+      "Kerala Dust",
+      "Lane 8",
+      "Nicola Cruz",
+      "Rodriguez Jr."
+    ]
+  },
+  "fallback": "lofi",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 4,
+    "firstSet": false
+  },
+  "confidence": "high",
+  "confidenceNotes": "Convenciones de house documentadas; coinciden con los grooves 'electronic' del motor.",
+  "sources": [
+    "wiki_deep_house",
+    "wiki_tropical_house"
+  ],
+  "engine": {
+    "mapsTo": "electronic"
+  }
+}
