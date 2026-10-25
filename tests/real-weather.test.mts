@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { RoundRunner, type WeatherMessage } from "../controller/round.ts";
 import { decide, readAsk, tally, templateReply, type State } from "../controller/decide.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import clock from "../scene/clock.js";
 
 let next = 0;
 const msg = (author: string, text: string): ChatMessage => ({ id: String(++next), author, text, at: 0 });
@@ -59,6 +60,32 @@ test("the brain is told it is real time and what the weather is", async () => {
   assert.equal(inputs[0].current_state.real_time, true);
   assert.equal(inputs[0].current_state.weather.description, "despejado");
   assert.equal(runner.scene.time_of_day, "auto");
+});
+
+test("a simulated clock and weather reach the brain: its reply matches the screen", async () => {
+  const fog: WeatherMessage = { ...sunny, description: "niebla", code: 45, cloud: 100, visibility: 400, forced: true };
+  const inputs: any[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => {
+      inputs.push(input);
+      return { ok: true, durationMs: 5, decision: { resolved: [], screen: "En vivo", chat_reply: "Mediodía con niebla en Mar de Ajó." } };
+    },
+    broadcast: () => {},
+    reply: () => {},
+    now: () => Date.now(),
+    maxPerHour: 20,
+    weather: () => fog,
+  });
+  clock.setFake({ hour: 12, speed: 1 });
+  try {
+    runner.receive(msg("@a", "que se haga de noche"));
+    await runner.runRound();
+  } finally {
+    clock.setFake(null);
+  }
+  assert.equal(inputs[0].argentina_time, "12:00");
+  assert.equal(inputs[0].current_state.period, "day");
+  assert.equal(inputs[0].current_state.weather.description, "niebla");
 });
 
 test("in the rain the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {

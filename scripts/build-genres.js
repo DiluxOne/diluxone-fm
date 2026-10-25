@@ -20,7 +20,7 @@ const OUT = {
   prompt: path.join(ROOT, "prompts", "round.md"),
 };
 // What the scene and the controller use; the long texts stay in the preset files.
-const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
+const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));

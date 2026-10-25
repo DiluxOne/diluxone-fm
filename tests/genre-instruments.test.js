@@ -16,10 +16,13 @@ globalThis.self = {
     genres,
     catalog,
     sheet: sheets,
-    instruments: { create: () => ({ load() {}, pitched: () => null, hit: (name) => (sampled.has(name) ? { name } : null), ready: () => 0, total: () => 0 }) },
+    multisample: { create: () => ({ note() {}, hit() {} }) },
+    instruments: { create: () => ({ load() {}, pitched: () => null, layered: () => null, hasLayered: () => false, kit: () => null, hit: (name) => (sampled.has(name) ? { name } : null), ready: () => 0, total: () => 0 }) },
   },
   Tone: fake.Tone,
 };
+// The loudness steering polls on a timer; with no real audio it has nothing to measure and must not keep the process alive.
+globalThis.setInterval = () => 0;
 require("../scene/music.js");
 const FM = globalThis.self.FM;
 const STEP = fake.Tone.Time("16n").toSeconds();
@@ -85,7 +88,7 @@ test("rock: a real sampled snare and crash once the bank has them, a synth until
   const after = await play(one("rock", 0, { instruments: { comp: "drive", lead: "guitar", bass: "punch" } }), 6);
   sampled.clear();
   const samplers = after.built.filter((n) => n.type === "Sampler");
-  assert.deepEqual(samplers.map((s) => s.options.volume).sort((a, b) => a - b), [-19, -10], "crash and snare at their levels");
+  assert.equal(samplers.length, 2, "a sampler each for the crash and the snare");
   assert.ok(after.played.some((p) => p.type === "Sampler"));
 });
 

@@ -5,7 +5,7 @@
   "description": "One genre the engine can play: the research bible's preset (docs/music/research/genre-preset.schema.json) plus what the engine needs to play it (grooves, fills, the generator's progressions, chord color, fx). The research fields keep their names and meaning; the descriptive ones the engine does not use are optional here.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"],
+  "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"],
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "What the chat, the rounds, the sheets and the scene call it." },
     "name": { "type": "string", "minLength": 2, "maxLength": 24, "description": "On screen and in the chat, in Rioplatense Spanish." },
@@ -18,27 +18,82 @@
     "meter": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["notated", "stepsPerBar", "stepValue", "engineBeat", "feel"],
+      "required": [
+        "notated",
+        "stepsPerBar",
+        "stepValue",
+        "engineBeat",
+        "feel"
+      ],
       "properties": {
-        "notated": { "type": "string" },
-        "stepsPerBar": { "const": 16, "description": "16 for now; 12 and 24 (ternary) come with the next genres." },
-        "stepValue": { "enum": ["8n", "16n"], "description": "The real note value of each step." },
-        "engineBeat": { "enum": ["quarter", "half", "dotted_quarter", "dotted_half"], "description": "The real note value the engine's bpm counts (the engine bar is 4 of them). The chat and the screen show the real tempo." },
-        "feel": { "enum": ["binary", "ternary", "sesquialtera"] },
-        "gridSpan": { "type": "string" }
+        "notated": {
+          "type": "string"
+        },
+        "stepsPerBar": {
+          "const": 16,
+          "description": "16 for now; 12 and 24 (ternary) come with the next genres."
+        },
+        "stepValue": {
+          "enum": [
+            "8n",
+            "16n"
+          ],
+          "description": "The real note value of each step."
+        },
+        "engineBeat": {
+          "enum": [
+            "quarter",
+            "half",
+            "dotted_quarter",
+            "dotted_half"
+          ],
+          "description": "The real note value the engine's bpm counts (the engine bar is 4 of them). The chat and the screen show the real tempo."
+        },
+        "feel": {
+          "enum": [
+            "binary",
+            "ternary",
+            "sesquialtera"
+          ]
+        },
+        "gridSpan": {
+          "type": "string"
+        }
       }
     },
     "tempo": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["range", "sweet", "real"],
+      "required": [
+        "range",
+        "sweet",
+        "real"
+      ],
       "properties": {
-        "range": { "type": "array", "items": { "type": "integer", "minimum": 60, "maximum": 110 }, "minItems": 2, "maxItems": 2, "description": "Engine bpm: the audience's bpm moves inside it." },
-        "sweet": { "type": "integer", "minimum": 60, "maximum": 110 },
-        "real": { "type": "string" }
+        "range": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 110
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Engine bpm: the audience's bpm moves inside it."
+        },
+        "sweet": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 110
+        },
+        "real": {
+          "type": "string"
+        }
       }
     },
-    "swing": { "$ref": "#/$defs/swing" },
+    "swing": {
+      "$ref": "#/$defs/swing"
+    },
     "grooves": {
       "type": "array",
       "minItems": 3,
@@ -46,52 +101,301 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "percussion", "bass", "comp"],
+        "required": [
+          "name",
+          "percussion",
+          "bass",
+          "comp"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "percussion": { "$ref": "#/$defs/lanes" },
-          "bass": { "anyOf": [{ "const": "walk" }, { "$ref": "#/$defs/bassGrid" }], "description": "A bass grid, or \"walk\" for a walking bass." },
-          "comp": { "$ref": "#/$defs/compGrid" },
-          "bubble": { "$ref": "#/$defs/compGrid", "description": "A second organ line of short chops (reggae)." },
-          "arp": { "enum": [1, 2, 4], "description": "An arpeggio over the comp every this many steps (electronic)." },
-          "dub": { "type": "boolean", "description": "The dub groove: delay throws on almost every phrase end." },
-          "swing": { "$ref": "#/$defs/swing" }
+          "name": {
+            "type": "string"
+          },
+          "percussion": {
+            "$ref": "#/$defs/lanes"
+          },
+          "bass": {
+            "anyOf": [
+              {
+                "const": "walk"
+              },
+              {
+                "$ref": "#/$defs/bassGrid"
+              }
+            ],
+            "description": "A bass grid, or \"walk\" for a walking bass."
+          },
+          "comp": {
+            "$ref": "#/$defs/compGrid"
+          },
+          "bubble": {
+            "$ref": "#/$defs/compGrid",
+            "description": "A second organ line of short chops (reggae)."
+          },
+          "arp": {
+            "enum": [
+              1,
+              2,
+              4
+            ],
+            "description": "An arpeggio over the comp every this many steps (electronic)."
+          },
+          "dub": {
+            "type": "boolean",
+            "description": "The dub groove: delay throws on almost every phrase end."
+          },
+          "swing": {
+            "$ref": "#/$defs/swing"
+          }
         }
       }
     },
-    "fills": { "$ref": "#/$defs/lanes", "description": "The last bar of a section with a fill: these lines replace the drums (they start at step 8)." },
-    "defining": { "type": "array", "items": { "$ref": "#/$defs/lane" }, "description": "The lanes that make the genre: the composer cannot drop them." },
-    "kick": { "enum": ["C1", "D1", "E1"], "description": "The kick's pitch." },
+    "fills": {
+      "$ref": "#/$defs/lanes",
+      "description": "The last bar of a section with a fill: these lines replace the drums (they start at step 8)."
+    },
+    "defining": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lane"
+      },
+      "description": "The lanes that make the genre: the composer cannot drop them."
+    },
+    "kick": {
+      "enum": [
+        "C1",
+        "D1",
+        "E1"
+      ],
+      "description": "The kick's pitch."
+    },
     "fx": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crackle": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of vinyl crackle per step." },
-        "hatTriplets": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a hi-hat triplet on beat 4, times the energy." },
-        "dubThrows": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a delay throw on the last comp of a phrase." },
-        "sidechain": { "type": "boolean", "description": "The kick pumps the pads and the synth bass." },
-        "arpOwnsMelody": { "type": "boolean", "description": "In loud sections the arpeggio is the melody." }
+        "crackle": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Chance of vinyl crackle per step."
+        },
+        "hatTriplets": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Chance of a hi-hat triplet on beat 4, times the energy."
+        },
+        "dubThrows": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Chance of a delay throw on the last comp of a phrase."
+        },
+        "arpOwnsMelody": {
+          "type": "boolean",
+          "description": "In loud sections the arpeggio is the melody."
+        }
+      }
+    },
+    "mix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kit",
+        "kick",
+        "buses"
+      ],
+      "description": "How the genre is mixed: the kit, each part's bus (level, EQ, compression, pan, reverb and delay sends), where each drum lane sits and what ducks under the kick.",
+      "properties": {
+        "kit": {
+          "enum": [
+            "studio",
+            "brushes"
+          ],
+          "description": "The multisampled kit (scene/samples/kits); lanes it lacks come from the studio kit."
+        },
+        "lanes": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/lane"
+          },
+          "additionalProperties": {
+            "enum": [
+              "studio",
+              "brushes"
+            ]
+          },
+          "description": "A lane from another kit (bossa's foot hi-hat from the brushes)."
+        },
+        "kick": {
+          "enum": [
+            "sample",
+            "synth"
+          ],
+          "description": "The sampled kick, or the synth kick (house)."
+        },
+        "buses": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drums",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "properties": {
+            "drums": {
+              "$ref": "#/$defs/bus"
+            },
+            "bass": {
+              "$ref": "#/$defs/bus"
+            },
+            "comp": {
+              "$ref": "#/$defs/bus"
+            },
+            "lead": {
+              "$ref": "#/$defs/bus"
+            }
+          }
+        },
+        "pan": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/lane"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          },
+          "description": "Where each drum lane sits (-1 left, 1 right)."
+        },
+        "levels": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/lane"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -24,
+            "maximum": 12
+          },
+          "description": "A drum lane louder or softer than its usual level, in dB (bossa's soft kick)."
+        },
+        "sidechain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "depth",
+            "buses"
+          ],
+          "properties": {
+            "depth": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.9
+            },
+            "buses": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "bass",
+                  "comp",
+                  "lead"
+                ]
+              }
+            }
+          },
+          "description": "The buses that duck on every kick, and how much."
+        }
       }
     },
     "harmony": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["modes", "byVibe", "colors", "progressions", "extensions", "generator", "color"],
+      "required": [
+        "modes",
+        "byVibe",
+        "colors",
+        "progressions",
+        "extensions",
+        "generator",
+        "color"
+      ],
       "properties": {
-        "modes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mode" }, "description": "The modes the genre uses; a sheet in another mode is rejected." },
-        "byVibe": { "$ref": "#/$defs/byVibe", "description": "The mode the generator starts from per vibe (repeat a mode to weigh it)." },
-        "colors": { "$ref": "#/$defs/byVibe", "description": "The modes creativity may swap in." },
-        "progressions": { "type": "array", "items": { "type": "object", "required": ["roman"], "properties": { "roman": { "type": "string" }, "use": { "type": "string" } } }, "description": "The bible's progressions, for the composer." },
-        "extensions": { "type": "array", "items": { "type": "string" } },
-        "harmonicRhythm": { "type": "string" },
-        "notes": { "type": "string" },
+        "modes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mode"
+          },
+          "description": "The modes the genre uses; a sheet in another mode is rejected."
+        },
+        "byVibe": {
+          "$ref": "#/$defs/byVibe",
+          "description": "The mode the generator starts from per vibe (repeat a mode to weigh it)."
+        },
+        "colors": {
+          "$ref": "#/$defs/byVibe",
+          "description": "The modes creativity may swap in."
+        },
+        "progressions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "roman"
+            ],
+            "properties": {
+              "roman": {
+                "type": "string"
+              },
+              "use": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The bible's progressions, for the composer."
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "harmonicRhythm": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string"
+        },
         "generator": {
           "type": "array",
           "minItems": 2,
           "items": {
             "anyOf": [
-              { "$ref": "#/$defs/degrees" },
-              { "type": "object", "additionalProperties": false, "required": ["degrees", "modes"], "properties": { "degrees": { "$ref": "#/$defs/degrees" }, "modes": { "type": "array", "items": { "$ref": "#/$defs/mode" } } } }
+              {
+                "$ref": "#/$defs/degrees"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "degrees",
+                  "modes"
+                ],
+                "properties": {
+                  "degrees": {
+                    "$ref": "#/$defs/degrees"
+                  },
+                  "modes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/mode"
+                    }
+                  }
+                }
+              }
             ]
           },
           "description": "The procedural generator's progressions as scale degrees (0 = I); with `modes`, only in those."
@@ -99,17 +403,47 @@
         "color": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["minLevel"],
+          "required": [
+            "minLevel"
+          ],
           "properties": {
-            "minLevel": { "enum": [0, 1], "description": "1: sevenths even at low complexity." },
-            "sixths": { "type": "boolean" },
-            "minorSixths": { "type": "boolean" },
-            "richDominants": { "type": "boolean", "description": "13 and 7b9 at high complexity (else 9)." },
-            "plainDominant": { "type": "boolean", "description": "A plain 7 on the dominant at low complexity." },
-            "sus": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance of a sus on the V." },
-            "tritoneSubs": { "type": "boolean" },
-            "passingDim": { "type": "boolean" },
-            "slow": { "type": "boolean", "description": "Each chord lasts two bars." }
+            "minLevel": {
+              "enum": [
+                0,
+                1
+              ],
+              "description": "1: sevenths even at low complexity."
+            },
+            "sixths": {
+              "type": "boolean"
+            },
+            "minorSixths": {
+              "type": "boolean"
+            },
+            "richDominants": {
+              "type": "boolean",
+              "description": "13 and 7b9 at high complexity (else 9)."
+            },
+            "plainDominant": {
+              "type": "boolean",
+              "description": "A plain 7 on the dominant at low complexity."
+            },
+            "sus": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Chance of a sus on the V."
+            },
+            "tritoneSubs": {
+              "type": "boolean"
+            },
+            "passingDim": {
+              "type": "boolean"
+            },
+            "slow": {
+              "type": "boolean",
+              "description": "Each chord lasts two bars."
+            }
           }
         }
       }
@@ -117,70 +451,275 @@
     "instruments": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["comp", "lead", "bass"],
+      "required": [
+        "comp",
+        "lead",
+        "bass"
+      ],
       "description": "The only instruments the genre may play (first = default).",
       "properties": {
-        "comp": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-        "lead": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-        "bass": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+        "comp": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "lead": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "bass": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "melody": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "range": { "type": "string" },
-        "cells": { "type": "array", "items": { "type": "string", "pattern": "^[x~\\-]+$" } },
-        "ornaments": { "type": "array", "items": { "type": "string" } },
-        "notes": { "type": "string" },
-        "sparse": { "type": "number", "minimum": 0, "maximum": 0.6, "description": "Chance a motif note is left out: space as part of the style." },
-        "eighths": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance a generated motif note is an even eighth." }
+        "range": {
+          "type": "string"
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[x~\\-]+$"
+          }
+        },
+        "ornaments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "string"
+        },
+        "sparse": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.6,
+          "description": "Chance a motif note is left out: space as part of the style."
+        },
+        "eighths": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Chance a generated motif note is an even eighth."
+        }
       }
     },
-    "arrangement": { "type": "array", "items": { "type": "object" }, "description": "The bible's arrangement template, for the composer." },
-    "surprises": { "type": "array", "items": { "enum": ["half_time", "double_time"] }, "description": "Feel surprises idiomatic in the genre." },
+    "arrangement": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "The bible's arrangement template, for the composer."
+    },
+    "surprises": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "half_time",
+          "double_time"
+        ]
+      },
+      "description": "Feel surprises idiomatic in the genre."
+    },
     "vibes": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["chill", "upbeat", "night"],
-      "properties": { "chill": { "$ref": "#/$defs/vibe" }, "upbeat": { "$ref": "#/$defs/vibe" }, "night": { "$ref": "#/$defs/vibe" } }
+      "required": [
+        "chill",
+        "upbeat",
+        "night"
+      ],
+      "properties": {
+        "chill": {
+          "$ref": "#/$defs/vibe"
+        },
+        "upbeat": {
+          "$ref": "#/$defs/vibe"
+        },
+        "night": {
+          "$ref": "#/$defs/vibe"
+        }
+      }
     },
     "keywords": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["es", "en", "pt", "artists"],
+      "required": [
+        "es",
+        "en",
+        "pt",
+        "artists"
+      ],
       "properties": {
-        "es": { "type": "array", "items": { "type": "string" } },
-        "en": { "type": "array", "items": { "type": "string" } },
-        "pt": { "type": "array", "items": { "type": "string" } },
-        "artists": { "type": "array", "items": { "type": "string" }, "description": "Only to recognize a request; never on screen, in a title or played." }
+        "es": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "en": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pt": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "artists": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only to recognize a request; never on screen, in a title or played."
+        }
       }
     },
-    "fallback": { "type": "string" },
-    "licensing": { "type": "string" },
-    "beach": { "type": "object" },
-    "confidence": { "enum": ["high", "medium", "low"] },
-    "confidenceNotes": { "type": "string" },
-    "sources": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Keys of docs/music/research/SOURCES.md (genres.json `sources`)." },
-    "engine": { "type": "object", "required": ["mapsTo"], "properties": { "mapsTo": { "type": "string" }, "needs": { "type": "array", "items": { "type": "string" } } } }
+    "fallback": {
+      "type": "string"
+    },
+    "licensing": {
+      "type": "string"
+    },
+    "beach": {
+      "type": "object"
+    },
+    "confidence": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    },
+    "confidenceNotes": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      },
+      "description": "Keys of docs/music/research/SOURCES.md (genres.json `sources`)."
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "mapsTo"
+      ],
+      "properties": {
+        "mapsTo": {
+          "type": "string"
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   },
   "$defs": {
-    "lane": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9]*$" },
-    "lanes": { "type": "object", "propertyNames": { "$ref": "#/$defs/lane" }, "additionalProperties": { "type": "string", "pattern": "^[xo.\\-]{16}$|^[xo.\\-]{32}$" } },
-    "bassGrid": { "type": "string", "pattern": "^[R2345678aNd~\\-]{16}$", "description": "R root, 2-8 chord degrees, a chromatic approach, d diatonic approach, N the next chord's root early, ~ hold, - rest." },
-    "compGrid": { "type": "string", "pattern": "^[xXbm~\\-]{16}$|^[xXbm~\\-]{32}$", "description": "X long chord, x short chord, b the low note alone, m a muted chop, ~ hold, - rest." },
-    "degrees": { "type": "array", "minItems": 2, "maxItems": 8, "items": { "type": "integer", "minimum": 0, "maximum": 6 } },
-    "mode": { "enum": ["major", "minor", "dorian", "mixolydian", "lydian"] },
+    "lane": {
+      "type": "string",
+      "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+    },
+    "lanes": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/lane"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[xo.\\-]{16}$|^[xo.\\-]{32}$"
+      }
+    },
+    "bassGrid": {
+      "type": "string",
+      "pattern": "^[R2345678aNd~\\-]{16}$",
+      "description": "R root, 2-8 chord degrees, a chromatic approach, d diatonic approach, N the next chord's root early, ~ hold, - rest."
+    },
+    "compGrid": {
+      "type": "string",
+      "pattern": "^[xXbm~\\-]{16}$|^[xXbm~\\-]{32}$",
+      "description": "X long chord, x short chord, b the low note alone, m a muted chop, ~ hold, - rest."
+    },
+    "degrees": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 6
+      }
+    },
+    "mode": {
+      "enum": [
+        "major",
+        "minor",
+        "dorian",
+        "mixolydian",
+        "lydian"
+      ]
+    },
     "byVibe": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["chill", "upbeat", "night"],
-      "properties": { "chill": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mode" } }, "upbeat": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mode" } }, "night": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mode" } } }
+      "required": [
+        "chill",
+        "upbeat",
+        "night"
+      ],
+      "properties": {
+        "chill": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mode"
+          }
+        },
+        "upbeat": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mode"
+          }
+        },
+        "night": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/mode"
+          }
+        }
+      }
     },
     "swing": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type", "amount"],
+      "required": [
+        "type",
+        "amount"
+      ],
       "properties": {
         "type": { "enum": ["straight", "swing8", "swing16", "triplet"], "description": "swing16 delays every odd step; swing8 the third step of each beat; triplet plays 12/8 on the 16-step grid: steps 1-3 of each beat are its three triplet eighths (the 2nd one a third of a beat late, the 3rd two thirds), the 4th never sounds." },
         "amount": { "type": "number", "minimum": 0, "maximum": 1, "description": "How far the weak step moves, in steps (0.667 = triplet eighths in swing8)." },
@@ -192,12 +731,90 @@
     "vibe": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bpm", "changes", "mute", "add"],
+      "required": [
+        "bpm",
+        "changes",
+        "mute",
+        "add"
+      ],
       "properties": {
-        "bpm": { "type": "integer", "minimum": 60, "maximum": 110 },
-        "changes": { "type": "string" },
-        "mute": { "type": "array", "items": { "$ref": "#/$defs/lane" }, "description": "Lanes that do not play in this vibe." },
-        "add": { "type": "array", "items": { "type": "string" } }
+        "bpm": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 110
+        },
+        "changes": {
+          "type": "string"
+        },
+        "mute": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/lane"
+          },
+          "description": "Lanes that do not play in this vibe."
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "bus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "eq",
+        "pan",
+        "reverb",
+        "delay"
+      ],
+      "properties": {
+        "level": {
+          "type": "number",
+          "minimum": -12,
+          "maximum": 6,
+          "description": "dB from the engine's bus level."
+        },
+        "eq": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": -12,
+            "maximum": 6
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Low (under 220 Hz), mid and high (over 2.8 kHz) in dB."
+        },
+        "comp": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Threshold (dB) and ratio."
+        },
+        "pan": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "reverb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Times the vibe's reverb send."
+        },
+        "delay": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Send to the dotted-eighth delay."
+        }
       }
     }
   }
