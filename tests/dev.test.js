@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const dev = require("../scene/dev.js");
+const catalog = require("../scene/catalog.js");
 const messages = require("../scene/messages.js");
 const clock = require("../scene/clock.js");
 const { load } = require("./helpers/scene-sandbox.js");
@@ -93,4 +94,34 @@ test("the fake clock jumps to an hour and can run faster", () => {
 
 test("reset is a dev command too", () => {
   assert.deepEqual(dev.validate({ type: "dev", command: "reset", extra: 1 }), { type: "dev", command: "reset" });
+});
+
+test("state x action matrix: every button has a plan from every pinned state, none silently does nothing", () => {
+  const matrix = dev.matrix();
+  const ids = [...dev.ESTELITA_ACTIONS, ...dev.FRIEND_ROUTINES];
+  assert.deepEqual(Object.keys(matrix), catalog.ESTELITA);
+  for (const [state, row] of Object.entries(matrix)) {
+    assert.deepEqual(Object.keys(row), ids);
+    for (const [id, p] of Object.entries(row)) {
+      assert.ok(["run", "adapt", "disabled"].includes(p.mode), `${state}/${id}`);
+      if (p.mode === "adapt") assert.ok(catalog.ESTELITA.includes(p.state) && p.toast, `${state}/${id}`);
+      if (p.mode === "disabled") assert.ok(p.reason, `${state}/${id}`);
+    }
+  }
+});
+
+test("a friend game pins Estelita to playing with a friend and wakes her up if she slept", () => {
+  for (const routine of dev.FRIEND_ROUTINES) {
+    const asleep = dev.plan(routine, "sleeping", true);
+    assert.deepEqual(asleep, { mode: "adapt", state: "playing_with_friend", toast: "Estelita se despierta para jugar" });
+    for (const state of catalog.ESTELITA.filter((s) => s !== "sleeping" && s !== "playing_with_friend")) {
+      const p = dev.plan(routine, state, true);
+      assert.equal(p.mode, "adapt", state);
+      assert.equal(p.state, "playing_with_friend");
+    }
+    assert.equal(dev.plan(routine, "playing_with_friend", true).mode, "run");
+    assert.equal(dev.plan(routine, "sleeping", false).mode, "run", "in automatic nothing is pinned");
+  }
+  assert.equal(dev.plan("bark", "sleeping", true).mode, "run");
+  assert.equal(dev.plan("nope", "sleeping", true).mode, "disabled");
 });

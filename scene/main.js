@@ -218,20 +218,29 @@
 
   // ---- dev center ---------------------------------------------------------------------------------------
 
+  // "a mano" holds until "auto"; then the latest round or autopilot state comes back.
+  function pinState(wanted) {
+    const t = state.target;
+    state.manual.estelita = wanted === "auto" ? null : wanted;
+    const back = state.external.scene ? state.external.scene.estelita : t.estelita;
+    apply({ scene: { waves: t.waves, estelita: state.manual.estelita || back, time_of_day: t.time_of_day } });
+    FM.activity.emit({ kind: "estelita_state", state: state.manual.estelita, manual: Boolean(state.manual.estelita) });
+  }
+
   // Commands from the dev center (already validated by FM.dev.validate, and only accepted in dev mode).
   function onDev(m) {
     const t = state.target;
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
     const tune = (s) => ({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
-    else if (m.command === "estelita_state") {
-      // "a mano" holds until "auto"; then the latest round or autopilot state comes back.
-      state.manual.estelita = m.state === "auto" ? null : m.state;
-      const back = state.external.scene ? state.external.scene.estelita : t.estelita;
-      apply({ scene: scene({ estelita: state.manual.estelita || back }) });
-      FM.activity.emit({ kind: "estelita_state", state: state.manual.estelita, manual: Boolean(state.manual.estelita) });
-    } else if (m.command === "life") FM.life.trigger(m.kind);
-    else if (m.command === "friend_routine") FM.life.trigger("friend_routine", { routine: m.routine });
+    else if (m.command === "estelita_state") pinState(m.state);
+    else if (m.command === "life") FM.life.trigger(m.kind);
+    else if (m.command === "friend_routine") {
+      // From a pinned state that is not playing, the game moves the pin to "playing_with_friend".
+      const plan = FM.dev.plan(m.routine, state.manual.estelita || t.estelita, Boolean(state.manual.estelita));
+      if (plan.mode === "adapt") pinState(plan.state);
+      FM.life.trigger("friend_routine", { routine: m.routine });
+    }
     else if (m.command === "life_density") FM.life.setDensity(m.value);
     else if (m.command === "life_clear") FM.life.clear();
     else if (m.command === "scene") {
