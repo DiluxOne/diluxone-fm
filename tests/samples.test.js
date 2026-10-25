@@ -31,7 +31,7 @@ test("every sample is CC0, from a library pinned to a commit, with matching chec
   for (const lib of inventory.libraries) {
     assert.equal(lib.license, "CC0-1.0", lib.name);
     assert.match(lib.commit, /^[0-9a-f]{40}$/, lib.name);
-    assert.match(lib.repo, /^https:\/\/github\.com\/(sgossner|sfzinstruments)\//, lib.name);
+    assert.match(lib.repo, /^https:\/\/github\.com\/(sgossner|sfzinstruments|freepats)\//, lib.name);
   }
   for (const f of inventory.files) {
     assert.equal(f.license, "CC0-1.0", f.file);

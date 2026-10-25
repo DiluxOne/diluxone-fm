@@ -74,10 +74,10 @@
   // ---- instruments -----------------------------------------------------------------------------------------
 
   const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
-  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -9, release: 0.25, strum: 0.012 } };
+  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -13, release: 0.25, strum: 0.012 } };
   const HIT_VOLUME = {
     kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
@@ -299,7 +299,7 @@
   // ---- the room ------------------------------------------------------------------------------------------
 
   // The level (RMS dBFS of the music before the master) the radio steers toward: about -14 LUFS on air.
-  const LOUDNESS_TARGET = -21;
+  const LOUDNESS_TARGET = -25;
 
   // A small warm room as an impulse response, made here (no recording, nothing to license): early reflections
   // a little different left and right, then a dense tail that loses its highs as it decays.
@@ -714,12 +714,13 @@
       transport.bpm.value = music.bpm;
       transport.start();
       graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter, player: FM.multisample.create(Tone) };
-      // The loudness steering: every half second, a small step toward the target, within -8…+8 dB.
+      // The loudness steering: every half second, a small step toward the target, within -8…+3 dB (it brings
+      // loud genres down more than it pushes quiet ones up: a pause must never be pumped up).
       let gainDb = 0;
       setInterval(() => {
         const db = meter.getValue();
         if (!(db > -50)) return; // silence or a pause: hold
-        gainDb = Math.max(-8, Math.min(8, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.04));
+        gainDb = Math.max(-8, Math.min(3, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.03));
         autoGain.gain.setTargetAtTime(Tone.dbToGain(gainDb), Tone.now(), 1.5);
       }, 500);
       if (pending) play(pending, 1, pendingStart);
