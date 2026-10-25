@@ -50,7 +50,7 @@
           <span id="home-updated" class="muted"></span>
         </div>
         <div id="home-cards" class="cards"></div>
-        <div id="home-preview" class="card" style="max-width:520px"></div>
+        <div id="home-preview" class="card preview-card"></div>
       </section>
 
       <!-- Monitor -->
@@ -234,7 +234,7 @@
           </div>
           <button id="security-csv" class="btn" type="button">Exportar CSV</button>
         </div>
-        <form id="security-filters" class="card form-row" onsubmit="return false">
+        <form id="security-filters" class="card form-row">
           <div class="field"><label for="sec-from">Desde</label><input id="sec-from" class="input" type="date"></div>
           <div class="field"><label for="sec-to">Hasta</label><input id="sec-to" class="input" type="date"></div>
           <div class="field">
@@ -272,7 +272,7 @@
             <p class="lead">Cada ronda: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
           </div>
         </div>
-        <form id="rounds-filters" class="card form-row" onsubmit="return false">
+        <form id="rounds-filters" class="card form-row">
           <div class="field"><label for="rnd-from">Desde</label><input id="rnd-from" class="input" type="date"></div>
           <div class="field"><label for="rnd-to">Hasta</label><input id="rnd-to" class="input" type="date"></div>
           <div class="field">
@@ -306,8 +306,8 @@
               <span class="label">Período</span>
               <div id="stats-presets" class="btn-row" role="group" aria-label="Período"></div>
             </div>
-            <div class="field" style="flex:0 1 170px"><label for="stats-from">Desde</label><input id="stats-from" class="input" type="date"></div>
-            <div class="field" style="flex:0 1 170px"><label for="stats-to">Hasta</label><input id="stats-to" class="input" type="date"></div>
+            <div class="field date-field"><label for="stats-from">Desde</label><input id="stats-from" class="input" type="date"></div>
+            <div class="field date-field"><label for="stats-to">Hasta</label><input id="stats-to" class="input" type="date"></div>
           </div>
         </div>
         <div id="stats-note" class="muted"></div>
@@ -339,9 +339,9 @@
               <span class="label">Período</span>
               <div id="costs-presets" class="btn-row" role="group" aria-label="Período"></div>
             </div>
-            <div class="field" style="flex:0 1 170px"><label for="costs-from">Desde</label><input id="costs-from" class="input" type="date"></div>
-            <div class="field" style="flex:0 1 170px"><label for="costs-to">Hasta</label><input id="costs-to" class="input" type="date"></div>
-            <div class="field" style="flex:0 1 200px">
+            <div class="field date-field"><label for="costs-from">Desde</label><input id="costs-from" class="input" type="date"></div>
+            <div class="field date-field"><label for="costs-to">Hasta</label><input id="costs-to" class="input" type="date"></div>
+            <div class="field group-field">
               <label for="costs-group">Agrupar por</label>
               <select id="costs-group" class="select"><option value="day">Día</option><option value="month">Mes</option></select>
             </div>
@@ -431,7 +431,7 @@
       <div role="tabpanel" id="tp-audience" aria-labelledby="tool-audience">
         <p id="audience-explain" class="lead">Simula gente escribiendo en el chat de YouTube. Elegí un ejemplo o armá tu audiencia y tocá <b>Empezar</b>.</p>
         <div class="form-row">
-          <div id="presets" class="btn-row" aria-label="Ejemplos" style="flex:1 1 520px"></div>
+          <div id="presets" class="btn-row presets-row" aria-label="Ejemplos"></div>
           <button id="crowd-toggle" class="btn primary" type="button">Empezar</button>
           <div class="counters">
             <div><b id="c-sent">0</b><span>enviados</span></div>
@@ -490,11 +490,11 @@
         </div>
         <h2 class="eyebrow">Estado</h2>
         <div id="states" class="chips"></div>
-        <h2 class="eyebrow">Acciones <span class="muted" style="text-transform:none;letter-spacing:0">pasan una vez y ella vuelve a su estado</span></h2>
+        <h2 class="eyebrow">Acciones <span class="muted heading-note">pasan una vez y ella vuelve a su estado</span></h2>
         <div id="actions" class="actions"></div>
-        <h2 class="eyebrow">Visitas <span class="muted" style="text-transform:none;letter-spacing:0">alguien del público entra con su nombre; de a una, en fila</span></h2>
+        <h2 class="eyebrow">Visitas <span class="muted heading-note">alguien del público entra con su nombre; de a una, en fila</span></h2>
         <div class="form-row">
-          <div class="field" style="flex:0 1 220px"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
+          <div class="field name-field"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
         </div>
         <div id="visit-kinds" class="actions"></div>
         <div class="card" data-visit-line></div>
