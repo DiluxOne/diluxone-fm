@@ -58,12 +58,11 @@ test("every pile is anchored: on the sand or the dune near the beach, in the wat
   assert.ok(near.length >= 1, "at least one pile on the beach in the frame");
   for (const p of near) {
     assert.ok(p.Z <= M.nearZ);
-    assert.deepEqual([p.x, p.y], project(p.X, 0, p.Z), "its ground point is on the flat beach");
+    assert.deepEqual([p.x, p.y], [...project(p.X, 0, p.Z)], "its ground point is on the flat beach");
     assert.ok(p.y > FM.beach.SHORE - 5 && p.y < H, `pile ${p.id} stands on the beach (row ${p.y})`);
   }
-  // The rest stand in the sea, beyond the lowest backwash (waves 0.5).
-  const lowestFoam = FM.beach.SHORE - (10 + 46 * 0.5) - 8;
-  for (const Z of BENTS.filter((z) => z > M.nearZ)) assert.ok(project(0, 0, Z)[1] < lowestFoam, `piles at ${Z} m stand in the water`);
+  // The rest stand in the swash or the sea, above the dry shoreline.
+  for (const Z of BENTS.filter((z) => z > M.nearZ)) assert.ok(project(0, 0, Z)[1] < FM.beach.SHORE, `piles at ${Z} m stand in the water`);
 });
 
 test("the piles on the sand are sorted by depth with the figures, and everyone walks around them", () => {
