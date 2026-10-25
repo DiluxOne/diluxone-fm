@@ -331,7 +331,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `flood` | warn | 6 or more messages from one author in one round (one event, with the count) |
 | `harm` | high | the harm filter: a message that wants to hurt Estelita (each one is a strike) |
 | `auto_block` | high | the third strike in an Argentina day blocks the author |
-| `insult` / `threat` / `sexual` | warn / high / high | the wider chat filter (being added), through `recordSecurityEvent` |
+| `abuse` / `sexual` | high | the wider chat filter: insults and threats against people; sexual content (each one is a strike) |
+| `insult` / `threat` | warn / high | for a finer filter later, through `recordSecurityEvent` |
 | `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap; the bot's daily reply cap (once per day) |
 | `usage_limit` | warn | the Claude plan's usage limit |
