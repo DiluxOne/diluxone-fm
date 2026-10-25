@@ -59,7 +59,7 @@
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
-      overlay.playing(catalog.nowPlaying(change.music));
+      overlay.playing(change.music);
     }
     panel.sync();
   }
@@ -93,7 +93,7 @@
   function onMessage(m) {
     if (m.type === "round") {
       apply(m);
-      overlay.screen(m.screen);
+      overlay.round(m.round, m.screen);
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
@@ -147,7 +147,25 @@
       for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
       apply({ music: tune(s) });
     } else if (m.command === "next_track") nextLocalTrack();
+    else if (m.command === "reset") freshStream();
     else if (m.command === "mute") setMuted(m.muted);
+  }
+
+  // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
+  // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
+  function freshStream() {
+    clock.setFake(null);
+    FM.life.clear();
+    FM.life.setDensity(1);
+    overlay.greetings([]);
+    overlay.screen("");
+    overlay.nap(false);
+    state.mode = "normal";
+    state.autopilotEnabled = true;
+    state.lastAutopilot = "";
+    apply(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    setTrack(1, TITLES[0]);
+    overlay.tick(Date.now());
   }
 
   // ---- panel and demo ----------------------------------------------------------------------------------
@@ -225,8 +243,22 @@
     return current;
   }
 
+  // Screen boxes the overlay must not cover: Estelita, and anyone standing right next to her.
+  function guards() {
+    const [x, y] = estelita.position;
+    const p = FM.space.ppm(y);
+    const boxes = [{ x: x - 0.8 * p, y: y - 1.05 * p, w: 1.6 * p, h: 1.15 * p }];
+    for (const o of life.obstacles()) {
+      if (Math.hypot(o.x - x, o.y - y) > 2.5 * p) continue;
+      const q = FM.space.ppm(o.y);
+      boxes.push({ x: o.x - 0.45 * q, y: o.y - 1.95 * q, w: 0.9 * q, h: 2 * q });
+    }
+    return boxes;
+  }
+
   let last = performance.now();
   let lastSea = 0;
+  let lastOverlay = 0;
   function frame(t) {
     requestAnimationFrame(frame);
     if (t - last < 1000 / FPS - 2) return;
@@ -250,6 +282,11 @@
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);
+
+    if (t - lastOverlay > 200) {
+      lastOverlay = t;
+      overlay.update(now, guards());
+    }
 
     if (t - lastSea > 100) {
       lastSea = t;

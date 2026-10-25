@@ -12,25 +12,10 @@
 
     <div id="overlay">
       <div class="logo">DiluxOne <span>FM</span></div>
-      <div class="live"><i></i><span>En vivo desde Mar de Ajó · <b id="clock">--:--</b></span></div>
-      <div id="weather" class="weather" hidden></div>
+      <div class="live"><i></i><span>En vivo · Mar de Ajó · <b id="clock">--:--</b><span id="weather" class="soft"></span></span></div>
 
-      <div id="nap" class="nap" hidden>Estelita está de siesta</div>
-      <div id="hint" class="hint" hidden><b>Pedí en el chat</b><span id="hint-text"></span></div>
-
-      <div id="greeting" class="greeting" hidden>
-        <span class="label">Saludos</span>
-        <span id="greeting-text"></span>
-      </div>
-
-      <div class="now-playing">
-        <div id="playing" class="label">Ahora suena</div>
-        <div id="track" class="track"></div>
-        <div class="round-line">
-          <span id="screen"></span>
-          <span id="next-round" class="next-round" hidden></span>
-        </div>
-      </div>
+      <div id="strip" class="strip" aria-live="polite"><span id="strip-text"></span><span id="strip-extra" class="extra"></span></div>
+      <div id="greetings" class="greetings"></div>
     </div>
 
     <button id="mute" class="mute" type="button" aria-label="Activar sonido" aria-pressed="true" hidden>
@@ -51,6 +36,7 @@
   <script src="dev.js"></script>
   <script src="autopilot.js"></script>
   <script src="help.js"></script>
+  <script src="ticker.js"></script>
   <script src="space.js"></script>
   <script src="beach.js"></script>
   <script src="estelita.js"></script>

@@ -37,7 +37,7 @@ npm run dev            # open http://localhost:8182 (npm run simulate does the s
 ```
 
 - On the right, the live chat exactly as YouTube would show it: write as anyone ("Otra persona" picks another viewer).
-- Under the video, the round status and "Ronda ahora", then the cards:
+- Under the video, the round status with "Ronda ahora" and "Empezar transmisión nueva" (asks once, then clears the chat, the rounds and everything emulated, as if a new stream started), then the settings in tabs:
   - **Emular audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
   - **Claude y rondas:** round length, hourly cap, "Simular caída de Claude" (after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back), the last round in detail and the history.
   - **Estelita**, **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, next track, mute).

@@ -1,22 +1,29 @@
-// The discreet on-screen hint that tells viewers what they can ask for in the chat.
+// The short tips the overlay's strip shows now and then: one example in quotes of something to write in
+// the chat. Categories take turns, so two tips in a row are never the same.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
   const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).help = mod;
 })(typeof self !== "undefined" ? self : this, function (catalog) {
-  const SCENE = ["más olas", "menos olas", "que Estelita duerma", "que Estelita corra", "que se siente", "de noche", "atardecer", "más rápido", "más lento"];
+  const music = [];
+  for (let k = 0; k < catalog.GENRES.length * catalog.VIBES.length; k++) {
+    const genre = catalog.GENRE_LABELS[catalog.GENRES[k % catalog.GENRES.length]];
+    const vibe = catalog.VIBE_LABELS[catalog.VIBES[Math.floor(k / catalog.GENRES.length) % catalog.VIBES.length]];
+    music.push(`Pedí en el chat: «${k % 2 ? `${genre} ${vibe}` : genre}»`);
+  }
+  const CATEGORIES = [
+    music,
+    ["que duerma", "que corra", "que se siente", "que persiga la espuma", "que mire el mar"].map((t) => `Pedile a Estelita: «${t}»`),
+    ["más olas", "menos olas", "que se haga de noche", "atardecer", "más rápido", "más lento"].map((t) => `Pedí en el chat: «${t}»`),
+    ["saludos desde Córdoba", "hola desde Montevideo", "saludos desde tu ciudad"].map((t) => `Mandá tus saludos: «${t}»`),
+    ["¿qué música hay?", "¿cómo pido un tema?"].map((t) => `Preguntá en el chat: «${t}»`),
+  ];
 
-  // Deterministic per index, so consecutive hints differ.
-  function hint(i) {
-    const genres = catalog.GENRES.map((g) => catalog.GENRE_LABELS[g]);
-    const vibes = catalog.VIBES.map((v) => catalog.VIBE_LABELS[v]);
-    const genre = genres[(i * 5) % genres.length];
-    const music = i % 2 ? `${genre} ${vibes[(i * 7) % vibes.length]}` : genre;
-    const a = SCENE[(i * 4) % SCENE.length];
-    const b = SCENE[(i * 4 + 5) % SCENE.length];
-    return `Pedí en el chat: ${music} · ${a} · ${b}`;
+  function tip(i) {
+    const list = CATEGORIES[i % CATEGORIES.length];
+    return list[Math.floor(i / CATEGORIES.length) % list.length];
   }
 
-  return { hint };
+  return { tip };
 });
