@@ -400,6 +400,8 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .lab { padding: var(--s4) var(--s5) var(--s7); display: flex; flex-direction: column; gap: var(--s4); max-width: 1900px; margin: 0 auto; }
 .statusbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); }
 .statusbar .status { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pace { color: var(--text-2); font-size: var(--fs-sm); }
+.pace:empty { display: none; }
 .statusbar .badges { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1; }
 .activity { display: flex; gap: var(--s4); padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--r3); }
 .activity h2 { color: var(--warn); padding-top: 2px; flex: none; }

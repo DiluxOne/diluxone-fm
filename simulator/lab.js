@@ -122,6 +122,7 @@
     if (s.lastReport && s.lastReport.round) parts.push(`Ronda ${s.lastReport.round}`);
     parts.push(s.running ? "Claude está decidiendo…" : `próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`);
     $("lab-status").textContent = parts.join(" · ");
+    $("lab-pace").textContent = app.paceLine(s.pace);
     const badges = $("lab-badges");
     badges.replaceChildren();
     const b = s.brain;
@@ -575,7 +576,7 @@
       renderVisits();
       renderScene();
     });
-    for (const evt of ["report", "brain", "settings", "tick"]) app.on(evt, () => app.isLab() && renderStatus());
+    for (const evt of ["report", "brain", "settings", "tick", "pace"]) app.on(evt, () => app.isLab() && renderStatus());
     app.on("reset", reset);
   }
 
