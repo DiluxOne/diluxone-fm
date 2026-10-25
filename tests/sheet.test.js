@@ -96,7 +96,7 @@ test("a new track avoids the key and progression of the last ones", () => {
 
 test("validate cleans what it can and rejects what it cannot", () => {
   const good = sheet.generate({ ...base, seed: 2 });
-  assert.equal(sheet.validate({ ...good, genre: "rock" }, { genre: "bossa", vibe: "chill" }), null);
+  assert.equal(sheet.validate({ ...good, genre: "metal" }, { genre: "bossa", vibe: "chill" }), null);
   assert.equal(sheet.validate({ ...good, sections: [] }, { genre: "bossa", vibe: "chill" }), null);
   assert.equal(sheet.validate("nope", { genre: "bossa", vibe: "chill" }), null);
   const fixed = sheet.validate({ ...good, instruments: { comp: "skank", lead: "pluck", bass: "synth" } }, { genre: "bossa", vibe: "chill" });
@@ -162,4 +162,18 @@ test("a sheet fits only the music it was written for", () => {
   assert.equal(sheet.fits(s, { genre: "reggae", vibe: "night", bpm: 70 }), true);
   assert.equal(sheet.fits(s, { genre: "electronic", vibe: "night", bpm: 100 }), false);
   assert.equal(sheet.fits(s, { genre: "reggae", vibe: "chill", bpm: 70 }), false);
+});
+
+test("folklore motifs stay on the triplet grid: no note starts on the 4th sixteenth of a beat", () => {
+  for (const genre of ["chacarera", "zamba"]) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = sheet.generate({ genre, vibe: "chill", bpm: 70, minutes: 2, seed, settings: { complexity: 1, creativity: 1 } });
+      let at = 0;
+      for (const n of s.motif) {
+        assert.notEqual(at % 4, 3, `${genre} seed ${seed}: ${JSON.stringify(s.motif)}`);
+        at += n.len;
+      }
+      assert.ok(checkSchema(s), genre);
+    }
+  }
 });

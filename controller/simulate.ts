@@ -162,6 +162,8 @@ const control = startControlServer({
         // The music "a mano" goes through the controller: it composes for it and forwards it to the scene.
         if (command.command === "music") controller.setManualMusic(command);
         else controller.sendToScene(command);
+        // The rounds use the same simulated hour as the scene, so the bot never contradicts the screen.
+        if (command.command === "clock") controller.setClock(command as unknown as { hour: number | null; speed: number });
         json(200, { ok: true });
         return true;
       }

@@ -1,4 +1,5 @@
-// Sky, sea, waves, shoreline, dune, pier and umbrella on a fixed 1280×720 canvas.
+// Sky, sea, waves, shoreline, dune and umbrella on a fixed 1280×720 canvas; the pier (scene/pier.js) is drawn
+// between the sand and the dune.
 // The Mar de Ajó coast faces east: the sun rises out of the sea and sets behind the beach.
 (function (root) {
   const FM = (root.FM = root.FM || {});
@@ -103,7 +104,8 @@
 
   // The sky's share of the weather (scene/sky-weather.js sets it): cloud cover and wind 0..1, windX -1..1 (screen
   // drift), moon phase 0..1 (0 new, 0.5 full). Defaults: a few clouds, a breeze, full moon.
-  const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5 };
+  // veil: how covered the sky is (clouds, rain, storm, fog); storm and fog 0..1.
+  const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5, veil: 0, storm: 0, fog: 0 };
   const cloudX = CLOUDS.map(([x0]) => x0);
   let cloudDrift = 0.25 + sky.wind * 1.1;
   let cloudClock = null;
@@ -113,7 +115,14 @@
     sky.wind = v.wind;
     sky.windX = v.windX;
     if (typeof v.moon === "number") sky.moon = v.moon;
+    sky.veil = v.veil || 0;
+    sky.storm = v.storm || 0;
+    sky.fog = v.fog || 0;
   }
+  const smooth = (a, b, x) => {
+    const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
 
   // The moon's phase: a sky-coloured disk slid over it. Mar de Ajó is south of the equator, where a waxing moon is
   // lit on the left, so the shadow sits on the right while waxing and on the left while waning.
@@ -153,15 +162,20 @@
       ctx.globalAlpha = 1;
     }
 
-    const veiled = 1 - 0.85 * Math.max(0, sky.cloud - 0.45) / 0.55; // a cloudy sky hides the sun and the moon
+    // A covered sky hides the sun and the moon: the disk goes first, a thin overcast leaves a diffuse glow,
+    // rain, a storm or fog leave nothing.
+    const disk = 1 - smooth(0.2, 0.55, sky.veil);
+    const diffuse = 1 - smooth(0.5, 0.8, sky.veil);
     const [sx, sy, sun] = P.sun;
-    const sa = sun * veiled;
-    if (sa > 0.01) {
+    const sa = sun * disk;
+    if (sun * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
-      halo.addColorStop(0, rgba(P.glow, 0.55 * sa));
+      halo.addColorStop(0, rgba(P.glow, 0.55 * sun * diffuse));
       halo.addColorStop(1, rgba(P.glow, 0));
       ctx.fillStyle = halo;
       ctx.fillRect(sx - 160, sy - 160, 320, 320);
+    }
+    if (sa > 0.01) {
       ctx.globalAlpha = sa;
       ctx.fillStyle = "#fff4d0";
       ctx.beginPath();
@@ -170,13 +184,15 @@
       ctx.globalAlpha = 1;
     }
     const [mx, my, moon] = P.moon;
-    const ma = moon * veiled;
-    if (ma > 0.01) {
+    const ma = moon * disk;
+    if (moon * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(mx, my, 6, mx, my, 110);
-      halo.addColorStop(0, rgba("#dfe6f7", 0.35 * ma));
+      halo.addColorStop(0, rgba("#dfe6f7", 0.35 * moon * diffuse));
       halo.addColorStop(1, rgba("#dfe6f7", 0));
       ctx.fillStyle = halo;
       ctx.fillRect(mx - 110, my - 110, 220, 220);
+    }
+    if (ma > 0.01) {
       ctx.globalAlpha = ma;
       ctx.fillStyle = "#eef1f8";
       ctx.beginPath();
@@ -192,8 +208,12 @@
       ctx.globalAlpha = 1;
     }
 
-    // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed).
-    ctx.fillStyle = rgba("#ffffff", (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud));
+    // A covered sky is one grey deck; in a storm, low heavy clouds hang over the sea.
+    if (sky.veil > 0.4) drawDeck(ctx, P, t);
+
+    // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed). Grey
+    // under rain, slate in a storm, washed away by fog.
+    ctx.fillStyle = rgba(mixColor("#ffffff", mixColor("#8d959c", "#3f454c", sky.storm), smooth(0.3, 0.9, sky.veil)), (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud) * (1 - 0.85 * sky.fog));
     const shown = Math.round(2 + sky.cloud * (CLOUDS.length - 2));
     // Positions advance frame by frame, so a change in the wind changes the pace without making clouds jump.
     const dt = cloudClock === null ? 0 : Math.min(Math.max(t - cloudClock, 0), 250);
@@ -225,6 +245,35 @@
         ctx.quadraticCurveTo(x + 4, y - 5, x + 9, y - wing);
         ctx.stroke();
       }
+    }
+  }
+
+  // The overcast deck: wide soft bands of cloud over the whole sky, and in a storm a low, dark, lumpy shelf
+  // above the horizon. Fixed shapes with a slow constant drift, so a change of wind never makes them jump.
+  const deckRnd = seeded(2026); // its own seed: the rest of the scene keeps its shapes
+  const DECK = Array.from({ length: 7 }, (_, i) => [i * 230 + deckRnd() * 80, 20 + deckRnd() * 190, 260 + deckRnd() * 160]);
+  const SHELF = Array.from({ length: 9 }, (_, i) => [i * 165 + deckRnd() * 50, HORIZON - 70 + deckRnd() * 30, 120 + deckRnd() * 70]);
+  function drawDeck(ctx, P, t) {
+    const k = smooth(0.4, 0.9, sky.veil) * (1 - 0.8 * sky.fog);
+    if (k < 0.01) return;
+    const span = W + 600;
+    const shift = t * 0.004;
+    ctx.fillStyle = rgba(mixColor(P.skyBottom, "#e9edf0", 0.25 * P.light * (1 - sky.storm)), 0.35 * k);
+    for (const [x0, y, w] of DECK) {
+      const x = ((x0 + shift) % span) - 300;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (sky.storm < 0.05) return;
+    ctx.fillStyle = rgba(mixColor(P.skyTop, "#1d2227", 0.45), 0.85 * sky.storm * k);
+    const shelf = W + 400;
+    for (const [x0, y, w] of SHELF) {
+      const x = ((x0 + shift * 1.6) % shelf) - 200;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.32, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + w * 0.5, y + 12, w * 0.7, w * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -273,164 +322,6 @@
     ctx.moveTo(0, yb);
     for (let x = 0; x <= W; x += 10) ctx.lineTo(x, yb + Math.sin(x * 0.02 + t * 0.001) * 2 - b * (4 + waves * 10));
     for (let x = W; x >= 0; x -= 10) ctx.lineTo(x, yb + 5 + waves * 6 + Math.sin(x * 0.03 - t * 0.0008) * 2);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // The Mar de Ajó pier, on the right, running straight out to sea. Both deck edges converge on the
-  // vanishing point at the center of the horizon; pilings get closer together with distance.
-  // Sized in meters with the shared perspective (scene/space.js): a 3 m wide deck 1.6 m above the sand, a 1 m
-  // rail, a 0.3 m thick deck. Its near end sits where the deck spans x 1196–1420, which puts it on ground row
-  // GROUND (where 3 m are 224 px); every height follows from the pixels per meter there.
-  const PIER_M = { width: 3, deck: 1.6, rail: 1, thickness: 0.3 };
-  const PIER = (() => {
-    const x0 = 1196;
-    const x1 = 1420;
-    const ppm = (x1 - x0) / PIER_M.width;
-    const ground = HORIZON + ppm * FM.space.CAMERA_HEIGHT_M;
-    const deckY = ground - PIER_M.deck * ppm;
-    return {
-      inner: [x0, deckY], // near end of the edge facing the camera
-      outer: [x1, deckY], // near end of the far edge: same height, the deck is level
-      end: 0.56, // how far toward the vanishing point the pier reaches
-      thickness: PIER_M.thickness * ppm,
-      height: PIER_M.deck * ppm, // deck above the sand and the water at the near end
-      rail: PIER_M.rail * ppm,
-      meters: PIER_M,
-    };
-  })();
-  const toVanishing = (p, t) => [p[0] + (W / 2 - p[0]) * t, p[1] + (HORIZON - p[1]) * t];
-  const PILINGS = [];
-  for (let i = 0; ; i++) {
-    const t = 1 - 1 / (1 + i * 0.32);
-    if (t > PIER.end) break;
-    PILINGS.push(t);
-  }
-  PILINGS.push(PIER.end);
-
-  // Geometry along the deck for other layers (t from 0, the near end, to 1, the far end).
-  const pier = {
-    at(t) {
-      const k = t * PIER.end;
-      const a = toVanishing(PIER.inner, k);
-      const b = toVanishing(PIER.outer, k);
-      return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, width: Math.hypot(b[0] - a[0], b[1] - a[1]), scale: 1 - k };
-    },
-  };
-
-  function drawPier(ctx, P) {
-    const wood = mixColor(P.dune, "#4a3b2e", 0.55);
-    const woodDark = mixColor(wood, "#000000", 0.35);
-    const deckTop = mixColor(P.dune, "#8a7560", 0.45);
-    const lamp = P.light < 0.75;
-    const inner = (t) => toVanishing(PIER.inner, t);
-    const outer = (t) => toVanishing(PIER.outer, t);
-    const end = PIER.end;
-
-    // Far pilings first, darker, then their reflections on the water.
-    for (const t of PILINGS) {
-      const [x, y] = outer(t);
-      const s = 1 - t;
-      ctx.fillStyle = woodDark;
-      ctx.fillRect(x - 2.2 * s, y, 4.4 * s, PIER.height * s + 6 * s);
-    }
-    for (const t of PILINGS) {
-      const [x, y] = inner(t);
-      const s = 1 - t;
-      const bottom = y + PIER.thickness * s + PIER.height * s;
-      ctx.fillStyle = rgba(woodDark, 0.25);
-      ctx.fillRect(x - 2 * s, bottom, 4 * s, 14 * s);
-      ctx.fillStyle = wood;
-      ctx.fillRect(x - 3 * s, y, 6 * s, PIER.thickness * s + PIER.height * s);
-      ctx.fillStyle = rgba("#ffffff", 0.08 + 0.1 * P.light);
-      ctx.fillRect(x - 3 * s, y, 1.5 * s, PIER.thickness * s + PIER.height * s);
-    }
-
-    // Deck: the top surface, then the side that faces the camera.
-    ctx.fillStyle = deckTop;
-    ctx.beginPath();
-    ctx.moveTo(...inner(0));
-    ctx.lineTo(...inner(end));
-    ctx.lineTo(...outer(end));
-    ctx.lineTo(...outer(0));
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = rgba(woodDark, 0.35);
-    ctx.lineWidth = 0.8;
-    for (let i = 1; i < 40; i++) {
-      const t = (1 - 1 / (1 + i * 0.09)) * 1.12;
-      if (t > end) break;
-      ctx.beginPath();
-      ctx.moveTo(...inner(t));
-      ctx.lineTo(...outer(t));
-      ctx.stroke();
-    }
-    ctx.fillStyle = woodDark;
-    ctx.beginPath();
-    ctx.moveTo(...inner(0));
-    ctx.lineTo(...inner(end));
-    const [ex, ey] = inner(end);
-    ctx.lineTo(ex, ey + PIER.thickness * (1 - end));
-    ctx.lineTo(inner(0)[0], inner(0)[1] + PIER.thickness);
-    ctx.closePath();
-    ctx.fill();
-
-    // Railings on both edges, with posts at the pilings.
-    for (const edge of [outer, inner]) {
-      ctx.strokeStyle = edge === inner ? wood : woodDark;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (const [i, t] of [0, ...PILINGS].entries()) {
-        const [x, y] = edge(t);
-        const top = y - PIER.rail * (1 - t);
-        if (i === 0) ctx.moveTo(x, top);
-        else ctx.lineTo(x, top);
-      }
-      ctx.stroke();
-      ctx.lineWidth = 1;
-      for (const t of PILINGS) {
-        const [x, y] = edge(t);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y - PIER.rail * (1 - t));
-        ctx.stroke();
-      }
-    }
-
-    // Lamp posts along the far rail; they glow from dusk on.
-    for (const t of PILINGS.filter((_, i) => i % 3 === 1)) {
-      const [x, y] = outer(t);
-      const s = 1 - t;
-      const top = y - 46 * s;
-      ctx.strokeStyle = woodDark;
-      ctx.lineWidth = 1.6 * s;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x, top);
-      ctx.stroke();
-      if (lamp) {
-        const glow = ctx.createRadialGradient(x, top, 0, x, top, 18 * s);
-        glow.addColorStop(0, rgba("#ffd98a", 0.75 * (1 - P.light)));
-        glow.addColorStop(1, rgba("#ffd98a", 0));
-        ctx.fillStyle = glow;
-        ctx.fillRect(x - 18 * s, top - 18 * s, 36 * s, 36 * s);
-      }
-      ctx.fillStyle = lamp ? "#ffe3a3" : woodDark;
-      ctx.beginPath();
-      ctx.arc(x, top, 2.2 * s, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // A small shelter at the far end.
-    const [hx, hy] = outer(end);
-    const hs = 1 - end;
-    ctx.fillStyle = woodDark;
-    ctx.fillRect(hx - 22 * hs, hy - 26 * hs, 20 * hs, 26 * hs);
-    ctx.fillStyle = mixColor(wood, "#9c4a3a", 0.35);
-    ctx.beginPath();
-    ctx.moveTo(hx - 27 * hs, hy - 25 * hs);
-    ctx.lineTo(hx - 12 * hs, hy - 36 * hs);
-    ctx.lineTo(hx + 3 * hs, hy - 25 * hs);
     ctx.closePath();
     ctx.fill();
   }
@@ -563,13 +454,13 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, PIER_WIDTH_M: PIER_M.width, UMBRELLA, drawUmbrella, setWeather,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
       drawSea(ctx, P, t, waves);
       drawSand(ctx, P, t, waves);
-      drawPier(ctx, P);
+      if (FM.pier) FM.pier.draw(ctx, P, t, waves);
       drawDune(ctx, P, t);
       if (!options || options.umbrella !== false) drawUmbrella(ctx, P);
     },

@@ -12,7 +12,7 @@ You receive a JSON with:
   - "surprises": how often something unexpected happens (key change, stop-time, drum break, half or double time).
 - "palette": the only instruments this genre can use for "comp", "lead" and "bass" (they belong to the style). Pick from it; anything else is replaced.
 - "rules": what makes this genre, from its preset. Stay inside them; vary inside them:
-  - "meter", "real_tempo" and "swing": the feel. "engine_beat" is what one engine beat is (with "half", each bar of yours is two real bars and each sixteenth of yours is a real eighth).
+  - "meter", "real_tempo" and "swing": the feel. "engine_beat" is what one engine beat is (with "half", each bar of yours is two real bars and each sixteenth of yours is a real eighth). With "swing": "triplet" (chacarera, zamba: 6/8 + 3/4), one engine beat is a dotted quarter and each group of four sixteenths is three triplet eighths: the 1st, 2nd and 3rd sixteenth of a beat sound, the 4th never does, so no motif note starts on it (a bar of yours is two bars of 6/8).
   - "grooves": the engine's groove variants (use their "id"). Vary them between sections; a walking bass comes with the groove.
   - "defining": the drum parts that make the genre; every groove keeps them.
   - "modes": write in one of these (another only when creativity is above 0.7).

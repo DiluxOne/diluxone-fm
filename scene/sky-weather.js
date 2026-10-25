@@ -15,7 +15,17 @@
   const now = { cloud: target.cloud, rain: 0, snow: 0, fog: 0, wind: target.wind, windX: 0, storm: 0, gust: target.gust };
   let moon = model.moonPhase(new Date()).phase;
   let sun = null; // { sunrise, sunset } as "HH:MM"
+  // Real readings change slowly (every 10 min), so they ease over seconds; a dev-center simulation shows fast.
   const EASE_S = 6;
+  const EASE_FORCED_S = 1.5;
+  let veil = 0; // how covered the sky is, 0..1: clouds, rain, storm and fog all hide the sun
+
+  // How covered the sky looks: any rain means an overcast sky, a storm a full one, fog a white one.
+  function veilOf(v) {
+    const overcast = Math.min(1, Math.max(0, v.cloud - 0.3) / 0.6);
+    const rainy = v.rain > 0.02 ? 0.8 + 0.2 * Math.min(1, v.rain * 2) : 0;
+    return Math.min(1, Math.max(overcast, rainy, v.storm, v.fog));
+  }
 
   // ---- rain: a fixed pool of drops (no allocation per frame), as many active as the intensity asks --------
   const DROPS = 320;
@@ -55,7 +65,7 @@
   }
 
   function update(dt, t) {
-    const k = 1 - Math.exp(-dt / EASE_S);
+    const k = 1 - Math.exp(-dt / (reading && reading.forced ? EASE_FORCED_S : EASE_S));
     now.cloud += (target.cloud - now.cloud) * k;
     now.rain += (target.rain - now.rain) * k;
     now.snow += (target.snow - now.snow) * k;
@@ -65,7 +75,8 @@
     now.gust += (target.gust - now.gust) * k;
     now.storm += ((target.storm ? 1 : 0) - now.storm) * k;
     wetness += ((now.rain > 0.05 ? 1 : 0) - wetness) * (1 - Math.exp(-dt / (now.rain > 0.05 ? 40 : 600)));
-    beach.setWeather({ cloud: now.cloud, wind: now.wind, windX: now.windX, moon });
+    veil = veilOf(now);
+    beach.setWeather({ cloud: Math.max(now.cloud, veil), wind: now.wind, windX: now.windX, moon, veil, storm: now.storm, fog: now.fog });
 
     // Rain falls slanted by the wind; drops that reach the sand leave a short splash.
     const slant = now.windX * now.wind * 260;
@@ -105,20 +116,45 @@
     }
   }
 
-  // The palette under this weather: greyer and darker with clouds, rain and storms; darker wet sand.
+  // The palette under this weather. An overcast or rainy sky is grey (no blue left), a storm dark grey, fog
+  // white-grey; the sea, the sand and the light go darker and duller with it; the sand darkens when wet.
+  // Mist is pale; the haze of a storm takes the slate of its clouds; both darken with the night.
+  const fogColorOf = (P) => beach.mixColor(beach.mixColor("#d6dade", "#5d656d", now.storm), "#2a3036", 1 - P.light);
   function adjust(P) {
-    const overcast = Math.max(0, now.cloud - 0.35) / 0.65;
-    const grey = beach.mixColor("#a3abb3", "#141a22", 1 - P.light);
-    const k = Math.min(0.85, 0.5 * overcast + 0.25 * now.rain + 0.3 * now.storm);
-    if (k < 0.01 && wetness < 0.01 && now.fog < 0.01) return P;
+    if (veil < 0.01 && wetness < 0.01 && now.fog < 0.01) return P;
+    const night = 1 - P.light; // 0 at noon, ~0.6 at night
+    const storm = now.storm;
+    // The cloud deck's grey: light under a thin overcast, dark slate in a storm, nearly black at night.
+    const deckTop = beach.mixColor(beach.mixColor("#8f979f", "#4a5159", storm), "#11151a", night * 1.4);
+    const deckBottom = beach.mixColor(beach.mixColor("#aab1b7", "#5d656d", storm), "#1b2027", night * 1.4);
     const out = Object.assign({}, P);
-    for (const key of ["skyTop", "skyBottom", "sea", "seaNear", "glow"]) out[key] = beach.mixColor(P[key], grey, key === "skyTop" ? k : k * 0.85);
-    const mud = beach.mixColor("#5c5246", "#26221d", 1 - P.light);
-    out.wetSand = beach.mixColor(P.wetSand, mud, 0.35 * wetness);
-    out.sand = beach.mixColor(P.sand, P.wetSand, 0.6 * wetness);
-    out.dune = beach.mixColor(P.dune, mud, 0.25 * wetness);
-    out.light = P.light * (1 - 0.22 * overcast - 0.18 * now.rain - 0.2 * now.storm);
-    out.stars = P.stars;
+    const k = Math.min(0.97, veil);
+    out.skyTop = beach.mixColor(P.skyTop, deckTop, k);
+    out.skyBottom = beach.mixColor(P.skyBottom, deckBottom, k);
+    out.glow = beach.mixColor(P.glow, deckBottom, 0.8 * k);
+    const seaGrey = beach.mixColor(beach.mixColor("#55616a", "#323b42", storm), "#0e151b", night * 1.2);
+    out.sea = beach.mixColor(P.sea, seaGrey, 0.7 * k);
+    out.seaNear = beach.mixColor(P.seaNear, beach.mixColor(seaGrey, "#7d8a90", 0.4), 0.6 * k);
+    out.foam = beach.mixColor(P.foam, "#c4ccd2", 0.5 * k);
+    // Dull, darker land: less sun means less colour.
+    const dull = beach.mixColor("#8a857d", "#2e2b27", night * 1.3);
+    const dark = 0.3 * k + 0.25 * storm;
+    for (const key of ["sand", "dune", "grass", "wetSand"]) out[key] = beach.mixColor(P[key], dull, Math.min(0.75, dark));
+    const mud = beach.mixColor("#5c5246", "#26221d", night);
+    out.wetSand = beach.mixColor(out.wetSand, mud, 0.35 * wetness);
+    out.sand = beach.mixColor(out.sand, out.wetSand, 0.55 * wetness);
+    out.dune = beach.mixColor(out.dune, mud, 0.25 * wetness);
+    out.light = P.light * (1 - 0.28 * k - 0.25 * storm);
+    out.stars = P.stars * (1 - veil);
+    // Fog: the whole sky washes to the fog colour; the sea fades toward it too (drawBack adds the depth).
+    if (now.fog > 0.01) {
+      const fc = fogColorOf(P);
+      out.skyTop = beach.mixColor(out.skyTop, fc, 0.85 * now.fog);
+      out.skyBottom = beach.mixColor(out.skyBottom, fc, 0.95 * now.fog);
+      out.sea = beach.mixColor(out.sea, fc, 0.6 * now.fog);
+      out.seaNear = beach.mixColor(out.seaNear, fc, 0.35 * now.fog);
+      out.glow = beach.mixColor(out.glow, fc, now.fog);
+    }
     return out;
   }
 
@@ -142,14 +178,19 @@
       ctx.stroke();
     }
     if (now.fog > 0.02) {
-      // The horizon and the pier's end disappear first; the near beach stays visible.
-      const g = ctx.createLinearGradient(0, HORIZON - 120, 0, beach.SHORE + 40);
-      const fogColor = beach.mixColor("#d5dbe0", "#2b333c", 1 - P.light);
-      g.addColorStop(0, beach.rgba(fogColor, 0.75 * now.fog));
-      g.addColorStop(0.45, beach.rgba(fogColor, 0.9 * now.fog));
-      g.addColorStop(1, beach.rgba(fogColor, 0.25 * now.fog));
+      // One smooth veil over the whole scene, thickest at the horizon: the sky washed out (and its clouds with
+      // it), the horizon and the pier's end gone, the shore softened, the near sand nearly clear.
+      const fc = fogColorOf(P);
+      const f = now.fog;
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, beach.rgba(fc, 0.8 * f));
+      g.addColorStop(HORIZON / H, beach.rgba(fc, 0.97 * f));
+      g.addColorStop((HORIZON + 70) / H, beach.rgba(fc, 0.85 * f));
+      g.addColorStop(beach.SHORE / H, beach.rgba(fc, 0.5 * f));
+      g.addColorStop(Math.min(1, (beach.SHORE + 120) / H), beach.rgba(fc, 0.2 * f));
+      g.addColorStop(1, beach.rgba(fc, 0.06 * f));
       ctx.fillStyle = g;
-      ctx.fillRect(0, HORIZON - 120, W, beach.SHORE + 160 - HORIZON);
+      ctx.fillRect(0, 0, W, H);
     }
   }
 
@@ -177,9 +218,17 @@
       }
       ctx.stroke();
     }
-    if (now.fog > 0.3) {
-      ctx.fillStyle = beach.rgba(beach.mixColor("#d5dbe0", "#2b333c", 1 - P.light), 0.12 * (now.fog - 0.3));
-      ctx.fillRect(0, 0, W, H);
+    if (now.fog > 0.02) {
+      // The figures far away (on the pier, at the water's edge) sink into the fog too; the near ones stay clear.
+      const fc = fogColorOf(P);
+      const f = now.fog;
+      const g = ctx.createLinearGradient(0, HORIZON - 140, 0, beach.SHORE + 80);
+      g.addColorStop(0, beach.rgba(fc, 0));
+      g.addColorStop(140 / (beach.SHORE + 220 - HORIZON), beach.rgba(fc, 0.6 * f));
+      g.addColorStop(0.65, beach.rgba(fc, 0.3 * f));
+      g.addColorStop(1, beach.rgba(fc, 0));
+      ctx.fillStyle = g;
+      ctx.fillRect(0, HORIZON - 140, W, beach.SHORE + 220 - HORIZON);
     }
     if (flashAt >= 0 && t - flashAt < 260) {
       const a = (t - flashAt < 80 ? 0.35 : t - flashAt > 140 && t - flashAt < 200 ? 0.2 : 0) * now.storm;
@@ -209,7 +258,7 @@
         drizzle: target.drizzle,
         snow: now.snow,
         storm: now.storm > 0.5,
-        cloud: now.cloud,
+        cloud: Math.max(now.cloud, veil),
         fog: now.fog,
         wind: now.wind,
         windKmh: now.wind * 60,

@@ -259,3 +259,129 @@ test("the swash carries nobody: standing people and gulls keep their place on th
   assert.ok(checks > 300, `checks: ${checks}`);
   assert.equal(slides, 0, `${slides} frames where someone standing slid with the water`);
 });
+
+// Pablo's leash across half the beach, and two dogs drawn inside each other: a leash is a physical constraint,
+// and every pair keeps its footprint (owner and dog, leashed dogs, the dog friend at play included).
+function leashRuns() {
+  const out = [];
+  for (const [seed, estelita] of [[8, "sleeping"], [12, "trotting"], [13, "sitting"]]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(seed) });
+    const dog = FM.estelita.create({ random: seeded(seed + 1) });
+    FM.life.setDensity(2);
+    const env = { estelita, waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    let longest = 0;
+    let worst = 0;
+    let pairs = 0;
+    let which = "";
+    for (let i = 0; i < 30 * 60 * 3; i++) {
+      const t = i * FRAME;
+      if (i % (30 * 15) === 0) for (const k of ["leash", "leash", "dog", "person"]) FM.life.trigger(k);
+      if (i === 30 * 60) FM.life.trigger("friend");
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      for (const d of life.entities) {
+        if (d.kind !== "dog" || !d.leashed || !d.owner) continue;
+        const a = FM.space.toGround(d.x, d.y);
+        const b = FM.space.toGround(d.owner.x, d.owner.y);
+        longest = Math.max(longest, Math.hypot(a.X - b.X, a.Z - b.Z));
+      }
+      // On screen (people waiting to come in off the edge do not show).
+      const bodies = life.obstacles().filter((o) => o.id !== "umbrella" && o.x > 0 && o.x < 1280);
+      const me = dog.info();
+      bodies.push({ id: "estelita", x: me.x, y: me.y, r: me.r });
+      for (let a = 0; a < bodies.length; a++) {
+        for (let b = a + 1; b < bodies.length; b++) {
+          const ga = FM.space.toGround(bodies[a].x, bodies[a].y);
+          const gb = FM.space.toGround(bodies[b].x, bodies[b].y);
+          const o = bodies[a].r + bodies[b].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z);
+          if (o > worst) {
+            worst = o;
+            const kind = (id) => {
+              const e = life.entities.find((x) => x.id === id);
+              return e ? `${e.kind}${e.leashed ? "(leash)" : ""}${e.friendSession ? "(friend)" : ""}${e.style ? `:${e.style}` : ""}` : id;
+            };
+            which = `${kind(bodies[a].id)} / ${kind(bodies[b].id)}`;
+          }
+          pairs++;
+        }
+      }
+    }
+    out.push({ seed, estelita, longest, worst, which, pairs, max: FM.life.LEASH_M });
+  }
+  return out;
+}
+let leashResults = null;
+const leashes = () => (leashResults = leashResults || leashRuns());
+
+test("no two bodies overlap, leashed dogs and the dog friend at play included", () => {
+  for (const r of leashes()) {
+    assert.ok(r.pairs > 1000, `seed ${r.seed}: pairs ${r.pairs}`);
+    assert.ok(r.worst < 0.1, `seed ${r.seed} (${r.estelita}): ${r.which} ${r.worst.toFixed(2)} m into each other`);
+  }
+});
+
+test("a leash never stretches past its length", { todo: "#116: stepping round others the dog can still drift a leash past its length (peaks near 4 m here)" }, () => {
+  for (const r of leashes()) assert.ok(r.longest <= r.max + 0.25, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
+});
+
+// #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
+test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
+  for (const estelita of ["chasing_foam", "sleeping"]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    FM.beach.UMBRELLA = [1080, 548];
+    const life = FM.life.create({ random: seeded(61) });
+    const dog = FM.estelita.create({ random: seeded(62) });
+    FM.life.setDensity(0);
+    const env = { estelita, waves: 0.6, bpm: 84, light: 0.7, period: "day", life, weather: { precipitation: 0, temperature: 18 } };
+    const pole = FM.space.toGround(1080, 548);
+    let underFor = 0;
+    let visited = false;
+    for (let i = 0; i < 30 * 150; i++) {
+      const t = i * FRAME;
+      if (i === 30 * 20) {
+        env.weather = { precipitation: 0.4, drizzle: false, storm: false, temperature: 12 };
+        FM.life.interaction({ kind: "greet", name: "Ana" });
+      }
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      if (life.visiting) visited = true;
+      const me = FM.space.toGround(dog.info().x, dog.info().y);
+      const d = Math.hypot(me.X - pole.X, me.Z - pole.Z);
+      if (i > 30 * 20 && d < FM.space.FOOTPRINT.umbrellaShade && dog.info().speed < 3) underFor += 1 / 30;
+    }
+    assert.ok(life.sheltering, `${estelita}: sheltering in the rain`);
+    assert.ok(underFor > 60, `${estelita}: under the umbrella ${underFor.toFixed(0)} s of the last 130`);
+    if (estelita === "sleeping") assert.ok(dog.info().asleep, "asleep under the umbrella");
+    else assert.ok(["down", "rest"].includes(dog.info().still), `lying there (${dog.info().still})`);
+    assert.equal(visited, false, "the visit waits until it clears");
+    // It clears: the visit comes.
+    env.weather = { precipitation: 0, temperature: 18 };
+    let came = false;
+    for (let i = 30 * 150; i < 30 * 200; i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      life.update(1 / 30, i * FRAME, env, dog.info());
+      if (life.visiting) came = true;
+    }
+    assert.ok(came, `${estelita}: the visit came once it cleared`);
+  }
+});
+
+test("rain empties the beach: far fewer people, walking fast", () => {
+  const count = (weather) => {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(71) });
+    const dog = FM.estelita.create({ random: seeded(72) });
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life, weather };
+    const seen = new Set();
+    for (let i = 0; i < 30 * 60 * 20; i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      life.update(1 / 30, i * FRAME, env, dog.info());
+      for (const e of life.entities) if (e.kind === "person") seen.add(e.id);
+    }
+    return seen.size;
+  };
+  const dry = count({ precipitation: 0, temperature: 20 });
+  const wet = count({ precipitation: 0.5, temperature: 12 });
+  assert.ok(wet * 3 <= dry, `people in 20 minutes: ${dry} dry, ${wet} in the rain`);
+});

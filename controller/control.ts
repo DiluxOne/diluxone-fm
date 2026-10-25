@@ -71,6 +71,10 @@ const chat =
         refreshToken: env.YT_REFRESH_TOKEN,
         apiBase: env.FM_YOUTUBE_API_BASE || undefined,
         tokenUrl: env.FM_YOUTUBE_TOKEN_URL || undefined,
+        transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
+        grpcTarget: env.FM_YOUTUBE_GRPC_TARGET || undefined,
+        grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
+        cacheFile: path.join(dataDir, "youtube-chat.json"),
         quotaPerDay: env.YT_QUOTA_PER_DAY ? Number(env.YT_QUOTA_PER_DAY) : undefined,
         replyReserve: () => settings.get().rounds.repliesPerDay,
       })

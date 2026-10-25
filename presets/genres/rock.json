@@ -1,0 +1,422 @@
+{
+  "id": "rock",
+  "name": "rock",
+  "mood": "Guitarras con crunch, redoblante y platillo: rock nacional de fogón y de estadio.",
+  "research": "rock_nacional",
+  "region": "Argentina",
+  "countries": [
+    "AR"
+  ],
+  "family": "rock",
+  "description": "Rock nacional: backbeat en 2 y 4 con redoblante y platillo reales, guitarra saturada en quintas (power chords) con palm mute, bajo en corcheas y melodías cantables tocadas por la guitarra; en tranqui, balada con guitarra limpia.",
+  "meter": {
+    "notated": "4/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      76,
+      110
+    ],
+    "sweet": 94,
+    "real": "♩ = 76-110 (de la balada al rocanrol)"
+  },
+  "swing": {
+    "type": "straight",
+    "amount": 0,
+    "humanize": 0.006,
+    "notes": "Recto; el redoblante cae justo, el hi-hat apenas suelto."
+  },
+  "grooves": [
+    {
+      "name": "rock nacional",
+      "percussion": {
+        "kick": "x-----x-x-------",
+        "snare": "----x-------x---",
+        "hat": "x-o-x-o-x-o-x-o-",
+        "snareGhost": "-------.------.-"
+      },
+      "bass": "R~R~R~5~R~R~3~a~",
+      "comp": "x-mmx-mmx-mmx~~-"
+    },
+    {
+      "name": "himno",
+      "percussion": {
+        "kick": "x-------x-x-----",
+        "snare": "----x-------x---",
+        "ride": "x-o-x-o-x-o-x-o-",
+        "hatOpen": "--------------o-"
+      },
+      "bass": "R~~~R~~~R~~~5~a~",
+      "comp": "X~~~~~~~X~~~~~x-"
+    },
+    {
+      "name": "galope",
+      "percussion": {
+        "kick": "x-x-----x-x-x---",
+        "snare": "----x-------x---",
+        "hat": "x-x-x-x-x-x-x-x-"
+      },
+      "bass": "R-R-R-R-R-R-5-a-",
+      "comp": "m-mmx-mmm-mmx-m-"
+    },
+    {
+      "name": "balada",
+      "percussion": {
+        "kick": "x-------x-------",
+        "rim": "----x-------x---",
+        "hat": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~5~~~3~~~",
+      "comp": "x~~~x~~~x~~~x~x~"
+    },
+    {
+      "name": "medio tiempo",
+      "percussion": {
+        "kick": "x-------x-x-----",
+        "snareHard": "--------x-------",
+        "hat": "x-x-x-x-x-x-x-x-"
+      },
+      "bass": "R~~~~~~~R~~~5~~~",
+      "comp": "X~~~~~~~x~~~x~~~"
+    }
+  ],
+  "fills": {
+    "kick": "--------x-----x-",
+    "snareHard": "--------x-x-x-xx",
+    "hat": "--------x-------"
+  },
+  "defining": [
+    "snare"
+  ],
+  "kick": "D1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "major",
+      "minor",
+      "mixolydian"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "major",
+        "minor"
+      ],
+      "upbeat": [
+        "major",
+        "mixolydian",
+        "minor"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "mixolydian"
+      ],
+      "upbeat": [
+        "mixolydian"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "I – V – vi – IV",
+        "use": "himno"
+      },
+      {
+        "roman": "I – iii – IV – iv",
+        "use": "toque spinetteano"
+      },
+      {
+        "roman": "vi – IV – I – V",
+        "use": "estribillo"
+      },
+      {
+        "roman": "I – bVII – IV – I",
+        "use": "mixolidio"
+      }
+    ],
+    "extensions": [
+      "add9",
+      "maj7",
+      "sus4",
+      "iv menor prestado"
+    ],
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico.",
+    "generator": [
+      [
+        0,
+        4,
+        5,
+        3
+      ],
+      [
+        5,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        3,
+        4,
+        3
+      ],
+      {
+        "degrees": [
+          0,
+          6,
+          3,
+          0
+        ],
+        "modes": [
+          "mixolydian"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          2,
+          6
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          6
+        ],
+        "modes": [
+          "minor"
+        ]
+      }
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true,
+      "sus": 0.3
+    }
+  },
+  "instruments": {
+    "comp": [
+      "drive",
+      "guitar",
+      "piano",
+      "organ"
+    ],
+    "lead": [
+      "guitar",
+      "piano",
+      "sax"
+    ],
+    "bass": [
+      "punch",
+      "round"
+    ]
+  },
+  "melody": {
+    "range": "1.5 octavas",
+    "cells": [
+      "x~x~x~x~x~~~----",
+      "--x-x-x~x~~~x~~~"
+    ],
+    "ornaments": [
+      "notas largas con vibrato",
+      "frases que empiezan anacrúsicas"
+    ],
+    "notes": "Melodías vocales tocadas por guitarra o sax; motivos de 2 compases.",
+    "eighths": 0.35
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "comp",
+        "bass",
+        "perc"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.95
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "comp",
+        "bass"
+      ],
+      "energy": 0.45
+    }
+  ],
+  "surprises": [
+    "half_time",
+    "double_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 82,
+      "changes": "Balada: rim en vez de redoblante, guitarra limpia o piano, bajo largo.",
+      "mute": [
+        "hatOpen",
+        "snareGhost"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 104,
+      "changes": "Rocanrol: hi-hat en corcheas, guitarra saturada en quintas, platillo en cada parte.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 88,
+      "changes": "Rock de noche: ride en vez de hi-hat, guitarra con eco, menos platillo.",
+      "mute": [
+        "hatOpen"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "rock",
+      "rock nacional",
+      "rock and roll",
+      "rocanrol",
+      "rockcito",
+      "rock en español",
+      "rock argentino"
+    ],
+    "en": [
+      "rock",
+      "rock and roll",
+      "argentine rock"
+    ],
+    "pt": [
+      "rock nacional argentino",
+      "rock"
+    ],
+    "artists": [
+      "Charly García",
+      "Luis Alberto Spinetta",
+      "Soda Stereo",
+      "Gustavo Cerati",
+      "Fito Páez",
+      "Los Abuelos de la Nada",
+      "Virus"
+    ]
+  },
+  "fallback": "reggae_argentino",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 3,
+    "firstSet": false
+  },
+  "confidence": "medium",
+  "confidenceNotes": "Es un 'feel' de producción, no un ritmo tradicional: plantilla basada en convenciones de pop-rock.",
+  "sources": [
+    "wiki_rock_nacional"
+  ],
+  "engine": {
+    "mapsTo": "rock"
+  }
+}

@@ -92,3 +92,67 @@ test("Laboratorio's round-now button runs a round", async () => {
   await until(async () => (await stack.hello()).reports.length > before, 20_000);
   if (!REAL_BRAIN) await expect(stage()).toHaveAttribute("data-genre", "cumbia");
 });
+
+// Pixels of the scene's canvas: [r, g, b] at points, or one column's luminance from y0 to y1.
+const canvas = () => page.frameLocator("#lab-scene").locator("#canvas");
+const pixels = (points: [number, number][]) =>
+  canvas().evaluate((c: HTMLCanvasElement, pts) => pts.map(([x, y]) => Array.from(c.getContext("2d")!.getImageData(x, y, 1, 1).data.slice(0, 3))), points);
+const column = (x: number, y0: number, y1: number) =>
+  canvas().evaluate((c: HTMLCanvasElement, [x, y0, y1]) => {
+    const d = c.getContext("2d")!.getImageData(x, y0, 1, y1 - y0).data;
+    const out: number[] = [];
+    for (let i = 0; i < d.length; i += 4) out.push(0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]);
+    return out;
+  }, [x, y0, y1]);
+const sat = ([r, g, b]: number[]) => {
+  const max = Math.max(r, g, b) / 255;
+  const min = Math.min(r, g, b) / 255;
+  const l = (max + min) / 2;
+  return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+};
+const lum = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+
+test("Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real", async () => {
+  test.setTimeout(180_000); // each preset eases in and is sampled
+  await page.getByRole("tab", { name: "Hora y clima" }).click();
+  const presets = (await stack.config()).weatherPresets as Record<string, { label: string; description: string; hour?: number }>;
+  const who = page.locator('[data-who="weather"]');
+  // Noon, so the sun is up where the presets can hide it (560, 96 in the scene).
+  await page.locator("#times").getByRole("button", { name: "Día", exact: true }).click();
+  await page.waitForTimeout(13_000); // the palette fades into the new hour over 12 s
+  const SUN: [number, number] = [560, 96];
+  const SKY: [number, number] = [200, 60];
+  for (const [id, preset] of Object.entries(presets)) {
+    await page.locator("#weather-presets").getByRole("button", { name: preset.label, exact: true }).click();
+    await expect(who.locator('[data-mode="manual"]')).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator("#lab-badges")).toContainText("Clima: simulado");
+    await expect(stage()).toHaveAttribute("data-weather", preset.description, { timeout: 2_000 });
+    await expect(stage()).toHaveAttribute("data-weather-forced", "true");
+    if (typeof preset.hour === "number") continue; // a night preset: nothing to sample against the noon sun
+    // A simulation eases in over a second or two; the palette fade of the clock change is long done.
+    await page.waitForTimeout(4_000);
+    const [sun, sky] = await pixels([SUN, SKY]);
+    if (id === "dia_soleado") {
+      expect(lum(sun), "the sun shines on a clear day").toBeGreaterThan(0.9);
+      expect(sat(sky), "a blue sky").toBeGreaterThan(0.35);
+    }
+    if (id === "llovizna" || id === "tormenta" || id === "niebla" || id === "nublado") {
+      expect(Math.abs(lum(sun) - lum(sky)), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
+      expect(sat(sky), `${id}: a grey sky`).toBeLessThan(0.18);
+    }
+    if (id === "tormenta") expect(lum(sky), "a storm at noon is dark").toBeLessThan(0.45);
+    if (id === "niebla") {
+      // No hard line anywhere from the top of the sky to the far sea: neighbouring rows differ only a little.
+      const lums = await column(200, 0, 360);
+      const jump = Math.max(...lums.slice(1).map((v, i) => Math.abs(v - lums[i])));
+      expect(jump, "fog has no hard horizontal line").toBeLessThan(8);
+      expect(lum(sky), "a white-grey sky").toBeGreaterThan(0.55);
+    }
+  }
+  // A field by hand simulates too: fog on screen, not only the word.
+  await page.locator("#sky").selectOption("niebla");
+  await expect(stage()).toHaveAttribute("data-weather", "niebla", { timeout: 2_000 });
+  await who.locator('[data-mode="auto"]').click();
+  await expect(who.locator('[data-mode="auto"]')).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#lab-badges")).not.toContainText("Clima: simulado");
+});

@@ -607,9 +607,13 @@
           </div>
           <div class="section">
             <h2 class="eyebrow">Clima</h2>
-            <p id="weather-explain" class="lead">Al aire el cielo, la hora y la lluvia son siempre los reales de Mar de Ajó. Acá podés simular cualquier clima para probar.</p>
-            <div class="btn-row">
-              <button id="weather-real" class="btn" type="button">Real (Mar de Ajó)</button>
+            <div class="who" data-who="weather">
+              <b>¿Quién decide el clima?</b>
+              <div class="segmented" role="radiogroup" aria-label="Clima de la radio">
+                <button type="button" role="radio" data-mode="auto">Real (Mar de Ajó)<small>el de ahora, de Open-Meteo</small></button>
+                <button type="button" role="radio" data-mode="manual">Simulado<small>el que elijas abajo</small></button>
+              </div>
+              <p id="weather-explain"></p>
             </div>
             <h3 class="eyebrow">Ejemplos</h3>
             <div id="weather-presets" class="btn-row" aria-label="Climas de ejemplo"></div>
@@ -640,9 +644,6 @@
               <div class="field"><label for="w-sunrise">Sale el sol</label><input id="w-sunrise" class="input" type="time" value="06:00"></div>
               <div class="field"><label for="w-sunset">Se pone</label><input id="w-sunset" class="input" type="time" value="19:30"></div>
             </div>
-            <div class="btn-row">
-              <button id="weather-apply" class="btn primary" type="button">Simular este clima</button>
-            </div>
           </div>
         </div>
       </div>
@@ -660,6 +661,7 @@
           <div class="section">
             <h2 class="eyebrow">Género</h2>
             <div id="genres" class="chips"></div>
+            <p id="genre-mood" class="muted" aria-live="polite"></p>
             <h2 class="eyebrow">Onda</h2>
             <div id="vibes" class="chips"></div>
           </div>

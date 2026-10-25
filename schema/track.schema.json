@@ -7,7 +7,7 @@
   "required": ["title", "genre", "vibe", "key", "mode", "tempo_nudge", "instruments", "motif", "sections", "surprises"],
   "properties": {
     "title": { "type": "string", "minLength": 3, "maxLength": 48 },
-    "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"] },
+    "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"] },
     "vibe": { "enum": ["chill", "upbeat", "night"] },
     "key": { "enum": ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] },
     "mode": { "enum": ["major", "minor", "dorian", "mixolydian", "lydian"] },
@@ -17,8 +17,8 @@
       "additionalProperties": false,
       "required": ["comp", "lead", "bass"],
       "properties": {
-        "comp": { "enum": ["piano", "rhodes", "vibes", "marimba", "harp", "nylon", "stabs", "skank", "organ", "pad", "kalimba"] },
-        "lead": { "enum": ["flute", "clarinet", "trumpet", "sax", "vibes", "marimba", "kalimba", "accordion", "melodica", "pluck", "piano"] },
+        "comp": { "enum": ["piano", "rhodes", "vibes", "marimba", "harp", "nylon", "stabs", "skank", "organ", "pad", "kalimba", "guitar", "drive"] },
+        "lead": { "enum": ["flute", "clarinet", "trumpet", "sax", "vibes", "marimba", "kalimba", "accordion", "melodica", "pluck", "piano", "guitar", "violin"] },
         "bass": { "enum": ["upright", "electric", "round", "punch", "synth"] }
       }
     },

@@ -4,7 +4,8 @@
 
 ## What runs
 
-- **Production** (`production.spec.ts`): `npm run control`, exactly as on the VM, wired to the fake YouTube (`tests/fake-youtube/server.mjs`).
+- **Production** (`production.spec.ts`): `npm run control`, exactly as on the VM, wired to the fake YouTube (`tests/fake-youtube/server.mjs`: REST plus the `streamList` gRPC server).
+  - The chat is read with `streamList`, never by polling, and the `liveChatId` is cached.
   - Viewers post → a round → the scene changes → the bot answers on YouTube, and its own reply is not counted back.
   - Greetings and on-screen categories follow the control center.
   - A visit to Estelita queues and plays.
@@ -14,7 +15,7 @@
   - Wanting to hurt Estelita is filtered before the brain.
   - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says insults, threats against people and sexual content should be filtered before the brain and recorded (#55).
   - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
-  - An expired token and server errors don't lose messages; quota exhausted shows in the control center while the scene keeps going.
+  - An expired token, a stream the server drops and a stream that fails to open don't lose messages; quota exhausted shows in the control center while the scene keeps going.
 - **Development** (`development.spec.ts`): `npm run dev`, in Laboratorio (`#/laboratorio`).
   - Emulated chat → round → reply in Laboratorio's chat.
   - Brain down by hand → autopilot and back.
