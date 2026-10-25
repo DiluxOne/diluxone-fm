@@ -15,6 +15,7 @@ export type Usage = {
   costUsd: number; // the API price (api engine), or Claude Code's API-equivalent figure
   model?: string;
   engine?: "claude-code" | "api";
+  normalizations?: number; // api engine: how many fields or lists were trimmed to the schema's limits
 };
 
 export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked"] as const;
@@ -60,6 +61,7 @@ export type DayStats = {
   cacheReadTokens: number;
   outputTokens: number;
   costUsd: number;
+  normalizations: number; // api engine answers trimmed to the schema's limits (see controller/normalize.ts)
 };
 
 // What the round runner reports, as far as the summary cares.
@@ -121,7 +123,7 @@ function emptyDay(date: string): DayStats {
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
     compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0,
-    inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0,
+    inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0,
   };
 }
 
@@ -166,6 +168,7 @@ export class UsageLog {
       day.cacheReadTokens += report.usage.cacheReadTokens;
       day.outputTokens += report.usage.outputTokens;
       day.costUsd = Math.round((day.costUsd + report.usage.costUsd) * 1e6) / 1e6;
+      day.normalizations = (day.normalizations || 0) + (report.usage.normalizations || 0);
     }
     this.#save(day);
     return { ...day };
@@ -184,6 +187,7 @@ export class UsageLog {
       day.cacheReadTokens += c.usage.cacheReadTokens;
       day.outputTokens += c.usage.outputTokens;
       day.costUsd = Math.round((day.costUsd + c.usage.costUsd) * 1e6) / 1e6;
+      day.normalizations = (day.normalizations || 0) + (c.usage.normalizations || 0);
     }
     this.#save(day);
   }

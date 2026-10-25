@@ -87,6 +87,7 @@ export function logLine(report: RoundReport): string {
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
     brain_ms: report.brainMs ?? null,
     tokens: report.usage ? { out: report.usage.outputTokens, usd: report.usage.costUsd } : null,
+    normalized: report.normalized ?? null,
     errors: report.errors ?? [],
     mode: report.mode,
   });

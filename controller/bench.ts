@@ -163,13 +163,15 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
       const gen = traffic.create(1979);
       const runner = new RoundRunner({ brain, broadcast: () => {}, reply: () => {}, maxPerHour: 10_000 });
       const rounds = tally();
+      let normalized = 0; // api engine answers trimmed to the schema's limits
       for (let i = 0; i < options.roundsPerPreset && !capReached(); i++) {
         gen.batch(c, perRound).forEach((m: { author: string; text: string }, k: number) => runner.receive({ id: `${preset.id}-${i}-${k}`, author: m.author, text: m.text } as ChatMessage));
         const report = await runner.runRound();
         const ok = !report.errors?.length && !report.skipped;
         add(rounds, ok, report.brainMs || 0, report.usage);
+        if (report.normalized?.length) normalized++;
         spent += report.usage?.costUsd || 0;
-        log(`${engine} ${preset.id} round ${i + 1}: ${perRound} messages · ${ok ? "ok" : report.skipped || report.errors?.[0]} · ${report.brainMs || 0} ms · US$ ${(report.usage?.costUsd || 0).toFixed(5)}`);
+        log(`${engine} ${preset.id} round ${i + 1}: ${perRound} messages · ${ok ? "ok" : report.skipped || report.errors?.[0]}${report.normalized?.length ? ` (trimmed: ${report.normalized.join(", ")})` : ""} · ${report.brainMs || 0} ms · US$ ${(report.usage?.costUsd || 0).toFixed(5)}`);
       }
       const roundAvg = avg(rounds);
       presets[preset.id] = {
@@ -177,6 +179,7 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
         messagesPerRound: perRound,
         rounds: rounds.calls,
         ok: rounds.ok,
+        normalized,
         avgMs: roundAvg.avgMs,
         avgTokens: roundAvg.avgTokens,
         usdPerRound: roundAvg.usd,
@@ -222,12 +225,13 @@ function toMarkdown(s: any): string {
     lines.push("", `## Motor ${engine} (${e.models.round} en rondas, ${e.models.composer} en el compositor)`, "");
     const t = e.tracks;
     lines.push(`Temas compuestos: ${t.calls} (${t.valid} válidos), ${t.avgMs} ms promedio. Tokens por tema: ${t.avgTokens.in} de entrada, ${t.avgTokens.cacheRead} leídos de caché, ${t.avgTokens.cacheWrite} escritos en caché, ${t.avgTokens.out} de salida. **${usd(t.usdPerTrack)} por tema**.`, "");
-    lines.push("| Audiencia | Mensajes por ronda | Rondas | US$ por ronda | Cada | US$ por hora | Mes (4 h/día) | Mes (24 h) |", "|---|---|---|---|---|---|---|---|");
+    lines.push("| Audiencia | Mensajes por ronda | Rondas válidas | Recortadas | US$ por ronda | Cada | US$ por hora | Mes (4 h/día) | Mes (24 h) |", "|---|---|---|---|---|---|---|---|---|");
     for (const p of Object.values<any>(e.presets)) {
       const pr = p.projection;
-      lines.push(`| ${p.label} | ${p.messagesPerRound} | ${p.ok}/${p.rounds} | ${usd(p.usdPerRound)} | ${pr.intervalSeconds} s | ${usd(pr.usdPerHour, 3)} | ${usd(pr.month4h, 2)} | ${usd(pr.month24h, 2)} |`);
+      lines.push(`| ${p.label} | ${p.messagesPerRound} | ${p.ok}/${p.rounds} | ${p.normalized ?? 0} | ${usd(p.usdPerRound)} | ${pr.intervalSeconds} s | ${usd(pr.usdPerHour, 3)} | ${usd(pr.month4h, 2)} | ${usd(pr.month24h, 2)} |`);
     }
   }
+  lines.push("", "\"Recortadas\": rondas en las que el motor api devolvió algo más largo que el contrato (más de 10 grupos, textos largos) y se recortó antes de validar, sin inventar nada (controller/normalize.ts).");
   lines.push("", `Las proyecciones suman las rondas (al intervalo adaptativo de cada audiencia) y el compositor (un tema cada ${s.settings.trackMinutes} min). Con el motor claude-code y la suscripción, los dólares son el equivalente en API que informa Claude Code.`);
   return lines.join("\n") + "\n";
 }
