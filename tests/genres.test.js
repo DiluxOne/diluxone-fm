@@ -20,6 +20,7 @@ test("the catalog, the schemas and the prompt come from the presets", () => {
   assert.deepEqual(catalog.GENRES, genres.ORDER);
   assert.deepEqual(roundSchema.properties.music.properties.genre.enum, genres.ORDER);
   assert.deepEqual(trackSchema.properties.genre.enum, genres.ORDER);
+  assert.deepEqual(require("../schema/brain.schema.json").properties.resolved.items.properties.genre.enum, genres.ORDER);
   const prompt = fs.readFileSync(path.join(__dirname, "..", "prompts", "round.md"), "utf8");
   for (const id of genres.ORDER) assert.ok(prompt.includes(`"${id}" (${genres.get(id).name})`), id);
   assert.ok(/Chacarera → bossa/.test(prompt), "a genre we do not play yet maps to one we do");
@@ -84,4 +85,13 @@ test("a sheet stays in the genre's modes unless creativity is high", () => {
   const good = sheet.generate({ genre: "reggae", vibe: "chill", bpm: 70, minutes: 4, seed: 4 });
   assert.equal(sheet.validate({ ...good, mode: "lydian" }, { genre: "reggae", vibe: "chill" }).mode, genres.get("reggae").harmony.modes[0]);
   assert.equal(sheet.validate({ ...good, mode: "lydian" }, { genre: "reggae", vibe: "chill", creativity: 0.9 }).mode, "lydian");
+});
+
+test("closestTo: any bible genre plays as an enabled one", () => {
+  const bible = require("../docs/music/research/genres.json").genres;
+  for (const g of bible) assert.ok(genres.ORDER.includes(genres.closestTo(g.id)), g.id);
+  assert.equal(genres.closestTo("bossa_nova"), "bossa");
+  assert.equal(genres.closestTo("bossa"), "bossa");
+  assert.equal(genres.closestTo("chacarera"), "bossa");
+  assert.equal(genres.closestTo("nope"), null);
 });

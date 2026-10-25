@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diluxone.fm/schema/artist-style.schema.json",
+  "title": "DiluxOne FM · artist style profiles",
+  "description": "Perfiles de estilo por artista, como overlay sobre los presets de genres.json. Sólo descriptores de estilo: nunca melodías, letras, riffs ni ganchos. El nombre del artista es una clave interna; al aire se usa onAirDescriptor.",
+  "type": "object",
+  "required": [
+    "version",
+    "genresVersion",
+    "onAirRule",
+    "legal",
+    "classifier",
+    "artists"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "generated": {
+      "type": "string",
+      "format": "date"
+    },
+    "genresVersion": {
+      "type": "string"
+    },
+    "onAirRule": {
+      "type": "object",
+      "required": [
+        "rule",
+        "replyTemplates"
+      ],
+      "properties": {
+        "rule": {
+          "type": "string"
+        },
+        "replyTemplates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "titles": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      }
+    },
+    "legal": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "classifier": {
+      "type": "object",
+      "required": [
+        "normalize",
+        "triggerPatterns",
+        "matchOrder",
+        "ambiguity",
+        "output",
+        "fallback",
+        "examples"
+      ]
+    },
+    "artists": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/artist"
+      }
+    }
+  },
+  "$defs": {
+    "artist": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "priority",
+        "name",
+        "aliases",
+        "ambiguousAliases",
+        "songKeywords",
+        "country",
+        "eras",
+        "profileEra",
+        "basePresets",
+        "onAirDescriptor",
+        "overlay",
+        "avoid",
+        "confidence",
+        "sources"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Frecuencia estimada de pedido (1 = el más pedido)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Sólo interno. Nunca al aire."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9ñ ]+$"
+          },
+          "minItems": 1,
+          "description": "Normalizados (minúsculas, sin tildes ni signos)."
+        },
+        "ambiguousAliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Alias que son palabras comunes o muy cortos: requieren trigger musical."
+        },
+        "songKeywords": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Títulos SÓLO para reconocer pedidos."
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "eras": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "profiled"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "profiled": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "profileEra": {
+          "type": "string"
+        },
+        "basePresets": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "description": "ids de genres.json; el primero es el principal."
+        },
+        "onAirDescriptor": {
+          "type": "string",
+          "description": "Cómo se nombra el estilo al aire (es rioplatense), sin el nombre del artista."
+        },
+        "overlay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tempo",
+            "meterFeel",
+            "keyMode",
+            "harmony",
+            "rhythmSection",
+            "instrumentation",
+            "production",
+            "arrangement",
+            "energyCurve",
+            "vibeAffinity"
+          ],
+          "properties": {
+            "tempo": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 110
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "bpm del motor (misma unidad que el preset base)."
+            },
+            "meterFeel": {
+              "type": "string"
+            },
+            "keyMode": {
+              "type": "string"
+            },
+            "harmony": {
+              "type": "string"
+            },
+            "rhythmSection": {
+              "type": "string"
+            },
+            "instrumentation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "lead",
+                "comp",
+                "color",
+                "percussion"
+              ],
+              "properties": {
+                "lead": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "comp": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "color": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "percussion": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "production": {
+              "type": "string"
+            },
+            "arrangement": {
+              "type": "string"
+            },
+            "energyCurve": {
+              "type": "string"
+            },
+            "vibeAffinity": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "chill",
+                "upbeat",
+                "night"
+              ],
+              "properties": {
+                "chill": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "upbeat": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "night": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                }
+              }
+            }
+          }
+        },
+        "avoid": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "title",
+              "url",
+              "status"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

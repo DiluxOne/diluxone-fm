@@ -6,12 +6,12 @@
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $ } = ui;
-  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "pedidos", "seguridad", "registros", "resumen", "costos", "configuracion"];
   const LAB = "laboratorio";
-  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
-  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null };
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, pace: null };
   let route = null;
 
   const app = {
@@ -23,9 +23,17 @@
       for (const fn of listeners[event] || []) fn(data);
     },
     isLab: () => route === LAB,
+    // Production frames the scene only from its public origin (FM_SCENE_PUBLIC_ORIGIN, allowed by the CSP), where
+    // it runs by itself; without one there is no scene on the page (null). Development frames the local scene.
     sceneUrl() {
+      if (state.config.sceneOrigin !== undefined) return state.config.sceneOrigin ? `${state.config.sceneOrigin}/` : null;
       const host = location.hostname;
       return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}`;
+    },
+    // The live round pace (controller/pace.ts): "cada 60 s · 38 personas pidiendo por minuto".
+    paceLine(p) {
+      if (!p) return "";
+      return p.reason || `cada ${p.seconds} s`;
     },
     brainLine(b) {
       if (!b) return "…";
@@ -38,7 +46,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "pace"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
   }
@@ -107,16 +115,13 @@
       applyState(data);
       state.nextAt = data.next;
       state.usage = data.usage;
-      api.forget();
-      data.reports.forEach((r) => api.remember(r));
       state.lastReport = data.reports.at(-1) || null;
       app.emit("history", data.history);
       if (state.dev) app.emit("activityHistory", data.activity);
-      for (const evt of ["settings", "brain", "usage", "state", "scene", "visits"]) app.emit(evt);
+      for (const evt of ["settings", "brain", "usage", "state", "scene", "visits", "pace"]) app.emit(evt);
     });
     on("chat", (m) => app.emit("chat", m));
     on("report", (r) => {
-      api.remember(r);
       state.lastReport = r;
       app.emit("report", r);
     });
@@ -127,6 +132,10 @@
     on("next", (d) => {
       state.running = false;
       state.nextAt = d.at;
+      if (d.pace) {
+        state.pace = d.pace;
+        app.emit("pace");
+      }
       app.emit("tick");
     });
     on("settings", (d) => {
@@ -161,7 +170,6 @@
       });
       on("activity", (a) => app.emit("activity", a));
       on("reset", (data) => {
-        api.forget();
         state.lastReport = null;
         state.running = false;
         state.nextAt = data.next;
