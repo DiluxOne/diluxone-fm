@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
+import { filterMessages } from "../controller/filter.ts";
+import { validateOnScreen } from "../controller/validation.ts";
+import type { ChatMessage } from "../controller/chat.ts";
+
+let next = 0;
+const msg = (author: string, text: string): ChatMessage => ({ id: String(++next), author, text, at: 0 });
+const ALL_ON: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: true }, blockedAuthors: [], blockedWords: [] };
+
+function setup(policy: Partial<RoundPolicy> = {}, decide?: (input: any) => any) {
+  const sent: any[] = [];
+  const inputs: any[] = [];
+  const current = { ...ALL_ON, ...policy };
+  const runner = new RoundRunner({
+    brain: async (input: any) => {
+      inputs.push(input);
+      return {
+        ok: true,
+        durationMs: 5,
+        usage: { inputTokens: 2, cacheCreationTokens: 10, cacheReadTokens: 20, outputTokens: 30, costUsd: 0.001 },
+        decision: {
+          round: input.round,
+          groups: [{ request: "más olas", votes: 1, applied: true }],
+          scene: input.current_state.scene,
+          music: input.current_state.music,
+          screen: `Ronda ${input.round}`,
+          chat_reply: null,
+          ...(decide ? decide(input) : {}),
+        },
+      };
+    },
+    broadcast: (m) => sent.push(m),
+    reply: () => {},
+    now: () => Date.parse("2026-10-24T20:00:00Z"),
+    policy: () => current,
+  });
+  return { runner, sent, inputs, current };
+}
+
+test("Claude off: no brain call, greetings still go on screen, the scene runs on its own", async () => {
+  const { runner, sent, inputs } = setup({ brainOn: false });
+  runner.refreshStatus();
+  assert.deepEqual(sent.at(-1), { type: "status", mode: "off" });
+  runner.receive(msg("@a", "más olas"));
+  runner.receive(msg("@b", "saludos desde Córdoba"));
+  const report = await runner.runRound();
+  assert.equal(inputs.length, 0);
+  assert.equal(report.skipped, "brain-off");
+  assert.equal(report.mode, "off");
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@b", text: "saludos desde Córdoba" }]);
+  // A scene that connects now hears "off", not the siesta of a failure.
+  assert.deepEqual(runner.snapshot()[0], { type: "status", mode: "off" });
+});
+
+test("Claude back on: the status goes back to normal and rounds call it again", async () => {
+  const { runner, sent, inputs, current } = setup({ brainOn: false });
+  runner.refreshStatus();
+  current.brainOn = true;
+  runner.refreshStatus();
+  assert.deepEqual(sent.at(-1), { type: "status", mode: "normal" });
+  runner.receive(msg("@a", "más olas"));
+  const report = await runner.runRound();
+  assert.equal(inputs.length, 1);
+  assert.equal(report.usage?.outputTokens, 30);
+});
+
+test("greetings switched off: they still do not vote, but nothing goes on screen", async () => {
+  const { runner, sent } = setup({ onScreen: { greetings: false, kind: true, dedications: true } });
+  runner.receive(msg("@b", "saludos desde Córdoba"));
+  runner.receive(msg("@a", "más olas"));
+  const report = await runner.runRound();
+  assert.equal(report.greetings.length, 1);
+  assert.equal(sent.filter((m) => m.type === "greetings").length, 0);
+});
+
+test("the brain hears which categories it may pick, and its picks reach the screen", async () => {
+  const { runner, sent, inputs } = setup({ onScreen: { greetings: true, kind: true, dedications: false } }, () => ({
+    on_screen: [
+      { author: "@ana", text: "Estelita sos la más linda", category: "kind" },
+      { author: "@luis", text: "feliz cumple ma", category: "dedication" },
+    ],
+  }));
+  runner.receive(msg("@ana", "Estelita sos la más linda 😍"));
+  runner.receive(msg("@luis", "feliz cumple ma"));
+  runner.receive(msg("@x", "más olas"));
+  const report = await runner.runRound();
+  assert.deepEqual(inputs[0].on_screen, ["kind"]);
+  assert.deepEqual(report.shown, [{ author: "@ana", text: "Estelita sos la más linda", category: "kind" }]);
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@ana", text: "Estelita sos la más linda" }]);
+});
+
+test("no categories for the brain: it is told so", async () => {
+  const { runner, inputs } = setup({ onScreen: { greetings: true, kind: false, dedications: false } });
+  runner.receive(msg("@x", "más olas"));
+  await runner.runRound();
+  assert.deepEqual(inputs[0].on_screen, []);
+});
+
+test("on-screen picks must be the author's own words, from this round, without links", () => {
+  const messages = [
+    { author: "@ana", text: "Estelita sos la más linda del mundo" },
+    { author: "@pepe", text: "más olas" },
+  ];
+  const enabled = { kind: true, dedication: true };
+  const r = validateOnScreen(
+    [
+      { author: "@ana", text: "Estelita sos la más linda", category: "kind" }, // trimmed, ok
+      { author: "@ana", text: "Estelita es fea", category: "kind" }, // not what she wrote
+      { author: "@nadie", text: "hola", category: "kind" }, // not in the round
+      { author: "@pepe", text: "más olas", category: "dedication" }, // fine by the rules
+      { author: "@ana", text: "linda", category: "kind" }, // too short a cut
+    ],
+    messages,
+    enabled,
+  );
+  assert.deepEqual(r.kept.map((k) => k.text), ["Estelita sos la más linda", "más olas"]);
+  assert.equal(r.dropped.length, 3);
+  assert.equal(validateOnScreen([{ author: "@pepe", text: "más olas", category: "dedication" }], messages, { kind: true, dedication: false }).kept.length, 0);
+  assert.equal(validateOnScreen([{ author: "@ana", text: "mirá www.spam.com", category: "kind" }], [{ author: "@ana", text: "mirá www.spam.com" }], enabled).kept.length, 0);
+});
+
+test("blocked words and authors never reach the brain", () => {
+  const { accepted, dropped } = filterMessages(
+    [msg("@a", "qué PELOTUDO"), msg("@b", "más olas"), msg("@Troll", "hola")],
+    new Set(["@troll"]),
+    ["pelotudo"],
+  );
+  assert.deepEqual(accepted.map((m) => m.author), ["@b"]);
+  assert.deepEqual(dropped.map((d) => d.reason), ["blocked", "blocked"]);
+});
+
+test("policy authors and words are applied by the runner", async () => {
+  const { runner, inputs } = setup({ blockedAuthors: ["@troll"], blockedWords: ["boludo"] });
+  runner.receive(msg("@troll", "más olas"));
+  runner.receive(msg("@a", "che boludo"));
+  runner.receive(msg("@b", "cumbia"));
+  const report = await runner.runRound();
+  assert.equal(report.dropped.length, 2);
+  assert.equal(inputs[0].messages.length, 1);
+});

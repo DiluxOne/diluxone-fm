@@ -78,7 +78,8 @@
   }
 
   function autopilotActive() {
-    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot");
+    // "autopilot" is Claude failing (with the siesta note); "off" is Claude switched off on purpose.
+    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off");
   }
 
   function runAutopilot() {
