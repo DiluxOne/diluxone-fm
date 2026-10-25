@@ -136,7 +136,8 @@
     let density = 1;
     const pending = [];
     const visits = []; // viewers waiting for their visit
-    let ball = null; // the ball of a game of fetch, when it is not in a hand
+    let ball = null; // the ball of a game of fetch (scene/ball.js), when it is not in a hand
+    let ballT = 0; // the clock as of the last update (the ball's pose reads it)
     let group = null; // a group visit on the beach
     let crowd = null; // a greeting to the whole audience, on the beach
     let friend = null; // a dog friend playing with her (scene/friends.js)
@@ -513,6 +514,7 @@
       }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
+      ballT = t;
       if (ball) updateBall(dt, t, dogInfo);
       for (const kind of ["person", "dog", "gulls", "sanderlings"]) {
         if (next[kind] === undefined) {
@@ -693,10 +695,7 @@
       } else if (v.state === "fetch") {
         // She brings it back and drops it at their feet; they pick it up and go again.
         if (ball && ball.state === "carried" && there) {
-          ball.state = "ground";
-          ball.X = lerp(her.X, me.X, 0.45);
-          ball.Z = lerp(her.Z, me.Z, 0.45);
-          ball.h = 0;
+          ball = FM.ball.drop(ball, dogInfo, p, t);
           go("pickup");
         } else if (elapsed > 22000) {
           ball = null;
@@ -704,12 +703,8 @@
         }
       } else if (v.state === "pickup") {
         crouch = elapsed < 1100 ? 1 : 0;
-        if (elapsed > 700 && ball) {
-          ball = null;
-          p.ball = true;
-          v.throws++;
-        }
-        if (elapsed > 1500) {
+        if (elapsed > 400 && ball && ball.state === "ground") ball = FM.ball.lift(ball, t); // from the sand into their hand
+        if (elapsed > 1500 && !ball) {
           if (v.throws < THROWS) go("throw");
           else {
             go("with"); // a good girl: a quick pat before going
@@ -884,44 +879,41 @@
       const y = clamp(sy, foam + 24, LANE_BOTTOM - 4);
       const x = clamp(sx, 110, W - 110);
       ({ X, Z } = FM.space.toGround(x, y));
-      const hand = p.hand || [p.x, p.y - 100];
-      const from = FM.space.toGround(p.x, p.y);
-      const h0 = Math.max(0.8, (p.y - hand[1]) / FM.space.ppm(p.y));
-      ball = { state: "flying", X0: from.X, Z0: from.Z, X, Z, h0, h: h0, k: 0, dur: 0.9 + 0.1 * Math.hypot(X - from.X, Z - from.Z) / 4, by: p.id };
+      ball = FM.ball.release(p, { X, Z }, t, p.id); // leaves the hand where it is on screen
       if (sfx && sfx.whoosh) sfx.whoosh();
     }
 
     function updateBall(dt, t, dogInfo) {
-      if (ball.state === "flying") {
-        ball.k = Math.min(1, ball.k + dt / ball.dur);
-        ball.h = lerp(ball.h0, 0, ball.k) + 4 * 1.6 * ball.k * (1 - ball.k);
-        if (ball.k >= 1) {
-          ball.state = "ground";
-          ball.X0 = ball.X;
-          ball.Z0 = ball.Z;
-          ball.h = 0;
-        }
-      } else if (ball.state === "ground") {
-        // She picks it up when her head is over it.
-        const at = ballScreen();
-        const head = dogInfo.head || [dogInfo.x, dogInfo.y];
+      const visitor = entities.find((e) => e.id === ball.by);
+      if (!visitor) {
+        ball = null;
+        return;
+      }
+      ball = FM.ball.step(ball, t);
+      if (!ball) {
+        // Back in their hand.
+        visitor.ball = true;
+        visitor.visit.throws++;
+        return;
+      }
+      if (ball.state === "ground" && visitor.visit.state === "fetch") {
+        // She picks it up when her mouth is over it.
+        const at = ballPose();
+        const mouth = FM.ball.mouthAnchor(dogInfo);
         const g = FM.space.toGround(dogInfo.x, dogInfo.y);
-        const close = Math.hypot(g.X - ball.X, g.Z - ball.Z) < 0.75 || Math.hypot(head[0] - at[0], (head[1] - at[1]) * 0.5) < 14;
-        const visitor = entities.find((e) => e.id === ball.by);
-        if (close && visitor && visitor.visit.state === "fetch") {
-          ball.state = "carried";
+        const close = Math.hypot(g.X - ball.X, g.Z - ball.Z) < 0.75 || Math.hypot(mouth.x - at.x, (mouth.y - at.y) * 0.5) < 14;
+        if (close) {
+          ball = FM.ball.grab(ball, t);
           report({ kind: "visit", visit: "play", name: visitor.visit.name, phase: "fetched" });
         }
       }
-      if (!entities.some((e) => e.id === ball.by)) ball = null;
     }
 
-    // Where the ball is on screen (ground position plus height while it flies).
-    function ballScreen() {
-      const X = ball.state === "flying" ? lerp(ball.X0, ball.X, ball.k) : ball.X;
-      const Z = ball.state === "flying" ? lerp(ball.Z0, ball.Z, ball.k) : ball.Z;
-      const [x, y] = FM.space.fromGround(X, Z);
-      return [x, y - ball.h * FM.space.ppm(y), y];
+    // Where the ball is on screen: its centre, its shadow on the sand and its radius (scene/ball.js).
+    function ballPose() {
+      const person = entities.find((e) => e.id === ball.by);
+      if (!person || ((ball.state === "carried" || ball.state === "grab") && !lastDog)) return null;
+      return FM.ball.pose(ball, { dog: lastDog, person, t: ballT });
     }
 
     // What Estelita does for the visitor: watch them come (waking up if asleep), go sit or lie down in front
@@ -934,7 +926,8 @@
       if (v.state === "throw" || v.state === "fetch" || v.state === "pickup") {
         if (ball && (ball.state === "flying" || (ball.state === "ground" && v.state === "fetch"))) {
           // Run to where it lands (the spot on the sand under it while it flies).
-          const [bx, , by] = ballScreen();
+          const at = ballPose();
+          const [bx, by] = at ? [at.x, at.sy] : [p.x, p.y];
           const landing = FM.space.fromGround(ball.X, ball.Z);
           return { ...base, id: "ball", x: bx, y: by, spot: landing, gait: "run", still: "alert", face: null };
         }
@@ -948,24 +941,18 @@
       return { ...base, spot: greetSpot(p, v.kind === "treat" ? 0.94 : 0.82), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
     }
 
-    function drawBall(ctx, env, dogInfoHead) {
-      if (!ball) return;
-      let x;
-      let y;
-      if (ball.state === "carried" && dogInfoHead) {
-        // In her mouth: just in front of the head, along where it points.
-        const [hx, hy, heading, s] = dogInfoHead;
-        x = hx + Math.cos(heading) * 12 * s;
-        y = hy + 8 * s;
-      } else [x, y] = ballScreen();
-      const r = Math.max(2, 0.034 * FM.space.ppm(ballScreen()[2]));
+    function drawBall(ctx, env) {
+      const q = ball && ballPose();
+      if (!q) return;
       if (ball.state !== "carried") {
-        ctx.fillStyle = "rgba(0,0,0,0.18)";
+        // The shadow on the sand under it, fainter the higher it is.
+        const high = Math.max(0, q.sy - q.r - q.y) / (FM.space.ppm(q.sy) * 1.5);
+        ctx.fillStyle = `rgba(0,0,0,${(0.2 * (1 - 0.6 * Math.min(1, high))).toFixed(3)})`;
         ctx.beginPath();
-        ctx.ellipse(x, ballScreen()[2], r, r * 0.35, 0, 0, Math.PI * 2);
+        ctx.ellipse(q.sx, q.sy, q.r, q.r * 0.35, 0, 0, Math.PI * 2);
         ctx.fill();
       }
-      FM.human.drawBall(ctx, x, y - (ball.state === "carried" ? 0 : r), r, (c) => tint(c, env.light));
+      FM.human.drawBall(ctx, q.x, q.y, q.r, (c) => tint(c, env.light));
     }
 
     // A tiny name tag at (x, bottom): small, never mid-screen text.
@@ -1284,11 +1271,12 @@
       }
       if (env.palette && FM.beach.drawUmbrella && behind(FM.beach.UMBRELLA[1])) items.push([FM.beach.UMBRELLA[1], () => FM.beach.drawUmbrella(ctx, env.palette)]);
       if (FM.pier && FM.pier.near) for (const pile of FM.pier.near()) if (behind(pile.y)) items.push([pile.y, () => pile.draw(ctx)]);
-      if (ball && ball.state !== "carried" && behind(ballScreen()[2])) items.push([ballScreen()[2], () => drawBall(ctx, env, null)]);
+      const bp = ball && ball.state !== "carried" ? ballPose() : null;
+      if (bp && behind(bp.sy)) items.push([bp.sy, () => drawBall(ctx, env)]);
       items.sort((a, b) => a[0] - b[0]);
       for (const item of items) item[1]();
       if (layer === "front") {
-        if (ball && ball.state === "carried" && lastDog) drawBall(ctx, env, [lastDog.head[0], lastDog.head[1], lastDog.headHeading, scaleAt(lastDog.y)]);
+        if (ball && ball.state === "carried" && lastDog) drawBall(ctx, env);
         for (const e of entities) if (e.kind === "person" && e.visit) drawTag(ctx, e, env);
         if (friend) {
           friend.draw(ctx, env, lastDog, (c) => tint(c, env.light));
@@ -1586,7 +1574,9 @@
         return e ? { kind: e.visit.kind, name: e.visit.name, state: e.visit.state, throws: e.visit.throws } : null;
       },
       get ball() {
-        return ball ? { state: ball.state } : null;
+        if (!ball) return null;
+        const pose = ballPose();
+        return { state: ball.state, ...(pose && { x: pose.x, y: pose.y, shadowY: pose.sy, r: pose.r }) };
       },
       // The dog friend playing with her: { name, breed, temperament, phase, routine, plan }.
       get friend() {

@@ -49,7 +49,7 @@ function load(files) {
   // Every scene module sizes things through the shared perspective.
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "scene", "space.js"), "utf8"), sandbox);
   // The beach's life brings Estelita's dog friends (scene/friends.js), loaded before it as in index.html.
-  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", f] : [f])) : files;
+  const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", f] : [f])) : files;
   for (const file of list) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "..", "scene", file), "utf8"), sandbox);
   }
