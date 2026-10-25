@@ -15,8 +15,8 @@
   --text-2: #b4bcc3;
   --text-3: #858e96;
   /* color: brand and semantic */
-  --accent: #2f8a7e;
-  --accent-hover: #38a294;
+  --accent: #24766b;
+  --accent-hover: #277a6f;
   --accent-soft: rgba(47, 138, 126, 0.16);
   --ok: #4cc38a;
   --warn: #f1b84b;
@@ -60,13 +60,11 @@ body {
   background: var(--bg);
   color: var(--text);
   font: var(--fs-md) / var(--lh) Inter, Roboto, "Segoe UI", system-ui, sans-serif;
-  overflow-x: hidden;
 }
 h1, h2, h3, h4 { margin: 0; line-height: 1.25; }
 h1 { font-size: var(--fs-2xl); font-weight: 700; }
-h2 { font-size: var(--fs-xl); font-weight: 700; }
-h3 { font-size: var(--fs-lg); font-weight: 650; }
-h4 { font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+h2 { font-size: var(--fs-lg); font-weight: 650; }
+h3, .eyebrow { font-size: var(--fs-sm); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
 p { margin: 0; }
 a { color: var(--info); }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -104,6 +102,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.sm { min-height: 30px; padding: 0 var(--s3); font-size: var(--fs-sm); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .btn.busy { border-color: var(--warn); color: var(--warn); }
+.spinner { display: inline-block; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -0.1em; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* A button that says what it does: a label and a one-line description. */
@@ -160,7 +161,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   min-width: 0;
 }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; }
-.card-head h3 { display: flex; align-items: center; gap: var(--s2); }
+.card-head h2 { display: flex; align-items: center; gap: var(--s2); }
 .stat { font-size: var(--fs-2xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat-label { color: var(--text-3); font-size: var(--fs-sm); }
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); }
@@ -343,7 +344,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .brand small { font-weight: 500; color: var(--text-3); margin-left: var(--s2); font-size: var(--fs-sm); }
 .env { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
 .env-tag { padding: var(--s1) var(--s3); border-radius: var(--r1); font-weight: 800; letter-spacing: 0.08em; font-size: var(--fs-md); }
-.env-prod .env-tag { background: var(--danger); color: #fff; }
+.env-prod .env-tag { background: #c8353c; color: #fff; } /* a darker red so white text reads (5.2:1) */
 .env-dev .env-tag { background: var(--warn); color: #111; }
 .env-prod .topbar { border-bottom: 3px solid var(--danger); }
 .env-dev .topbar { border-bottom: 3px solid var(--warn); }
@@ -395,7 +396,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .statusbar .status { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
 .statusbar .badges { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1; }
 .activity { display: flex; gap: var(--s4); padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--r3); }
-.activity h4 { color: var(--warn); padding-top: 2px; flex: none; }
+.activity h2 { color: var(--warn); padding-top: 2px; flex: none; }
 .activity ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .activity li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); font-size: var(--fs-sm); }
 .activity li:first-child { color: var(--text); font-weight: 650; font-size: var(--fs-md); }
@@ -416,7 +417,8 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--s4) var(--s5); }
 .fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .fieldset legend { font-weight: 600; font-size: var(--fs-sm); color: var(--text-2); margin-bottom: var(--s1); }
-.off { opacity: 0.4; pointer-events: none; }
+/* Not in use right now: muted, but still readable (the inputs inside are disabled). */
+.off label, .off output { color: var(--text-3); }
 
 /* The chat is as tall as the video next to it: it adds no height to the row and stretches to fill it. */
 .split > .chat { height: 0; min-height: 100%; }
@@ -465,7 +467,7 @@ code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-siz
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: var(--s1); vertical-align: middle; }
 
 /* Drawer content: definition rows and the groups Claude saw. */
-.drawer h4 { margin-top: var(--s2); }
+.drawer h3 { margin-top: var(--s2); }
 .groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s1); }
 .groups li { display: flex; justify-content: space-between; gap: var(--s3); }
 .groups .applied { color: var(--ok); font-weight: 650; }

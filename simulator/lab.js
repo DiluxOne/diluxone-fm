@@ -62,6 +62,10 @@
     pet: ["Acariciar", "Ella se acuesta para que le rasquen la panza.", "la acaricia"],
     play_friend: ["Traer un perro amigo", "Llega con su perro y juegan con Estelita varios minutos.", "trae a su perro"],
   };
+  // Visits the chat plans on its own (controller/interactions.ts), named in the visit line.
+  const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
+  const visitLabel = (v) => (GROUP_VISITS[v.kind] ? `${GROUP_VISITS[v.kind]}: ${v.name}` : `${v.name} ${(VISITS[v.kind] || [])[2] || v.kind}`);
+  const waitingLabel = (v) => (GROUP_VISITS[v.kind] ? `${GROUP_VISITS[v.kind]} (${v.name})` : `${v.name} (${((VISITS[v.kind] || [])[0] || v.kind).toLowerCase()})`);
   const TIME_LABELS = { auto: "Según la hora", day: "Día", dusk: "Atardecer", night: "Noche" };
   const VIEWERS = ["@mar_azul", "@lu.pinamar", "@juanchi", "@vale", "@nico", "@ana", "@fede", "@meli", "@pablo", "@caro", "@joao_rio", "@emily_uk"];
   const NAMES = ["Rogelio", "Ana", "Marta", "Tomás", "Lucía", "Pili", "Beto", "Sofía"];
@@ -204,7 +208,10 @@
   }
   function syncMode() {
     const stream = document.querySelector('input[name="mode"]:checked').value === "stream";
-    for (const node of document.querySelectorAll(".stream-only")) node.classList.toggle("off", !stream);
+    for (const node of document.querySelectorAll(".stream-only")) {
+      node.classList.toggle("off", !stream);
+      for (const input of node.querySelectorAll("input, select")) input.disabled = !stream;
+    }
   }
   function fill(c) {
     $("viewers").value = c.viewers;
@@ -342,11 +349,11 @@
     if (!line) return;
     const box = document.querySelector("[data-visit-line]");
     const now = el("div");
-    now.append(el("b", "", "Ahora en la playa: "), document.createTextNode(line.now ? `${line.now.name} ${(VISITS[line.now.kind] || [])[2] || line.now.kind}` : "nadie"));
+    now.append(el("b", "", "Ahora en la playa: "), document.createTextNode(line.now ? visitLabel(line.now) : "nadie"));
     const waiting = el("div");
     waiting.append(
       el("b", "", "Esperando: "),
-      document.createTextNode(line.waiting.length ? line.waiting.map((v, i) => `${i + 1}. ${v.name} (${((VISITS[v.kind] || [])[0] || v.kind).toLowerCase()})`).join(" · ") : "nadie"),
+      document.createTextNode(line.waiting.length ? line.waiting.map((v, i) => `${i + 1}. ${waitingLabel(v)}`).join(" · ") : "nadie"),
     );
     box.replaceChildren(now, waiting);
   }
@@ -492,10 +499,6 @@
         dev({ command: "music", auto: true });
         ui.toast("Automático: la música la eligen el chat y el autopiloto");
       }
-    });
-    $("next-track").addEventListener("click", () => {
-      api.post("/api/music", { compose: true });
-      ui.toast("Próximo tema: se está componiendo, arranca en unos segundos");
     });
     $("mute").addEventListener("click", () => {
       const muted = $("mute").getAttribute("aria-pressed") !== "true";

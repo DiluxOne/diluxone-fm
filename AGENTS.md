@@ -14,12 +14,13 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 ## Brain rules (non-negotiable)
 
-- At runtime Claude always runs as `claude -p --tools "" --strict-mcp-config --json-schema ...`. No change may give it tools or MCP servers.
-- Authentication only through `CLAUDE_CODE_OAUTH_TOKEN` (Dilo's subscription). The brain process is launched with a clean environment that removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`.
+- Two engines, chosen in the engine settings (`docs/SPEC.md` 5): `claude-code` runs `claude -p --tools "" --strict-mcp-config --json-schema ...`; `api` calls the Messages API with the official SDK, the same prompts and schemas, structured outputs and no `tools`. No change may give either engine tools or MCP servers.
+- Credentials: the `api` engine always uses `ANTHROPIC_API_KEY`; the `claude-code` engine gets exactly one credential in a clean environment, Dilo's subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or the API key. Production never uses the subscription: Anthropic's terms ask for an API key for a public service.
 - Do not use `--bare`: it does not read the subscription token.
+- Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
 - Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
-- The composer (`controller/composer.ts`, `prompts/track.md`) runs with exactly the same flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
+- The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules
 
@@ -36,7 +37,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.
 - The debug panel only shows with `?panel=1`.
-- The overlay is quiet: only the logo and one subtle "En vivo · Mar de Ajó · time · weather" line stay on screen. Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
+- The overlay is quiet: only the logo and one subtle "En vivo · Mar de Ajó · time · weather · respuestas por IA" line stay on screen, with "Clima: Open-Meteo.com" under it while the weather shows (the AI disclosure and the CC BY attribution are required, never remove them). Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
 
 ## Chat rules
 
@@ -52,7 +53,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 ## Control center
 
 - One app in two modes (`docs/SPEC.md` 4.5): production has only the key controls; development adds the emulation. Production never exposes emulation or scene commands.
-- The page has two views that never share a screen: Administración (identical in both modes) and Laboratorio (development only, all the emulation). Administración pages use one page scroll, no nested scroll boxes; tables wrap between words, paginate and keep a sticky header. Credentials are shown as present or missing, never their value.
+- The page has two views that never share a screen: Administración (identical in both modes) and Laboratorio (development only, all the emulation). Administración pages use one page scroll, no nested scroll boxes; tables wrap between words, paginate and keep a sticky header. Credentials are shown as present or missing, never their value. Production pays Claude by API only; the subscription is for development.
 - Production is the default. The mode comes only from `FM_MODE` through `controller/mode.ts`: anything but exactly `development` is production. Emulation must be opted into (`npm run dev`), each entry point refuses the other mode, and the scene trusts only the controller's `hello`, never how it is embedded.
 - Claude can be switched off by hand, by schedule or by a temporary exception, to save the subscription. Off means no `claude -p` calls at all; the scene runs on its own without the "siesta" note, which is only for failures.
 - Settings live in a JSON file outside the repo, are validated on every change and apply live, without a restart. A new stream keeps them.
