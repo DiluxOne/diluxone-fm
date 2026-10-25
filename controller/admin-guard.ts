@@ -12,6 +12,7 @@ import { argentinaDate } from "./usage.ts";
 export type AdminIdentity = { actor: string; ip: string; local: boolean };
 export type AdminGuard = {
   maxBody: number;
+  now: () => number; // the guard's clock, for every admin record
   // Sets the security headers; returns who is asking, or null after answering the request itself.
   check(req: http.IncomingMessage, res: http.ServerResponse): Promise<AdminIdentity | null>;
   audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): void;
@@ -143,6 +144,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
 
   return {
     maxBody,
+    now,
     audit,
     async check(req, res) {
       headers(res);

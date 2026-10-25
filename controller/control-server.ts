@@ -228,11 +228,11 @@ export function startControlServer(o: ControlServerOptions) {
           return json(400, { error: (err as Error).message });
         }
         o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: patch } });
-        o.storage?.security.record({ type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
         for (const list of ["blockedAuthors", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list]);
-          if (added.length) o.storage?.security.record({ type: "admin_block_added", author: who.actor, details: { list, items: added } });
-          if (removed.length) o.storage?.security.record({ type: "admin_block_removed", author: who.actor, details: { list, items: removed } });
+          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: { list, items: added } });
+          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: { list, items: removed } });
         }
         return json(200, state());
       }
