@@ -1714,7 +1714,7 @@
           x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3,
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
-          body: dog.body || null,
+          get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly
           headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {

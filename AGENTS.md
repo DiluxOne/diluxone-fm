@@ -36,6 +36,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 ## Scene rules
 
 - Estelita is drawn from the character sheet in `docs/SPEC.md`: black, big upright ears, narrow white chest stripe with a small cross, white toes on all four paws, grey muzzle, tongue out, sighthound body.
+- The fetch ball (`scene/ball.js`) is always on an anchor: Estelita's mouth point while she carries it, the person's hand at the throw and the pickup, and a ballistic arc with a shadow in between. Never a floating ball.
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.
 - The debug panel only shows with `?panel=1`.
