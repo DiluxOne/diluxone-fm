@@ -12,9 +12,10 @@
 
     <div id="overlay">
       <div class="logo">DiluxOne <span>FM</span></div>
+      <div class="ai-note">radio con IA</div>
       <div class="top">
-        <div class="live"><i></i><span>En vivo · Mar de Ajó · <b id="clock">--:--</b><span id="weather" class="soft"></span><span class="soft"> · respuestas por IA</span></span></div>
-        <div id="weather-credit" class="credit" hidden>Clima: Open-Meteo.com</div>
+        <div class="live"><i></i><span>En vivo · Mar de Ajó · <b id="clock">--:--</b></span></div>
+        <div id="weather-line" class="credit" hidden><span id="weather"></span> · Clima: Open-Meteo.com</div>
       </div>
 
       <div id="strip" class="strip" aria-live="polite"><span id="strip-text"></span><span id="strip-extra" class="extra"></span></div>
@@ -38,6 +39,7 @@
   <script src="catalog.js"></script>
   <script src="clock.js"></script>
   <script src="sheet.js"></script>
+  <script src="director.js"></script>
   <script src="weather-model.js"></script>
   <script src="messages.js"></script>
   <script src="dev.js"></script>
@@ -56,6 +58,7 @@
   <script src="life.js"></script>
   <script src="samples/samples.js"></script>
   <script src="instruments.js"></script>
+  <script src="multisample.js"></script>
   <script src="music.js"></script>
   <script src="overlay.js"></script>
   <script src="ws-client.js"></script>

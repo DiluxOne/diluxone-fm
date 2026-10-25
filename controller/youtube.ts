@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
-import type { ChatMessage, ChatSink, ChatSource } from "./chat.ts";
+import { BOT_NAME, type ChatMessage, type ChatSink, type ChatSource } from "./chat.ts";
 import { REPLIES_PER_DAY } from "./reply.ts";
 
 export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 } as const;
@@ -25,7 +25,6 @@ const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GRPC_TARGET = "youtube.googleapis.com:443";
 const PROTO = path.join(import.meta.dirname, "stream_list.proto");
-const BOT_NAME = "DiluxOne FM";
 const REPLY_MAX = 200;
 const DAY_MS = 86_400_000;
 const CACHE_MAX_MS = 30 * DAY_MS;

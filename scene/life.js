@@ -102,6 +102,23 @@
     return FM.beach.SHORE + 10 + 46 * env.waves + 8;
   }
 
+  // The dune lifts whoever stands on it and leans them a little toward its uphill side: [pixels up, radians].
+  function onDune(x, y) {
+    const b = FM.beach;
+    return b && b.liftAt ? [b.liftAt(x, y), 0.3 * b.slopeAt(x, y)] : [0, 0];
+  }
+
+  // The weather now (scene/sky-weather.js), or the one a test passes in env.weather.
+  function weatherOf(env) {
+    if (env.weather) return env.weather;
+    return FM.weather && FM.weather.current ? FM.weather.current() : null;
+  }
+  // Any rain, drizzle, snow or storm: Estelita stays dry under the umbrella, and the beach empties.
+  function raining(w) {
+    return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
+  }
+  const cold = (w) => Boolean(w && typeof w.temperature === "number" && w.temperature < 14);
+
   // Night tints everything toward the blue of the sky.
   function tint(color, light) {
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
@@ -146,8 +163,9 @@
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane: laneY(t, env, 640, style === "jog"), dir, style,
-        speed: units(ms[0] + rnd() * (ms[1] - ms[0])), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
-        human: FM.human.create(FM.human.randomLook(rnd, night)),
+        speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
+        // Cold or wet: long sleeves and long pants (randomLook's night dress).
+        human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)))),
         prop: style === "mate" || style === "chair" ? style : night ? "flashlight" : null,
         wave: 0, crouch: 0, pet: 0, sit: 0, greet: null, face: null,
         sitAt: style === "chair" && rnd() < 0.6 ? 300 + rnd() * 680 : null, sitUntil: 0,
@@ -196,7 +214,9 @@
     function spawnFriend(item, t, env, dogInfo) {
       const f = (item && item.friend) || {};
       friend = FM.friends.createSession({
-        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
+        // who comes on their own lets her sleep.
+        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -305,6 +325,8 @@
       for (const e of entities) if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner });
       const u = umbrella();
       if (u) out.push(u);
+      // The pier's piles on the sand: everyone walks between them, under the deck.
+      if (FM.pier && FM.pier.near) for (const p of FM.pier.near()) out.push(p);
       return out;
     }
 
@@ -432,7 +454,8 @@
 
     function schedule(kind, t, env) {
       const r = RATES[env.period] && RATES[env.period][kind];
-      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000) / density : t + 60000;
+      const wet = raining(weatherOf(env)) ? 6 : 1; // in the rain almost nobody comes
+      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000 * wet) / density : t + 60000;
     }
 
     function runTriggers(t, env, dogInfo) {
@@ -447,7 +470,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
-        else if (kind === "friend" && !friend) spawnFriend(pendingFriend, t, env, dogInfo);
+        else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
     }
@@ -456,11 +479,15 @@
 
     let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
-    let lastDog = null; // Estelita as of the last update (for the ball in her mouth)
+    let lastDog = null;
+    let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
-      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      const wet = raining(weatherOf(env));
+      // A visit waits until it stops raining (she is under the umbrella, dry).
+      if (!wet && visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      if (wet && friend) friend.leaveEarly = true;
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
@@ -482,7 +509,7 @@
       if (t > next.friend && !friend) {
         next.friend = undefined;
         const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < CAPS.person && count("dog") < CAPS.dog;
-        if (minutes && free) spawnFriend(null, t, env, dogInfo);
+        if (minutes && free && !wet) spawnFriend(null, t, env, dogInfo);
       }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
@@ -504,6 +531,7 @@
       updateFisherman(dt, t, env);
       frameBodies = obstacles();
       lastDog = dogInfo;
+      lastEnv = env;
 
       for (const e of entities) {
         if (e.kind === "person") updatePerson(e, dt, t, env, dogInfo);
@@ -825,6 +853,19 @@
       }
     }
 
+    // Rain: she goes under the umbrella and lies down there, dry, looking out (asleep, if it is time to sleep).
+    // It comes before everything else she might do; when it clears, she goes back to it.
+    function shelterFor(env) {
+      const at = FM.beach.UMBRELLA;
+      if (!env || !at || !raining(weatherOf(env))) return null;
+      const pole = FM.space.toGround(at[0], at[1]);
+      const spot = FM.space.fromGround(pole.X - 0.25, Math.max(1, pole.Z - 0.45)); // in the shade, beside the pole
+      return {
+        kind: "visit", id: "shelter", shelter: true, x: at[0], y: at[1] + 60, spot, gait: "trot", wake: true,
+        still: env.estelita === "sleeping" ? "rest" : "down", face: Math.PI - 0.5,
+      };
+    }
+
     // Front and center, just above the overlay cards.
     function crowdSpot() {
       return [W / 2, LANE_BOTTOM - 8];
@@ -902,8 +943,9 @@
       }
       // A belly rub: she lies down across in front of them, looking at the sea, her flank and belly toward the
       // hand (and the hand on it in plain view of the camera).
-      if (v.kind === "pet") return { ...base, spot: greetSpot(p, 0.64), still: "down", face: -Math.PI / 2, petted: Boolean(p.touch) };
-      return { ...base, spot: greetSpot(p), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
+      if (v.kind === "pet") return { ...base, spot: greetSpot(p, 0.86), still: "down", face: -Math.PI / 2, petted: Boolean(p.touch) };
+      // A treat goes to her mouth, a little further out than the top of her head.
+      return { ...base, spot: greetSpot(p, v.kind === "treat" ? 0.94 : 0.82), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
     }
 
     function drawBall(ctx, env, dogInfoHead) {
@@ -982,11 +1024,12 @@
     }
 
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
-    // she takes little room, so the footprints stay apart).
-    function greetSpot(p, meters) {
+    // she takes little room, so the footprints stay apart). The distance is a share of her withers, so her snout
+    // stays in front of them whatever her size.
+    function greetSpot(p, withers) {
       const s = scaleAt(p.y);
       const face = p.face !== null && p.face !== undefined ? Math.sign(Math.cos(p.face)) || p.dir : p.dir;
-      return [p.x + face * units(meters || 0.6) * s, p.y + 6];
+      return [p.x + face * units((withers || 0.82) * FM.space.SIZE.estelitaWithers) * s, p.y + 6];
     }
 
     function barkVoice(d) {
@@ -1162,6 +1205,8 @@
     // ---- what Estelita notices ------------------------------------------------------------------------
 
     function interest(x, y) {
+      const shelter = shelterFor(lastEnv);
+      if (shelter) return shelter;
       if (crowd) return { kind: "visit", id: "crowd", x: W / 2, y: 720, spot: crowdSpot(), gait: "run", still: "stand", face: Math.PI / 2, wake: true };
       if (friend) {
         const it = friend.interest();
@@ -1238,6 +1283,7 @@
         }
       }
       if (env.palette && FM.beach.drawUmbrella && behind(FM.beach.UMBRELLA[1])) items.push([FM.beach.UMBRELLA[1], () => FM.beach.drawUmbrella(ctx, env.palette)]);
+      if (FM.pier && FM.pier.near) for (const pile of FM.pier.near()) if (behind(pile.y)) items.push([pile.y, () => pile.draw(ctx)]);
       if (ball && ball.state !== "carried" && behind(ballScreen()[2])) items.push([ballScreen()[2], () => drawBall(ctx, env, null)]);
       items.sort((a, b) => a[0] - b[0]);
       for (const item of items) item[1]();
@@ -1261,17 +1307,20 @@
     function drawPersonShadow(ctx, p) {
       const s = scaleAt(p.y);
       const H = p.human.look.H;
+      const [lift] = onDune(p.x, p.y);
       ctx.fillStyle = "rgba(0,0,0,0.18)";
       ctx.beginPath();
-      ctx.ellipse(p.x, p.y, 0.12 * H * s, 0.03 * H * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(p.x, p.y - lift, 0.12 * H * s, 0.03 * H * s, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     function drawPerson(ctx, p, t, env) {
       const s = scaleAt(p.y);
       const H = p.human.look.H;
+      const [lift, lean] = onDune(p.x, p.y);
       ctx.save();
-      ctx.translate(p.x, p.y);
+      ctx.translate(p.x, p.y - lift);
+      ctx.rotate(lean);
       ctx.scale(s, s);
       if (p.prop === "flashlight") {
         const ahead = Math.cos(p.heading) * 0.9 * H;
@@ -1291,7 +1340,18 @@
       });
       ctx.restore();
       const hand = p.human.hand;
-      if (hand) p.hand = [p.x + hand[0] * s, p.y + hand[1] * s];
+      if (hand) p.hand = [p.x + hand[0] * s, p.y - lift + hand[1] * s];
+      // The dog is loose: the leash stays in the owner's hand, hanging in a loose loop.
+      if (p.leash && p.leash.held && !p.leash.onDog && p.hand) {
+        const [hx, hy] = p.hand;
+        const len = FM.space.ppm(p.y) * 0.55;
+        ctx.strokeStyle = tint("#c0392b", env.light);
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.bezierCurveTo(hx + 2, hy + len * 0.8, hx - len * 0.35, hy + len * 0.9, hx - len * 0.2, hy + len * 0.5);
+        ctx.stroke();
+      }
     }
 
     // Where Estelita's head is, in the person's own frame (f forward, l lateral, h up, in units): the petting
@@ -1488,6 +1548,10 @@
 
     const api = {
       update, draw, interest, obstacles, entities,
+      // Is it raining enough for her to shelter (dev center and tests)?
+      get sheltering() {
+        return Boolean(shelterFor(lastEnv));
+      },
       // "friend" takes optional { friend: { temperament, breed, color, name, plan } } (dev center and tests).
       trigger(kind, options) {
         if (kind === "interaction") return api.interaction(options || {});
@@ -1527,7 +1591,7 @@
       // The dog friend playing with her: { name, breed, temperament, phase, routine, plan }.
       get friend() {
         if (!friend) return null;
-        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, routine: friend.routine && friend.routine.name, plan: [...friend.plan] };
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan] };
       },
       setDensity(d) {
         density = clamp(Number(d) || 0, 0, 2);

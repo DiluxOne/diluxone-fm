@@ -26,7 +26,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
   FM.life.setDensity(0);
   const env = { estelita, waves: 0.5, bpm: 90, light: period === "night" ? 0.4 : 1, period, life };
   const ctx = fakeContext();
-  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {}, longestRear: 0 };
+  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {}, longestRear: 0, leashes: [], leashDrawn: 0 };
   let episode = 0;
   const U = FM.estelita.UNIT_M;
   let current = null;
@@ -47,6 +47,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
     }
     const f = life.friend;
     if (f && !out.info) out.info = f;
+    if (f && out.leashes[out.leashes.length - 1] !== f.leash) out.leashes.push(f.leash);
     const phase = f ? `${f.phase}:${f.routine || ""}` : "none";
     if (out.phases[out.phases.length - 1] !== phase) out.phases.push(phase);
     if (f && f.phase === "play") {
@@ -62,7 +63,8 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
       out.frames++;
       const me = dog.info();
       const s = (y) => FM.estelita.scaleAt(y);
-      const rear = FM.space.toGround(me.x - Math.cos(me.heading) * (0.38 / U) * s(me.y), me.y - Math.sin(me.heading) * (0.38 / U) * FM.estelita.K * s(me.y));
+      const back = 0.56 * FM.space.SIZE.estelitaWithers; // her rear, behind her center, for her size
+      const rear = FM.space.toGround(me.x - Math.cos(me.heading) * (back / U) * s(me.y), me.y - Math.sin(me.heading) * (back / U) * FM.estelita.K * s(me.y));
       const nose = FM.space.toGround(fd.x + Math.cos(fd.heading) * (0.4 / U) * s(fd.y), fd.y + Math.sin(fd.heading) * (0.4 / U) * FM.estelita.K * s(fd.y));
       const same = Math.cos(fd.heading - me.heading) > 0.5;
       if (same && Math.hypot(rear.X - nose.X, rear.Z - nose.Z) < 0.3) {
@@ -192,4 +194,95 @@ test("the dev center starts a routine: with the friend there, or a friend comes 
   dog.update(1 / 30, i * FRAME, env);
   life.update(1 / 30, i * FRAME, env, dog.info());
   assert.equal(life.friend.routine, "ball");
+});
+
+// #132: "jugar con un amigo · pelea cara a cara" sent while she slept, and she kept sleeping while the friend
+// waited. Anything asked for wakes her up and she plays.
+test("a play routine asked for wakes her up, and she plays it with the friend", () => {
+  for (const ask of [(FM) => FM.life.trigger("friend_routine", { routine: "wrestle" }), (FM) => FM.life.trigger("friend")]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(51) });
+    const dog = FM.estelita.create({ random: seeded(52) });
+    FM.life.setDensity(0);
+    const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 0.4, period: "night", life };
+    let asleepBefore = false;
+    let woke = false;
+    let closest = Infinity;
+    let routine = null;
+    for (let i = 0; i < 30 * 160; i++) {
+      const t = i * FRAME;
+      if (i === 30 * 60) {
+        asleepBefore = dog.info().asleep;
+        ask(FM);
+      }
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      if (i <= 30 * 60) continue;
+      const f = life.friend;
+      if (f && f.phase === "play") {
+        routine = routine || f.routine;
+        if (!dog.info().asleep) woke = true;
+        const fd = life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+        if (fd) {
+          const a = FM.space.toGround(fd.x, fd.y);
+          const b = FM.space.toGround(dog.info().x, dog.info().y);
+          closest = Math.min(closest, Math.hypot(a.X - b.X, a.Z - b.Z));
+        }
+      }
+    }
+    assert.ok(asleepBefore, "she was asleep");
+    assert.ok(woke, "she woke up to play");
+    assert.ok(closest < 1.5, `she went to the friend (${closest.toFixed(2)} m at the closest)`);
+    if (ask.toString().includes("wrestle")) assert.equal(routine, "wrestle");
+  }
+});
+
+test("a friend who comes on its own lets her sleep", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const s = FM.friends.createSession({ rnd: seeded(3) });
+  assert.equal(s.wake, false);
+  s.playNow("tug");
+  assert.equal(s.wake, true, "but a routine asked for wakes her");
+});
+
+test("the leash state machine: unclip when the owner stops, call and clip back on to leave", () => {
+  const { createLeash, leashStep } = load(["estelita.js", "human.js", "life.js"]).friends;
+  let lg = createLeash();
+  assert.equal(lg.state, "arriving");
+  assert.ok(lg.onDog && lg.held);
+  lg = leashStep(lg, { t: 1000, standing: false, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "arriving", "walking in it stays clipped");
+  lg = leashStep(lg, { t: 2000, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "unclipping");
+  assert.equal(lg.crouch, 1, "the owner bends down");
+  assert.ok(lg.onDog);
+  lg = leashStep(lg, { t: 2500, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "unclipping", "it takes a moment");
+  lg = leashStep(lg, { t: 4000, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "free");
+  assert.ok(lg.held && !lg.onDog, "the leash stays in their hand, off the dog");
+  lg = leashStep(lg, { t: 9000, standing: true, leaving: false, dist: 6 });
+  assert.equal(lg.state, "free", "it stays free while they play");
+  lg = leashStep(lg, { t: 20000, standing: true, leaving: true, dist: 6 });
+  assert.equal(lg.state, "calling");
+  assert.equal(lg.wave, 1, "an arm gesture");
+  lg = leashStep(lg, { t: 20500, standing: true, leaving: true, dist: 6 });
+  assert.equal(lg.state, "calling", "far away: keeps calling");
+  lg = leashStep(lg, { t: 20600, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "calling", "the gesture is not skipped");
+  lg = leashStep(lg, { t: 21500, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "clipping");
+  assert.equal(lg.crouch, 1);
+  assert.ok(lg.held && !lg.onDog);
+  lg = leashStep(lg, { t: 23500, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "away");
+  assert.ok(lg.onDog && lg.held);
+  assert.equal(leashStep(lg, { t: 30000, standing: true, leaving: true, dist: 0.5 }), lg, "away is final");
+});
+
+test("a friend session unclips the leash, keeps it in hand while they play, and clips it back to leave", () => {
+  const out = run({ seconds: 330, friend: {} });
+  assert.deepEqual(out.leashes.slice(0, 6), ["arriving", "unclipping", "free", "calling", "clipping", "away"]);
+  const f = out.life.entities.find((e) => e.friendSession);
+  if (f && f.owner) assert.ok(f.owner.leash.held, "the leash never leaves the owner");
 });

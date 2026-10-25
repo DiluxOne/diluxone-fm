@@ -134,27 +134,28 @@ const GENRES: [string, string[]][] = [
   ["lofi", ["lofi*", "lo fi", "low fi", "lowfi", "chillhop", "beats para estudiar", "beats para laburar", "lofi beats"]],
   ["electronic", ["musica electronica", "electronica", "electronico", "electro*", "house", "techno", "tecno", "edm", "dance", "trance", "eletronica", "eletronico", "electronic"]],
   ["jazz", ["jazz*", "jaz", "yaz", "yazz", "swing", "bebop", "blues"]],
+  ["rock", ["rock*", "rok", "rock nacional", "rocanrol", "rock and roll", "rock n roll", "roquero", "roquera", "roqueros"]],
+  ["pop", ["pop", "popero", "popera", "poperos", "popcito", "pop latino", "pop rock", "synth pop", "pop electronico", "musica pop", "pop en espanol"]],
+  ["cuarteto", ["cuarteto*", "cuartetazo", "cuartetero", "cuartetera", "tunga tunga"]],
+  ["chacarera", ["chacarera*", "chaca", "folklore*", "folclore*", "folclor", "folklor", "folk", "malambo"]],
+  ["zamba", ["zamba*", "zambita"]],
 ];
 
 // Outside the catalog: the closest of ours (the prompt's rule), and the word for the reply.
 // Styles we don't play, by research genre id: the genre we play for each comes from scene/genres.js (stand-ins,
 // mapsTo, fallbacks); the vibe is the DJ's usual pick for it.
 const OFF_STYLES: [string, string, string[]][] = [
-  ["rock_nacional", "upbeat", ["rock nacional", "rock*", "rocanrol", "rock and roll", "metal", "heavy", "punk", "grunge"]],
-  ["chacarera", "chill", ["folklore", "folclore", "folclor", "chacarera", "folk"]],
-  ["zamba", "chill", ["zamba"]],
+  ["rock_barrial", "upbeat", ["metal", "heavy", "heavy metal", "hard rock", "punk", "grunge", "rock chabon", "rock barrial"]],
   ["chamame", "upbeat", ["chamame"]],
   ["tango", "night", ["tango*"]],
   ["milonga", "night", ["milonga"]],
   ["trap_argentino", "upbeat", ["trap"]],
   ["reggaeton", "upbeat", ["reggaeton", "regueton", "reguetton", "reggaetton", "perreo", "funk carioca", "funk"]],
   ["rkt", "upbeat", ["rkt"]],
-  ["pop_electro", "upbeat", ["pop", "pop electronico", "synth pop"]],
   ["hip_hop_argentino", "chill", ["hip hop", "rap", "freestyle", "trap argentino"]],
   ["salsa", "upbeat", ["salsa"]],
   ["merengue", "upbeat", ["merengue"]],
   ["bachata", "chill", ["bachata"]],
-  ["cuarteto", "upbeat", ["cuarteto*", "cuartetazo"]],
   ["candombe", "upbeat", ["candombe"]],
   ["murga_uruguaya", "upbeat", ["murga"]],
 ];
@@ -449,8 +450,10 @@ function read(text: string): Understanding {
   const rest = found?.song && !genre ? words.map((w, i) => (i >= found.at && i < found.at + found.len ? "_" : w)) : words;
   // "cumbia no", "ni se les ocurra poner cumbia", "basta de reggae": not a vote; the brain reads it.
   const negated = genre && (NEGATION.test(words.slice(Math.max(0, genre.hit.at - 4), genre.hit.at).join(" ")) || /^(no|nada|never)$/.test(words[genre.hit.end] || ""));
+  // A band whose name holds a genre word ("el cuarteto de nos") is the band, not the genre.
+  const inArtist = genre && found && found.at < genre.hit.end && genre.hit.at < found.at + found.len;
   if (genre && negated) weakest(0.4);
-  else if (genre) {
+  else if (genre && !inArtist) {
     music.genre = genre.value;
     weakest(genre.hit.score);
   } else if (artist) {

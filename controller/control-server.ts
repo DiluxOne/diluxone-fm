@@ -218,6 +218,7 @@ export function startControlServer(o: ControlServerOptions) {
             genres: catalog.GENRES,
             vibes: catalog.VIBES,
             genreLabels: catalog.GENRE_LABELS,
+            genreMoods: catalog.GENRE_MOODS,
             vibeLabels: catalog.VIBE_LABELS,
             // Each genre's bpm range and the real tempo of one engine bpm (a bossa at 66 is ♩ = 132).
             tempo: Object.fromEntries(catalog.GENRES.map((g: string) => [g, { range: genres.get(g).tempo.range, real: genres.realTempo(g, 1) }])),

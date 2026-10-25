@@ -3,6 +3,7 @@
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
+import weatherModel from "../scene/weather-model.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
@@ -323,14 +324,16 @@ export class RoundRunner extends EventEmitter {
     const tier = tierFor(visitors);
     const input = {
       round,
-      argentina_time: clock.hhmm(new Date(now)),
+      // The radio's hour (the dev center's clock when it simulates one) and the period the scene shows for it.
+      argentina_time: clock.hhmm(clock.now(now)),
       current_state: {
         scene: this.scene,
         music: this.music,
         current_track: this.track.title,
         // The sky, the hour and the rain are real (Mar de Ajó, now): the chat cannot change them.
         real_time: true,
-        ...(weatherNow && { weather: { description: weatherNow.description, temperature: weatherNow.temperature, ...(weatherNow.isDay !== undefined && { is_day: weatherNow.isDay }) } }),
+        period: weatherModel.periodAt(clock.argentinaHour(clock.now(now)), weatherNow),
+        ...(weatherNow && { weather: { description: weatherNow.description, temperature: weatherNow.temperature } }),
       },
       audience: { ...summary.audience, messages: accepted.length + requests.dropped.length },
       decided: describe(outcome, { tier, requesters: visitors, names: picks.map((p) => p.name), ...this.visits() }),

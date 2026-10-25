@@ -29,8 +29,8 @@
 
   // Real sizes, in meters.
   const SIZE = {
-    estelitaWithers: 0.68,
-    estelitaEars: 0.95,
+    estelitaWithers: 0.76,
+    estelitaEars: 1.06,
     adult: [1.55, 1.9],
     gull: 0.42, // standing, head included
     sanderling: 0.16,

@@ -12,6 +12,7 @@
   const ESTELITA_ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
   const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   const SPEED_MAX = 360;
+  const PLAY_STATE = "playing_with_friend";
   // Kept in step with FM.friends.ROUTINES by tests/dev.test.js (the ones the dev center can start).
   const FRIEND_ROUTINES = ["chase", "wrestle", "tug", "ball", "bows", "foam", "rest"];
 
@@ -74,11 +75,31 @@
     mute: (m) => (typeof m.muted === "boolean" ? { muted: m.muted } : null),
   };
 
+  // What a dev-center button does from the state Estelita is pinned to ("a mano"), so no button silently does
+  // nothing: { mode: "run" } as is, { mode: "adapt", state, toast } after switching the pinned state, or
+  // { mode: "disabled", reason } when it cannot happen. Friend games need her playing with a friend: from any
+  // other pinned state they switch to it (she wakes up if she was asleep). Her own actions interrupt any state
+  // (the lab says "la despierto" on the button when she lies down or sleeps).
+  function plan(id, state, manual) {
+    if (FRIEND_ROUTINES.includes(id)) {
+      if (!manual || !state || state === PLAY_STATE) return { mode: "run" };
+      return { mode: "adapt", state: PLAY_STATE, toast: state === "sleeping" ? "Estelita se despierta para jugar" : "Estelita deja lo que hacía para jugar" };
+    }
+    if (ESTELITA_ACTIONS.includes(id)) return { mode: "run" };
+    return { mode: "disabled", reason: "Esa acción no existe" };
+  }
+
+  // The whole table, for the dev center to read: matrix()[pinnedState][buttonId] is that button's plan.
+  function matrix() {
+    const ids = [...ESTELITA_ACTIONS, ...FRIEND_ROUTINES];
+    return Object.fromEntries(catalog.ESTELITA.map((st) => [st, Object.fromEntries(ids.map((id) => [id, plan(id, st, true)]))]));
+  }
+
   function validate(m) {
     if (!isObject(m) || m.type !== "dev" || !Object.hasOwn(commands, m.command)) return null;
     const fields = commands[m.command](m);
     return fields ? { type: "dev", command: m.command, ...fields } : null;
   }
 
-  return { enabled, validate, ESTELITA_ACTIONS, LIFE_KINDS, FRIEND_ROUTINES, SPEED_MAX };
+  return { enabled, validate, plan, matrix, PLAY_STATE, ESTELITA_ACTIONS, LIFE_KINDS, FRIEND_ROUTINES, SPEED_MAX };
 });

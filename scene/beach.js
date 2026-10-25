@@ -104,7 +104,8 @@
 
   // The sky's share of the weather (scene/sky-weather.js sets it): cloud cover and wind 0..1, windX -1..1 (screen
   // drift), moon phase 0..1 (0 new, 0.5 full). Defaults: a few clouds, a breeze, full moon.
-  const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5 };
+  // veil: how covered the sky is (clouds, rain, storm, fog); storm and fog 0..1.
+  const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5, veil: 0, storm: 0, fog: 0 };
   const cloudX = CLOUDS.map(([x0]) => x0);
   let cloudDrift = 0.25 + sky.wind * 1.1;
   let cloudClock = null;
@@ -114,7 +115,14 @@
     sky.wind = v.wind;
     sky.windX = v.windX;
     if (typeof v.moon === "number") sky.moon = v.moon;
+    sky.veil = v.veil || 0;
+    sky.storm = v.storm || 0;
+    sky.fog = v.fog || 0;
   }
+  const smooth = (a, b, x) => {
+    const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return k * k * (3 - 2 * k);
+  };
 
   // The moon's phase: a sky-coloured disk slid over it. Mar de Ajó is south of the equator, where a waxing moon is
   // lit on the left, so the shadow sits on the right while waxing and on the left while waning.
@@ -154,15 +162,20 @@
       ctx.globalAlpha = 1;
     }
 
-    const veiled = 1 - 0.85 * Math.max(0, sky.cloud - 0.45) / 0.55; // a cloudy sky hides the sun and the moon
+    // A covered sky hides the sun and the moon: the disk goes first, a thin overcast leaves a diffuse glow,
+    // rain, a storm or fog leave nothing.
+    const disk = 1 - smooth(0.2, 0.55, sky.veil);
+    const diffuse = 1 - smooth(0.5, 0.8, sky.veil);
     const [sx, sy, sun] = P.sun;
-    const sa = sun * veiled;
-    if (sa > 0.01) {
+    const sa = sun * disk;
+    if (sun * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
-      halo.addColorStop(0, rgba(P.glow, 0.55 * sa));
+      halo.addColorStop(0, rgba(P.glow, 0.55 * sun * diffuse));
       halo.addColorStop(1, rgba(P.glow, 0));
       ctx.fillStyle = halo;
       ctx.fillRect(sx - 160, sy - 160, 320, 320);
+    }
+    if (sa > 0.01) {
       ctx.globalAlpha = sa;
       ctx.fillStyle = "#fff4d0";
       ctx.beginPath();
@@ -171,13 +184,15 @@
       ctx.globalAlpha = 1;
     }
     const [mx, my, moon] = P.moon;
-    const ma = moon * veiled;
-    if (ma > 0.01) {
+    const ma = moon * disk;
+    if (moon * diffuse > 0.01) {
       const halo = ctx.createRadialGradient(mx, my, 6, mx, my, 110);
-      halo.addColorStop(0, rgba("#dfe6f7", 0.35 * ma));
+      halo.addColorStop(0, rgba("#dfe6f7", 0.35 * moon * diffuse));
       halo.addColorStop(1, rgba("#dfe6f7", 0));
       ctx.fillStyle = halo;
       ctx.fillRect(mx - 110, my - 110, 220, 220);
+    }
+    if (ma > 0.01) {
       ctx.globalAlpha = ma;
       ctx.fillStyle = "#eef1f8";
       ctx.beginPath();
@@ -193,8 +208,12 @@
       ctx.globalAlpha = 1;
     }
 
-    // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed).
-    ctx.fillStyle = rgba("#ffffff", (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud));
+    // A covered sky is one grey deck; in a storm, low heavy clouds hang over the sea.
+    if (sky.veil > 0.4) drawDeck(ctx, P, t);
+
+    // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed). Grey
+    // under rain, slate in a storm, washed away by fog.
+    ctx.fillStyle = rgba(mixColor("#ffffff", mixColor("#8d959c", "#3f454c", sky.storm), smooth(0.3, 0.9, sky.veil)), (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud) * (1 - 0.85 * sky.fog));
     const shown = Math.round(2 + sky.cloud * (CLOUDS.length - 2));
     // Positions advance frame by frame, so a change in the wind changes the pace without making clouds jump.
     const dt = cloudClock === null ? 0 : Math.min(Math.max(t - cloudClock, 0), 250);
@@ -226,6 +245,35 @@
         ctx.quadraticCurveTo(x + 4, y - 5, x + 9, y - wing);
         ctx.stroke();
       }
+    }
+  }
+
+  // The overcast deck: wide soft bands of cloud over the whole sky, and in a storm a low, dark, lumpy shelf
+  // above the horizon. Fixed shapes with a slow constant drift, so a change of wind never makes them jump.
+  const deckRnd = seeded(2026); // its own seed: the rest of the scene keeps its shapes
+  const DECK = Array.from({ length: 7 }, (_, i) => [i * 230 + deckRnd() * 80, 20 + deckRnd() * 190, 260 + deckRnd() * 160]);
+  const SHELF = Array.from({ length: 9 }, (_, i) => [i * 165 + deckRnd() * 50, HORIZON - 70 + deckRnd() * 30, 120 + deckRnd() * 70]);
+  function drawDeck(ctx, P, t) {
+    const k = smooth(0.4, 0.9, sky.veil) * (1 - 0.8 * sky.fog);
+    if (k < 0.01) return;
+    const span = W + 600;
+    const shift = t * 0.004;
+    ctx.fillStyle = rgba(mixColor(P.skyBottom, "#e9edf0", 0.25 * P.light * (1 - sky.storm)), 0.35 * k);
+    for (const [x0, y, w] of DECK) {
+      const x = ((x0 + shift) % span) - 300;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (sky.storm < 0.05) return;
+    ctx.fillStyle = rgba(mixColor(P.skyTop, "#1d2227", 0.45), 0.85 * sky.storm * k);
+    const shelf = W + 400;
+    for (const [x0, y, w] of SHELF) {
+      const x = ((x0 + shift * 1.6) % shelf) - 200;
+      ctx.beginPath();
+      ctx.ellipse(x, y, w, w * 0.32, 0, 0, Math.PI * 2);
+      ctx.ellipse(x + w * 0.5, y + 12, w * 0.7, w * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -332,33 +380,120 @@
     ctx.fill();
   }
 
+  // The dune: a sand mound in ground meters, its top just off the bottom-left corner. Its height field lifts
+  // whoever walks on it (FM.beach.liftAt) and is what the drawing projects, so feet and sand always agree.
+  // h = top · (1 − d²)^1.5, d the elliptical distance from the center: a soft toe and a rounded crest.
+  const DUNE = { X: -5.4, Z: 4.6, rx: 4.4, rz: 5.2, top: 1.1 };
+  function heightAt(X, Z) {
+    const dx = (X - DUNE.X) / DUNE.rx;
+    const dz = (Z - DUNE.Z) / DUNE.rz;
+    const q = 1 - dx * dx - dz * dz;
+    return q > 0 ? DUNE.top * q * Math.sqrt(q) : 0;
+  }
+  // Pixels to raise a figure standing on ground point (x, y) of the flat beach.
+  function liftAt(x, y) {
+    const g = FM.space.toGround(x, y);
+    const h = heightAt(g.X, g.Z);
+    return h > 0 ? h * FM.space.ppm(y) : 0;
+  }
+  // The slope across the screen at (x, y), as a small lean in radians (positive: rising to the right).
+  function slopeAt(x, y) {
+    const g = FM.space.toGround(x, y);
+    const d = (heightAt(g.X + 0.1, g.Z) - heightAt(g.X - 0.1, g.Z)) / 0.2;
+    return Math.atan(d);
+  }
+
+  // The mound as seen by the camera, worked out once at half resolution: for each pixel, the sand surface it
+  // sees (marching the view ray onto the height field), how much it faces the light and how high it is.
+  // Recolored only when the palette changes; drawn scaled up, smooth, with a toe that melts into the beach.
+  const DUNE_BOX = { x: -20, y: 440, w: 600, h: 280, k: 2 };
+  let duneMap = null;
+  function buildDuneMap() {
+    const { FOCAL: F, CAMERA_HEIGHT_M: CAM } = FM.space;
+    const w = DUNE_BOX.w / DUNE_BOX.k;
+    const h = DUNE_BOX.h / DUNE_BOX.k;
+    const height = new Float32Array(w * h);
+    const light = new Float32Array(w * h);
+    const top = new Float32Array(w).fill(Infinity);
+    const L = [0.42, 0.82, -0.38]; // from the right, high, a little from the camera's side
+    const n = Math.hypot(...L);
+    for (let j = 0; j < h; j++) {
+      const y = DUNE_BOX.y + (j + 0.5) * DUNE_BOX.k;
+      for (let i = 0; i < w; i++) {
+        const x = DUNE_BOX.x + (i + 0.5) * DUNE_BOX.k;
+        let Z = (F * CAM) / (y - HORIZON);
+        let hh = 0;
+        for (let it = 0; it < 6; it++) {
+          hh = heightAt(((x - 640) * Z) / F, Z);
+          Z = (F * (CAM - hh)) / (y - HORIZON);
+        }
+        const X = ((x - 640) * Z) / F;
+        hh = heightAt(X, Z);
+        const o = j * w + i;
+        height[o] = hh;
+        if (hh <= 0) continue;
+        const gx = (heightAt(X + 0.05, Z) - heightAt(X - 0.05, Z)) / 0.1;
+        const gz = (heightAt(X, Z + 0.05) - heightAt(X, Z - 0.05)) / 0.1;
+        const len = Math.hypot(gx, 1, gz);
+        light[o] = (-gx * L[0] + L[1] - gz * L[2]) / (len * n);
+        if (hh > 0.04 && top[i] === Infinity) top[i] = y;
+      }
+    }
+    const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+    if (canvas) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    return { w, h, height, light, top, canvas, key: "", at: -1e9 };
+  }
+
+  function paintDuneMap(P, t) {
+    const m = duneMap;
+    const key = [P.dune, P.sand, P.glow, Math.round(P.light * 40)].join("|");
+    if (key === m.key || t - m.at < 800) return;
+    m.key = key;
+    m.at = t;
+    const c = m.canvas.getContext("2d");
+    const img = c.createImageData(m.w, m.h);
+    const dune = hexToRgb(P.dune);
+    const sand = hexToRgb(P.sand);
+    const glow = hexToRgb(P.glow);
+    const shadow = [58, 44, 30];
+    for (let o = 0; o < m.w * m.h; o++) {
+      const hh = m.height[o];
+      if (hh <= 0) continue;
+      const toe = Math.min(1, hh / 0.35);
+      const lit = Math.max(0, Math.min(1, (m.light[o] - 0.55) / 0.45)); // 0 on the slopes facing away, 1 facing the light
+      const k = 4 * o;
+      for (let ch = 0; ch < 3; ch++) {
+        let v = sand[ch] + (dune[ch] - sand[ch]) * toe; // the toe is the beach's own sand
+        v = v + (shadow[ch] - v) * (1 - lit) * 0.38 * toe; // the side away from the light
+        v = v + (glow[ch] - v) * lit * 0.3 * P.light * toe; // the side facing it
+        img.data[k + ch] = v;
+      }
+      img.data[k + 3] = 255 * Math.min(1, hh / 0.06); // no hard edge
+    }
+    c.putImageData(img, 0, 0);
+  }
+
   function drawDune(ctx, P, t) {
-    ctx.fillStyle = P.dune;
-    ctx.beginPath();
-    ctx.moveTo(-20, H);
-    ctx.lineTo(-20, 528);
-    ctx.bezierCurveTo(70, 500, 200, 506, 300, 552);
-    ctx.bezierCurveTo(360, 580, 420, 640, 470, H);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "rgba(0,0,0,0.06)";
-    ctx.beginPath();
-    ctx.moveTo(220, 530);
-    ctx.bezierCurveTo(300, 560, 380, 620, 430, H);
-    ctx.lineTo(470, H);
-    ctx.bezierCurveTo(420, 640, 360, 580, 300, 552);
-    ctx.closePath();
-    ctx.fill();
+    if (!duneMap) duneMap = buildDuneMap();
+    if (duneMap.canvas) {
+      paintDuneMap(P, t);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(duneMap.canvas, DUNE_BOX.x, DUNE_BOX.y, DUNE_BOX.w, DUNE_BOX.h);
+    }
 
     ctx.strokeStyle = P.grass;
     ctx.lineCap = "round";
     ctx.lineWidth = 1.6;
-    // Grass sways more with the wind and leans the way it blows.
+    // Grass on the crest sways more with the wind and leans the way it blows.
     const amp = 4 + sky.wind * 12;
     const lean = sky.windX * sky.wind * 12;
     const rate = 0.0013 * (1 + sky.wind * 2.5);
     for (const [x, height, f] of GRASS) {
-      const base = 512 + Math.pow((x - 130) / 170, 2) * 26;
+      const base = duneMap.top[Math.floor((x - DUNE_BOX.x) / DUNE_BOX.k)] + 6;
+      if (!Number.isFinite(base)) continue;
       const sway = Math.sin(t * rate + f) * amp + lean;
       ctx.beginPath();
       ctx.moveTo(x, base);
@@ -406,7 +541,7 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather, DUNE, heightAt, liftAt, slopeAt,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
@@ -414,6 +549,7 @@
       drawSand(ctx, P, t, waves);
       if (FM.pier) FM.pier.draw(ctx, P, t, waves);
       drawDune(ctx, P, t);
+      if (FM.pier) FM.pier.drawShade(ctx, P);
       if (!options || options.umbrella !== false) drawUmbrella(ctx, P);
     },
   };

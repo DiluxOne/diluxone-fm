@@ -2,7 +2,7 @@
 // person shows in profile, three-quarters, from the front or from behind.
 //
 // - Proportions: about 7.5 heads tall; an adult is 1.55–1.90 m (FM.space.SIZE.adult), drawn in Estelita's units,
-//   so next to her withers (0.68 m) a standing adult is about 2.3–2.8 times taller.
+//   so next to her withers (0.76 m) a standing adult is about 2.0–2.5 times taller.
 // - Walk: each foot is planted while in stance and sweeps back at body speed (the cycle advances with the
 //   ground covered), rolls heel to toe, and swings forward in an arc; knees come from two-bone IK and the
 //   hip height from what the legs can reach, which gives the two bobs per cycle. Pelvis and shoulders
