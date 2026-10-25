@@ -62,7 +62,8 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
       out.frames++;
       const me = dog.info();
       const s = (y) => FM.estelita.scaleAt(y);
-      const rear = FM.space.toGround(me.x - Math.cos(me.heading) * (0.38 / U) * s(me.y), me.y - Math.sin(me.heading) * (0.38 / U) * FM.estelita.K * s(me.y));
+      const back = 0.56 * FM.space.SIZE.estelitaWithers; // her rear, behind her center, for her size
+      const rear = FM.space.toGround(me.x - Math.cos(me.heading) * (back / U) * s(me.y), me.y - Math.sin(me.heading) * (back / U) * FM.estelita.K * s(me.y));
       const nose = FM.space.toGround(fd.x + Math.cos(fd.heading) * (0.4 / U) * s(fd.y), fd.y + Math.sin(fd.heading) * (0.4 / U) * FM.estelita.K * s(fd.y));
       const same = Math.cos(fd.heading - me.heading) > 0.5;
       if (same && Math.hypot(rear.X - nose.X, rear.Z - nose.Z) < 0.3) {
