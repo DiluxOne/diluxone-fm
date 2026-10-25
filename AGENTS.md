@@ -14,12 +14,13 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 ## Brain rules (non-negotiable)
 
-- At runtime Claude always runs as `claude -p --tools "" --strict-mcp-config --json-schema ...`. No change may give it tools or MCP servers.
-- Authentication only through `CLAUDE_CODE_OAUTH_TOKEN` (Dilo's subscription). The brain process is launched with a clean environment that removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`.
+- Two engines, chosen in the engine settings (`docs/SPEC.md` 5): `claude-code` runs `claude -p --tools "" --strict-mcp-config --json-schema ...`; `api` calls the Messages API with the official SDK, the same prompts and schemas, structured outputs and no `tools`. No change may give either engine tools or MCP servers.
+- Credentials: the `api` engine always uses `ANTHROPIC_API_KEY`; the `claude-code` engine gets exactly one credential in a clean environment, Dilo's subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or the API key. Production never uses the subscription: Anthropic's terms ask for an API key for a public service.
 - Do not use `--bare`: it does not read the subscription token.
+- Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
 - Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
-- The composer (`controller/composer.ts`, `prompts/track.md`) runs with exactly the same flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
+- The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules
 
