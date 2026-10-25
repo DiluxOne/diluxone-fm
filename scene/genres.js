@@ -47,5 +47,11 @@
     return hit ? hit.name : null;
   }
 
-  return { ORDER, OTHERS: data.others, get, clampBpm, settle, realTempo, namesArtist };
+  // The enabled genre a bible genre plays as (its own preset, a stand-in, or the closest one); null if unknown.
+  const BY_RESEARCH = new Map([...ORDER.map((id) => [get(id).research, id]), ...data.others.map((o) => [o.id, o.genre])]);
+  function closestTo(bibleId) {
+    return get(bibleId) ? bibleId : BY_RESEARCH.get(bibleId) || null;
+  }
+
+  return { ORDER, OTHERS: data.others, get, clampBpm, settle, realTempo, namesArtist, closestTo };
 });

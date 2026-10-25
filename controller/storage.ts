@@ -85,6 +85,7 @@ const SKIPPED: Record<string, string> = {
   "no-requests": "sin pedidos válidos",
   "hourly-cap": "tope de rondas por hora",
   "brain-off": "Claude apagado",
+  running: "la ronda anterior seguía en curso",
 };
 
 export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };

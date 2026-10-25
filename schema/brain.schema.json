@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DiluxOne FM · what Claude adds to a round",
+  "description": "The controller decides the round by counting (controller/decide.ts). Claude resolves the items the classifier couldn't read and writes the texts; the merged decision goes through schema/round.schema.json and controller/validation.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resolved", "screen", "chat_reply"],
+  "properties": {
+    "resolved": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"] },
+          "vibe": { "enum": ["chill", "upbeat", "night"] },
+          "bpm": { "enum": ["up", "down"] },
+          "waves": { "enum": ["up", "down"] },
+          "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping"] },
+          "time_of_day": { "enum": ["auto", "day", "dusk", "night"] },
+          "visit": { "enum": ["greet", "play", "treat", "pet", "play_friend"] },
+          "name": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "The visitor's name (or handle without the @)."
+          },
+          "uncovered": {
+            "enum": ["artist", "song", "genre", "other"],
+            "description": "What we don't have that they asked for."
+          },
+          "asked": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "The artist, song or style as written, with uncovered."
+          }
+        }
+      }
+    },
+    "track_title": {
+      "type": "string",
+      "maxLength": 48
+    },
+    "screen": {
+      "type": "string",
+      "maxLength": 60
+    },
+    "chat_reply": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "on_screen": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["author", "text", "category"],
+        "properties": {
+          "author": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "category": { "enum": ["kind", "dedication"] }
+        }
+      }
+    }
+  }
+}
