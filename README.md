@@ -75,7 +75,7 @@ npm test
 
 `npm run vendor` copies Tone.js from `node_modules` into `scene/vendor/` after a version bump.
 
-`node scripts/build-samples.js [--check]` rebuilds `scene/samples/` from the CC0 libraries listed in `scene/samples/LICENSES.md` (needs ffmpeg with libvorbis; `--check` verifies each sample's pitch). Dev-time only: the scene never fetches samples from the internet.
+`node scripts/build-samples.js [--check] [--inventory]` rebuilds `scene/samples/` from the CC0 libraries listed in `scene/samples/LICENSES.md` (needs ffmpeg with libvorbis; `--check` verifies each sample's pitch). Dev-time only: the scene never fetches samples from the internet.
 
 ## Music
 

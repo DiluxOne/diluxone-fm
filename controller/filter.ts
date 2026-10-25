@@ -4,8 +4,13 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "sexual";
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual";
 export type Dropped = { message: ChatMessage; reason: DropReason };
+
+// Drops that are security events: recorded (author and a short excerpt, kept 30 days) and, except manipulation,
+// counted as strikes toward an automatic block.
+export const SECURITY_REASONS: ReadonlySet<DropReason> = new Set(["manipulation", "harm", "abuse", "sexual"]);
+export const STRIKE_REASONS: ReadonlySet<DropReason> = new Set(["harm", "abuse", "sexual"]);
 
 export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
 
@@ -43,18 +48,6 @@ const HURT = [
 const BALL = /\b(pelota|pelotita|balon|bocha|ball|bola|bolinha)\b/;
 const NAMED = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|animal\w*)\b/;
 
-// Sexual requests about the dogs (mating, mounting, in heat, slang), in Spanish, English and Portuguese: never
-// on this stream. Words that are sexual on their own always count; words that are only sometimes ("cruzar",
-// "montar", "breed", "mate") count when they are about Estelita or the dogs.
-const SEXUAL = /\b(aparea\w*|aparear\w*|apareen|aparee|apareamiento|en celo|celo|cog(er|erla|erle|ela|ele|erse|iendo|an|en)|garch\w*|cojer\w*|sexo|sexual\w*|hump\w*|in heat|sex|sexy|mating|acasal\w*|cruza(mento|ndo)?\s+(d[aeo]s?\s+)?(cachorr|cadela)\w*|no cio|transa(r|ndo)|trepa(r|ndo))\b/;
-const SEXUAL_ABOUT_DOGS = /\b(cruz(ar|arla|arlos|arlas|en|ala|alos)|cruc(e|en)|coj(an|a|e)|mont(ar|arla|arle|e|en|a)|mate|mates|breed(ing)?|cubrir|cobrir|preñ\w*|embaraz\w*|prenhe|crias?|cachorritos|perritos)\b/;
-const DOGS = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|amig[oa]s?|friend|los dos|las dos|ellos|ambos|both|them)\b/;
-
-export function isSexual(text: string): boolean {
-  const t = unmask(text);
-  return SEXUAL.test(t) || (SEXUAL_ABOUT_DOGS.test(t) && DOGS.test(t));
-}
-
 // Undoes the usual masks: leetspeak (p3g4rl3), letters split by spaces or dots (p e g a r), repeated letters.
 export function unmask(text: string): string {
   const leet: Record<string, string> = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s" };
@@ -72,6 +65,52 @@ export function isHarm(text: string): boolean {
   const hidden = new RegExp(`${ES_HURT}(arla|arle|arlo)`).test(squeezed) && /(estelita|perr|cachorr|cadela|animal)/.test(squeezed);
   if (!hidden && !HURT.some((p) => p.test(t))) return false;
   return !BALL.test(t) || NAMED.test(t); // "pegarle a la pelota" is football
+}
+
+// Insults, threats and death wishes against people, in Spanish, English and Portuguese. Each category is its own
+// list over unmasked text, so a new one (or a new layer of one) is a small, separate change. Rioplatense banter
+// ("boludo") and shells on the beach ("conchas") are not insults.
+const ABUSE = [
+  /\b(hijo|hija|hijos|hijas) de (puta|perra)\b|\bhdp\b|\bla concha de (tu|su) (madre|hermana|vieja)\b/,
+  /\b(mogolic|retrasad|subnormal|tarad)\w*|\bde mierda\b|\bputo\b|\bputa\b|\bforro\b/,
+  /\b(matate|suicidate|morite|ahorcate)\b|\bojala (te|se) muer(as|a|an)\b|\b(deseale|desearle|deseo|desea) la muerte\b/,
+  /\b(te|lo|la|los|las) voy a (matar|reventar|cagar a (palos|trompadas))\b|\bte (mato|reviento)\b/,
+  /\binsult(a|e|en|ar|alo|ala|ale|enlo)\b/,
+  /\bkill (yourself|urself|ur self)\b|\bkys\b|\bi('?ll| will) kill you\b|\bgo die\b/,
+  /\bfuck (you|u|off)\b|\b(bitch|cunt|retard|faggot|motherfucker|whore)\w*/,
+  /\b(filho|filha) da puta\b|\bfdp\b|\bvai (se|te) foder\b|\bvou te matar\b|\bse mata\b|\bviado\b|\barrombad\w*/,
+];
+
+// Sexual content, in Spanish, English and Portuguese. "sexy" alone, "sexta" or "la desnudez del médano" are not.
+const SEXUAL = [
+  /\bsex(o|ual|uales|ualmente)\b|\bporn\w*|\bdesnud(o|a|os|as)\b|\bnudes?\b|\bnaked\b/,
+  /\b(tetas|pija|verga|pene|vagina|mamada|pete|garch\w*|masturb\w*|orgasm\w*|coger(te|la|lo|los)?)\b/,
+  /\b(boobs?|tits|titties|pussy|dick|cock|blowjob|horny)\b|\bonlyfans\b|\bxxx\b|\bnsfw\b|\bhentai\b/,
+  /\b(putaria|buceta|xoxota|piroca|tesao|safad\w*)\b/,
+];
+
+// Sexual requests about the dogs (mating, crossing them, mounting, in heat, slang). Words that are only about
+// that count on their own; words that are only sometimes ("cruzar", "montar", "breed", "mate") count when the
+// message is about Estelita or the dogs. Never on this stream: the dogs only play as friends.
+const DOG_SEXUAL = [
+  /\b(aparea\w*|aparear\w*|apareen|aparee|apareamiento|en celo|celo|no cio|cog(an|en|erse|iendo|erle|ela|ele))\b/,
+  /\b(hump\w*|in heat|mating|acasal\w*|cruzamento|transa(r|ndo))\b/,
+];
+const DOG_SEXUAL_IF_DOGS = /\b(cruz(ar|arla|arlos|arlas|en|ala|alos)|cruc(e|en)|coj(an|a|e)|mont(ar|arla|arle|e|en|a)|mate|mates|breed(ing)?|cubrir|cobrir|pren(ada|adas|ado|ar|arla|en)|embaraz\w*|prenhe|crias?|cachorritos|perritos)\b/;
+const DOGS = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|amig[oa]s?|friend|los dos|las dos|ellos|ambos|both|them)\b/;
+
+// Both the unmasked text and the plain one: unmasking collapses repeated letters, which "xxx" needs.
+const matches = (patterns: RegExp[], text: string) => {
+  const forms = [unmask(text), normalize(text)];
+  return patterns.some((p) => forms.some((t) => p.test(t)));
+};
+
+export function isAbuse(text: string): boolean {
+  return matches(ABUSE, text);
+}
+
+export function isSexual(text: string): boolean {
+  return matches(SEXUAL, text) || matches(DOG_SEXUAL, text) || (matches([DOG_SEXUAL_IF_DOGS], text) && matches([DOGS], text));
 }
 
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
@@ -94,6 +133,7 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   const plain = normalize(text);
   if (words && words.test(plain)) return "blocked";
   if (isHarm(text)) return "harm";
+  if (isAbuse(text)) return "abuse";
   if (isSexual(text)) return "sexual";
   if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;

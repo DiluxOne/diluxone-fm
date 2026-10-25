@@ -1,0 +1,69 @@
+// The read-only records API for the backoffice (shapes in docs/SPEC.md 4.6): security events, rounds, per-day
+// stats and the admin audit log, filtered by Argentina days or months, with CSV for audits.
+import type http from "node:http";
+import { EVENT_TYPES, toCsv } from "./security.ts";
+import type { Storage } from "./storage.ts";
+
+const ROUND_DETAIL = /^\/api\/rounds\/(\d{1,12})$/;
+const BOM = "﻿"; // makes spreadsheets read the accents right
+
+const params = (url: URL) => Object.fromEntries(url.searchParams) as Record<string, string>;
+
+function csv(res: http.ServerResponse, filename: string, body: string) {
+  res.writeHead(200, { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${filename}"`, "cache-control": "no-store" });
+  res.end(`${BOM}${body}`);
+}
+
+// One row per day: the numbers of the daily summary (maps such as minutes per genre are left out).
+function statsCsv(days: Record<string, any>[]): string {
+  const keys = Object.keys(days[0] || {}).filter((k) => typeof days[0][k] === "number");
+  return toCsv([["fecha", ...keys, "eventos_de_seguridad"], ...days.map((d) => [d.date, ...keys.map((k) => d[k]), d.security.total])]);
+}
+
+// Returns true when it answered the request.
+export async function handleRecords(route: string, url: URL, res: http.ServerResponse, storage: Storage, now: () => number = Date.now): Promise<boolean> {
+  if (!route.startsWith("GET /api/")) return false;
+  const path = route.slice(4);
+  const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(data));
+  const q = params(url);
+  try {
+    switch (path) {
+      case "/api/security":
+        json(200, { ...storage.security.page(q, now()), types: EVENT_TYPES });
+        return true;
+      case "/api/security.csv": {
+        const range = storage.security.page({ ...q, pageSize: 1 }, now());
+        csv(res, `diluxone-fm-seguridad-${range.from}-a-${range.to}.csv`, storage.security.csv(q, now()));
+        return true;
+      }
+      case "/api/rounds":
+        json(200, storage.rounds(q, now()));
+        return true;
+      case "/api/stats":
+        json(200, storage.stats(q, now()));
+        return true;
+      case "/api/stats.csv": {
+        const stats = storage.stats(q, now());
+        csv(res, `diluxone-fm-resumen-${stats.from}-a-${stats.to}.csv`, statsCsv(stats.days));
+        return true;
+      }
+      case "/api/audit":
+        json(200, storage.auditPage(q, now()));
+        return true;
+    }
+    const detail = ROUND_DETAIL.exec(path);
+    if (detail || path.startsWith("/api/rounds/")) {
+      const row = detail ? storage.round(Number(detail[1])) : null;
+      if (row) json(200, row);
+      else json(404, { error: "no such round" });
+      return true;
+    }
+  } catch (err) {
+    if (err instanceof RangeError) {
+      json(400, { error: err.message });
+      return true;
+    }
+    throw err;
+  }
+  return false;
+}
