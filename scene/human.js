@@ -25,8 +25,15 @@
   const ease = (k) => k * k * (3 - 2 * k);
   const STAND_HIP = 0.505; // hip height standing, as a share of the height
 
+  const UMBRELLAS = ["#c0392b", "#2f5d8a", "#2a2a2a", "#3c6e47", "#7a4a8c"];
+  // Rain gear: an umbrella (most) or a hood.
+  function rainGear(rnd) {
+    return rnd() < 0.6 ? { hat: "none", umbrella: pick(rnd, UMBRELLAS) } : { hat: "hood", umbrella: null };
+  }
+
   // A random person. Night dresses darker and never wears shorts.
-  function randomLook(rnd, night) {
+  // `rainy`: in the rain the few who are out carry an umbrella or wear a hood.
+  function randomLook(rnd, night, rainy) {
     const shorts = !night && rnd() < 0.5;
     const hair = rnd();
     return {
@@ -46,6 +53,7 @@
       hatColor: pick(rnd, TOPS),
       glasses: rnd() < 0.15,
       beard: rnd() < 0.15,
+      ...(rainy ? rainGear(rnd) : {}),
     };
   }
 
@@ -572,6 +580,18 @@
         ctx.beginPath();
         ctx.ellipse(band[0], band[1], across(0.063, 0.059), 0.016 * H, 0, 0, Math.PI * 2);
         ctx.fill();
+      } else if (L.hat === "hood") {
+        // A rain jacket's hood: up over the head and down the nape, a little wider than a beanie.
+        ctx.fillStyle = tint(L.hatColor);
+        const dome = P(-0.012, 0, 0.012);
+        ctx.beginPath();
+        ctx.ellipse(dome[0], dome[1], across(0.07, 0.064), 0.07 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shade(tint(L.hatColor), 0.16);
+        const rim = P(0.02, 0, 0.004);
+        ctx.beginPath();
+        ctx.ellipse(rim[0], rim[1], across(0.05, 0.046), 0.012 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
       } else if (L.hat === "sunhat" || L.hat === "bucket") {
         const R = (L.hat === "sunhat" ? 0.12 : 0.078) * H;
         const brim = P(0, 0, 0.035);
@@ -681,6 +701,12 @@
         if (o.prop === "flashlight" && side === 1) {
           to([sf + 0.17 * H, l * 0.7, shoulderH - 0.21 * H], 0.9);
           holds = "flashlight";
+        }
+        if (L.umbrella && side === -1 && sit < 0.5 && crouch < 0.01) {
+          // An umbrella held up beside the head.
+          to([sf + 0.03 * H, l * 0.9, shoulderH + 0.02 * H], 1);
+          pole = [-0.2, side * 0.5, -1];
+          holds = "umbrella";
         }
         if (o.holdOut && side === 1 && o.prop !== "flashlight") {
           // Leash or fishing rod: forearm forward, elbow bent at the side.
@@ -804,6 +830,25 @@
     // What a hand holds, drawn at the hand.
     function drawHeld(ctx, holds, hand, e, w, tint) {
       if (!holds) return;
+      if (holds === "umbrella") {
+        // The shaft up from the hand and the canopy over the head.
+        const top = hand[1] - 0.2 * H;
+        ctx.strokeStyle = tint("#2a2a2a");
+        ctx.lineWidth = 0.006 * H;
+        ctx.beginPath();
+        ctx.moveTo(hand[0], hand[1]);
+        ctx.lineTo(hand[0], top);
+        ctx.stroke();
+        ctx.fillStyle = tint(L.umbrella);
+        ctx.beginPath();
+        ctx.ellipse(hand[0], top, 0.17 * H, 0.07 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = shade(tint(L.umbrella), 0.18);
+        ctx.beginPath();
+        ctx.ellipse(hand[0], top, 0.17 * H, 0.014 * H, 0, 0, Math.PI);
+        ctx.fill();
+        return;
+      }
       if (holds === "mate") {
         ctx.fillStyle = tint("#8a5a2b");
         ctx.beginPath();
