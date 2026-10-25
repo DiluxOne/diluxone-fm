@@ -8,6 +8,7 @@ import dev from "../scene/dev.js";
 import { runBench, type BenchOptions } from "./bench.ts";
 import { createConfiguredBrain, type Brain } from "./brain.ts";
 import { SimulatedChat } from "./chat.ts";
+import { createAdminGuard } from "./admin-guard.ts";
 import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
@@ -17,6 +18,8 @@ import { loadEnvLocal } from "./env-local.ts";
 import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
+import { Storage } from "./storage.ts";
+import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 
@@ -62,7 +65,11 @@ let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
-const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
+// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
+const storage = Storage.open(path.join(dataDir, "diluxone.db"));
+storage.importStatsDir(path.join(dataDir, "stats"));
+const usage = new UsageLog({ store: storage.dailyStore() });
+useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.
@@ -71,7 +78,7 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode, composer, musicSettings: () => musicSettings });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
@@ -81,6 +88,9 @@ let composing: { music: unknown; claude: boolean; at: number } | null = null;
 let bench: { running: boolean; result: unknown; error: string | null } = { running: false, result: null, error: null };
 const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions, composing, engine, apiKey: Boolean(env.ANTHROPIC_API_KEY), bench });
 
+// Development: no Access, but the same headers, limits, CSRF checks and audit ("dev-local") as production.
+const guard = createAdminGuard({ mode, storage, frameOrigins: [`http://127.0.0.1:${scenePort}`, `http://localhost:${scenePort}`] });
+
 const control = startControlServer({
   mode,
   host: HOST,
@@ -89,9 +99,11 @@ const control = startControlServer({
   wsPort,
   controller,
   usage,
+  storage,
+  guard,
   chat,
   chatInfo: { source: "simulated", connected: true },
-  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
+  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {
     switch (route) {

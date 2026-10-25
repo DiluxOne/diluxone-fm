@@ -129,7 +129,7 @@ Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per tr
 - **Who writes the sheets**: with a controller, Claude as composer (section 5.1), or the controller's procedural generator when Claude is off, over its hourly cap, slow or wrong. Standalone (no WebSocket), the scene's own generator (`scene/sheet.js`, the same code). The engine always plays from a sheet.
 - **Parameters**: `genre`, `vibe` and `bpm` (60 to 110). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido". A sheet may nudge the tempo ±4 bpm.
 - **Genres** (`genre`, on screen in Spanish), each with at least 5 groove variants written as 16-step patterns (`scene/music.js`): `lofi` (swung boom-bap and lazy variants, vinyl crackle, Rhodes or piano, flute, vibes, kalimba), `bossa` (nylon-guitar comping, samba and ballad feels, upright bass, rim clave), `cumbia` (güiro, congas, bongos, cowbell, cumbia bass, accordion stabs and lead, sonidera, andina and romántica feels), `reggae` (one drop, steppers, rockers, dub, lovers rock; skank, melodica), `electronic` ("electrónica": house, deep, broken beat, downtempo, 2-step, ambient; pumping pad and bass, arpeggios), `jazz` (swing ride, brushes ballad, latin, hard bop, two-feel; walking bass, comping, sax, trumpet or vibes).
-- **Instruments**: real CC0 multisamples in `scene/samples/` (VSCO 2 CE and VCSL by Versilian Studios: upright piano, vibraphone, marimba, flute, clarinet, muted trumpet, tenor sax, contrabass pizzicato, harp, kalimba, and the percussion: hi-hat, snare, ride, crash, congas, bongos, güiro, claves, cowbell, claps, shaker, tambourine, cajón), about 2 MB of mono OGG built by `scripts/build-samples.js`. They load in the background: until an instrument is ready its synth plays. Synths stay where they sound better: kick, basses other than the upright, pads, organ, accordion, melodica, Rhodes, nylon guitar (Karplus-Strong).
+- **Instruments**: real CC0 multisamples in `scene/samples/` (VSCO 2 CE and VCSL by Versilian Studios: upright piano, vibraphone, marimba, flute, clarinet, muted trumpet, tenor sax, contrabass pizzicato, harp, kalimba, and the percussion: hi-hat, snare, ride, crash, congas, bongos, güiro, claves, cowbell, claps, shaker, tambourine, cajón), about 2 MB of mono OGG built by `scripts/build-samples.js`. `scene/samples/INVENTORY.json` records every file's license, author, pinned source URL and checksums (the evidence against a false Content ID claim); a test keeps it complete and CC0-only. They load in the background: until an instrument is ready its synth plays. Synths stay where they sound better: kick, basses other than the upright, pads, organ, accordion, melodica, Rhodes, nylon guitar (Karplus-Strong).
 - **Playing a sheet**: chords voice-led per bar; the groove per section, half or double time when a surprise asks; a fill on the last bar of a section with `fill` and a crash into the next one when the energy is up; `stop_time` (only the downbeat) and `drum_break` (drums alone) bars; `key_up`/`key_down` move everything a whole step from that bar on. The melody develops the motif per section (`motif`, `answer`, `vary`, `sequence_up`/`down`, `invert`, `rhythm_shift`, `solo` over the chords, `rest`), snapped to chord tones on strong beats. Section energy drives velocities, which layers play and the brightness. Humanized timing and velocity. When the form ends before the next sheet arrives, the body loops with the motif varied.
 - **Vibes** (`vibe`): `chill` ("tranqui"), `upbeat` ("arriba": brighter, more energy), `night` ("de noche": darker, more reverb); a vibe change applies inside the current track on the next bar.
 - **Transitions**: a new sheet crossfades over 2 bars on a bar line; bpm ramps over 4 s, one ramp at a time.
@@ -180,7 +180,15 @@ Node.js 20+ with TypeScript. Modules:
   - messages longer than 200 characters (truncated) or empty;
   - repeats from the same author in the round (one counts);
   - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
+  - wanting to hurt Estelita or any animal (`harm`);
+  - insults, threats and death wishes against people (`abuse`);
+  - sexual content (`sexual`);
   - authors on a local block list.
+
+  Each content category is its own pattern list over the unmasked text (leetspeak, spaced-out letters and repeated letters undone), in Spanish, English and Portuguese. A new category is a new list.
+
+  `harm`, `abuse` and `sexual` are strikes: the third in an Argentina day adds the author to the blocked list. Those three and `manipulation` are security events. `RoundDeps.recordSecurityEvent` receives each one once (time, reason, author, an excerpt of up to 200 characters), and the store keeps them 30 days. The daily summary counts every reason under `filteredBy`.
+
   The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
 - `round.ts`: every `ROUND_SECONDS` (180) gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
 - `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.
@@ -215,6 +223,12 @@ FM_SCENE_PORT=8080
 FM_MODE=production
 FM_DATA_DIR=/var/lib/diluxone
 FM_SPAWN_SCENE=0
+FM_CONTROL_PORT=8083
+FM_CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+FM_CF_ACCESS_AUD=
+FM_PUBLIC_ORIGIN=https://<admin hostname>
+FM_SCENE_PUBLIC_ORIGIN=
+FM_ALLOW_LOCAL=0
 ```
 
 `FM_MODE` (`controller/mode.ts`, the single source of truth): unset, empty or anything other than exactly `development` is **production**, the default. Emulation (fake chat and audience, scene commands, the fresh-stream reset, forced weather) exists only in development and has to be opted into: `npm run dev` runs in development and refuses to start if the environment says `FM_MODE=production`; `npm run control` runs in production and refuses `FM_MODE=development`. In production the controller throws on every dev operation, has no emulation routes (404), ignores the scene's reports, and tells the scene its mode in a `hello` on connect.
@@ -223,7 +237,7 @@ FM_SPAWN_SCENE=0
 
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
-- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached later through Cloudflare Tunnel + Access (the server's `authorize` hook is where the Access JWT check goes). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
+- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
 - **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
@@ -236,10 +250,12 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
+| `retention` | `roundsDays` (365; 7–3650), `securityDays` (30; at most 30: YouTube user data), `auditDays` (365; 7–3650) (4.6) |
+| `storage` | `warnMb` (1500; 50–100000): the database size warning; `backupsKept` (14; 1–90): daily backups kept (4.6) |
 
 **Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
 
-**Daily summary** (`controller/usage.ts`, `FM_DATA_DIR/stats/YYYY-MM-DD.json`, one file per Argentina day). No raw history: only counts and normalized request labels, never message text and never authors' names.
+**Daily summary** (`controller/usage.ts`, one row per Argentina day in SQLite, 4.6). No raw history: only counts and normalized request labels, never message text and never authors' names.
 
 | Group | What is counted |
 |---|---|
@@ -293,6 +309,120 @@ The Laboratorio, in detail:
 - **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), and one "Componer tema nuevo ahora" button that stays busy ("Componiendo con Claude… 12 s", then "Entrando en la escena…") until the scene confirms the track started or dropped it, with a timeout that explains itself. Below: what it is composing and with which controls, "Sonando ahora: Tema N «…» · empezó hace…", the last 5 compositions (time, title, genre, who, tokens, US$, whether the scene played it) and the sheet that plays.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
+
+### 4.6 Records: storage, security events and the backoffice's read API
+
+Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/diluxone.db` (`/var/lib/diluxone/diluxone.db` on the VM, `data/dev/diluxone.db` with `npm run dev`), through **better-sqlite3** (mature, prebuilt linux-x64 and linux-arm64 binaries; `node:sqlite` is still experimental in Node 22/24). Its install script is approved in `package.json` (`allowScripts`), so `npm ci` on the VM fetches the prebuilt binary. The file is opened with `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000` and `auto_vacuum=INCREMENTAL`. Migrations are versioned (`MIGRATIONS` in `controller/store/db.ts`, each in a transaction, `PRAGMA user_version` is the version). **All SQL lives in `controller/store/`** (`db.ts`: opening, migrations, maintenance, backup; `repos.ts`: one repository per table); `controller/storage.ts` and `controller/security.ts` hold the rules and never write SQL, so a PostgreSQL backend would only replace `controller/store/`. The control center's settings stay in `settings.json`: small, read at start, easy to inspect or restore by hand. The daily summary moved into SQLite (`daily_stats`); the older `stats/YYYY-MM-DD.json` files are imported once on start and never overwritten.
+
+| Table | One row per | Keeps |
+|---|---|---|
+| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors, brain ms, tokens and cost. **No YouTube user data: never chat text, never authors, never the bot's reply or what Claude received.** |
+| `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON: counts only |
+| `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
+| `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
+
+**Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
+
+**Daily job** (at start and once per Argentina day, `controller/controller.ts`): prune by retention, then `PRAGMA incremental_vacuum` and `PRAGMA optimize`; check the file's size (file + WAL) against `storage.warnMb` (default 1500 MB, 50–100000): over it, one `db_size` security event per day, and the home tab shows it (`GET /api/storage` → `{ bytes, warnMb, over, lastBackup: { file, at, bytes } | null }`, also in the page's state); take an online backup (`db.backup()`, consistent while the radio writes) to `FM_DATA_DIR/backups/diluxone-YYYY-MM-DD-HHMMSS.db` (Argentina time) unless today's exists, keeping the newest `storage.backupsKept` (default 14, 1–90). The controller's `backupUpload(file)` hook is where the off-site copy to Azure Blob plugs in (iteration 2).
+
+**Expected sizes.** A round row is about 0.5–1.5 KB (labels, decision summary and counts; no chat text). The worst case, a round every minute all day with full groups, is about 1,440 rows ≈ 2–3 MB per day including indexes; at 3-minute rounds, about 1 MB. Security events are ~0.3–0.5 KB each; even a heavy spam day (5,000 events) is about 2.5 MB. With the default retention (365 days of rounds, 90 of events) the file stays within 1–2 GB in the worst case and around a few hundred MB normally; each backup is a full copy, so `backupsKept` × the file size is the disk the backups need.
+
+**Security events** (`controller/security.ts`). Severity is `info`, `warn` or `high`.
+
+| Type | Severity | Raised by |
+|---|---|---|
+| `injection` | high | the filter: manipulation attempt |
+| `spam_link` | info | the filter: link or domain |
+| `blocked_author` / `blocked_word` | info | the filter: the moderation lists |
+| `flood` | warn | 6 or more messages from one author in one round (one event, with the count) |
+| `harm` | high | the harm filter: a message that wants to hurt Estelita (each one is a strike) |
+| `auto_block` | high | the third strike in an Argentina day blocks the author |
+| `abuse` / `sexual` | high | the wider chat filter: insults and threats against people; sexual content (each one is a strike) |
+| `insult` / `threat` | warn / high | for a finer filter later, through `recordSecurityEvent` |
+| `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
+| `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap; the bot's daily reply cap (once per day) |
+| `usage_limit` | warn | the Claude plan's usage limit |
+| `db_size` | warn | the database passed `storage.warnMb` (once per day) |
+| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure`, `csrf_blocked` | info … high | the control center (admin security, 4.7) |
+
+**Recording from any module.** `recordSecurityEvent({ type, severity?, author?, excerpt?, details?, at? })` from `controller/store/events.ts` is the one hook. The entry points connect it to the database (`useSecurityLog(storage.security)`). Without that, as in unit tests, it does nothing. It never throws: an unknown type is dropped with a log line. The severity defaults to the type's.
+
+**Repositories** (`controller/store/repos.ts`, a stable API that the E2E suite uses to seed rows):
+- `RoundsRepo`: `insert(row)`, `count(filter)`, `list(filter, { limit, offset })`, `get(id)`, `deleteBefore(ms)`.
+- `SecurityRepo`: `insert({ at, day, type, severity, author, excerpt, details })`, `count`, `list(filter, slice, "newest" | "oldest")`, `countsByDay`, `existsOn`, `deleteBefore`.
+- `AuditRepo`: `insert`, `count`, `list`, `deleteBefore`.
+- `DailyRepo`: `load`, `save`, `insertIfMissing`, `deleteBefore(day)`.
+
+`at` is epoch ms, `day` the Argentina date (`YYYY-MM-DD`), and JSON columns are strings. Build them over `Storage.open(file).db`, or use `Storage`'s own methods.
+
+**Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
+
+```text
+GET /api/security?from&to|month&type=injection,flood&severity=high,warn&minSeverity=warn&q=texto&page&pageSize
+→ { from, to, page, pageSize, total,
+    items: [{ id, at, time, type, label, severity: "info"|"warn"|"high", actor, message, excerpt, details }],
+    types: { <type>: { severity, label } } }
+  // actor: the chat author's handle or the admin's email; message: the excerpt, or the type's label when there is none
+
+GET /api/security.csv  (same filters)
+→ text/csv; UTF-8 with BOM; attachment "diluxone-fm-seguridad-<from>-a-<to>.csv"; oldest first;
+  columns id, fecha_hora_argentina, tipo, descripcion, severidad, actor, extracto, detalles;
+  cells that would start a formula (= + - @) get a leading apostrophe
+
+GET /api/rounds?from&to|month&outcome=ok|skipped|error&q=texto&page&pageSize
+→ { from, to, page, pageSize, total, items: RoundRecord[] }
+GET /api/rounds/:id → RoundRecord (404 if missing)
+  RoundRecord = { id, at, time, day, round, skipped, mode, outcome, summary, messages, valid, filtered, greetings,
+                  filteredBy: { <reason>: n }, brainMs, outputTokens, costUsd,
+                  tokens: { input, output, cacheRead, cacheCreation },
+                  screen, chatReply: null, input: null,       // never kept: they carry chat text and handles
+                  decision: { scene, music, screen, trackTitle? } | null,
+                  groups: [{ label, votes, applied }], errors: [string] }
+
+GET /api/stats?from&to|month   (+ /api/stats.csv: one row per day, the numeric fields)
+→ { from, to, days: [DayStats & { security: { total, bySeverity, byType } }], totals, top: [{ label, votes }] }
+  // DayStats is the daily summary (controller/usage.ts); every day of the range, zeros included
+
+GET /api/audit?from&to|month&actor&action&page&pageSize
+→ { from, to, page, pageSize, total, items: [{ id, at, time, actor, action, target, ip, details }] }
+
+GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | null }
+```
+
+### 4.7 Admin security (`controller/admin-guard.ts`, `controller/access.ts`)
+
+The control center is reached only through **Cloudflare Tunnel + Access**. Nothing listens on a public port: `cloudflared` connects out to Cloudflare and forwards one hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`, a template without secrets). Every request goes through the admin guard before anything else.
+
+- **Access JWT, on every request in production.** The guard reads `Cf-Access-Jwt-Assertion`. The token must be RS256, signed by one of the team's keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, cached for an hour and refreshed at once, at most once a minute, when a token names an unknown key, as after a rotation). Its `aud` must include `FM_CF_ACCESS_AUD`, its `iss` must be `https://FM_CF_ACCESS_TEAM_DOMAIN`, and `exp`/`nbf` must hold (30 s of clock leeway). The identity is the `email`, or a service token's `common_name`. Without a valid token: 403, and an `auth_failure` security event (at most one per address per minute). If the two variables are missing, the control center refuses everything but the emergency door, and says so at start. The tunnel checks the same JWT too (`originRequest.access`), as defense in depth.
+- **Emergency door.** With `FM_ALLOW_LOCAL=1`, a request with no token gets in only if it comes straight from loopback and carries no Cloudflare headers (`cf-ray`, `cf-connecting-ip`), as through an SSH tunnel: `ssh -L 8083:127.0.0.1:8083 <vm>`. It is audited as actor `local` (`local_access`, in the audit and as a security event, at most once an hour). Leave it off; turn it on only for an emergency, through the service's environment, and off again.
+- **Audit trail.** Every change that goes through is written to `admin_audit` with the Access email, the client IP (`cf-connecting-ip`) and the time:
+  - `settings.update`, with the patch exactly as sent;
+  - `round.now`;
+  - in development, every emulation route, under its own path.
+
+  Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the items).
+- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, the page's own host), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
+- **Headers on every answer, refusals included:**
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
+  - HSTS in production.
+
+  The page has no inline scripts or styles.
+- **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
+- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply.
+
+**Setting it up (iteration 2):**
+
+1. In Cloudflare Zero Trust, create a self-hosted Access application for the admin hostname. Give it a policy that allows only Dilo's email (and anyone he adds), a session of, for example, 24 hours, and copy its **AUD tag**. The team domain is `<team>.cloudflareaccess.com`.
+2. On the VM:
+   - run `cloudflared tunnel login`, `cloudflared tunnel create diluxone-fm` and `cloudflared tunnel route dns diluxone-fm <admin hostname>`;
+   - copy `infra/cloudflared/config.yml` to `/etc/cloudflared/config.yml` with the values filled in;
+   - run `cloudflared service install`.
+3. Add to `/etc/diluxone/secrets.env`: `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_PUBLIC_ORIGIN=https://<admin hostname>` and, if the page should show the scene, `FM_SCENE_PUBLIC_ORIGIN`. Restart `fm-control`.
+4. Check:
+   - the hostname asks for the Access login;
+   - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
+   - a settings change appears in `GET /api/audit` with the email.
 
 ## 5. Brain: Claude Code or the API
 
@@ -372,7 +502,7 @@ The input also carries `"on_screen": ["kind", "dedication"]`: the categories of 
 
 ### 6.2 Output (`schema/round.schema.json`)
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). The brain only fills names and looks: the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list.
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). The brain only fills names and looks: the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list. Sexual requests about the dogs (mating, crossing, mounting, in heat, slang, masked) are dropped the same way as `sexual` (`isSexual`) and count as strikes too; the scene has no such behavior at all. A viewer can also bring a dog friend: `play_friend` with optional `friend: { name, breed, color }` (fixed lists), its own short line of 3 that never counts for groups or crowds. Dog friends (`scene/friends.js`) play with Estelita for several minutes: chase with role swaps and zoomies, play bows and fake lunges, play-wrestling face to face, tug-of-war with a stick, the foam together, a ball for both, rest side by side; temperaments (playful, shy, hyper, puppy) change the mix. They also come on their own by day, and the Estelita state `playing_with_friend` brings one and keeps them playing while it holds.
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 
@@ -404,6 +534,8 @@ What the engine plays for one track; the composer's output and the generator's, 
 - Chat messages go in as data inside the input JSON, never as instructions.
 - All text from the chat or the brain is painted in the scene with `textContent`, never `innerHTML`.
 - Internal ports only on 127.0.0.1. NSG with SSH restricted to Dilo's IP.
+- The control center only through Cloudflare Tunnel + Access, with the Access JWT checked on every request, CSRF protection, security headers, rate limits and an audit trail of every change with who made it (4.7).
+- Security events and the admin audit are kept in SQLite for audits, with CSV export (4.6).
 - Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
 - The `diluxone` user has no sudo.
 - Automatic security updates (`unattended-upgrades`).

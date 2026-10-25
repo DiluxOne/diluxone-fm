@@ -18,7 +18,7 @@ export type Usage = {
   normalizations?: number; // api engine: how many fields or lists were trimmed to the schema's limits
 };
 
-export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked"] as const;
+export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked", "harm", "abuse", "sexual"] as const;
 
 export type DayStats = {
   date: string;
@@ -115,10 +115,10 @@ export function requestLabel(request: string, names: string[]): string | null {
 // Argentina is UTC−3, no daylight saving.
 export const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
 
-function emptyDay(date: string): DayStats {
+export function emptyDay(date: string): DayStats {
   return {
     date, rounds: 0, brainCalls: 0, brainErrors: 0, skippedOff: 0, skippedCap: 0, brainMs: 0,
-    messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0 },
+    messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0 },
     authors: 0, requests: {},
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
@@ -127,14 +127,20 @@ function emptyDay(date: string): DayStats {
   };
 }
 
+// Where the days are kept: SQLite in the radio (Storage.dailyStore(), controller/storage.ts), or one JSON file per
+// day in a folder (tests and older data folders).
+export type DayStore = { load(date: string): DayStats | null; save(day: DayStats): void };
+
 export class UsageLog {
   #dir: string | undefined;
+  #store: DayStore | undefined;
   #now: () => number;
   #days = new Map<string, DayStats>();
   #seen = new Map<string, Set<string>>(); // distinct authors per day, in memory only
 
-  constructor(options: { dir?: string; now?: () => number } = {}) {
+  constructor(options: { dir?: string; store?: DayStore; now?: () => number } = {}) {
     this.#dir = options.dir;
+    this.#store = options.store;
     this.#now = options.now || Date.now;
   }
 
@@ -231,15 +237,8 @@ export class UsageLog {
     let day = this.#days.get(date);
     if (!day) {
       day = emptyDay(date);
-      const file = this.#file(date);
-      if (file && fs.existsSync(file)) {
-        try {
-          const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-          day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
-        } catch {
-          // A broken file starts the day over rather than stopping the radio.
-        }
-      }
+      const saved = this.#load(date);
+      if (saved) day = { ...day, ...saved, filteredBy: { ...day.filteredBy, ...saved.filteredBy }, date };
       this.#days.set(date, day);
     }
     return day;
@@ -266,11 +265,26 @@ export class UsageLog {
     }
   }
 
+  #load(date: string): DayStats | null {
+    if (this.#store) return this.#store.load(date);
+    const file = this.#file(date);
+    if (!file || !fs.existsSync(file)) return null;
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch {
+      return null; // a broken file starts the day over rather than stopping the radio
+    }
+  }
+
   #file(date: string): string | null {
     return this.#dir ? path.join(this.#dir, `${date}.json`) : null;
   }
 
   #save(day: DayStats): void {
+    if (this.#store) {
+      this.#store.save(day);
+      return;
+    }
     const file = this.#file(day.date);
     if (!file) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });

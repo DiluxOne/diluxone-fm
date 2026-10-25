@@ -7,6 +7,7 @@ import { WebSocket } from "ws";
 import { modeFrom, requireMode } from "../controller/mode.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
+import { createAdminGuard } from "../controller/admin-guard.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { UsageLog } from "../controller/usage.ts";
 
@@ -93,7 +94,9 @@ test("in development the hello says development", async () => {
 test("the production control server has none of the emulation routes", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: 18_797, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
-  const server = startControlServer({ mode: "production", port: 18_798, scenePort: 1, wsPort: 18_797, controller, usage: new UsageLog({}) });
+  // The emergency door lets a test from loopback in, as an SSH tunnel would.
+  const guard = createAdminGuard({ mode: "production", allowLocal: true });
+  const server = startControlServer({ mode: "production", port: 18_798, scenePort: 1, wsPort: 18_797, controller, usage: new UsageLog({}), guard });
   await new Promise((r) => server.server.once("listening", r));
   const post = (route: string) =>
     new Promise<number>((resolve) => {
@@ -123,7 +126,8 @@ test("the production control server has none of the emulation routes", async () 
 test("the control server serves only the page's own files, and reports health for Inicio", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: 18_799, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production" });
-  const server = startControlServer({ mode: "production", port: 18_800, scenePort: 1, wsPort: 18_799, controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false } });
+  const guard = createAdminGuard({ mode: "production", allowLocal: true }); // the emergency door, as an SSH tunnel
+  const server = startControlServer({ mode: "production", port: 18_800, scenePort: 1, wsPort: 18_799, controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false }, guard });
   await new Promise((r) => server.server.once("listening", r));
   const get = (route: string) =>
     new Promise<{ status: number; body: string }>((resolve) => {

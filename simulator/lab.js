@@ -35,7 +35,13 @@
     bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre", wander: "sale a pasear",
   };
-  const STATES = { sitting: "Sentada", watching_sea: "Mirando el mar", trotting: "Paseando", chasing_foam: "Persiguiendo la espuma", sleeping: "Durmiendo" };
+  const ROUTINES = {
+    chase: ["Persecución", "Con el amigo: se persiguen y cambian de rol."],
+    wrestle: ["Luchita", "Con el amigo: cara a cara, jugando con la boca."],
+    tug: ["Tironeo", "Con el amigo: tiran de un palito."],
+    ball: ["Pelota para los dos", "Le tiran la pelota a los dos."],
+  };
+  const STATES = { sitting: "Sentada", watching_sea: "Mirando el mar", trotting: "Paseando", chasing_foam: "Persiguiendo la espuma", sleeping: "Durmiendo", playing_with_friend: "Jugando con un amigo" };
   const KINDS = {
     seagulls: ["Gaviotas", "Unas gaviotas aterrizan en la arena."],
     shorebirds: ["Chorlitos", "Una bandada corre con la espuma en la orilla."],
@@ -47,12 +53,14 @@
     mate: ["Alguien con el mate", "Pasa caminando con el mate."],
     chair: ["Alguien con reposera", "Pasa con reposera; a veces se sienta un rato."],
     fisherman: ["Pescador en el muelle", "Un pescador se queda en el muelle 3 minutos."],
+    friend: ["Un amigo para Estelita", "Llega alguien con su perro, lo suelta y juegan un largo rato."],
   };
   const VISITS = {
     greet: ["Saludar", "Se acerca, la saluda y la acaricia.", "saluda"],
     play: ["Jugar", "Le tira la pelota tres veces; ella la trae.", "juega"],
     treat: ["Darle un premio", "Ella se sienta, recibe el premio y mueve la cola.", "le da un premio"],
     pet: ["Acariciar", "Ella se acuesta para que le rasquen la panza.", "la acaricia"],
+    play_friend: ["Traer un perro amigo", "Llega con su perro y juegan con Estelita varios minutos.", "trae a su perro"],
   };
   // Visits the chat plans on its own (controller/interactions.ts), named in the visit line.
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
@@ -362,6 +370,16 @@
       });
       b.dataset.action = action;
       b.append(el("small", "note"));
+      $("actions").append(b);
+    }
+    // Play routines with a dog friend (one comes if none is on the beach).
+    for (const routine of c.dev.routines || []) {
+      const [label, hint] = ROUTINES[routine] || [routine, ""];
+      const b = ui.action(label, hint, () => {
+        dev({ command: "friend_routine", routine });
+        ui.busy(b, `${label}…`, 3000);
+        ui.toast(`Estelita y su amigo: ${label.toLowerCase()}`);
+      });
       $("actions").append(b);
     }
     for (const [kind, [label, hint, verb]] of Object.entries(VISITS)) {

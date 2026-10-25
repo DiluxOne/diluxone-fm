@@ -3,7 +3,9 @@
 //   its schedule, round settings, what goes on screen, moderation and the daily usage summary.
 // - "development" (npm run dev): the same, plus the routes the dev center adds (emulated chat and audience,
 //   scene controls, a fresh stream).
-// It listens on 127.0.0.1 only. `authorize` is where an auth layer (a Cloudflare Access JWT check) plugs in.
+// It listens on 127.0.0.1 only. Every request goes through the admin guard first (controller/admin-guard.ts):
+// in production the Cloudflare Access JWT, and in both modes security headers, size and rate limits, CSRF
+// protection, and the audit of every change with who made it.
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
@@ -11,9 +13,12 @@ import path from "node:path";
 import catalog from "../scene/catalog.js";
 import type { Controller } from "./controller.ts";
 import type { ChatMessage } from "./chat.ts";
+import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
+import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES } from "./settings.ts";
+import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
 
 import type { Mode } from "./mode.ts";
@@ -31,12 +36,13 @@ export type ControlServerOptions = {
   wsPort: number;
   controller: Controller;
   usage: UsageLog;
+  storage?: Storage; // the records API: security events, rounds, stats and the audit log
   chat?: EventEmitter; // "message" and "reply" events, for the chat column
   chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
   routes?: (route: string, req: http.IncomingMessage, helpers: Helpers) => Promise<boolean>;
-  authorize?: (req: http.IncomingMessage) => boolean | Promise<boolean>;
+  guard?: AdminGuard; // required in production
 };
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -77,7 +83,17 @@ export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Recor
   });
 }
 
+// What changed in the moderation lists, for the security events.
+function listChanges(before: string[], after: string[]) {
+  const was = new Set(before.map((v) => v.toLowerCase()));
+  const now = new Set(after.map((v) => v.toLowerCase()));
+  return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
+}
+
+const ACTIONS: Record<string, string> = { "POST /api/settings": "settings.update", "POST /api/round-now": "round.now" };
+
 export function startControlServer(o: ControlServerOptions) {
+  if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
   const host = o.host || "127.0.0.1";
   const { controller, usage } = o;
   const history: (ChatMessage & { bot?: boolean })[] = [];
@@ -99,8 +115,16 @@ export function startControlServer(o: ControlServerOptions) {
     const today = usage.today();
     return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS) };
   };
+  // The SQLite file, for the home tab: size, the warning threshold and the last backup.
+  const storageState = () => {
+    if (!o.storage) return null;
+    const warnMb = controller.store.get().storage.warnMb;
+    const bytes = o.storage.size();
+    return { bytes, warnMb, over: bytes > warnMb * 1024 * 1024, lastBackup: o.storage.lastBackup() };
+  };
   const state = () => ({
     settings: controller.store.get(),
+    storage: storageState(),
     brain: controller.brainStatus(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
@@ -147,13 +171,19 @@ export function startControlServer(o: ControlServerOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
-    if (o.authorize && !(await o.authorize(req))) {
-      res.writeHead(403).end();
-      return;
-    }
+    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
+    if (!who) return;
+    const maxBody = o.guard?.maxBody;
+    const body = () => readBody(req, maxBody);
     const url = new URL(req.url || "/", `http://${host}`);
     const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
     const route = `${req.method} ${url.pathname}`;
+    // Every change that went through is audited with who made it (settings with what changed, below).
+    if (req.method !== "GET" && route !== "POST /api/settings") {
+      res.once("finish", () => {
+        if (res.statusCode < 400) o.guard?.audit(who, ACTIONS[route] || route);
+      });
+    }
 
     const file = req.method === "GET" ? staticFile(url.pathname) : null;
     if (file) {
@@ -185,12 +215,24 @@ export function startControlServer(o: ControlServerOptions) {
       case "GET /api/usage":
         return json(200, usageNow());
 
+      case "GET /api/storage":
+        return json(200, storageState());
+
       case "POST /api/settings": {
-        const body = await readBody(req);
+        const patch = await body();
+        const before = controller.store.get();
+        let after;
         try {
-          controller.store.update(body);
+          after = controller.store.update(patch);
         } catch (err) {
           return json(400, { error: (err as Error).message });
+        }
+        o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: patch } });
+        o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
+        for (const list of ["blockedAuthors", "blockedWords"] as const) {
+          const { added, removed } = listChanges(before.moderation[list], after.moderation[list]);
+          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: { list, items: added } });
+          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: { list, items: removed } });
         }
         return json(200, state());
       }
@@ -200,7 +242,8 @@ export function startControlServer(o: ControlServerOptions) {
         return json(200, { ok: true });
     }
 
-    if (o.routes && (await o.routes(route, req, { json, readBody: () => readBody(req), push }))) return;
+    if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
+    if (o.routes && (await o.routes(route, req, { json, readBody: body, push }))) return;
     res.writeHead(404).end();
   });
 

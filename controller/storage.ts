@@ -1,0 +1,355 @@
+// Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db; /var/lib/diluxone on the
+// VM): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
+// normalized labels only, never chat text or authors; only security events keep an author and an excerpt of the
+// offending text (200 characters at most). The control center's settings stay in their JSON file
+// (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
+// This file holds the rules; the SQL is in controller/store/*.
+import fs from "node:fs";
+import path from "node:path";
+import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
+import { SecurityLog } from "./security.ts";
+import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
+import { AuditRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
+import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
+
+export { MIGRATIONS } from "./store/db.ts";
+export { parseRange } from "./dates.ts";
+
+export type Retention = { roundsDays: number; securityDays: number; auditDays: number };
+
+const json = (v: unknown) => JSON.stringify(v ?? null);
+const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const stripHandles = (text: string) => text.replace(/@[\p{L}\p{N}_.-]+/gu, " ").replace(/\s+/g, " ").trim();
+const MB = 1024 * 1024;
+
+// What the round runner reports, as far as storage cares.
+type Message = { author: string; text: string };
+export type RoundRecord = {
+  at: number;
+  round?: number;
+  skipped?: string;
+  mode: string;
+  accepted: Message[];
+  dropped: { message: Message; reason: string }[];
+  greetings: Message[];
+  decision?: {
+    groups?: { request: string; votes: number; applied: boolean }[];
+    scene?: unknown;
+    music?: unknown;
+    screen?: string;
+    track_title?: string;
+  };
+  errors?: string[];
+  brainMs?: number;
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number };
+};
+
+// A round as the backoffice reads it (Registros). chatReply and input are always null: the bot's reply and what
+// Claude received carry chat text and handles, and rounds never keep YouTube user data (only security events
+// do, for 30 days at most).
+export type RoundRecord = {
+  id: number;
+  at: number;
+  time: string;
+  day: string;
+  round: number | null;
+  skipped: string | null;
+  mode: string;
+  outcome: "ok" | "skipped" | "error";
+  summary: string;
+  messages: number;
+  valid: number;
+  filtered: number;
+  greetings: number;
+  filteredBy: Record<string, number>;
+  brainMs: number | null;
+  outputTokens: number;
+  costUsd: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheCreation: number };
+  screen: string | null;
+  chatReply: null;
+  input: null;
+  decision: { scene: unknown; music: unknown; screen: string; trackTitle?: string } | null;
+  groups: { label: string; votes: number; applied: boolean }[];
+  errors: string[];
+};
+export const OUTCOMES = ["ok", "skipped", "error"] as const;
+
+const SKIPPED: Record<string, string> = {
+  "no-requests": "sin pedidos válidos",
+  "hourly-cap": "tope de rondas por hora",
+  "brain-off": "Claude apagado",
+};
+
+export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };
+export type AuditRow = { id: number; at: number; time: string; actor: string; action: string; target: string | null; ip: string | null; details: Record<string, unknown> };
+export type Backup = { file: string; at: number; bytes: number };
+
+export type StatsDay = DayStats & { security: { total: number; bySeverity: Record<string, number>; byType: Record<string, number> } };
+
+// Adds days up: numbers are summed and maps of numbers are merged key by key (works for any new field).
+export function sumDays(days: Record<string, any>[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  const add = (target: Record<string, any>, source: Record<string, any>) => {
+    for (const [key, value] of Object.entries(source)) {
+      if (key === "date") continue;
+      if (typeof value === "number") target[key] = (target[key] || 0) + value;
+      else if (value && typeof value === "object" && !Array.isArray(value)) add((target[key] ??= {}), value);
+    }
+  };
+  for (const d of days) add(out, d);
+  if (typeof out.costUsd === "number") out.costUsd = Math.round(out.costUsd * 1e6) / 1e6;
+  return out;
+}
+
+
+export class Storage {
+  readonly db: Db;
+  readonly file: string;
+  readonly security: SecurityLog;
+  #rounds: RoundsRepo;
+  #audit: AuditRepo;
+  #daily: DailyRepo;
+  #lastBackup: Backup | null = null;
+
+  private constructor(file: string, db: Db) {
+    this.file = file;
+    this.db = db;
+    this.security = new SecurityLog(new SecurityRepo(db));
+    this.#rounds = new RoundsRepo(db);
+    this.#audit = new AuditRepo(db);
+    this.#daily = new DailyRepo(db);
+  }
+
+  static open(file: string): Storage {
+    return new Storage(file, openDatabase(file));
+  }
+
+  version(): number {
+    return dbVersion(this.db);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  // ---- rounds ----------------------------------------------------------------------------------------
+
+  recordRound(r: RoundRecord): number {
+    const filteredBy: Record<string, number> = {};
+    for (const d of r.dropped) filteredBy[d.reason] = (filteredBy[d.reason] || 0) + 1;
+    const names = r.accepted.map((m) => m.author);
+    const groups = (r.decision?.groups || [])
+      .map((g) => ({ label: requestLabel(g.request, names), votes: Math.max(0, Math.round(num(g.votes))), applied: Boolean(g.applied) }))
+      .filter((g) => g.label);
+    const decision =
+      r.decision && r.decision.scene
+        ? {
+            scene: r.decision.scene,
+            music: r.decision.music,
+            screen: stripHandles(r.decision.screen || ""),
+            ...(r.decision.track_title && { trackTitle: stripHandles(r.decision.track_title) }),
+          }
+        : null;
+    const u = r.usage;
+    return this.#rounds.insert({
+      at: r.at,
+      day: argentinaDate(r.at),
+      round: r.round ?? null,
+      skipped: r.skipped ?? null,
+      mode: r.mode,
+      messages: r.accepted.length + r.dropped.length + r.greetings.length,
+      valid: r.accepted.length,
+      greetings: r.greetings.length,
+      filtered: r.dropped.length,
+      filteredBy: json(filteredBy),
+      groups: json(groups),
+      decision: decision ? json(decision) : null,
+      errors: json(r.errors || []),
+      brainMs: r.brainMs ?? null,
+      inputTokens: num(u?.inputTokens),
+      outputTokens: num(u?.outputTokens),
+      cacheReadTokens: num(u?.cacheReadTokens),
+      cacheCreationTokens: num(u?.cacheCreationTokens),
+      costUsd: num(u?.costUsd),
+    });
+  }
+
+  #roundRow(row: any): RoundRecord {
+    const decision = parse(row.decision);
+    const errors: string[] = parse(row.errors);
+    const outcome = row.skipped ? "skipped" : errors.length ? "error" : "ok";
+    const summary = row.skipped ? SKIPPED[row.skipped] || row.skipped : errors.length ? `descartada: ${errors.join("; ")}` : decision?.screen || "—";
+    return {
+      id: row.id, at: row.at, time: argentinaTime(row.at), day: row.day, round: row.round, skipped: row.skipped, mode: row.mode,
+      outcome, summary,
+      messages: row.messages, valid: row.valid, filtered: row.filtered, greetings: row.greetings, filteredBy: parse(row.filtered_by),
+      brainMs: row.brain_ms, outputTokens: row.output_tokens, costUsd: row.cost_usd,
+      tokens: { input: row.input_tokens, output: row.output_tokens, cacheRead: row.cache_read_tokens, cacheCreation: row.cache_creation_tokens },
+      screen: decision?.screen ?? null, chatReply: null, input: null, decision, groups: parse(row.groups), errors,
+    };
+  }
+
+  rounds(q: PageQuery & { outcome?: string; q?: string }, now = Date.now()): Page<RoundRecord> {
+    const range = parseRange(q, now);
+    if (q.outcome && !(OUTCOMES as readonly string[]).includes(q.outcome)) throw new RangeError(`outcome: one of ${OUTCOMES.join(", ")}`);
+    const { page, pageSize, offset } = paging(q);
+    const filter = { ...range, outcome: (q.outcome as RoundRecord["outcome"]) || null, text: q.q ? q.q.slice(0, 100) : null };
+    return {
+      from: range.from, to: range.to, page, pageSize,
+      total: this.#rounds.count(filter),
+      items: this.#rounds.list(filter, { limit: pageSize, offset }).map((r) => this.#roundRow(r)),
+    };
+  }
+
+  round(id: number): RoundRecord | null {
+    const row = this.#rounds.get(id);
+    return row ? this.#roundRow(row) : null;
+  }
+
+  // ---- per-day stats (the daily summary, plus security counts) --------------------------------------
+
+  // Every day of the range (empty days with zeros), the totals, and the top requests of the whole range.
+  stats(q: { from?: string; to?: string; month?: string }, now = Date.now()): { from: string; to: string; days: StatsDay[]; totals: Omit<StatsDay, "date">; top: { label: string; votes: number }[] } {
+    const range = parseRange(q, now);
+    const security = new Map<string, StatsDay["security"]>();
+    for (const e of this.security.countsByDay(range)) {
+      const s = security.get(e.day) || { total: 0, bySeverity: {}, byType: {} };
+      s.total += e.n;
+      s.byType[e.type] = (s.byType[e.type] || 0) + e.n;
+      s.bySeverity[e.severity] = (s.bySeverity[e.severity] || 0) + e.n;
+      security.set(e.day, s);
+    }
+    const store = this.dailyStore();
+    const days: StatsDay[] = [];
+    for (let t = range.startMs; t < range.endMs; t += DAY_MS) {
+      const date = argentinaDate(t + 3_600_000);
+      const saved = store.load(date);
+      days.push({ ...emptyDay(date), ...(saved || {}), date, security: security.get(date) || { total: 0, bySeverity: {}, byType: {} } });
+    }
+    const totals = sumDays(days);
+    const top = Object.entries((totals.requests || {}) as Record<string, number>)
+      .map(([label, votes]) => ({ label, votes }))
+      .sort((a, b) => b.votes - a.votes || a.label.localeCompare(b.label))
+      .slice(0, 10);
+    return { from: range.from, to: range.to, days, totals, top };
+  }
+
+  // ---- daily summary (controller/usage.ts) -----------------------------------------------------------
+
+  dailyStore() {
+    const daily = this.#daily;
+    return {
+      load(date: string): DayStats | null {
+        const data = daily.load(date);
+        return data ? JSON.parse(data) : null;
+      },
+      save(day: DayStats): void {
+        daily.save(day.date, JSON.stringify(day));
+      },
+    };
+  }
+
+  // The JSON files the daily summary used before (FM_DATA_DIR/stats/YYYY-MM-DD.json): imported once, never overwritten.
+  importStatsDir(dir: string): number {
+    if (!fs.existsSync(dir)) return 0;
+    let imported = 0;
+    for (const name of fs.readdirSync(dir)) {
+      const date = name.replace(/\.json$/, "");
+      if (!DATE.test(date) || !name.endsWith(".json")) continue;
+      try {
+        const data = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+        if (this.#daily.insertIfMissing(date, JSON.stringify({ ...data, date }))) imported++;
+      } catch {
+        // A broken file is skipped; the day starts over in SQLite.
+      }
+    }
+    return imported;
+  }
+
+  // ---- admin audit -----------------------------------------------------------------------------------
+
+  audit(e: AuditEntry): AuditRow {
+    const at = e.at ?? Date.now();
+    const row = {
+      at,
+      day: argentinaDate(at),
+      actor: e.actor.slice(0, 200),
+      action: e.action.slice(0, 80),
+      target: e.target?.slice(0, 200) ?? null,
+      ip: e.ip?.slice(0, 64) ?? null,
+      details: json(e.details || {}),
+    };
+    const id = this.#audit.insert(row);
+    return { id, at, time: argentinaTime(at), actor: row.actor, action: row.action, target: row.target, ip: row.ip, details: e.details || {} };
+  }
+
+  auditPage(q: PageQuery & { actor?: string; action?: string }, now = Date.now()): Page<AuditRow> {
+    const range = parseRange(q, now);
+    const { page, pageSize, offset } = paging(q);
+    const filter = { ...range, actor: q.actor || null, action: q.action || null };
+    return {
+      from: range.from, to: range.to, page, pageSize,
+      total: this.#audit.count(filter),
+      items: this.#audit.list(filter, { limit: pageSize, offset }).map((r) => ({
+        id: r.id, at: r.at, time: argentinaTime(r.at), actor: r.actor, action: r.action, target: r.target, ip: r.ip, details: parse(r.details),
+      })),
+    };
+  }
+
+  // ---- retention, size and backups -------------------------------------------------------------------
+
+  // Deletes what is older than each window (whole Argentina days), gives the space back, and returns how many rows went.
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number } {
+    const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
+    const removed = {
+      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)),
+      security: this.security.deleteBefore(cutoff(retention.securityDays)),
+      audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
+      daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+    };
+    maintain(this.db);
+    return removed;
+  }
+
+  // The file and its WAL on disk; over warnMb, one db_size security event per Argentina day.
+  checkSize(warnMb: number, now = Date.now()): { bytes: number; warnMb: number; over: boolean } {
+    const bytes = sizeOnDisk(this.file);
+    const over = bytes > warnMb * MB;
+    if (over && !this.security.happenedOn(argentinaDate(now), "db_size")) {
+      this.security.record({ at: now, type: "db_size", details: { bytes, warnMb } });
+    }
+    return { bytes, warnMb, over };
+  }
+
+  // An online copy to dir/diluxone-YYYY-MM-DD-HHMMSS.db (Argentina time), keeping the newest `keep`. `upload`
+  // is the hook for the off-site copy (Azure Blob, iteration 2).
+  async backup(o: { dir: string; keep: number; at?: number; upload?: (file: string) => Promise<void> }): Promise<Backup> {
+    const at = o.at ?? Date.now();
+    const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");
+    const file = path.join(o.dir, `diluxone-${stamp}.db`);
+    await backupTo(this.db, file);
+    const backups = fs.readdirSync(o.dir).filter((f) => /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/.test(f)).sort();
+    for (const old of backups.slice(0, Math.max(0, backups.length - o.keep))) fs.rmSync(path.join(o.dir, old));
+    this.#lastBackup = { file, at, bytes: fs.statSync(file).size };
+    await o.upload?.(file);
+    return this.#lastBackup;
+  }
+
+  lastBackup(): Backup | null {
+    return this.#lastBackup;
+  }
+
+  // The daily one: only when there is no backup of today (Argentina) in dir yet, so restarts don't pile them up.
+  async dailyBackup(o: { dir: string; keep: number; now?: number; upload?: (file: string) => Promise<void> }): Promise<Backup | null> {
+    const now = o.now ?? Date.now();
+    const today = argentinaDate(now);
+    if (fs.existsSync(o.dir) && fs.readdirSync(o.dir).some((f) => f.startsWith(`diluxone-${today}-`))) return null;
+    return this.backup({ dir: o.dir, keep: o.keep, at: now, upload: o.upload });
+  }
+
+  size(): number {
+    return sizeOnDisk(this.file);
+  }
+}

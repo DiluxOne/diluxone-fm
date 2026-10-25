@@ -10,8 +10,10 @@
 })(typeof self !== "undefined" ? self : this, function (catalog) {
   // Kept in step with FM.estelita.ACTIONS and FM.life.TRIGGERS by tests/dev.test.js.
   const ESTELITA_ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
-  const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman"];
+  const LIFE_KINDS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   const SPEED_MAX = 360;
+  // Kept in step with FM.friends.ROUTINES by tests/dev.test.js (the ones the dev center can start).
+  const FRIEND_ROUTINES = ["chase", "wrestle", "tug", "ball", "bows", "foam", "rest"];
 
   // The controller's hello decides (FM_MODE, controller/mode.ts): production always wins. Without a controller,
   // only ?panel=1 turns dev mode on, for opening the scene by itself on the laptop.
@@ -30,6 +32,7 @@
     // A state holds "a mano" until "auto" gives control back to the rounds and the autopilot.
     estelita_state: (m) => (catalog.ESTELITA.includes(m.state) || m.state === "auto" ? { state: m.state } : null),
     life: (m) => (LIFE_KINDS.includes(m.kind) ? { kind: m.kind } : null),
+    friend_routine: (m) => (FRIEND_ROUTINES.includes(m.routine) ? { routine: m.routine } : null),
     life_density: (m) => (inRange(m.value, 0, 2) ? { value: m.value } : null),
     life_clear: () => ({}),
     scene(m) {
@@ -77,5 +80,5 @@
     return fields ? { type: "dev", command: m.command, ...fields } : null;
   }
 
-  return { enabled, validate, ESTELITA_ACTIONS, LIFE_KINDS, SPEED_MAX };
+  return { enabled, validate, ESTELITA_ACTIONS, LIFE_KINDS, FRIEND_ROUTINES, SPEED_MAX };
 });

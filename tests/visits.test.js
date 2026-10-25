@@ -161,3 +161,53 @@ test("crowd: she runs to the front, looks at the camera, and the strip names a f
   assert.ok(front > FM.life.LANE_BOTTOM - 40, `she came to the front: y ${front.toFixed(0)}`);
   assert.equal(life.visiting, null);
 });
+
+// Real contact: the palm on her body (head stroking to the nape, belly, mouth for the treat), from either side
+// and at two depths; if she goes, the hand lifts.
+test("petting is real contact: the palm stays on her, and lifts when she moves away", () => {
+  for (const kind of ["greet", "pet", "treat"]) {
+    for (const seed of [3, 8, 21]) {
+      const FM = load(["estelita.js", "human.js", "life.js"]);
+      const life = FM.life.create({ random: seeded(seed) });
+      const dog = FM.estelita.create({ random: seeded(seed + 1) });
+      FM.life.setDensity(0);
+      const env = { estelita: seed === 21 ? "sitting" : "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+      const ctx = fakeContext();
+      let withFrames = 0;
+      let contact = 0;
+      let close = 0;
+      let lifted = null;
+      for (let i = 0; i < 30 * 70; i++) {
+        const t = i * FRAME;
+        if (i === 30 * (seed === 21 ? 20 : 1)) FM.life.interaction({ kind, name: "Ana" });
+        dog.update(1 / 30, t, env);
+        life.update(1 / 30, t, env, dog.info());
+        life.draw(ctx, t, env, "back", dog.info().y);
+        dog.draw(ctx, t, env);
+        life.draw(ctx, t, env, "front", dog.info().y);
+        const p = life.entities.find((e) => e.visit);
+        if (!p || p.visit.state !== "with") continue;
+        if (kind === "treat" && !(p.offer > 0.9)) continue;
+        withFrames++;
+        if (!p.touch) continue;
+        contact++;
+        const s = FM.estelita.scaleAt(p.y);
+        const palm = p.human.palms[Math.cos(p.heading) >= 0 ? 1 : -1];
+        if (palm && Math.hypot(p.x + palm[0] * s - p.touch.screen[0], p.y + palm[1] * s - p.touch.screen[1]) < 12) close++;
+        if (kind === "greet" && seed === 3 && contact === 60 && lifted === null) {
+          // She walks off a meter and a half: no more contact.
+          const info = dog.info();
+          info.nudge((info.x < p.x ? -1 : 1) * 1.5 * FM.space.ppm(info.y), 0);
+          dog.draw(ctx, t, env);
+          life.update(1 / 30, t + FRAME, env, dog.info());
+          lifted = p.touch === null;
+          break;
+        }
+      }
+      assert.ok(withFrames > 20, `${kind} ${seed}: with her ${withFrames} frames`);
+      assert.ok(contact / withFrames > 0.8, `${kind} ${seed}: hand on her in ${contact} of ${withFrames} frames`);
+      assert.ok(close / contact > 0.85, `${kind} ${seed}: palm within 12 px of her in ${close} of ${contact} contact frames`);
+      if (lifted !== null) assert.equal(lifted, true, "the hand lifts when she moves away");
+    }
+  }
+});

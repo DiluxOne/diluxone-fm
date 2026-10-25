@@ -3,6 +3,7 @@
 // (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
 // on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { autopilotState } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
@@ -10,9 +11,10 @@ import type { Composer, Composition } from "./composer.ts";
 import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
+import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
-import type { UsageLog } from "./usage.ts";
+import type { Storage } from "./storage.ts";
+import { argentinaDate, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
@@ -26,11 +28,15 @@ export type ControllerOptions = {
   maxPerHour: number;
   settings?: SettingsStore;
   usage?: UsageLog;
+  storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
+  backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (Azure Blob, iteration 2)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   // Writes the track sheets; without it the scene's own generator does (standalone).
   composer?: Composer;
   musicSettings?: () => MusicSettings;
+  // Where security events go (the store keeps them 30 days); without it they are only logged.
+  recordSecurityEvent?: (event: SecurityEvent) => void;
   log?: (line: string) => void;
 };
 
@@ -69,6 +75,7 @@ export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
 export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
+const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 
 export function logLine(report: RoundReport): string {
@@ -80,7 +87,7 @@ export function logLine(report: RoundReport): string {
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
-    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }) })) ?? [],
+    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }), ...(i.friend && { friend: i.friend }) })) ?? [],
     visits: report.visits ? { tier: report.visits.tier, requesters: report.visits.requesters, planned: report.visits.planned.map((v) => v.kind) } : null,
     blocked: report.struck ?? [],
     filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
@@ -134,9 +141,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const fresh = new RoundRunner({
       brain: options.brain,
       broadcast: socket.broadcast,
-      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay),
+      reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
+        options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
+      ),
       maxPerHour: current.rounds.maxPerHour,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
+      recordSecurityEvent: (event) => {
+        if (fresh !== runner) return;
+        if (options.recordSecurityEvent) options.recordSecurityEvent(event);
+        else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason, author: event.author } }));
+        events.emit("security", event);
+      },
       block: (author) => {
         const list = current.moderation.blockedAuthors;
         if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
@@ -154,6 +169,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (fresh !== runner) return; // a round that was running when the stream was reset
       log(logLine(report));
       options.usage?.record(report);
+      if (options.storage) {
+        options.storage.recordRound(report);
+        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
+      }
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
     });
@@ -244,6 +263,25 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (changed) events.emit("brain", brain);
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
+
+  // Once per Argentina day (and at start): old records go, the file's size is checked, and a backup is taken.
+  let dailyOn = "";
+  function daily() {
+    const storage = options.storage;
+    const today = argentinaDate(Date.now());
+    if (!storage || dailyOn === today) return;
+    dailyOn = today;
+    const removed = storage.prune(current.retention);
+    if (removed.rounds + removed.security + removed.audit + removed.daily) log(JSON.stringify({ pruned: removed }));
+    storage.checkSize(current.storage.warnMb);
+    if (storage.file === ":memory:") return;
+    storage
+      .dailyBackup({ dir: path.join(path.dirname(storage.file), "backups"), keep: current.storage.backupsKept, upload: options.backupUpload })
+      .then((b) => b && log(JSON.stringify({ backup: b })))
+      .catch((err) => log(JSON.stringify({ backupError: String(err) })));
+  }
+  daily();
+  const pruneTimer = setInterval(daily, PRUNE_CHECK_MS);
   const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
 
   // Once a minute, for the daily summary: what plays and who decides. Off or on autopilot, the scene plays the
@@ -351,6 +389,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       clearTimeout(timer);
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
+      clearInterval(pruneTimer);
       clearInterval(visitsTimer);
       clearInterval(minuteTimer);
       weather?.stop();

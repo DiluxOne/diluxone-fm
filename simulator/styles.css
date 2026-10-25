@@ -187,6 +187,12 @@ a.card-link:hover .card { border-color: var(--line-strong); }
 textarea.input { resize: vertical; min-height: 140px; }
 .form-row { display: flex; flex-direction: row; flex-wrap: wrap; gap: var(--s4); align-items: flex-end; }
 .form-row > .field { flex: 1 1 180px; }
+.field.date-field { flex: 0 1 170px; }
+.field.group-field { flex: 0 1 200px; }
+.field.name-field { flex: 0 1 220px; }
+.presets-row { flex: 1 1 520px; }
+.heading-note { text-transform: none; letter-spacing: 0; }
+.preview-card { max-width: 520px; }
 .check { display: flex; align-items: flex-start; gap: var(--s2); cursor: pointer; }
 .check input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--accent); }
 .range { display: flex; align-items: center; gap: var(--s3); }

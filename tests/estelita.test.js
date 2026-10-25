@@ -162,3 +162,26 @@ test("dev API: actions she understands, and nothing else", () => {
   }
   assert.ok(sat, "act('sit') makes her sit");
 });
+
+test("chasing the foam she bites it where it is: snout down on the white band in most bites", () => {
+  const FM = load(["estelita.js"]);
+  const ctx = fakeContext();
+  let bites = 0;
+  let onFoam = 0;
+  for (const seed of [5, 6, 7]) {
+    const dog = FM.estelita.create({ random: seeded(seed) });
+    const env = { estelita: "chasing_foam", waves: 0.5, bpm: 90, light: 1, period: "day" };
+    for (let i = 0; i < 30 * 240; i++) {
+      const t = (i * 1000) / 30;
+      dog.update(1 / 30, t, env);
+      dog.draw(ctx, t, env);
+      const s = dog.sample();
+      if (s.biting && s.snap > 0.45) {
+        bites++;
+        if (s.noseToFoam > -4 && s.noseToFoam < 16) onFoam++;
+      }
+    }
+  }
+  assert.ok(bites > 20, `bites: ${bites}`);
+  assert.ok(onFoam / bites > 0.7, `nose on the foam in ${onFoam} of ${bites} bite frames`);
+});

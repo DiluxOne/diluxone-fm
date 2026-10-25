@@ -8,7 +8,7 @@
 
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
   const MODES = { autopilot: "autopiloto", off: "Claude apagado", normal: "normal" };
-  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados" };
+  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales" };
   const SECURITY_TYPES = { manipulation: "Manipulación", spam: "Spam o links", blocked: "Bloqueado", access: "Acceso", settings: "Ajustes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
@@ -360,7 +360,10 @@
     const t = ui.today();
     $("sec-from").value = ui.addDays(t, -6);
     $("sec-to").value = t;
-    $("security-filters").addEventListener("submit", () => loadSecurity(1));
+    $("security-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadSecurity(1);
+    });
     $("security-csv").addEventListener("click", () => {
       const a = el("a");
       a.href = api.securityCsv(securityParams());
@@ -447,7 +450,10 @@
     const t = ui.today();
     $("rnd-from").value = ui.addDays(t, -6);
     $("rnd-to").value = t;
-    $("rounds-filters").addEventListener("submit", () => loadRounds(1));
+    $("rounds-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadRounds(1);
+    });
   }
 
   // ---- Resumen -------------------------------------------------------------------------------------------
