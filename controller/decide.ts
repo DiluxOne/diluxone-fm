@@ -250,8 +250,10 @@ export function describe(o: Outcome, visits: { tier: string; names: string[] } &
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // A short Rioplatense reply from the outcome alone: what changed, what holds, the ties, the visits.
-export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number): string | null {
-  const parts: string[] = [];
+export const WHAT_TO_ASK = "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!";
+
+export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false): string | null {
+  const parts: string[] = asked ? [WHAT_TO_ASK] : [];
   if (o.changes.length) {
     const what = o.changes.map((c) => label(c.field, c.value));
     parts.push(audience > 30 ? `¡Ganó ${what.join(" y ")} con ${o.changes[0].votes} votos!` : `¡Va ${what.join(" y ")}!`);

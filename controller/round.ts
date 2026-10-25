@@ -311,6 +311,7 @@ export class RoundRunner extends EventEmitter {
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
     const toBrain = unclear(items);
+    const asksQuestion = items.some((m) => m.reading?.includes("question"));
     // The state the round started from: the brain's resolutions are counted against it too.
     const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
@@ -366,7 +367,7 @@ export class RoundRunner extends EventEmitter {
 
     // The brain's texts go through the same checks as ever; a bad one is replaced by the template reply.
     const visitNames = [...picks, ...resolved].map((p) => p.name);
-    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors) };
+    const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
     if (!check.ok && texts) {
       errors.push(...check.errors);
@@ -382,6 +383,8 @@ export class RoundRunner extends EventEmitter {
     // verbatim) is dropped the same way: the template goes out, the rest of the round stands (a normalization).
     const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
     if (replyDropped) decision.chat_reply = template.chat_reply;
+    // Questions always get an answer (AGENTS.md), even when the brain left the reply empty or is down.
+    if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
     if (waits || changed) this.#apply(decision);

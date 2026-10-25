@@ -12,7 +12,7 @@
 // On the home page (and Laboratorio), at every size, the keyboard reaches every visible control.
 // Problems already filed are listed in ux-known.json: they show as "known issue" annotations instead of failures.
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./fixtures";
 import known from "./ux-known.json";
 import { startStack, type Mode, type Stack } from "./stack";
 
@@ -176,6 +176,8 @@ function layoutProblems() {
     const box = el as HTMLElement;
     // Visually hidden on purpose (the .sr-only pattern: a 1×1 box for screen readers) is not clipping.
     if (box.offsetWidth <= 1 && box.offsetHeight <= 1) continue;
+    // A text field scrolls its own text: a long value in a narrow box is not clipping.
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") continue;
     if ((cs.overflowX === "hidden" || cs.overflowX === "clip") && cs.textOverflow !== "ellipsis" && box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1) {
       clipped.push(`${describe(el)} content ${box.scrollWidth}px in ${box.clientWidth}px`);
     }

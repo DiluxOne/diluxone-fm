@@ -260,6 +260,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let sheetMessage: SceneMessage | null = null;
   let trackTimer: ReturnType<typeof setTimeout> | undefined;
   let composing = false;
+  // Closed: a composition still in flight neither plays nor schedules the next one.
+  let closed = false;
   let again: { hint?: string; asked?: boolean } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
@@ -272,12 +274,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   function scheduleTrack() {
     clearTimeout(trackTimer);
-    if (options.composer) trackTimer = setTimeout(() => void newTrack(), musicSettings().trackMinutes * 60_000);
+    if (options.composer && !closed) trackTimer = setTimeout(() => void newTrack(), musicSettings().trackMinutes * 60_000);
   }
 
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
   async function newTrack(titleHint?: string, asked = false) {
-    if (!options.composer) return;
+    if (!options.composer || closed) return;
     if (composing) {
       again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
       return;
@@ -298,6 +300,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     const now = currentMusic();
     if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
+    if (closed) return;
     if (composition && !again) {
       const track = runner.setTrack(composition.sheet.title);
       sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
@@ -514,6 +517,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       void newTrack();
     },
     close() {
+      closed = true;
       clock.clearTimeout(timer);
       clearTimeout(trackTimer);
       clearInterval(brainTimer);

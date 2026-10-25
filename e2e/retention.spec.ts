@@ -3,7 +3,7 @@
 // e2e/helpers/records.mts); after it starts and runs its daily prune, nothing derived from the chat and older
 // than 30 days may be left.
 import { execFileSync } from "node:child_process";
-import { test, expect } from "@playwright/test";
+import { test, expect } from "./fixtures";
 import { ROOT, startStack, until, type Stack } from "./stack";
 
 const DAY = 86_400_000;

@@ -1,5 +1,8 @@
-# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request and on main.
-# Self-contained: the repository is not on the organization's pipeline yet.
+# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request and on main, recording
+# coverage on the way (Node's for the unit tests and the stack's processes, Chromium's for every page); the
+# "coverage" job merges it over all source and applies the gate in coverage.config.json.
+# Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
+# runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
 name: ci
 
 on:
@@ -16,7 +19,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -30,12 +33,17 @@ jobs:
 
       - name: Unit tests
         run: npm test
+        env:
+          NODE_V8_COVERAGE: coverage/raw/node
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
       - name: End-to-end suite
         run: npm run e2e
+        env:
+          COVERAGE: "1"
+          NODE_V8_COVERAGE: coverage/raw/node
 
       - name: Upload the Playwright report and screenshots
         if: ${{ !cancelled() }}
@@ -45,4 +53,45 @@ jobs:
           path: |
             playwright-report/
             test-results/
+          retention-days: 14
+
+      - name: Keep the raw coverage for the coverage job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-raw
+          path: coverage/raw/
+          retention-days: 3
+
+  coverage:
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-raw
+          path: coverage/raw/
+
+      - name: Coverage over all source, and the gate
+        run: npm run coverage:report
+
+      - name: Upload the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            coverage/
+            !coverage/raw/
           retention-days: 14

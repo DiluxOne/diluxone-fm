@@ -92,7 +92,9 @@ let bench: { running: boolean; result: unknown; error: string | null } = { runni
 const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions, composing, engine, apiKey: Boolean(env.ANTHROPIC_API_KEY), bench });
 
 // Development: no Access, but the same headers, limits, CSRF checks and audit ("dev-local") as production.
-const guard = createAdminGuard({ mode, storage, frameOrigins: [`http://127.0.0.1:${scenePort}`, `http://localhost:${scenePort}`] });
+// The E2E suite drives the dev center far faster than a person: FM_SIM_RATE_PER_MINUTE raises its rate limit (development only).
+const perMinute = Number(process.env.FM_SIM_RATE_PER_MINUTE);
+const guard = createAdminGuard({ mode, storage, frameOrigins: [`http://127.0.0.1:${scenePort}`, `http://localhost:${scenePort}`], ...(perMinute > 0 && { rateLimit: { perMinute, changesPerMinute: perMinute } }) });
 
 const control = startControlServer({
   // The Cuenta page changes the billing through the same engine settings as Laboratorio.

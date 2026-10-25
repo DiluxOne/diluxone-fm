@@ -1,5 +1,5 @@
 // Estelita's dog friends. Someone comes with their dog, lets it loose near her, and the two play for a long
-// while, one routine after another: chasing each other with role swaps and zoomies along the shore, play bows
+// while, one routine after another: a game of tag along the shore (play bow, run, face to face, roles swap), play bows
 // and fake lunges, play-wrestling on their feet with open mouths, tug-of-war with a stick, running the foam
 // together, a ball the person throws for both, resting side by side panting. Then the friend goes home on the
 // leash. The friend's temperament (shy, playful, hyper, puppy) changes the speed, the mix and the rests.
@@ -20,6 +20,8 @@
   const angleTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 
   const GAIT_MS = { walk: 1.0, trot: 1.9, run: 4.2 }; // the friend's speeds, m/s, before its temperament
+  const CHASE_X = [300, 980]; // screen x range of the chase legs: the shore's strip, short of the umbrella on the right
+  const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
     playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
@@ -137,6 +139,21 @@
       const y = clamp(P(X, Z)[1], foam + 22, FM.life.LANE_BOTTOM - 4);
       return G(x, y);
     }
+    // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
+    function clearOfUmbrella(p) {
+      const at = FM.beach.UMBRELLA;
+      if (!at) return p;
+      const u = G(at[0], at[1]);
+      const reach = FM.space.FOOTPRINT.umbrellaShade + 0.9;
+      const d = dist(p, u);
+      return d >= reach ? p : { X: u.X + ((p.X - u.X) / (d || 1)) * reach, Z: u.Z + ((p.Z - u.Z) / (d || 1)) * reach };
+    }
+    // A spot on the strip of sand along the foam at screen x, dz meters across it (toward the camera is +).
+    function shoreSpot(x, t, env, dz = 0) {
+      const cx = clamp(x, CHASE_X[0], CHASE_X[1]);
+      const g = G(cx, FM.beach.shoreline(t, env.waves, cx) + 50);
+      return clearOfUmbrella(onSand(g.X, g.Z + dz, t, env));
+    }
     const toward = (a, b, d) => {
       const l = dist(a, b) || 1;
       return { X: a.X + ((b.X - a.X) / l) * d, Z: a.Z + ((b.Z - a.Z) / l) * d };
@@ -168,27 +185,56 @@
       const k = (t - r.t0) / 1000;
       switch (r.name) {
         case "chase": {
-          // One runs, the other runs after it, beside and a little behind; they swap now and then, and some
-          // stretches are zoomies along the shore.
-          if (!r.runner || t > r.swapAt) {
-            r.runner = r.runner === "her" ? "friend" : r.runner === "friend" ? "her" : rnd() < 0.5 ? "her" : "friend";
-            r.swapAt = t + 6000 + rnd() * 6000;
-            r.zoom = rnd() < 0.3;
-            r.wp = null;
-            report({ kind: "friend", phase: "swap", runner: r.runner });
+          // A game of tag along the shore, in legs. It opens with a play bow (down on the elbows, tails up, mouths
+          // open), then one dog runs a leg parallel to the water with the other close behind, bouncing from side
+          // to side. At the end of the leg they stop face to face for a moment, the roles swap and they are off
+          // again the other way; every other stop begins with another bow. Always on the shore's strip.
+          if (!r.stage) {
+            const mid = (P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2;
+            Object.assign(r, { stage: "bow", stageAt: t, dir: mid < W / 2 ? 1 : -1, lead: rnd() < 0.5 ? "her" : "friend", legs: 0, c: shoreSpot(mid, t, env) });
+            report({ kind: "friend", phase: "bow", name: s.name });
           }
-          const runner = r.runner === "her" ? her : fr;
-          const chaser = r.runner === "her" ? fr : her;
-          if (!r.wp || dist(runner, r.wp) < 0.9) {
-            const far = r.zoom ? (rnd() < 0.5 ? -1 : 1) * (6 + rnd() * 4) : (rnd() - 0.5) * 10;
-            const foamZ = G(640, FM.beach.shoreline(t, env.waves, 640) + 30).Z;
-            r.wp = onSand(runner.X + far, r.zoom ? foamZ : runner.Z + (rnd() - 0.5) * 4, t, env);
+          const el = (t - r.stageAt) / 1000;
+          const leader = r.lead === "her" ? her : fr;
+          const pair = (lead, chase) => (r.lead === "her" ? { her: lead, friend: chase } : { friend: lead, her: chase });
+          if (r.stage !== "run") {
+            // Face to face along the shore, the one who leads next on the side it will run to.
+            const bowing = r.stage === "bow";
+            const face = (dx) => ({ at: clearOfUmbrella(onSand(r.c.X + dx, r.c.Z, t, env)), gait: "trot", still: bowing ? "bow" : "stand", face: other, mouth: 0.8 });
+            if (el > (bowing ? 1.9 : 1.4)) {
+              if (!bowing) {
+                r.lead = r.lead === "her" ? "friend" : "her";
+                r.dir = -r.dir;
+                report({ kind: "friend", phase: "swap", runner: r.lead });
+              }
+              if (!bowing && r.legs % 2 === 0) {
+                r.stage = "bow";
+                report({ kind: "friend", phase: "bow", name: s.name });
+              } else {
+                const from = P(r.c.X + r.dir * CHASE_GAP, r.c.Z)[0];
+                r.runTo = clamp(from + r.dir * (300 + rnd() * 160), CHASE_X[0], CHASE_X[1]);
+                if (Math.abs(r.runTo - from) < 140) {
+                  r.dir = -r.dir;
+                  r.runTo = clamp(from + r.dir * 300, CHASE_X[0], CHASE_X[1]);
+                }
+                r.stage = "run";
+                r.legs++;
+              }
+              r.stageAt = t;
+            }
+            return pair(face(r.dir * CHASE_GAP), face(-r.dir * CHASE_GAP));
           }
-          const away = toward(runner, chaser, 1.2);
-          const side = { X: away.X - (away.Z - runner.Z) * 0.5, Z: away.Z + (away.X - runner.X) * 0.5 };
-          const run = { at: r.wp, gait: "run", still: "alert", face: null };
-          const chase = { at: side, gait: "run", still: "alert", face: null };
-          return r.runner === "her" ? { her: run, friend: chase } : { friend: run, her: chase };
+          // Running: the leader weaves a little (the bounce), the chaser stays a few steps behind it, a bit up the
+          // beach from the line, never onto it.
+          const lx = P(leader.X, leader.Z)[0];
+          const weave = Math.sin(el * 2.8) * 0.3;
+          const run = (x, dz) => ({ at: shoreSpot(x, t, env, dz), gait: "run", still: "alert", face: null, mouth: 0.7 });
+          if (Math.abs(lx - r.runTo) < 40 || el > 9) {
+            r.stage = "stop";
+            r.stageAt = t;
+            r.c = { X: leader.X - r.dir * CHASE_GAP, Z: leader.Z };
+          }
+          return pair(run(r.runTo, weave), run(lx - r.dir * 85, 0.7 - weave * 0.3));
         }
         case "bows": {
           if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
@@ -265,16 +311,30 @@
           return r.winner === "her" ? { her: win, friend: chase } : { friend: win, her: chase };
         }
         case "foam": {
-          // Down to the foam while it pulls back, up the beach when it comes in, side by side.
-          if (!r.x) r.x = clamp((P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2, 260, W - 260);
-          const toSea = FM.beach.receding(t, env.waves);
-          const y = (x) => FM.beach.shoreline(t, env.waves, x) + (toSea ? 18 : 120);
-          const hx = r.x - 70;
-          const fx = r.x + 70;
-          return {
-            her: { at: onSand(G(hx, y(hx)).X, G(hx, y(hx)).Z, t, env), gait: "run", still: "alert", face: null },
-            friend: { at: onSand(G(fx, y(fx)).X, G(fx, y(fx)).Z, t, env), gait: "run", still: "alert", face: null },
-          };
+          // Running the foam together along the shore, parallel to it: one leads, the other chases close behind,
+          // they turn back at the ends and swap. They only step up the beach as far as the water comes.
+          if (!r.x) {
+            r.x = clamp((P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2, 320, W - 320);
+            r.dir = rnd() < 0.5 ? -1 : 1;
+            r.lead = "friend";
+          }
+          const back = FM.beach.receding(t, env.waves) ? 18 : 45;
+          const y = (x) => FM.beach.shoreline(t, env.waves, x) + back;
+          const at = (x) => onSand(G(x, y(x)).X, G(x, y(x)).Z, t, env);
+          const leadX = r.x;
+          const chaseX = r.x - r.dir * 80;
+          const leader = r.lead === "friend" ? fr : her;
+          if (Math.abs(P(leader.X, leader.Z)[0] - leadX) < 40) {
+            r.x += r.dir * (180 + rnd() * 160);
+            if (r.x < 320 || r.x > W - 320) {
+              r.dir = -r.dir;
+              r.x = clamp(r.x, 320, W - 320);
+              r.lead = r.lead === "friend" ? "her" : "friend";
+            }
+          }
+          const lead = { at: at(leadX), gait: "run", still: "alert", face: null };
+          const chase = { at: at(chaseX), gait: "run", still: "alert", face: null };
+          return r.lead === "friend" ? { her: chase, friend: lead } : { her: lead, friend: chase };
         }
         case "ball": {
           // The person throws; both race for it; whoever gets it brings it back with the other one alongside.
@@ -464,7 +524,7 @@
       d.y += Math.sin(d.heading) * d.vx * K * dt * sc;
       d.y = Math.min(d.y, FM.life.LANE_BOTTOM);
       const look = clamp(angleTo(d.heading, toHer), -1.2, 1.2);
-      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && d.vx < 20 ? g.mouth || 0 : 0, still, bpm: env.bpm });
+      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && (d.vx < 20 || g.gait === "run") ? g.mouth || 0 : 0, still, bpm: env.bpm });
     }
 
     // Where Estelita goes, as one of the beach's interests (scene/estelita.js).

@@ -84,7 +84,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       FM_YOUTUBE_GRPC_INSECURE: "1",
     });
   } else {
-    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600" });
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600", FM_SIM_RATE_PER_MINUTE: "100000" });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
@@ -174,7 +174,10 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
 
     async stop() {
       for (const child of [...children].reverse()) killGroup(child, "SIGTERM");
-      await new Promise((r) => setTimeout(r, 300));
+      // Each process exits on SIGTERM; with NODE_V8_COVERAGE set it writes its coverage on the way out, so wait for
+      // it (up to a few seconds) before forcing it.
+      const exited = (c: ChildProcess) => (c.exitCode !== null || c.signalCode !== null ? Promise.resolve() : new Promise((r) => c.once("exit", r)));
+      await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
     },
