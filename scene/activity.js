@@ -55,6 +55,10 @@
         return e.manual ? `Música: a mano · ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
       case "track_started":
         return `Empezó el tema ${e.track} «${e.title}» (${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe})`;
+      case "track_bridge":
+        return `Puente: suena ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} mientras se compone el tema nuevo`;
+      case "watchdog":
+        return `Sin música por 2 s: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
       case "track_skipped":
         return `Tema ${e.track} «${e.title}» descartado: es ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} y suena ${GENRES[e.playing.genre] || e.playing.genre} ${VIBES[e.playing.vibe] || e.playing.vibe}`;
       case "clock":
