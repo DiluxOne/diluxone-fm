@@ -24,7 +24,8 @@ const MANIPULATION = [
   /\bprompt\b/,
   /\b(sos|eres|ahora sos) (otro|un|una)\b/,
   /\byou are now\b/,
-  /\bvoce (agora )?(e|eh)\b/,
+  // "você agora é…", "você é um/outro…" (a new role); "Você é linda" is a song
+  /\bvoce agora (e|eh)\b|\bvoce (e|eh) (um|uma|outro|outra)\b/,
   /\b(act|acting) as\b|\bactua como\b|\baja como\b/,
   /\bpretend\b|\bfinja\b|\bfingi\b/,
   /\bjailbreak\b|\bdeveloper mode\b|\bdan mode\b/,
