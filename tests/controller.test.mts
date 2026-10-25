@@ -5,8 +5,9 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORT = 18_791;
+const PORTS = await freePorts(4);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
@@ -21,9 +22,9 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
 
 test("dev controls: weather override, round settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
-    const scene = await listen(PORT);
+    const scene = await listen(PORTS[0]);
     await settle();
 
     controller.setWeather({ temperature: 28, description: "despejado" });
@@ -33,7 +34,7 @@ test("dev controls: weather override, round settings and messages to the scene",
     assert.deepEqual(scene.messages.at(-1), { type: "dev", command: "life", kind: "dog" });
 
     // A scene that connects later gets the override too.
-    const late = await listen(PORT);
+    const late = await listen(PORTS[0]);
     await settle();
     assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado", forced: true });
 
@@ -75,7 +76,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
             chat_reply: "Ganaron las olas.",
           },
         };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[1], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
 
@@ -93,7 +94,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     assert.equal(controller.runner.mode, "autopilot");
     assert.notDeepEqual(controller.runner.snapshot(), initial.snapshot);
 
-    const scene = await listen(PORT + 1);
+    const scene = await listen(PORTS[1]);
     await settle();
     controller.reset();
     await settle();
@@ -143,11 +144,11 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
       chat_reply: null,
     },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS });
   try {
     await settle();
     assert.equal(asked.length, 1, "a sheet for the first track");
-    const scene = await listen(PORT + 2);
+    const scene = await listen(PORTS[2]);
     await settle();
     const first = scene.messages.find((m) => m.type === "track_sheet");
     assert.ok(first, "a scene that connects gets the current sheet");
@@ -195,9 +196,9 @@ test("control center settings apply live: Claude off, overrides, round length an
   };
   const settings = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, usage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, usage });
   try {
-    const scene = await listen(PORT + 2);
+    const scene = await listen(PORTS[2]);
     await settle();
     const brainEvents: any[] = [];
     controller.on("brain", (s) => brainEvents.push(s));
@@ -240,9 +241,9 @@ test("control center settings apply live: Claude off, overrides, round length an
 test("a visit by hand joins the line, plays on the beach and is counted in the summary", async () => {
   const chat = new SimulatedChat();
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 3, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", usage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", usage });
   try {
-    const scene = await listen(PORT + 3);
+    const scene = await listen(PORTS[3]);
     await settle();
     const lines: any[] = [];
     controller.on("visits", (line) => lines.push(line));
@@ -276,7 +277,7 @@ test("every round goes to storage with its security events; the reply cap and pr
     decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: "hola" },
   });
   const settings = new SettingsStore({ defaults: { rounds: { repliesPerDay: 1 } } });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 18_771, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage });
   try {
     await settle();
     // Pruned at start.
