@@ -19,6 +19,8 @@ export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
 
 export type Retention = { roundsDays: number; securityDays: number; auditDays: number };
+// YouTube API Services: anything derived from the chat is kept at most 30 days, whatever the rounds window.
+export const CHAT_DERIVED_DAYS = 30;
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
 const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
@@ -323,14 +325,19 @@ export class Storage {
 
   // ---- retention, size and backups -------------------------------------------------------------------
 
-  // Deletes what is older than each window (whole Argentina days), gives the space back, and returns how many rows went.
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number } {
+  // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
+  // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
+  // and returns how many rows went (and how many lost their labels).
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
       rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
       security: this.security.deleteBefore(cutoff(retention.securityDays)),
       audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+      labels:
+        this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
+        this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
     };
     maintain(this.db);
     return removed;
