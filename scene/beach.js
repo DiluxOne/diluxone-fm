@@ -104,6 +104,9 @@
   // The sky's share of the weather (scene/sky-weather.js sets it): cloud cover and wind 0..1, windX -1..1 (screen
   // drift), moon phase 0..1 (0 new, 0.5 full). Defaults: a few clouds, a breeze, full moon.
   const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5 };
+  const cloudX = CLOUDS.map(([x0]) => x0);
+  let cloudDrift = 0.25 + sky.wind * 1.1;
+  let cloudClock = null;
   function setWeather(v) {
     if (!v) return;
     sky.cloud = v.cloud;
@@ -192,11 +195,16 @@
     // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed).
     ctx.fillStyle = rgba("#ffffff", (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud));
     const shown = Math.round(2 + sky.cloud * (CLOUDS.length - 2));
-    const drift = (0.4 + sky.wind * 5) * (sky.windX < -0.15 ? -1 : 1);
+    // Positions advance frame by frame, so a change in the wind changes the pace without making clouds jump.
+    const dt = cloudClock === null ? 0 : Math.min(Math.max(t - cloudClock, 0), 250);
+    cloudClock = t;
+    const target = (0.25 + sky.wind * 1.1) * (sky.windX < -0.15 ? -1 : 1);
+    cloudDrift += (target - cloudDrift) * Math.min(1, dt / 8000);
+    const span = W + 300;
     for (let i = 0; i < shown; i++) {
-      const [x0, y, width, speed] = CLOUDS[i];
-      const span = W + 300;
-      const x = ((((x0 + t * speed * drift) % span) + span) % span) - 150;
+      const [, y, width, speed] = CLOUDS[i];
+      cloudX[i] = (((cloudX[i] + dt * speed * cloudDrift) % span) + span) % span;
+      const x = cloudX[i] - 150;
       ctx.beginPath();
       ctx.ellipse(x, y, width, width * 0.16, 0, 0, Math.PI * 2);
       ctx.ellipse(x + width * 0.35, y - width * 0.09, width * 0.45, width * 0.15, 0, 0, Math.PI * 2);
