@@ -81,6 +81,16 @@
     cowbell: -21, cowbellMuted: -19, clap: -13, shakerDown: -20, shakerUp: -20, tambourine: -19, cajonBass: -9, cajonSlap: -11,
   };
 
+  // A one-voice synth needs each start strictly after the last: two parts on the same instant (a hat and a foot
+  // hat on the same stand-in) would throw and cut the rest of the step.
+  const lastStart = new WeakMap();
+  function later(node, t) {
+    const last = lastStart.get(node) ?? -1;
+    const at = t <= last ? last + 0.001 : t;
+    lastStart.set(node, at);
+    return at;
+  }
+
   // A pitched voice that uses its samples once they are loaded and its synth until then.
   function pitchedVoice(c, name, makeSynth, options) {
     let synth = null;
@@ -253,11 +263,11 @@
 
     return {
       kick(t, v, note) {
-        kick.triggerAttackRelease(note || "C1", "8n", t, v);
+        kick.triggerAttackRelease(note || "C1", "8n", later(kick, t), v);
       },
       hit(name, t, v) {
-        if (name === "brush") return stand.brush().triggerAttackRelease(0.1, t, v);
-        if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, t, v);
+        if (name === "brush") return stand.brush().triggerAttackRelease(0.1, later(stand.brush(), t), v);
+        if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, later(stand.crackle(), t), v);
         if (!samplers[name]) {
           const buffer = c.bank.hit(name);
           if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4, volume: HIT_VOLUME[name] ?? -14 })).connect(out);
@@ -265,14 +275,14 @@
         if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
         const f = FALLBACK[name];
         if (!f) return;
-        if (f === "drum" || f === "bombo" || f === "timbal") return stand[f]().triggerAttackRelease(DRUM_PITCH[name], "16n", t, v);
-        if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, t, v);
+        if (f === "drum" || f === "bombo" || f === "timbal") return stand[f]().triggerAttackRelease(DRUM_PITCH[name], "16n", later(stand[f](), t), v);
+        if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, later(stand.click(), t), v);
         if (f === "guiro") {
           const ticks = name === "guiroLong" ? 6 : name === "guira" ? 3 : 2;
-          for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, t + i * 0.018, v);
+          for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, later(stand.guiro(), t + i * 0.018), v);
           return;
         }
-        stand[f]().triggerAttackRelease(f === "crash" ? 0.5 : 0.05, t, v);
+        stand[f]().triggerAttackRelease(f === "crash" ? 0.5 : 0.05, later(stand[f](), t), v);
       },
     };
   }
@@ -571,14 +581,16 @@
         send.gain.setTargetAtTime(V.reverb, time, seconds / 3);
       },
       fadeIn(seconds, onStart) {
-        transport.scheduleOnce((time) => {
-          if (fading) return;
-          fader.gain.linearRampTo(1, seconds, time);
-          delay.gain.linearRampTo(0.3, seconds, time);
-          // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
-          // pauses, and drops late callbacks, so the "it started" line would never come.
-          if (onStart) setTimeout(onStart, Math.max(0, (time - Tone.now()) * 1000));
-        }, "@1m");
+        // From the next bar line, scheduled on the audio clock itself: no transport callback has to arrive for the
+        // track to come in (one that never did was silence). Within a bar and a half, whatever the tempo does.
+        const now = Tone.now();
+        let at = transport.nextSubdivision("1m");
+        if (!(at > now) || at - now > barSeconds(transport.bpm.value) * 1.5) at = now + 0.05;
+        fader.gain.linearRampTo(1, seconds, at);
+        delay.gain.linearRampTo(0.3, seconds, at);
+        // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
+        // pauses, and drops late callbacks, so the "it started" line would never come.
+        if (onStart) setTimeout(() => fading || onStart(), (at - now) * 1000);
       },
       fadeOutAndDispose(seconds) {
         fading = true;
@@ -611,6 +623,8 @@
       const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
       const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
       const level = new Tone.Gain(0.68).connect(soften); // the music's level; the sea keeps its own
+      const meter = new Tone.Meter({ smoothing: 0.5 });
+      level.connect(meter);
       const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(level);
       const bus = new Tone.Gain(1).connect(glue);
       const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: 1 }).connect(glue);
@@ -632,7 +646,7 @@
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
-      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank };
+      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter };
       if (pending) play(pending, 1, pendingStart);
     }
 
@@ -652,14 +666,26 @@
 
     // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time, from now:
     // overlapping ramps on the transport's tempo corrupt its tick timeline.
+    // One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
+    // the bar line a new track waits for never comes (silence). A change during a ramp waits for it to end.
     let tempo = music.bpm;
+    let rampEnds = 0;
+    let rampLater = null;
+    const RAMP_SECONDS = 4;
     function rampTempo() {
       if (!graph || !engine) return;
       // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
       const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0));
       if (target === tempo) return;
+      const now = graph.Tone.now();
+      if (now < rampEnds) {
+        clearTimeout(rampLater);
+        rampLater = setTimeout(rampTempo, (rampEnds - now) * 1000 + 20);
+        return;
+      }
       tempo = target;
-      graph.transport.bpm.rampTo(target, 4);
+      rampEnds = now + RAMP_SECONDS;
+      graph.transport.bpm.rampTo(target, RAMP_SECONDS, now);
     }
 
     return {
@@ -673,6 +699,8 @@
       running() {
         return Boolean(root.Tone) && root.Tone.getContext().state === "running";
       },
+      // How loud the music is right now (dBFS, the sea apart), for the watchdog.
+      level: () => (graph ? graph.meter.getValue() : -Infinity),
       // A new track: crossfades on the next bar into the sheet; onStart runs when it really starts.
       playSheet(sheet, onStart) {
         play(sheet, 2, onStart);

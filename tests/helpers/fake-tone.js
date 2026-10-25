@@ -65,8 +65,9 @@ function createFakeTone() {
       return onces.length;
     },
     clear() {},
+    nextSubdivision: () => 0.05,
   };
-  const TYPES = ["Gain", "Filter", "Tremolo", "FMSynth", "Synth", "PolySynth", "PluckSynth", "Panner", "NoiseSynth", "Chorus", "Distortion", "Vibrato", "MonoSynth", "MembraneSynth", "Sampler", "FeedbackDelay", "Limiter", "Compressor", "Reverb", "Noise", "ToneAudioBuffer"];
+  const TYPES = ["Gain", "Filter", "Tremolo", "FMSynth", "Synth", "PolySynth", "PluckSynth", "Panner", "NoiseSynth", "Chorus", "Distortion", "Vibrato", "MonoSynth", "MembraneSynth", "Sampler", "FeedbackDelay", "Limiter", "Compressor", "Reverb", "Noise", "ToneAudioBuffer", "Meter"];
   const Tone = Object.fromEntries(TYPES.map((t) => [t, make(t)]));
   Object.assign(Tone, {
     getTransport: () => transport,

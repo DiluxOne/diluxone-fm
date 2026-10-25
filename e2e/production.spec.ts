@@ -217,6 +217,7 @@ test("production refuses the development operations", async ({ browser }) => {
   await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
   await expect(page.locator("#stage")).toHaveAttribute("data-dev", "false");
   await expect(page.locator("#panel")).toBeHidden();
+  expect(await page.evaluate(() => "debug" in (window as any).FM)).toBe(false); // no FM.debug in production
   await page.close();
 
   // npm run control refuses an environment that says development.
