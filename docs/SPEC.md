@@ -528,6 +528,15 @@ Everything that can be computed is: the pre-classifier (`controller/understand.t
 - As messages arrive the runner emits `tally` with the likely genre and vibe and its share of the music votes, for the composer to start on the likely track before the round ends.
 - The brain resolves an artist, song or style we don't have to the closest genre and names it as `uncovered` (`{ kind, name, mapped_to, votes }` in the report, no authors).
 
+### 6.0b Measuring it (`npm run eval:understanding`)
+
+`controller/eval-understanding.ts` runs a dataset of chat messages as Argentine and Uruguayan viewers write them, through the pre-classifier and through real rounds on each engine (Haiku by default, with a spend cap). Each case starts from a state where the expected change shows. Each case says what a sensible DJ would understand: intents, genre/vibe/tempo direction, artist profile, scene changes, the visit's kind, name and look, the drop reason. Ambiguous cases list acceptable alternatives. Rounds of several messages are cases too. Two sets:
+
+- `tests/understanding/cases.jsonl`: 1000+ cases from `scripts/build-understanding-cases.mjs`, the set the classifier is tuned on.
+- `tests/understanding/holdout.jsonl`: from `scripts/build-understanding-holdout.mjs`, written apart and never used for tuning. It is the honest number.
+
+Scored per field (exact match, plus missing and extra intents), with the worst failures. For the brain, "nothing changes" counts for chatter, greetings, questions and drops. Results go to `FM_DATA_DIR/eval/<set>-<time>.json` and a Spanish `.md` (also `--report-dir`). Target: ≥ 95 % of the non-ambiguous cases.
+
 ### 6.1 Round input (brain stdin)
 
 ```json
