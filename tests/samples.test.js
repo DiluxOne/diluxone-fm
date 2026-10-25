@@ -49,7 +49,7 @@ test("every sample is CC0, from a library pinned to a commit, with matching chec
 test("everything the scene loads is in the inventory", () => {
   const sandbox = {};
   sandbox.self = sandbox;
-  vm.runInNewContext(fs.readFileSync(path.join(DIR, "samples.js"), "utf8"), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(DIR, "samples.js"), "utf8"), sandbox, { filename: path.join(DIR, "samples.js") });
   const map = sandbox.FM.samples;
   const loaded = [
     ...Object.values(map.pitched).flatMap((notes) => Object.values(notes)),
@@ -64,7 +64,7 @@ test("everything the scene loads is in the inventory", () => {
 test("the kits and the basses have velocity layers and round robins", () => {
   const sandbox = {};
   sandbox.self = sandbox;
-  vm.runInNewContext(fs.readFileSync(path.join(DIR, "samples.js"), "utf8"), sandbox);
+  vm.runInNewContext(fs.readFileSync(path.join(DIR, "samples.js"), "utf8"), sandbox, { filename: path.join(DIR, "samples.js") });
   const { kits, layered } = sandbox.FM.samples;
   for (const lane of ["kick", "snare", "rim", "hat", "hatOpen", "hatPedal", "ride", "crash"]) {
     const layers = kits.studio[lane];

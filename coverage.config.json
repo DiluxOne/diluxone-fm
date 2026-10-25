@@ -1,0 +1,7 @@
+{
+  "about": "What scripts/coverage-report.mjs measures and the gate it applies. Every file under include counts, loaded by a test or not. While enforce is false the gate only reports; flip it to true (CI then fails under target) once the milestone gets there.",
+  "include": ["controller/**/*.ts", "scene/**/*.js", "simulator/**/*.js"],
+  "exclude": ["scene/vendor/**", "scene/genre-data.js"],
+  "target": { "lines": 90, "branches": 90 },
+  "enforce": false
+}

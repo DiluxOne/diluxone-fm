@@ -12,7 +12,7 @@
 // On the home page (and Laboratorio), at every size, the keyboard reaches every visible control.
 // Problems already filed are listed in ux-known.json: they show as "known issue" annotations instead of failures.
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "./fixtures";
 import known from "./ux-known.json";
 import { startStack, type Mode, type Stack } from "./stack";
 
