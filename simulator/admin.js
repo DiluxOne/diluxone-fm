@@ -1053,6 +1053,7 @@
       renderUsageToday();
       loadAccount();
     },
+    mensajes: () => window.FMScreenMessages && window.FMScreenMessages.load(),
     moderacion: loadStrikes,
     pedidos: renderPedidos,
     seguridad: () => loadSecurity(securityPage),
@@ -1096,6 +1097,7 @@
     ui.split($("monitor-split"), "monitor");
     setupClaude();
     setupScreenAndModeration();
+    window.FMScreenMessages.init(app);
     setupPedidos();
     setupSecurity();
     setupRounds();

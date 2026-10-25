@@ -175,3 +175,78 @@ test("Estelita greeting the audience takes the strip right away, for a few secon
   assert.equal(s.current(10_900).kind, "visit");
   assert.notEqual((s.current(11_100) || {}).kind, "visit");
 });
+
+// #145: the rotating messages come from the control center's list (scene/strip-messages.js).
+const stripMessages = require("../scene/strip-messages.js");
+const item = (id, over = {}) => ({ id, kind: "custom", enabled: true, texts: [`text ${id}`], everySec: 60, showSec: 5, ...over });
+const starts = (strip, from, seconds) => {
+  const out = [];
+  let last = null;
+  for (let s = 0; s <= seconds; s++) {
+    const c = strip.current(from + s * 1000);
+    if (c && c.since !== last) out.push({ at: s, text: c.text, ms: c.until - c.since });
+    last = c ? c.since : null;
+  }
+  return out;
+};
+
+test("the AI disclosure is in the defaults: about every 5 minutes, 8 seconds each", () => {
+  const strip = ticker.createStrip({ start: T0, tips });
+  strip.setMessages(stripMessages.defaults(), T0);
+  const ai = starts(strip, T0, 20 * 60).filter((s) => s.text.includes("inteligencia artificial"));
+  assert.ok(ai.length >= 3 && ai.length <= 5, `shown ${ai.length} times in 20 minutes`);
+  assert.ok(ai.every((s) => s.ms === 8000));
+  for (let i = 1; i < ai.length; i++) assert.ok(Math.abs(ai[i].at - ai[i - 1].at - 300) <= 20, `gap ${ai[i].at - ai[i - 1].at} s`);
+});
+
+test("each message follows its own interval and duration", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([item("a", { everySec: 60, showSec: 5 }), item("b", { everySec: 300, showSec: 20 })], T0);
+  const seen = starts(strip, T0, 10 * 60);
+  const a = seen.filter((s) => s.text === "text a");
+  const b = seen.filter((s) => s.text === "text b");
+  assert.ok(a.length >= 8 && b.length >= 2 && b.length <= 3, `${a.length} a, ${b.length} b`);
+  assert.ok(a.every((s) => s.ms === 5000) && b.every((s) => s.ms === 20_000));
+  assert.ok(a.length > b.length * 2, "the frequent one comes more often");
+});
+
+test("a disabled message never shows; turning it off ends one on screen", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([item("a", { enabled: false })], T0);
+  assert.equal(starts(strip, T0, 300).length, 0);
+  strip.setMessages([item("a", { everySec: 10, showSec: 60 })], T0 + 400_000);
+  const on = starts(strip, T0 + 400_000, 30);
+  assert.ok(on.length);
+  strip.setMessages([item("a", { enabled: false })], T0 + 430_000);
+  assert.equal(strip.current(T0 + 431_000), null);
+});
+
+test("the tips item rotates through its texts; editing a text shows the new one", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([item("tips", { kind: "tips", texts: ["uno", "dos", "tres"], everySec: 20, showSec: 5 })], T0);
+  assert.deepEqual(starts(strip, T0, 110).map((s) => s.text), ["uno", "dos", "tres", "uno", "dos", "tres"]);
+  strip.setMessages([item("tips", { kind: "tips", texts: ["nuevo"], everySec: 20, showSec: 5 })], T0 + 200_000);
+  assert.equal(starts(strip, T0 + 200_000, 30)[0].text, "nuevo");
+});
+
+test("a new or faster message shows soon after an edit, and the others keep their timers", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([item("a", { everySec: 600 })], T0);
+  starts(strip, T0, 30); // a has been shown once
+  const now = T0 + 120_000;
+  strip.setMessages([item("a", { everySec: 600 }), item("b", { everySec: 600 })], now);
+  const seen = starts(strip, now, 20);
+  assert.deepEqual(seen.map((s) => s.text), ["text b"], "only the new one, within seconds");
+});
+
+test("the nap note follows its own on/off, text and timing", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 60 * 60_000 });
+  strip.setMessages([item("nap", { kind: "nap", texts: ["Siesta de Estelita"], everySec: 90, showSec: 4 })], T0);
+  strip.nap(true, T0);
+  assert.equal(strip.current(T0 + 1000).text, "Siesta de Estelita");
+  assert.equal(strip.current(T0 + 1000).until - strip.current(T0 + 1000).since, 4000);
+  const again = starts(strip, T0, 600).filter((s) => s.text === "Siesta de Estelita");
+  assert.ok(again.length >= 5, String(again.length));
+  strip.setMessages([item("nap", { kind: "nap", enabled: false })], T0 + 600_000);
+  assert.ok(starts(strip, T0 + 601_000, 600).length === 0, "off: no more nap notes");
+});

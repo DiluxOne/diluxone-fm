@@ -84,6 +84,45 @@ test("greetings and the on-screen categories follow the control center", async (
   await stack.post("/api/settings", { onScreen: { greetings: true, dedications: false } });
 });
 
+test("Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults", async ({ browser }) => {
+  const admin = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await admin.goto(`${stack.controlUrl}/#/mensajes`);
+    const ai = admin.locator('[data-msg-id="ai"]');
+    await expect(ai.locator('[data-field="text"]')).toHaveValue(/inteligencia artificial en tiempo real/);
+    await expect(ai.locator('[data-field="enabled"]')).toBeChecked();
+    // New text, every 10 seconds, 6 seconds on screen.
+    await ai.locator('[data-field="text"]').fill("Música hecha con IA, en vivo");
+    await ai.locator('[data-field="everySec-unit"]').selectOption("s");
+    await ai.locator('[data-field="everySec"]').fill("10");
+    await ai.locator('[data-field="showSec-unit"]').selectOption("s");
+    await ai.locator('[data-field="showSec"]').fill("6");
+    // A promotion is refused by the server and nothing changes on the page.
+    await admin.locator("#sm-add").click();
+    await admin.locator('[data-msg-id^="custom-"] [data-field="text"]').fill("Suscribite al canal");
+    await admin.locator("#sm-save").click();
+    await expect(admin.locator("#toasts")).toContainText("promotes");
+    await admin.locator('[data-msg-id^="custom-"] [data-action="delete"]').click();
+    await admin.locator("#sm-save").click();
+    await expect(admin.locator("#sm-saved")).toContainText("Guardado");
+    // Tracks and rounds take the strip first; the message comes in a gap.
+    const seen = new Set<string>();
+    await expect
+      .poll(async () => (seen.add(await scene.locator("#strip-text").innerText()), [...seen].join(" / ")), { timeout: 60_000 })
+      .toContain("Música hecha con IA, en vivo");
+    await expect(scene.locator("#strip")).toHaveClass(/\bon\b/);
+
+    // "Restaurar valores por defecto" brings the factory text and timing back.
+    admin.on("dialog", (dialog) => dialog.accept());
+    await admin.locator("#sm-reset").click();
+    await expect(ai.locator('[data-field="text"]')).toHaveValue(/inteligencia artificial en tiempo real/);
+    const saved = await stack.hello();
+    expect(saved.settings.screenMessages.items[0]).toMatchObject({ id: "ai", enabled: true, everySec: 300, showSec: 8 });
+  } finally {
+    await admin.close();
+  }
+});
+
 test("a viewer asks to visit Estelita: the visit queues and plays on the beach", async () => {
   test.skip(REAL_BRAIN, "visits are the brain's call");
   await stack.chat([{ author: "@ana_cba", text: "quiero jugar con Estelita, soy Ana" }]);

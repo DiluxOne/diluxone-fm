@@ -7,6 +7,7 @@
   else (root.FM = root.FM || {}).ticker = mod;
 })(typeof self !== "undefined" ? self : this, function () {
   // "visit": Estelita greeting the whole audience, shown while it happens.
+  const NAP_TEXT = "Estelita está de siesta · la radio sigue sola";
   const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000 };
 
@@ -26,15 +27,19 @@
     let current = null;
     let queue = [];
     let lastEnd = o.start - o.gapMs;
-    let nextTipAt = o.start + o.firstTipMs;
-    let tipIndex = 0;
     let napOn = false;
-    let nextNapAt = 0;
+    // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
+    // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
+    let rotation = [
+      { id: "tips", pick: o.tips, idx: 0, enabled: true, everyMs: o.tipEveryMs, showMs: o.tipMs, nextAt: o.start + o.firstTipMs },
+    ];
+    const nap = { text: NAP_TEXT, enabled: true, everyMs: o.napEveryMs, showMs: o.napMs, nextAt: 0 };
 
     function show(item, now, ms) {
-      current = { kind: item.kind, text: item.text, since: now, until: now + ms };
+      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }) };
     }
-    const duration = (kind) => ({ tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs })[kind];
+    const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs }[item.kind];
+    const textOf = (r) => (r.pick ? r.pick(r.idx++) : r.texts[r.idx++ % r.texts.length]);
 
     function step(now) {
       if (current && now >= current.until) {
@@ -46,21 +51,23 @@
       if (queue.length) {
         queue.sort((a, b) => PRIORITY[b.kind] - PRIORITY[a.kind] || a.at - b.at);
         const item = queue.shift();
-        show(item, now, duration(item.kind));
-      } else if (napOn && now >= nextNapAt) {
-        show({ kind: "nap", text: "Estelita está de siesta · la radio sigue sola" }, now, o.napMs);
-        nextNapAt = now + o.napEveryMs;
-      } else if (now >= nextTipAt) {
-        show({ kind: "tip", text: o.tips(tipIndex++) }, now, o.tipMs);
-        nextTipAt = now + o.tipEveryMs;
+        show(item, now, duration(item));
+      } else if (napOn && nap.enabled && now >= nap.nextAt) {
+        show({ kind: "nap", text: nap.text }, now, nap.showMs);
+        nap.nextAt = now + nap.everyMs;
+      } else {
+        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && (r.pick || r.texts.length)).sort((a, b) => a.nextAt - b.nextAt)[0];
+        if (!due) return;
+        show({ kind: "tip", text: textOf(due), id: due.id }, now, due.showMs);
+        due.nextAt = now + due.everyMs;
       }
     }
 
-    function push(kind, text, now) {
+    function push(kind, text, now, ms) {
       step(now);
-      const item = { kind, text, at: now };
+      const item = { kind, text, at: now, ...(ms && { ms }) };
       if (current && PRIORITY[kind] > PRIORITY[current.kind]) {
-        show(item, now, duration(kind));
+        show(item, now, duration(item));
         return;
       }
       queue = queue.filter((q) => q.kind !== kind);
@@ -82,12 +89,35 @@
         if (on === napOn) return;
         napOn = on;
         if (on) {
-          nextNapAt = now + o.napEveryMs;
-          push("nap", "Estelita está de siesta · la radio sigue sola", now);
+          nap.nextAt = now + nap.everyMs;
+          if (nap.enabled) push("nap", nap.text, now, nap.showMs);
         } else {
           queue = queue.filter((q) => q.kind !== "nap");
           if (current && current.kind === "nap") current.until = Math.min(current.until, now);
         }
+      },
+      // The rotating messages as the control center holds them (scene/strip-messages.js): each item has
+      // { id, kind, enabled, texts, everySec, showSec }. Timers of the ones that were already there are kept.
+      setMessages(items, now) {
+        const before = new Map(rotation.map((r) => [r.id, r]));
+        let fresh = 0;
+        rotation = [];
+        for (const m of items) {
+          const everyMs = m.everySec * 1000;
+          if (m.kind === "nap") {
+            Object.assign(nap, { text: m.texts[0] || NAP_TEXT, enabled: m.enabled, everyMs, showMs: m.showSec * 1000 });
+            nap.nextAt = Math.min(nap.nextAt, now + everyMs);
+            continue;
+          }
+          const old = before.get(m.id);
+          const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
+          rotation.push({
+            id: m.id, texts: m.texts, idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
+            nextAt: Math.min(old ? old.nextAt : first, now + everyMs),
+          });
+        }
+        const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled));
+        if (gone) current.until = Math.min(current.until, now);
       },
       clear() {
         current = null;

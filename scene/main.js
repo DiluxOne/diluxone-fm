@@ -186,6 +186,8 @@
       exposeDebug();
       syncMute();
       reportControl();
+    } else if (m.type === "messages") {
+      overlay.messages(m.items);
     } else if (m.type === "status") {
       state.mode = m.mode;
       state.lastAutopilot = "";

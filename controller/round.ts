@@ -1,5 +1,6 @@
 // A round (docs/SPEC.md 4.4 and 6): gather the chat, split the greetings, filter, ask the brain,
 // validate, apply to the scene and reply once.
+import type { ScreenMessage } from "./screen-messages.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
 import genres from "../scene/genres.js";
@@ -58,6 +59,7 @@ export type SceneStatus = Mode | "off";
 export type SceneMessage =
   | { type: "round"; round: number; scene: Scene; music: Music; screen: string }
   | { type: "greetings"; items: { author: string; text: string }[] }
+  | { type: "messages"; items: ScreenMessage[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }

@@ -177,6 +177,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (send) => {
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
+      send({ type: "messages", items: current.screenMessages.items });
       for (const message of runner.snapshot()) send(message);
       // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
       if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
@@ -379,6 +380,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const { maxPerHour: _c, repliesPerDay: _d, ...timingBefore } = before.rounds;
     if (JSON.stringify(timing) !== JSON.stringify(timingBefore) && !running) schedule();
     checkBrain();
+    if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     events.emit("settings", next);
   });
 
