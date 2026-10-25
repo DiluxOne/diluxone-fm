@@ -42,6 +42,7 @@
     night: { person: [150, 320], dog: [240, 480], gulls: null, sanderlings: null },
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
+  const LEASH_M = 1.8; // a leash, in meters
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
@@ -587,6 +588,7 @@
       speed *= aligned * aligned;
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
       if (speed > 0) speed *= giveWay(p, dt, t, env, dogInfo, withHer);
+      speed = leashed(p, speed);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
       p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
@@ -965,6 +967,20 @@
       ctx.restore();
     }
 
+    // ---- leashes ------------------------------------------------------------------------------------------
+
+    // A leash is a rope of LEASH_M, and it is the person who keeps it so: walking on, they slow down as it
+    // tightens and stop when it is taut with the dog behind them (stopped to sniff, or stopped short of someone),
+    // until it catches up. The dog is never pulled backward.
+    function leashed(p, speed) {
+      const d = entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p);
+      if (!d || speed <= 0) return speed;
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      if ((b.X - a.X) * p.dir > 0.3) return speed; // the dog is ahead: walking on only slackens the leash
+      return speed * clamp((LEASH_M - 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
+    }
+
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
     // she takes little room, so the footprints stay apart).
     function greetSpot(p, meters) {
@@ -995,9 +1011,11 @@
         speed = clamp(o.vx + gapUnits * 1.6, 0, o.speed * 1.8);
         d.dir = o.dir;
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
-        setRow(d, lerp(d.y || d.lane, d.lane, 1 - Math.exp(-dt * 2)));
+        setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
         d.sniff = o.vx < 5;
-        if (speed > 0) speed *= giveWay(d, dt, t, env, dogInfo, false);
+        // It steps round whoever is in its way (giveWay's avoidY) but never stops the pair: if it did, its person
+        // would wait for it forever.
+        giveWay(d, dt, t, env, dogInfo, false);
         if (o.gone) d.gone = true;
       } else {
         // Loose: if Estelita is awake and close, stop to meet her at sniffing distance for a moment.
@@ -1532,7 +1550,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS,
+    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.
