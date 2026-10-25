@@ -12,6 +12,7 @@
     "fake-round": "node scripts/fake-round.js",
     "vendor": "node scripts/vendor.js",
     "test": "node --test \"tests/**/*.test.{js,mts}\"",
+    "e2e": "playwright test",
     "dev": "node controller/simulate.ts",
     "control": "node controller/control.ts",
     "bench:brain": "node controller/bench.ts"
@@ -23,6 +24,8 @@
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.1",
     "tone": "15.1.22"
   },
   "allowScripts": {

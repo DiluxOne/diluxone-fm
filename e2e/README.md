@@ -1,0 +1,41 @@
+# End-to-end suite
+
+`npm run e2e` boots the whole radio on an emulated YouTube stream and drives it from a real Chromium with Playwright. It runs on every pull request and on `main` (`.github/workflows/ci.yml`), which uploads the HTML report and the screenshots as the `playwright-report` artifact.
+
+## What runs
+
+- **Production** (`production.spec.ts`): `npm run control`, exactly as on the VM, wired to the fake YouTube (`tests/fake-youtube/server.mjs`).
+  - Viewers post → a round → the scene changes → the bot answers on YouTube, and its own reply is not counted back.
+  - Greetings and on-screen categories follow the control center.
+  - A visit to Estelita queues and plays.
+  - Claude off by schedule → no brain calls.
+  - Three failures or a usage limit → autopilot, and a good round takes it back.
+  - Injection and links are filtered and counted.
+  - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says they should be filtered before the brain and recorded (#55).
+  - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
+  - An expired token and server errors don't lose messages; quota exhausted shows in the control center while the scene keeps going.
+- **Development** (`development.spec.ts`): `npm run dev`.
+  - Emulated chat → round → reply in the chat column.
+  - Brain down by hand → autopilot and back.
+  - A visit by hand.
+  - A fresh-stream reset keeps the settings.
+  - The "Ronda ahora" button.
+- **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. For every tab it checks:
+  - no sideways page scroll, nothing clipped or off the right edge;
+  - the panel scrolls to its end;
+  - axe-core finds no serious or critical issue;
+  - the Tab key reaches every visible control.
+
+  It saves a full-page screenshot of every tab. It relies only on roles (`tablist`, `tab`, `tabpanel`), so a redesign keeps it working. Known issues waiting for a fix are listed in `ux-known.json` with their issue: they are reported, not failed, and a new one fails.
+
+## The stack
+
+`stack.ts` starts the fake YouTube, the controller and the control center on ports of their own (from `FM_E2E_PORT_BASE`, 8400 by default) with a temporary data directory, and stops them after the spec.
+
+The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
+
+## The brain
+
+By default the brain is `e2e/bin/claude`, a deterministic stand-in placed first on `PATH`. The controller spawns it with the same flags and clean environment as the real CLI. It answers from keyword rules within the validation limits. It reads its mode (`ok`, `fail`, `usage-limit`) from `$CLAUDE_CONFIG_DIR/mode` and logs every input to `calls.jsonl`, so tests can count brain calls.
+
+`FM_E2E_REAL_BRAIN=1 npm run e2e` uses the real `claude` with your logged-in subscription instead. Scenarios that need a deterministic answer are skipped, and timeouts are longer.
