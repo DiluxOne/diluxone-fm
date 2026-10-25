@@ -18,7 +18,7 @@
             "type": "integer",
             "minimum": 0
           },
-          "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"] },
+          "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"] },
           "vibe": { "enum": ["chill", "upbeat", "night"] },
           "bpm": { "enum": ["up", "down"] },
           "waves": { "enum": ["up", "down"] },

@@ -33,6 +33,35 @@ test("artists and songs map to a genre we play, with triggers for everyday words
   assert.deepEqual(read("soy rodrigo y quiero saludarla").visit, { kind: "greet", name: "Rodrigo" }); // a name, not the artist
 });
 
+test("rock, pop, cuarteto and folklore are genres of their own", () => {
+  const genre = (t: string) => understand(t).music?.genre;
+  for (const t of ["rock", "rockcito!!", "algo rockero", "rock nacional porfa", "un rocanrol", "rock and roll 🤘", "some rock please"]) assert.equal(genre(t), "rock", t);
+  for (const t of ["pop", "algo popero", "pop latino", "synth pop", "pop en español"]) assert.equal(genre(t), "pop", t);
+  for (const t of ["cuarteto", "un cuartetazo", "cuartetero", "tunga tunga!!"]) assert.equal(genre(t), "cuarteto", t);
+  for (const t of ["folklore", "folclore", "una chacarera", "malambo!!", "argentine folk"]) assert.equal(genre(t), "chacarera", t);
+  for (const t of ["zamba", "una zambita"]) assert.equal(genre(t), "zamba", t);
+  assert.deepEqual(read("un rock tranqui"), { intents: ["music"], music: { genre: "rock", vibe: "chill" } });
+  // A real genre is not off the catalog: nothing to log as uncovered.
+  assert.equal(understand("rock nacional").offCatalog, undefined);
+  assert.equal(understand("un cuarteto").offCatalog, undefined);
+  // Heavier styles still play as rock, and are logged as what they were.
+  assert.deepEqual([understand("metal!!!").music?.genre, understand("metal!!!").offCatalog], ["rock", "rock_barrial"]);
+  // "samba" is bossa, "zamba" is folklore; "qué pena" is not a peña.
+  assert.equal(genre("una samba"), "bossa");
+  assert.equal(genre("qué pena"), undefined);
+  // Saying no is not a vote.
+  assert.equal(genre("no pongan rock"), undefined);
+});
+
+test("artists point to the new genres without naming them on air, and a band named like a genre is the band", () => {
+  assert.deepEqual(read("algo de los redondos"), { intents: ["music"], music: { genre: "rock" }, artist: "los_redondos" });
+  assert.deepEqual(read("algo de la mona"), { intents: ["music"], music: { genre: "cuarteto" }, artist: "la_mona_jimenez" });
+  assert.deepEqual(read("el cuarteto de nos"), { intents: ["music"], music: { genre: "rock" }, artist: "cuarteto_de_nos" });
+  // A genre next to (not inside) an artist's name is still the genre.
+  assert.deepEqual(read("cuarteto de rodrigo"), { intents: ["music"], music: { genre: "cuarteto" }, artist: "rodrigo" });
+  assert.ok(understand("algo de los redondos").hints.some((h) => h.startsWith("style=")), "the on-air descriptor goes to the brain");
+});
+
 test("visits with a name and a look", () => {
   assert.deepEqual(read("soy rogelio morocho con gorra quiero saludarla").visit, { kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" } });
   assert.deepEqual(read("soy el tano, pelado y con barba, quiero saludarla").visit, { kind: "greet", name: "Tano", look: { hair: "bald", beard: true } });

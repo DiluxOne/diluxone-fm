@@ -42,7 +42,7 @@ test("rejects rounds with values outside the catalog", () => {
   assert.equal(withChange({ scene: { ...scene, time_of_day: "dawn" } }), null);
   assert.equal(withChange({ scene: { ...scene, waves: 1.5 } }), null);
   assert.equal(withChange({ scene: { ...scene, waves: "lots" } }), null);
-  assert.equal(withChange({ music: { genre: "rock", vibe: "chill", bpm: 80 } }), null);
+  assert.equal(withChange({ music: { genre: "metal", vibe: "chill", bpm: 80 } }), null);
   assert.equal(withChange({ music: { genre: "cumbia", vibe: "fiesta", bpm: 80 } }), null);
   assert.equal(withChange({ music: { genre: "cumbia", bpm: 80 } }), null);
   assert.equal(withChange({ music: { genre: "jazz", vibe: "chill", bpm: 200 } }), null);

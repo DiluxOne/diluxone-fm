@@ -33,7 +33,7 @@ test("accepts a null chat_reply and no track_title", () => {
 test("rejects what the schema rejects", () => {
   for (const change of [
     { scene: { ...decision().scene, estelita: "flying" } },
-    { music: { genre: "rock", vibe: "chill", bpm: 84 } },
+    { music: { genre: "metal", vibe: "chill", bpm: 84 } },
     { music: { genre: "cumbia", vibe: "fiesta", bpm: 84 } },
     { music: { genre: "cumbia", bpm: 84 } },
     { screen: "x".repeat(61) },
