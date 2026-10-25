@@ -85,3 +85,12 @@ test("a sheet stays in the genre's modes unless creativity is high", () => {
   assert.equal(sheet.validate({ ...good, mode: "lydian" }, { genre: "reggae", vibe: "chill" }).mode, genres.get("reggae").harmony.modes[0]);
   assert.equal(sheet.validate({ ...good, mode: "lydian" }, { genre: "reggae", vibe: "chill", creativity: 0.9 }).mode, "lydian");
 });
+
+test("closestTo: any bible genre plays as an enabled one", () => {
+  const bible = require("../docs/music/research/genres.json").genres;
+  for (const g of bible) assert.ok(genres.ORDER.includes(genres.closestTo(g.id)), g.id);
+  assert.equal(genres.closestTo("bossa_nova"), "bossa");
+  assert.equal(genres.closestTo("bossa"), "bossa");
+  assert.equal(genres.closestTo("chacarera"), "bossa");
+  assert.equal(genres.closestTo("nope"), null);
+});
