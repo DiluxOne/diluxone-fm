@@ -18,12 +18,52 @@
       "commit": "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e",
       "author": "Versilian Studios (Sam Gossner and contributors)",
       "license": "CC0-1.0"
+    },
+    {
+      "name": "Virtuosity Drums",
+      "repo": "https://github.com/sfzinstruments/virtuosity_drums",
+      "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/LICENSE"
+    },
+    {
+      "name": "Swirly Drums",
+      "repo": "https://github.com/sfzinstruments/karoryfer.swirly-drums",
+      "commit": "c40dafe0011cb2e54c0c220ff0fa308a11fc60f5",
+      "author": "Karoryfer Samples",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/license"
+    },
+    {
+      "name": "Sneakybass",
+      "repo": "https://github.com/sfzinstruments/karoryfer.sneakybass",
+      "commit": "cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d",
+      "author": "Karoryfer Samples",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/LICENSE"
+    },
+    {
+      "name": "FreePats Spanish classical guitar",
+      "repo": "https://github.com/freepats/spanish-classical-guitar",
+      "commit": "6f4eb1b092acc88f5448cea1a0001bd07b971af8",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/LICENSE"
+    },
+    {
+      "name": "Swagbass",
+      "repo": "https://github.com/sfzinstruments/karoryfer.swagbass",
+      "commit": "9d10fcae71af1975988ddecd5af1c95d372c7355",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/LICENSE"
     }
   ],
   "files": [
     {
       "file": "clarinet/As3.ogg",
-      "sha256": "1f98db27859ecf5ff028002eba6b35c7b72a22a6196a43b8911adcb3f285fd2a",
+      "sha256": "f0aa50837459b0f7aa2ee58b939c8cc0d2ea676c24a9d081fac5c8b5cf3790d7",
       "bytes": 23885,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -36,7 +76,7 @@
     },
     {
       "file": "clarinet/As4.ogg",
-      "sha256": "8cbc42560e2b255754c943847104ceef55efab7ce59ae56aa956c81a75125ffa",
+      "sha256": "36cb0636369cb455d1e9c73d283049a94a3fcce43707a7fd94f32ce648c2640b",
       "bytes": 25173,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -49,7 +89,7 @@
     },
     {
       "file": "clarinet/D3.ogg",
-      "sha256": "0e35cf56e14b2e947f330db696529d0a85b4367578fc8c72e88c330921d5f873",
+      "sha256": "b2b553e774690e711b703fc8839d0954ffd40b85257e5041387532cd012c1ba1",
       "bytes": 23055,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -62,7 +102,7 @@
     },
     {
       "file": "clarinet/D4.ogg",
-      "sha256": "1787008316f4ee8bb753532545225f266a43cb97ba621ff42f1580b31d8a2679",
+      "sha256": "27664d19a2caf01381d05ee4bab975d3920f0bba9ab7fda9565205c6f037baaf",
       "bytes": 24887,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -75,7 +115,7 @@
     },
     {
       "file": "clarinet/D5.ogg",
-      "sha256": "7f2611ba7334902641a1809c311a14556eee151425a8341b79016ce8ba14f7b3",
+      "sha256": "65e7cf51738ced28285de69474eb4325886f7229b7ba12fbff16c74d40a38dd0",
       "bytes": 20551,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -88,7 +128,7 @@
     },
     {
       "file": "clarinet/F3.ogg",
-      "sha256": "97cb589100240d2bb1c2287926d9824b45b8eb83b27d3d0b447565ef2a0fc512",
+      "sha256": "a7a4ff5ceedd12d8b630cf30d2ff875440e62a3e3aeffc8a161895ebc409cb10",
       "bytes": 22908,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -101,7 +141,7 @@
     },
     {
       "file": "clarinet/F4.ogg",
-      "sha256": "a8250fdd0b848e4f86519bfafac36b028754b6c513907667c3e7b5439c8a2b15",
+      "sha256": "660f0497a281559f947a26a4e1bd8997831ec44729d679d9e41f98c2fe7eeeeb",
       "bytes": 25500,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -113,8 +153,528 @@
       "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "electric/A1/1-1.ogg",
+      "sha256": "c5275c87dd00f629fa160e88f70d1eb9a9b811636556ffd04a002c7f0d215094",
+      "bytes": 16869,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a1_p_rr1.wav",
+        "sha256": "c458ef32da43700c926611563adf8b8a2d84d2fd0f503d7fc2eddd75969c2c00"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A1/1-2.ogg",
+      "sha256": "3173e32a8109f8c7d9b860a36ad2fa2c53a2f66860f5d22ff8569801937bfade",
+      "bytes": 16743,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a1_p_rr2.wav",
+        "sha256": "a31d53015377697f61ad84d0522a9ab86fae29b0a19e66efeea1dcabf5eeddd7"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A1/2-1.ogg",
+      "sha256": "fa25e8d16acbfdbe76faca4db2f347956c681709860b7e387b7eb4d26db68974",
+      "bytes": 17211,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a1_f_rr1.wav",
+        "sha256": "55dd5b42a0546bba5e0a4631f6a138185e2318052fdaf01bd9ada4e7c3429b00"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A1/2-2.ogg",
+      "sha256": "9666eafb2f692125d0602c801ae08ae885c3f9b9dd4d39ea40f43e3fc45b8be3",
+      "bytes": 17414,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a1_f_rr2.wav",
+        "sha256": "47b049e76f230806258e6014c88f6f4f4154a57ae1e96ae011cfeb5e70877e76"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A2/1-1.ogg",
+      "sha256": "bd6ffc315ef76b76d722b01d4410a0f50fd8cb2e64cde8012c9167b725857b7e",
+      "bytes": 16829,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a2_p_rr1.wav",
+        "sha256": "038ebf58b703260320edba61209163845414411fceae9b58d79e55be4305d6fe"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A2/1-2.ogg",
+      "sha256": "3eb820d705eccaac4d71d642eaee5ddebe509878cb07c5e6332446a81d22f7fc",
+      "bytes": 16989,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a2_p_rr2.wav",
+        "sha256": "c28334550b2dd3e3db619a878fcde2d5a6505ce1f66ccde52c7c49b7426e7d80"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A2/2-1.ogg",
+      "sha256": "b5dbd68c77e9930da59026c2b10ba887535e9966b4ec18c8c884070df6d714b3",
+      "bytes": 17381,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a2_f_rr1.wav",
+        "sha256": "31dacbba544d18fae6d8605eb69123f94943c2557fdfcba61433e95c95bced7a"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A2/2-2.ogg",
+      "sha256": "bafbc71d7bcbccf5d2fe50086492fe8b705f7c340b10efe5eeec134cea3d1388",
+      "bytes": 17459,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a2_f_rr2.wav",
+        "sha256": "aabcfe91317719060d8995748b610e2f1d26f4c13c631f215dc677cb83f91ff7"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A3/1-1.ogg",
+      "sha256": "db7f0bb509a3516263d061b517366a4be3139b0740615dbff97eba8af1d8e014",
+      "bytes": 15618,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a3_p_rr1.wav",
+        "sha256": "f50d84dd4d600a4d396e93f72a7f57e5b88e5e241d890cd366367112dc8fdf07"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (10.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A3/1-2.ogg",
+      "sha256": "8b185bc720bd523695580cb44229354c885bdef476f5ddd19e042f7f2141505b",
+      "bytes": 16170,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a3_p_rr2.wav",
+        "sha256": "1432f7d973da85d1e71ee3980cb2c5b211c62f97a0e28b260241524ec2533e36"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (10.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A3/2-1.ogg",
+      "sha256": "3cc289c001741318e41e77783b94a347af1934a0eab5d52f287c959601ced56e",
+      "bytes": 16650,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a3_f_rr1.wav",
+        "sha256": "d0efad002072bfc6d017a3ad265c8c92e164af576d31239d93b271acbb041028"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (10.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/A3/2-2.ogg",
+      "sha256": "950de61e9809715fec2aae8ae7a5b2e94871cc93f976537b8d271bc2ccd53556",
+      "bytes": 17019,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/a3_f_rr2.wav",
+        "sha256": "3d6f14e745174c888a46f11987cfc9a429b921d30a5f9b5490400a9ea788c3da"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (10.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C2/1-1.ogg",
+      "sha256": "94823169857659fb07c6f68881b556ee0bcb04ef3a8c968954c07c05f5f14571",
+      "bytes": 16796,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c2_p_rr1.wav",
+        "sha256": "2e89622854b9ca8b96fd218667ca19e49783756b06ab8a316f211cc53b699ecf"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C2/1-2.ogg",
+      "sha256": "dcfbb35e2a7614802259354caddcff0ab19841b477cb68ffb03d2a1e0287aa0a",
+      "bytes": 16931,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c2_p_rr2.wav",
+        "sha256": "6f1ce2d1c183ea675744cc61c5e273845eb4b9c64151a8035ebf8d815cad0456"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C2/2-1.ogg",
+      "sha256": "90dec6b654f1fc778c25883ef0ff1fa271c62e6a58c311729f6f36c0eadf206e",
+      "bytes": 16975,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c2_f_rr1.wav",
+        "sha256": "76ad76f7620e8c640c701108b34348dbb669bcd6565de47a8c82f287c74f415b"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C2/2-2.ogg",
+      "sha256": "f2656cbde4d5aa799205589053e43cb3d5ac1ee310ce63d41b53ccbea4864a50",
+      "bytes": 16807,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c2_f_rr2.wav",
+        "sha256": "7c27486cc6f587e0b3a963349f6eea3612dc0ee40ecb377ea1165314425111ea"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C3/1-1.ogg",
+      "sha256": "9f3380370bb871759f09f415d30e7280fc9a1e73cee8cb5e4fcaaf8947dab162",
+      "bytes": 16708,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c3_p_rr1.wav",
+        "sha256": "5e001e93c48a8d4ae30335793fd8e1979d7149a6bcf39de1d1c72d132c3ff25d"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C3/1-2.ogg",
+      "sha256": "f0d916e15ee51d3544788fb1d472730bd419d03b274706ad0acff1372d0c8260",
+      "bytes": 16983,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c3_p_rr2.wav",
+        "sha256": "3bded24464a495494d1b84c59b16b435356e25a454be1d2a7f5d8bd4b90dfede"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C3/2-1.ogg",
+      "sha256": "0453af7e3b46411fffc7231d49e628dd5328ea9a079f0b76d65d2f40b5b8c2ca",
+      "bytes": 16784,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c3_f_rr1.wav",
+        "sha256": "ccba00d8c29167226a8318ce909404cf856c25855262f76fc4157b9301907371"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C3/2-2.ogg",
+      "sha256": "a95a8deae454cedef54bb2d1321b547e5c729dba97c41ef9015e00ca803855c5",
+      "bytes": 17223,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c3_f_rr2.wav",
+        "sha256": "30cb353b549cf49d4e6198b147c6d85273499f20aa161a0f7bc6fa689b37d280"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C4/1-1.ogg",
+      "sha256": "155d02ef5b894c0d4127566f7a7ea53bd56e60f4c609130acfe9c71401b737cb",
+      "bytes": 16455,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c4_p_rr1.wav",
+        "sha256": "a463376a6ac879b51de9bb2c455af8102bc2ac1673969536e2cbcbc178832d4d"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C4/1-2.ogg",
+      "sha256": "454b7d6d993c9249b641d4a17ca45b4c10b3f21ee623f637820e228e89d4c08c",
+      "bytes": 16716,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c4_p_rr2.wav",
+        "sha256": "4207d895ae57f155c6875b0e85bba69f2063ede923b6c376805eb029dd8f36c1"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C4/2-1.ogg",
+      "sha256": "cece9616f9f8ad7407b7e0de85a867144d345648d78c6a7c56e8df31d9f37472",
+      "bytes": 15088,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c4_f_rr1.wav",
+        "sha256": "680678274a257027e2395fbd76bf8a8c0816eab3634ade0dcea679376b6e3db4"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/C4/2-2.ogg",
+      "sha256": "ade6cf35b9249fd2f2b61d44d0ec5125b41109ec5756ce48ade742a759fab04b",
+      "bytes": 15575,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/c4_f_rr2.wav",
+        "sha256": "d86c6171eee24147b4e113fa0a856d971b41583b219e72bbb3cc5692ad039535"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (7.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds2/1-1.ogg",
+      "sha256": "f9085db3f0d2899730347554ae418136f62ab6c7385e4d806b116372ce101008",
+      "bytes": 16571,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb2_p_rr1.wav",
+        "sha256": "64e7760c0f3cc3110315be7fd105b1be98489e19e972ed53ff7c5873e499ac92"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (5.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds2/1-2.ogg",
+      "sha256": "e6809e97ae7dc6696e323cfb4de42106098bc06fb799f060faebc193069b7171",
+      "bytes": 16533,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb2_p_rr2.wav",
+        "sha256": "72b2fcf19c8b5897b65b196768263c4bab6e8b7846e475e1ab47ff7e2c91551c"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (5.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds2/2-1.ogg",
+      "sha256": "1d32874c21ec4dd011856f819eb62df0b54fefb5c4ca74a7afacec6ff8d0c8ce",
+      "bytes": 17279,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb2_f_rr1.wav",
+        "sha256": "e2df95c3c0b6bf9612257e820ab93e95c6dbb593f294db3a20096d66ff434fbf"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (5.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds2/2-2.ogg",
+      "sha256": "638a41c48926da453546c8fbdc0aa11f00b540bc515cb08ddab17ddceded62b5",
+      "bytes": 17011,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb2_f_rr2.wav",
+        "sha256": "4c0c962f0bff3a5e49837ba47e08ac68bc1312096f64a683494b11b13800d6d8"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (5.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds3/1-1.ogg",
+      "sha256": "2d5f41cb77842c6bb7572d6f97ca80fb36de8c25a0cdf556e73e7e180e207344",
+      "bytes": 16288,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb3_p_rr1.wav",
+        "sha256": "c3267172a4a5cdce5ae6d8ae10945169179a02f5365735870f41cd33383d2b19"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds3/1-2.ogg",
+      "sha256": "2263f7bbf34f2d946228d6dcb169871573629a623db44774780bdb53e4d4a906",
+      "bytes": 16332,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb3_p_rr2.wav",
+        "sha256": "5a4033b0e8a7d9b519d99fe2ff5585939dc68bd30468d3214e50aa2d80879964"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds3/2-1.ogg",
+      "sha256": "f4584118ae25ee1962e967b5f111ce649b1f3b0075c99f85e94db5abb3b8d0ce",
+      "bytes": 16558,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb3_f_rr1.wav",
+        "sha256": "cc4cf70665960b41209480ea0a72d86ca9d6bc09cf3897ae676c853e20eef701"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Ds3/2-2.ogg",
+      "sha256": "fc1b9c9b4a427c6021e5cf4d929d12766ee4b6cf3c26dd769c3056d4c5a49a18",
+      "bytes": 16522,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/eb3_f_rr2.wav",
+        "sha256": "39b80804fbbac798010a4e7f2f8687fc78c933ecf8b1979b2f1252310c8f12d3"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs2/1-1.ogg",
+      "sha256": "c88912bcb43e3ee8c25615dda729382d2f642314b950f2aa01f46962b759dae4",
+      "bytes": 16631,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb2_p_rr1.wav",
+        "sha256": "a7dfc34de61c1adba50ec1477eb06589f1b7fd3af8ab7ff2650a13a399905114"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (6.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs2/1-2.ogg",
+      "sha256": "63e4f6d0d32dd82de9efa56d644b3d8e02ec1190b338b7e62e92f86e19b2a327",
+      "bytes": 16717,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb2_p_rr2.wav",
+        "sha256": "1727a5555cc42ba3e0bf24c1e7511895e235f006a581057ec9d27da979f8be01"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (6.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs2/2-1.ogg",
+      "sha256": "28539c5262b2098339e7f04dd9f0aa457ed5578dfa41240b8bc406500cddd132",
+      "bytes": 17034,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb2_f_rr1.wav",
+        "sha256": "220dace09272783affc937d18184e87d021f6c0ae28652761b0d9bc8e11aa378"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (6.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs2/2-2.ogg",
+      "sha256": "9145e3a28539628ba5024730bbe2efac8b197ca261b43b29e12ed8a3bc77c481",
+      "bytes": 16986,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb2_f_rr2.wav",
+        "sha256": "ce4694e7fcd6c314819eb92ee67753f8d2dc6c11bd3942a46865f8dc5490e29d"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (6.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs3/1-1.ogg",
+      "sha256": "05c45b82ffdbe1cf9a75d4aff25685965028bfe2ad98ffd793a865be32ae11ba",
+      "bytes": 16132,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb3_p_rr1.wav",
+        "sha256": "27e33fc091c098eceb0f72afa59807d59d652b634f3e629e0dea79fb8cff92f2"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs3/1-2.ogg",
+      "sha256": "69f760be2adfc525da09bc414c4d900061c9d983f87366f484f21ede70ac2fbe",
+      "bytes": 16047,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb3_p_rr2.wav",
+        "sha256": "6ba8d66a2cbb7a32c3dfc651f33b71dc9fb9a898ff68eab21c3fecee8d712a30"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs3/2-1.ogg",
+      "sha256": "1dc4501f7a0a4ad359bb990058337a801f9668053a1b179601cfe6ae51131763",
+      "bytes": 16683,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb3_f_rr1.wav",
+        "sha256": "c7db448abaa5c270c4e0170ab13ccdc44381e1f40caa7b8f266c0a3cad0605cf"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "electric/Fs3/2-2.ogg",
+      "sha256": "09fa7fbb14cd5bff05212f56d29c58fc39328572d06f9cf4381559b8613330d0",
+      "bytes": 17171,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples (D. Smolken)",
+      "source": {
+        "library": "Swagbass",
+        "url": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/notes/gb3_f_rr2.wav",
+        "sha256": "afe7a47ddeba5a1c5622dff14acf507ce84950fc7d10541280b44e5811f13fd8"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
       "file": "flute/A4.ogg",
-      "sha256": "55159af378cead506e84769091578dc88407f03430dd352adc8e4e4c8addb369",
+      "sha256": "972d0103530522417676c0df854316431cb73bce210ed8b0b60196e756a482d2",
       "bytes": 25384,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -127,7 +687,7 @@
     },
     {
       "file": "flute/A5.ogg",
-      "sha256": "d2f243e7c571bb7a14c8eb4956df2713280ab5adaaff4560802479e1278413c8",
+      "sha256": "1ff7052208eb7ccd3f57cf5b33cafb9975a2e45ce5d579edff98e6eb9dbc7b78",
       "bytes": 22437,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -140,7 +700,7 @@
     },
     {
       "file": "flute/C4.ogg",
-      "sha256": "4ccdedaeae927587a9fa0d3bc6ae6d02b006a2de4e333e0111af60a7f4af0731",
+      "sha256": "cbb7845e83c7153ef37ac0f413bc56e4edc3bf92e6e2a1f6052206f9c6a0cbd2",
       "bytes": 25588,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -153,7 +713,7 @@
     },
     {
       "file": "flute/C5.ogg",
-      "sha256": "e0ff45b4f21e26deede59de4840a82e2bfd244541f762b1c473d80383f4ae82c",
+      "sha256": "c5d52d74c4419547897b4a0a5bcbc3b80f8d30762acce35260377621962ba4fe",
       "bytes": 24552,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -166,7 +726,7 @@
     },
     {
       "file": "flute/C6.ogg",
-      "sha256": "e1516ba32a6478e9507b7011bfd748156ab6322569d1e5fdd0875f4db23690aa",
+      "sha256": "d15074f56ef39654154028ec7b6de6761eaf7375e7930e5f315f48eadab01898",
       "bytes": 22516,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -179,7 +739,7 @@
     },
     {
       "file": "flute/E4.ogg",
-      "sha256": "d1a5a3f314eca460f50c1b101ab13cd86fb7909c7e524a0653c7daf90a0a26b8",
+      "sha256": "0ed5f8f2b760cec0affb7ee55fe9aee10658a747434db919125f98d789890470",
       "bytes": 23824,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -192,7 +752,7 @@
     },
     {
       "file": "flute/E5.ogg",
-      "sha256": "62c5e9244183d81f66a836399f999ea99409441fb1e9faff90fc9c90d7b57b48",
+      "sha256": "28ab34b07920eb78d46592ab224cc77d8f0aeada8268ec5a09a6a0fc43b3586d",
       "bytes": 24108,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -205,7 +765,7 @@
     },
     {
       "file": "harp/A2.ogg",
-      "sha256": "9abff98d8227df0c396bf6636d738ac9ff4ea93af70c827d0b84330a0674dbb5",
+      "sha256": "1a05c9c6127c322a7a692774ca6f9b0ea792275ddac4dcaae2a3754aff6d028a",
       "bytes": 27060,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -218,7 +778,7 @@
     },
     {
       "file": "harp/A4.ogg",
-      "sha256": "9833cd30c589c636678559ab20e1c52425b76c9232eaca655b36ebde23209ec9",
+      "sha256": "84ebc2ed9787db952cfd289fc02cab346828d70d610fc998b6d3869af78efb9b",
       "bytes": 28178,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -231,7 +791,7 @@
     },
     {
       "file": "harp/B3.ogg",
-      "sha256": "3d1baef3b06d29f9177f3410050d55cd378fdcc5f06b1b430c2aca11c41bf33c",
+      "sha256": "a058c10c48979f5b0615449fc8b647cdd12dda7034118977dbad4b646edfd4d4",
       "bytes": 26985,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -244,7 +804,7 @@
     },
     {
       "file": "harp/C3.ogg",
-      "sha256": "6db65b12cafadbb34aad6419e6422c4953896069c8ff64d5987d7bd451f49793",
+      "sha256": "e1b6d0d7dbb9f3082f08f4e9171118558b6865ae4314463aed1e3270c5966abf",
       "bytes": 28073,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -257,7 +817,7 @@
     },
     {
       "file": "harp/C5.ogg",
-      "sha256": "0ed4c178816d077167a1a31c652246a106eccac53b0f623f0cfbc481c6b5b71c",
+      "sha256": "92b6f85732c8bed082929b6726070abeb89fbc3eb0d618a4e5f16baf55e229e1",
       "bytes": 27168,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -270,7 +830,7 @@
     },
     {
       "file": "harp/D4.ogg",
-      "sha256": "b6fc3d9c8759e19d31eb513b308d1dd3442913b20db6ea25404bfd8c66091159",
+      "sha256": "e16ffa489ab993ef5c5b132f21ac5b12495e5e250a5385c1cb9b05219b16f22b",
       "bytes": 28160,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -283,7 +843,7 @@
     },
     {
       "file": "harp/E3.ogg",
-      "sha256": "fd6489afd118ca0f516834f5b10bac389cfe18bed00454d1521a7a16c3fa88b6",
+      "sha256": "4faff69e9f49e12737c04edd126f27bc81d5d1d5605a0d6c31507849c30df287",
       "bytes": 28287,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -296,7 +856,7 @@
     },
     {
       "file": "harp/E5.ogg",
-      "sha256": "f947a18bad904bd8f7b835aeca82ab853fbe37cadce7a856e0a8644c0bfcbfc1",
+      "sha256": "5946eae576b154390ddc0faaf398c4c8974574ab4aa3f796b98b03fd2dc0d9ac",
       "bytes": 25835,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -309,7 +869,7 @@
     },
     {
       "file": "harp/F4.ogg",
-      "sha256": "b8e7accf79b5f3f7369dd4e232bf8408751c1e59822aeb8692b80e23e6f632ce",
+      "sha256": "3ba9bf13db8c02572b6b6245354213db7f5dd2ac4570ee8784e0e83d0ac5cbbc",
       "bytes": 26069,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -322,7 +882,7 @@
     },
     {
       "file": "harp/G3.ogg",
-      "sha256": "3a72430a79aeeec58646b31d34f1163feaded1375e2f6ad3bd7c505961c47851",
+      "sha256": "edf6ee11d3288cfbc03b56a509c9d0f1bf2b58909d59cfda53aa876440a8a8cc",
       "bytes": 25014,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -335,7 +895,7 @@
     },
     {
       "file": "hits/bongoHigh.ogg",
-      "sha256": "73989deae482a118efcb3bcae3a9ed5355fcffaac93f603255ab7d96674af576",
+      "sha256": "a1ac1201f55c079dd49a77db9a8703b3ab8b39f190e8c1e130ce171ed89f68ac",
       "bytes": 8304,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -348,7 +908,7 @@
     },
     {
       "file": "hits/bongoLow.ogg",
-      "sha256": "33f1accce80e928248b46da91ef2f01875c16703b97e16eaefb85bbbd7618abc",
+      "sha256": "e47e116e27c9c0dbd146955227ed3aae822b9114fbe3b36457ea1f515ba0fe93",
       "bytes": 8267,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -361,7 +921,7 @@
     },
     {
       "file": "hits/cajonBass.ogg",
-      "sha256": "6ae4c681c3c6ff0b794949f30b2349e50abb08606e86f7948c5bb7e4a592d35c",
+      "sha256": "5925e95ec80a20756ea914a2a2dac6ff1e2c8a8b437b5657c2e394b23130e117",
       "bytes": 8116,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -374,7 +934,7 @@
     },
     {
       "file": "hits/cajonSlap.ogg",
-      "sha256": "e89e5773ad48a450ac69d4436789b83dbcb38fd4fcb2c5a58b5015131c3bbb43",
+      "sha256": "7180e7fafdfcc01482430bd3f987a025221039468663bef4f81d288c4cd0e0a5",
       "bytes": 7161,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -387,7 +947,7 @@
     },
     {
       "file": "hits/clap.ogg",
-      "sha256": "7c91781455930322b539ac1c974b56b8d2bf2c28a17a8b237a6c4da2f87d2beb",
+      "sha256": "af332d101c5d393c4d14d6d8169ff1874bed8d9d3084725a8588c32a2a0cab2e",
       "bytes": 8518,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -400,7 +960,7 @@
     },
     {
       "file": "hits/claves.ogg",
-      "sha256": "48fc8b9776302fbd64509e3da33fcf36277dd9355515c92241b8ef4bf186c855",
+      "sha256": "698bcc82a6748aff165a1389a30caee873c6fe4103eda3a03a52a8c83e5e28ff",
       "bytes": 7672,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -413,7 +973,7 @@
     },
     {
       "file": "hits/conga.ogg",
-      "sha256": "48eb6772ee3126859dac1983518c13a9a8bc8a69b7d0ff7a890833f8613de929",
+      "sha256": "afc9c0f2f16ef3abb6d684281642b256354f8b708c09f7a0c80fba227dc4de5b",
       "bytes": 9732,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -426,7 +986,7 @@
     },
     {
       "file": "hits/congaSlap.ogg",
-      "sha256": "0ac9af0a75df9c5d2ff80f8acb61005122e038cb3871b8ee00216cbd8d9a4776",
+      "sha256": "9de2bfd1144d25fa2900b7366ada8ea1a8748580ff2c782ac95e79ad1d257176",
       "bytes": 8019,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -439,7 +999,7 @@
     },
     {
       "file": "hits/cowbell.ogg",
-      "sha256": "bfc3d16992d456672341165fa7826875ee00b549bfff9ca51c4173032f470342",
+      "sha256": "7b2ff8ba2e412070915d32546f51a63726dab0f12643aa8e93701208be727c5d",
       "bytes": 8020,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -452,7 +1012,7 @@
     },
     {
       "file": "hits/cowbellMuted.ogg",
-      "sha256": "362b72a06d09177a5b3df8a78cce161ab0ffd622dcf7b1453c3a449d259f4fc4",
+      "sha256": "cf4a538b472216145b6ba6d7864e4a4b6ba236b961978dfc1d0419bfadc63554",
       "bytes": 6980,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -464,21 +1024,8 @@
       "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
-      "file": "hits/crash.ogg",
-      "sha256": "1e7077a7f18b2b215a6b48a52bcc47496b71d4aedf6a8d4b896803a4e28a6649",
-      "bytes": 27244,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Suspended%20Cymbal%202/susCymb2_hit_f1.wav",
-        "sha256": "f34e43ec6f1118040096ff565fc8b15b1a9cc6f5eb3b5cd277045bacf8724c9b"
-      },
-      "processing": "trimmed to 3 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
       "file": "hits/guiroLong.ogg",
-      "sha256": "a828a8c6dde5da81fa7e6eee138b5c871cac00250fb58310959ee25be0c78e63",
+      "sha256": "2a6f3b862f47daf73b050d88844af8f11bdd91a16cff5a35df6e21684a49dda1",
       "bytes": 9018,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -491,7 +1038,7 @@
     },
     {
       "file": "hits/guiroShort.ogg",
-      "sha256": "bf59c4b96331684bbd1294acc1aeb04c0d4584afb2314c0bf0c7ac9e8ebc0617",
+      "sha256": "315a68b5d3f8b8c686890eacc67c8cc0c6925dcd54b144d537783b3925fc44dd",
       "bytes": 6963,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -503,60 +1050,8 @@
       "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
-      "file": "hits/hat.ogg",
-      "sha256": "e97eda21d497254b4eb8e84623059b80d718aa908e2a1960b8be2deccd4526e3",
-      "bytes": 6804,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hi-Hat%20Cymbal/HiHat_HitC_v2_rr1_Mid.wav",
-        "sha256": "e1fb54c9a030800038abcebbed1c056fb74bdeec627315f3cd5fd893c6e6b031"
-      },
-      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/hatOpen.ogg",
-      "sha256": "76f291b5b747950ee6247574669d2413ea934a88046f2db161f9b850425da8f1",
-      "bytes": 12603,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hi-Hat%20Cymbal/HiHat_HitO_rr1_Mid.wav",
-        "sha256": "fa492ec14cc6924b43ad5fcf9e9a0f406d926998835bde2eb5847cd15ad25be7"
-      },
-      "processing": "trimmed to 1 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/hatPedal.ogg",
-      "sha256": "4a86ea30c13ffd0b3f7227f6a11cb31829ccb2ae534da44115a544cc6e3f8df1",
-      "bytes": 6855,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hi-Hat%20Cymbal/HiHat_Close_rr1_Mid.wav",
-        "sha256": "4e4dbb4ddbeea653f95c2c229685fd5966ed9492fb8489d89d19dbd864f1a6b4"
-      },
-      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/hatSoft.ogg",
-      "sha256": "8e6905383e0b14aad0290607f9cf6292913e3911e3da035de4c1db5dd385830d",
-      "bytes": 3352,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Hi-Hat%20Cymbal/HiHat_HitC_v1_rr1_Mid.wav",
-        "sha256": "88447fa285b9592cfb7ff2b333977b032e667215f3db0f84d6ff0f4953e39980"
-      },
-      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
       "file": "hits/quinto.ogg",
-      "sha256": "6402bbb999dc4c681f8bd3e85a3e55c797673db453fbf09efe34287e1be73c68",
+      "sha256": "4e8d197d2c4e0b915c932c3b5d345d951e97ff03617d2294372d7269a0513900",
       "bytes": 9644,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -568,47 +1063,8 @@
       "processing": "trimmed to 0.8 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
-      "file": "hits/ride.ogg",
-      "sha256": "742206f323a5bb7c009d4510a6445a73f0e17907f4ffc743fd46cd9fb9f7a5fa",
-      "bytes": 26128,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Suspended%20Cymbal%201/susCymb1_hit_stick_mp1.wav",
-        "sha256": "17294cefa7f50367d1d9ae885a5f63a52eab372b90aeb7c3a8b400942cc95b9f"
-      },
-      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/rideBell.ogg",
-      "sha256": "f59f6a78033b0584784647341be39707857ddb32da81e9fe33fe1cdc94255525",
-      "bytes": 21084,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Suspended%20Cymbal%201/susCymb1_hit_bell_mf1.wav",
-        "sha256": "5b30beca3342172715025f168966dee94e9c10b53a441aef29a5654423cfbe9d"
-      },
-      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/rim.ogg",
-      "sha256": "7db311b2d16c2bef73121b9c668a675f50a0dda448e01e4f602ffd05588cf37d",
-      "bytes": 6970,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%201/Snare2_stick_v1_rr1_Mid.wav",
-        "sha256": "98258bc22a11aca0a8eb1d50a2e0a82cbe6357d30e0b55116db0b188015ff648"
-      },
-      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
       "file": "hits/shakerDown.ogg",
-      "sha256": "8632cbf75e69feb831c6c34073445abfdc19629a01a21277a7ba1df6aa1e321f",
+      "sha256": "9df52c23d552331d401b6a4165289bdb07eedf15626fb57747d0bb2bff305b5e",
       "bytes": 5704,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -621,7 +1077,7 @@
     },
     {
       "file": "hits/shakerUp.ogg",
-      "sha256": "881e06ceac9c2bb6c59f9f9bd4465eb666845622ffd7788d0b237cdef87eebe5",
+      "sha256": "d556190431f253d33ce81b8d5baf04084f910ff0ad1a398e63c92c0be812b5d2",
       "bytes": 4064,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -633,47 +1089,8 @@
       "processing": "trimmed to 0.3 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
-      "file": "hits/snare.ogg",
-      "sha256": "a18a1b2f92cfd0e0b32d3ecae4fc07cfd129025874e840163b4d0d49baea8db2",
-      "bytes": 9921,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%201/Snare2_HitSN_v5_rr1_Mid.wav",
-        "sha256": "6ec8445cb207df8f1178d8c3894f47969fd53fb2b81c404317e466de4598dc3e"
-      },
-      "processing": "trimmed to 0.8 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/snareGhost.ogg",
-      "sha256": "1c4e0650dc91d0c91216de06983c27632bc29f2d69d181504f061ca75051a67f",
-      "bytes": 6818,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%201/Snare2_taps_v4_rr1_Mid.wav",
-        "sha256": "2d4d0e4525375965722323e2bd60bc0dc1897ead0f5b457415afda2acdb642cc"
-      },
-      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
-      "file": "hits/snareHard.ogg",
-      "sha256": "a13d314f6cc2e8a8b6044033c27179358d30f34342cc35cd9a231b26a720c684",
-      "bytes": 9483,
-      "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
-      "source": {
-        "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Membranophones/Struck%20Membranophones/Snare%20Drum%2C%20Modern%201/Snare2_HitSN_v9_rr1_Mid.wav",
-        "sha256": "ea0adea05227c09002fb7305613cb2877003dc3ba3467d3b2d60c20f5664d59a"
-      },
-      "processing": "trimmed to 0.8 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
-    },
-    {
       "file": "hits/tambourine.ogg",
-      "sha256": "8c29ebc19efa806cc051d90215be5f93a93efdd65c258af0bafb7d4a4177afd7",
+      "sha256": "cb63c5069910b1c26ee2ef6255d6072e481995a8192c862d689efb08dc807cbb",
       "bytes": 8704,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -686,7 +1103,7 @@
     },
     {
       "file": "hits/tumba.ogg",
-      "sha256": "a7f4d85357f654225fe8596eb715117a79f9eb5265a40654fabcda8c58c63abc",
+      "sha256": "4e8af533451038d425e4c14ffe80722d972bfc9e88c1c0aeeece5bacce482987",
       "bytes": 10278,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -699,7 +1116,7 @@
     },
     {
       "file": "kalimba/B2.ogg",
-      "sha256": "5b6ada65c8aa4b787a7402ab50d5758a6132e250b5251e996a88f83c8419088c",
+      "sha256": "255f57e421777832648c62ca29ea65c9f0d6c7860635e9a519bc3847630d7f45",
       "bytes": 19541,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -712,7 +1129,7 @@
     },
     {
       "file": "kalimba/B3.ogg",
-      "sha256": "471ba599d14ac231dd06863fa3028888f4b23d45e046e35dc42ad3bc0cfd5082",
+      "sha256": "e2280d12f8ed43213af0aa8e0eb46feecabc8c315b9b32a82865125fd2459a87",
       "bytes": 19718,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -725,7 +1142,7 @@
     },
     {
       "file": "kalimba/B4.ogg",
-      "sha256": "e1ea9da981ee337d72b1cab85e2a201566dfd185dc41e9fbfc8a20f084a816ed",
+      "sha256": "3008d804db2ca591caefaec3cd5f7faf529146fc77c9dd46f08989727e2a76a0",
       "bytes": 19170,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -738,7 +1155,7 @@
     },
     {
       "file": "kalimba/Ds3.ogg",
-      "sha256": "84a69a39d39c7e3937a3fa6f8d3646608380bb05d5f8ebccbbf7ba9440ea531e",
+      "sha256": "076512e99c2a19f90e26b5678cfc2f6ef19553c50d9fb6508c46e0176886e22f",
       "bytes": 20351,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -751,7 +1168,7 @@
     },
     {
       "file": "kalimba/Ds4.ogg",
-      "sha256": "3e40888fefcb8acd37f8eb8130a956cbed4b932fb28a1c72dae905ec66d5a318",
+      "sha256": "4d0c4be39b54c5507504925cad0283c766932f57f3a4d1255561b41215d8ecea",
       "bytes": 19407,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -764,7 +1181,7 @@
     },
     {
       "file": "kalimba/Fs3.ogg",
-      "sha256": "77bfd1669d9659514e65bb8c2fffbc9c226a9e633fd621e9e3398f1db3ec02ca",
+      "sha256": "6f93a999b7a070c72a4805a1c6b225d82f7a436cdd2207025b35d8e0ff2b967c",
       "bytes": 20373,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -777,7 +1194,7 @@
     },
     {
       "file": "kalimba/Fs4.ogg",
-      "sha256": "96ca0c3320ed0c16f0d1db8c3c1fb12fad4efd450048b521ba8533a9ffc8df30",
+      "sha256": "94789ee12b94754fe31c33a0bfa6ef22797c51a5eb5536bd41e5fcf74ecae707",
       "bytes": 19426,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -789,8 +1206,1165 @@
       "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "kits/brushes/brush/1-1.ogg",
+      "sha256": "1982564b198032169088816408e80b89f08820887c5a3c3f74a7f5caa684596f",
+      "bytes": 12130,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_stir/stir_dl2_rr1.wav",
+        "sha256": "6b61f2c97d386e11ae1be7e9c3ba8853a81dce650a4cad504c297bae8785a990"
+      },
+      "processing": "trimmed to 1 s from the onset, mono 44.1 kHz, the group's gain (11.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/brush/1-2.ogg",
+      "sha256": "b9a7568fc2a24c8f9a385e214ad77e972944585569739020cb270b7e8ad2508a",
+      "bytes": 12082,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_stir/stir_dl2_rr2.wav",
+        "sha256": "c831f0c8d29e1a8f58cc1ad7bd343ff661ed1de8830d23122bc52cfd173fc102"
+      },
+      "processing": "trimmed to 1 s from the onset, mono 44.1 kHz, the group's gain (11.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/brush/2-1.ogg",
+      "sha256": "696733d1e09833c7d923f93b429663fa2a8105cd5f118af04c7b92c1d308a796",
+      "bytes": 11842,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_stir/stir_dl4_rr1.wav",
+        "sha256": "aac7e9805309a23ff8d60c69df01e84fd2d72ea5fc0e80f8fc8f8cc47e1532f2"
+      },
+      "processing": "trimmed to 1 s from the onset, mono 44.1 kHz, the group's gain (11.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/brush/2-2.ogg",
+      "sha256": "e2d9375d3647d932be8d756d63c53c907c091edf7ed273610346de213bcd0a9e",
+      "bytes": 12205,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_stir/stir_dl4_rr2.wav",
+        "sha256": "d46c952108d47d63d3a48485fe43c386918a9d6998bfab815a54c26480c23f42"
+      },
+      "processing": "trimmed to 1 s from the onset, mono 44.1 kHz, the group's gain (11.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/1-1.ogg",
+      "sha256": "0576497a206b5d71c1681fcf71aa624398655f5698b1bf615225b518269e5e84",
+      "bytes": 6749,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl3_rr1.wav",
+        "sha256": "94a69775453e490a32f11ff1164a18a4387f7e7809d941f7812221b6dea0ab59"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/1-2.ogg",
+      "sha256": "3fe2a8deec6c553ec03551eb660e5d79285e4ee224035daf30d947bae29c0e07",
+      "bytes": 6735,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl3_rr2.wav",
+        "sha256": "321cbdbab7ca8ebc755406c462526cc0cd40f93875de14d81690e98a2c7dc041"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/2-1.ogg",
+      "sha256": "a5d51a7efc9e90a1bfa8f102778ed2c1d5e27fa32646ebf816212a9cacc1ab68",
+      "bytes": 6855,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl7_rr1.wav",
+        "sha256": "cb23d0f17d61299809b8d7ff73cd62bedd7c3ce0eedbc1010c7ae60df83f9179"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/2-2.ogg",
+      "sha256": "dbd0afeb307bd32c0dabecb78cc2ee3f3054730474f5b7984ee9a04fd7acc111",
+      "bytes": 6877,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl7_rr2.wav",
+        "sha256": "3aac41013c439d89019b69cfdb4d1ad1bd99e6fbcd0b936bf4ca42eaa88e6fbc"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/3-1.ogg",
+      "sha256": "b6605640ba5ed3eda4bcb54722ab0dc27a476fb09e42f88b82a27b2c63d0f4bb",
+      "bytes": 6990,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl11_rr1.wav",
+        "sha256": "1655306e0259c79ee87dc7ce1753f4bef9e1f5eb16e3ddc82b367914f6c8b359"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hat/3-2.ogg",
+      "sha256": "d20671ee97920d497db8b5fad2823e5196a02bbd348cc0f1ea9c76bb053134cc",
+      "bytes": 7014,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_closed/hh_closed_vl11_rr2.wav",
+        "sha256": "94e2a624bd957c22d3d6f5be4d1b344bbdba67da2379c4cd7729b5d660ee1e9d"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (9.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/1-1.ogg",
+      "sha256": "d89c6cbc5441ecdce3eae1007ece861c4e6d019f28565f2a6dacaaf2b8b283c6",
+      "bytes": 6821,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl3_rr1.wav",
+        "sha256": "451cf3cdb5d12a875322e7edf44b923115fd25890c659789d66fbe80b0e5789f"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/1-2.ogg",
+      "sha256": "da85113259275a0f36b190d8f0db2b03117c9e440ebb8f79c519a9dbe95e5edb",
+      "bytes": 6814,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl3_rr2.wav",
+        "sha256": "c64dad7b075d4d0ae62840e8a729553b1c90be22549fbf0bfa3b2cf371242a6e"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/2-1.ogg",
+      "sha256": "f1e4d1c63b1f1abf7007e0335ab1433c56e02559d062a5163c6e7eee90c2eea7",
+      "bytes": 6773,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl6_rr1.wav",
+        "sha256": "6c26d1b3e3ef8b9c812f83eba018f3eebd9d488469d5ff69790bf3b8ed9c3690"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/2-2.ogg",
+      "sha256": "35cfd03848654e41c2c62bc10780c50b07bffa772d51fecb3e16b236b9923809",
+      "bytes": 6835,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl6_rr2.wav",
+        "sha256": "83f178e07452975de4fd9ef29fc224e9a222a98c575d43dff5195baf6c152b20"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/3-1.ogg",
+      "sha256": "a13c3e99fdfd85bdbfd790ad3672418b2dde10110d9f343cee043bcd273be1fe",
+      "bytes": 6838,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl9_rr1.wav",
+        "sha256": "4a5b063778d1b84c3e537325880ab5b643782300f88d53b930c7c34feefe7f17"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/hatPedal/3-2.ogg",
+      "sha256": "45130c6c453f8c89f9f4d634f71bff37f6107f80e0756427d157e64405b07d59",
+      "bytes": 6903,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/hat_foot/hh_foot_vl9_rr2.wav",
+        "sha256": "d461033b18d9fa0cdb12d3680eba9c49b5c79465d61d7715cd39af07a77d4acd"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (7.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/1-1.ogg",
+      "sha256": "e316ba32508e752e92e652190b0bb34d93f487c584a81b232654f9d4c9aff5a1",
+      "bytes": 22459,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl4_rr1.wav",
+        "sha256": "9903f96b410603e931868af37cb1c1924b707e59d2b3a18bd8debec20de6b9f0"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/1-2.ogg",
+      "sha256": "9fb4cef02e5eb4a39bf4abb6545abee9339d86cc17cd9bac9d59a49a27feb01c",
+      "bytes": 22425,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl4_rr2.wav",
+        "sha256": "63b7a07e3c7d5a0ce74f9fea9f13a037d8a38bc734f1cd50ef2e8657ea09ad80"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/2-1.ogg",
+      "sha256": "00883b9129f7c8d3e71aa49ca87aff4cf88e30e179da07ccf70dfff40de08a52",
+      "bytes": 22762,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl9_rr1.wav",
+        "sha256": "85085621e67718e0845e20c7afccbd590d2221892bdd72341fdefdc19665d112"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/2-2.ogg",
+      "sha256": "af8df621dfb0dcb3147395efa515cbeabfd2316407bc5439a4c6c9bc4c8c6bb1",
+      "bytes": 22543,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl9_rr2.wav",
+        "sha256": "a1a57b048427ad21dc4f01d40029015809cc7ca71da828b3f573091b6cfb88dc"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/3-1.ogg",
+      "sha256": "74d3cb21ef847604ee0961a4a9d9f949f3460b5d34451706618770b406858729",
+      "bytes": 22993,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl14_rr1.wav",
+        "sha256": "bb18acdc5982b62d91305b7f66cba711af2db975a88ba0733671870ac8125c2f"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/ride/3-2.ogg",
+      "sha256": "fd1aa35be9330e349fe92d62a0499a986e53e5fe1e0593061df05f3afc46b42f",
+      "bytes": 22668,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/ride/ride_vl14_rr2.wav",
+        "sha256": "34f690eed8b52226ed4fe4720f89f749d7a12eb703b23f6c0e312b37df5b5916"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (12.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/1-1.ogg",
+      "sha256": "282b546fa6958829e95870f72adaf202dc0ad4b61d5f5c2f18a4aa6b7424c0a8",
+      "bytes": 8895,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl3_rr1_top.wav",
+        "sha256": "bca1a78fd091c84fa64f64385811b1a29ed15ac9666ccc5704e03ca76f90a456"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/1-2.ogg",
+      "sha256": "e8e1f8b23722c5935b52950670e31a15b93f3b043e8ee1ca5259e34eb5e4f751",
+      "bytes": 8911,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl3_rr2_top.wav",
+        "sha256": "83aa3d0bd48f8d48c2e6bbdb48d5c5059947ebd4f9b6018c5e9e66c43144a509"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/1-3.ogg",
+      "sha256": "c25a5872d05db0fd8379388b423a65b4bc88e9a3efe3a781caa40da2305ee14f",
+      "bytes": 8917,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl3_rr3_top.wav",
+        "sha256": "8b2ecaa53ed37ff6072989bd580df7301ca386867d2d39200b3eae26ab28dd46"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/2-1.ogg",
+      "sha256": "6c93a3ce03326a3fece5db308316bc87b547fe730d7837f7e3e22dee2a2a7550",
+      "bytes": 9028,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl7_rr1_top.wav",
+        "sha256": "a2d789270e7f59495967bc7611288cda3413c97678b53acfca9f08a9e3e5c0b9"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/2-2.ogg",
+      "sha256": "fb5a57deb01f87f87be5e7aa6c6d1f72d4748d58970e9e2262f23affc4bb0b52",
+      "bytes": 8920,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl7_rr2_top.wav",
+        "sha256": "7cb0b0c1de25633a73d4ba486ff6cdad421cd1fd6ba3e2b0a65540b375a802e5"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/2-3.ogg",
+      "sha256": "7f89dee53b3dbd50698547d96a8d4fd990f788e64d47bcc4ae7543c4a8fddef5",
+      "bytes": 8856,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl7_rr3_top.wav",
+        "sha256": "e8dad503a7c4663c96a6929d3d8f20832b078a261502eae98fc2ec06925eaa60"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/3-1.ogg",
+      "sha256": "69cb62f7f890701b2a4abce45b5760f789dfd1c89da0640c488326c1a7a87ed4",
+      "bytes": 8776,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl11_rr1_top.wav",
+        "sha256": "6df5def990884c9d995fd734f817d4e7c988de777568cfbff5bebd0dac902ac1"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/3-2.ogg",
+      "sha256": "d52c483fed9db88de988311eafe2694c7d1521831d01038f60c920260da3736b",
+      "bytes": 8746,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl11_rr2_top.wav",
+        "sha256": "7faacfaad5c8300272bfb89fa35a9d851744cd733c2ae208921259b845c9de0e"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/brushes/snare/3-3.ogg",
+      "sha256": "d2cc297dba5ca0e09cafbf85ce2b1b42a8a92662731fc9f5f18f44a980568d83",
+      "bytes": 9019,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Swirly Drums",
+        "url": "https://github.com/sfzinstruments/karoryfer.swirly-drums/blob/c40dafe0011cb2e54c0c220ff0fa308a11fc60f5/Samples/snare_main/snare_hit_vl11_rr3_top.wav",
+        "sha256": "1ce43ec94a0e174012b54525e2afbe4e2a7135da0c37f726da8350c539a2c3d8"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (5.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/crash/1-1.ogg",
+      "sha256": "e142e3858a70b2b2eaa87df6c380d52d6345861745f0386330f558175a822f5d",
+      "bytes": 25968,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/crash/oh_crash_crash_vl2_rr1.flac",
+        "sha256": "2eb8c5bddc510bb56a48f325d9cdcc54ea52d926645df9180b206a820638fce1"
+      },
+      "processing": "trimmed to 2.8 s from the onset, mono 44.1 kHz, the group's gain (13.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/crash/1-2.ogg",
+      "sha256": "1b45bfc83edfe4e38071cd1edfabbb773aea84c4d4cea609239fe2ab4dde764c",
+      "bytes": 25701,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/crash/oh_crash_crash_vl2_rr2.flac",
+        "sha256": "501b67c566727274f6a9567816dbe94dd66624ee924e82c5fc84df2aa5743980"
+      },
+      "processing": "trimmed to 2.8 s from the onset, mono 44.1 kHz, the group's gain (13.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/crash/2-1.ogg",
+      "sha256": "0fcab177bffe432e145a64b2885b712e41af1c8ce0b0805fcebfacef14a1e6b3",
+      "bytes": 26300,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/crash/oh_crash_crash_vl3_rr1.flac",
+        "sha256": "28ac4dc5c130175555ef54009f9186e418a664c544c1f996058b5acd3b85ccb9"
+      },
+      "processing": "trimmed to 2.8 s from the onset, mono 44.1 kHz, the group's gain (13.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/crash/2-2.ogg",
+      "sha256": "c6067bed6877e554483fc690d97f868afc1871c6a02f45d19cc3afdf6b044cee",
+      "bytes": 26165,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/crash/oh_crash_crash_vl3_rr2.flac",
+        "sha256": "a9a13b01c169505ade812614fbd5b929006884ac2fa9fc13be2c72028ba1779f"
+      },
+      "processing": "trimmed to 2.8 s from the onset, mono 44.1 kHz, the group's gain (13.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/1-1.ogg",
+      "sha256": "10a7915c63eb708fe4a03fb26743c392e9b1643f81a429b9731004aad0f7ca5b",
+      "bytes": 6355,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl1_rr1.flac",
+        "sha256": "8e23666927c51d04c0e70085f746778fbac0f76638bde06ff54d88c70031c0dc"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/1-2.ogg",
+      "sha256": "c882e2a909c4fa50a1c141dd6a314bb6a14aadba29e341b9bac7f5ff9f6b0580",
+      "bytes": 6359,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl1_rr2.flac",
+        "sha256": "c8a05ec78f11f7ac4bdc00bbbdb6df445e45106f0adb4eb882ac42fdb0606234"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/1-3.ogg",
+      "sha256": "32a9caf8e7f138efc1228d0ea13ea54908474b674da89a002ff2a4da159415ee",
+      "bytes": 6381,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl1_rr3.flac",
+        "sha256": "bf5bd60af5ce8f90b66994a46fa878dc0b447f66f5f2dd297b950970cd87d7eb"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/2-1.ogg",
+      "sha256": "bb3362992e9fa188b6ad4faa092e15cf47124b2e4e49174e17345ae32881c974",
+      "bytes": 6459,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl2_rr1.flac",
+        "sha256": "466a0dac394ae52abea418ca62c27614986159cd6c7127cb25b4991a9cb614df"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/2-2.ogg",
+      "sha256": "f35ed31220352a2c44a53d98c19451ef01562ee4f3496dec423b69a0094f171f",
+      "bytes": 6454,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl2_rr2.flac",
+        "sha256": "57dff040657690e62a8847919118db5d98ba1ef5bed5230f9510cbf944a40b72"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/2-3.ogg",
+      "sha256": "0af22941f15352b6243f2c0423d2b1a07c273c996a78352562369b638b514053",
+      "bytes": 6491,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl2_rr3.flac",
+        "sha256": "06ceaa4a7375307520ce9dd59c68c5e44c01dc7d3fcb85111213db079123d182"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/3-1.ogg",
+      "sha256": "0dd38aa62e28f59f04039675e216dc1dafe0686b035ca95430c80887d413854e",
+      "bytes": 6794,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl4_rr1.flac",
+        "sha256": "163b306f52ebe55017e46a7b664b8438458bd7becc01553309a2f441c0bd452b"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/3-2.ogg",
+      "sha256": "0185f70d2b61ab30bf812a3a5054e1597cbe16262ca019667c4d38b6bbed3d10",
+      "bytes": 6720,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl4_rr2.flac",
+        "sha256": "32aa1fdbf7be06eb31a1665d5b6390fe3c6209d0abe4230351f07c1af9d4d0c2"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hat/3-3.ogg",
+      "sha256": "f63233712235bb2471a3aa1f8a63fff4bb73c7175815d7d2335bebc7d2748ff5",
+      "bytes": 6719,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_closed_vl4_rr3.flac",
+        "sha256": "00774a044569a3ecf1fb29eccd6e862357aa14e136133fdd5ce55b87c3a24625"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (4.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatOpen/1-1.ogg",
+      "sha256": "3212b0052f46834f31ed8c0ab0e48158b1349dd8964310cb05e73ea02d200c7d",
+      "bytes": 14711,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_open_vl1_rr1.flac",
+        "sha256": "bce174c48b9ab905bb48e36ecd5023f6f507d5210d220c7f2a00c21dca670121"
+      },
+      "processing": "trimmed to 1.4 s from the onset, mono 44.1 kHz, the group's gain (12.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatOpen/1-2.ogg",
+      "sha256": "ba7db0756dd3d188d32e1907787dcb0e8a48d50251476e350f766db9af81278f",
+      "bytes": 14762,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_open_vl1_rr2.flac",
+        "sha256": "15bef7db238fddb5675c1d294613970a739da9fe2346c53d0732ad4a6889cfa7"
+      },
+      "processing": "trimmed to 1.4 s from the onset, mono 44.1 kHz, the group's gain (12.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatOpen/2-1.ogg",
+      "sha256": "50511ebffe710b7ea91ea822f4e46766adb3f3dc2e1bb2fbdd1c8261381d0bf8",
+      "bytes": 15079,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_open_vl3_rr1.flac",
+        "sha256": "046d72bfece4891ba114e090961cde55c7a42e9805a5a2a1b8f5f57e76a190fc"
+      },
+      "processing": "trimmed to 1.4 s from the onset, mono 44.1 kHz, the group's gain (12.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatOpen/2-2.ogg",
+      "sha256": "19587c6025a5355847946a3e5d58d685a80bc27bd73a3474277473bf56e39e1e",
+      "bytes": 15255,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_open_vl3_rr2.flac",
+        "sha256": "35135cc9079b7810c95cd490208a6fdbfb540784e28dc270e7a90d16b3271f75"
+      },
+      "processing": "trimmed to 1.4 s from the onset, mono 44.1 kHz, the group's gain (12.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatPedal/1-1.ogg",
+      "sha256": "6129e7bb044d6b40ef02dbcfcca0759d09faafff836a80dde67766f5de425b52",
+      "bytes": 6735,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_pedal_vl1_rr1.flac",
+        "sha256": "914fdab7847eacf82f016d48959ddd286c8dff9626ba9a4873a600b3d5d8f6d0"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatPedal/1-2.ogg",
+      "sha256": "71284dfd42fa65d13a91844ad3aaa1d03d9382ccae20618f4442d9f3087ca812",
+      "bytes": 6811,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_pedal_vl1_rr2.flac",
+        "sha256": "f8f93f771893a14f292d12f7bebbcb421200d6d45e899f286517c9ce0dfc6ad0"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatPedal/2-1.ogg",
+      "sha256": "a58eb3dc9062414b71b241bcebb77104ec1d8f40a01effc4f9974842e71cb563",
+      "bytes": 6961,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_pedal_vl3_rr1.flac",
+        "sha256": "5311c752a8852e48a05be2d5841bbccb5dedce5b606f49ad8168cc8c52b22235"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/hatPedal/2-2.ogg",
+      "sha256": "1a0168aeb5a4579bfed7ad4ea2cd3666b04296515d61e41b3875aafd7969c380",
+      "bytes": 6966,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/hh/oh_hh_pedal_vl3_rr2.flac",
+        "sha256": "ef8cb0f9ff9e9f6368a138c95a2e59a9b85e4a2eae661ae73c9500f61ca6a43b"
+      },
+      "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/1-1.ogg",
+      "sha256": "e3ce2838869083a443c862408e22bc6561723f9b3740c32fb1bda1a37f7ec181",
+      "bytes": 6227,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl1_rr1.flac",
+        "sha256": "0597fce86b081caf032d4f4cc97310008253b61f49566e02f9c29d7c79ff14f4"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/1-2.ogg",
+      "sha256": "960664291d1e769576959b961751b91f24be0ea8fc3d9b7e5db1ca8835af7d5e",
+      "bytes": 6232,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl1_rr2.flac",
+        "sha256": "88001d8ce1e26afc39b0f1f5592a01be2a47a7006f0dd21b5d0c315cde37e4e7"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/1-3.ogg",
+      "sha256": "cb1b7036ed7b79ed20e8f9dd0670c89d1977d4b3a7b03c3753aeca4b00ca2ea6",
+      "bytes": 6230,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl1_rr3.flac",
+        "sha256": "761245a305079cf173e5c73387b6329e46d77d14dc85c5c0e99d491123d51d5f"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/2-1.ogg",
+      "sha256": "3b8d3a5b5a7146625a570c3f641f2bb1ac3f87847eea57f3f81330fbc5eb1218",
+      "bytes": 5975,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl3_rr1.flac",
+        "sha256": "4f5ce76c313c39f3f3af340deee3c5d2058632b6d1c6c1aab561d3f2433f30d4"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/2-2.ogg",
+      "sha256": "fa0d020ff9731b3ae949157be47e57a338122a7d41a086e266525f099ed15069",
+      "bytes": 6064,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl3_rr2.flac",
+        "sha256": "a8150dac10dff5f34a581e2359dd98dc245571aaaeed23c3228e8b02516574e5"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/2-3.ogg",
+      "sha256": "75b94838f5cdb4bdae1c64e5742fae86415040b07949e58b6e82f00e73a36e52",
+      "bytes": 6016,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl3_rr3.flac",
+        "sha256": "c39b4c3263f7e096336aff33acac5087534af7ed9f613aaec007ae733af03d57"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/3-1.ogg",
+      "sha256": "6d1aaf397e5e047344f4f85e9fb6e4c9d67ba225210edaa74bcbf8d125e5812b",
+      "bytes": 6292,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl4_rr1.flac",
+        "sha256": "27b2a5a46b0c361f5712c76f577076270edbb019c9c9df5b4de2d25e853ed52d"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/3-2.ogg",
+      "sha256": "7ceac9eac41284ef590e2145180ebba1efc73410b4fd403c64c2ece643609b96",
+      "bytes": 6269,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl4_rr2.flac",
+        "sha256": "69b113f5c7ceb4e7479490dab30f3af14b4210a04de92e139a96fab8710d3033"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/kick/3-3.ogg",
+      "sha256": "9278e8d17b6e0dde58cb1e584cda47b9e2724c6830ec88bcdf81a598dc5de208",
+      "bytes": 6201,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/kickmic/kick/kickmic_kick_snoff_vl4_rr3.flac",
+        "sha256": "4271ccfba7f4282f61a407b576032f2dcae89a01fa031530e14967a994fd7db0"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (-0.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/1-1.ogg",
+      "sha256": "9ecbd87e65caff6547234d7ef4d64a71a023d3e5e7aca01c18f11db32f40a8e3",
+      "bytes": 20638,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl1_rr1.flac",
+        "sha256": "df47cd9bee89a98afa6626e38a7363c36ac6091e9964f113693807d0675fd0ab"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/1-2.ogg",
+      "sha256": "0b9a73e824e0b65497ee203cc02bde751106d9f20a7536d7897e0b6a234e7ec5",
+      "bytes": 20938,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl1_rr2.flac",
+        "sha256": "b94e95308c3c2c88001426dc57a4f92745a3bad9021171fe6bc0c0f8992c6d7c"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/2-1.ogg",
+      "sha256": "36aa936784237eaf291aa354f32ee1eaa56168041bd08baee05509200255c2f0",
+      "bytes": 21281,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl2_rr1.flac",
+        "sha256": "56481c1109ac7baba9ab4b049cacfbc5050cf29d59951c654e7316595385eeaa"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/2-2.ogg",
+      "sha256": "bde8fc65550a6853686dfb935e4ce66934c15b1e78e123a87cd3e643eff179d8",
+      "bytes": 21341,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl2_rr2.flac",
+        "sha256": "5cec02ecdc875cfc5fde8d2cd7f5be23cc8e0b1ad35e4bcdef222328f6fbb6ab"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/3-1.ogg",
+      "sha256": "75562dfa1b244d9479ec3c66605cb3dbf1c9bc237035afabef73e563a52011da",
+      "bytes": 21532,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl3_rr1.flac",
+        "sha256": "855f22d2408439f7944c056dab306003b8fc172310c92b37b63a6aef21aa4f5c"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/ride/3-2.ogg",
+      "sha256": "e247b501b7f8fbbfe7bfd6478b128a6f00987e2d4c26db774cc4b33aa9937992",
+      "bytes": 21579,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_ride_vl3_rr2.flac",
+        "sha256": "dc2abfafd76352382f94fe3e011315381ec324837ea2e08117f947bd2bdde694"
+      },
+      "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (9.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rideBell/1-1.ogg",
+      "sha256": "abd526d9feb351cd3a8fabc6afa6a2a23dc206c5451d62f502298a3e722f3e24",
+      "bytes": 18226,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_bell_vl2_rr1.flac",
+        "sha256": "36930c1702ff868d84e1bf58fad899c9559b0312b6393bb1b7a4c5d5e91e28aa"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (11.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rideBell/1-2.ogg",
+      "sha256": "74a94ece964febbaa56f2f5583c30ebc1dd56172b4bc5712788ba0bcce2d2c7d",
+      "bytes": 18597,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_bell_vl2_rr2.flac",
+        "sha256": "fcd4127cef7484c9f6a647013989844cb622b689795de16ad4777bf76f152cd0"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (11.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rideBell/2-1.ogg",
+      "sha256": "ad7814c4032b1f47b9a6618115939dff6d1d0d49820c7f01c6491eee0c400eea",
+      "bytes": 18653,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_bell_vl3_rr1.flac",
+        "sha256": "e9d367cb70b15377fcec2299a15b6590a93e2b8b0d789511616bcb7b8345281d"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (11.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rideBell/2-2.ogg",
+      "sha256": "0b2da90d4258e630ee1c1cb975e820b206f98e2d4e4456253d0f73d66bbfa125",
+      "bytes": 18730,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/oh/ride/oh_ride_bell_vl3_rr2.flac",
+        "sha256": "89f73fcf2c149f89c4cee3d904ad37d4e2d47aad6a5693f8386977009584e4dd"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (11.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/1-1.ogg",
+      "sha256": "b24210fdd87944358b5bc5d9ae4a33c84f5e85e842573669a7b5db147962d8ef",
+      "bytes": 5886,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl3.flac",
+        "sha256": "4744d1942c52a468bb97006ce58e4fe1b6348e7a94339fe386a914628ec7f171"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/1-2.ogg",
+      "sha256": "7e32ce57a44097a919c4b66c24962b45b235672fd78a1845edeb4b546d6888a8",
+      "bytes": 5988,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl4.flac",
+        "sha256": "5723f21370a6784b4f52fef43bc0c31751ffe45355cc0602cd7b595e80cf33e3"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/1-3.ogg",
+      "sha256": "4c27ebef293017a5707d467754a61c56dbb572b7a6c7ef862b9ed70b0002e83d",
+      "bytes": 5942,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl5.flac",
+        "sha256": "8f13e72476de993e99222110920bb4ed3d161a568c341613002c5eb02c4f8639"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/2-1.ogg",
+      "sha256": "ca7301917fb6a5196c2daa64b1b76e285ead11050878c93160ea03962908f958",
+      "bytes": 6128,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl9.flac",
+        "sha256": "ec99989552829a11054a6f9c1cae3a70fe9139d9244e660621b5786f0ce4145f"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/2-2.ogg",
+      "sha256": "05dca7ada7726774061eaaa72d4159bb9097ffe5a83b8524e73b293edc9deff0",
+      "bytes": 6134,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl10.flac",
+        "sha256": "f0278ade075915864d793a5a9ce790ec4f0d5f39806d0d1a0d0fba1e7973032f"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/2-3.ogg",
+      "sha256": "1b6d7ea2337e4aaa0cc23e5b60a1471da23d9abec34f8c60397dab914b5d0777",
+      "bytes": 6135,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl11.flac",
+        "sha256": "413e13a8b1d8e03db539a04d2828082a8efeb0630b83521b7e55830204926b0a"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/3-1.ogg",
+      "sha256": "f409f57aaade7d7431b505f9d8201e61e34305cc1fda62df4116f4c386194dfa",
+      "bytes": 6243,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl14.flac",
+        "sha256": "e12c2d9e137229810c1749ce2502415acc4c203ea05d7ab1a79876d6513da014"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/3-2.ogg",
+      "sha256": "a111d84553c957581640f422831d4cdb9d28b59329311b2c9e2bbd5252c382bc",
+      "bytes": 6160,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl15.flac",
+        "sha256": "55a508bf8005774f20e386efb9e00437e56982c2be9ee8bae61770991b16360a"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/rim/3-3.ogg",
+      "sha256": "ed2f9739e4ac040a308e09bf7e6df4fc462519a08526f05f3a61de76d3f17999",
+      "bytes": 6179,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_crossstick_vl16.flac",
+        "sha256": "2211228b897b87dd133e3bc88295b1ea7b31ba03b9a7db3a66a477d999775e2d"
+      },
+      "processing": "trimmed to 0.35 s from the onset, mono 44.1 kHz, the group's gain (9.1 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/1-1.ogg",
+      "sha256": "cf96be4e87cae62d6f9e375ff8d0dee7bc31fe0bafa051ce7756bc4bf1739026",
+      "bytes": 7817,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl5.flac",
+        "sha256": "fdfc8bd33af4a5e37dcc77c698fc9f6cb2fb1208ba67d8cda7e11c90df52d473"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/1-2.ogg",
+      "sha256": "7b0b87a2f2455aa639dc005487d3fc6ac4535a6b908cd7c56c24b1641d33980b",
+      "bytes": 7889,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl6.flac",
+        "sha256": "bc67e86781c1c0d3e8560e441ad471ab7d3a4c80513906778cda709d0c92f9c0"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/1-3.ogg",
+      "sha256": "03f4b4f75ff0709db9770820900d5914ab142c5a1bb79f9ee11de32deee9e367",
+      "bytes": 7888,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl7.flac",
+        "sha256": "650d50f6aa04aafc588d64b8b03109b44e267cdde05abd6d75e22fa49b5e7090"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/2-1.ogg",
+      "sha256": "4501e66935382229e97fe1cf49dc0ab9a905f6f87e98b6913ddc1a93166391d3",
+      "bytes": 8107,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl17.flac",
+        "sha256": "7d49bfaaee791c42da605cb6f037fa744836228fc7de3730bf12fe2c47812208"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/2-2.ogg",
+      "sha256": "07a68c37b09d64b2bd7731530bb54fd8c218056269a7affb1682ea298f1a2af3",
+      "bytes": 8151,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl18.flac",
+        "sha256": "faea7e6bc82a4f71d769329edc780023f19bd90905427c787bc623b271f13f4d"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/2-3.ogg",
+      "sha256": "27d0757aa4d57c6b7688703ef98d26f200b960f770fda45810bf2d4cc3c9a55a",
+      "bytes": 8381,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl19.flac",
+        "sha256": "c7241527a8fcaf6ce296c370ca056309a3d3ae353230844321e62be09cc26047"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/3-1.ogg",
+      "sha256": "1f9ba5479b5bfc40b9e9d56b575600a4d2757e6ad50de5adf4367475d2a4cceb",
+      "bytes": 8539,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl30.flac",
+        "sha256": "1cce17dabeb1654657ef3426686e8445967285689de32aec803eceda2bbb455a"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/3-2.ogg",
+      "sha256": "045732d177d39243105e6eed3d00af1c18f4a4d992ae83507bb04cf013a21a30",
+      "bytes": 8639,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl31.flac",
+        "sha256": "047cfaff61ca9268aca82abcd5a5c8a9733003720fef41744a9e5dbc4dfdc92c"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "kits/studio/snare/3-3.ogg",
+      "sha256": "b0cea3ed17499874d8834dff2d754c1f6117b60349718913a47b61ab23b0cc79",
+      "bytes": 8545,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios and Karoryfer Samples",
+      "source": {
+        "library": "Virtuosity Drums",
+        "url": "https://github.com/sfzinstruments/virtuosity_drums/blob/9f04cf9a734527edfbb0a4eee1f674e45bbf71bc/Samples/snaremic/snare/snaremic_snare_center_vl32.flac",
+        "sha256": "f33ca11f2dda160abb341af53de01633f5221491ab075ffa663aca3e924e915a"
+      },
+      "processing": "trimmed to 0.7 s from the onset, mono 44.1 kHz, the group's gain (3.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
       "file": "marimba/C2.ogg",
-      "sha256": "3df832e3b384d9e13f641b9271bd2099b8d52ca157aa99b07999ceb6782ea4d3",
+      "sha256": "31d2574a533d157676d7838deb855de12a76cce38e183a83d4066c224c697d11",
       "bytes": 10066,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -803,7 +2377,7 @@
     },
     {
       "file": "marimba/C4.ogg",
-      "sha256": "2dc37be32e44aec9dc0f0871bf6982a47bd8f0b159939fc775295ed7ddd53165",
+      "sha256": "d273314b3e849ac2c80439e01e1819b3412e93b4008ca52265c068a530fc5a02",
       "bytes": 8830,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -816,7 +2390,7 @@
     },
     {
       "file": "marimba/C6.ogg",
-      "sha256": "e126ef16e9a8f5efae2a75d866d778544603718c0c6a735ec6a406dd81e14d08",
+      "sha256": "2067b306f2a08f9b9cd2a7f5e8a7574f54be01a649516fdd05af4145a7cf2543",
       "bytes": 8535,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -829,7 +2403,7 @@
     },
     {
       "file": "marimba/F3.ogg",
-      "sha256": "2fea59552652a26065ef08a8ccb154af143de0ac8ebb1c84cf2f5c349e5f3035",
+      "sha256": "95ade74a8302d6aeb83bf47da207fac4b6c15f41ee0edd18f2f810b3494d0b31",
       "bytes": 8840,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -842,7 +2416,7 @@
     },
     {
       "file": "marimba/F5.ogg",
-      "sha256": "7e60955c50ffb694318d104fefd5e72a244c4fb60b69bb78ffec2aee97346e56",
+      "sha256": "3c0ba7b8226538b137e8cf0d69eefd70ecf7793ae964ae717c4593f252c3e2e1",
       "bytes": 9255,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -855,7 +2429,7 @@
     },
     {
       "file": "marimba/G2.ogg",
-      "sha256": "8db07592c27f4b2ff663c9c9021545e3f9427ee6a15b8e376e2c82cd205def97",
+      "sha256": "22209d77fc827df18724fbb92945ba6fa03d5d604d189ec21cb79912a0034a9f",
       "bytes": 9524,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -868,7 +2442,7 @@
     },
     {
       "file": "marimba/G4.ogg",
-      "sha256": "71b14ba24f529d711453ae761aba50889633c93c528bc9077806d472d6bacc15",
+      "sha256": "3b668955775a9335f174576d268d3babdf9cd5c3a2e98b73563804290545b54c",
       "bytes": 8795,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -880,8 +2454,190 @@
       "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "nylon/A2/1-1.ogg",
+      "sha256": "fa3e7567aad2d61af66eab83bdc0531270d3d22f1438edebcc0bafed87cb339d",
+      "bytes": 12781,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A2.flac",
+        "sha256": "692be630714f59824b612502034b53e9c376374386cb255b81a0bd3c4cdcdd92"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/A3/1-1.ogg",
+      "sha256": "3b3924f888fc2f5aae585044980b05b30520f500387a9356e7a2fd2f0b17f072",
+      "bytes": 17430,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A3.flac",
+        "sha256": "08d2e90e80839bdb77342d7dcc8a73e0ec8849607d1a750ce433f9e7f0789e06"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/A4/1-1.ogg",
+      "sha256": "ac3b45b9232cdf030acdc9b6753793cb6bbfe399ac716b2ee14fc07d5e4a4188",
+      "bytes": 17623,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/A4.flac",
+        "sha256": "bac918520eb26172cd734e79df9c53fc206e5aab60884583dd7d9ab5b17d16d1"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C3/1-1.ogg",
+      "sha256": "b90a196e645849af693eb0bf667b3a2544827aba830feffdd9c9836f65801b34",
+      "bytes": 12834,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C3.flac",
+        "sha256": "eac0fe1fc03225d81f813667babee072662c101800bc5ad7fb12d9ef3324b986"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C4/1-1.ogg",
+      "sha256": "233b264c44bf42f6e701efb5fe16c5202041aa424d2cc573401e12cc854bb034",
+      "bytes": 18554,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C4.flac",
+        "sha256": "e8fcd63c262ebef3e84d1f24242918cc578f8b0db54049ad109815b01d1226f0"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/C5/1-1.ogg",
+      "sha256": "52ac54cc763f99f7dc163dc34990cbe7d9871001f1833bb99f8ded408081df14",
+      "bytes": 14318,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/C5.flac",
+        "sha256": "84b8a00c7caff015d8b7165330f0c868fd73d300adb3199cb15452841d1c5444"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/D3/1-1.ogg",
+      "sha256": "3e195bab084345b693c46701dece7d28d28bbd3c053779d3623c2ec0dad3426c",
+      "bytes": 12394,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/D3.flac",
+        "sha256": "c4c08268b1147446afcd7c872355aa71d03822c12fb1b56c7f275617ab2b01a1"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/D4/1-1.ogg",
+      "sha256": "10c2ea84c5f75e633ba80ef59bd8d15b15c7724b554424db69f1836771969189",
+      "bytes": 16486,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/D4.flac",
+        "sha256": "1fe411c50d107374e59bc6a89e6513d32f4608783c8be8c36f0b81fdab5dd321"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E2/1-1.ogg",
+      "sha256": "1d7ed4e73b2a09e0180d257365faa11dd0605ec22b5411fa26c8b164e4a196fa",
+      "bytes": 12680,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E2.flac",
+        "sha256": "18ce73f4243991132901b47efe3affa155c1b934d838cf02a29df5c62c8706a8"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E3/1-1.ogg",
+      "sha256": "27ae0d91aeaf9a12d2446727301fdc8b0159f192ffe0e2ac0971bad11fce8ef4",
+      "bytes": 12476,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E3.flac",
+        "sha256": "f8cc3192a328f10cdb774ff3bf5efb06d1015e64c5ae141c1c31143bb329c915"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/E4/1-1.ogg",
+      "sha256": "ce5acfefeecdeea0ac719ab733fa290a8ff3fe53af83ed38dd6aca77a3cf0dba",
+      "bytes": 14870,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/E4.flac",
+        "sha256": "b8882fbba2b6a9d0cbae02867be4273aa8f0fddd00bc6f3d993dff6c77997246"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.7 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G2/1-1.ogg",
+      "sha256": "dec59a5598154eb3b79bab35fbef0a67197a14181dc72e40769eff8085f61988",
+      "bytes": 13095,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G2.flac",
+        "sha256": "71e69e5eff738f668b4e3e2f53f72de7725fd3b7969339bb44aba8e7c1df78d2"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G3/1-1.ogg",
+      "sha256": "a389202f8217687b6a860b3aa4a7a8c8cff600f4346eeb35a1783fbb6a27f343",
+      "bytes": 14095,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G3.flac",
+        "sha256": "d4f3277f48067a3b7e1818b34d08eeec66d727101c744554632397aeb7dd844d"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "nylon/G4/1-1.ogg",
+      "sha256": "908c54ddb38b870f80b20ac5e83bb95d101facf872ac4295aa2f3f0ffc5ee744",
+      "bytes": 18945,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Spanish classical guitar",
+        "url": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/samples/G4.flac",
+        "sha256": "5e3423ab0440fe8cc337ada529c2bb1696914e4465b336d3635630b4ea7b4916"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, the group's gain (-0.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
       "file": "piano/C2.ogg",
-      "sha256": "27b4c9cf954cc04f370e36454e3d8c01459fe0794206a2181db8b64762b93f43",
+      "sha256": "7438781adc109ebabae1c71ad5c3a58097891708b9c8e3c7ab131b77b8718915",
       "bytes": 20623,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -894,7 +2650,7 @@
     },
     {
       "file": "piano/C3.ogg",
-      "sha256": "539c4efc9c3c5d91d0fc9c6e1fc84c2e7b64a0bc8ebc939013bfc9952759e9ae",
+      "sha256": "3f1e08c73f01dd8666e07f36cbcbca32adb24943318df0117f4e846e1e6e57cc",
       "bytes": 19882,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -907,7 +2663,7 @@
     },
     {
       "file": "piano/C4.ogg",
-      "sha256": "0100c1b198654b77b132250e41d9b8c9f663856e25214604c9d8de7a3a0e3c51",
+      "sha256": "9f359609dbd59778c339ce70ff9a9a083ff135cdcd8fb3c39850a019abdd5ce0",
       "bytes": 20934,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -920,7 +2676,7 @@
     },
     {
       "file": "piano/C5.ogg",
-      "sha256": "ebcd401785e079de70657923c4acfc8e59c0abfbcb6662ebe9f978c925fd8d85",
+      "sha256": "83417188beddb700f15c973a9846ba3860005396f1806d34438f8f6af7c6e0b5",
       "bytes": 17661,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -933,7 +2689,7 @@
     },
     {
       "file": "piano/C6.ogg",
-      "sha256": "63b4d194164652d034d32766b45e3c4045453c0cbb0a433ab1c273dc258b9574",
+      "sha256": "e0aee272f09a8b3a77bcd4b86731126a496856b4da1c8113736433c08afde3c5",
       "bytes": 10485,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -946,7 +2702,7 @@
     },
     {
       "file": "piano/G2.ogg",
-      "sha256": "41948bbe2f5f68f96c9b50c016c99b77dc9249a8347f832a4ed250e94b68d0ae",
+      "sha256": "b5d6391cb8e3d0c493f93cfa730e6771bee34480bbe65d81c25538c890b076d1",
       "bytes": 22062,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -959,7 +2715,7 @@
     },
     {
       "file": "piano/G3.ogg",
-      "sha256": "6108f906a9ab2c1db1778d94586e90f7f7c724dd8110230e50cd7c624c3ef3a7",
+      "sha256": "8d23785c2bf24eba45253986469843277c35a52e093d8a6462cda6df4b1699ae",
       "bytes": 19740,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -972,7 +2728,7 @@
     },
     {
       "file": "piano/G4.ogg",
-      "sha256": "111a55072c5d5db8b869b07816ff8da519d7df31c842ed48db0782c08f133e48",
+      "sha256": "34a8cc075a834601a16d8354b879f79c707301c98dc75351d0bcca343b25b354",
       "bytes": 18552,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -985,7 +2741,7 @@
     },
     {
       "file": "piano/G5.ogg",
-      "sha256": "48f59ef3c099d06a79d8731f85bfa6ef3bea8899c57e136140829358760df756",
+      "sha256": "1f3cc7e702de1c1864d87b6a03c87bfd6a5224ed6ba5fc0c2d8021c48eb57837",
       "bytes": 15961,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -998,7 +2754,7 @@
     },
     {
       "file": "sax/As3.ogg",
-      "sha256": "c2c16114c927698a376ab374b20a4e57e295ee58dfbb95c2f84bf0bc7163784b",
+      "sha256": "cedd3a2f6c664b829a54843c9ba3b157115f78d577aa7a7dbc7d8bff1ff483cd",
       "bytes": 25448,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1011,7 +2767,7 @@
     },
     {
       "file": "sax/C3.ogg",
-      "sha256": "7032684b02a9064eb90a904e6638d161026bb3019f82e08f2f01e9df62004f1d",
+      "sha256": "bc37f5439150a7c972fc46c19e11dabf0ec2085ca66b50b53ee5ea80fe46b226",
       "bytes": 22964,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1024,7 +2780,7 @@
     },
     {
       "file": "sax/C5.ogg",
-      "sha256": "01cd3dee24d44146aa728c6f0ac9279c31ac69c04bd5e66814f4606827ef58a3",
+      "sha256": "3cc3541f2bb564b69947a9631d826c8b09d1b1dd8b30b0b17ded620ef4fa3fa0",
       "bytes": 22863,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1037,7 +2793,7 @@
     },
     {
       "file": "sax/D4.ogg",
-      "sha256": "5e1471433df5f786a3b26cf1139a5a6004eb63affd0671c2fdecf4e74ed218c7",
+      "sha256": "2c92583f4be808e7e0eff664ee078f0912293ae496180fb6a66f1bb0795c1bc7",
       "bytes": 27390,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1050,7 +2806,7 @@
     },
     {
       "file": "sax/E3.ogg",
-      "sha256": "8e2a84bce5733c6a64a8b3acd022c4d538291d98c0b785f35fe16cadf7d8b0b5",
+      "sha256": "cc1bb908fd3a3acad0bbf63a1107813de35ea2d3e09d74d53c93b3c5be25e3c6",
       "bytes": 21922,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1063,7 +2819,7 @@
     },
     {
       "file": "sax/G4.ogg",
-      "sha256": "58e641a3b4be1dfce9b445014d23987fe95c32ed5479984f188774ab1ffad124",
+      "sha256": "94bdcf3e815a18bbb9ab4708811622b9c8d05ce5329fc5fe8107d7e86911dc87",
       "bytes": 25408,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1076,7 +2832,7 @@
     },
     {
       "file": "trumpet/A4.ogg",
-      "sha256": "c421528c72469143767687b43e1a6672b4d70302e0ab3c915ca957c1a6a940fe",
+      "sha256": "5f2387f48984c93b15936e93008105e00a2d6f346eb6d6a4e26026352532e15a",
       "bytes": 25053,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1089,7 +2845,7 @@
     },
     {
       "file": "trumpet/As3.ogg",
-      "sha256": "18178837dc7ae030b1f0da4c87ff4a64095606822cd06212b790fe63db76ff3c",
+      "sha256": "a168334fb51cc395786bd300d0c030de19463ccb0a6e80973e44a5a39484e1b9",
       "bytes": 24453,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1102,7 +2858,7 @@
     },
     {
       "file": "trumpet/C3.ogg",
-      "sha256": "487118785ab549f07d067c0496a309d966cc2fb2cdce78daeb165a5ac008cf55",
+      "sha256": "ba49e183a8325ff471fcac878b5bc34ebc5c9bf21ec7041addf07595db825388",
       "bytes": 24180,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1115,7 +2871,7 @@
     },
     {
       "file": "trumpet/D3.ogg",
-      "sha256": "b56bec10f0e2be1946a770ac78b066fbfb462398a4e56804488a5d6f4329ee42",
+      "sha256": "f48d536f2bd99ef7d14103dd794e128a8a1f402d8ac8a41689f4a63247759e88",
       "bytes": 23972,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1128,7 +2884,7 @@
     },
     {
       "file": "trumpet/D4.ogg",
-      "sha256": "c6a11ac55d7eac36187941d17061c18710938833337e9e6df9b723e49527ba2c",
+      "sha256": "02b668be72ecc2449bf9aac0b3307f5298037841ea97add810183cbd73ed2bf7",
       "bytes": 25650,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1141,7 +2897,7 @@
     },
     {
       "file": "trumpet/F4.ogg",
-      "sha256": "079ad77ee61fa4f9e452865d250528f041f8319f891b80dddd2a6711417fd151",
+      "sha256": "c1408f8fab71103fd5847968c558ea89cd5391f84cbc9108e8022d6f1e955065",
       "bytes": 25389,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1154,7 +2910,7 @@
     },
     {
       "file": "trumpet/G3.ogg",
-      "sha256": "5c6a63d440e7fe25c2eb302dd3fcddd710d318e6f719637ab101a7a95f38601a",
+      "sha256": "937654a866ce68f50a92673d688d88934f915f96abad6364aa72dbd3f4bd479f",
       "bytes": 23674,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1166,73 +2922,398 @@
       "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
-      "file": "upright/A1.ogg",
-      "sha256": "c8e00aedd24b20f41cae9949ffa67db4e7924f17234b40b079038ad71914a0c2",
-      "bytes": 14986,
+      "file": "upright/As2/1-1.ogg",
+      "sha256": "3c849e899b79ac343bdcc0eee5a69a5382c9f597739f4a5183f5d33434768dc4",
+      "bytes": 10779,
       "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "author": "Karoryfer Samples",
       "source": {
-        "library": "VSCO 2 Community Edition",
-        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_A1_v1_rr1.wav",
-        "sha256": "c88e632ac4f716d4e85112d6ea5bbe2d27d67019296787c25d27178a9e5f18ac"
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb2_finger_rr1.wav",
+        "sha256": "79f7372f67d8a61a87fb4766e83be24305e83a24bae43774d44005779c4684c0"
       },
-      "processing": "trimmed to 1.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (12.9 dB, dynamics kept), OGG Vorbis q3"
     },
     {
-      "file": "upright/C1.ogg",
-      "sha256": "460d3c4cb7aa599cf6080c7ff7db2b0547c0cdc99025c69bf9933572b3a1bd13",
-      "bytes": 14970,
+      "file": "upright/As2/1-2.ogg",
+      "sha256": "2a69332ccd90a9a591ed9af1562f9c8822d2b5fa9c847fac1db241c1da45ec5d",
+      "bytes": 10679,
       "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "author": "Karoryfer Samples",
       "source": {
-        "library": "VSCO 2 Community Edition",
-        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_C1_v1_rr1.wav",
-        "sha256": "5591160a867b21ba193d601390c9e1f35ec8d5deb0de686a410d25a98a103b06"
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb2_finger_rr2.wav",
+        "sha256": "5b9837a3afe33c4f05cf74f88d293c16a2b0d03417e7d2e3c32bce0a77548cc1"
       },
-      "processing": "trimmed to 1.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (12.9 dB, dynamics kept), OGG Vorbis q3"
     },
     {
-      "file": "upright/E0.ogg",
-      "sha256": "3334c276fe9f585ac4f1e2018988d15fec6e123ad560e0a4aad661a29dcaf5b6",
-      "bytes": 16476,
+      "file": "upright/As2/1-3.ogg",
+      "sha256": "143527cca8623a54e260929fee551c208eda89d47f1222846c90151fff275a2b",
+      "bytes": 10661,
       "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "author": "Karoryfer Samples",
       "source": {
-        "library": "VSCO 2 Community Edition",
-        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_E0_v1_rr1.wav",
-        "sha256": "7901d4aa056d2a6057a264ce98fc9e66a7ce48575d077a30f14083aa798cd188"
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb2_finger_rr3.wav",
+        "sha256": "19b0f1a8d6a9f2557c64e45f088a6d7eb383efb975c8efd4e2fac244414f9531"
       },
-      "processing": "trimmed to 1.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (12.9 dB, dynamics kept), OGG Vorbis q3"
     },
     {
-      "file": "upright/E1.ogg",
-      "sha256": "ef9c7176ff9d59b9c16bbae2d8c7a46e8c6ec1b921cde7e42953b23fa0ab1fdf",
-      "bytes": 16156,
+      "file": "upright/As3/1-1.ogg",
+      "sha256": "086da0c698cd72fb1518580d60a4e0a9b8293609501c7a9b639253a353b84b05",
+      "bytes": 13801,
       "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "author": "Karoryfer Samples",
       "source": {
-        "library": "VSCO 2 Community Edition",
-        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_E1_v1_rr1.wav",
-        "sha256": "818fd3e7cc5200774333fc5dbb37e021ed0f155918cafe129acc0e90d37f9d49"
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb3_finger_rr1.wav",
+        "sha256": "aa343d19ea67288f5598c69840a184557ae4a5007fbceb18a6b3884c31a464a7"
       },
-      "processing": "trimmed to 1.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.3 dB, dynamics kept), OGG Vorbis q3"
     },
     {
-      "file": "upright/G0.ogg",
-      "sha256": "8d061aa719edec25f63f15c990ce1c418e5109f72fdc5e57a7220eaa42458cc5",
-      "bytes": 10685,
+      "file": "upright/As3/1-2.ogg",
+      "sha256": "a95fd4df940459f487e6f9a32338d4d06efbce75918a6d28a0a150ecf8318a86",
+      "bytes": 13991,
       "license": "CC0-1.0",
-      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "author": "Karoryfer Samples",
       "source": {
-        "library": "VSCO 2 Community Edition",
-        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Contrabass/Pizz/BKCtbss_Pizz_G0_v1_rr1.wav",
-        "sha256": "6c8ed06c816b2aee6443a3df4d8c24dd05d1e6fa72595d47b0e3755cd251e60f"
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb3_finger_rr2.wav",
+        "sha256": "81c4f54b2677c2f540c1cfa1dbb9e878e4b890cc9eada6fec98989dc13a7ad12"
       },
-      "processing": "trimmed to 1.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/As3/1-3.ogg",
+      "sha256": "dc644855070a6579f9cd10007bbbbaaf3e4c50b5e47627d34cda5ce325a46bda",
+      "bytes": 13395,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_bb3_finger_rr3.wav",
+        "sha256": "ea45a0b3436d72c7bbd9727c2fc6dab72a061ff1e3954bf7adaa259569134af1"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs3/1-1.ogg",
+      "sha256": "48acd819ef7100a4768e9624b26654e4e30d0f5e3b772d4e1ee67582654b7696",
+      "bytes": 12232,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db3_finger_rr1.wav",
+        "sha256": "a738647e90f2b19bb7c069e0145a47292bcd8fe855e55ab80c22cf52aacb5f37"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs3/1-2.ogg",
+      "sha256": "baec3cfa7f43d3f53179c52313ec670524ae775e88f9b1c0174cede3646a4902",
+      "bytes": 13694,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db3_finger_rr2.wav",
+        "sha256": "b277084856a30d4cf6cd6558869ec009e66032f51421ce9147cc59e42270ee0e"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs3/1-3.ogg",
+      "sha256": "fcb5b6cb8b470b78972609f32ecfab9253e93c0a3f2ebde5fe8372d47c9e26e0",
+      "bytes": 12625,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db3_finger_rr3.wav",
+        "sha256": "b723c886d7dc1ea7997fce4fd75f87f8e8df05b341e434b14a3cfba56cfce0bb"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.3 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs4/1-1.ogg",
+      "sha256": "375789f5fed1b915267537aa9046a914fb30a08b70e4e54fd1aab2f78a9ec467",
+      "bytes": 12637,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db4_finger_rr1.wav",
+        "sha256": "f915757ef34e7d150285cf5a3eaa98d92564e9013e8dc97bf799e3f4c86a67c3"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.5 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs4/1-2.ogg",
+      "sha256": "50fd7799625c570010624798dcc6a4c97e52ce1d500faa76648d1f4690eed3af",
+      "bytes": 15001,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db4_finger_rr2.wav",
+        "sha256": "09034fe029f9d9e51c6f492e100a4c659b9e70d9be28da02ad64aa34af208e56"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.5 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/Cs4/1-3.ogg",
+      "sha256": "55214fa376da0f49c62ee4cedec375bc1ba8407ffde572c5af24314f753cab00",
+      "bytes": 13739,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_db4_finger_rr3.wav",
+        "sha256": "f6c4d96eead1b5d54b4f5ac96fc7ebcb258f8ce4bdc8753891d7342a18246a05"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (17.5 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E2/1-1.ogg",
+      "sha256": "c7d8b4fff4d271cd566d853e65e646a1f84852119a39cc819be2aa75ed4a4ba0",
+      "bytes": 12353,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e2_finger_rr1.wav",
+        "sha256": "5120296a5aa90b159861e7a0b70c6aef9ad13083bbf44a7d1659a3bdc3f9275d"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E2/1-2.ogg",
+      "sha256": "eaab0b6e7b1b13c3896841e8ad5ac1c536f18ada00b11bd9c15fd3e7e50eec41",
+      "bytes": 17083,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e2_finger_rr2.wav",
+        "sha256": "c30b777386047a27c6889368c030f4e557670428d1ee53e39e340d36e35067f0"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E2/1-3.ogg",
+      "sha256": "0397bee29da2c00b63818cd568f2fdeb6d0af2d5d7eed7315e19c999bd5b014f",
+      "bytes": 15922,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e2_finger_rr3.wav",
+        "sha256": "ea01c5585aeab7fa4477dd43361a0616a58045010ac6ed482a0519bcbcdc5ff0"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.2 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E3/1-1.ogg",
+      "sha256": "814e31b53204719a51090b541a4aff9a6af2b89c149d567e306658a91ef479a1",
+      "bytes": 14191,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e3_finger_rr1.wav",
+        "sha256": "ffa13a76c45de04a2cb5584f4e307719fa467f6dac72307b7c57f0ee2c86d19e"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (16.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E3/1-2.ogg",
+      "sha256": "c3d53b1179bd24cdf8a504a49788cad088d3324813b817b862611c5eeb1996dc",
+      "bytes": 13285,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e3_finger_rr2.wav",
+        "sha256": "3adb911b211285830e4197f2e9fbe0919a972f86bb55e80bb935a31cec947f62"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (16.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E3/1-3.ogg",
+      "sha256": "9a4bd07305f2d4a7407d09f45eace8f0aa3a523d97eb8c8a473e5b3c3d02b547",
+      "bytes": 13442,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e3_finger_rr3.wav",
+        "sha256": "5932de88e4d3903da2e4feef841d7041c10428e4e4f46a7b018d0bf865c9d278"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (16.9 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E4/1-1.ogg",
+      "sha256": "aba776b3b88ff3275a65c132af11c2a07b88e5262ea1987f8c65daa707337dd3",
+      "bytes": 15688,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e4_finger_rr1.wav",
+        "sha256": "cf64d2b4ce5600bc612769a1d6d2fc2c4ca69fbc08a14b9be4650d7f9226319d"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E4/1-2.ogg",
+      "sha256": "b2f8e84d446373078796dce2fcf053178d9339db64689012131678e5d0b8aff3",
+      "bytes": 12293,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e4_finger_rr2.wav",
+        "sha256": "55559e031030276fefb060bb5c1e84267e5cb28fb14d558f0e93436e9e333e6b"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/E4/1-3.ogg",
+      "sha256": "2987c7884115de2a6acb8430985aec838e2a3117f0ddeea38c5698a94e4f94bd",
+      "bytes": 14444,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_e4_finger_rr3.wav",
+        "sha256": "5e602d30078db92b9655fec0cb3b97a53680849be6d09c547b555e91a8433e51"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (18.8 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G2/1-1.ogg",
+      "sha256": "6dc7cd1fdb1afee2ea9491de7198ad464663b5636f4df9310e7c82ac2732a4d4",
+      "bytes": 10465,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g2_finger_rr1.wav",
+        "sha256": "ba5bd682e9d20a901974a61103e7f83f07d36822aaa4793b1ed18e288d6ebfd0"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G2/1-2.ogg",
+      "sha256": "9f695a8e70f1665567bdf73bfb361782ac9b5b95d03844fc02af28dcccf2ab81",
+      "bytes": 11425,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g2_finger_rr2.wav",
+        "sha256": "18b829d8fe912bbf57d0f31e8f53cd63ca348242ad43bcb74635e0b222555074"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G2/1-3.ogg",
+      "sha256": "b5448c898a14099c797975150f464dd792e716f0c0ec09e02edbb7d263bca218",
+      "bytes": 12048,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g2_finger_rr3.wav",
+        "sha256": "1296c4feec9369cb3421fa4ac253b418374f0728b7c35756d413c368bb9daba5"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (19.6 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G3/1-1.ogg",
+      "sha256": "dfb9dc8579d623ccdc0774e653f94d54e6356ffb6c5acedab889a919efbce9cb",
+      "bytes": 12668,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g3_finger_rr1.wav",
+        "sha256": "5c76cf4742312147f5e878ae658a11713ae3b17829bfddcbc9454923f6b1f80e"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G3/1-2.ogg",
+      "sha256": "eb8b63498a8ac005d730e4cd7c5b85bc201e24435093cdf5bc3c36e1e3020af1",
+      "bytes": 13384,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g3_finger_rr2.wav",
+        "sha256": "750ee2e1870090ae1ec3cf240a9231eec5940626a1264f63d171a50cf00b2248"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G3/1-3.ogg",
+      "sha256": "2899e9e9bfe93097a48c955272c6689d4c017a93634fe7b86d78ecb965e46572",
+      "bytes": 13207,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g3_finger_rr3.wav",
+        "sha256": "356f960dedb970a95dfe95830ce17d3584ce91a399e4c4e5816670690b2dee9b"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (14.0 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G4/1-1.ogg",
+      "sha256": "606ce4fe158ca1b415104e25f422fa3147f55581175adfe8dbfdba0aefb8ee03",
+      "bytes": 14572,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g4_finger_rr1.wav",
+        "sha256": "c29ef1e1b862d33bef2ba45dfe34e8aa17ce4fb0c6a3c69b7e4218a9b68ff216"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (15.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G4/1-2.ogg",
+      "sha256": "8ad33eb6d89808d1cf6dbf4c1a9388139f96be1ef40a82c79f669edde3a6fdc9",
+      "bytes": 12130,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g4_finger_rr2.wav",
+        "sha256": "73625f041ccec6675d3698b8e982e9de810a2b888a4fe2238b17e5c862e704d8"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (15.4 dB, dynamics kept), OGG Vorbis q3"
+    },
+    {
+      "file": "upright/G4/1-3.ogg",
+      "sha256": "92e2f964aa4105582a91288f6f9e4be47d9aa266f7860076c62a0503681a3179",
+      "bytes": 14074,
+      "license": "CC0-1.0",
+      "author": "Karoryfer Samples",
+      "source": {
+        "library": "Sneakybass",
+        "url": "https://github.com/sfzinstruments/karoryfer.sneakybass/blob/cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d/Samples/finger/sneakybass_g4_finger_rr3.wav",
+        "sha256": "4f3bee3c87b61fd51f69d12b47eced27651d31b41f40a59ef1ea2df3d0322ac6"
+      },
+      "processing": "trimmed to 1.8 s from the onset, mono 44.1 kHz, the group's gain (15.4 dB, dynamics kept), OGG Vorbis q3"
     },
     {
       "file": "vibes/A2.ogg",
-      "sha256": "4146747d537110d44dd3fee066a8c8d15c0da33e185c2151b302445a51869ac1",
+      "sha256": "e35c962c58a496fa7ee983cabcbea71dfe64f0720a1648674de64640c8e5532f",
       "bytes": 31238,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1245,7 +3326,7 @@
     },
     {
       "file": "vibes/A4.ogg",
-      "sha256": "09888534b0df7ce50d145dcc3c7a24ba0be17dce6cbd97582fc3d2c0b4534c87",
+      "sha256": "e92cdef6150d5defb4d1843114ccf79b37ad9592c55f74f512e4fc80dbce7b08",
       "bytes": 27477,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1258,7 +3339,7 @@
     },
     {
       "file": "vibes/B3.ogg",
-      "sha256": "b1b596c5036eff382105ab24ca733614b263d34777af28ebb0123f6bd0abb5ea",
+      "sha256": "882dad6318b64e973b306a84478181afb9b6003045b98b92863fd39200a3b2bb",
       "bytes": 24376,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1271,7 +3352,7 @@
     },
     {
       "file": "vibes/C3.ogg",
-      "sha256": "05292cd703fd6492352b719a02f772a1bd7dec10cc8b4f39ebcd429bb9acb36d",
+      "sha256": "7d516e51b90028959c31d3aef78eaabcb2f7bb080bfee4993e4b63152fa5fb14",
       "bytes": 23042,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1284,7 +3365,7 @@
     },
     {
       "file": "vibes/C5.ogg",
-      "sha256": "d9faf02ece5e0db03fcdaef113ad929330cf19956210850192fa3743856a579e",
+      "sha256": "de767c6d565360678aafe19f521ea1f3c9ea180454ff6135e359f6632d3d032f",
       "bytes": 27004,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1297,7 +3378,7 @@
     },
     {
       "file": "vibes/D4.ogg",
-      "sha256": "93d183fce3b4bd1c2fcde1880b6bcd65efd29c5a564751ca17dbc20376fa5b0a",
+      "sha256": "91e1a0622180364e6f03638fbc041b4047689959e42a86a20ec02e04ddd5adae",
       "bytes": 20309,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1310,7 +3391,7 @@
     },
     {
       "file": "vibes/E3.ogg",
-      "sha256": "5dd65f446aa16326318ad464223c4a99895378475f9649930a7cfa7b0b6057ba",
+      "sha256": "c046d8348ddc49e5d0262a9aadf35eea6cddf3377754d01450e538bcccb66c77",
       "bytes": 20291,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1323,7 +3404,7 @@
     },
     {
       "file": "vibes/E5.ogg",
-      "sha256": "e99d6ff1760121e4d96236124f968131bd6f972751079e837cce96f56862e617",
+      "sha256": "d414c381772fbc88ae75ea7416bc7851cae45a935540bca11dd021f82e97353e",
       "bytes": 28546,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1336,7 +3417,7 @@
     },
     {
       "file": "vibes/F2.ogg",
-      "sha256": "a8282f846980028f388c62b1fef7a5781e241475356698548873cff8e10871fd",
+      "sha256": "30dda4774430d0ab441623f5469d25a5ba6f5705c8f7adc3d133f69edbd2702d",
       "bytes": 3352,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1349,7 +3430,7 @@
     },
     {
       "file": "vibes/F4.ogg",
-      "sha256": "fe21ac1d7114aaf6b3b48e0601f02395542e3757ac674563148db29453820508",
+      "sha256": "f4ba4731050786e3fa87bf2fe8c15480a59bf426b51e4bc6b07d9a11c042c544",
       "bytes": 24094,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
@@ -1362,7 +3443,7 @@
     },
     {
       "file": "vibes/G3.ogg",
-      "sha256": "7f0b861434515ba2c899f0edd29f0326a8cd6e30d71993b12219e431ce62ee3c",
+      "sha256": "c64b22bdeb9685a61a026a74e49c896f9646aa2ca2fdc3e9081f8a68cf085958",
       "bytes": 22684,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",

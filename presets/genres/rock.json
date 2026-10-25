@@ -418,5 +418,68 @@
   ],
   "engine": {
     "mapsTo": "rock"
+  },
+  "mix": {
+    "kit": "studio",
+    "kick": "sample",
+    "buses": {
+      "drums": {
+        "level": 0.5,
+        "eq": [
+          1,
+          0,
+          -1
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -18,
+          3
+        ]
+      },
+      "bass": {
+        "level": 0.5,
+        "eq": [
+          2,
+          1,
+          -4
+        ],
+        "pan": 0,
+        "reverb": 0.2,
+        "delay": 0,
+        "comp": [
+          -20,
+          4
+        ]
+      },
+      "comp": {
+        "level": -0.5,
+        "eq": [
+          0,
+          0,
+          -1
+        ],
+        "pan": -0.15,
+        "reverb": 0.8,
+        "delay": 0
+      },
+      "lead": {
+        "level": 0,
+        "eq": [
+          0,
+          1,
+          -1
+        ],
+        "pan": 0.12,
+        "reverb": 1,
+        "delay": 0.2
+      }
+    },
+    "pan": {
+      "hat": 0.2,
+      "snare": 0.05,
+      "crash": -0.25
+    }
   }
 }
