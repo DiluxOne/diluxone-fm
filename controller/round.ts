@@ -10,6 +10,8 @@ import { filterMessages, isGreeting, type Dropped } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { InteractionQueue } from "./interactions.ts";
 import {
+  INTERACTION_KINDS,
+  sanitizeName,
   validateDecision,
   validateInteractions,
   validateOnScreen,
@@ -46,6 +48,7 @@ export type RoundReport = {
   accepted: ChatMessage[];
   dropped: Dropped[];
   greetings: ChatMessage[];
+  greetingsShown?: number;
   shown?: OnScreenItem[];
   interactions?: Interaction[];
   input?: unknown;
@@ -123,6 +126,7 @@ export class RoundRunner extends EventEmitter {
     if (status === this.#announced) return;
     this.#announced = status;
     this.#deps.broadcast({ type: "status", mode: status });
+    this.emit("status", status);
   }
 
   receive(message: ChatMessage): void {
@@ -161,8 +165,9 @@ export class RoundRunner extends EventEmitter {
     const requests = filterMessages(batch.filter((m) => !isGreeting(m.text)), blocked, policy.blockedWords);
     const accepted = requests.accepted;
     const dropped = [...greet.dropped, ...requests.dropped];
-    if (greet.accepted.length && policy.onScreen.greetings) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted };
+    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (greetingsShown) this.#showOnScreen(greet.accepted);
+    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown };
 
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
@@ -207,7 +212,7 @@ export class RoundRunner extends EventEmitter {
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
     const visits = validateInteractions(decision.interactions, accepted.map((m) => m.author), this.#visits.lastAuthor);
-    this.#visits.add(visits.kept);
+    this.#queueVisits(visits.kept);
     this.playInteraction();
     if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
     this.#health.success();
@@ -219,7 +224,30 @@ export class RoundRunner extends EventEmitter {
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
   playInteraction(): void {
     const next = this.#visits.next(this.#now());
-    if (next) this.#deps.broadcast({ type: "interaction", kind: next.kind, name: next.name });
+    if (!next) return;
+    this.#deps.broadcast({ type: "interaction", kind: next.kind, name: next.name });
+    this.emit("visits", { done: 1, line: this.visits() });
+  }
+
+  // Dev center: a visit by hand, into the same line as the chat's.
+  addVisit(kind: InteractionKind, name: string): Interaction | null {
+    const clean = sanitizeName(name);
+    if (!INTERACTION_KINDS.includes(kind) || !clean) return null;
+    const visit = { kind, name: clean, author: "@dev-center" };
+    this.#queueVisits([visit]);
+    this.playInteraction();
+    return visit;
+  }
+
+  // The visit line, for the control page: who is on the beach now and who waits (names only).
+  visits(): { now: { kind: string; name: string } | null; waiting: { kind: string; name: string }[] } {
+    return this.#visits.snapshot(this.#now());
+  }
+
+  #queueVisits(items: Interaction[]): void {
+    if (!items.length) return;
+    const dropped = this.#visits.add(items);
+    this.emit("visits", { queued: items.length, dropped: dropped.length, line: this.visits() });
   }
 
   // Greetings and the brain's picks share the scene's small on-screen queue.

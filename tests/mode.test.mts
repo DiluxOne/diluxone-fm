@@ -56,6 +56,7 @@ test("in production the controller says so, sends no dev commands and ignores th
     assert.throws(() => controller.sendToScene({ type: "dev", command: "life", kind: "dog" }), /production/);
     assert.throws(() => controller.reset(), /production/);
     assert.throws(() => controller.setWeather({ temperature: 30, description: "despejado" }), /production/);
+    assert.throws(() => controller.addVisit("greet", "Rogelio"), /production/);
     await settle();
     assert.ok(!got.some((m) => m.type === "dev"), "no dev command reached the scene");
 
@@ -103,7 +104,7 @@ test("the production control server has none of the emulation routes", async () 
       req.end("{}");
     });
   try {
-    for (const route of ["/api/dev", "/api/messages", "/api/crowd/start", "/api/crowd/stop", "/api/reset", "/api/weather", "/api/brain-down"]) {
+    for (const route of ["/api/dev", "/api/messages", "/api/crowd/start", "/api/crowd/stop", "/api/reset", "/api/weather", "/api/brain-down", "/api/visit"]) {
       assert.equal(await post(route), 404, route);
     }
     const config = await new Promise<any>((resolve) => http.get({ host: "127.0.0.1", port: 18_798, path: "/api/config" }, (res) => {

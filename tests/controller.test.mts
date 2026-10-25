@@ -178,3 +178,29 @@ test("control center settings apply live: Claude off, overrides, round length an
     controller.close();
   }
 });
+
+test("a visit by hand joins the line, plays on the beach and is counted in the summary", async () => {
+  const chat = new SimulatedChat();
+  const usage = new UsageLog({});
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 3, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", usage });
+  try {
+    const scene = await listen(PORT + 3);
+    await settle();
+    const lines: any[] = [];
+    controller.on("visits", (line) => lines.push(line));
+    // The name is cleaned like the chat's (letters and spaces only).
+    assert.deepEqual(controller.addVisit("greet", "Rogelio 123!"), { kind: "greet", name: "Rogelio", author: "@dev-center" });
+    await settle();
+    assert.deepEqual(scene.messages.filter((m) => m.type === "interaction").at(-1), { type: "interaction", kind: "greet", name: "Rogelio" });
+    // A second one waits its turn behind the first.
+    controller.addVisit("play", "Ana");
+    assert.deepEqual(controller.visits(), { now: { kind: "greet", name: "Rogelio" }, waiting: [{ kind: "play", name: "Ana" }] });
+    assert.deepEqual(lines.at(-1), controller.visits());
+    assert.equal(controller.addVisit("dance" as any, "Ana"), null);
+    assert.equal(controller.addVisit("pet", "!!!"), null);
+    assert.equal(usage.today().visitsDone, 1);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
