@@ -176,7 +176,10 @@ test("a round decides the tier, tells the brain, and sends the visit with name a
   // the name and the look come from the pre-classifier; the brain only hears them
   assert.deepEqual(inputs[0].decided.visits, { tier: "individual", requesters: 1, names: ["Rogelio"], now: null, waiting: [], slots_left: 12 });
   assert.equal(report.visits?.tier, "individual");
-  assert.deepEqual(sent.filter((m) => m.type === "interaction"), [{ type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" } }]);
+  const [walkIn] = sent.filter((m) => m.type === "interaction") as any[];
+  // what he said, and a man from "morocho"; the age band comes from the name
+  assert.deepEqual({ ...walkIn, look: { ...walkIn.look, age: undefined } }, { type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap", gender: "male", age: undefined } });
+  assert.ok(["young", "adult", "older"].includes(walkIn.look.age));
 });
 
 test("a round with many requesters sends one crowd greeting", async () => {

@@ -267,7 +267,9 @@ test("a visit by hand joins the line, plays on the beach and is counted in the s
     // The name is cleaned like the chat's (letters and spaces only).
     assert.deepEqual(controller.addVisit("greet", "Rogelio 123!"), { kind: "greet", name: "Rogelio", author: "@dev-center" });
     await settle();
-    assert.deepEqual(scene.messages.filter((m) => m.type === "interaction").at(-1), { type: "interaction", kind: "greet", name: "Rogelio" });
+    // a man walks in for "Rogelio" (controller/names.ts)
+    const walkIn = scene.messages.filter((m) => m.type === "interaction").at(-1);
+    assert.deepEqual({ type: walkIn.type, kind: walkIn.kind, name: walkIn.name, gender: walkIn.look.gender }, { type: "interaction", kind: "greet", name: "Rogelio", gender: "male" });
     // A second one waits its turn behind the first.
     controller.addVisit("play", "Ana");
     assert.deepEqual(controller.visits(), { now: { kind: "greet", name: "Rogelio" }, waiting: [{ kind: "play", name: "Ana" }], slots_left: 12 });

@@ -10,7 +10,7 @@ import { isGreeting, isHarm, LINK, normalize } from "./filter.ts";
 export type Intent = "music" | "scene" | "visit" | "greeting" | "question" | "chatter" | "drop";
 export type Direction = "up" | "down";
 export type VisitKind = "greet" | "play" | "treat" | "pet";
-export type Look = Partial<{ hair: string; hair_length: string; hat: string; glasses: boolean; beard: boolean; top_color: string; bottom_color: string; build: string; age: string }>;
+export type Look = Partial<{ hair: string; hair_length: string; hat: string; glasses: boolean; beard: boolean; top_color: string; bottom_color: string; build: string; age: string; gender: string }>;
 
 export type Understanding = {
   intents: Intent[];
@@ -222,8 +222,11 @@ const LOOK_WORDS: [keyof Look, string | boolean, string[]][] = [
   ["beard", true, ["barba", "barbudo", "beard", "bearded", "barbita"]],
   ["build", "slim", ["flaco", "flaca", "flaquito", "flaquita", "slim", "skinny", "magro", "magra"]],
   ["build", "wide", ["gordo", "gorda", "gordito", "gordita", "grandote", "robusto", "chubby", "big guy", "gordinho"]],
-  ["age", "older", ["abuelo", "abuela", "viejo", "vieja", "jubilado", "jubilada", "veterano", "veterana", "old", "senior", "idoso", "vovo", "vovô", "grandpa", "grandma"]],
+  ["age", "older", ["abuelo", "abuela", "viejo", "vieja", "jubilado", "jubilada", "veterano", "veterana", "old", "senior", "idoso", "vovo", "vovô", "grandpa", "grandma", "senor", "senora", "senhor", "senhora", "old man", "old lady"]],
   ["age", "young", ["pibe", "piba", "joven", "chico", "chica", "nene", "nena", "kid", "young", "teen", "menino", "menina", "guri", "gurisa"]],
+  // Who they are, when they say it ("una señora", "un pibe", "morocha", "a guy"): wins over the name's guess.
+  ["gender", "female", ["mujer", "senora", "chica", "piba", "nena", "mina", "abuela", "vieja", "jubilada", "morocha", "rubia", "colorada", "pelirroja", "canosa", "pelada", "flaca", "gorda", "gordita", "flaquita", "woman", "lady", "girl", "grandma", "senhora", "menina", "moca", "loira", "morena", "ruiva"]],
+  ["gender", "male", ["hombre", "senor", "chico", "pibe", "nene", "abuelo", "viejo", "jubilado", "morocho", "rubio", "colorado", "pelirrojo", "canoso", "pelado", "flaco", "gordo", "gordito", "flaquito", "barbudo", "grandote", "man", "guy", "boy", "grandpa", "senhor", "menino", "loiro", "moreno", "ruivo"]],
 ];
 const COLORS: [string, string[]][] = [
   ["red", ["roja", "rojo", "red", "vermelha", "vermelho", "colorada"]],
@@ -400,7 +403,8 @@ function lookIn(words: string[]): Look | undefined {
     const color = COLORS.find(([, names]) => names.some((n) => near.includes(n) || near.join(" ").includes(n)))?.[0];
     if (color) (look as any)[isTop ? "top_color" : "bottom_color"] = color;
   }
-  // "morocho" is hair here, not a top color
+  // a beard says it too
+  if (look.beard && !look.gender) look.gender = "male";
   return Object.keys(look).length ? look : undefined;
 }
 

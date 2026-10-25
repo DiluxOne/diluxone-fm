@@ -10,6 +10,7 @@ import genres from "../scene/genres.js";
 import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
+import { fromName } from "./names.ts";
 import { understand, type Understanding } from "./understand.ts";
 import { BPM_STEP_MAX, WAVES_STEP_MAX, type Decision, type Group, type Music, type Scene } from "./validation.ts";
 
@@ -163,10 +164,15 @@ export function decide(t: Tally, s: State): Outcome {
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.
-export function visitsOf(asks: Ask[]): Interaction[] {
+// Who walks in follows the name ("soy Sofía": a woman) unless they said it themselves ("una señora").
+export function visitsOf(asks: Ask[], rnd: () => number = Math.random): Interaction[] {
   return asks
     .filter((a) => a.visit)
-    .map((a) => ({ kind: a.visit!.kind, author: a.author, name: a.visit!.name || a.author.replace(/^@/, ""), ...(a.visit!.look && { look: a.visit!.look as Interaction["look"] }) }));
+    .map((a) => {
+      const name = a.visit!.name || a.author.replace(/^@/, "");
+      const look = { ...fromName(name, rnd), ...a.visit!.look } as Interaction["look"];
+      return { kind: a.visit!.kind, author: a.author, name, look };
+    });
 }
 
 // Items the brain should look at: what the classifier couldn't read clearly (it may be a request, a question,
@@ -211,7 +217,10 @@ export function visitsResolved(items: Item[], resolved: Resolution[]): Interacti
   return resolved.flatMap((r) => {
     const item = items.find((i) => i.id === r.id);
     if (!item || !r.visit) return [];
-    return item.sample_authors.map((author) => ({ kind: r.visit!, author, name: r.name || author.replace(/^@/, "") }));
+    return item.sample_authors.map((author) => {
+      const name = r.name || author.replace(/^@/, "");
+      return { kind: r.visit!, author, name, look: fromName(name) };
+    });
   });
 }
 
