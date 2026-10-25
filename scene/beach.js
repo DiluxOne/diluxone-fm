@@ -503,8 +503,8 @@
   }
 
   // The yellow beach umbrella: drawn 172 px tall at scale 1, sized to UMBRELLA_M with the shared perspective,
-  // planted above the greetings card.
-  const UMBRELLA = [1080, 548];
+  // planted near the front, against the right side (Estelita naps under it when it rains).
+  const UMBRELLA = [1100, 640];
 
   function drawUmbrella(ctx, P) {
     const base = UMBRELLA;

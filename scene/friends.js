@@ -265,16 +265,30 @@
           return r.winner === "her" ? { her: win, friend: chase } : { friend: win, her: chase };
         }
         case "foam": {
-          // Down to the foam while it pulls back, up the beach when it comes in, side by side.
-          if (!r.x) r.x = clamp((P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2, 260, W - 260);
-          const toSea = FM.beach.receding(t, env.waves);
-          const y = (x) => FM.beach.shoreline(t, env.waves, x) + (toSea ? 18 : 120);
-          const hx = r.x - 70;
-          const fx = r.x + 70;
-          return {
-            her: { at: onSand(G(hx, y(hx)).X, G(hx, y(hx)).Z, t, env), gait: "run", still: "alert", face: null },
-            friend: { at: onSand(G(fx, y(fx)).X, G(fx, y(fx)).Z, t, env), gait: "run", still: "alert", face: null },
-          };
+          // Running the foam together along the shore, parallel to it: one leads, the other chases close behind,
+          // they turn back at the ends and swap. They only step up the beach as far as the water comes.
+          if (!r.x) {
+            r.x = clamp((P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2, 320, W - 320);
+            r.dir = rnd() < 0.5 ? -1 : 1;
+            r.lead = "friend";
+          }
+          const back = FM.beach.receding(t, env.waves) ? 18 : 45;
+          const y = (x) => FM.beach.shoreline(t, env.waves, x) + back;
+          const at = (x) => onSand(G(x, y(x)).X, G(x, y(x)).Z, t, env);
+          const leadX = r.x;
+          const chaseX = r.x - r.dir * 80;
+          const leader = r.lead === "friend" ? fr : her;
+          if (Math.abs(P(leader.X, leader.Z)[0] - leadX) < 40) {
+            r.x += r.dir * (180 + rnd() * 160);
+            if (r.x < 320 || r.x > W - 320) {
+              r.dir = -r.dir;
+              r.x = clamp(r.x, 320, W - 320);
+              r.lead = r.lead === "friend" ? "her" : "friend";
+            }
+          }
+          const lead = { at: at(leadX), gait: "run", still: "alert", face: null };
+          const chase = { at: at(chaseX), gait: "run", still: "alert", face: null };
+          return r.lead === "friend" ? { her: chase, friend: lead } : { her: lead, friend: chase };
         }
         case "ball": {
           // The person throws; both race for it; whoever gets it brings it back with the other one alongside.

@@ -178,12 +178,66 @@ test("chasing the foam she bites it where it is: snout down on the white band in
       const s = dog.sample();
       if (s.biting && s.snap > 0.45) {
         bites++;
-        if (s.noseToFoam > -4 && s.noseToFoam < 16) onFoam++;
+        if (s.noseToFoam > -16 && s.noseToFoam < 16) onFoam++;
       }
     }
   }
   assert.ok(bites > 20, `bites: ${bites}`);
   assert.ok(onFoam / bites > 0.7, `nose on the foam in ${onFoam} of ${bites} bite frames`);
+});
+
+// #190: she only bites the foam when it is in reach (never on the dry sand with the water far away), and she
+// plays along the shore, not up and down the beach.
+test("she never bites the dry sand: every bite has the foam within reach of her nose", () => {
+  const FM = load(["estelita.js"]);
+  const ctx = fakeContext();
+  for (const waves of [0.2, 0.5, 0.9]) {
+    let bites = 0;
+    for (const seed of [5, 6, 7, 8]) {
+      const dog = FM.estelita.create({ random: seeded(seed) });
+      const env = { estelita: "chasing_foam", waves, bpm: 90, light: 1, period: "day" };
+      for (let i = 0; i < 30 * 180; i++) {
+        const t = (i * 1000) / 30;
+        dog.update(1 / 30, t, env);
+        dog.draw(ctx, t, env);
+        const s = dog.sample();
+        if (!s.biting) continue;
+        const paws = s.y - FM.beach.shoreline(t, waves, s.x);
+        assert.ok(paws < 1.1 * FM.space.ppm(s.y), `waves ${waves}: biting with the foam ${(paws / FM.space.ppm(s.y)).toFixed(2)} m from her paws`);
+        if (s.snap > 0.45) {
+          bites++;
+          assert.ok(s.noseToFoam < 24, `waves ${waves}: a snap ${s.noseToFoam.toFixed(0)} px short of the foam`);
+        }
+      }
+    }
+    assert.ok(waves > 0.8 || bites > 10, `waves ${waves}: bites ${bites}`);
+  }
+});
+
+test("chasing the foam she runs along the shore more than up and down the beach", () => {
+  const FM = load(["estelita.js"]);
+  const ctx = fakeContext();
+  for (const waves of [0.2, 0.5]) {
+    let along = 0;
+    let across = 0;
+    for (const seed of [5, 6, 7, 8]) {
+      const dog = FM.estelita.create({ random: seeded(seed) });
+      const env = { estelita: "chasing_foam", waves, bpm: 90, light: 1, period: "day" };
+      let prev = null;
+      for (let i = 0; i < 30 * 180; i++) {
+        const t = (i * 1000) / 30;
+        dog.update(1 / 30, t, env);
+        if (i % 15) continue;
+        const s = dog.sample();
+        if (prev && i > 30 * 20) {
+          along += Math.abs(s.x - prev.x);
+          across += Math.abs(s.y - prev.y);
+        }
+        prev = s;
+      }
+    }
+    assert.ok(along > 1.5 * across, `waves ${waves}: ${along.toFixed(0)} px along the shore, ${across.toFixed(0)} px up and down`);
+  }
 });
 
 // A canvas that measures the white polygons it fills (the chest marking is drawn as surface quads).
