@@ -81,5 +81,12 @@
     /** @returns {Promise<Account>} */
     account: () => get("/api/account"),
     setAccount: (billing) => post("/api/account", { billing, confirm: true }),
+    /** @returns {Promise<{ from: string, to: string, items: Uncovered[] }>} requests we don't cover, most asked first */
+    uncovered: ({ from, to }) => get(`/api/uncovered${query({ from, to })}`),
+    uncoveredCsv: ({ from, to }) => `/api/uncovered.csv${query({ from, to })}`,
+    /** @returns {Promise<{ items: BacklogItem[] }>} */
+    backlog: () => get("/api/backlog"),
+    promote: (kind, name) => post("/api/uncovered/promote", { kind, name }),
+    setBacklogStatus: (id, status) => post("/api/backlog/status", { id, status }),
   };
 })();

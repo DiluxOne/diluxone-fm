@@ -173,6 +173,7 @@
       overlay.nap(m.mode === "autopilot");
     } else if (m.type === "weather") {
       overlay.weather(m);
+      FM.skyWeather.set(m);
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
       mirror({ visit: `${m.kind}:${m.name}` });
@@ -351,8 +352,15 @@
 
   // ---- loop --------------------------------------------------------------------------------------------
 
+  // "auto" follows the real daylight of Mar de Ajó: the windows around today's sunrise and sunset (from the
+  // weather reading); the dev center can still force a fixed time of day.
+  function periodNow() {
+    const t = state.target.time_of_day;
+    return t === "auto" ? FM.weatherModel.periodAt(clock.argentinaHour(), FM.skyWeather.sun()) : t;
+  }
+
   function palette(now) {
-    const name = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    const name = periodNow();
     const f = state.fade;
     if (!f.to) {
       f.to = name;
@@ -397,17 +405,20 @@
     state.waves += (state.target.waves - state.waves) * k;
     state.bpm += (state.target.bpm - state.bpm) * k;
 
-    const P = palette(now);
-    const period = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    FM.skyWeather.update(dt, t);
+    const P = FM.skyWeather.adjust(palette(now));
+    const period = periodNow();
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });
+    FM.skyWeather.drawBack(ctx, t, P);
     life.draw(ctx, t, env, "shadows");
     estelita.drawShadow(ctx);
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);
+    FM.skyWeather.drawFront(ctx, t, P);
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;

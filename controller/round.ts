@@ -44,7 +44,7 @@ export type SceneMessage =
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
   | { type: "track_sheet"; number: number; sheet: unknown }
-  | { type: "weather"; temperature: number; description: string }
+  | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" };
 
@@ -105,6 +105,26 @@ export type RoundDeps = {
   // Every dropped message that is a security event (SECURITY_REASONS), once: the author and an excerpt of at
   // most SECURITY_EXCERPT_MAX characters. Where it is kept (and pruned after 30 days) is the store's business.
   recordSecurityEvent?: (event: SecurityEvent) => void;
+  // The current weather reading (real, or simulated in the dev center): the sky and the time of day are always
+  // real, and the waves stay within what this weather allows (decide.ts).
+  weather?: () => WeatherMessage | null;
+};
+
+// The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
+export type WeatherMessage = {
+  type: "weather";
+  temperature: number;
+  description: string;
+  code?: number;
+  cloud?: number;
+  precipitation?: { rain: number; showers: number; snow: number };
+  wind?: { speed: number; direction: number; gusts?: number };
+  visibility?: number;
+  isDay?: boolean;
+  sunrise?: string;
+  sunset?: string;
+  moon?: number;
+  forced?: boolean;
 };
 
 export type SecurityEvent = { at: number; reason: DropReason; author: string; excerpt: string };
@@ -257,6 +277,7 @@ export class RoundRunner extends EventEmitter {
 
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
+    const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     this.#early.clear();
     this.#likely = "";
 
@@ -267,7 +288,7 @@ export class RoundRunner extends EventEmitter {
     const items = summary.messages.map((m, id) => ({ id, ...m }));
     const toBrain = unclear(items);
     // The state the round started from: the brain's resolutions are counted against it too.
-    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
+    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const counted = tally(asks);
     let outcome = decide(counted, start);
@@ -282,7 +303,14 @@ export class RoundRunner extends EventEmitter {
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
-      current_state: { scene: this.scene, music: this.music, current_track: this.track.title },
+      current_state: {
+        scene: this.scene,
+        music: this.music,
+        current_track: this.track.title,
+        // The sky, the hour and the rain are real (Mar de Ajó, now): the chat cannot change them.
+        real_time: true,
+        ...(weatherNow && { weather: { description: weatherNow.description, temperature: weatherNow.temperature, ...(weatherNow.isDay !== undefined && { is_day: weatherNow.isDay }) } }),
+      },
       audience: { ...summary.audience, messages: accepted.length + requests.dropped.length },
       decided: describe(outcome, { tier, requesters: visitors, names: picks.map((p) => p.name), ...this.visits() }),
       messages: toBrain.map(({ id, text, authors, sample_authors, reading }) => ({ id, text, authors, sample_authors, ...(reading && { reading }) })),
