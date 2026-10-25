@@ -1,9 +1,13 @@
-// The brain: headless Claude Code with Dilo's subscription (docs/SPEC.md 5). No tools, no MCP, no session,
-// a clean environment without API keys, an empty working directory, and only the schema's object back.
+// The brain (docs/SPEC.md 5): headless Claude Code with no tools, no MCP, no session, a clean environment, an
+// empty working directory, and only the schema's object back. createConfiguredBrain picks, at every call, between
+// this claude-code engine and the api engine (api-brain.ts), with the model, effort and billing the settings say.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createApiBrain } from "./api-brain.ts";
+import type { Billing, Effort, Engine, Thinking } from "./engine-settings.ts";
+import type { Mode } from "./mode.ts";
 import { usageFrom, type Usage } from "./usage.ts";
 
 export type BrainResult =
@@ -16,6 +20,7 @@ export type BrainOptions = {
   promptFile: string;
   schemaFile: string;
   model?: string;
+  billing?: Billing; // which credential Claude Code gets (default: the subscription)
   timeoutMs?: number;
   sandboxDir?: string;
   command?: string;
@@ -41,11 +46,13 @@ export function brainArgs(options: { promptFile: string; schema: Record<string, 
   ];
 }
 
-// Built from scratch: ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN would take precedence over the
-// subscription and switch to paid API usage, and nothing else from the service should leak in.
-export function brainEnv(source: Record<string, string | undefined>): Record<string, string> {
+// Built from scratch with exactly one credential: on the subscription, ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN
+// would take precedence and switch to paid API usage; with API billing, only the key goes in. Nothing else from
+// the service leaks in.
+export function brainEnv(source: Record<string, string | undefined>, billing: Billing = "subscription"): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const key of ["PATH", "HOME", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"]) {
+  const credential = billing === "api" ? "ANTHROPIC_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN";
+  for (const key of ["PATH", "HOME", credential, "CLAUDE_CONFIG_DIR"]) {
     const value = source[key];
     if (value) env[key] = value;
   }
@@ -76,7 +83,8 @@ export function parseOutput(
 
 export function createBrain(options: BrainOptions): Brain {
   const schema = JSON.parse(fs.readFileSync(options.schemaFile, "utf8"));
-  const args = [...(options.commandArgs || []), ...brainArgs({ promptFile: options.promptFile, schema, model: options.model || "haiku" })];
+  const model = options.model || "haiku";
+  const args = [...(options.commandArgs || []), ...brainArgs({ promptFile: options.promptFile, schema, model })];
   const sandbox = options.sandboxDir || path.join(os.tmpdir(), "diluxone-fm-sandbox");
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
 
@@ -84,7 +92,7 @@ export function createBrain(options: BrainOptions): Brain {
     new Promise((resolve) => {
       fs.mkdirSync(sandbox, { recursive: true });
       const started = Date.now();
-      const child = spawn(options.command || "claude", args, { cwd: sandbox, env: brainEnv(process.env), stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(options.command || "claude", args, { cwd: sandbox, env: brainEnv(process.env, options.billing), stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       let done = false;
@@ -101,8 +109,49 @@ export function createBrain(options: BrainOptions): Brain {
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.on("error", (err) => finish({ ok: false, error: err.message, usageLimit: false }));
-      child.on("close", () => finish(parseOutput(stdout, stderr)));
+      child.on("close", () => {
+        const result = parseOutput(stdout, stderr);
+        if (result.usage) result.usage = { ...result.usage, model, engine: "claude-code" };
+        finish(result);
+      });
       child.stdin.on("error", () => {});
       child.stdin.end(JSON.stringify(input));
     });
+}
+
+// What createConfiguredBrain reads at every call.
+export type BrainConfig = { engine: Engine; billing: Billing; model: string; effort: Effort; thinking: Thinking };
+
+export type ConfiguredBrainOptions = {
+  promptFile: string;
+  schemaFile: string;
+  mode: Mode;
+  config: () => BrainConfig;
+  timeoutMs?: number;
+  env?: Record<string, string | undefined>; // where the credentials are checked (default process.env)
+  make?: (config: BrainConfig) => Brain; // tests replace the engines
+};
+
+// One brain that follows the settings live: an engine, model, billing, effort or thinking change takes effect on
+// the next call. Each configuration's brain is built once and kept.
+export function createConfiguredBrain(options: ConfiguredBrainOptions): Brain {
+  const env = options.env || process.env;
+  const brains = new Map<string, Brain>();
+  const make =
+    options.make ||
+    ((c: BrainConfig) =>
+      c.engine === "api"
+        ? createApiBrain({ promptFile: options.promptFile, schemaFile: options.schemaFile, model: c.model, effort: c.effort, thinking: c.thinking, timeoutMs: options.timeoutMs, apiKey: env.ANTHROPIC_API_KEY })
+        : createBrain({ promptFile: options.promptFile, schemaFile: options.schemaFile, model: c.model, billing: c.billing, timeoutMs: options.timeoutMs }));
+
+  return async (input) => {
+    const c = options.config();
+    const refuse = (error: string): BrainResult => ({ ok: false, error, usageLimit: false, durationMs: 0 });
+    const usesKey = c.engine === "api" || c.billing === "api";
+    if (!usesKey && options.mode === "production") return refuse("the subscription is for development only; production uses an API key (billing: api)");
+    if (usesKey && !env.ANTHROPIC_API_KEY) return refuse("ANTHROPIC_API_KEY is not set");
+    const key = `${c.engine}|${c.billing}|${c.model}|${c.engine === "api" ? `${c.effort}|${c.thinking}` : ""}`;
+    if (!brains.has(key)) brains.set(key, make(c));
+    return brains.get(key)!(input);
+  };
 }

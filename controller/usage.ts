@@ -7,7 +7,15 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type Usage = { inputTokens: number; cacheCreationTokens: number; cacheReadTokens: number; outputTokens: number; costUsd: number };
+export type Usage = {
+  inputTokens: number;
+  cacheCreationTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  costUsd: number; // the API price (api engine), or Claude Code's API-equivalent figure
+  model?: string;
+  engine?: "claude-code" | "api";
+};
 
 export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked"] as const;
 

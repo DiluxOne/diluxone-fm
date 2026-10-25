@@ -294,7 +294,25 @@ The Laboratorio, in detail:
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
 
-## 5. Brain: headless Claude Code
+## 5. Brain: Claude Code or the API
+
+The round brain and the composer reach Claude through one of two engines, chosen in the engine settings (`controller/engine-settings.ts`), live from Laboratorio → Música in development and from `FM_BRAIN_ENGINE` (`claude-code` or `api`) in production. `controller/brain.ts` `createConfiguredBrain` reads the settings at every call, so a change applies on the next round or track.
+
+| | `claude-code` engine | `api` engine |
+|---|---|---|
+| How | `claude -p` (below) | Messages API with `@anthropic-ai/sdk` (`controller/api-brain.ts`) |
+| Credential | `billing`: the subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or `ANTHROPIC_API_KEY` | always `ANTHROPIC_API_KEY` |
+| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`, unsupported constraints stripped; our validation still enforces them) |
+| Tools | none (`--tools ""`, no MCP) | none (no `tools` in the request) |
+| Model | `--model haiku` / `sonnet` | `claude-haiku-5-5` / `claude-sonnet-5-5` |
+| Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |
+| Cost | Claude Code's `total_cost_usd` (API-equivalent on the subscription) | usage × `controller/pricing.ts` (per model, with an effective date) |
+
+Production never uses the subscription: `engineDefaults` starts production on `billing: api`, the settings refuse `subscription` there, and `createConfiguredBrain` refuses a call that would. Without `ANTHROPIC_API_KEY` an engine that needs it returns an error and the autopilot keeps the radio going. On the laptop the key can live in a git-ignored `.env.local` at the repo root (`controller/env-local.ts`, loaded by `npm run dev` and `npm run control` only, never overriding the shell); on the VM it is in `/etc/diluxone/secrets.env`.
+
+`npm run bench:brain` (and "Medir costos" in Laboratorio → Música) measures both engines with real calls: N compositions across genre/vibe pairs and rounds driven by the audience presets (Tarde tranquila, Hora pico, Viral), then projects the cost per hour and per month with the adaptive round interval (fewer than 5 distinct requesters a minute → 180 s, 5–15 → 120 s, 15–30 → 90 s, 30 or more → 60 s). A spend cap (default US$ 2) stops it. Results: `FM_DATA_DIR/bench/<time>.json` and `.md`.
+
+### 5.0 The claude-code engine
 
 The controller launches the process with `child_process.spawn`:
 
@@ -314,14 +332,14 @@ claude -p \
 - The schema is passed without its `$schema` key: the CLI's validator rejects the draft 2020-12 meta-schema URI. The file in `schema/` keeps it, and the controller validates with it.
 - The decision is read from `structured_output` in the JSON output. If the field is missing, the round is discarded.
 - Working directory: `/var/lib/diluxone/sandbox`, empty.
-- Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are explicitly removed: they take precedence over the token and would switch to paid API usage.
+- Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CONFIG_DIR` and exactly one credential: `CLAUDE_CODE_OAUTH_TOKEN` on the subscription (`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed: they take precedence over the token and would switch to paid API usage), or `ANTHROPIC_API_KEY` with API billing.
 - Do not use `--bare`: in bare mode Claude Code does not read `CLAUDE_CODE_OAUTH_TOKEN`.
 - The token is generated on Dilo's laptop with `claude setup-token` and lasts one year.
 - Rounds consume the plan's 5-hour and weekly limits, shared with Dilo's daily use. That is why the rounds-per-hour cap and the autopilot exist.
 
 ### 5.1 Claude as composer
 
-Once per track the controller runs the same headless Claude Code, with the same flags and the same clean environment, with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
+Once per track the controller calls Claude through the same engine as the rounds (same flags and clean environment with `claude-code`; the same SDK path with `api`, at `composerEffort`), with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
 
 `controller/music-settings.ts` holds the settings with defaults and validation: `creativity`, `repetition`, `complexity`, `surprises` (0–1), `trackMinutes` (2–12, default 5), `composer` (`claude` or `procedural`), `model` (`haiku` or `sonnet`), `composerTimeoutSeconds` (default 60) and `maxCompositionsPerHour` (default 20). Measured with Haiku: 17 to 28 s per sheet, about 6k to 17k input tokens and 3k to 6k output tokens, US$ 0.002 to 0.005 per track (inside the subscription, counted against its limits).
 
