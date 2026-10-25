@@ -41,6 +41,7 @@
   const life = FM.life.create({ sfx, announce: (text) => overlay.visit(text) });
   const estelita = FM.estelita.create({ sfx });
   const music = FM.music.create();
+  const watchdog = FM.director.watchdog(); // never silence (see the watchdog below)
 
   function fit() {
     const s = Math.min(innerWidth / beach.W, innerHeight / beach.H);
@@ -72,6 +73,24 @@
     }, extra || {});
   }
 
+  // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
+  // contract suite and anyone poking at the dev center. Production never defines it.
+  function debugState() {
+    const e = estelita.info();
+    return {
+      target: { ...state.target },
+      mode: state.mode,
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      friend: FM.life.friend,
+      visiting: FM.life.visiting,
+      clock: { ...state.clock },
+    };
+  }
+  function exposeDebug() {
+    if (devMode) FM.debug = { state: debugState };
+    else delete FM.debug;
+  }
+
   function apply(change) {
     if (change.scene) {
       state.target.waves = change.scene.waves;
@@ -79,16 +98,17 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
-      const genreChanged = change.music.genre !== state.target.genre;
-      const vibeChanged = change.music.vibe !== state.target.vibe;
+      const before = { genre: state.target.genre, vibe: state.target.vibe };
       state.target.genre = change.music.genre;
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
-      // A new genre needs a new sheet: ours right away, the composer's when it arrives.
-      if (state.controllerTracks) {
-        if (genreChanged) playSheet(localSheet());
-      } else if (genreChanged || vibeChanged) nextLocalTrack();
+      // A new genre or vibe plays at once: our sheet from the next bar (a bridge while the composer writes), the
+      // composer's when it arrives and still fits. Never a wait in silence.
+      if (FM.director.needsBridge(before, change.music)) {
+        if (state.controllerTracks) playSheet(localSheet(), undefined, "bridge");
+        else nextLocalTrack();
+      }
       overlay.playing(change.music);
     }
     panel.sync();
@@ -108,9 +128,14 @@
   }
 
   // `number`: a controller's track; the dev center hears when it really starts (on the bar it crossfades in).
-  function playSheet(sheet, number) {
-    const started = number === undefined ? undefined : () => FM.activity.emit({ kind: "track_started", track: number, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  // `number`: a controller's track; `bridge`: ours, while the composer writes. The dev center hears when it
+  // really starts (on the bar it crossfades in).
+  function playSheet(sheet, number, bridge) {
+    const line = { title: sheet.title, genre: sheet.genre, vibe: sheet.vibe };
+    const started = number !== undefined ? () => FM.activity.emit({ kind: "track_started", track: number, ...line }) : bridge ? () => FM.activity.emit({ kind: "track_bridge", ...line }) : undefined;
     music.playSheet(sheet, started);
+    // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
+    watchdog.hold(Date.now(), 3 * (240 / state.target.bpm) * 1000);
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
   }
 
@@ -152,12 +177,13 @@
       // fit what plays is dropped, and the dev center hears why.
       state.controllerTracks = true;
       const t = state.target;
-      if (FM.sheet.fits(m.sheet, t)) playSheet(m.sheet, m.number);
+      if (FM.director.onSheet(m.sheet, t) === "play") playSheet(m.sheet, m.number);
       else FM.activity.emit({ kind: "track_skipped", track: m.number, title: m.sheet.title, genre: m.sheet.genre, vibe: m.sheet.vibe, playing: { genre: t.genre, vibe: t.vibe } });
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
       if (!devMode) panel.close();
+      exposeDebug();
       syncMute();
       reportControl();
     } else if (m.type === "status") {
@@ -275,6 +301,18 @@
     overlay.tick(Date.now());
     mirror({ round: "", visit: "" });
   }
+
+  // ---- the watchdog: never silence ------------------------------------------------------------------------
+
+  // If the music is not heard for 2 s while the audio runs and is not muted, the generator starts a track for
+  // what should be playing, and the dev center hears it.
+  setInterval(() => {
+    const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
+    if (!watchdog.check({ at: Date.now(), db: music.level(), running: music.running(), muted })) return;
+    const t = state.target;
+    FM.activity.emit({ kind: "watchdog", genre: t.genre, vibe: t.vibe });
+    playSheet(localSheet());
+  }, 250);
 
   // ---- panel and demo ----------------------------------------------------------------------------------
 

@@ -142,14 +142,19 @@
       ctx.stroke();
     }
     if (now.fog > 0.02) {
-      // The horizon and the pier's end disappear first; the near beach stays visible.
-      const g = ctx.createLinearGradient(0, HORIZON - 120, 0, beach.SHORE + 40);
+      // The horizon and the pier's end disappear first; the near beach stays visible. The bank fades in from
+      // the sky above it, so the lamp posts on the pier never cross a hard edge.
+      const top = HORIZON - 200;
+      const bottom = beach.SHORE + 40;
+      const at = (y) => (y - top) / (bottom - top);
+      const g = ctx.createLinearGradient(0, top, 0, bottom);
       const fogColor = beach.mixColor("#d5dbe0", "#2b333c", 1 - P.light);
-      g.addColorStop(0, beach.rgba(fogColor, 0.75 * now.fog));
-      g.addColorStop(0.45, beach.rgba(fogColor, 0.9 * now.fog));
+      g.addColorStop(0, beach.rgba(fogColor, 0));
+      g.addColorStop(at(HORIZON - 120), beach.rgba(fogColor, 0.75 * now.fog));
+      g.addColorStop(at(HORIZON + 30), beach.rgba(fogColor, 0.9 * now.fog));
       g.addColorStop(1, beach.rgba(fogColor, 0.25 * now.fog));
       ctx.fillStyle = g;
-      ctx.fillRect(0, HORIZON - 120, W, beach.SHORE + 160 - HORIZON);
+      ctx.fillRect(0, top, W, bottom - top);
     }
   }
 

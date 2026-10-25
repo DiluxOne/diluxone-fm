@@ -126,7 +126,7 @@
     const next = {};
     let lastGreet = -120000;
     let nextId = 1;
-    let fisherman = null;
+    let fishermanSince = 0;
     let density = 1;
     const pending = [];
     const visits = []; // viewers waiting for their visit
@@ -208,7 +208,9 @@
     function spawnFriend(item, t, env, dogInfo) {
       const f = (item && item.friend) || {};
       friend = FM.friends.createSession({
-        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
+        // who comes on their own lets her sleep.
+        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -460,7 +462,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
-        else if (kind === "friend" && !friend) spawnFriend(pendingFriend, t, env, dogInfo);
+        else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
     }
@@ -518,7 +520,7 @@
         else spawnBirds(kind, t, env, dogInfo);
       }
 
-      updateFisherman(t, env);
+      updateFisherman(dt, t, env);
       frameBodies = obstacles();
       lastDog = dogInfo;
       lastEnv = env;
@@ -1175,18 +1177,19 @@
       if (all) group.gone = true;
     }
 
-    function updateFisherman(t, env) {
-      const pier = FM.beach.pier;
-      const wanted = pier && typeof pier.at === "function" && (env.period === "dawn" || (env.period === "day" && fisherman) || t < forceFisherman);
-      if (wanted && !fisherman) {
-        fisherman = { along: 0.35 + rnd() * 0.3, human: FM.human.create({ ...FM.human.randomLook(rnd, false), hat: "cap", shorts: false, sleeves: "long" }), cast: 0, nextCast: t + 20000 + rnd() * 40000, since: t };
+    // The fisherman lives on the pier (scene/pier.js), which walks him on and off it; here we only decide when
+    // he comes (at dawn, or when the dev center asks) and when he goes (after a while in the day, or at dusk).
+    function updateFisherman(dt, t, env) {
+      const pier = FM.pier;
+      if (!pier) return;
+      const here = pier.fisherman.present;
+      const wanted = env.period === "dawn" || (env.period === "day" && here && t - fishermanSince < 600000) || t < forceFisherman;
+      if (wanted && !here) {
+        pier.fisherman.arrive(t, FM.human.create({ ...FM.human.randomLook(rnd, env.period === "night"), hat: "cap", shorts: false, sleeves: "long" }), rnd);
+        fishermanSince = t;
         report({ kind: "fisherman" });
-      }
-      if (!wanted || (fisherman && env.period === "day" && t > forceFisherman && t - fisherman.since > 600000)) fisherman = null;
-      if (fisherman && t > fisherman.nextCast) {
-        fisherman.castAt = t;
-        fisherman.nextCast = t + 40000 + rnd() * 60000;
-      }
+      } else if (!wanted && here) pier.fisherman.leave(t);
+      pier.fisherman.update(dt, t);
     }
 
     // ---- what Estelita notices ------------------------------------------------------------------------
@@ -1259,7 +1262,6 @@
         return;
       }
       if (layer === "back") {
-        if (fisherman) drawFisherman(ctx, t, env);
         for (const e of entities) if (e.kind === "gulls" || e.kind === "sanderlings") drawBirds(ctx, e, t, env, (b) => b.state !== "ground");
       }
       const behind = (y) => (layer === "back" ? y < dogY : y >= dogY);
@@ -1519,36 +1521,6 @@
       ctx.stroke();
     }
 
-    // The fisherman stands on the deck facing the sea, his size taken from the pier's own width in meters.
-    function drawFisherman(ctx, t, env) {
-      const at = FM.beach.pier.at(fisherman.along);
-      const s = (at.width / FM.beach.PIER_WIDTH_M) * FM.estelita.UNIT_M;
-      const H = fisherman.human.look.H;
-      const cast = fisherman.castAt ? Math.max(0, 1 - (t - fisherman.castAt) / 2500) : 0;
-      ctx.save();
-      ctx.translate(at.x, at.y);
-      ctx.scale(s, s);
-      fisherman.human.step(0, 0, "walk");
-      fisherman.human.draw(ctx, { heading: -Math.PI / 2 - 0.5, light: env.light, holdOut: true });
-      const hand = fisherman.human.hand || [0, -0.5 * H];
-      // Rod and line; now and then a cast swings it back and out to sea.
-      const rodA = -1.1 - Math.sin(cast * Math.PI) * 0.8;
-      const tip = [hand[0] - Math.cos(rodA) * 0.95 * H, hand[1] + Math.sin(rodA) * 0.95 * H];
-      ctx.strokeStyle = tint("#3b2f26", env.light);
-      ctx.lineWidth = 0.012 * H;
-      ctx.beginPath();
-      ctx.moveTo(hand[0], hand[1]);
-      ctx.lineTo(tip[0], tip[1]);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(230,230,230,0.5)";
-      ctx.lineWidth = 0.004 * H;
-      ctx.beginPath();
-      ctx.moveTo(tip[0], tip[1]);
-      ctx.quadraticCurveTo(tip[0] - 0.3 * H, tip[1] + 0.4 * H, tip[0] - 0.5 * H, 0.6 * H);
-      ctx.stroke();
-      ctx.restore();
-    }
-
     const api = {
       update, draw, interest, obstacles, entities,
       // Is it raining enough for her to shelter (dev center and tests)?
@@ -1607,7 +1579,7 @@
         group = null;
         crowd = null;
         friend = null;
-        fisherman = null;
+        if (FM.pier) FM.pier.fisherman.clear();
         forceFisherman = 0;
         report({ kind: "clear" });
       },
