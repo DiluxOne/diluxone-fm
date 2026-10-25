@@ -26,6 +26,7 @@
   const n = (v) => Number(v || 0).toLocaleString("es-AR");
   const usd = (v, digits = 3) => `US$ ${Number(v || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: digits })}`;
   const seconds = (ms) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)} s`);
+  const megabytes = (bytes) => `${(Number(bytes || 0) / 1048576).toLocaleString("es-AR", { maximumFractionDigits: 1 })} MB`;
   const minutes = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : `${m || 0} min`);
   const countdown = (ms) => {
     const s = Math.max(0, Math.round(ms / 1000));
@@ -321,23 +322,9 @@
     select(all.find((t) => t.id === saved) || all[0]);
   }
 
-  // ---- CSV -------------------------------------------------------------------------------------------------
-  function downloadCsv(name, header, rows) {
-    const cell = (v) => {
-      const s = v == null ? "" : String(v);
-      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const text = [header, ...rows].map((r) => r.map(cell).join(",")).join("\n");
-    const a = el("a");
-    a.href = URL.createObjectURL(new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" }));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
   window.FMUI = {
     TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, busy, action, table, drawer, closeDrawer,
-    split, tabs, downloadCsv,
+    split, tabs, megabytes,
   };
 })();
