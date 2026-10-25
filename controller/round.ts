@@ -6,7 +6,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { summarize } from "./audience.ts";
-import { filterMessages, isGreeting, type Dropped } from "./filter.ts";
+import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
 import {
@@ -85,7 +85,13 @@ export type RoundDeps = {
   policy?: () => RoundPolicy;
   // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
   block?: (author: string) => void;
+  // Every dropped message that is a security event (SECURITY_REASONS), once: the author and an excerpt of at
+  // most SECURITY_EXCERPT_MAX characters. Where it is kept (and pruned after 30 days) is the store's business.
+  recordSecurityEvent?: (event: SecurityEvent) => void;
 };
+
+export type SecurityEvent = { at: number; reason: DropReason; author: string; excerpt: string };
+export const SECURITY_EXCERPT_MAX = 200;
 
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
@@ -187,6 +193,10 @@ export class RoundRunner extends EventEmitter {
     const accepted = requests.accepted;
     const dropped = [...greet.dropped, ...requests.dropped];
     const struck = this.#strike(dropped, now);
+    for (const d of dropped) {
+      if (!SECURITY_REASONS.has(d.reason)) continue;
+      this.#deps.recordSecurityEvent?.({ at: now, reason: d.reason, author: d.message.author, excerpt: d.message.text.slice(0, SECURITY_EXCERPT_MAX) });
+    }
     const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
     if (greetingsShown) this.#showOnScreen(greet.accepted);
     const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
@@ -278,13 +288,14 @@ export class RoundRunner extends EventEmitter {
     return this.#visits.snapshot(this.#now());
   }
 
-  // One strike per message that wants to hurt Estelita; the third in an Argentina day blocks the author.
+  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
+  // Argentina day blocks the author.
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
     const blocked: string[] = [];
     for (const d of dropped) {
-      if (d.reason !== "harm") continue;
+      if (!STRIKE_REASONS.has(d.reason)) continue;
       const key = d.message.author.toLowerCase();
       const s = this.#strikes.get(key);
       const count = s && s.day === day ? s.count + 1 : 1;
