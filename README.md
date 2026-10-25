@@ -37,30 +37,22 @@ npm run dev            # development: open http://localhost:8182 (npm run simula
 npm run control        # production-like: open http://localhost:8083, as it will run on the VM
 ```
 
-Both have the control tabs:
+Both open on **Administración**: a sidebar with Inicio (health at a glance), Monitor (the stream and the chat side by side), Claude (on/off, schedule, rounds, usage and the account it is paid with), En pantalla, Moderación, Seguridad (security log), Registros (every round, with what Claude received and decided), Resumen (stats over any date range) and Costos (Claude and infrastructure, budgets). With Claude off nothing is spent: the radio runs on its own and greetings still show. Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
 
-- **Estado:** the last round in detail (what Claude received, what it filtered and decided, tokens) and the history.
-- **Claude:** switch it on or off, a temporary exception ("Prender 1 hora", "Apagar 8 horas"), a weekly schedule in Argentina time, the round length and caps, and today's usage (tokens read and written, API-equivalent cost, latency). With Claude off nothing is spent: the radio runs on its own and greetings still show.
-- **En pantalla:** which viewer messages may appear: greetings (free), kind messages for Estelita and dedications (picked by Claude).
-- **Moderación:** blocked users and words.
-- **Resumen:** the last 7 days, without storing the chat.
+The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARROLLO** in yellow with a switch to the **Laboratorio**, where all the emulation lives and never mixes with Administración:
 
-Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
-
-Development adds the emulation:
-
-- On the right, the live chat exactly as YouTube would show it: write as anyone ("Otra persona" picks another viewer).
-- Under the video, the round status with badges (Claude on/off and why, autopilot, who controls Estelita, the music and the clock), "Ronda ahora" and "Empezar transmisión nueva" (asks once, then clears the chat, the rounds and everything emulated, as if a new stream started; the settings stay), and one line with the latest activity on the beach.
-- After "Emular":
-  - **Audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
-  - **Estelita:** actions (each button says what it does) and states that hold "a mano" until "Automático".
+- The scene and the emulated chat side by side (drag the line between them): write as anyone ("Otra persona" picks another viewer).
+- The round status bar: badges (Claude on/off and why, autopilot, who controls Estelita, the music and the clock), "Ronda ahora", "Simular caída de Claude" (after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot) and "Empezar transmisión nueva" (asks once, then clears the chat, the rounds and everything emulated; the settings stay).
+- The activity on the beach ("Pasa un perro suelto (labrador) →", "Estelita ladró"), latest first.
+- The tools:
+  - **Audiencia:** how many people, one batch or a stream (messages per minute, for how long), what they write (music, Estelita and the beach, visits, questions, chatter and greetings, spam, manipulation attempts), languages and how much they agree. Presets fill it in; "Empezar" starts it and the counters show what was sent.
+  - **Estelita y visitas:** actions (each button says what it does), states that hold "a mano" until "Automático", and visits by name.
   - **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, "Automático", next track, mute).
-- Every button gives feedback (a busy state and a toast), and the scene reports what happens ("Pasa un perro suelto (labrador) →", "Estelita ladró") in the activity feed of the Estado tab.
-- "Simular caída de Claude" (Claude tab): after 3 failed rounds the scene shows "Estelita está de siesta" and runs on autopilot; a good round brings it back.
+- Every button gives feedback (a busy state and a toast).
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
 - Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour unless you raise the cap.
 - Development ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20). Production-like: `FM_SCENE_PORT` (8080), `FM_WS_PORT` (8081), `FM_CONTROL_PORT` (8083), `FM_DATA_DIR`, `FM_SPAWN_SCENE=0` when the scene runs as its own service.
-- `FM_MODE`: production is the default (unset or anything but `development`). `npm run dev` runs in development and refuses `FM_MODE=production`; `npm run control` refuses `FM_MODE=development`. The page header shows the mode: PRODUCCIÓN in red, DESARROLLO in yellow.
+- `FM_MODE`: production is the default (unset or anything but `development`). `npm run dev` runs in development and refuses `FM_MODE=production`; `npm run control` refuses `FM_MODE=development`. 
 
 ## Test stream with OBS
 

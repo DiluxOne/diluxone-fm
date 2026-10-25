@@ -1,0 +1,338 @@
+// Small UI kit for the control center: DOM helpers, formats, toasts, a paged table, a drawer, the resizable
+// split and date ranges. Text from the chat or the brain always goes in with textContent, never as HTML.
+(function () {
+  const TZ = "America/Argentina/Buenos_Aires";
+  const DAY_NAMES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+
+  const $ = (id) => document.getElementById(id);
+  function el(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function button(label, onClick, { className = "btn", title } = {}) {
+    const b = el("button", className, label);
+    b.type = "button";
+    if (title) b.title = title;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function press(group, chosen) {
+    for (const b of group.querySelectorAll("button")) b.setAttribute("aria-pressed", String(b === chosen));
+  }
+
+  // ---- formats ---------------------------------------------------------------------------------------------
+  const n = (v) => Number(v || 0).toLocaleString("es-AR");
+  const usd = (v, digits = 3) => `US$ ${Number(v || 0).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: digits })}`;
+  const seconds = (ms) => (ms == null ? "—" : `${(ms / 1000).toFixed(1)} s`);
+  const minutes = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : `${m || 0} min`);
+  const countdown = (ms) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  };
+  const clockTime = (ms, withSeconds) =>
+    new Date(ms).toLocaleTimeString("es-AR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(withSeconds ? { second: "2-digit" } : {}), hour12: false });
+  const dateTime = (ms) =>
+    new Date(ms).toLocaleString("es-AR", { timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  // "YYYY-MM-DD" (a day in Argentina) to "lun 20 oct".
+  const dayLabel = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const monthLabel = (ym) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("es-AR", { month: "long", year: "numeric", timeZone: "UTC" });
+  function untilLabel(ms) {
+    if (today() === ymd(ms)) return `hasta las ${clockTime(ms)}`;
+    return `hasta el ${DAY_NAMES[new Date(ms - 3 * 3600_000).getUTCDay()]} a las ${clockTime(ms)}`; // Argentina is UTC−3
+  }
+  function color(name) {
+    let h = 0;
+    for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+    return `hsl(${h} 60% 70%)`;
+  }
+
+  // ---- dates (days in Argentina, as "YYYY-MM-DD") ----------------------------------------------------------
+  const ymd = (ms) => new Date(ms).toLocaleDateString("en-CA", { timeZone: TZ });
+  const today = () => ymd(Date.now());
+  function addDays(day, delta) {
+    const d = new Date(`${day}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+  function daysBetween(from, to) {
+    const out = [];
+    for (let d = from; d <= to && out.length < 400; d = addDays(d, 1)) out.push(d);
+    return out;
+  }
+  const PRESETS = [
+    ["today", "Hoy"],
+    ["yesterday", "Ayer"],
+    ["7d", "7 días"],
+    ["30d", "30 días"],
+    ["month", "Este mes"],
+    ["prev-month", "Mes anterior"],
+  ];
+  function presetRange(key) {
+    const t = today();
+    if (key === "today") return { from: t, to: t };
+    if (key === "yesterday") return { from: addDays(t, -1), to: addDays(t, -1) };
+    if (key === "7d") return { from: addDays(t, -6), to: t };
+    if (key === "30d") return { from: addDays(t, -29), to: t };
+    const first = `${t.slice(0, 7)}-01`;
+    if (key === "month") return { from: first, to: t };
+    const lastPrev = addDays(first, -1);
+    return { from: `${lastPrev.slice(0, 7)}-01`, to: lastPrev };
+  }
+  // Preset buttons plus "Desde/Hasta" inputs; editing the inputs is the custom range ("Rango").
+  function rangePicker({ presets, from, to, initial = "7d", onChange }) {
+    const buttons = {};
+    const pick = (key) => {
+      const r = presetRange(key);
+      from.value = r.from;
+      to.value = r.to;
+      for (const [k, b] of Object.entries(buttons)) b.setAttribute("aria-pressed", String(k === key));
+      onChange(r);
+    };
+    for (const [key, label] of PRESETS) {
+      buttons[key] = button(label, () => pick(key), { className: "btn sm" });
+      presets.append(buttons[key]);
+    }
+    const custom = el("span", "badge", "Rango");
+    custom.hidden = true;
+    presets.append(custom);
+    const manual = () => {
+      if (!from.value || !to.value) return;
+      if (from.value > to.value) [from.value, to.value] = [to.value, from.value];
+      for (const b of Object.values(buttons)) b.setAttribute("aria-pressed", "false");
+      custom.hidden = false;
+      onChange({ from: from.value, to: to.value });
+    };
+    from.addEventListener("change", manual);
+    to.addEventListener("change", manual);
+    const select = (key) => {
+      custom.hidden = true;
+      pick(key);
+    };
+    return { select, get: () => ({ from: from.value, to: to.value }), init: () => select(initial) };
+  }
+
+  // ---- feedback --------------------------------------------------------------------------------------------
+  function toast(text, kind) {
+    const box = $("toasts");
+    const t = el("div", `toast ${kind || ""}`, text);
+    box.append(t);
+    requestAnimationFrame(() => t.classList.add("in"));
+    setTimeout(() => {
+      t.classList.remove("in");
+      setTimeout(() => t.remove(), 400);
+    }, 3500);
+    while (box.children.length > 4) box.firstElementChild.remove();
+  }
+  // A button shows it is working for a moment ("Ladrando…"), so a click never feels lost.
+  function busy(b, label, ms = 2500) {
+    const target = b.querySelector("b") || b;
+    if (!b.dataset.label) b.dataset.label = target.textContent;
+    target.textContent = label;
+    b.classList.add("busy");
+    clearTimeout(b._busy);
+    b._busy = setTimeout(() => {
+      target.textContent = b.dataset.label;
+      b.classList.remove("busy");
+    }, ms);
+  }
+  // A described button: the label and one line of what it does.
+  function action(label, hint, onClick) {
+    const b = button("", onClick, { className: "action", title: hint });
+    b.append(el("b", "", label), el("small", "", hint));
+    return b;
+  }
+
+  // ---- table -----------------------------------------------------------------------------------------------
+  // columns: [{ label, value(row) → string|Node, num, nowrap, clip, width }]. Clipped cells keep the full text
+  // in a tooltip; nothing is cut mid-word (wrapping only breaks between words).
+  function table(container, { columns, rows, empty = "Nada para mostrar.", onRow, page, pageSize, total, onPage, caption }) {
+    container.replaceChildren();
+    const wrap = el("div", "table-wrap");
+    const t = el("table", "data");
+    if (caption) t.append(el("caption", "sr-only", caption));
+    const head = el("tr");
+    for (const c of columns) {
+      const th = el("th", c.num ? "n" : "", c.label);
+      th.scope = "col";
+      if (c.width) th.style.minWidth = c.width;
+      head.append(th);
+    }
+    const thead = el("thead");
+    thead.append(head);
+    const body = el("tbody");
+    for (const row of rows) {
+      const tr = el("tr");
+      for (const c of columns) {
+        const td = el("td", [c.num && "n", c.nowrap && "nowrap", c.clip && "clip"].filter(Boolean).join(" "));
+        const v = c.value(row);
+        if (v instanceof Node) td.append(v);
+        else td.textContent = v == null ? "—" : String(v);
+        if (c.clip) td.title = td.textContent;
+        tr.append(td);
+      }
+      if (onRow) {
+        tr.className = "clickable";
+        tr.tabIndex = 0;
+        tr.addEventListener("click", () => onRow(row));
+        tr.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onRow(row);
+          }
+        });
+      }
+      body.append(tr);
+    }
+    t.append(thead, body);
+    wrap.append(t);
+    container.append(wrap);
+    if (!rows.length) wrap.append(el("div", "empty", empty));
+    if (onPage && total > pageSize) {
+      const pages = Math.ceil(total / pageSize);
+      const pager = el("div", "pager");
+      const first = (page - 1) * pageSize + 1;
+      pager.append(el("span", "", `${n(first)}–${n(Math.min(total, page * pageSize))} de ${n(total)}`));
+      const nav = el("div", "btn-row");
+      const prev = button("Anterior", () => onPage(page - 1), { className: "btn sm" });
+      const next = button("Siguiente", () => onPage(page + 1), { className: "btn sm" });
+      prev.disabled = page <= 1;
+      next.disabled = page >= pages;
+      nav.append(prev, el("span", "", `Página ${page} de ${pages}`), next);
+      pager.append(nav);
+      container.append(pager);
+    }
+  }
+
+  // ---- drawer ----------------------------------------------------------------------------------------------
+  let lastFocus = null;
+  function closeDrawer() {
+    document.querySelector(".drawer")?.remove();
+    document.querySelector(".drawer-backdrop")?.remove();
+    lastFocus?.focus();
+  }
+  function drawer(title, nodes) {
+    closeDrawer();
+    lastFocus = document.activeElement;
+    const backdrop = el("div", "drawer-backdrop");
+    backdrop.addEventListener("click", closeDrawer);
+    const d = el("aside", "drawer");
+    d.setAttribute("role", "dialog");
+    d.setAttribute("aria-modal", "true");
+    d.setAttribute("aria-label", title);
+    const head = el("header");
+    const close = button("Cerrar", closeDrawer, { className: "btn sm ghost" });
+    head.append(el("h2", "", title), close);
+    const body = el("div", "drawer-body");
+    body.append(...nodes);
+    d.append(head, body);
+    d.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeDrawer();
+    });
+    document.body.append(backdrop, d);
+    close.focus();
+  }
+
+  // ---- resizable split --------------------------------------------------------------------------------------
+  // Drag the gutter or use the arrow keys; the share of the left pane is remembered per split.
+  function split(box, key, initial = 68) {
+    const gutter = box.querySelector(".gutter");
+    const storageKey = `diluxone-fm.split.${key}`;
+    const set = (pct, save = true) => {
+      const v = Math.max(40, Math.min(82, pct));
+      box.style.setProperty("--left", `${v}%`);
+      gutter.setAttribute("aria-valuenow", String(Math.round(v)));
+      if (!save) return;
+      try {
+        localStorage.setItem(storageKey, String(v));
+      } catch {
+        // Storage blocked: the size just won't be remembered.
+      }
+    };
+    let current = initial;
+    try {
+      current = Number(localStorage.getItem(storageKey)) || initial;
+    } catch {
+      current = initial;
+    }
+    set(current, false);
+    gutter.setAttribute("aria-valuemin", "40");
+    gutter.setAttribute("aria-valuemax", "82");
+    gutter.addEventListener("pointerdown", (e) => {
+      gutter.setPointerCapture(e.pointerId);
+      box.classList.add("resizing");
+      const rect = box.getBoundingClientRect();
+      const move = (ev) => set((current = ((ev.clientX - rect.left) / rect.width) * 100));
+      const up = () => {
+        box.classList.remove("resizing");
+        gutter.removeEventListener("pointermove", move);
+        gutter.removeEventListener("pointerup", up);
+      };
+      gutter.addEventListener("pointermove", move);
+      gutter.addEventListener("pointerup", up);
+    });
+    gutter.addEventListener("keydown", (e) => {
+      const step = { ArrowLeft: -3, ArrowRight: 3 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      set((current += step));
+    });
+  }
+
+  // ---- tabs (roving focus, arrow keys) ---------------------------------------------------------------------
+  function tabs(list, key) {
+    const all = [...list.querySelectorAll('[role="tab"]')];
+    const storageKey = `diluxone-fm.tab.${key}`;
+    const select = (tab, focus) => {
+      for (const t of all) {
+        const on = t === tab;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        $(t.getAttribute("aria-controls")).hidden = !on;
+      }
+      if (focus) tab.focus();
+      try {
+        localStorage.setItem(storageKey, tab.id);
+      } catch {
+        // Storage blocked: the tab just won't be remembered.
+      }
+    };
+    all.forEach((t, i) => {
+      t.addEventListener("click", () => select(t));
+      t.addEventListener("keydown", (e) => {
+        const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: all.length - 1 }[e.key];
+        if (next === undefined) return;
+        e.preventDefault();
+        select(all[(next + all.length) % all.length], true);
+      });
+    });
+    let saved = null;
+    try {
+      saved = localStorage.getItem(storageKey);
+    } catch {
+      saved = null;
+    }
+    select(all.find((t) => t.id === saved) || all[0]);
+  }
+
+  // ---- CSV -------------------------------------------------------------------------------------------------
+  function downloadCsv(name, header, rows) {
+    const cell = (v) => {
+      const s = v == null ? "" : String(v);
+      return /[",\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const text = [header, ...rows].map((r) => r.map(cell).join(",")).join("\n");
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  window.FMUI = {
+    TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
+    untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, busy, action, table, drawer, closeDrawer,
+    split, tabs, downloadCsv,
+  };
+})();

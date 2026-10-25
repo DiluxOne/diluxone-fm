@@ -37,6 +37,7 @@ export type Controller = EventEmitter & {
   nextAt(): number;
   runNow(): void;
   brainStatus(): BrainStatus;
+  sceneClients(): number;
   mode: Mode;
   // The visit line: who is on the beach now and who waits.
   visits(): ReturnType<RoundRunner["visits"]>;
@@ -218,6 +219,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     nextAt: () => nextAt,
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
+    sceneClients: () => socket.clients(),
     visits: () => runner.visits(),
     addVisit(kind, name) {
       devOnly("addVisit");

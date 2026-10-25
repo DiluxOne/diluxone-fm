@@ -65,6 +65,7 @@ const control = startControlServer({
   controller,
   usage,
   chat,
+  chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // The chat connection's state and the day's quota, for the status tab.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
   // Where Cloudflare Access's JWT (Cf-Access-Jwt-Assertion) will be checked before anything else.
