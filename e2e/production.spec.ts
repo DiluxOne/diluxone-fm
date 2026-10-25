@@ -127,7 +127,8 @@ test("a viewer asks to visit Estelita: the visit queues and plays on the beach",
   test.skip(REAL_BRAIN, "visits are the brain's call");
   await stack.chat([{ author: "@ana_cba", text: "quiero jugar con Estelita, soy Ana" }]);
   const report = await stack.round();
-  expect(report.interactions).toEqual([{ kind: "play", author: "@ana_cba", name: "Ana", look: { age: "adult", gender: "female" } }]);
+  // The visitor's age is drawn at random (controller/names.ts ageOf); the name decides the gender.
+  expect(report.interactions).toEqual([{ kind: "play", author: "@ana_cba", name: "Ana", look: { age: expect.stringMatching(/^(young|adult|older)$/), gender: "female" } }]);
   await expect(stage()).toHaveAttribute("data-visit", "play:Ana");
   const usage = (await stack.get("/api/usage")).data;
   expect(usage.today.visits?.queued ?? usage.today.visitsQueued ?? 1).toBeGreaterThanOrEqual(1);
