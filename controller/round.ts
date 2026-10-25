@@ -16,6 +16,8 @@ import {
   INTERACTION_KINDS,
   sanitizeName,
   validateDecision,
+  replyProblem,
+  type ReplyProblem,
   validateInteractions,
   validateOnScreen,
   type Decision,
@@ -81,7 +83,8 @@ export type RoundReport = {
   usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
-  normalized?: string[]; // what the api engine trimmed to the schema's limits
+  normalized?: string[]; // what the api engine trimmed to the schema's limits, and a replaced reply
+  replyDropped?: ReplyProblem; // Claude's reply was promotion or quoted a viewer: the template went out instead
   withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist)
   decideMs?: number; // the counting part of the round (controller/decide.ts)
   decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
@@ -369,6 +372,10 @@ export class RoundRunner extends EventEmitter {
     // A reply that named an artist goes out as the template instead.
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
+    // A reply that would read as spam in YouTube's chat (promotion, a call to subscribe, a viewer's message quoted
+    // verbatim) is dropped the same way: the template goes out, the rest of the round stands (a normalization).
+    const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
+    if (replyDropped) decision.chat_reply = template.chat_reply;
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
     if (waits || changed) this.#apply(decision);
@@ -400,7 +407,8 @@ export class RoundRunner extends EventEmitter {
       ...(errors.length && { errors }),
       ...(rejected && { rejected }),
       ...(!result.ok && result.usageLimit && { usageLimit: true }),
-      ...(!texts || rejected || withheldReply ? { fallback: true } : {}),
+      ...(!texts || rejected || withheldReply || replyDropped ? { fallback: true } : {}),
+      ...(replyDropped && { replyDropped, normalized: [...(spent.normalized || []), `chat_reply dropped (${replyDropped})`] }),
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,

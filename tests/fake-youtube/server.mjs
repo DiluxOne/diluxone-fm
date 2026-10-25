@@ -1,20 +1,48 @@
-// A fake of the slice of Google's APIs the radio uses: the OAuth token endpoint, liveBroadcasts.list and
-// liveChatMessages.list/insert, with real-looking pagination, pollingIntervalMillis, quota and errors.
-// Tests drive it in-process (startFakeYouTube) or over HTTP under /__fake/ (the E2E suite runs it as its own
-// process: node tests/fake-youtube/server.mjs --port 8195).
+// A fake of the slice of Google's APIs the radio uses: the OAuth token endpoint, liveBroadcasts.list,
+// liveChatMessages.list/insert (REST) and liveChatMessages.streamList (gRPC, controller/stream_list.proto), with
+// real-looking pagination, pollingIntervalMillis, quota and errors. Tests drive it in-process (startFakeYouTube)
+// or over HTTP under /__fake/ (the E2E suite runs it as its own process:
+// node tests/fake-youtube/server.mjs --port 8195 --grpc-port 8196).
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as grpc from "@grpc/grpc-js";
+import protoLoader from "@grpc/proto-loader";
 
-const COSTS = { broadcasts: 1, list: 5, insert: 20 };
+const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 };
 const BOT_CHANNEL = "UC-diluxone-fm";
+const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
+const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
 
 function apiError(res, code, reason, message) {
   res.writeHead(code, { "content-type": "application/json" });
   res.end(JSON.stringify({ error: { code, message: message || reason, errors: [{ reason, message: message || reason }] } }));
 }
 
+// A REST liveChatMessage as the gRPC LiveChatMessage (proto-loader field names, enums by name).
+function toProto(item) {
+  const s = item.snippet;
+  const a = item.authorDetails;
+  return {
+    kind: item.kind,
+    id: item.id,
+    snippet: {
+      type: "TEXT_MESSAGE_EVENT",
+      liveChatId: s.liveChatId,
+      authorChannelId: s.authorChannelId,
+      publishedAt: s.publishedAt,
+      hasDisplayContent: true,
+      displayMessage: s.displayMessage,
+      textMessageDetails: { messageText: s.textMessageDetails.messageText },
+    },
+    authorDetails: { channelId: a.channelId, displayName: a.displayName, isChatOwner: a.isChatOwner, isChatModerator: false, isChatSponsor: false, isVerified: false },
+  };
+}
+
 export function startFakeYouTube(options = {}) {
   const config = {
     port: options.port ?? 0,
+    grpcPort: options.grpcPort ?? 0,
     pageSize: options.pageSize ?? 500,
     pollingIntervalMillis: options.pollingIntervalMillis ?? 1000,
     quotaPerDay: options.quotaPerDay ?? 10_000,
@@ -25,7 +53,9 @@ export function startFakeYouTube(options = {}) {
   };
 
   let state;
+  const streams = new Set(); // open StreamList calls: { liveChatId, push(item), end(offlineAt?) }
   function reset() {
+    for (const s of streams) s.end();
     state = {
       tokens: new Set(),
       tokenCount: 0,
@@ -35,8 +65,8 @@ export function startFakeYouTube(options = {}) {
       seq: 0,
       posts: [],
       quotaUsed: 0,
-      calls: { token: 0, broadcasts: 0, list: 0, insert: 0 },
-      failures: [], // queued one-shot failures: { mode, times }
+      calls: { token: 0, broadcasts: 0, list: 0, insert: 0, stream: 0 },
+      failures: [], // queued failures: { mode, times, on }
     };
     newBroadcast();
   }
@@ -49,9 +79,11 @@ export function startFakeYouTube(options = {}) {
     state.chats.set(chatId(), { ended: false, messages: [] });
   }
   function endBroadcast() {
-    const chat = state.chats.get(chatId());
+    const id = chatId();
+    const chat = state.chats.get(id);
     if (chat) chat.ended = true;
     state.live = false;
+    for (const s of streams) if (s.liveChatId === id) s.end(new Date().toISOString());
   }
 
   function addMessage(liveChatId, author, text, channelId) {
@@ -80,6 +112,7 @@ export function startFakeYouTube(options = {}) {
       },
     };
     chat.messages.push({ seq, item });
+    for (const s of streams) if (s.liveChatId === liveChatId) s.push(seq, item);
     return item;
   }
 
@@ -88,7 +121,8 @@ export function startFakeYouTube(options = {}) {
     return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`);
   }
 
-  // A queued failure for the next matching call ("quota", "unauthorized", "server-error").
+  // A queued failure for the next matching call: "quota", "unauthorized", "server-error" (list), "invalid-grant"
+  // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open").
   function takeFailure(kind) {
     const f = state.failures[0];
     if (!f || (f.on && f.on !== kind)) return null;
@@ -124,6 +158,14 @@ export function startFakeYouTube(options = {}) {
   }
 
   const json = (res, code, data) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(data));
+
+  // The messages after a page token, or (no token) the most recent ones, never older.
+  function page(chat, token, max) {
+    const after = token ? Number(String(token).replace(/^p/, "")) : Math.max(0, (chat.messages.at(-max)?.seq ?? state.seq + 1) - 1);
+    const items = chat.messages.filter((m) => m.seq > after).slice(0, max);
+    const last = items.length ? items.at(-1).seq : token ? after : (chat.messages.at(-1)?.seq ?? state.seq);
+    return { items, last };
+  }
 
   async function handle(req, res) {
     const url = new URL(req.url, "http://fake");
@@ -168,12 +210,8 @@ export function startFakeYouTube(options = {}) {
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded", "The live chat is no longer live.");
       if (!charge(res, COSTS.list)) return;
-      const token = url.searchParams.get("pageToken");
       const max = Math.min(Number(url.searchParams.get("maxResults") || 500), config.pageSize);
-      // No token: like YouTube, the most recent messages only, never older ones.
-      const after = token ? Number(token.replace(/^p/, "")) : Math.max(0, (chat.messages.at(-max)?.seq ?? state.seq + 1) - 1);
-      const items = chat.messages.filter((m) => m.seq > after).slice(0, max);
-      const last = items.length ? items.at(-1).seq : token ? after : (chat.messages.at(-1)?.seq ?? state.seq);
+      const { items, last } = page(chat, url.searchParams.get("pageToken"), max);
       return json(res, 200, {
         kind: "youtube#liveChatMessageListResponse",
         nextPageToken: `p${last}`,
@@ -227,6 +265,14 @@ export function startFakeYouTube(options = {}) {
       newBroadcast();
       return json(res, 200, stats());
     }
+    if (route === "POST /__fake/drop-streams") {
+      dropStreams();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/revoke-tokens") {
+      revokeTokens();
+      return json(res, 200, stats());
+    }
     if (route === "POST /__fake/reset") {
       reset();
       return json(res, 200, stats());
@@ -234,11 +280,57 @@ export function startFakeYouTube(options = {}) {
     res.writeHead(404).end();
   }
 
+  // ---- liveChatMessages.streamList (gRPC) ------------------------------------------------------------
+  function streamList(call) {
+    state.calls.stream++;
+    const auth = call.metadata.get("authorization")[0] || "";
+    const token = String(auth).startsWith("Bearer ") ? String(auth).slice(7) : "";
+    const failure = takeFailure("stream-open");
+    const fail = (code, details) => call.emit("error", { code, details });
+    if (failure === "stream-unavailable") return fail(grpc.status.UNAVAILABLE, "The service is currently unavailable.");
+    if (failure === "quota") return fail(grpc.status.RESOURCE_EXHAUSTED, "quotaExceeded");
+    if (!state.tokens.has(token)) return fail(grpc.status.UNAUTHENTICATED, "Request had invalid authentication credentials.");
+    const req = call.request;
+    const chat = state.chats.get(req.liveChatId);
+    if (!chat) return fail(grpc.status.NOT_FOUND, "liveChatNotFound");
+    if (chat.ended) return fail(grpc.status.FAILED_PRECONDITION, "LIVE_CHAT_ENDED");
+    if (state.quotaUsed + COSTS.stream > config.quotaPerDay) return fail(grpc.status.RESOURCE_EXHAUSTED, "quotaExceeded");
+    state.quotaUsed += COSTS.stream;
+
+    const first = page(chat, req.pageToken || null, req.pageToken ? 2000 : RECENT);
+    call.write({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${first.last}`, pollingIntervalMillis: config.pollingIntervalMillis, items: first.items.map((m) => toProto(m.item)) });
+    if (failure === "stream-drop") return call.end();
+
+    const entry = {
+      liveChatId: req.liveChatId,
+      push(seq, item) {
+        call.write({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${seq}`, items: [toProto(item)] });
+      },
+      end(offlineAt) {
+        streams.delete(entry);
+        if (offlineAt) call.write({ kind: "youtube#liveChatMessageListResponse", offlineAt, items: [] });
+        call.end();
+      },
+    };
+    streams.add(entry);
+    call.on("cancelled", () => streams.delete(entry));
+  }
+
+  // The server closes every open stream (as YouTube may at any time).
+  function dropStreams() {
+    for (const s of [...streams]) s.end();
+  }
+  // Every access token stops working (as when they expire).
+  function revokeTokens() {
+    state.tokens.clear();
+  }
+
   function fail(mode, times = 1, on) {
-    state.failures.push({ mode, times, on: on || { quota: "list", unauthorized: "list", "server-error": "list", "invalid-grant": "token" }[mode] });
+    const defaults = { quota: "list", unauthorized: "list", "server-error": "list", "invalid-grant": "token", "stream-unavailable": "stream-open", "stream-drop": "stream-open" };
+    state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
-    return { liveChatId: state.live ? chatId() : null, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length };
+    return { liveChatId: state.live ? chatId() : null, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
   }
 
   reset();
@@ -247,35 +339,50 @@ export function startFakeYouTube(options = {}) {
       res.writeHead(500).end(String(err));
     });
   });
+  const definition = protoLoader.loadSync(PROTO, { keepCase: false, longs: String, enums: String, defaults: false, oneofs: true });
+  const service = grpc.loadPackageDefinition(definition).youtube.api.v3.V3DataLiveChatMessageService.service;
+  const rpc = new grpc.Server();
+  rpc.addService(service, { StreamList: streamList });
 
-  return new Promise((resolve) => {
-    server.listen(config.port, "127.0.0.1", () => {
-      const base = `http://127.0.0.1:${server.address().port}`;
-      resolve({
-        url: base,
-        apiBase: `${base}/youtube/v3`,
-        tokenUrl: `${base}/token`,
-        credentials: { clientId: config.clientId, clientSecret: config.clientSecret, refreshToken: config.refreshToken },
-        botChannel: BOT_CHANNEL,
-        inject,
-        posts: () => state.posts.slice(),
-        stats,
-        fail,
-        endBroadcast,
-        startBroadcast: newBroadcast,
-        reset,
-        close: () => new Promise((r) => server.close(r)),
+  return new Promise((resolve, reject) => {
+    rpc.bindAsync(`127.0.0.1:${config.grpcPort}`, grpc.ServerCredentials.createInsecure(), (err, grpcPort) => {
+      if (err) return reject(err);
+      server.listen(config.port, "127.0.0.1", () => {
+        const base = `http://127.0.0.1:${server.address().port}`;
+        resolve({
+          url: base,
+          apiBase: `${base}/youtube/v3`,
+          tokenUrl: `${base}/token`,
+          grpcTarget: `127.0.0.1:${grpcPort}`,
+          credentials: { clientId: config.clientId, clientSecret: config.clientSecret, refreshToken: config.refreshToken },
+          botChannel: BOT_CHANNEL,
+          inject,
+          posts: () => state.posts.slice(),
+          stats,
+          fail,
+          endBroadcast,
+          startBroadcast: newBroadcast,
+          dropStreams,
+          revokeTokens,
+          reset,
+          close: () =>
+            new Promise((r) => {
+              dropStreams();
+              rpc.forceShutdown();
+              server.close(r);
+            }),
+        });
       });
     });
   });
 }
 
-// node tests/fake-youtube/server.mjs --port 8195 [--page-size 5] [--polling 500]
+// node tests/fake-youtube/server.mjs --port 8195 --grpc-port 8196 [--page-size 5] [--polling 500]
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (name, fallback) => {
     const i = process.argv.indexOf(name);
     return i > 0 ? Number(process.argv[i + 1]) : fallback;
   };
-  const fake = await startFakeYouTube({ port: arg("--port", 8195), pageSize: arg("--page-size", 500), pollingIntervalMillis: arg("--polling", 1000) });
-  console.log(`fake YouTube on ${fake.url} · api ${fake.apiBase} · token ${fake.tokenUrl}`);
+  const fake = await startFakeYouTube({ port: arg("--port", 8195), grpcPort: arg("--grpc-port", 8196), pageSize: arg("--page-size", 500), pollingIntervalMillis: arg("--polling", 1000) });
+  console.log(`fake YouTube on ${fake.url} · api ${fake.apiBase} · token ${fake.tokenUrl} · grpc ${fake.grpcTarget}`);
 }
