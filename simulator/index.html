@@ -66,7 +66,7 @@
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head">Chat en vivo <span id="monitor-chat-source" class="muted"></span></div>
-            <ol id="monitor-chat" aria-live="polite"></ol>
+            <ol id="monitor-chat" tabindex="0" aria-label="Mensajes del chat" aria-live="polite"></ol>
           </aside>
         </div>
         <details class="card" id="monitor-info">
@@ -80,17 +80,17 @@
         <div class="page-head">
           <div>
             <h1>Claude</h1>
-            <p class="lead">Cuándo decide Claude. Apagado no gasta nada de la suscripción: la radio sigue sola según la hora y los saludos siguen saliendo en pantalla.</p>
+            <p class="lead">Cuándo decide Claude. Apagado no gasta nada: la radio sigue sola según la hora y los saludos siguen saliendo en pantalla.</p>
           </div>
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>Prendido o apagado</h3>
+            <h2>Prendido o apagado</h2>
             <div class="form-row">
               <button id="brain-enabled" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span><span class="label">Claude prendido</span></button>
               <div><div id="brain-now" class="stat-label"></div></div>
             </div>
-            <h4>Excepción por un rato</h4>
+            <h3>Excepción por un rato</h3>
             <div class="btn-row">
               <button class="btn sm" type="button" data-override="on" data-hours="1">Prender 1 hora</button>
               <button class="btn sm" type="button" data-override="on" data-hours="3">Prender 3 horas</button>
@@ -100,7 +100,7 @@
             </div>
           </div>
           <div class="card">
-            <h3>Rondas</h3>
+            <h2>Rondas</h2>
             <div class="form-row">
               <div class="field">
                 <label for="round-seconds">Una ronda cada</label>
@@ -129,7 +129,7 @@
             </div>
           </div>
           <div class="card">
-            <div class="card-head"><h3>Horario <span class="muted">(hora de Argentina)</span></h3></div>
+            <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
             <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
             <ol id="windows" class="windows"></ol>
             <div class="btn-row">
@@ -139,14 +139,14 @@
             <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
           </div>
           <div class="card">
-            <h3>Consumo de hoy</h3>
+            <h2>Consumo de hoy</h2>
             <dl id="usage-today" class="kv"></dl>
             <p class="muted">Tokens que lee y escribe Claude (Haiku). "Equivale a" es lo que costaría por API: con la suscripción no se paga por token, pero consume de los límites de 5 horas y semanal.</p>
           </div>
         </div>
         <div class="card" id="account">
           <div class="card-head">
-            <h3>Cuenta: cómo se paga Claude</h3>
+            <h2>Cuenta: cómo se paga Claude</h2>
             <span id="account-now" class="badge"></span>
           </div>
           <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
@@ -161,6 +161,7 @@
               <span class="cred" data-cred="api"></span>
             </button>
           </div>
+          <p id="account-why" class="muted" hidden>En producción Claude se paga solo por API: las condiciones de Anthropic piden API para servicios públicos. La suscripción queda para desarrollo.</p>
           <div id="account-confirm" class="confirm" hidden>
             <p id="account-confirm-text"></p>
             <div class="btn-row">
@@ -182,14 +183,14 @@
           </div>
         </div>
         <div class="card">
-          <h3>Categorías</h3>
+          <h2>Categorías</h2>
           <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
           <p id="screen-saved" class="muted" aria-live="polite"></p>
         </div>
         <div class="card">
-          <h3>Consejos</h3>
+          <h2>Consejos</h2>
           <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Por ahora no se configuran desde acá.</p>
         </div>
       </section>
@@ -218,7 +219,7 @@
           </div>
         </div>
         <div class="card">
-          <h3>Advertencias</h3>
+          <h2>Advertencias</h2>
           <div id="strikes"></div>
         </div>
         <p id="moderation-saved" class="muted" aria-live="polite"></p>
@@ -312,13 +313,13 @@
         <div id="stats-note" class="muted"></div>
         <div id="stats-cards" class="cards four"></div>
         <div class="grid-2">
-          <div class="card"><h3>Mensajes por día</h3><div id="stats-chart" class="columns"></div></div>
-          <div class="card"><h3>Lo más pedido</h3><ol id="stats-top" class="bars"></ol></div>
-          <div class="card"><h3>Qué sonó (minutos)</h3><ol id="stats-genres" class="bars"></ol></div>
-          <div class="card"><h3>Con qué onda (minutos)</h3><ol id="stats-vibes" class="bars"></ol></div>
+          <div class="card"><h2>Mensajes por día</h2><div id="stats-chart" class="columns"></div></div>
+          <div class="card"><h2>Lo más pedido</h2><ol id="stats-top" class="bars"></ol></div>
+          <div class="card"><h2>Qué sonó (minutos)</h2><ol id="stats-genres" class="bars"></ol></div>
+          <div class="card"><h2>Con qué onda (minutos)</h2><ol id="stats-vibes" class="bars"></ol></div>
         </div>
         <div class="section">
-          <h3>Día por día</h3>
+          <h2>Día por día</h2>
           <div id="stats-table"></div>
         </div>
       </section>
@@ -350,7 +351,7 @@
         <div id="costs-cards" class="cards"></div>
         <div class="grid-2">
           <div class="card">
-            <div class="card-head"><h3>Presupuesto</h3></div>
+            <div class="card-head"><h2>Presupuesto</h2></div>
             <div id="costs-budgets" class="section"></div>
             <div class="form-row">
               <div class="field"><label for="budget-daily">Por día (US$)</label><input id="budget-daily" class="input" type="number" min="0" step="0.5"></div>
@@ -359,10 +360,10 @@
             <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
             <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
           </div>
-          <div class="card"><h3>Costo por día (US$)</h3><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Rondas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
+          <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Rondas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
         </div>
         <div class="section">
-          <h3 id="costs-table-title">Día por día</h3>
+          <h2 id="costs-table-title">Día por día</h2>
           <div id="costs-table"></div>
         </div>
       </section>
@@ -376,21 +377,22 @@
           </div>
         </div>
         <div class="grid-2">
-          <div class="card"><h3>General</h3><dl id="config-general" class="kv"></dl></div>
-          <div class="card"><h3>Retención de datos</h3><div id="config-retention"></div></div>
+          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl></div>
+          <div class="card"><h2>Retención de datos</h2><div id="config-retention"></div></div>
         </div>
       </section>
     </main>
   </div>
 
   <!-- Laboratorio: development only, never mixed with Administración -->
-  <div id="lab" class="lab" hidden>
+  <main id="lab" class="lab" hidden>
+    <h1 class="sr-only">Laboratorio</h1>
     <div id="lab-split" class="split">
       <div class="video"><iframe id="lab-scene" title="Escena de DiluxOne FM (laboratorio)" allow="autoplay"></iframe></div>
       <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
       <aside class="chat" aria-label="Chat emulado">
         <div class="chat-head">Chat en vivo <span class="muted">emulado</span></div>
-        <ol id="lab-chat"></ol>
+        <ol id="lab-chat" tabindex="0" aria-label="Mensajes del chat emulado"></ol>
         <form id="composer" autocomplete="off">
           <div class="row">
             <input id="author" class="input" aria-label="Escribís como" maxlength="40">
@@ -413,7 +415,7 @@
     </div>
 
     <section class="activity" aria-label="Actividad en la playa">
-      <h4>Actividad</h4>
+      <h2 class="eyebrow">Actividad</h2>
       <ol id="lab-activity" aria-live="polite"><li class="muted">Todavía nada: tocá algo en Estelita o Playa y vida.</li></ol>
     </section>
 
@@ -486,11 +488,11 @@
           </div>
           <p id="estelita-explain"></p>
         </div>
-        <h4>Estado</h4>
+        <h2 class="eyebrow">Estado</h2>
         <div id="states" class="chips"></div>
-        <h4>Acciones <span class="muted" style="text-transform:none;letter-spacing:0">pasan una vez y ella vuelve a su estado</span></h4>
+        <h2 class="eyebrow">Acciones <span class="muted" style="text-transform:none;letter-spacing:0">pasan una vez y ella vuelve a su estado</span></h2>
         <div id="actions" class="actions"></div>
-        <h4>Visitas <span class="muted" style="text-transform:none;letter-spacing:0">alguien del público entra con su nombre; de a una, en fila</span></h4>
+        <h2 class="eyebrow">Visitas <span class="muted" style="text-transform:none;letter-spacing:0">alguien del público entra con su nombre; de a una, en fila</span></h2>
         <div class="form-row">
           <div class="field" style="flex:0 1 220px"><label for="visit-name">Nombre</label><input id="visit-name" class="input" maxlength="20" placeholder="Rogelio" autocomplete="off"></div>
         </div>
@@ -525,9 +527,9 @@
         </div>
         <div class="grid-2">
           <div class="section">
-            <h4>Momento del día</h4>
+            <h2 class="eyebrow">Momento del día</h2>
             <div id="times" class="btn-row"></div>
-            <h4>Reloj de la radio</h4>
+            <h2 class="eyebrow">Reloj de la radio</h2>
             <div class="form-row">
               <div class="field">
                 <label for="hour">Ir a las</label>
@@ -546,7 +548,7 @@
             </div>
           </div>
           <div class="section">
-            <h4>Clima en pantalla</h4>
+            <h2 class="eyebrow">Clima en pantalla</h2>
             <div class="form-row">
               <div class="field"><label for="temperature">Temperatura (°C)</label><input id="temperature" class="input" type="number" min="-30" max="50" value="24"></div>
               <div class="field"><label for="sky">Cielo</label><select id="sky" class="select"></select></div>
@@ -570,9 +572,9 @@
         </div>
         <div class="grid-2">
           <div class="section">
-            <h4>Género</h4>
+            <h2 class="eyebrow">Género</h2>
             <div id="genres" class="chips"></div>
-            <h4>Onda</h4>
+            <h2 class="eyebrow">Onda</h2>
             <div id="vibes" class="chips"></div>
           </div>
           <div class="section">
@@ -587,9 +589,10 @@
           </div>
         </div>
         <div id="composer-controls"></div>
+        <div id="engine-controls"></div>
       </div>
     </section>
-  </div>
+  </main>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
@@ -600,5 +603,6 @@
   <script src="lab.js"></script>
   <script src="app.js"></script>
   <script src="music-controls.js"></script>
+  <script src="engine-controls.js"></script>
 </body>
 </html>

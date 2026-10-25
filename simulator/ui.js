@@ -149,7 +149,11 @@
   // in a tooltip; nothing is cut mid-word (wrapping only breaks between words).
   function table(container, { columns, rows, empty = "Nada para mostrar.", onRow, page, pageSize, total, onPage, caption }) {
     container.replaceChildren();
+    // A region that may scroll sideways: reachable and scrollable by keyboard, and named.
     const wrap = el("div", "table-wrap");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", caption || "Tabla");
     const t = el("table", "data");
     if (caption) t.append(el("caption", "sr-only", caption));
     const head = el("tr");
@@ -225,6 +229,7 @@
     const close = button("Cerrar", closeDrawer, { className: "btn sm ghost" });
     head.append(el("h2", "", title), close);
     const body = el("div", "drawer-body");
+    body.tabIndex = 0; // it scrolls: reachable by keyboard
     body.append(...nodes);
     d.append(head, body);
     d.addEventListener("keydown", (e) => {

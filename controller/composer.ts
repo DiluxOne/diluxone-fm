@@ -4,7 +4,9 @@
 // generator (scene/sheet.js) writes the sheet instead: the engine always plays from a sheet.
 import { createRequire } from "node:module";
 import path from "node:path";
-import { createBrain, type Brain, type BrainResult } from "./brain.ts";
+import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
+import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
+import type { Mode } from "./mode.ts";
 import type { MusicSettings } from "./music-settings.ts";
 import type { Usage } from "./usage.ts";
 
@@ -85,17 +87,35 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
   };
 }
 
-// The real composer: headless Claude Code with the track prompt and schema, one CLI setup per model and timeout.
-export function claudeComposer(root: string, settings: () => MusicSettings): Composer {
-  const brains = new Map<string, Brain>();
+// The real composer: the track prompt and schema through the engine the settings pick (claude-code or api), with
+// the music settings' model and the engine settings' composer effort. One configured brain per timeout.
+export function claudeComposer(
+  root: string,
+  settings: () => MusicSettings,
+  engine: () => EngineSettings = () => ENGINE_DEFAULTS,
+  mode: Mode = "development",
+): Composer {
+  const brains = new Map<number, Brain>();
   return createComposer({
     settings,
     brain: (input, s) => {
-      const key = `${s.model}:${s.composerTimeoutSeconds}`;
-      if (!brains.has(key)) {
-        brains.set(key, createBrain({ promptFile: path.join(root, "prompts/track.md"), schemaFile: path.join(root, "schema/track.schema.json"), model: s.model, timeoutMs: s.composerTimeoutSeconds * 1000 }));
+      const timeout = s.composerTimeoutSeconds;
+      if (!brains.has(timeout)) {
+        brains.set(
+          timeout,
+          createConfiguredBrain({
+            promptFile: path.join(root, "prompts/track.md"),
+            schemaFile: path.join(root, "schema/track.schema.json"),
+            mode,
+            timeoutMs: timeout * 1000,
+            config: () => {
+              const e = engine();
+              return { engine: e.engine, billing: e.billing, model: settings().model, effort: e.composerEffort, thinking: e.thinking };
+            },
+          }),
+        );
       }
-      return brains.get(key)!(input);
+      return brains.get(timeout)!(input);
     },
   });
 }

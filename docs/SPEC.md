@@ -99,7 +99,7 @@ Static page opened in Chromium. Three stacked layers:
 
 **Overlay** (48 px safe margins). The scene is what people came to see, often on a big screen: the overlay is quiet, nothing ever sits in the middle, and nothing covers Estelita.
 
-- Always on screen, and nothing else: the small text logo "DiluxOne FM" at the top left, and at the top right one subtle line "En vivo · Mar de Ajó · 8:54 PM · 12 °C nublado" (Argentina time in AM/PM; the weather when the controller provides it).
+- Always on screen, and nothing else: the small text logo "DiluxOne FM" at the top left, and at the top right one subtle line "En vivo · Mar de Ajó · 8:54 PM · 12 °C nublado · respuestas por IA" (Argentina time in AM/PM; the weather when the controller provides it; the AI disclosure always). Whenever the weather shows, a smaller "Clima: Open-Meteo.com" sits right under the line: Open-Meteo's data is CC BY 4.0 and asks for attribution next to it.
 - Bottom left: a slim one-line strip, hidden most of the time (`scene/ticker.js`). It shows only at moments, with a fade and slide: a round result ("Ronda 3 · ganó la cumbia", 10 s, interrupts anything else), a new track ("♪ Cumbia arriba · Estelita baila con la espuma", 10 s), the nap note while on autopilot ("Estelita está de siesta · la radio sigue sola", 10 s, again every 4 minutes), and every few minutes a tip ("Pedí en el chat: «que Estelita duerma»", 8 s; `scene/help.js`, never the same twice in a row). While it shows, it carries the "próxima ronda en m:ss" countdown.
 - Bottom right: chat greetings as small bubbles that slide in one at a time, stay a few seconds and fade (at most two at once); nothing when nobody greets. Only when it has been quiet for a while, now and then and briefly, an invitation ("Mandá tus saludos y salen en pantalla", varied).
 - Out of Estelita's way: five times a second the scene checks her screen box (and anyone standing next to her); a strip or a greeting that would cover them fades out meanwhile.
@@ -257,7 +257,7 @@ Distinct authors are counted in memory and only the count is written, so after a
 - **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
   - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, next round) and an optional live preview that opens Monitor.
   - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open.
-  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: subscription or API (pay per use), a plain explanation of each, whether each credential is present on the server (never its value) and a confirm step before switching.
+  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Production offers only the API (pay per use), saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
   - **En pantalla**, **Moderación** (blocked authors and words, strikes).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
   - **Registros:** the round history with date and outcome filters, pagination, and a drawer with what Claude received and decided.
@@ -266,7 +266,7 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Configuración:** general data and retention.
 - **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
-Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, and fully usable by keyboard with a visible focus ring.
+Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
 **History APIs** (served by the data store; `simulator/api.js` falls back to a stub, flagged on the page, while a route answers 404):
 
@@ -294,7 +294,25 @@ The Laboratorio, in detail:
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
 
-## 5. Brain: headless Claude Code
+## 5. Brain: Claude Code or the API
+
+The round brain and the composer reach Claude through one of two engines, chosen in the engine settings (`controller/engine-settings.ts`), live from Laboratorio → Música in development and from `FM_BRAIN_ENGINE` (`claude-code` or `api`) in production. `controller/brain.ts` `createConfiguredBrain` reads the settings at every call, so a change applies on the next round or track.
+
+| | `claude-code` engine | `api` engine |
+|---|---|---|
+| How | `claude -p` (below) | Messages API with `@anthropic-ai/sdk` (`controller/api-brain.ts`) |
+| Credential | `billing`: the subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or `ANTHROPIC_API_KEY` | always `ANTHROPIC_API_KEY` |
+| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`, unsupported constraints stripped; our validation still enforces them) |
+| Tools | none (`--tools ""`, no MCP) | none (no `tools` in the request) |
+| Model | `--model haiku` / `sonnet` | `claude-haiku-5-5` / `claude-sonnet-5-5` |
+| Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |
+| Cost | Claude Code's `total_cost_usd` (API-equivalent on the subscription) | usage × `controller/pricing.ts` (per model, with an effective date) |
+
+Production never uses the subscription: `engineDefaults` starts production on `billing: api`, the settings refuse `subscription` there, and `createConfiguredBrain` refuses a call that would. Without `ANTHROPIC_API_KEY` an engine that needs it returns an error and the autopilot keeps the radio going. On the laptop the key can live in a git-ignored `.env.local` at the repo root (`controller/env-local.ts`, loaded by `npm run dev` and `npm run control` only, never overriding the shell); on the VM it is in `/etc/diluxone/secrets.env`.
+
+`npm run bench:brain` (and "Medir costos" in Laboratorio → Música) measures both engines with real calls: N compositions across genre/vibe pairs and rounds driven by the audience presets (Tarde tranquila, Hora pico, Viral), then projects the cost per hour and per month with the adaptive round interval (fewer than 5 distinct requesters a minute → 180 s, 5–15 → 120 s, 15–30 → 90 s, 30 or more → 60 s). A spend cap (default US$ 2) stops it. Results: `FM_DATA_DIR/bench/<time>.json` and `.md`.
+
+### 5.0 The claude-code engine
 
 The controller launches the process with `child_process.spawn`:
 
@@ -314,14 +332,14 @@ claude -p \
 - The schema is passed without its `$schema` key: the CLI's validator rejects the draft 2020-12 meta-schema URI. The file in `schema/` keeps it, and the controller validates with it.
 - The decision is read from `structured_output` in the JSON output. If the field is missing, the round is discarded.
 - Working directory: `/var/lib/diluxone/sandbox`, empty.
-- Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are explicitly removed: they take precedence over the token and would switch to paid API usage.
+- Process environment: built from scratch with `PATH`, `HOME`, `CLAUDE_CONFIG_DIR` and exactly one credential: `CLAUDE_CODE_OAUTH_TOKEN` on the subscription (`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are removed: they take precedence over the token and would switch to paid API usage), or `ANTHROPIC_API_KEY` with API billing.
 - Do not use `--bare`: in bare mode Claude Code does not read `CLAUDE_CODE_OAUTH_TOKEN`.
 - The token is generated on Dilo's laptop with `claude setup-token` and lasts one year.
 - Rounds consume the plan's 5-hour and weekly limits, shared with Dilo's daily use. That is why the rounds-per-hour cap and the autopilot exist.
 
 ### 5.1 Claude as composer
 
-Once per track the controller runs the same headless Claude Code, with the same flags and the same clean environment, with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
+Once per track the controller calls Claude through the same engine as the rounds (same flags and clean environment with `claude-code`; the same SDK path with `api`, at `composerEffort`), with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
 
 `controller/music-settings.ts` holds the settings with defaults and validation: `creativity`, `repetition`, `complexity`, `surprises` (0–1), `trackMinutes` (2–12, default 5), `composer` (`claude` or `procedural`), `model` (`haiku` or `sonnet`), `composerTimeoutSeconds` (default 60) and `maxCompositionsPerHour` (default 20). Measured with Haiku: 17 to 28 s per sheet, about 6k to 17k input tokens and 3k to 6k output tokens, US$ 0.002 to 0.005 per track (inside the subscription, counted against its limits).
 
