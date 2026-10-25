@@ -1,6 +1,6 @@
 # DiluxOne FM privacy policy
 
-> Published at https://diluxone.com/fm/privacy (Spanish version: https://diluxone.com/es/fm/privacidad). Last updated: [publication date].
+> Published at https://diluxone.com/fm/privacy/ (Spanish version: https://diluxone.com/es/radio/privacidad/). Last updated: [publication date].
 
 DiluxOne FM is a YouTube live stream: a beach in Mar de Ajó, Argentina, drawn with code, generative music, and Estelita, a real dog, as the main character. Viewers ask for changes in the chat, and an artificial intelligence decides what changes and replies. This policy explains what data the stream uses, why, and for how long.
 
