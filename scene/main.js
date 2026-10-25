@@ -167,6 +167,7 @@
     } else if (m.type === "weather") {
       overlay.weather(m);
       FM.skyWeather.set(m);
+      mirror({ weather: m.description, weatherForced: String(Boolean(m.forced)) });
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
       mirror({ visit: `${m.kind}:${m.name}` });

@@ -23,6 +23,7 @@ import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 import genres from "../scene/genres.js";
+import sceneClock from "../scene/clock.js";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -75,6 +76,8 @@ export type Controller = EventEmitter & {
   addVisit(kind: InteractionKind, name: string): Interaction | null;
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
   setWeather(weather: Partial<Omit<Weather, "type">> & { temperature: number; description: string } | null): void;
+  // The dev center's clock ("Reloj de la radio"): the rounds read the same hour the scene shows. Development only.
+  setClock(next: { hour: number | null; speed: number } | null): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
   // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
@@ -480,9 +483,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
     setWeather(next) {
       devOnly("setWeather");
       // A simulation from the dev center (full reading, marked forced) wins over the real readings until "real".
-      weatherOverride = next ? { ...next, type: "weather", forced: true } : null;
+      // Without its own sunrise and sunset, a simulation keeps today's real ones (the scene does the same).
+      const real = weather?.last();
+      weatherOverride = next ? { ...(real?.sunrise && { sunrise: real.sunrise, sunset: real.sunset }), ...next, type: "weather", forced: true } : null;
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
+    },
+    setClock(next) {
+      devOnly("setClock");
+      sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
     },
     configure(next) {
       store.update({ rounds: next });
@@ -496,6 +505,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       for (const message of runner.snapshot()) socket.broadcast(message);
       runner.refreshStatus();
       useRealWeather();
+      sceneClock.setFake(null);
       pace = new Pace();
       lastRoundAt = clock.now();
       schedule();
