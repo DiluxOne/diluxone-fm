@@ -102,6 +102,17 @@
     return FM.beach.SHORE + 10 + 46 * env.waves + 8;
   }
 
+  // The weather now (scene/sky-weather.js), or the one a test passes in env.weather.
+  function weatherOf(env) {
+    if (env.weather) return env.weather;
+    return FM.weather && FM.weather.current ? FM.weather.current() : null;
+  }
+  // Any rain, drizzle, snow or storm: Estelita stays dry under the umbrella, and the beach empties.
+  function raining(w) {
+    return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
+  }
+  const cold = (w) => Boolean(w && typeof w.temperature === "number" && w.temperature < 14);
+
   // Night tints everything toward the blue of the sky.
   function tint(color, light) {
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
@@ -146,8 +157,9 @@
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane: laneY(t, env, 640, style === "jog"), dir, style,
-        speed: units(ms[0] + rnd() * (ms[1] - ms[0])), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
-        human: FM.human.create(FM.human.randomLook(rnd, night)),
+        speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
+        // Cold or wet: long sleeves and long pants (randomLook's night dress).
+        human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)))),
         prop: style === "mate" || style === "chair" ? style : night ? "flashlight" : null,
         wave: 0, crouch: 0, pet: 0, sit: 0, greet: null, face: null,
         sitAt: style === "chair" && rnd() < 0.6 ? 300 + rnd() * 680 : null, sitUntil: 0,
@@ -434,7 +446,8 @@
 
     function schedule(kind, t, env) {
       const r = RATES[env.period] && RATES[env.period][kind];
-      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000) / density : t + 60000;
+      const wet = raining(weatherOf(env)) ? 6 : 1; // in the rain almost nobody comes
+      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000 * wet) / density : t + 60000;
     }
 
     function runTriggers(t, env, dogInfo) {
@@ -458,11 +471,15 @@
 
     let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
-    let lastDog = null; // Estelita as of the last update (for the ball in her mouth)
+    let lastDog = null;
+    let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
-      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      const wet = raining(weatherOf(env));
+      // A visit waits until it stops raining (she is under the umbrella, dry).
+      if (!wet && visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      if (wet && friend) friend.leaveEarly = true;
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
@@ -484,7 +501,7 @@
       if (t > next.friend && !friend) {
         next.friend = undefined;
         const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < CAPS.person && count("dog") < CAPS.dog;
-        if (minutes && free) spawnFriend(null, t, env, dogInfo);
+        if (minutes && free && !wet) spawnFriend(null, t, env, dogInfo);
       }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
@@ -506,6 +523,7 @@
       updateFisherman(dt, t, env);
       frameBodies = obstacles();
       lastDog = dogInfo;
+      lastEnv = env;
 
       for (const e of entities) {
         if (e.kind === "person") updatePerson(e, dt, t, env, dogInfo);
@@ -825,6 +843,19 @@
         crowd = null;
         report({ kind: "visit", visit: "crowd_greet", name: crowdText(c), phase: "done" });
       }
+    }
+
+    // Rain: she goes under the umbrella and lies down there, dry, looking out (asleep, if it is time to sleep).
+    // It comes before everything else she might do; when it clears, she goes back to it.
+    function shelterFor(env) {
+      const at = FM.beach.UMBRELLA;
+      if (!env || !at || !raining(weatherOf(env))) return null;
+      const pole = FM.space.toGround(at[0], at[1]);
+      const spot = FM.space.fromGround(pole.X - 0.25, Math.max(1, pole.Z - 0.45)); // in the shade, beside the pole
+      return {
+        kind: "visit", id: "shelter", shelter: true, x: at[0], y: at[1] + 60, spot, gait: "trot", wake: true,
+        still: env.estelita === "sleeping" ? "rest" : "down", face: Math.PI - 0.5,
+      };
     }
 
     // Front and center, just above the overlay cards.
@@ -1164,6 +1195,8 @@
     // ---- what Estelita notices ------------------------------------------------------------------------
 
     function interest(x, y) {
+      const shelter = shelterFor(lastEnv);
+      if (shelter) return shelter;
       if (crowd) return { kind: "visit", id: "crowd", x: W / 2, y: 720, spot: crowdSpot(), gait: "run", still: "stand", face: Math.PI / 2, wake: true };
       if (friend) {
         const it = friend.interest();
@@ -1490,6 +1523,10 @@
 
     const api = {
       update, draw, interest, obstacles, entities,
+      // Is it raining enough for her to shelter (dev center and tests)?
+      get sheltering() {
+        return Boolean(shelterFor(lastEnv));
+      },
       // "friend" takes optional { friend: { temperament, breed, color, name, plan } } (dev center and tests).
       trigger(kind, options) {
         if (kind === "interaction") return api.interaction(options || {});
