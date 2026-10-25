@@ -14,6 +14,8 @@ import catalog from "../scene/catalog.js";
 import type { Controller } from "./controller.ts";
 import type { ChatMessage } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
+import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
+import { ENGINE_DEFAULTS } from "./engine-settings.ts";
 import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
@@ -43,6 +45,8 @@ export type ControlServerOptions = {
   extraState?: () => Record<string, unknown>;
   routes?: (route: string, req: http.IncomingMessage, helpers: Helpers) => Promise<boolean>;
   guard?: AdminGuard; // required in production
+  engine?: EngineAccess; // how Claude is reached and paid (controller/engine-settings.ts)
+  env?: Record<string, string | undefined>; // where the Claude credentials are looked up (process.env)
 };
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -179,7 +183,7 @@ export function startControlServer(o: ControlServerOptions) {
     const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
     const route = `${req.method} ${url.pathname}`;
     // Every change that went through is audited with who made it (settings with what changed, below).
-    if (req.method !== "GET" && route !== "POST /api/settings") {
+    if (req.method !== "GET" && route !== "POST /api/settings" && !COSTS_ROUTES.has(route)) {
       res.once("finish", () => {
         if (res.statusCode < 400) o.guard?.audit(who, ACTIONS[route] || route);
       });
@@ -243,6 +247,10 @@ export function startControlServer(o: ControlServerOptions) {
     }
 
     if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
+    if (o.storage) {
+      const engine = o.engine || { get: () => ENGINE_DEFAULTS };
+      if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, guard: o.guard, who, readBody: body })) return;
+    }
     if (o.routes && (await o.routes(route, req, { json, readBody: body, push }))) return;
     res.writeHead(404).end();
   });

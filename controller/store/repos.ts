@@ -152,6 +152,34 @@ export class AuditRepo {
   }
 }
 
+export type CallInsert = {
+  at: number; day: string; kind: "round" | "composer"; model: string; engine: "claude-code" | "api"; billing: "api" | "subscription"; durationMs: number;
+  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number; ok: number; usageLimit: number;
+};
+
+export class CallsRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(c: CallInsert): number {
+    return Number(
+      this.#db
+        .prepare(
+          `INSERT INTO claude_calls (at, day, kind, model, engine, billing, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, ok, usage_limit)
+           VALUES (@at, @day, @kind, @model, @engine, @billing, @durationMs, @inputTokens, @outputTokens, @cacheReadTokens, @cacheCreationTokens, @costUsd, @ok, @usageLimit)`,
+        )
+        .run(c).lastInsertRowid,
+    );
+  }
+  between(w: Window): any[] {
+    return this.#db.prepare("SELECT * FROM claude_calls WHERE at >= ? AND at < ? ORDER BY at").all(w.startMs, w.endMs);
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM claude_calls WHERE at < ?").run(ms).changes;
+  }
+}
+
 export class DailyRepo {
   #db: Db;
   constructor(db: Db) {
