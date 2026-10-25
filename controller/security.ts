@@ -21,6 +21,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   harm: { severity: "high", label: "Pedido para lastimar a Estelita" },
   auto_block: { severity: "high", label: "Autor bloqueado automáticamente" },
   // from the wider chat filter (insults and threats against people, sexual content)
+  abuse: { severity: "high", label: "Insulto o amenaza" },
   insult: { severity: "warn", label: "Insulto" },
   threat: { severity: "high", label: "Amenaza" },
   sexual: { severity: "high", label: "Contenido sexual" },
@@ -127,6 +128,8 @@ export class SecurityLog {
         : d.reason === "link" ? "spam_link"
         : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
         : d.reason === "harm" ? "harm"
+        : d.reason === "abuse" ? "abuse"
+        : d.reason === "sexual" ? "sexual"
         : null;
       if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
     }
