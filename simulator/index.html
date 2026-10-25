@@ -425,6 +425,19 @@
             <dl id="config-storage" class="kv"></dl>
           </div>
         </div>
+        <div class="card">
+          <h2>Lo entendió mal</h2>
+          <p class="muted">En Registros, cada ronda reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
+          <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
+          <div class="form-row">
+            <div class="field"><label for="review-days">Se borran a los (días, hasta 30)</label><input id="review-days" class="input" type="number" min="1" max="30" step="1"></div>
+          </div>
+          <div class="btn-row">
+            <button id="review-save" class="btn primary" type="button">Guardar</button>
+            <button id="review-export" class="btn" type="button">Exportar para las pruebas</button>
+          </div>
+          <div id="review-table"></div>
+        </div>
       </section>
     </main>
   </div>
