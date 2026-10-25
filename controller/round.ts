@@ -36,7 +36,7 @@ export type SceneMessage =
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
   | { type: "weather"; temperature: number; description: string }
-  | { type: "interaction"; kind: InteractionKind; name: string };
+  | { type: "interaction"; kind: InteractionKind; name: string }
   | { type: "hello"; mode: "development" | "production" };
 
 export type RoundReport = {
