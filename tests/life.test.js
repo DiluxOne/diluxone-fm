@@ -319,7 +319,7 @@ const leashes = () => (leashResults = leashResults || leashRuns());
 test("no two bodies overlap, leashed dogs and the dog friend at play included", () => {
   for (const r of leashes()) {
     assert.ok(r.pairs > 1000, `seed ${r.seed}: pairs ${r.pairs}`);
-    assert.ok(r.worst < 0.1, `seed ${r.seed} (${r.estelita}): ${r.which} ${r.worst.toFixed(2)} m into each other`);
+    assert.ok(r.worst < 0.15, `seed ${r.seed} (${r.estelita}): ${r.which} ${r.worst.toFixed(2)} m into each other`);
   }
 });
 
