@@ -23,6 +23,7 @@
     track: { number: 0, title: "" },
     trackEndsAt: 0,
     controllerTracks: false, // the controller's composer is sending the sheets
+    roundSeen: false, // before the first round the controller composes for the autopilot's hour, so the scene plays it
     history: [], // summaries of the last sheets, so a new one does not repeat them
     fade: { from: null, to: null, start: 0 },
     // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
@@ -82,18 +83,6 @@
     panel.sync();
   }
 
-  function adoptMusic(sheet) {
-    const t = state.target;
-    if (sheet.genre === t.genre && sheet.vibe === t.vibe) return;
-    const next = { genre: sheet.genre, vibe: sheet.vibe, bpm: t.bpm };
-    state.external.music = next;
-    t.genre = next.genre;
-    t.vibe = next.vibe;
-    music.set(next);
-    overlay.playing(next);
-    panel.sync();
-  }
-
   function setTrack(number, title) {
     state.track = { number, title };
     state.trackEndsAt = Date.now() + TRACK_MINUTES * 60 * 1000;
@@ -105,8 +94,10 @@
     return FM.sheet.generate({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
   }
 
-  function playSheet(sheet) {
-    music.playSheet(sheet);
+  // `number`: a controller's track; the dev center hears when it really starts (on the bar it crossfades in).
+  function playSheet(sheet, number) {
+    const started = number === undefined ? undefined : () => FM.activity.emit({ kind: "track_started", track: number, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+    music.playSheet(sheet, started);
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
   }
 
@@ -118,7 +109,8 @@
 
   function autopilotActive() {
     // "autopilot" is Claude failing (with the siesta note); "off" is Claude switched off on purpose.
-    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off");
+    // Before the first round the controller composes for the autopilot's hour too: the scene plays the same.
+    return state.autopilotEnabled && (!state.connected || state.mode === "autopilot" || state.mode === "off" || !state.roundSeen);
   }
 
   function runAutopilot() {
@@ -132,6 +124,7 @@
 
   function onMessage(m) {
     if (m.type === "round") {
+      state.roundSeen = true;
       applyExternal(m);
       overlay.round(m.round, m.screen);
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
@@ -140,11 +133,13 @@
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "track_sheet") {
-      // The controller's sheet is for what it decided (a round, or the autopilot for the hour): the scene follows
-      // its genre and vibe, unless the dev center holds the music "a mano"; then only a sheet for that genre plays.
+      // The controller composes for the music it decided (a round, the autopilot's hour, or the dev center's
+      // "a mano", which it owns), the same the scene plays. A sheet never changes the genre: one that does not
+      // fit what plays is dropped, and the dev center hears why.
       state.controllerTracks = true;
-      if (!state.manual.music) adoptMusic(m.sheet);
-      if (m.sheet.genre === state.target.genre) playSheet(m.sheet);
+      const t = state.target;
+      if (FM.sheet.fits(m.sheet, t)) playSheet(m.sheet, m.number);
+      else FM.activity.emit({ kind: "track_skipped", track: m.number, title: m.sheet.title, genre: m.sheet.genre, vibe: m.sheet.vibe, playing: { genre: t.genre, vibe: t.vibe } });
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
@@ -169,6 +164,7 @@
   function onConnection(connected) {
     state.connected = connected;
     state.lastAutopilot = "";
+    state.roundSeen = false;
     if (!connected) state.controllerTracks = false;
     if (!connected) overlay.nap(false);
     panel.sync();
@@ -235,7 +231,8 @@
       mode: state.mode,
     });
   }
-  FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text })); // sent in dev mode only
+  // Sent in dev mode only; `track` says which of the controller's tracks a line is about.
+  FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text.slice(0, 120), ...(e.track !== undefined && { track: e.track }) }));
 
   // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
   // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
@@ -250,6 +247,7 @@
     state.autopilotEnabled = true;
     state.lastAutopilot = "";
     state.manual = { estelita: null, music: null };
+    state.roundSeen = false;
     state.clock = { hour: null, speed: 1 };
     applyExternal(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
     state.track = { number: 0, title: "" };

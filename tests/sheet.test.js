@@ -117,3 +117,48 @@ test("track_sheet messages are validated by the scene", () => {
   assert.equal(messages.validate({ type: "track_sheet", number: 3, sheet: { ...s, sections: "x" } }), null);
   assert.equal(messages.validate({ type: "track_sheet", number: 0, sheet: s }), null);
 });
+
+test("each genre plays only its own instruments: what is off the list is replaced", () => {
+  // The allow-lists that keep the band in style (no harp in a cumbia, no kalimba in a reggae).
+  assert.ok(!sheet.PALETTES.cumbia.comp.includes("harp") && !sheet.PALETTES.cumbia.lead.includes("flute"));
+  assert.deepEqual(sheet.PALETTES.reggae, { comp: ["skank", "organ"], lead: ["melodica", "trumpet", "sax"], bass: ["round"] });
+  for (const genre of catalog.GENRES) {
+    const good = sheet.generate({ ...base, genre, seed: 3 });
+    for (const [role, name] of Object.entries({ comp: "harp", lead: "kalimba", bass: "punch" })) {
+      if (sheet.PALETTES[genre][role].includes(name)) continue;
+      const fixed = sheet.validate({ ...good, instruments: { ...good.instruments, [role]: name } }, { genre, vibe: good.vibe });
+      assert.equal(fixed.instruments[role], sheet.PALETTES[genre][role][0], `${genre} ${role}: ${name} is not allowed`);
+    }
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = sheet.generate({ ...base, genre, seed });
+      for (const role of ["comp", "lead", "bass"]) assert.ok(sheet.PALETTES[genre][role].includes(s.instruments[role]), `${genre} generator ${role}`);
+    }
+  }
+});
+
+test("each genre has its tempo range: reggae lives at 64-78", () => {
+  for (const genre of catalog.GENRES) {
+    const [low, high] = sheet.TEMPO[genre];
+    assert.ok(low >= catalog.BPM_MIN && high <= catalog.BPM_MAX && low < high, genre);
+  }
+  assert.equal(sheet.genreTempo("reggae", 94), 78);
+  assert.equal(sheet.genreTempo("reggae", 50), 64);
+  assert.equal(sheet.genreTempo("reggae", 70), 70);
+});
+
+test("reggae: I-IV, i-iv, I-bVII; never a diminished chord from the scale", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    for (const vibe of catalog.VIBES) {
+      const s = sheet.generate({ ...base, genre: "reggae", vibe, seed, settings: SETTINGS[seed % 3] });
+      assert.ok(["major", "minor", "mixolydian", "dorian"].includes(s.mode), `${vibe} ${seed}: ${s.mode}`);
+      for (const section of s.sections) for (const c of section.chords) assert.ok(!/m7b5|dim/.test(c), `${vibe} ${seed}: ${c}`);
+    }
+  }
+});
+
+test("a sheet fits only the music it was written for", () => {
+  const s = sheet.generate({ ...base, genre: "reggae", vibe: "night" });
+  assert.equal(sheet.fits(s, { genre: "reggae", vibe: "night", bpm: 70 }), true);
+  assert.equal(sheet.fits(s, { genre: "electronic", vibe: "night", bpm: 100 }), false);
+  assert.equal(sheet.fits(s, { genre: "reggae", vibe: "chill", bpm: 70 }), false);
+});
