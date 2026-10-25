@@ -189,7 +189,7 @@
     function spawnFriend(item, t, env, dogInfo) {
       const f = (item && item.friend) || {};
       friend = FM.friends.createSession({
-        rnd, report, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -296,7 +296,24 @@
     function obstacles() {
       const out = [];
       for (const e of entities) if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner });
+      const u = umbrella();
+      if (u) out.push(u);
       return out;
+    }
+
+    // The umbrella's pole: a footprint like anyone's (walkers pass beside it, under the edge of the canopy).
+    function umbrella() {
+      const at = FM.beach.UMBRELLA;
+      return at ? { id: "umbrella", x: at[0], y: at[1], r: FM.space.FOOTPRINT.umbrellaPole } : null;
+    }
+
+    // Under the canopy's shade: nobody stops there (they stop before it or once past it).
+    function underShade(e) {
+      const at = FM.beach.UMBRELLA;
+      if (!at) return false;
+      const a = FM.space.toGround(e.x, e.y);
+      const b = FM.space.toGround(at[0], at[1]);
+      return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade + radius(e);
     }
 
     // Looking ahead along its walk: if someone stands in the way, drift to a free lane beside them and slow
@@ -306,7 +323,8 @@
       const r = radius(e);
       let slow = 1;
       let shiftZ = null;
-      const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e));
+      // The umbrella pole is not someone to wait for: the separation slides walkers around it in depth.
+      const bodies = frameBodies.filter((o) => o.id !== e.id && o.id !== "umbrella" && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
@@ -339,6 +357,8 @@
         else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
         else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
       }
+      const u = umbrella();
+      if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0 }); // it never moves; whoever touches it steps away
       const we = dogInfo.asleep ? 0.4 : 1.4;
       bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, wx: we, wz: we });
       const move = (body, g, mx, mz) => {
@@ -505,7 +525,9 @@
         if (g.state === "walking" && gap > 0 && gap < g.stopGap + 160 && !dogInfo.asleep) g.state = "slowing";
         if (g.state === "slowing") {
           speed = p.speed * clamp((gap - g.stopGap) / 90, 0.25, 1);
-          if (gap <= g.stopGap + 2) {
+          // Not under the umbrella: then they just say hi in passing and walk on.
+          if (gap <= g.stopGap + 2 && underShade(p)) g.state = "done";
+          else if (gap <= g.stopGap + 2) {
             g.state = "waiting";
             g.since = t;
             lastGreet = t;
@@ -515,7 +537,7 @@
         if (g.state === "waiting" || g.state === "petting" || g.state === "bye") speed = 0;
         if (g.state === "waiting") {
           p.face = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
-          if (dogThere) {
+          if (dogThere && dogInfo.still === "sit") {
             g.state = "petting";
             g.since = t;
             g.petFor = 3500 + rnd() * 3500;
@@ -543,7 +565,10 @@
       const gd = FM.space.toGround(dogInfo.x, dogInfo.y);
       p.dogNear = !dogInfo.asleep && Math.hypot(gp.X - gd.X, gp.Z - gd.Z) < 4;
       // Chair: stop, sit a while with the mate, go on.
-      if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) p.sitUntil = t + 40000 + rnd() * 50000;
+      if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) {
+        if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
+        else p.sitUntil = t + 40000 + rnd() * 50000;
+      }
       if (p.sitUntil && t < p.sitUntil) speed = 0;
       p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
       if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
@@ -593,14 +618,17 @@
         p.lane = lerp(p.lane, clamp(dogInfo.y - 4, FM.beach.shoreline(t, env.waves, p.x) + 20, LANE_BOTTOM), 1 - Math.exp(-dt));
         const ahead = (her.X - me.X) * p.dir;
         const onScreen = p.x > 70 && p.x < W - 70;
-        if (onScreen && ahead < 1.9) go("waiting");
+        if (onScreen && ahead < 1.9 && !underShade(p)) go("waiting");
         else if (ahead < 3.5) speed *= clamp((ahead - 1.9) / 1.6, 0.3, 1);
       }
       if (v.state !== "walking" && v.state !== "leaving") p.face = Math.atan2((dogInfo.y - p.y) / FM.estelita.K, dogInfo.x - p.x);
 
       if (v.state === "waiting") {
         wave = v.kind === "greet" || v.kind === "play" ? 1 : 0.4;
-        if (there) go(v.kind === "play" ? "throw" : "with");
+        // They crouch once she has settled in front of them (sitting, or lying down for a belly rub), not while she
+        // is still coming in standing, nose first.
+        const settled = v.kind === "play" || v.kind === "treat" || dogInfo.still === (v.kind === "pet" ? "down" : "sit");
+        if (there && settled) go(v.kind === "play" ? "throw" : "with");
         else if (elapsed > 25000) go("bye");
       } else if (v.state === "with") {
         crouch = crouchFor(p);
@@ -701,7 +729,7 @@
         const p = G.members[G.turn];
         const spot = greetSpot(p);
         const there = Math.hypot(dogInfo.x - spot[0], (dogInfo.y - spot[1]) * 2) < 30 && dogInfo.speed < 40;
-        if (there && !G.petFrom) G.petFrom = t;
+        if (there && dogInfo.still === "sit" && !G.petFrom) G.petFrom = t;
         if ((G.petFrom && t - G.petFrom > 3500) || t - G.turnSince > 9000 || p.gone) {
           G.turn++;
           G.turnSince = t;
@@ -863,11 +891,9 @@
         // Back to them at a run, ball in her mouth.
         return { ...base, spot: greetSpot(p), still: "stand", gait: ball && ball.state === "carried" ? "run" : "trot" };
       }
-      // A belly rub: she lies down sideways to them, her flank toward the hand.
-      if (v.kind === "pet") {
-        const across = (p.face !== null && p.face !== undefined ? p.face : p.heading) + Math.PI / 2;
-        return { ...base, spot: greetSpot(p, 0.64), still: "down", face: across, petted: Boolean(p.touch) };
-      }
+      // A belly rub: she lies down across in front of them, looking at the sea, her flank and belly toward the
+      // hand (and the hand on it in plain view of the camera).
+      if (v.kind === "pet") return { ...base, spot: greetSpot(p, 0.64), still: "down", face: -Math.PI / 2, petted: Boolean(p.touch) };
       return { ...base, spot: greetSpot(p), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
     }
 
@@ -1109,7 +1135,7 @@
         const p = G.members[Math.min(G.turn, G.members.length - 1)];
         const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
         if (G.state === "walking" || G.state === "bye") return { ...base, spot: [x, y], still: "sit" };
-        return { ...base, spot: greetSpot(p), still: "stand", petted: Boolean(p.touch) };
+        return { ...base, spot: greetSpot(p), still: "sit", petted: Boolean(p.touch) };
       }
       for (const e of entities) {
         if (e.kind === "person" && e.visit) {

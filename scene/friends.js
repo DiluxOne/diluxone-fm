@@ -365,7 +365,7 @@
       if (p.friendState === "walking") {
         speed = p.speed;
         const ahead = (her.X - me.X) * p.dir;
-        if (ahead < 3.6 && p.x > 80 && p.x < W - 80) p.friendState = "standing";
+        if (ahead < 3.6 && p.x > 80 && p.x < W - 80 && !(options.underShade && options.underShade(p))) p.friendState = "standing";
         else if (ahead < 5) speed *= clamp((ahead - 3.6) / 1.4, 0.3, 1);
       } else if (p.friendState === "standing") {
         const fr = s.dog;

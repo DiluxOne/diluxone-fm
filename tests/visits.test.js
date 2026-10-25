@@ -57,7 +57,7 @@ const visited = (out, name, state) => out.states.includes(`${name}:${state}`);
 test("greet: someone with a name tag walks in, waits for her, pets her and leaves", () => {
   const out = run({ visits: [{ kind: "greet", name: "Rogelio" }] });
   for (const state of ["walking", "waiting", "with", "bye", "leaving"]) assert.ok(visited(out, "Rogelio", state), `Rogelio ${state}: ${out.states}`);
-  assert.ok(out.stills.has("sit"), "she sits in front of him");
+  assert.deepEqual([...out.stills], ["sit"], "he crouches to pet her only once she sits (never her head in a standing chest)");
   assert.ok(out.tags.includes("Rogelio"), "the name tag is shown");
   assert.ok(out.overlap < 0.08, `overlap ${out.overlap.toFixed(2)} m`);
   assert.ok(out.ends.length === 1 && out.ends[0] < 60, `the visit ends: ${out.ends}`);
@@ -79,7 +79,7 @@ test("treat: she sits, gets it and the visitor goes", () => {
 
 test("pet: she lies down for a belly rub", () => {
   const out = run({ visits: [{ kind: "pet", name: "Caro" }] });
-  assert.ok(out.stills.has("down"), [...out.stills].join(","));
+  assert.deepEqual([...out.stills], ["down"], "the belly rub starts once she lies down");
   assert.ok(visited(out, "Caro", "leaving"));
 });
 
