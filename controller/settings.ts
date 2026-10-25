@@ -20,6 +20,9 @@ export type Settings = {
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
+  // "Lo entendió mal": cases an admin marks in Registros, with the chat text (no author). Opt-in, kept `days` at
+  // most 30 (YouTube API data rules), exported to the golden dataset (tests/understanding/).
+  review: { enabled: boolean; days: number };
   // The SQLite file: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
   storage: { warnMb: number; backupsKept: number };
   // Claude's budget in USD (0 = none): alerts at 80% and 100%, and optionally Claude off at the monthly one.
@@ -36,6 +39,7 @@ export type SettingsPatch = {
   onScreen?: Partial<Settings["onScreen"]>;
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
+  review?: Partial<Settings["review"]>;
   storage?: Partial<Settings["storage"]>;
   budget?: Partial<Settings["budget"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
@@ -50,6 +54,7 @@ export const RANGES = {
 // Days. Security events hold YouTube users' handles and text: 30 days at most (YouTube API data rules); rounds,
 // stats and the audit hold no YouTube user data.
 export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
+export const REVIEW_DAYS = [1, 30] as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 90] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -67,6 +72,7 @@ export const DEFAULTS: Settings = Object.freeze({
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
+  review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
   budget: { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: false },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
@@ -88,6 +94,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.moderation) Object.assign(out.moderation, p.moderation);
   if (p.retention) Object.assign(out.retention, p.retention);
+  if (p.review) Object.assign(out.review, p.review);
   if (p.storage) Object.assign(out.storage, p.storage);
   if (p.budget) Object.assign(out.budget, p.budget);
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
@@ -146,6 +153,9 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
     const [min, max] = RETENTION_RANGES[key];
     if (!isInt(keep[key], RETENTION_RANGES[key])) errors.push(`retention.${key}: whole days from ${min} to ${max}`);
   }
+  const review = s.review || {};
+  if (!isBool(review.enabled)) errors.push("review.enabled: true or false");
+  if (!isInt(review.days, REVIEW_DAYS)) errors.push(`review.days: whole days from ${REVIEW_DAYS[0]} to ${REVIEW_DAYS[1]}`);
   const budget = s.budget || {};
   for (const key of ["dailyUsd", "monthlyUsd"]) if (!isMoney(budget[key])) errors.push(`budget.${key}: USD from 0 (no budget) to ${MONEY_MAX}`);
   if (!isBool(budget.stopAtMonthly)) errors.push("budget.stopAtMonthly: true or false");

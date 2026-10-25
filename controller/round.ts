@@ -31,7 +31,21 @@ export const ROUNDS_PER_HOUR = 20;
 export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
-export const BRAIN_TIMEOUT_MS = 20_000; // past it, the round's decision stands with the template reply
+export const BRAIN_TIMEOUT_MS = 20_000;
+const READINGS_MAX = 100;
+
+export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
+
+// Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
+function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[], resolved: NonNullable<BrainAnswer["resolved"]>): Reading[] {
+  return accepted.slice(0, READINGS_MAX).map((m) => {
+    const u = understand(m.text);
+    const item = items.find((i) => i.text === m.text || i.sample_authors.includes(m.author));
+    const r = item && resolved.find((x) => x.id === item.id);
+    const brain = r && Object.entries(r).filter(([k]) => k !== "id").map(([k, v]) => `${k}=${v}`);
+    return { author: m.author, text: m.text, reading: u.hints, confidence: u.confidence, ...(brain && { brain }) };
+  });
+} // past it, the round's decision stands with the template reply
 
 // What the scene shows: "off" is Claude switched off on purpose (the scene runs on its own, quietly);
 // "autopilot" is Claude failing (the scene shows the siesta note).
@@ -73,6 +87,9 @@ export type RoundReport = {
   decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
   fallback?: boolean; // the brain failed, was late or wrote something invalid: the template reply went out
   uncovered?: Uncovered[]; // requests for artists, songs or styles we don't have (the brain says what they were)
+  // What each message was read as, by the pre-classifier and (for the items it got) the brain. Chat text: it lives
+  // in memory for the control center's "Lo entendió mal" and is never stored with the round.
+  readings?: Reading[];
   mode: SceneStatus;
 };
 
@@ -327,12 +344,14 @@ export class RoundRunner extends EventEmitter {
     let texts: Pick<Decision, "screen" | "chat_reply" | "track_title" | "on_screen"> | null = null;
     let resolved: Interaction[] = [];
     let uncovered: Uncovered[] = [];
+    let brainResolved: BrainAnswer["resolved"] = [];
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
       if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
+      brainResolved = brain.resolved || [];
       texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.track_title && { track_title: brain.track_title }), ...(brain.on_screen && { on_screen: brain.on_screen }) };
     } else errors.push(result.error);
 
@@ -383,6 +402,7 @@ export class RoundRunner extends EventEmitter {
       ...(!result.ok && result.usageLimit && { usageLimit: true }),
       ...(!texts || rejected || withheldReply ? { fallback: true } : {}),
       ...(uncovered.length && { uncovered }),
+      readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
       interactions: visits.kept,
       visits: { tier, requesters: visitors, planned },
