@@ -291,13 +291,13 @@ claude -p \
 }
 ```
 
-The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none).
+The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"interactions": { "waiting": [names in line], "last_author": "@..." | null }` so the reply can say who comes next and the same viewer never gets two visits in a row.
 
 `messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
 
 ### 6.2 Output (`schema/round.schema.json`)
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue.
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 2 viewer visits `{ kind: greet | play | treat | pet, author, name }`; a pick is kept only if its author is in the round and did not have the last visit, one per author, with a name of letters and spaces only (≤ 20, else the handle without @) (`validateInteractions`). Kept visits wait in a FIFO line of at most 6 (oldest dropped) and go to the scene one at a time as `{ type: "interaction", kind, name }`, at least 30 s apart (`controller/interactions.ts`); the scene plays them in `scene/life.js` (someone walks in with a tiny name tag, greets, plays fetch, gives a treat or rubs her belly, and leaves; a visit wakes her up).
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 

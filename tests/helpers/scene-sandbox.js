@@ -14,8 +14,8 @@ function seeded(seed) {
   };
 }
 
-// A canvas context that accepts every call and records nothing.
-function fakeContext() {
+// A canvas context that accepts every call; `calls` may spy on some of them (e.g. { fillText(text) {} }).
+function fakeContext(calls = {}) {
   const noop = () => {};
   const gradient = { addColorStop: noop };
   return new Proxy(
@@ -23,6 +23,8 @@ function fakeContext() {
     {
       get(_, key) {
         if (key === "createRadialGradient" || key === "createLinearGradient") return () => gradient;
+        if (key === "measureText") return (text) => ({ width: String(text).length * 6 });
+        if (typeof calls[key] === "function") return calls[key];
         return noop;
       },
       set() {

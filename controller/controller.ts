@@ -50,6 +50,7 @@ export type Controller = EventEmitter & {
 export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
 export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
+const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
 
 export function logLine(report: RoundReport): string {
   return JSON.stringify({
@@ -60,6 +61,7 @@ export function logLine(report: RoundReport): string {
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
+    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name })) ?? [],
     filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
     brain_ms: report.brainMs ?? null,
@@ -139,6 +141,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (changed) events.emit("brain", brain);
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
+  const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
 
   store.on("change", (next: Settings) => {
     const before = current;
@@ -208,6 +211,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     close() {
       clearTimeout(timer);
       clearInterval(brainTimer);
+      clearInterval(visitsTimer);
       weather?.stop();
       options.chat.stop();
       socket.close();

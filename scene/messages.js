@@ -9,6 +9,8 @@
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
   const WEATHER_MAX = 40;
+  const NAME_MAX = 20;
+  const INTERACTIONS = ["greet", "play", "treat", "pet"];
 
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isText = (v, max) => typeof v === "string" && v.length <= max;
@@ -63,6 +65,12 @@
       if (!isText(m.description, WEATHER_MAX)) return null;
       return { type: "weather", temperature: Math.round(m.temperature), description: m.description };
     },
+    // A viewer comes to the beach to greet, play with, feed or pet Estelita; the name is shown on a tiny tag.
+    interaction(m) {
+      if (!INTERACTIONS.includes(m.kind) || typeof m.name !== "string") return null;
+      const name = m.name.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
+      return name ? { type: "interaction", kind: m.kind, name } : null;
+    },
     next_round(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
       return { type: "next_round", seconds: m.seconds };
@@ -74,5 +82,5 @@
     return validators[m.type](m);
   }
 
-  return { validate, GREETINGS_MAX };
+  return { validate, GREETINGS_MAX, INTERACTIONS };
 });
