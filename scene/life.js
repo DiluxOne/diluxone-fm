@@ -95,6 +95,12 @@
     return meters / FM.estelita.UNIT_M;
   }
 
+  // The highest the foam gets for these waves (the swash at its top, plus its ripple): people walk and stand
+  // above it, on dry sand that does not move. The foam itself moves all the time; nobody is carried by it.
+  function dryLine(env) {
+    return FM.beach.SHORE + 10 + 46 * env.waves + 8;
+  }
+
   // Night tints everything toward the blue of the sky.
   function tint(color, light) {
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
@@ -586,8 +592,9 @@
       p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
       p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
-      p.lane = clamp(p.lane, FM.beach.shoreline(t, env.waves, p.x) + 14, LANE_BOTTOM);
-      setRow(p, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), FM.beach.shoreline(t, env.waves, p.x) + 12, LANE_BOTTOM));
+      p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
+      // Their row comes from where they walk and whom they step around, never from where the foam is.
+      setRow(p, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM));
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -615,7 +622,7 @@
       if (v.state === "walking") {
         // Toward her on her row; stop a couple of meters short, on screen.
         speed = p.speed;
-        p.lane = lerp(p.lane, clamp(dogInfo.y - 4, FM.beach.shoreline(t, env.waves, p.x) + 20, LANE_BOTTOM), 1 - Math.exp(-dt));
+        p.lane = lerp(p.lane, clamp(dogInfo.y - 4, dryLine(env) + 6, LANE_BOTTOM), 1 - Math.exp(-dt));
         const ahead = (her.X - me.X) * p.dir;
         const onScreen = p.x > 70 && p.x < W - 70;
         if (onScreen && ahead < 1.9 && !underShade(p)) go("waiting");
@@ -702,7 +709,7 @@
       const [along, depth] = ARC[p.visit.slot % ARC.length];
       const X = her.X - p.dir * along;
       const [sx, sy] = FM.space.fromGround(X, Math.max(1, her.Z + depth));
-      const y = clamp(sy, FM.beach.shoreline(t, env.waves, sx) + 16, LANE_BOTTOM);
+      const y = clamp(sy, dryLine(env) + 6, LANE_BOTTOM);
       return { X: FM.space.toGround(sx, y).X, y };
     }
 
@@ -1008,7 +1015,8 @@
         }
         if (t > d.nextBark && sfx && rnd() < 0.35) sfx.bark(barkVoice(d), { pan: (d.x - 640) / 640, distance: 0.55 });
         if (t > d.nextBark) d.nextBark = t + 15000 + rnd() * 30000;
-        if (d.running) d.lane = clamp(lerp(d.lane, FM.beach.shoreline(t, env.waves, d.x) + 30, 1 - Math.exp(-dt)), 0, LANE_BOTTOM);
+        if (d.running && d.vx > 5) d.lane = clamp(lerp(d.lane, FM.beach.shoreline(t, env.waves, d.x) + 30, 1 - Math.exp(-dt)), 0, LANE_BOTTOM); // runs along the shore
+        if (d.vx < 5) d.lane = d.y; // stopped: stays put
         if (speed > 0) speed *= giveWay(d, dt, t, env, dogInfo, false);
         setRow(d, clamp(lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)), 0, LANE_BOTTOM));
         if ((d.dir === 1 && d.x > W + 110) || (d.dir === -1 && d.x < -110)) d.gone = true;
@@ -1078,8 +1086,18 @@
             b.speed = Math.abs(dx) > 2 ? 18 : 0;
             if (b.speed) b.dir = Math.sign(dx);
             b.x += Math.sign(dx) * b.speed * dt;
-            b.y = lerp(b.y, Math.max(b.y, foam + 14), 1 - Math.exp(-dt * 2));
-            b.peck = b.speed ? 0 : Math.max(0, Math.sin(t / 380 + b.offset)) ** 6;
+            // The water at its feet: a hop with a flap up the beach, then it stands there.
+            if (!b.hop && foam + 6 > b.y) b.hop = { from: b.y, to: foam + 28 + rnd() * 18, k: 0 };
+            if (b.hop) {
+              b.hop.k = Math.min(1, b.hop.k + dt / 0.5);
+              b.y = lerp(b.hop.from, b.hop.to, b.hop.k);
+              b.lift = Math.sin(Math.PI * b.hop.k) * 10;
+              if (b.hop.k >= 1) {
+                b.hop = null;
+                b.lift = 0;
+              }
+            }
+            b.peck = b.speed || b.hop ? 0 : Math.max(0, Math.sin(t / 380 + b.offset)) ** 6;
           } else {
             // Sanderlings: chase the foam down and run back up from it, all the time.
             const ty = foam + b.offset;
@@ -1330,9 +1348,9 @@
         const row = flying ? FM.beach.SHORE + (b.offset || 30) : b.y;
         const s = (FM.space.ppm(row) * FM.space.SIZE[gulls ? "gull" : "sanderling"]) / BIRD_DRAWN[group.kind];
         ctx.save();
-        ctx.translate(b.x, b.y);
+        ctx.translate(b.x, b.y - (b.lift || 0));
         ctx.scale(s * b.dir, s);
-        if (gulls) drawGull(ctx, b, flying, L);
+        if (gulls) drawGull(ctx, b, flying || Boolean(b.hop), L);
         else drawSanderling(ctx, b, flying, L, t);
         ctx.restore();
       }
