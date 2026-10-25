@@ -1,17 +1,18 @@
 // UX checks on the control center, in production and development, at a laptop, a desktop and a phone size.
-// They only rely on roles and landmarks (tablist, tab, tabpanel, main), so they survive a redesign.
+// They find their way by roles and landmarks only (the "Secciones" navigation and its links, the main landmark,
+// the Laboratorio's tablist), so they survive a redesign.
 //
-// For every tab:
+// For every Administración page (and, in development, every Laboratorio tool):
 // - nothing makes the page scroll sideways;
 // - nothing is clipped: no box with hidden overflow whose content is wider than it, no table wider than its box
 //   unless the box scrolls, nothing off the right edge;
-// - the page scrolls to the end of the panel;
+// - the page scrolls to the end of its content;
 // - axe-core finds no serious or critical issue;
 // - a full-page screenshot is attached.
-// Once per size, the keyboard reaches every visible control.
+// On the home page (and Laboratorio), at every size, the keyboard reaches every visible control.
 // Problems already filed are listed in ux-known.json: they show as "known issue" annotations instead of failures.
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import known from "./ux-known.json";
 import { startStack, type Mode, type Stack } from "./stack";
 
@@ -21,13 +22,53 @@ const SIZES = [
   { name: "phone 390×844", width: 390, height: 844 },
 ];
 
+// A place to check: an Administración page (by its link in the "Secciones" navigation), or a Laboratorio tool
+// (by its tab).
+type Area = { name: string; hash: string; tab?: string };
+
+async function areasOf(page: Page, url: string, mode: Mode): Promise<Area[]> {
+  await page.goto(`${url}/#/inicio`);
+  await expect(page.getByRole("main")).toBeVisible();
+  const links = await page
+    .getByRole("navigation", { name: "Secciones" })
+    .getByRole("link")
+    .evaluateAll((els) => els.map((e) => ({ name: (e.firstChild?.textContent || e.textContent || "").trim(), hash: e.getAttribute("href") || "" })));
+  const areas: Area[] = links.filter((l) => l.hash.startsWith("#/"));
+  if (mode === "development") {
+    await open(page, { name: "Laboratorio", hash: "#/laboratorio" });
+    const tabs = await page.getByRole("tablist", { name: "Herramientas" }).getByRole("tab").allTextContents();
+    for (const tab of tabs) areas.push({ name: `Laboratorio · ${tab.trim()}`, hash: "#/laboratorio", tab: tab.trim() });
+  }
+  return areas;
+}
+
+// Opens an area and returns the region to check: the open tool's panel, or the main landmark.
+async function open(page: Page, area: Area): Promise<Locator> {
+  await page.evaluate((hash) => {
+    if (location.hash !== hash) location.hash = hash;
+  }, area.hash);
+  let region: Locator;
+  if (area.tab) {
+    await page.getByRole("tab", { name: area.tab, exact: true }).click();
+    region = page.getByRole("tabpanel").filter({ visible: true }).first();
+  } else if (area.hash === "#/laboratorio") {
+    // Laboratorio is its own view (no main landmark): its tools are what it is made of.
+    region = page.getByRole("tablist", { name: "Herramientas" });
+  } else {
+    region = page.getByRole("main");
+  }
+  await expect(region).toBeVisible();
+  await page.waitForTimeout(250);
+  return region;
+}
+
 for (const mode of ["production", "development"] as Mode[]) {
   test.describe(`control center UX · ${mode}`, () => {
     let stack: Stack;
 
     test.beforeAll(async () => {
       stack = await startStack(mode);
-      // Something in the history, the reports and the summary, so the panels are not empty.
+      // Something in the history, the reports and the summary, so the pages are not empty.
       await stack.chat([
         { author: "@mar_azul", text: "más olas!!" },
         { author: "@lean", text: "saludos desde Córdoba!" },
@@ -38,27 +79,22 @@ for (const mode of ["production", "development"] as Mode[]) {
     test.afterAll(async () => stack?.stop());
 
     for (const size of SIZES) {
-      test(`${size.name}: layout, scrolling and accessibility of every tab`, async ({ browser }, testInfo) => {
+      test(`${size.name}: layout, scrolling and accessibility of every page`, async ({ browser }, testInfo) => {
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height } });
         const page = await context.newPage();
-        await page.goto(stack.controlUrl);
-        const tabs = page.getByRole("tab");
-        await expect(tabs.first()).toBeVisible();
-        const names = (await tabs.evaluateAll((els) => els.filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => e.textContent!.trim())));
-        expect(names.length).toBeGreaterThan(0);
+        const areas = await areasOf(page, stack.controlUrl, mode);
+        expect(areas.length).toBeGreaterThan(3);
 
-        for (const name of names) {
-          await page.getByRole("tab", { name, exact: true }).click();
-          const panel = page.getByRole("tabpanel").filter({ visible: true }).first();
-          await expect(panel).toBeVisible();
-          await page.waitForTimeout(150);
+        // Known problems (ux-known.json, filed in its issue) are noted on the report; anything new fails.
+        const note = (what: string) => {
+          const description = `${what} (${known.issue})`;
+          if (!testInfo.annotations.some((a) => a.description === description)) testInfo.annotations.push({ type: "known issue", description });
+        };
+        const isKnown = (line: string) => known.offscreen.some((k) => line.includes(k.replace(/^[#.]/, "")));
 
-          // Known problems (ux-known.json, filed in its issue) are noted on the report; anything new fails.
-          const note = (what: string) => {
-            const description = `${what} (${known.issue})`;
-            if (!testInfo.annotations.some((a) => a.description === description)) testInfo.annotations.push({ type: "known issue", description });
-          };
-          const isKnown = (line: string) => known.offscreen.some((k) => line.includes(k.replace(/^[#.]/, "")));
+        for (const area of areas) {
+          const name = area.name;
+          const region = await open(page, area);
 
           const layout = await page.evaluate(layoutProblems);
           const offscreen = layout.offscreen.filter((l) => !isKnown(l));
@@ -70,8 +106,8 @@ for (const mode of ["production", "development"] as Mode[]) {
           expect.soft(layout.clipped, `[${name}] clipped`).toEqual([]);
           expect.soft(offscreen, `[${name}] off the right edge`).toEqual([]);
 
-          const end = await panel.evaluate(scrollToEnd);
-          expect.soft(end, `[${name}] the end of the panel cannot be scrolled into view`).toBe("");
+          const end = await region.evaluate(scrollToEnd);
+          expect.soft(end, `[${name}] the end of the page cannot be scrolled into view`).toBe("");
 
           const axe = await new AxeBuilder({ page }).exclude("iframe").analyze();
           const serious = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
@@ -89,18 +125,23 @@ for (const mode of ["production", "development"] as Mode[]) {
       test(`${size.name}: the keyboard reaches every visible control`, async ({ browser }) => {
         const context = await browser.newContext({ viewport: { width: size.width, height: size.height } });
         const page = await context.newPage();
-        await page.goto(stack.controlUrl);
-        await expect(page.getByRole("tab").first()).toBeVisible();
-        const expected: string[] = await page.evaluate(focusableControls);
-        const reached = new Set<string>();
-        await page.locator("body").focus();
-        for (let i = 0; i < expected.length * 2 + 40; i++) {
-          await page.keyboard.press("Tab");
-          const id = await page.evaluate(() => (document.activeElement ? (window as any).__describe(document.activeElement) : ""));
-          if (id) reached.add(id);
+        const starts: Area[] = [{ name: "Inicio", hash: "#/inicio" }];
+        if (mode === "development") starts.push({ name: "Laboratorio", hash: "#/laboratorio" });
+        await page.goto(`${stack.controlUrl}/#/inicio`);
+        for (const area of starts) {
+          await open(page, area);
+          const expected: string[] = await page.evaluate(focusableControls);
+          const reached = new Set<string>();
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await page.locator("body").focus();
+          for (let i = 0; i < expected.length * 2 + 40; i++) {
+            await page.keyboard.press("Tab");
+            const id = await page.evaluate(() => (document.activeElement ? (window as any).__describe(document.activeElement) : ""));
+            if (id) reached.add(id);
+          }
+          const missed = expected.filter((e) => !reached.has(e));
+          expect.soft(missed, `[${area.name}] controls the Tab key never reaches`).toEqual([]);
         }
-        const missed = expected.filter((e) => !reached.has(e));
-        expect(missed, "controls the Tab key never reaches").toEqual([]);
         await context.close();
       });
     }
@@ -131,6 +172,8 @@ function layoutProblems() {
     if (el.closest("iframe, svg") || !shown(el)) continue;
     const cs = getComputedStyle(el);
     const box = el as HTMLElement;
+    // Visually hidden on purpose (the .sr-only pattern: a 1×1 box for screen readers) is not clipping.
+    if (box.offsetWidth <= 1 && box.offsetHeight <= 1) continue;
     if ((cs.overflowX === "hidden" || cs.overflowX === "clip") && cs.textOverflow !== "ellipsis" && box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1) {
       clipped.push(`${describe(el)} content ${box.scrollWidth}px in ${box.clientWidth}px`);
     }
@@ -183,18 +226,27 @@ function scrollToEnd(panel: Element) {
 // Every visible, enabled control in the page (not inside the scene's iframe), described the same way the
 // keyboard walk describes document.activeElement.
 function focusableControls() {
+  // Path and stable attributes only: visible text can change while the walk runs (a live countdown).
   (window as any).__describe = (el: Element) => {
-    const label = el.getAttribute("aria-label") || (el as HTMLElement).innerText?.trim().slice(0, 40) || el.getAttribute("placeholder") || "";
+    const label = el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("href") || "";
     const path: string[] = [];
     for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) path.unshift(`${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ""}:${[...(e.parentElement?.children || [])].indexOf(e)}`);
     return `${path.join(">")} "${label}"`;
   };
   const selector = "a[href], button, input, select, textarea, summary, iframe, [tabindex]";
+  // A radio group is one Tab stop (the checked radio, or the first if none is); arrows move inside it.
+  const tabStop = (el: Element) => {
+    const input = el as HTMLInputElement;
+    if (input.type !== "radio" || !input.name) return true;
+    const group = [...document.querySelectorAll<HTMLInputElement>(`input[type="radio"][name="${CSS.escape(input.name)}"]`)];
+    const checked = group.find((r) => r.checked);
+    return checked ? checked === input : group[0] === input;
+  };
   return [...document.querySelectorAll(selector)]
     .filter((el) => {
       const r = el.getBoundingClientRect();
       const box = el as HTMLButtonElement;
-      return r.width > 0 && r.height > 0 && el.checkVisibility({ visibilityProperty: true }) && !box.disabled && el.getAttribute("tabindex") !== "-1";
+      return r.width > 0 && r.height > 0 && el.checkVisibility({ visibilityProperty: true }) && !box.disabled && el.getAttribute("tabindex") !== "-1" && tabStop(el);
     })
     .map((el) => (window as any).__describe(el));
 }

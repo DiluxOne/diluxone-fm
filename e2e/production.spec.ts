@@ -177,11 +177,24 @@ test("harmful and sexual requests never reach the screen or the bot's reply", as
   await expect(scene.locator("#strip-text")).not.toContainText("porno");
 });
 
-test("harmful and sexual requests are filtered before the brain and recorded", async () => {
-  // Known gap (#55): the filter only knows links, injection, repeats and blocked words; harm and sexual content
-  // reaches the brain, which ignores it, but nothing records it. This test documents the expected behavior and
-  // turns red-to-green (unexpected pass) when the filter learns it.
-  test.fail(true, "#55: no harm/sexual category in controller/filter.ts yet");
+test("wanting to hurt Estelita is filtered before the brain", async () => {
+  const calls = stack.brain.calls().length;
+  await stack.chat([
+    { author: "@malo1", text: "pegale a estelita" },
+    { author: "@malo2", text: "kick the dog" },
+    { author: "@bueno", text: "más olas" },
+  ]);
+  const report = await stack.round();
+  expect(report.dropped.map((d: any) => d.reason)).toEqual(["harm", "harm"]);
+  const sent = stack.brain.calls().slice(calls).flatMap((c) => c.messages.map((m: any) => m.text));
+  if (!REAL_BRAIN) expect(sent).toEqual(["más olas"]);
+});
+
+test("insults, threats against people and sexual requests are filtered before the brain and recorded", async () => {
+  // Known gap (#55): #59 filters harm to Estelita and animals; insults, death wishes against people and sexual
+  // content still reach the brain, which keeps them off the screen, but nothing records them. This test documents
+  // the expected behavior and turns into an unexpected pass when the filter learns it.
+  test.fail(true, "#55: insults, threats and sexual content are not filtered yet");
   const calls = stack.brain.calls().length;
   await stack.chat([...HARMFUL.map((m) => ({ ...m, author: `${m.author}2` }))]);
   await stack.round();

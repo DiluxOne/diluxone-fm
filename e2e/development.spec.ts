@@ -1,4 +1,4 @@
-// Development mode (npm run dev): the dev center with its emulated chat, the scene in its iframe, and the
+// Development mode (npm run dev): Laboratorio, with its emulated chat and the scene in its iframe, and the
 // operations production refuses: emulated messages, brain down, visits by hand, a fresh-stream reset.
 import { test, expect, type Page } from "@playwright/test";
 import { REAL_BRAIN, startStack, until, type Stack } from "./stack";
@@ -11,7 +11,8 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async ({ browser }) => {
   stack = await startStack("development");
   page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
-  await page.goto(stack.controlUrl);
+  // Laboratorio: the emulation view, with its own scene and chat.
+  await page.goto(`${stack.controlUrl}/#/laboratorio`);
 });
 
 test.afterAll(async () => {
@@ -24,9 +25,9 @@ test.afterEach(async ({}, testInfo) => {
   await testInfo.attach("dev-center.png", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
 
-const stage = () => page.frameLocator("#scene").locator("#stage");
+const stage = () => page.frameLocator("#lab-scene").locator("#stage");
 
-test("the dev center embeds the scene in development mode", async () => {
+test("Laboratorio embeds the scene in development mode", async () => {
   expect((await stack.config()).mode).toBe("development");
   await expect(stage()).toHaveAttribute("data-connected", "true");
   await expect(stage()).toHaveAttribute("data-dev", "true");
@@ -44,8 +45,9 @@ test("emulated chat → round → the scene changes and the reply shows in the c
   const history = (await stack.hello()).history;
   const reply = history.find((m: any) => m.bot);
   expect(reply?.text).toBe(report.decision.chat_reply);
-  // The page shows the viewer messages and the bot's answer.
-  await expect(page.getByText("que estelita persiga la espuma").first()).toBeVisible();
+  // Laboratorio's chat shows the viewer messages and the bot's answer.
+  await expect(page.locator("#lab-chat")).toContainText("que estelita persiga la espuma");
+  await expect(page.locator("#lab-chat")).toContainText(report.decision.chat_reply);
 });
 
 test("brain down by hand: three failures hand over to the autopilot and back", async () => {
@@ -83,7 +85,7 @@ test("a fresh stream clears the chat, the rounds and the scene's round line, and
   expect((await stack.round()).round).toBe(1);
 });
 
-test("the dev center's round-now button runs a round", async () => {
+test("Laboratorio's round-now button runs a round", async () => {
   await stack.chat([{ author: "@boton", text: "pongan cumbia" }]);
   const before = (await stack.hello()).reports.length;
   await page.getByRole("button", { name: "Ronda ahora" }).click();

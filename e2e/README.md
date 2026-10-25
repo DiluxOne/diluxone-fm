@@ -11,22 +11,24 @@
   - Claude off by schedule → no brain calls.
   - Three failures or a usage limit → autopilot, and a good round takes it back.
   - Injection and links are filtered and counted.
-  - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says they should be filtered before the brain and recorded (#55).
+  - Wanting to hurt Estelita is filtered before the brain.
+  - Harmful and sexual requests never reach the screen or the reply. A second test, marked `test.fail`, says insults, threats against people and sexual content should be filtered before the brain and recorded (#55).
   - Production refuses every development route, the scene drops its debug panel, and `npm run control` with `FM_MODE=development` refuses to start.
   - An expired token and server errors don't lose messages; quota exhausted shows in the control center while the scene keeps going.
-- **Development** (`development.spec.ts`): `npm run dev`.
-  - Emulated chat → round → reply in the chat column.
+- **Development** (`development.spec.ts`): `npm run dev`, in Laboratorio (`#/laboratorio`).
+  - Emulated chat → round → reply in Laboratorio's chat.
   - Brain down by hand → autopilot and back.
   - A visit by hand.
   - A fresh-stream reset keeps the settings.
   - The "Ronda ahora" button.
-- **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. For every tab it checks:
+- **Retention** (`retention.spec.ts`): a production radio started over old data. Request labels derived from the chat and older than 30 days are pruned from the daily summary; counts stay. The security-events part is `test.fixme` until #56 persists them.
+- **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
-  - the panel scrolls to its end;
+  - the page scrolls to its end;
   - axe-core finds no serious or critical issue;
-  - the Tab key reaches every visible control.
+  - the Tab key reaches every visible control on Inicio and Laboratorio.
 
-  It saves a full-page screenshot of every tab. It relies only on roles (`tablist`, `tab`, `tabpanel`), so a redesign keeps it working. Known issues waiting for a fix are listed in `ux-known.json` with their issue: they are reported, not failed, and a new one fails.
+  It saves a full-page screenshot of every page. It finds its way only by roles and landmarks, so a redesign keeps it working. Known issues waiting for a fix are listed in `ux-known.json` with their issue: they are reported, not failed, and a new one fails.
 
 ## The stack
 

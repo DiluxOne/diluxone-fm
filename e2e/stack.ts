@@ -26,7 +26,8 @@ let nextBase = Number(process.env.FM_E2E_PORT_BASE || 8400);
 
 export type Stack = Awaited<ReturnType<typeof startStack>>;
 
-export async function startStack(mode: Mode, settings: Record<string, unknown> = {}) {
+// `seed` writes into the data directory before anything starts (what a radio that ran before left behind).
+export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
   const base = nextBase;
   nextBase += 10;
   const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3 };
@@ -34,6 +35,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+  seed?.(dataDir);
   const logs: string[] = [];
   const children: ChildProcess[] = [];
 
