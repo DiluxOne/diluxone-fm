@@ -16,12 +16,18 @@ export type Settings = {
   rounds: { roundSeconds: number; maxPerHour: number; repliesPerDay: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
+  // How long the records are kept (controller/storage.ts prunes once a day).
+  retention: { roundsDays: number; securityDays: number; auditDays: number };
+  // The SQLite file: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
+  storage: { warnMb: number; backupsKept: number };
 };
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   moderation?: Partial<Settings["moderation"]>;
+  retention?: Partial<Settings["retention"]>;
+  storage?: Partial<Settings["storage"]>;
 };
 
 export const RANGES = {
@@ -29,6 +35,10 @@ export const RANGES = {
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
+// Days. Security events hold YouTube users' handles and text: 30 days at most (YouTube API data rules); rounds,
+// stats and the audit hold no YouTube user data.
+export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
+export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 90] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
@@ -44,6 +54,8 @@ export const DEFAULTS: Settings = Object.freeze({
   rounds: { roundSeconds: 180, maxPerHour: 20, repliesPerDay: 400 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
+  retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
+  storage: { warnMb: 1500, backupsKept: 14 },
 }) as Settings;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -60,6 +72,8 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.rounds) Object.assign(out.rounds, p.rounds);
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.moderation) Object.assign(out.moderation, p.moderation);
+  if (p.retention) Object.assign(out.retention, p.retention);
+  if (p.storage) Object.assign(out.storage, p.storage);
   return clone(out);
 }
 
@@ -100,6 +114,15 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const m = s.moderation || {};
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
+  const keep = s.retention || {};
+  for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
+    const [min, max] = RETENTION_RANGES[key];
+    if (!isInt(keep[key], RETENTION_RANGES[key])) errors.push(`retention.${key}: whole days from ${min} to ${max}`);
+  }
+  const db = s.storage || {};
+  for (const key of Object.keys(STORAGE_RANGES) as (keyof typeof STORAGE_RANGES)[]) {
+    if (!isInt(db[key], STORAGE_RANGES[key])) errors.push(`storage.${key}: an integer from ${STORAGE_RANGES[key][0]} to ${STORAGE_RANGES[key][1]}`);
+  }
 
   return errors.length ? { ok: false, errors } : { ok: true, settings: s as Settings };
 }

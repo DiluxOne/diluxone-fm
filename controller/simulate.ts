@@ -17,6 +17,8 @@ import { loadEnvLocal } from "./env-local.ts";
 import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
+import { Storage } from "./storage.ts";
+import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 
@@ -62,7 +64,11 @@ let brainDown = false;
 const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulated failure", usageLimit: false, durationMs: 0 } : realBrain(input));
 
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
-const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
+// Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
+const storage = Storage.open(path.join(dataDir, "diluxone.db"));
+storage.importStatsDir(path.join(dataDir, "stats"));
+const usage = new UsageLog({ store: storage.dailyStore() });
+useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.
@@ -71,7 +77,7 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode, composer, musicSettings: () => musicSettings });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
@@ -89,6 +95,7 @@ const control = startControlServer({
   wsPort,
   controller,
   usage,
+  storage,
   chat,
   chatInfo: { source: "simulated", connected: true },
   extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
