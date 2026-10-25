@@ -27,7 +27,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
-| Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
+| Round | Every 180 s, shorter down to 60 s when the chat is busy (`controller/pace.ts`), only if there were valid messages. At most 3600 / the minimum per hour |
 | Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
@@ -193,8 +193,20 @@ Node.js 20+ with TypeScript. Modules:
   `harm`, `abuse` and `sexual` are strikes: the third in an Argentina day adds the author to the blocked list. Those three and `manipulation` are security events. `RoundDeps.recordSecurityEvent` receives each one once (time, reason, author, an excerpt of up to 200 characters), and the store keeps them 30 days. The daily summary counts every reason under `filteredBy`.
 
   The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
-- `round.ts`: every `ROUND_SECONDS` (180) gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
+- `pace.ts`: how often rounds run (below).
+- `round.ts`: every round gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
 - `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.
+
+**Round interval** (`controller/pace.ts`, settings `rounds`):
+
+- `roundSeconds` (180) is the default interval and `minSeconds` (60) the shortest; 30 ≤ min ≤ default ≤ 600.
+- With `adaptive` (on), the interval follows the traffic: distinct requesters per minute over the last two minutes, greetings left out. Under 5 a minute → the default; 5–15 → 120 s; 15–30 → 90 s; 30 or more → the minimum. Each step is clamped to [min, default].
+- A shorter interval applies at once; a longer one only after 3 rounds in a row ask for it. A new default from the settings applies at once.
+- With `earlyRound` (on), 20 or more distinct requesters arriving within 30 s (and after the last round) bring the round forward, never sooner than the minimum after the last one.
+- The hourly cap is 3600 / the minimum (3600 / the default with `adaptive` off), unless `maxPerHour` sets a lower one (`null`: none by hand).
+- Past 80% of the daily or monthly budget (4.8), the interval goes back to the default and early rounds stop; a `budget_slowdown` event is recorded once a day.
+- `next_round` always carries the real time left. The control state has `pace`: `{ seconds, reason, perMinute, stretched, early, nextAt, hourlyCap, settings }`, the reason in Spanish (`"cada 60 s · 38 personas pidiendo por minuto"`, `"cada 180 s · fijo"`, `"ronda anticipada · mucha gente pidiendo a la vez"`); the `next` event carries it too.
+- Settings files from before this have their interval brought into 30–600 s, and the old default cap of 20 an hour becomes the derived one.
 - `validation.ts`: validates with ajv against `schema/round.schema.json` and also:
   - `bpm` does not change more than 8 from the current value;
   - `waves` does not change more than 0.3 from the current value;
@@ -250,7 +262,7 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `brain.enabled` | The master switch. Off: no `claude -p` calls at all |
 | `brain.schedule` | Weekly windows in Argentina time (days 0 = Sunday … 6, `HH:MM` to `HH:MM` or `24:00`; a window whose end is not after its start crosses midnight and belongs to the day it starts) |
 | `brain.override` | `{ on, until }`: "prender 1 hora", "apagar 8 horas"; when it expires the schedule takes back |
-| `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
+| `rounds` | `roundSeconds` (30–600, the default interval), `minSeconds` (30–600, not above `roundSeconds`), `adaptive`, `earlyRound`, `maxPerHour` (1–720, or `null` for 3600 / the minimum), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
 | `retention` | `roundsDays` (365; 7–3650), `securityDays` (30; at most 30: YouTube user data), `auditDays` (365; 7–3650) (4.6) |
