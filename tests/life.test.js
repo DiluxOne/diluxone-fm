@@ -387,3 +387,25 @@ test("rain empties the beach: far fewer people, walking fast", () => {
   const wet = count({ precipitation: 0.5, temperature: 12 });
   assert.ok(wet * 3 <= dry, `people in 20 minutes: ${dry} dry, ${wet} in the rain`);
 });
+
+// Rain extras: everyone out in the rain has an umbrella or a hood; nobody does when it is dry.
+test("rain: the few people out carry an umbrella or wear a hood", () => {
+  const gear = (weather) => {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(81) });
+    const dog = FM.estelita.create({ random: seeded(82) });
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life, weather };
+    const seen = new Map();
+    for (let i = 0; i < 30 * 60 * 40; i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      life.update(1 / 30, i * FRAME, env, dog.info());
+      for (const e of life.entities) if (e.kind === "person" && e.human && !e.visit && !e.owner) seen.set(e.id, e.human.look);
+    }
+    return [...seen.values()];
+  };
+  const wet = gear({ precipitation: 0.5, temperature: 12 });
+  assert.ok(wet.length >= 2, `people in the rain: ${wet.length}`);
+  assert.ok(wet.every((l) => l.umbrella || l.hat === "hood"), "every one has an umbrella or a hood");
+  assert.ok(wet.some((l) => l.umbrella) && wet.some((l) => l.hat === "hood"), "both kinds show up");
+  assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
+});

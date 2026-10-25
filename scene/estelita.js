@@ -1066,7 +1066,7 @@
       blinkAt: 2500, lastBlink: -1000, twitchAt: 1800, barks: [], nextBark: 90000 + rnd() * 120000,
       focus: null, approachUntil: 0, chaseUntil: 0, actions: [], forced: null, zoomUntil: 0, tilt: null,
       waking: [], wakeDeadline: 0, awakeUntil: 0, standUntil: 0, stroll: null, strollUntil: 0,
-      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
+      play: null, snaps: [], hopAt: -10000, snapSide: { x: 0, v: 0 }, headScreen: null, playMouth: { x: 0, v: 0 }, petted: { x: 0, v: 0 }, sheltered: { x: 0, v: 0 }, touchSide: 1, breathing: { phase: 0, rate: 0.3 },
     };
     const v = {
       hipHeading: dog.heading, shoulderHeading: dog.heading, neckHeading: dog.heading, headHeading: dog.heading,
@@ -1317,6 +1317,8 @@
       }
       // Being petted: she leans into the hand, half closes her eyes, relaxes her ears and wags.
       spring(dog.petted, interest && interest.petted ? 1 : 0, dt, 8, 5);
+      // Sheltering from the rain under the umbrella: the ears go down (she never gets wet there).
+      spring(dog.sheltered, interest && interest.shelter ? 1 : 0, dt, 5, 4);
       if (!asleep && state !== "sleeping" && t > dog.nextBark) {
         scheduleBarks(t, 1 + Math.floor(rnd() * 2));
         dog.nextBark = t + 120000 + rnd() * 180000;
@@ -1639,7 +1641,7 @@
         (rnd() < 0.5 ? dog.earNear : dog.earFar).v -= 9;
         dog.twitchAt = t + 1800 + rnd() * 4200;
       }
-      const earTarget = pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x;
+      const earTarget = Math.max(0.15, pose.ears + 0.06 * bob + 0.12 * bark + 0.04 * dog.excite.x - 0.3 * dog.petted.x - 0.55 * dog.sheltered.x);
       const earNear = spring(dog.earNear, earTarget, dt, 70, 9);
       const earFar = spring(dog.earFar, earTarget, dt, 70, 9);
 
@@ -1711,7 +1713,7 @@
       // What the rest of the beach needs to know about her.
       info() {
         return {
-          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3,
+          x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3, sheltered: dog.sheltered.x, wet: dog.wet, drops: dog.drops.length,
           r: (LOW[dog.still.name] && dog.still.k > 0.5) || dog.settling ? FOOTPRINT_LOW : FOOTPRINT, // sitting or lying she is compact
           head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
           get body() { return dog.body || null; }, // always the last drawn one, so what rides on her follows exactly
@@ -1727,7 +1729,7 @@
       sample() {
         return {
           x: dog.x, y: dog.y, heading: dog.heading, hipH: dog.pose.hip[1], tilt: dog.pose.tilt,
-          neck: v.neck, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
+          neck: v.neck, ears: v.face ? v.face.ears[0] : 1, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
           nose: dog.noseScreen, noseToFoam: dog.noseToFoam, jaw: v.face ? v.face.jaw : 0, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.play.mode === "bite"), snap: dog.snapNow,
         };
       },

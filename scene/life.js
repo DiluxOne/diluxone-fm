@@ -166,7 +166,7 @@
         kind: "person", id: nextId++, x, y: 0, lane: laneY(t, env, 640, style === "jog"), dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
         // Cold or wet: long sleeves and long pants (randomLook's night dress).
-        human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)))),
+        human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)), raining(weatherOf(env)))),
         prop: style === "mate" || style === "chair" ? style : night ? "flashlight" : null,
         wave: 0, crouch: 0, pet: 0, sit: 0, greet: null, face: null,
         sitAt: style === "chair" && rnd() < 0.6 ? 300 + rnd() * 680 : null, sitUntil: 0,

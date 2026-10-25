@@ -282,3 +282,30 @@ test("the tail wag stays smooth when the state changes, for her and for another 
   }
   assert.ok(worst < 0.2, `wag moved ${worst} in one frame`);
 });
+
+// Rain extras: sheltering under the umbrella the ears go down, and she stays dry (no wet fur, no shaking).
+test("sheltering from the rain: ears down, never wet, no shaking", () => {
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(5) });
+  let interest = null;
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, life: { interest: () => interest } };
+  const ctx = fakeContext();
+  for (let i = 0; i < 30 * 5; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    dog.draw(ctx, i * FRAME, env);
+  }
+  const upEars = dog.sample().ears;
+  assert.ok(dog.info().sheltered < 0.05);
+  interest = { kind: "visit", id: "shelter", shelter: true, spot: [dog.info().x, dog.info().y], gait: "trot", still: "down", wake: true };
+  let shook = false;
+  for (let i = 30 * 5; i < 30 * 25; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    dog.draw(ctx, i * FRAME, env);
+    const info = dog.info();
+    if (info.drops > 0) shook = true;
+    assert.equal(info.wet, 0, "dry");
+  }
+  assert.equal(shook, false, "no water drops");
+  assert.ok(dog.info().sheltered > 0.9, "settled in the shelter");
+  assert.ok(dog.sample().ears < upEars - 0.3, `ears went down (${upEars.toFixed(2)} to ${dog.sample().ears.toFixed(2)})`);
+});
