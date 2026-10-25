@@ -27,7 +27,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Fixed output: 1280×720, 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps. No 1080p without an explicit request.
 - No OBS on the VM: Chromium on Xvfb + PulseAudio + ffmpeg.
 - Nothing in `scene/` depends on the internet: fonts, libraries and assets live in the repo.
-- Samples only from CC0 or public-domain sources, built with `scripts/build-samples.js` into `scene/samples/` with their sources in `scene/samples/LICENSES.md`; keep the folder small (mono OGG, few notes and layers). They load in the background: a synth plays until they are ready.
+- Samples only from CC0 or public-domain sources, built with `scripts/build-samples.js` into `scene/samples/` with their sources in `scene/samples/LICENSES.md` and every file in `scene/samples/INVENTORY.json` (license, author, pinned source URL, checksums; `tests/samples.test.js` enforces it); keep the folder small (mono OGG, few notes and layers). They load in the background: a synth plays until they are ready.
 - The music keeps its tone shaping: a −6 dB high shelf at 4.5 kHz and a 10 kHz low-pass on the music bus; nothing harsh above 5 kHz.
 
 ## Scene rules
