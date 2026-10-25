@@ -286,31 +286,23 @@ Distinct authors are counted in memory and only the count is written, so after a
 **Page structure** (`simulator/index.html`, `styles.css`, `ui.js`, `api.js`, `app.js`, `admin.js`, `lab.js`). A top bar with the brand and the environment: production shows a locked red **PRODUCCIÓN**; development shows **DESARROLLO** and a switch between two views that never share a screen:
 
 - **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
-  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, next round) and an optional live preview that opens Monitor.
-  - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open.
-  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Production offers only the API (pay per use), saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
-  - **En pantalla**, **Moderación** (blocked authors and words, strikes).
+  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, the next round with the live pace, the database) and an optional live preview that opens Monitor.
+  - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open; production frames it only from `FM_SCENE_PUBLIC_ORIGIN` (`sceneOrigin` in the config, the one origin the CSP allows) and says so when it is not set.
+  - **Claude:** switch, exceptions, weekly schedule, today's usage, **Rondas** (the normal interval, "lo más seguido" (`minSeconds`), "Adaptar al tráfico", "Ronda anticipada ante avalanchas", the hourly cap with "Automático" (`null`), replies per day, and the live pace: "Ahora: cada 60 s · 38 personas pidiendo por minuto"), and **Cuenta**: the engine (Claude Code or API directa) and how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Only the options in the account's `allowed` are offered: production (and the api engine) pay by API, saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
+  - **En pantalla**, **Moderación** (blocked authors and words; today's strikes by author from the security log, and who got blocked on the third).
+  - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
-  - **Registros:** the round history with date and outcome filters, pagination, and a drawer with what Claude received and decided.
+  - **Registros:** the round history with date and outcome filters, pagination, and a drawer with the grouped requests, the filtered counts and what Claude decided (what Claude received and the bot's reply are never kept: they carry chat text and names).
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
-  - **Configuración:** general data and retention.
-- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
+  - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
+- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar with the live pace, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
 Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
-**History APIs** (served by the data store; `simulator/api.js` falls back to a stub, flagged on the page, while a route answers 404):
+**Data:** Seguridad, Registros, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
 
-| Route | Answer |
-|---|---|
-| `GET /api/rounds?from&to&outcome&q&page&pageSize` | `{ items: RoundRecord[], total, page, pageSize }`; `RoundRecord`: `{ id, at, round, skipped, mode, messages, valid, filtered, greetings, brainMs, outputTokens, costUsd, screen, chatReply, input, decision, errors }` |
-| `GET /api/security?from&to&type&severity&q&page&pageSize`, `GET /api/security.csv?…` | `{ items: [{ id, at, type, severity: "info" \| "warn" \| "high", actor, message, details }], total, page, pageSize }` |
-| `GET /api/stats?from&to`, `GET /api/stats.csv?…` | `{ from, to, days: DayStats[], totals, top: [{ label, votes }] }` |
-| `GET /api/costs?from&to`, `GET /api/costs.csv?…` | `{ days: [{ date, claude: { rounds_usd, composer_usd, tokens: { in, out, cache_read, cache_write }, equivalent_usd, limit_warnings }, infra_usd, total_usd, hours_on_air }], month_to_date_usd, projected_month_usd, budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing }` |
-| `POST /api/costs/budgets` | `{ daily_usd, monthly_usd, stop_brain_at_budget }` |
-| `GET /api/account`, `POST /api/account` | `{ billing: "subscription" \| "api", credentials: { subscription: { present, name }, api: { present, name } } }`; the POST takes `{ billing, confirm: true }` |
-
-`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }` for Inicio. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
 
 The Laboratorio, in detail:
 

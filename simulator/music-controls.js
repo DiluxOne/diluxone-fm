@@ -228,7 +228,9 @@
     setBusy(null);
   }
 
+  // The Laboratorio exists only in development; production's page has no music controls to feed.
   fetch("/api/config").then((r) => r.json()).then((c) => {
+    if (c.mode !== "development") return;
     for (const [key] of SLIDERS) {
       const [min, max] = c.musicRanges[key];
       Object.assign(inputs[key], { min, max });
@@ -241,11 +243,11 @@
     renderRecent();
     renderSheet([...compositions].reverse().find((x) => x.started) || compositions.at(-1));
     if (c.composing) onComposing(c.composing);
+    setInterval(renderPlaying, 5000);
+    const events = new EventSource("/api/events");
+    events.addEventListener("state", (e) => renderSettings(JSON.parse(e.data).music));
+    events.addEventListener("composing", (e) => onComposing(JSON.parse(e.data)));
+    events.addEventListener("composition", (e) => onComposition(JSON.parse(e.data)));
+    events.addEventListener("track_result", (e) => onTrackResult(JSON.parse(e.data)));
   });
-  setInterval(renderPlaying, 5000);
-  const events = new EventSource("/api/events");
-  events.addEventListener("state", (e) => renderSettings(JSON.parse(e.data).music));
-  events.addEventListener("composing", (e) => onComposing(JSON.parse(e.data)));
-  events.addEventListener("composition", (e) => onComposition(JSON.parse(e.data)));
-  events.addEventListener("track_result", (e) => onTrackResult(JSON.parse(e.data)));
 })();
