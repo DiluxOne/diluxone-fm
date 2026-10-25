@@ -27,6 +27,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   sexual: { severity: "high", label: "Contenido sexual" },
   // from the brain and the caps
   brain_rejected: { severity: "warn", label: "Respuesta de Claude rechazada por la validación" },
+  reply_dropped: { severity: "warn", label: "Respuesta del bot descartada (promoción o cita textual)" },
   hourly_cap: { severity: "info", label: "Tope de rondas por hora" },
   reply_cap: { severity: "info", label: "Tope diario de respuestas del bot" },
   usage_limit: { severity: "warn", label: "Límite de uso de Claude" },
@@ -90,6 +91,7 @@ export type SecurityReport = {
   greetings: Message[];
   errors?: string[];
   rejected?: boolean; // the brain answered, and validation turned the answer down
+  replyDropped?: string; // the reply was promotion or quoted a viewer: only the reply was dropped
   usageLimit?: boolean;
   struck?: string[]; // authors the harm filter blocked in this round (their third strike of the day)
 };
@@ -154,6 +156,7 @@ export class SecurityLog {
 
     if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
     else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
+    if (r.replyDropped) out.push(this.record({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
     if (r.skipped === "hourly-cap") out.push(this.record({ ...base, type: "hourly_cap" }));
     for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, details: { ...base.details, reason: "third harmful message of the day" } }));
     return out;

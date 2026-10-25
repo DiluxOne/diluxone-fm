@@ -6,12 +6,15 @@ import { startFakeYouTube } from "./fake-youtube/server.mjs";
 
 type Fake = Awaited<ReturnType<typeof startFakeYouTube>>;
 
-// Fast timings so the suite stays quick; production uses YouTube's pollingIntervalMillis and the quota budget.
+// The list-polling transport (the fallback when streamList is unavailable; tests/youtube-stream.test.mts covers
+// the stream). Fast timings so the suite stays quick; production uses YouTube's pollingIntervalMillis and the
+// quota budget.
 async function connect(fake: Fake, extra: Record<string, unknown> = {}) {
   const got: ChatMessage[] = [];
   const statuses: string[] = [];
   const chat = new YouTubeChat({
     ...fake.credentials,
+    transport: "list",
     apiBase: fake.apiBase,
     tokenUrl: fake.tokenUrl,
     backoffMs: 20,
@@ -91,7 +94,7 @@ test("refreshes the access token on a 401 and keeps reading", async () => {
 
 test("a revoked refresh token is an auth error, retried slowly", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
-  const chat = new YouTubeChat({ ...fake.credentials, refreshToken: "revoked", apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, backoffMs: 20, maxBackoffMs: 50, log: () => {} });
+  const chat = new YouTubeChat({ ...fake.credentials, transport: "list", refreshToken: "revoked", apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, backoffMs: 20, maxBackoffMs: 50, log: () => {} });
   chat.start(() => {});
   await until(() => chat.status().state === "auth-error");
   assert.match(chat.status().lastError || "", /invalid_grant/);
