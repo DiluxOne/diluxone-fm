@@ -245,3 +245,40 @@ test("the chest marking turns smoothly with her: a full stripe facing us, a sliv
     assert.ok(max < 400, `${pose}: a stripe, not a bib (${max.toFixed(0)})`);
   }
 });
+
+test("tailPose: up and fast when playing, mid and slow when walking, up and still when alert, low when resting", () => {
+  const { tailPose } = load(["estelita.js"]).estelita;
+  const at = (state, mood = 0.5, speed = 0) => tailPose(state, mood, 0, speed);
+  for (const s of ["playing", "greeting", "friend"]) {
+    assert.ok(at(s).height < at("walking").height, s);
+    assert.ok(at(s).hz > 2.5 * at("walking").hz, s);
+  }
+  for (const s of ["walking", "trotting"]) assert.ok(at(s).hz < 2 && at(s).amp > 0, s);
+  assert.ok(at("trotting", 0.5, 200).hz > at("walking", 0.5, 20).hz);
+  for (const s of ["alert", "sniffing"]) {
+    assert.equal(at(s).amp, 0);
+    assert.ok(at(s).height < at("walking").height, s);
+  }
+  for (const s of ["resting", "sleeping"]) assert.ok(at(s).height > at("walking").height && at(s).amp < 0.1, s);
+  assert.deepEqual(tailPose("walking", 0.3, 1234, 40), tailPose("walking", 0.3, 1234, 40));
+  assert.ok(tailPose("playing", 5, 0, 0).amp <= 0.7 && tailPose("walking", -1, 0, -3).hz > 0, "inputs are clamped");
+});
+
+test("the tail wag stays smooth when the state changes, for her and for another dog", () => {
+  const FM = load(["estelita.js"]);
+  const rig = FM.estelita.createRig(FM.estelita.BREEDS.lab, seeded(3));
+  let prev = 0;
+  let worst = 0;
+  const states = [[0, 0, 0], [1, 0, 0], [0, 250, 0], [0, 0, 1]]; // [excite, speed, sniff]
+  let t = 0;
+  for (const [excite, speed, sniff] of states) {
+    for (let i = 0; i < 90; i++) {
+      t += FRAME;
+      rig.update(FRAME / 1000, t, { speed, heading: 0, excite, sniff, bpm: 84, still: "stand" });
+      const w = rig.tail.wag;
+      if (t > FRAME * 2) worst = Math.max(worst, Math.abs(w - prev));
+      prev = w;
+    }
+  }
+  assert.ok(worst < 0.2, `wag moved ${worst} in one frame`);
+});
