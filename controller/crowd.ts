@@ -52,6 +52,18 @@ export class CrowdEmulator {
     this.#running = false;
   }
 
+  // Stops and forgets the last run, for a new stream.
+  clear(): void {
+    this.stop();
+    this.#config = null;
+    this.#gen = null;
+    this.#queue = [];
+    this.#startedAt = null;
+    this.#sent = 0;
+    this.#authors.clear();
+    this.#recent = [];
+  }
+
   tick(): void {
     if (!this.#running || this.#startedAt === null) return;
     const c = this.#config;

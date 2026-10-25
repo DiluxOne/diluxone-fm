@@ -147,7 +147,25 @@
       for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
       apply({ music: tune(s) });
     } else if (m.command === "next_track") nextLocalTrack();
+    else if (m.command === "reset") freshStream();
     else if (m.command === "mute") setMuted(m.muted);
+  }
+
+  // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
+  // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
+  function freshStream() {
+    clock.setFake(null);
+    FM.life.clear();
+    FM.life.setDensity(1);
+    overlay.greetings([]);
+    overlay.screen("");
+    overlay.nap(false);
+    state.mode = "normal";
+    state.autopilotEnabled = true;
+    state.lastAutopilot = "";
+    apply(autopilot.proposal(clock.argentinaHour(), autopilot.currentBlock(clock.now())));
+    setTrack(1, TITLES[0]);
+    overlay.tick(Date.now());
   }
 
   // ---- panel and demo ----------------------------------------------------------------------------------

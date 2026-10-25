@@ -61,6 +61,7 @@
       return Object.keys(out).length ? out : null;
     },
     next_track: () => ({}),
+    reset: () => ({}),
     mute: (m) => (typeof m.muted === "boolean" ? { muted: m.muted } : null),
   };
 

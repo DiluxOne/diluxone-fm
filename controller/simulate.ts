@@ -191,6 +191,17 @@ const server = http.createServer(async (req, res) => {
       return json(200, stats);
     }
 
+    case "POST /api/reset":
+      // "Empezar transmisión nueva": everything back to a fresh stream.
+      crowd.clear();
+      history.length = 0;
+      reports.length = 0;
+      brainDown = false;
+      weatherOverride = null;
+      controller.reset();
+      push("reset", { history, reports, next: controller.nextAt(), ...state() });
+      return json(200, { ok: true });
+
     case "POST /api/crowd/stop":
       crowd.stop();
       push("crowd", crowd.stats());
