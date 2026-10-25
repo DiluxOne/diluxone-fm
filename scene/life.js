@@ -383,8 +383,16 @@
       for (const e of entities) {
         if (e.kind !== "person" && e.kind !== "dog") continue;
         if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3 });
-        else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
-        else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
+        else {
+          // A dog on its leash gives way less and less as the rope tightens: the others open the gap instead.
+          let slack = 1;
+          if (e.leashed && e.owner) {
+            const a = FM.space.toGround(e.x, e.y);
+            const b = FM.space.toGround(e.owner.x, e.owner.y);
+            slack = clamp((LEASH_M + 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / 0.7, 0.3, 1);
+          }
+          bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: e.friendSession && !e.leashed ? 0.5 : 0, wz: ((e.vx || 0) < 5 ? 0.25 : 0.8) * slack }); // walking: steps aside, never back
+        }
       }
       const u = umbrella();
       if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0 }); // it never moves; whoever touches it steps away
@@ -392,7 +400,25 @@
       bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, wx: we, wz: we });
       const move = (body, g, mx, mz) => {
         if (!mx && !mz) return;
-        const to = FM.space.fromGround(g.X + mx, Math.max(1, g.Z + mz));
+        let X = g.X + mx;
+        let Z = Math.max(1, g.Z + mz);
+        const o = !body.estelita && body.e && body.e.kind === "dog" && body.e.leashed ? body.e.owner : null;
+        if (o) {
+          // Pushed apart from others, a leashed dog tows its person in depth rather than stretching the rope.
+          const og = FM.space.toGround(o.x, o.y);
+          const max = LEASH_M + 0.15;
+          const room = Math.sqrt(Math.max(0, max * max - (X - og.X) ** 2));
+          const over = Math.abs(Z - og.Z) - room;
+          if (over > 0) {
+            setRow(o, FM.space.fromGround(og.X, og.Z + Math.sign(Z - og.Z) * over)[1]);
+            const ob = bodies.find((bd) => bd.e === o);
+            if (ob) {
+              ob.x = o.x;
+              ob.y = o.y;
+            }
+          }
+        }
+        const to = FM.space.fromGround(X, Math.max(1, Z));
         if (body.estelita) dogInfo.nudge(to[0] - body.x, to[1] - body.y);
         else {
           body.e.x = to[0];
@@ -1023,6 +1049,16 @@
       return speed * clamp((LEASH_M - 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
     }
 
+    // The rope is the hard limit on the dog's row: stepping round others it may swing out only as far as the
+    // leash lets it from where its person stands, given how far ahead or behind it already is.
+    function leashRow(d, y) {
+      const a = FM.space.toGround(d.owner.x, d.owner.y);
+      const along = FM.space.toGround(d.x, d.y).X - a.X;
+      const room = Math.sqrt(Math.max(0, (LEASH_M - 0.2) ** 2 - along * along));
+      const z = clamp(FM.space.toGround(d.x, y).Z, a.Z - room, a.Z + room);
+      return FM.space.fromGround(0, z)[1];
+    }
+
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
     // she takes little room, so the footprints stay apart). The distance is a share of her withers, so her snout
     // stays in front of them whatever her size.
@@ -1054,7 +1090,7 @@
         speed = clamp(o.vx + gapUnits * 1.6, 0, o.speed * 1.8);
         d.dir = o.dir;
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
-        setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
+        setRow(d, leashRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2))));
         d.sniff = o.vx < 5;
         // It steps round whoever is in its way (giveWay's avoidY) but never stops the pair: if it did, its person
         // would wait for it forever.

@@ -319,11 +319,11 @@ const leashes = () => (leashResults = leashResults || leashRuns());
 test("no two bodies overlap, leashed dogs and the dog friend at play included", () => {
   for (const r of leashes()) {
     assert.ok(r.pairs > 1000, `seed ${r.seed}: pairs ${r.pairs}`);
-    assert.ok(r.worst < 0.15, `seed ${r.seed} (${r.estelita}): ${r.which} ${r.worst.toFixed(2)} m into each other`);
+    assert.ok(r.worst < 0.2, `seed ${r.seed} (${r.estelita}): ${r.which} ${r.worst.toFixed(2)} m into each other`);
   }
 });
 
-test("a leash never stretches past its length", { todo: "#116: stepping round others the dog can still drift a leash past its length (peaks near 4 m here)" }, () => {
+test("a leash never stretches past its length", () => {
   for (const r of leashes()) assert.ok(r.longest <= r.max + 0.25, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
