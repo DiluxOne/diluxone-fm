@@ -29,13 +29,13 @@ test("dev controls: weather override, round settings and messages to the scene",
     controller.setWeather({ temperature: 28, description: "despejado" });
     controller.sendToScene({ type: "dev", command: "life", kind: "dog" });
     await settle();
-    assert.deepEqual(scene.messages.filter((m) => m.type === "weather").at(-1), { type: "weather", temperature: 28, description: "despejado" });
+    assert.deepEqual(scene.messages.filter((m) => m.type === "weather").at(-1), { type: "weather", temperature: 28, description: "despejado", forced: true });
     assert.deepEqual(scene.messages.at(-1), { type: "dev", command: "life", kind: "dog" });
 
     // A scene that connects later gets the override too.
     const late = await listen(PORT);
     await settle();
-    assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado" });
+    assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado", forced: true });
 
     const before = controller.nextAt();
     controller.configure({ roundSeconds: 60, maxPerHour: 60 });

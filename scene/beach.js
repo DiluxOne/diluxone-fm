@@ -69,7 +69,8 @@
   }
   const rnd = seeded(1979);
   const STARS = Array.from({ length: 90 }, () => [rnd() * W, rnd() * (HORIZON - 30), rnd() * 6, 0.6 + rnd() * 1.2]);
-  const CLOUDS = Array.from({ length: 5 }, (_, i) => [rnd() * W, 40 + rnd() * 140, 60 + rnd() * 90, 0.004 + rnd() * 0.006 + i * 0.001]);
+  // Up to 14 clouds: how many show, how opaque and how fast they drift comes from the real cloud cover and wind.
+  const CLOUDS = Array.from({ length: 14 }, (_, i) => [rnd() * W, 30 + rnd() * 170, 60 + rnd() * 110, 0.004 + rnd() * 0.006 + (i % 5) * 0.001]);
   const SHELLS = Array.from({ length: 70 }, () => [rnd() * W, SHORE + 40 + rnd() * (H - SHORE - 40), 1 + rnd() * 2.2, rnd()]);
   const GRASS = Array.from({ length: 34 }, (_, i) => [12 + i * 9.5 + rnd() * 6, 0.6 + rnd() * 0.5, rnd() * 6]);
 
@@ -100,6 +101,40 @@
     return Math.max(0, Math.cos(s.phase - 0.6)) * (0.35 + 0.65 * waves);
   }
 
+  // The sky's share of the weather (scene/sky-weather.js sets it): cloud cover and wind 0..1, windX -1..1 (screen
+  // drift), moon phase 0..1 (0 new, 0.5 full). Defaults: a few clouds, a breeze, full moon.
+  const sky = { cloud: 0.2, wind: 0.15, windX: 0, moon: 0.5 };
+  const cloudX = CLOUDS.map(([x0]) => x0);
+  let cloudDrift = 0.25 + sky.wind * 1.1;
+  let cloudClock = null;
+  function setWeather(v) {
+    if (!v) return;
+    sky.cloud = v.cloud;
+    sky.wind = v.wind;
+    sky.windX = v.windX;
+    if (typeof v.moon === "number") sky.moon = v.moon;
+  }
+
+  // The moon's phase: a sky-coloured disk slid over it. Mar de Ajó is south of the equator, where a waxing moon is
+  // lit on the left, so the shadow sits on the right while waxing and on the left while waning.
+  function drawMoonPhase(ctx, mx, my, r, phase, skyColor) {
+    const lit = (1 - Math.cos(2 * Math.PI * phase)) / 2;
+    if (lit > 0.97) return;
+    const waxing = phase < 0.5;
+    const side = waxing ? 1 : -1; // the shadow sits on the right while waxing (southern hemisphere)
+    const offset = side * r * 2 * lit;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(mx, my, r + 0.5, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = skyColor;
+    ctx.globalAlpha = 0.92;
+    ctx.beginPath();
+    ctx.arc(mx + offset, my, r * 1.02, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawSky(ctx, P, t) {
     const g = ctx.createLinearGradient(0, 0, 0, HORIZON);
     g.addColorStop(0, P.skyTop);
@@ -107,16 +142,20 @@
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, HORIZON + 1);
 
-    if (P.stars > 0.01) {
+    // Clouds hide the stars.
+    const starAlpha = P.stars * (1 - 0.95 * sky.cloud);
+    if (starAlpha > 0.01) {
       ctx.fillStyle = "#ffffff";
       for (const [x, y, f, size] of STARS) {
-        ctx.globalAlpha = P.stars * (0.35 + 0.55 * Math.abs(Math.sin(t * 0.0008 + f)));
+        ctx.globalAlpha = starAlpha * (0.35 + 0.55 * Math.abs(Math.sin(t * 0.0008 + f)));
         ctx.fillRect(x, y, size, size);
       }
       ctx.globalAlpha = 1;
     }
 
-    const [sx, sy, sa] = P.sun;
+    const veiled = 1 - 0.85 * Math.max(0, sky.cloud - 0.45) / 0.55; // a cloudy sky hides the sun and the moon
+    const [sx, sy, sun] = P.sun;
+    const sa = sun * veiled;
     if (sa > 0.01) {
       const halo = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
       halo.addColorStop(0, rgba(P.glow, 0.55 * sa));
@@ -130,7 +169,8 @@
       ctx.fill();
       ctx.globalAlpha = 1;
     }
-    const [mx, my, ma] = P.moon;
+    const [mx, my, moon] = P.moon;
+    const ma = moon * veiled;
     if (ma > 0.01) {
       const halo = ctx.createRadialGradient(mx, my, 6, mx, my, 110);
       halo.addColorStop(0, rgba("#dfe6f7", 0.35 * ma));
@@ -147,13 +187,24 @@
       ctx.arc(mx - 6, my - 4, 5, 0, Math.PI * 2);
       ctx.arc(mx + 7, my + 6, 3.5, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = ma;
+      drawMoonPhase(ctx, mx, my, 22, sky.moon, P.skyTop);
       ctx.globalAlpha = 1;
     }
 
-    // Low clouds drifting slowly.
-    ctx.fillStyle = rgba("#ffffff", 0.18 + 0.32 * P.light);
-    for (const [x0, y, width, speed] of CLOUDS) {
-      const x = ((x0 + t * speed) % (W + 300)) - 150;
+    // Low clouds: more and thicker with the cloud cover, drifting with the wind (direction and speed).
+    ctx.fillStyle = rgba("#ffffff", (0.18 + 0.32 * P.light) * (0.75 + 0.5 * sky.cloud));
+    const shown = Math.round(2 + sky.cloud * (CLOUDS.length - 2));
+    // Positions advance frame by frame, so a change in the wind changes the pace without making clouds jump.
+    const dt = cloudClock === null ? 0 : Math.min(Math.max(t - cloudClock, 0), 250);
+    cloudClock = t;
+    const target = (0.25 + sky.wind * 1.1) * (sky.windX < -0.15 ? -1 : 1);
+    cloudDrift += (target - cloudDrift) * Math.min(1, dt / 8000);
+    const span = W + 300;
+    for (let i = 0; i < shown; i++) {
+      const [, y, width, speed] = CLOUDS[i];
+      cloudX[i] = (((cloudX[i] + dt * speed * cloudDrift) % span) + span) % span;
+      const x = cloudX[i] - 150;
       ctx.beginPath();
       ctx.ellipse(x, y, width, width * 0.16, 0, 0, Math.PI * 2);
       ctx.ellipse(x + width * 0.35, y - width * 0.09, width * 0.45, width * 0.15, 0, 0, Math.PI * 2);
@@ -459,9 +510,13 @@
     ctx.strokeStyle = P.grass;
     ctx.lineCap = "round";
     ctx.lineWidth = 1.6;
+    // Grass sways more with the wind and leans the way it blows.
+    const amp = 4 + sky.wind * 12;
+    const lean = sky.windX * sky.wind * 12;
+    const rate = 0.0013 * (1 + sky.wind * 2.5);
     for (const [x, height, f] of GRASS) {
       const base = 512 + Math.pow((x - 130) / 170, 2) * 26;
-      const sway = Math.sin(t * 0.0013 + f) * 4;
+      const sway = Math.sin(t * rate + f) * amp + lean;
       ctx.beginPath();
       ctx.moveTo(x, base);
       ctx.quadraticCurveTo(x + 2, base - 18 * height, x + 5 + sway, base - 34 * height);
@@ -508,7 +563,7 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, PIER_WIDTH_M: PIER_M.width, UMBRELLA, drawUmbrella,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, pier, PIER_WIDTH_M: PIER_M.width, UMBRELLA, drawUmbrella, setWeather,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
