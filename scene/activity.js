@@ -21,6 +21,7 @@
     bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
     sit: "se sienta", lie_down: "se acuesta", zoomies: "corre como loca", wander: "sale a pasear",
   };
+  const VISIT_WHAT = { greet: "saludarla", play: "jugar con ella", treat: "darle un premio", pet: "acariciarla" };
   const GENRES = { lofi: "lofi", bossa: "bossa", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz" };
   const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
 
@@ -53,6 +54,21 @@
         return e.manual ? `Música: a mano · ${GENRES[e.genre]} ${VIBES[e.vibe]} · ${e.bpm} BPM` : "Música: automática";
       case "clock":
         return e.hour === null ? "Reloj: hora real" : `Reloj: forzado a las ${Math.floor(e.hour)}:${e.hour % 1 ? "30" : "00"}${e.speed > 1 ? ` (×${e.speed})` : ""}`;
+      case "visit": {
+        // A viewer's visit (greet, play, treat, pet), step by step; quiet steps say nothing.
+        const what = VISIT_WHAT[e.visit] || "visitar a Estelita";
+        const steps = {
+          queued: `${e.name} está en la fila para ${what}`,
+          arriving: `${e.name} entra a la playa para ${what}`,
+          waiting: `${e.name} espera a Estelita`,
+          with: `${e.name} está con Estelita`,
+          throw: `${e.name} le tira la pelota`,
+          fetched: `Estelita le trae la pelota a ${e.name}`,
+          treat_given: `${e.name} le da el premio a Estelita`,
+          bye: `${e.name} se despide de Estelita`,
+        };
+        return steps[e.phase] || "";
+      }
       case "clear":
         return "Se despejó la playa";
       default:
@@ -67,7 +83,9 @@
         listeners.push(fn);
       },
       emit(event) {
-        const full = { ...event, text: describe(event), at: Date.now() };
+        const text = describe(event);
+        if (!text) return; // steps with nothing to say (a visit picking up the ball, leaving)
+        const full = { ...event, text, at: Date.now() };
         for (const fn of listeners) {
           try {
             fn(full);

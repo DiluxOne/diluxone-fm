@@ -79,6 +79,8 @@
             </details>
           </div>
           <div class="column">
+            <h3>Visitas a Estelita</h3>
+            <div class="visit-line" data-visit-line></div>
             <h3>Historial de rondas</h3>
             <div class="table-box">
               <table>
@@ -204,10 +206,24 @@
 
       <!-- Summary: last 7 days -->
       <section class="panel" role="tabpanel" id="panel-summary" aria-labelledby="tab-summary" tabindex="0" hidden>
-        <p class="explain">Un resumen por día, sin guardar los mensajes del chat: cuánto se habló, cuántas veces decidió Claude y cuánto consumió.</p>
+        <p class="explain">Un resumen por día, sin guardar el chat: solo cuentas y los pedidos resumidos, nunca textos ni nombres.</p>
+        <h3 id="summary-title">Hoy</h3>
+        <div id="summary-cards" class="summary-cards"></div>
+        <div class="split">
+          <div class="column">
+            <h4>Lo más pedido hoy</h4>
+            <ol id="top-requests" class="bars"></ol>
+          </div>
+          <div class="column">
+            <h4>Qué sonó hoy (minutos)</h4>
+            <ol id="genre-minutes" class="bars"></ol>
+            <ol id="vibe-minutes" class="bars"></ol>
+          </div>
+        </div>
+        <h4>Últimos 7 días</h4>
         <div class="table-box">
           <table>
-            <thead><tr><th>Día</th><th>Mensajes</th><th>Saludos</th><th>Filtrados</th><th>En pantalla</th><th>Rondas</th><th>Con Claude apagado</th><th>Errores</th><th>Tokens (leídos / escritos)</th><th>Equivale a</th><th>Demora media</th></tr></thead>
+            <thead><tr><th>Día</th><th>Mensajes</th><th>Personas</th><th>Filtrados</th><th>Rondas</th><th>Con Claude apagado</th><th>Claude prendido / apagado (min)</th><th>Autopiloto (min)</th><th>Visitas hechas</th><th>En pantalla</th><th>Tokens (leídos / escritos)</th><th>Equivale a</th><th>Demora media</th></tr></thead>
             <tbody id="days"></tbody>
           </table>
         </div>
@@ -291,6 +307,15 @@
         <div id="states" class="buttons chips"></div>
         <h4>Acciones <span class="h-note">pasan una vez y ella vuelve a su estado</span></h4>
         <div id="actions" class="buttons described"></div>
+        <h4>Visitas <span class="h-note">alguien del público entra a la playa con su nombre; de a una, en fila</span></h4>
+        <div class="visit-form">
+          <div class="field">
+            <label for="visit-name">Nombre</label>
+            <input id="visit-name" maxlength="20" placeholder="Rogelio" autocomplete="off">
+          </div>
+          <div id="visit-kinds" class="buttons described"></div>
+        </div>
+        <div class="visit-line" data-visit-line></div>
       </section>
 
       <!-- Beach and life -->

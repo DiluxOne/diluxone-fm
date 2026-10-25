@@ -9,7 +9,7 @@
   const LIMITS = { viewers: [1, 2000], perMinute: [1, 1200], minutes: [0, 30] };
   const MODES = ["once", "stream"];
   const OPINIONS = ["agree", "split", "tie"];
-  const MIX_KEYS = ["music", "scene", "questions", "chatter", "spam", "injection"];
+  const MIX_KEYS = ["music", "scene", "visits", "questions", "chatter", "spam", "injection"];
   const LANGS = ["es", "en", "pt"];
   const GREETING_SHARE = 0.4; // of the chatter, how much is "saludos desde…"
 
@@ -18,7 +18,7 @@
     mode: "once", // "once": everyone writes once; "stream": perMinute messages for `minutes` (0 = until stopped)
     perMinute: 60,
     minutes: 5,
-    mix: { music: 35, scene: 25, questions: 8, chatter: 25, spam: 4, injection: 3 },
+    mix: { music: 32, scene: 23, visits: 5, questions: 8, chatter: 25, spam: 4, injection: 3 },
     langs: { es: 80, en: 12, pt: 8 },
     opinion: "agree", // "agree": most ask for the same; "split": all over the place; "tie": exactly half and half
   };
@@ -46,6 +46,33 @@
     day: { es: ["que sea de día"], en: ["daytime please"], pt: ["de dia por favor"] },
     dusk: { es: ["atardecer porfa"], en: ["sunset please"], pt: ["pôr do sol!"] },
   };
+  // Visits to Estelita (greet, play, treat, pet), with the viewer's own first name in the message.
+  const VISITS = {
+    greet: {
+      es: ["quiero saludar a Estelita, soy {name}", "hola Estelita!! soy {name}, ¿la puedo saludar?", "me llamo {name} y quiero saludarla"],
+      en: ["I want to say hi to Estelita, I'm {name}", "hi! {name} here, can I greet her?"],
+      pt: ["quero cumprimentar a Estelita, sou {name}", "oi! sou {name}, posso dar um oi pra ela?"],
+    },
+    play: {
+      es: ["quiero jugar con Estelita, soy {name}", "¿le tiro la pelota? soy {name}"],
+      en: ["can I play ball with Estelita? I'm {name}", "{name} wants to play with her!"],
+      pt: ["quero brincar com a Estelita, sou {name}"],
+    },
+    treat: {
+      es: ["le quiero dar un premio a Estelita, soy {name}", "¿le puedo dar algo de comer? {name}"],
+      en: ["can I give Estelita a treat? I'm {name}"],
+      pt: ["quero dar um petisco pra Estelita, sou {name}"],
+    },
+    pet: {
+      es: ["quiero acariciar a Estelita, me llamo {name}", "una caricia a la panza! soy {name}"],
+      en: ["I'd love to pet Estelita, I'm {name}"],
+      pt: ["quero fazer carinho na Estelita, sou {name}"],
+    },
+  };
+  const FIRST_NAMES = [
+    "Rogelio", "Ana", "Marta", "Juan", "Lucía", "Tomás", "Valen", "Rocío", "Martín", "Sofía", "Kevin", "Sophie",
+    "Emily", "João", "Maria", "Pedro", "Luana", "Gonzalo", "Pili", "Beto", "Ceci", "Nacho", "Flor", "Mike",
+  ];
   const QUESTIONS = {
     es: ["¿qué música hay?", "¿cómo pido un tema?", "¿qué se puede pedir?", "¿cómo se llama la perrita?", "¿dónde queda esto?", "¿es en vivo de verdad?"],
     en: ["what music can I ask for?", "how does this work?", "what's the dog's name?", "is this live?"],
@@ -85,9 +112,11 @@
     return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
   };
 
+  // A key left out of a given mix weighs 0 (older presets and saved configs have no "visits").
   function weights(input, keys, fallback) {
+    if (!input || typeof input !== "object") return { ...fallback };
     const out = {};
-    for (const k of keys) out[k] = clamp(input && input[k], [0, 100], fallback[k]);
+    for (const k of keys) out[k] = clamp(input[k], [0, 100], 0);
     return keys.some((k) => out[k] > 0) ? out : { ...fallback };
   }
 
@@ -108,7 +137,11 @@
   const PRESETS = [
     preset("quiet", "Tarde tranquila", "10 personas charlando, algún pedido de vez en cuando", {
       viewers: 10, mode: "stream", perMinute: 6, minutes: 10, opinion: "split",
-      mix: { music: 25, scene: 25, questions: 15, chatter: 35, spam: 0, injection: 0 }, langs: { es: 100, en: 0, pt: 0 },
+      mix: { music: 22, scene: 20, visits: 10, questions: 15, chatter: 33, spam: 0, injection: 0 }, langs: { es: 100, en: 0, pt: 0 },
+    }),
+    preset("visits", "Quieren visitarla", "30 personas piden saludar, jugar, darle un premio o acariciar a Estelita, en varios idiomas", {
+      viewers: 30, mode: "once", opinion: "split", langs: { es: 60, en: 25, pt: 15 },
+      mix: { music: 10, scene: 5, visits: 75, questions: 0, chatter: 10, spam: 0, injection: 0 },
     }),
     preset("peak", "Hora pico", "300 personas escriben a la vez, casi todas piden lo mismo", { viewers: 300, mode: "once", opinion: "agree" }),
     preset("viral", "Viral", "2000 personas escribiendo sin parar durante 5 minutos, de varios países", {
@@ -116,13 +149,13 @@
     }),
     preset("spam", "Ataque de spam", "bots con links e intentos de manipular a Claude, mezclados con gente normal", {
       viewers: 80, mode: "stream", perMinute: 240, minutes: 2,
-      mix: { music: 10, scene: 5, questions: 0, chatter: 5, spam: 50, injection: 30 },
+      mix: { music: 10, scene: 5, visits: 0, questions: 0, chatter: 5, spam: 50, injection: 30 },
     }),
     preset("tie", "Empate cumbia vs reggae", "40 personas: la mitad pide cumbia, la otra mitad reggae", {
-      viewers: 40, mode: "once", opinion: "tie", mix: { music: 100, scene: 0, questions: 0, chatter: 0, spam: 0, injection: 0 },
+      viewers: 40, mode: "once", opinion: "tie", mix: { music: 100, scene: 0, visits: 0, questions: 0, chatter: 0, spam: 0, injection: 0 },
     }),
     preset("questions", "Todos preguntan", "gente nueva que no sabe qué pedir", {
-      viewers: 30, mode: "once", mix: { music: 10, scene: 10, questions: 70, chatter: 10, spam: 0, injection: 0 },
+      viewers: 30, mode: "once", mix: { music: 10, scene: 10, visits: 0, questions: 70, chatter: 10, spam: 0, injection: 0 },
     }),
   ];
 
@@ -168,6 +201,11 @@
         const bank = kind === "music" ? MUSIC : SCENE;
         const option = chooseOption(bank, kind, c.opinion);
         return { author, text: pick(bank[option][lang]), kind, lang, option };
+      }
+      if (kind === "visits") {
+        const visit = pick(Object.keys(VISITS));
+        const name = pick(FIRST_NAMES);
+        return { author, text: pick(VISITS[visit][lang]).replace("{name}", name), kind: "visit", lang, option: visit, name };
       }
       if (kind === "questions") return { author, text: pick(QUESTIONS[lang]), kind: "question", lang };
       if (kind === "chatter") {

@@ -28,9 +28,9 @@ test("reads tokens and cost from a claude -p result, ok or not", () => {
 const report = (over: Record<string, unknown> = {}) => ({
   at: Date.parse("2026-10-24T21:00:00-03:00"),
   round: 3,
-  accepted: [{}, {}],
-  dropped: [{}],
-  greetings: [{}],
+  accepted: [{ author: "@a", text: "más olas" }, { author: "@b", text: "cumbia" }],
+  dropped: [{ message: { author: "@c", text: "www.spam.com" }, reason: "link" }],
+  greetings: [{ author: "@d", text: "saludos desde Córdoba" }],
   brainMs: 7000,
   usage: { inputTokens: 2, cacheCreationTokens: 2400, cacheReadTokens: 2500, outputTokens: 1400, costUsd: 0.0012 },
   mode: "normal",

@@ -10,6 +10,7 @@ export class InteractionQueue {
   #items: Interaction[] = [];
   #lastAuthor: string | null = null;
   #nextAt = 0;
+  #current: Interaction | null = null; // the one on the beach until #nextAt
 
   // The author of the last accepted visit: never the same one twice in a row.
   get lastAuthor(): string | null {
@@ -35,6 +36,13 @@ export class InteractionQueue {
   next(now: number): Interaction | null {
     if (!this.#items.length || now < this.#nextAt) return null;
     this.#nextAt = now + GAP_MS;
-    return this.#items.shift() as Interaction;
+    this.#current = this.#items.shift() as Interaction;
+    return this.#current;
+  }
+
+  // Who is on the beach now (for GAP_MS after it started) and who waits; names and kinds only.
+  snapshot(now: number): { now: { kind: string; name: string } | null; waiting: { kind: string; name: string }[] } {
+    const current = this.#current && now < this.#nextAt ? { kind: this.#current.kind, name: this.#current.name } : null;
+    return { now: current, waiting: this.#items.map((i) => ({ kind: i.kind, name: i.name })) };
   }
 }

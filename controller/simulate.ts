@@ -114,6 +114,18 @@ const control = startControlServer({
         return true;
       }
 
+      case "POST /api/visit": {
+        // A visit to Estelita by hand: the same line as the chat's, one at a time on the beach.
+        const body = await readBody();
+        const visit = controller.addVisit(body.kind, typeof body.name === "string" ? body.name : "");
+        if (!visit) {
+          json(400, { error: "kind (greet, play, treat, pet) and a name with letters" });
+          return true;
+        }
+        json(200, { visit, line: controller.visits() });
+        return true;
+      }
+
       case "POST /api/crowd/start": {
         const body = await readBody();
         const stats = crowd.start(body.config);

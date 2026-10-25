@@ -16,6 +16,7 @@
   const MIX_LABELS = {
     music: "Piden música",
     scene: "Piden cosas a Estelita",
+    visits: "Piden visitar a Estelita",
     questions: "Preguntas",
     chatter: "Charla y saludos",
     spam: "Spam con links",
@@ -51,6 +52,12 @@
     mate: ["Alguien con el mate", "Pasa caminando con el mate."],
     chair: ["Alguien con reposera", "Pasa con reposera; a veces se sienta un rato."],
     fisherman: ["Pescador en el muelle", "Un pescador se queda en el muelle 3 minutos."],
+  };
+  const VISITS = {
+    greet: ["Saludar", "Se acerca, la saluda y la acaricia.", "saluda"],
+    play: ["Jugar", "Le tira la pelota tres veces; ella la trae.", "juega"],
+    treat: ["Darle un premio", "Ella se sienta, recibe el premio y mueve la cola.", "le da un premio"],
+    pet: ["Acariciar", "Ella se acuesta para que le rasquen la panza.", "la acaricia"],
   };
   const TIME_LABELS = { auto: "Según la hora", day: "Día", dusk: "Atardecer", night: "Noche" };
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
@@ -570,18 +577,109 @@
       cell(t.brainCalls ? `${(t.brainMs / t.brainCalls / 1000).toFixed(1)} s` : "—", "demora media"),
       cell(n(t.skippedOff), "rondas con Claude apagado"),
     );
+    renderSummary(usage);
+  }
+
+  // ---- summary tab -------------------------------------------------------------------------------------
+
+  const FILTER_LABELS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados" };
+  const minutes = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`);
+
+  // A list of bars: label, a bar sized against the biggest, and the value.
+  function bars(list, items, format) {
+    list.replaceChildren();
+    if (!items.length) {
+      list.append(el("li", "muted", "Todavía nada."));
+      return;
+    }
+    const max = Math.max(...items.map((i) => i.value)) || 1;
+    for (const item of items) {
+      const li = el("li");
+      const bar = el("span", "bar");
+      bar.style.setProperty("--w", `${Math.round((item.value / max) * 100)}%`);
+      li.append(el("span", "label", item.label), bar, el("span", "value", format(item.value)));
+      list.append(li);
+    }
+  }
+
+  function renderSummary(usage) {
+    const t = usage.today;
+    const card = (title, rows) => {
+      const box = el("div", "summary-card");
+      box.append(el("h5", "", title));
+      const dl = el("dl");
+      for (const [label, value] of rows) dl.append(el("dt", "", label), el("dd", "", String(value)));
+      box.append(dl);
+      return box;
+    };
+    const filters = Object.entries(t.filteredBy || {})
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${v} ${FILTER_LABELS[k] || k}`)
+      .join(", ");
+    $("summary-cards").replaceChildren(
+      card("Audiencia", [
+        ["Mensajes", n(t.messages)],
+        ["Válidos", n(t.valid)],
+        ["Personas distintas", n(t.authors)],
+        ["Filtrados", t.filtered ? `${n(t.filtered)} (${filters})` : "0"],
+      ]),
+      card("Claude", [
+        ["Rondas", n(t.rounds)],
+        ["Salteadas (apagado / tope)", `${n(t.skippedOff)} / ${n(t.skippedCap)}`],
+        ["Prendido / apagado", `${minutes(t.brainOnMinutes || 0)} / ${minutes(t.brainOffMinutes || 0)}`],
+        ["Autopiloto", `${minutes(t.autopilotMinutes || 0)} · ${n(t.autopilotEntries)} ${t.autopilotEntries === 1 ? "vez" : "veces"}`],
+      ]),
+      card("En pantalla y visitas", [
+        ["Saludos mostrados", n(t.greetingsShown)],
+        ["Mensajes lindos y dedicatorias", n(t.shownOnScreen)],
+        ["Visitas pedidas / hechas", `${n(t.visitsQueued)} / ${n(t.visitsDone)}`],
+        ["Visitas descartadas (fila llena)", n(t.visitsDropped)],
+      ]),
+      card("Consumo", [
+        ["Tokens leídos / escritos", `${n(t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens)} / ${n(t.outputTokens)}`],
+        ["Equivale a (API)", usd(t.costUsd)],
+        ["Demora media", t.brainCalls ? `${(t.brainMs / t.brainCalls / 1000).toFixed(1)} s` : "—"],
+        ["Errores de Claude", n(t.brainErrors)],
+      ]),
+    );
+    bars($("top-requests"), (usage.top || []).map((r) => ({ label: r.label, value: r.votes })), (v) => `${n(v)} ${v === 1 ? "voto" : "votos"}`);
+    const byMinutes = (obj, labels) =>
+      Object.entries(obj || {})
+        .map(([k, v]) => ({ label: labels[k] || k, value: v }))
+        .sort((a, b) => b.value - a.value);
+    bars($("genre-minutes"), byMinutes(t.genreMinutes, config.catalog.genreLabels), minutes);
+    bars($("vibe-minutes"), byMinutes(t.vibeMinutes, config.catalog.vibeLabels), minutes);
+
     const days = $("days");
     days.replaceChildren();
     for (const d of usage.days) {
       const row = el("tr");
       const label = new Date(`${d.date}T12:00:00Z`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
       const cells = [
-        label, n(d.messages), n(d.greetings), n(d.filtered), n(d.shownOnScreen), n(d.brainCalls), n(d.skippedOff), n(d.brainErrors),
+        label, n(d.messages), n(d.authors), n(d.filtered), n(d.rounds), n(d.skippedOff),
+        `${n(d.brainOnMinutes)} / ${n(d.brainOffMinutes)}`, n(d.autopilotMinutes), n(d.visitsDone), n((d.greetingsShown || 0) + d.shownOnScreen),
         `${n(d.inputTokens + d.cacheCreationTokens + d.cacheReadTokens)} / ${n(d.outputTokens)}`, usd(d.costUsd),
         d.brainCalls ? `${(d.brainMs / d.brainCalls / 1000).toFixed(1)} s` : "—",
       ];
       for (const c of cells) row.append(el("td", "", String(c)));
       days.append(row);
+    }
+  }
+
+  // ---- visits ------------------------------------------------------------------------------------------
+
+  function renderVisits(line) {
+    if (!line) return;
+    for (const box of document.querySelectorAll("[data-visit-line]")) {
+      box.replaceChildren();
+      const now = el("div", "visit-now");
+      now.append(el("b", "", "Ahora en la playa: "));
+      now.append(document.createTextNode(line.now ? `${line.now.name} ${(VISITS[line.now.kind] || [])[2] || line.now.kind}` : "nadie"));
+      box.append(now);
+      const waiting = el("div", "visit-waiting");
+      waiting.append(el("b", "", "Esperando: "));
+      waiting.append(document.createTextNode(line.waiting.length ? line.waiting.map((v, i) => `${i + 1}. ${v.name} (${((VISITS[v.kind] || [])[0] || v.kind).toLowerCase()})`).join(" · ") : "nadie"));
+      box.append(waiting);
     }
   }
 
@@ -636,6 +734,7 @@
     $("brain-down").setAttribute("aria-pressed", String(brainDown));
     $("brain-down").textContent = brainDown ? "Claude caído: tocá para que vuelva" : "Claude funciona: tocá para tirarlo";
     if (s.crowd) renderCrowd(s.crowd);
+    if (s.visits) renderVisits(s.visits);
     renderStatus();
   }
 
@@ -803,6 +902,22 @@
       b.append(el("small", "note"));
       $("actions").append(b);
     }
+    // Visits by hand: into the same line as the chat's, one at a time on the beach.
+    const NAMES = ["Rogelio", "Ana", "Marta", "Tomás", "Lucía", "Pili", "Beto", "Sofía"];
+    for (const [kind, [label, hint]] of Object.entries(VISITS)) {
+      const b = described(label, hint, async () => {
+        const name = $("visit-name").value.trim() || NAMES[Math.floor(Math.random() * NAMES.length)];
+        const res = await post("/api/visit", { kind, name });
+        if (!res.visit) return;
+        const waiting = res.line.waiting.length;
+        toast(waiting
+          ? `${res.visit.name} va a la fila (${waiting} esperando): entra cuando termine la visita de ahora`
+          : `${res.visit.name} entra a la playa y ${VISITS[kind][2]}`);
+        busy(b, "En la fila…", 2500);
+      });
+      $("visit-kinds").append(b);
+    }
+
     const stateManual = () => Boolean(sceneState && sceneState.estelita.manual);
     for (const state of c.catalog.estelita) {
       const label = (STATES[state] || state).toLowerCase();
@@ -983,6 +1098,7 @@
     events.addEventListener("crowd", (e) => renderCrowd(JSON.parse(e.data)));
     events.addEventListener("activity", (e) => addActivity(JSON.parse(e.data)));
     events.addEventListener("scene", (e) => renderScene(JSON.parse(e.data)));
+    events.addEventListener("visits", (e) => renderVisits(JSON.parse(e.data)));
     events.addEventListener("reset", (e) => resetPage(JSON.parse(e.data)));
   });
 
