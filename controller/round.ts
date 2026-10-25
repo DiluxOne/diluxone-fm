@@ -17,6 +17,8 @@ import {
   INTERACTION_KINDS,
   sanitizeName,
   validateDecision,
+  replyProblem,
+  type ReplyProblem,
   validateInteractions,
   validateOnScreen,
   type Decision,
@@ -32,7 +34,21 @@ export const ROUNDS_PER_HOUR = 20;
 export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
-export const BRAIN_TIMEOUT_MS = 20_000; // past it, the round's decision stands with the template reply
+export const BRAIN_TIMEOUT_MS = 20_000;
+const READINGS_MAX = 100;
+
+export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
+
+// Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
+function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[], resolved: NonNullable<BrainAnswer["resolved"]>): Reading[] {
+  return accepted.slice(0, READINGS_MAX).map((m) => {
+    const u = understand(m.text);
+    const item = items.find((i) => i.text === m.text || i.sample_authors.includes(m.author));
+    const r = item && resolved.find((x) => x.id === item.id);
+    const brain = r && Object.entries(r).filter(([k]) => k !== "id").map(([k, v]) => `${k}=${v}`);
+    return { author: m.author, text: m.text, reading: u.hints, confidence: u.confidence, ...(brain && { brain }) };
+  });
+} // past it, the round's decision stands with the template reply
 
 // What the scene shows: "off" is Claude switched off on purpose (the scene runs on its own, quietly);
 // "autopilot" is Claude failing (the scene shows the siesta note).
@@ -68,12 +84,16 @@ export type RoundReport = {
   usageLimit?: boolean; // the plan's usage limit (a security event)
   brainMs?: number;
   usage?: Usage;
-  normalized?: string[]; // what the api engine trimmed to the schema's limits
+  normalized?: string[]; // what the api engine trimmed to the schema's limits, and a replaced reply
+  replyDropped?: ReplyProblem; // Claude's reply was promotion or quoted a viewer: the template went out instead
   withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist)
   decideMs?: number; // the counting part of the round (controller/decide.ts)
   decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
   fallback?: boolean; // the brain failed, was late or wrote something invalid: the template reply went out
   uncovered?: Uncovered[]; // requests for artists, songs or styles we don't have (the brain says what they were)
+  // What each message was read as, by the pre-classifier and (for the items it got) the brain. Chat text: it lives
+  // in memory for the control center's "Lo entendió mal" and is never stored with the round.
+  readings?: Reading[];
   mode: SceneStatus;
 };
 
@@ -328,12 +348,14 @@ export class RoundRunner extends EventEmitter {
     let texts: Pick<Decision, "screen" | "chat_reply" | "track_title" | "on_screen"> | null = null;
     let resolved: Interaction[] = [];
     let uncovered: Uncovered[] = [];
+    let brainResolved: BrainAnswer["resolved"] = [];
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
       if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
+      brainResolved = brain.resolved || [];
       texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.track_title && { track_title: brain.track_title }), ...(brain.on_screen && { on_screen: brain.on_screen }) };
     } else errors.push(result.error);
 
@@ -351,6 +373,10 @@ export class RoundRunner extends EventEmitter {
     // A reply that named an artist goes out as the template instead.
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
+    // A reply that would read as spam in YouTube's chat (promotion, a call to subscribe, a viewer's message quoted
+    // verbatim) is dropped the same way: the template goes out, the rest of the round stands (a normalization).
+    const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
+    if (replyDropped) decision.chat_reply = template.chat_reply;
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
     if (waits || changed) this.#apply(decision);
@@ -382,8 +408,10 @@ export class RoundRunner extends EventEmitter {
       ...(errors.length && { errors }),
       ...(rejected && { rejected }),
       ...(!result.ok && result.usageLimit && { usageLimit: true }),
-      ...(!texts || rejected || withheldReply ? { fallback: true } : {}),
+      ...(!texts || rejected || withheldReply || replyDropped ? { fallback: true } : {}),
+      ...(replyDropped && { replyDropped, normalized: [...(spent.normalized || []), `chat_reply dropped (${replyDropped})`] }),
       ...(uncovered.length && { uncovered }),
+      readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
       interactions: visits.kept,
       visits: { tier, requesters: visitors, planned },

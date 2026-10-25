@@ -1,6 +1,8 @@
 // Every brain decision goes through here before it touches the scene (AGENTS.md, docs/SPEC.md 4.4):
-// the schema, the change limits per round, no links, no @ that is not among the round's authors and no real
-// artist on screen or in a title. The bpm lands inside the genre's preset (scene/genres.js).
+// the schema, the change limits per round, no links, no @ that is not among the round's authors, no real
+// artist on screen or in a title, and no promotion on screen or in a title. The bpm lands inside the genre's
+// preset (scene/genres.js). The chat reply has its own check (replyProblem): promotion or a viewer's message
+// quoted verbatim drops only the reply, never the round.
 import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
@@ -33,6 +35,49 @@ const ajv = new Ajv2020({ allErrors: true });
 const checkSchema = ajv.compile(schema);
 
 const MENTION = /@[\p{L}\p{N}_.-]*[\p{L}\p{N}_]/gu;
+
+// Promotion and calls to action, in Spanish, English and Portuguese, over text without accents.
+const PROMO = [
+  /\bsuscrib\w*|\bsuscripc\w*|\bsubscrib\w*|\binscrev\w*/,
+  /\bdale (un )?like\b|\bdej(a|en|anos) (tu|un|su) like\b|\blike y compart\w*|\bcampanita\b/,
+  /\b(like button|hit (the )?like|smash (that |the )?like|leave a like)\b|\bdeix(e|a|em) (seu|o|um) like\b|\bsininho\b/,
+  /\bsegui(nos|me)\b|\bfollow (us|me)\b|\b(instagram|tiktok|twitter|facebook|patreon|cafecito|onlyfans)\b/,
+  /\bsuper ?chats?\b|\bdonacion(es)?\b|\bdonar\b|\bdonen\b|\bdonat\w*|\bapoyanos\b/,
+];
+const QUOTE_WINDOW = 5; // this many of a viewer's words in a row is quoting them
+const QUOTE_WHOLE = 4; // and so is a whole message this long
+
+const words = (text: string) =>
+  normalize(text)
+    .replace(/@[\p{L}\p{N}_.-]+/gu, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+// Whether the text repeats a viewer's message verbatim (names and @handles are fine).
+export function quotesViewer(text: string, messages: string[]): boolean {
+  const said = ` ${words(text).join(" ")} `;
+  for (const m of messages) {
+    const w = words(m);
+    if (w.length >= QUOTE_WHOLE && w.length < QUOTE_WINDOW && said.includes(` ${w.join(" ")} `)) return true;
+    for (let i = 0; i + QUOTE_WINDOW <= w.length; i++) if (said.includes(` ${w.slice(i, i + QUOTE_WINDOW).join(" ")} `)) return true;
+  }
+  return false;
+}
+
+export function promotes(text: string): boolean {
+  const t = normalize(text);
+  return PROMO.some((p) => p.test(t));
+}
+
+// What would make the bot's reply look like spam in YouTube's chat: a promotion or call to subscribe, like or
+// follow, or a viewer's message quoted verbatim. It drops only the reply; the rest of the round stands.
+export type ReplyProblem = "promotion" | "quote";
+export function replyProblem(reply: string, messages: string[]): ReplyProblem | null {
+  if (promotes(reply)) return "promotion";
+  if (quotesViewer(reply, messages)) return "quote";
+  return null;
+}
 
 export function validateDecision(raw: unknown, context: ValidationContext): Validation {
   if (!checkSchema(raw)) {
@@ -71,6 +116,7 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     // Artists only map a request to a genre: the radio never names them on screen or in a title.
     const artist = genres.namesArtist(text) || artistNamedIn(text);
     if (artist) errors.push(`${field}: names ${artist}`);
+    if (field !== "chat_reply" && promotes(text)) errors.push(`${field}: promotes the channel or asks to subscribe, like or follow`);
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }

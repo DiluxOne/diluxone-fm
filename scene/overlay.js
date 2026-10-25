@@ -107,16 +107,16 @@
       playing(next) {
         music = next;
       },
-      round(number, screen) {
-        strip.round(number, screen, Date.now());
+      round(screen) {
+        strip.round(screen, Date.now());
       },
-      // A round line without a number; an empty one clears the strip (a new stream).
+      // A round line from the control center; an empty one clears the strip (a new stream).
       // Estelita greeting the whole audience: on the strip right away, for a few seconds.
       visit(text) {
         strip.visit(text, Date.now());
       },
       screen(text) {
-        if (text) strip.round(null, text, Date.now());
+        if (text) strip.round(text, Date.now());
         else strip.clear();
       },
       greetings(items) {
