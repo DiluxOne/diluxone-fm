@@ -1,0 +1,554 @@
+// Laboratorio (development only): the scene and an emulated YouTube chat on top, the round status bar, the
+// beach's activity, and the emulation tools (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música).
+// Production never loads it: the server refuses its routes and the page never shows the view.
+(function () {
+  const ui = window.FMUI;
+  const api = window.FMAPI;
+  const { $, el } = ui;
+  const traffic = window.FMSim.traffic;
+  const CHAT_MAX = 400;
+  const ACTIVITY_MAX = 6;
+
+  const MIX_LABELS = {
+    music: "Piden música",
+    scene: "Piden cosas a Estelita",
+    visits: "Piden visitar a Estelita",
+    questions: "Preguntas",
+    chatter: "Charla y saludos",
+    spam: "Spam con links",
+    injection: "Quieren manipular a Claude",
+  };
+  const LANG_LABELS = { es: "Español", en: "Inglés", pt: "Portugués" };
+  // Every button says what it will do and where it will show.
+  const ACTIONS = {
+    bark: ["Ladrar", "Ladra dos veces. Dormida no ladra."],
+    look_at_camera: ["Mirar a cámara", "Gira la cabeza hacia la cámara unos segundos."],
+    head_tilt: ["Inclinar la cabeza", "Inclina la cabeza, como cuando escucha algo."],
+    shake: ["Sacudirse", "Se sacude; si estaba mojada, salpica."],
+    sniff: ["Olfatear", "Olfatea la arena unos segundos."],
+    sit: ["Sentarse", "Se sienta un rato (25 s) donde está."],
+    lie_down: ["Acostarse", "Se acuesta un rato (25 s) donde está."],
+    zoomies: ["Correr como loca", "Corre por la playa unos 9 segundos."],
+    wander: ["Pasear", "Elige otro lugar y sale caminando."],
+  };
+  const ACTION_THEN = {
+    bark: "ladra", look_at_camera: "mira a cámara", head_tilt: "inclina la cabeza", shake: "se sacude", sniff: "olfatea",
+    sit: "se sienta", lie_down: "se acuesta", zoomies: "corre", wander: "sale a pasear",
+  };
+  const STATES = { sitting: "Sentada", watching_sea: "Mirando el mar", trotting: "Paseando", chasing_foam: "Persiguiendo la espuma", sleeping: "Durmiendo" };
+  const KINDS = {
+    seagulls: ["Gaviotas", "Unas gaviotas aterrizan en la arena."],
+    shorebirds: ["Chorlitos", "Una bandada corre con la espuma en la orilla."],
+    dog: ["Un perro suelto", "Entra un perro por un costado; a veces se acerca a olerla."],
+    person: ["Alguien caminando", "Una persona cruza la playa de un lado al otro."],
+    person_greets: ["Alguien que saluda a Estelita", "Se acerca, espera y la acaricia si ella va."],
+    jogger: ["Alguien corriendo", "Pasa alguien trotando por la orilla."],
+    leash: ["Alguien con su perro", "Pasea un perro con correa."],
+    mate: ["Alguien con el mate", "Pasa caminando con el mate."],
+    chair: ["Alguien con reposera", "Pasa con reposera; a veces se sienta un rato."],
+    fisherman: ["Pescador en el muelle", "Un pescador se queda en el muelle 3 minutos."],
+  };
+  const VISITS = {
+    greet: ["Saludar", "Se acerca, la saluda y la acaricia.", "saluda"],
+    play: ["Jugar", "Le tira la pelota tres veces; ella la trae.", "juega"],
+    treat: ["Darle un premio", "Ella se sienta, recibe el premio y mueve la cola.", "le da un premio"],
+    pet: ["Acariciar", "Ella se acuesta para que le rasquen la panza.", "la acaricia"],
+  };
+  const TIME_LABELS = { auto: "Según la hora", day: "Día", dusk: "Atardecer", night: "Noche" };
+  const VIEWERS = ["@mar_azul", "@lu.pinamar", "@juanchi", "@vale", "@nico", "@ana", "@fede", "@meli", "@pablo", "@caro", "@joao_rio", "@emily_uk"];
+  const NAMES = ["Rogelio", "Ana", "Marta", "Tomás", "Lucía", "Pili", "Beto", "Sofía"];
+
+  let app = null;
+  let crowdRunning = false;
+  const dev = (command) => api.dev(command);
+  const hourLabel = (h) => `${Math.floor(h)}:${h % 1 ? "30" : "00"}`;
+
+  function range(input, out, [min, max], step, format) {
+    input.min = min;
+    input.max = max;
+    input.step = step;
+    const sync = () => (out.textContent = format ? format(Number(input.value)) : input.value);
+    input.addEventListener("input", sync);
+    return sync;
+  }
+
+  // ---- chat (only what YouTube shows) -----------------------------------------------------------------
+  const seen = new Set();
+  function addChat(m) {
+    if (seen.has(m.id)) return;
+    seen.add(m.id);
+    const list = $("lab-chat");
+    const li = el("li", m.bot ? "bot" : "");
+    const name = m.bot ? "DiluxOne FM" : m.author;
+    const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
+    avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
+    const line = el("span", "line");
+    line.append(el("span", "who-name", name), document.createTextNode(m.text));
+    li.append(avatar, line);
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+    list.append(li);
+    while (list.children.length > CHAT_MAX) list.firstElementChild.remove();
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  }
+  function setupComposer() {
+    const pickAuthor = () => ($("author").value = VIEWERS[Math.floor(Math.random() * VIEWERS.length)]);
+    pickAuthor();
+    $("random-author").addEventListener("click", pickAuthor);
+    $("composer").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = $("text").value.trim();
+      if (!text) return;
+      await api.post("/api/messages", { author: $("author").value.trim() || "@pablo", text });
+      $("text").value = "";
+    });
+  }
+
+  // ---- status bar --------------------------------------------------------------------------------------
+  function renderStatus() {
+    const s = app.state;
+    const parts = [];
+    if (s.lastReport && s.lastReport.round) parts.push(`Ronda ${s.lastReport.round}`);
+    parts.push(s.running ? "Claude está decidiendo…" : `próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`);
+    $("lab-status").textContent = parts.join(" · ");
+    const badges = $("lab-badges");
+    badges.replaceChildren();
+    const b = s.brain;
+    badges.append(el("span", b && b.on ? "badge ok" : "badge warn", app.brainLine(b)));
+    const mode = (s.sceneState && s.sceneState.mode) || (s.lastReport && s.lastReport.mode) || "normal";
+    if (mode === "autopilot") badges.append(el("span", "badge warn", "Autopiloto: Estelita de siesta"));
+    const sc = s.sceneState;
+    if (sc) {
+      const e = sc.estelita;
+      badges.append(el("span", e.manual ? "badge hand" : "badge", e.manual ? `Estelita: a mano · ${(STATES[e.state] || e.state).toLowerCase()}` : "Estelita: automático"));
+      const m = sc.music;
+      const cat = s.config.catalog;
+      const tune = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]}`;
+      badges.append(el("span", m.manual ? "badge hand" : "badge", m.manual ? `Música: a mano · ${tune}` : `Música: automática · ${tune}`));
+      if (sc.clock.forced) badges.append(el("span", "badge hand", `Reloj: a mano${sc.clock.hour !== null ? ` · ${hourLabel(sc.clock.hour)}` : ""}`));
+    }
+    if (s.brainDown) badges.append(el("span", "badge danger", "Claude caído (simulado)"));
+    if (crowdRunning) badges.append(el("span", "badge info", "Audiencia emulada en curso"));
+    const down = $("brain-down");
+    down.setAttribute("aria-pressed", String(Boolean(s.brainDown)));
+    down.textContent = s.brainDown ? "Claude caído: tocá para que vuelva" : "Simular caída de Claude";
+  }
+  function setupStatusbar() {
+    $("round-now").addEventListener("click", () => {
+      api.post("/api/round-now");
+      ui.toast("Ronda pedida: Claude decide con lo que haya en el chat");
+    });
+    $("brain-down").addEventListener("click", () => api.post("/api/brain-down", { down: !app.state.brainDown }));
+    // "Empezar transmisión nueva" asks once more before wiping everything.
+    let resetTimer = 0;
+    const b = $("reset");
+    b.addEventListener("click", () => {
+      if (b.dataset.confirm !== "1") {
+        b.dataset.confirm = "1";
+        b.textContent = "¿Seguro? Tocá de nuevo para borrar todo";
+        resetTimer = setTimeout(() => {
+          b.dataset.confirm = "";
+          b.textContent = "Empezar transmisión nueva";
+        }, 5000);
+        return;
+      }
+      clearTimeout(resetTimer);
+      b.dataset.confirm = "";
+      b.textContent = "Empezar transmisión nueva";
+      api.post("/api/reset");
+    });
+  }
+
+  // ---- activity ----------------------------------------------------------------------------------------
+  function addActivity(a, quiet) {
+    const list = $("lab-activity");
+    if (list.firstElementChild && list.firstElementChild.classList.contains("muted")) list.replaceChildren();
+    const li = el("li");
+    li.append(el("time", "", ui.clockTime(a.at || Date.now())), document.createTextNode(a.text));
+    li.title = a.text;
+    list.prepend(li);
+    while (list.children.length > ACTIVITY_MAX) list.lastElementChild.remove();
+    if (!quiet) ui.toast(a.text);
+  }
+
+  // ---- audience ----------------------------------------------------------------------------------------
+  const mixInputs = {};
+  const langInputs = {};
+  let syncViewers;
+  let syncRate;
+  function sliders(container, labels, store, sync) {
+    for (const [key, label] of Object.entries(labels)) {
+      const row = el("label");
+      const input = el("input");
+      input.type = "range";
+      input.min = 0;
+      input.max = 100;
+      input.step = 5;
+      input.addEventListener("input", sync);
+      const out = el("output");
+      row.append(el("span", "", label), input, out);
+      store[key] = { input, out };
+      container.append(row);
+    }
+  }
+  function syncPercents(store) {
+    const total = Object.values(store).reduce((sum, s) => sum + Number(s.input.value), 0) || 1;
+    for (const s of Object.values(store)) s.out.textContent = `${Math.round((Number(s.input.value) / total) * 100)}%`;
+  }
+  function syncMode() {
+    const stream = document.querySelector('input[name="mode"]:checked').value === "stream";
+    for (const node of document.querySelectorAll(".stream-only")) node.classList.toggle("off", !stream);
+  }
+  function fill(c) {
+    $("viewers").value = c.viewers;
+    $("per-minute").value = c.perMinute;
+    $("minutes").value = String(c.minutes);
+    document.querySelector(`input[name="mode"][value="${c.mode}"]`).checked = true;
+    document.querySelector(`input[name="opinion"][value="${c.opinion}"]`).checked = true;
+    for (const [k, s] of Object.entries(mixInputs)) s.input.value = c.mix[k];
+    for (const [k, s] of Object.entries(langInputs)) s.input.value = c.langs[k];
+    syncViewers();
+    syncRate();
+    syncMode();
+    syncPercents(mixInputs);
+    syncPercents(langInputs);
+  }
+  function read() {
+    const pick = (store) => Object.fromEntries(Object.entries(store).map(([k, s]) => [k, Number(s.input.value)]));
+    return traffic.sanitize({
+      viewers: Number($("viewers").value),
+      mode: document.querySelector('input[name="mode"]:checked').value,
+      perMinute: Number($("per-minute").value),
+      minutes: Number($("minutes").value),
+      mix: pick(mixInputs),
+      langs: pick(langInputs),
+      opinion: document.querySelector('input[name="opinion"]:checked').value,
+    });
+  }
+  function explainDefault() {
+    $("audience-explain").replaceChildren(
+      document.createTextNode("Simula gente escribiendo en el chat de YouTube. Elegí un ejemplo o armá tu audiencia y tocá "),
+      el("b", "", "Empezar"),
+      document.createTextNode("."),
+    );
+  }
+  function setupAudience() {
+    syncViewers = range($("viewers"), $("viewers-out"), traffic.LIMITS.viewers, 1, (v) => `${v} personas`);
+    syncRate = range($("per-minute"), $("per-minute-out"), traffic.LIMITS.perMinute, 1, (v) => `${v} por minuto`);
+    sliders($("mix"), MIX_LABELS, mixInputs, () => syncPercents(mixInputs));
+    sliders($("langs"), LANG_LABELS, langInputs, () => syncPercents(langInputs));
+    for (const r of document.querySelectorAll('input[name="mode"]')) r.addEventListener("change", syncMode);
+    for (const p of traffic.PRESETS) {
+      const b = ui.button(p.label, () => {
+        fill(p.config);
+        ui.press($("presets"), b);
+        $("audience-explain").replaceChildren(el("b", "", `${p.label}: `), document.createTextNode(`${p.hint}. Ajustá lo que quieras y tocá Empezar.`));
+      }, { className: "btn sm", title: p.hint });
+      $("presets").append(b);
+    }
+    fill(traffic.DEFAULT);
+    $("crowd-toggle").addEventListener("click", async () => {
+      renderCrowd(crowdRunning ? await api.post("/api/crowd/stop") : await api.post("/api/crowd/start", { config: read() }));
+    });
+  }
+  function renderCrowd(stats) {
+    if (!stats || stats.error) return;
+    crowdRunning = stats.running;
+    $("c-sent").textContent = stats.sent;
+    $("c-rate").textContent = stats.perMinute;
+    $("c-authors").textContent = stats.authors;
+    const toggle = $("crowd-toggle");
+    toggle.textContent = stats.running ? "Parar" : "Empezar";
+    toggle.className = stats.running ? "btn danger" : "btn primary";
+    renderStatus();
+  }
+
+  // ---- who decides, chips -------------------------------------------------------------------------------
+  function renderWho(name, manual, explain) {
+    for (const b of document.querySelectorAll(`[data-who="${name}"] [role="radio"]`)) b.setAttribute("aria-checked", String((b.dataset.mode === "manual") === manual));
+    $(`${name}-explain`).textContent = explain;
+  }
+  function markChips(container, value, manual) {
+    for (const b of container.querySelectorAll("button")) {
+      const on = b.dataset.value === value;
+      b.classList.toggle("now", on && !manual);
+      b.classList.toggle("held", on && manual);
+      b.setAttribute("aria-pressed", String(on));
+    }
+  }
+  function onWho(name, handler) {
+    for (const b of document.querySelectorAll(`[data-who="${name}"] [role="radio"]`)) b.addEventListener("click", () => handler(b.dataset.mode === "manual"));
+  }
+  // What an action will do from her pose right now, said on the button before you click it.
+  function actionNote(action) {
+    const sc = app.state.sceneState;
+    const pose = sc && sc.estelita.pose;
+    const then = ACTION_THEN[action] || "lo hace";
+    if (pose === "asleep") return `Está durmiendo: la despierto y ${then}`;
+    if (pose === "down" || pose === "rest") return `Está acostada: se levanta y ${then}`;
+    if (pose === "sit" && (action === "sniff" || action === "shake")) return `Está sentada: se para y ${then}`;
+    return "";
+  }
+  function renderScene() {
+    const s = app.state.sceneState;
+    if (!s) return renderStatus();
+    const e = s.estelita;
+    const stateLabel = (STATES[e.state] || e.state).toLowerCase();
+    renderWho(
+      "estelita",
+      e.manual,
+      e.manual
+        ? `A mano: queda ${stateLabel} hasta que toques Automático; ni el chat ni el autopiloto la cambian.`
+        : `Automático: ahora está ${stateLabel}. Deciden las rondas del chat y, sin Claude, el autopiloto. Si tocás un estado, pasa a mano.`,
+    );
+    markChips($("states"), e.state, e.manual);
+    for (const b of $("actions").querySelectorAll("button")) {
+      const note = actionNote(b.dataset.action);
+      b.querySelector(".note").textContent = note;
+    }
+    const m = s.music;
+    const cat = app.state.config.catalog;
+    const playing = `${cat.genreLabels[m.genre]} ${cat.vibeLabels[m.vibe]} · ${m.bpm} BPM`;
+    renderWho(
+      "music",
+      m.manual,
+      m.manual ? `A mano: suena ${playing} hasta que toques Automático.` : `Automático: suena ${playing}, como lo deciden el chat y el autopiloto. Si tocás un género o una onda, pasa a mano.`,
+    );
+    markChips($("genres"), m.genre, m.manual);
+    markChips($("vibes"), m.vibe, m.manual);
+    if (document.activeElement !== $("bpm")) {
+      $("bpm").value = m.bpm;
+      $("bpm-out").textContent = `${m.bpm} BPM`;
+    }
+    const c = s.clock;
+    renderWho(
+      "clock",
+      c.forced,
+      c.forced
+        ? `A mano: la radio cree que son las ${c.hour !== null ? hourLabel(c.hour) : "—"}${c.speed > 1 ? `, y el tiempo corre ${c.speed} veces más rápido` : ""}. Afecta los colores, el autopiloto y la hora en pantalla.`
+        : "Automático: la radio usa la hora real de Argentina.",
+    );
+    renderStatus();
+  }
+  function renderVisits() {
+    const line = app.state.visits;
+    if (!line) return;
+    const box = document.querySelector("[data-visit-line]");
+    const now = el("div");
+    now.append(el("b", "", "Ahora en la playa: "), document.createTextNode(line.now ? `${line.now.name} ${(VISITS[line.now.kind] || [])[2] || line.now.kind}` : "nadie"));
+    const waiting = el("div");
+    waiting.append(
+      el("b", "", "Esperando: "),
+      document.createTextNode(line.waiting.length ? line.waiting.map((v, i) => `${i + 1}. ${v.name} (${((VISITS[v.kind] || [])[0] || v.kind).toLowerCase()})`).join(" · ") : "nadie"),
+    );
+    box.replaceChildren(now, waiting);
+  }
+
+  // ---- tools ---------------------------------------------------------------------------------------------
+  function setupEstelita(c) {
+    for (const action of c.dev.actions) {
+      const [label, hint] = ACTIONS[action] || [action, ""];
+      const b = ui.action(label, hint, () => {
+        const note = actionNote(action);
+        dev({ command: "estelita_act", action });
+        ui.busy(b, note ? "Despertando…" : `${label}…`, note ? 4500 : 2500);
+        ui.toast(note || `Estelita: ${label.toLowerCase()}`);
+      });
+      b.dataset.action = action;
+      b.append(el("small", "note"));
+      $("actions").append(b);
+    }
+    for (const [kind, [label, hint, verb]] of Object.entries(VISITS)) {
+      const b = ui.action(label, hint, async () => {
+        const name = $("visit-name").value.trim() || NAMES[Math.floor(Math.random() * NAMES.length)];
+        const res = await api.post("/api/visit", { kind, name });
+        if (!res.visit) return;
+        const waiting = res.line.waiting.length;
+        ui.toast(waiting ? `${res.visit.name} va a la fila (${waiting} esperando): entra cuando termine la visita de ahora` : `${res.visit.name} entra a la playa y ${verb}`);
+        ui.busy(b, "En la fila…", 2500);
+      });
+      $("visit-kinds").append(b);
+    }
+    const manual = () => Boolean(app.state.sceneState && app.state.sceneState.estelita.manual);
+    for (const state of c.catalog.estelita) {
+      const label = (STATES[state] || state).toLowerCase();
+      const b = ui.button(STATES[state] || state, () => {
+        dev({ command: "estelita_state", state });
+        ui.toast(manual() ? `A mano: ${label}` : `Pasaste a mano: ${label}. Tocá Automático para devolverlo`);
+      });
+      b.dataset.value = state;
+      $("states").append(b);
+    }
+    onWho("estelita", (toManual) => {
+      if (toManual) {
+        const state = app.state.sceneState ? app.state.sceneState.estelita.state : "watching_sea";
+        dev({ command: "estelita_state", state });
+        ui.toast(`A mano: Estelita queda ${(STATES[state] || state).toLowerCase()}. Elegí otro estado abajo`);
+      } else {
+        dev({ command: "estelita_state", state: "auto" });
+        ui.toast("Automático: deciden el chat y el autopiloto");
+      }
+    });
+  }
+  function setupBeach(c) {
+    for (const kind of c.dev.kinds) {
+      const [label, hint] = KINDS[kind] || [kind, ""];
+      const b = ui.action(label, hint, () => {
+        dev({ command: "life", kind });
+        ui.busy(b, "Entrando…", 4000);
+      });
+      $("kinds").append(b);
+    }
+    range($("density"), $("density-out"), [0, 2], 0.25, (v) => (v === 0 ? "nadie" : v < 1 ? "poca" : v === 1 ? "normal" : v < 2 ? "bastante" : "mucha"))();
+    $("density").addEventListener("change", () => {
+      dev({ command: "life_density", value: Number($("density").value) });
+      ui.toast(`Gente que pasa sola: ${$("density-out").textContent}`);
+    });
+    range($("waves"), $("waves-out"), [0, 1], 0.05, (v) => (v < 0.25 ? "mar calmo" : v < 0.6 ? "normal" : v < 0.85 ? "movido" : "muy movido"))();
+    $("waves").addEventListener("change", () => {
+      dev({ command: "scene", waves: Number($("waves").value) });
+      ui.toast(`Olas: ${$("waves-out").textContent}`);
+    });
+    $("clear").addEventListener("click", () => dev({ command: "life_clear" }));
+  }
+  function setupTime(c) {
+    for (const t of c.catalog.timesOfDay) {
+      const b = ui.button(TIME_LABELS[t] || t, () => {
+        dev({ command: "scene", time_of_day: t });
+        ui.press($("times"), b);
+        ui.toast(`Momento del día: ${(TIME_LABELS[t] || t).toLowerCase()}`);
+      }, { className: "btn sm" });
+      $("times").append(b);
+    }
+    range($("hour"), $("hour-out"), [0, 23.5], 0.5, hourLabel)();
+    $("clock-apply").addEventListener("click", () => {
+      dev({ command: "clock", hour: Number($("hour").value), speed: Number($("speed").value) });
+      ui.toast(`Reloj a mano: las ${hourLabel(Number($("hour").value))}. Tocá Automático para volver a la hora real`);
+    });
+    onWho("clock", (toManual) => {
+      if (toManual) dev({ command: "clock", hour: Number($("hour").value), speed: Number($("speed").value) });
+      else {
+        $("speed").value = "1";
+        dev({ command: "clock", hour: null, speed: 1 });
+      }
+    });
+    for (const d of c.weatherDescriptions) $("sky").append(el("option", "", d));
+    $("weather-apply").addEventListener("click", () => {
+      api.post("/api/weather", { temperature: Number($("temperature").value), description: $("sky").value });
+      ui.toast(`Clima en pantalla: ${$("temperature").value} °C ${$("sky").value}`);
+    });
+    $("weather-real").addEventListener("click", () => {
+      api.post("/api/weather", { real: true });
+      ui.toast("Clima real de Mar de Ajó");
+    });
+  }
+  function setupMusic(c) {
+    const manual = () => Boolean(app.state.sceneState && app.state.sceneState.music.manual);
+    const handPick = (what) => ui.toast(manual() ? `A mano: ${what}` : `Pasaste a mano: ${what}. Tocá Automático para devolverlo`);
+    for (const g of c.catalog.genres) {
+      const b = ui.button(c.catalog.genreLabels[g], () => {
+        dev({ command: "music", genre: g });
+        handPick(c.catalog.genreLabels[g]);
+      });
+      b.dataset.value = g;
+      $("genres").append(b);
+    }
+    for (const v of c.catalog.vibes) {
+      const b = ui.button(c.catalog.vibeLabels[v], () => {
+        dev({ command: "music", vibe: v });
+        handPick(c.catalog.vibeLabels[v]);
+      });
+      b.dataset.value = v;
+      $("vibes").append(b);
+    }
+    range($("bpm"), $("bpm-out"), c.ranges.bpm, 1, (v) => `${v} BPM`)();
+    $("bpm").addEventListener("change", () => {
+      dev({ command: "music", bpm: Number($("bpm").value) });
+      handPick(`${$("bpm").value} BPM`);
+    });
+    onWho("music", (toManual) => {
+      if (toManual) {
+        const m = app.state.sceneState ? app.state.sceneState.music : { genre: c.catalog.genres[0], vibe: c.catalog.vibes[0], bpm: 84 };
+        dev({ command: "music", genre: m.genre, vibe: m.vibe, bpm: m.bpm });
+        ui.toast(`A mano: sigue ${c.catalog.genreLabels[m.genre]} ${c.catalog.vibeLabels[m.vibe]}. Elegí otro abajo`);
+      } else {
+        dev({ command: "music", auto: true });
+        ui.toast("Automático: la música la eligen el chat y el autopiloto");
+      }
+    });
+    $("next-track").addEventListener("click", () => {
+      api.post("/api/music", { compose: true });
+      ui.toast("Próximo tema: se está componiendo, arranca en unos segundos");
+    });
+    $("mute").addEventListener("click", () => {
+      const muted = $("mute").getAttribute("aria-pressed") !== "true";
+      dev({ command: "mute", muted });
+      $("mute").setAttribute("aria-pressed", String(muted));
+      $("mute").textContent = muted ? "Activar sonido" : "Silenciar";
+    });
+  }
+
+  // Back to a fresh lab: empty chat and activity, default audience and controls (settings stay).
+  function reset() {
+    $("lab-chat").replaceChildren();
+    seen.clear();
+    $("lab-activity").replaceChildren(el("li", "muted", "Todavía nada: tocá algo en Estelita o Playa y vida."));
+    fill(traffic.DEFAULT);
+    explainDefault();
+    for (const b of document.querySelectorAll("#presets button, #times button")) b.removeAttribute("aria-pressed");
+    for (const [id, value] of [["density", 1], ["waves", 0.5], ["hour", 12], ["temperature", 24]]) {
+      $(id).value = value;
+      $(id).dispatchEvent(new Event("input"));
+    }
+    $("speed").value = "1";
+    $("sky").selectedIndex = 0;
+    $("mute").setAttribute("aria-pressed", "false");
+    $("mute").textContent = "Silenciar";
+    renderScene();
+    ui.toast("Transmisión nueva: todo de cero (los ajustes se mantienen)");
+  }
+
+  // The scene runs only while the Laboratorio is on screen.
+  function show(on) {
+    const frame = $("lab-scene");
+    if (on && !frame.src) frame.src = app.sceneUrl();
+    if (!on && frame.src) frame.removeAttribute("src");
+    if (!on) return;
+    $("lab-chat").scrollTop = $("lab-chat").scrollHeight;
+    renderStatus();
+  }
+
+  function init(appRef) {
+    app = appRef;
+    const c = app.state.config;
+    ui.split($("lab-split"), "lab");
+    ui.tabs(document.querySelector(".tools .tabs"), "lab");
+    setupComposer();
+    setupStatusbar();
+    setupAudience();
+    setupEstelita(c);
+    setupBeach(c);
+    setupTime(c);
+    setupMusic(c);
+
+    app.on("chat", addChat);
+    app.on("history", (lines) => {
+      $("lab-chat").replaceChildren();
+      seen.clear();
+      lines.forEach(addChat);
+    });
+    app.on("activityHistory", (list) => list.forEach((a) => addActivity(a, true)));
+    app.on("activity", (a) => addActivity(a, !app.isLab()));
+    app.on("scene", renderScene);
+    app.on("visits", renderVisits);
+    app.on("crowd", renderCrowd);
+    app.on("state", () => {
+      if (app.state.crowd) renderCrowd(app.state.crowd);
+      renderVisits();
+      renderScene();
+    });
+    for (const evt of ["report", "brain", "settings", "tick"]) app.on(evt, () => app.isLab() && renderStatus());
+    app.on("reset", reset);
+  }
+
+  window.FMLab = { init, show };
+})();

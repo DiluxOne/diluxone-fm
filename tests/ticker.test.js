@@ -166,3 +166,12 @@ test("tips are short, one example in quotes, about real things to ask for", () =
   assert.ok([...seen].some((t) => t.includes("?")), "some tips suggest a question");
   assert.ok([...seen].some((t) => t.startsWith("Visitá a Estelita")), "some tips invite a visit");
 });
+
+test("Estelita greeting the audience takes the strip right away, for a few seconds", () => {
+  const s = ticker.createStrip({ start: 0, tips: () => "tip" });
+  s.round(4, "¡Estelita saluda a todos!", 1000);
+  s.visit("Estelita saluda a Ana, Leo, Caro y 9 más", 3000);
+  assert.equal(s.current(3000).text, "Estelita saluda a Ana, Leo, Caro y 9 más");
+  assert.equal(s.current(10_900).kind, "visit");
+  assert.notEqual((s.current(11_100) || {}).kind, "visit");
+});

@@ -1,11 +1,13 @@
 // npm run control: the control center in production mode, as it will run on the VM. Only the key controls:
 // status, Claude on/off and its schedule, round settings, what goes on screen, moderation and the daily usage
-// summary. No emulation and no scene commands. The chat source is YouTube's (a placeholder until iteration 3).
+// summary. No emulation and no scene commands. The chat is YouTube's (controller/youtube.ts) when its credentials
+// are set, and a placeholder that receives nothing otherwise.
 // It listens on 127.0.0.1 only; on the VM it will be reached through Cloudflare Tunnel + Access.
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createBrain } from "./brain.ts";
 import { PendingYouTubeChat } from "./chat.ts";
+import { YouTubeChat } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
@@ -40,7 +42,19 @@ const scene =
 const brain = createBrain({ promptFile: path.join(ROOT, "prompts/round.md"), schemaFile: path.join(ROOT, "schema/round.schema.json") });
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), log: console.log });
 const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
-const chat = new PendingYouTubeChat();
+// YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
+const chat =
+  env.YT_CLIENT_ID && env.YT_CLIENT_SECRET && env.YT_REFRESH_TOKEN
+    ? new YouTubeChat({
+        clientId: env.YT_CLIENT_ID,
+        clientSecret: env.YT_CLIENT_SECRET,
+        refreshToken: env.YT_REFRESH_TOKEN,
+        apiBase: env.FM_YOUTUBE_API_BASE || undefined,
+        tokenUrl: env.FM_YOUTUBE_TOKEN_URL || undefined,
+        quotaPerDay: env.YT_QUOTA_PER_DAY ? Number(env.YT_QUOTA_PER_DAY) : undefined,
+        replyReserve: () => settings.get().rounds.repliesPerDay,
+      })
+    : new PendingYouTubeChat();
 const rounds = settings.get().rounds;
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
@@ -56,9 +70,14 @@ const control = startControlServer({
   controller,
   usage,
   chat,
+  chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
+  // The chat connection's state and the day's quota, for the status tab.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
   // Where Cloudflare Access's JWT (Cf-Access-Jwt-Assertion) will be checked before anything else.
   authorize: () => true,
 });
+
+chat.on("status", () => control.push("state", control.state()));
 
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 

@@ -251,7 +251,7 @@ test("a visit by hand joins the line, plays on the beach and is counted in the s
     assert.deepEqual(scene.messages.filter((m) => m.type === "interaction").at(-1), { type: "interaction", kind: "greet", name: "Rogelio" });
     // A second one waits its turn behind the first.
     controller.addVisit("play", "Ana");
-    assert.deepEqual(controller.visits(), { now: { kind: "greet", name: "Rogelio" }, waiting: [{ kind: "play", name: "Ana" }] });
+    assert.deepEqual(controller.visits(), { now: { kind: "greet", name: "Rogelio" }, waiting: [{ kind: "play", name: "Ana" }], slots_left: 12 });
     assert.deepEqual(lines.at(-1), controller.visits());
     assert.equal(controller.addVisit("dance" as any, "Ana"), null);
     assert.equal(controller.addVisit("pet", "!!!"), null);

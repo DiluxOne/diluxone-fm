@@ -79,6 +79,20 @@ test("interaction: a known kind and a clean, short name", () => {
   assert.equal(messages.validate({ type: "interaction", kind: "treat" }), null);
 });
 
+test("interaction: a look keeps only known words; groups and crowd greetings are capped", () => {
+  const v = (m) => messages.validate({ type: "interaction", ...m });
+  assert.deepEqual(v({ kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap", skin: "dark", glasses: "yes" } }), {
+    type: "interaction", kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" },
+  });
+  assert.deepEqual(v({ kind: "greet", name: "Ana", look: { skin: "dark" } }), { type: "interaction", kind: "greet", name: "Ana" });
+  const group = v({ kind: "greet_group", people: [{ name: "A" }, { name: "B", look: { hair: "red" } }, { name: "!!" }, { name: "C" }, { name: "D" }, { name: "E" }] });
+  assert.deepEqual(group.people, [{ name: "A" }, { name: "B", look: { hair: "red" } }, { name: "C" }]);
+  assert.equal(v({ kind: "greet_group", people: [{ name: "!!" }] }), null);
+  assert.deepEqual(v({ kind: "crowd_greet", names: ["Rogelio", "Ana", "Leo", "Caro"], count: 34 }), { type: "interaction", kind: "crowd_greet", names: ["Rogelio", "Ana", "Leo"], count: 34 });
+  assert.equal(v({ kind: "crowd_greet", names: [], count: -1 }), null);
+  assert.equal(v({ kind: "hit", name: "Pablo" }), null, "only the friendly kinds exist");
+});
+
 test("track and status", () => {
   assert.deepEqual(messages.validate({ type: "track", title: "Siesta en el médano", number: 13 }), {
     type: "track",

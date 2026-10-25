@@ -25,7 +25,7 @@
 
   const inputs = {};
   const outputs = {};
-  const column = el("div", { className: "column" }, [el("h4", { textContent: "Composición" })]);
+  const column = el("div", { className: "section" }, [el("h4", { textContent: "Composición" })]);
   for (const [key, label, describe, step] of SLIDERS) {
     const input = el("input", { type: "range", id: `music-${key}`, step });
     const output = el("output");
@@ -40,15 +40,15 @@
   const model = el("select", { id: "music-model" }, [el("option", { value: "haiku", textContent: "Haiku" }), el("option", { value: "sonnet", textContent: "Sonnet" })]);
   who.addEventListener("change", () => post({ composer: who.value }));
   model.addEventListener("change", () => post({ model: model.value }));
-  const last = el("p", { className: "hint", id: "music-last" });
-  const side = el("div", { className: "column" }, [
+  const last = el("p", { className: "muted", id: "music-last" });
+  const side = el("div", { className: "section" }, [
     el("h4", { textContent: "Quién compone" }),
     el("div", { className: "field" }, [el("label", { htmlFor: who.id, textContent: "Hojas de tema" }), who]),
     el("div", { className: "field" }, [el("label", { htmlFor: model.id, textContent: "Modelo" }), model]),
-    el("div", { className: "buttons" }, [el("button", { type: "button", textContent: "Componer tema nuevo", onclick: () => post({ compose: true }) })]),
+    el("div", { className: "btn-row" }, [el("button", { type: "button", className: "btn", textContent: "Componer tema nuevo", onclick: () => post({ compose: true }) })]),
     last,
   ]);
-  root.append(el("div", { className: "split" }, [column, side]));
+  root.append(el("div", { className: "grid-2" }, [column, side]));
 
   function renderSettings(s) {
     if (!s) return;

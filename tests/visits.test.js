@@ -98,3 +98,66 @@ test("bad visits are ignored and the line is short", () => {
   assert.equal(FM.life.interaction({ kind: "greet", name: "!!" }), false);
   assert.equal(FM.life.trigger("interaction", { kind: "pet", name: "Caro" }), true);
 });
+
+test("group: they stand in a loose arc, she goes from one to the next, they leave together", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(5) });
+  const dog = FM.estelita.create({ random: seeded(6) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  FM.life.interaction({ kind: "greet_group", people: ["Rogelio", "Ana", "Leo", "Caro"].map((name) => ({ name })) });
+  const turns = new Set();
+  const states = [];
+  let closest = Infinity;
+  let worst = 0;
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    const v = life.visiting;
+    if (v && states[states.length - 1] !== v.state) states.push(v.state);
+    if (v && v.state === "with") turns.add(v.turn);
+    const people = life.entities.filter((e) => e.visit);
+    for (let a = 0; a < people.length && v && v.state === "with"; a++) {
+      for (let b = a + 1; b < people.length; b++) {
+        const ga = FM.space.toGround(people[a].x, people[a].y);
+        const gb = FM.space.toGround(people[b].x, people[b].y);
+        closest = Math.min(closest, Math.hypot(ga.X - gb.X, ga.Z - gb.Z));
+      }
+    }
+    const me = dog.info();
+    for (const p of people) {
+      const g = FM.space.toGround(p.x, p.y);
+      const h = FM.space.toGround(me.x, me.y);
+      worst = Math.max(worst, FM.space.FOOTPRINT.person + me.r - Math.hypot(g.X - h.X, g.Z - h.Z));
+    }
+  }
+  assert.deepEqual(states.slice(0, 4), ["walking", "with", "bye", "leaving"], states.join(" "));
+  assert.equal(turns.size, 4, "she visits each of them");
+  assert.ok(closest > 0.9, `with her, members stand ${closest.toFixed(2)} m apart at least`);
+  assert.ok(worst < 0.08, `overlap with her ${worst.toFixed(2)} m`);
+  assert.equal(life.visiting, null, "they all left");
+});
+
+test("crowd: she runs to the front, looks at the camera, and the strip names a few and counts the rest", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const said = [];
+  const life = FM.life.create({ random: seeded(5), announce: (text) => said.push(text) });
+  const dog = FM.estelita.create({ random: seeded(6) });
+  FM.life.setDensity(0);
+  const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  for (let i = 0; i < 30 * 40; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    life.update(1 / 30, i * FRAME, env, dog.info());
+  }
+  FM.life.interaction({ kind: "crowd_greet", names: ["Rogelio", "Ana", "Leo"], count: 34 });
+  let front = 0;
+  for (let i = 30 * 40; i < 30 * 70; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    life.update(1 / 30, i * FRAME, env, dog.info());
+    if (life.visiting && life.visiting.state === "greet") front = Math.max(front, dog.info().y);
+  }
+  assert.deepEqual(said, ["Estelita saluda a Rogelio, Ana, Leo y 34 más"]);
+  assert.ok(front > FM.life.LANE_BOTTOM - 40, `she came to the front: y ${front.toFixed(0)}`);
+  assert.equal(life.visiting, null);
+});

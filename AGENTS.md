@@ -52,6 +52,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 ## Control center
 
 - One app in two modes (`docs/SPEC.md` 4.5): production has only the key controls; development adds the emulation. Production never exposes emulation or scene commands.
+- The page has two views that never share a screen: Administración (identical in both modes) and Laboratorio (development only, all the emulation). Administración pages use one page scroll, no nested scroll boxes; tables wrap between words, paginate and keep a sticky header. Credentials are shown as present or missing, never their value.
 - Production is the default. The mode comes only from `FM_MODE` through `controller/mode.ts`: anything but exactly `development` is production. Emulation must be opted into (`npm run dev`), each entry point refuses the other mode, and the scene trusts only the controller's `hello`, never how it is embedded.
 - Claude can be switched off by hand, by schedule or by a temporary exception, to save the subscription. Off means no `claude -p` calls at all; the scene runs on its own without the "siesta" note, which is only for failures.
 - Settings live in a JSON file outside the repo, are validated on every change and apply live, without a restart. A new stream keeps them.

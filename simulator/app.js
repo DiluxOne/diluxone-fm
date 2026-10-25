@@ -1,0 +1,188 @@
+// The control center's shell: reads GET /api/config, opens the one live event stream (SSE), keeps the shared
+// state, and routes between the two views that never mix on one screen:
+// - Administración (#/inicio, #/monitor, …): what production shows, in both environments.
+// - Laboratorio (#/laboratorio): emulation, only when this process runs in development (FM_MODE).
+(function () {
+  const ui = window.FMUI;
+  const api = window.FMAPI;
+  const { $ } = ui;
+  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  const LAB = "laboratorio";
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+
+  const listeners = {};
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null };
+  let route = null;
+
+  const app = {
+    state,
+    on(event, fn) {
+      (listeners[event] = listeners[event] || []).push(fn);
+    },
+    emit(event, data) {
+      for (const fn of listeners[event] || []) fn(data);
+    },
+    isLab: () => route === LAB,
+    sceneUrl() {
+      const host = location.hostname;
+      return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}`;
+    },
+    brainLine(b) {
+      if (!b) return "…";
+      if (b.reason === "manual") return "Claude apagado (a mano)";
+      const until = b.until ? ` ${ui.untilLabel(b.until)}` : "";
+      if (b.reason === "override") return `${b.on ? "Claude prendido" : "Claude apagado"} (excepción)${until}`;
+      if (b.reason === "schedule") return `${b.on ? "Claude prendido" : "Claude apagado"} (horario)${until}`;
+      return "Claude prendido";
+    },
+  };
+
+  function applyState(s) {
+    for (const key of ["settings", "brain", "visits", "health", "crowd"]) if (s[key] !== undefined) state[key] = s[key];
+    if (s.sceneState) state.sceneState = s.sceneState;
+    if (s.brainDown !== undefined) state.brainDown = s.brainDown;
+  }
+
+  // ---- routing -------------------------------------------------------------------------------------------
+  function go() {
+    let page = location.hash.replace(/^#\/?/, "") || "inicio";
+    if (page === LAB && !state.dev) page = "inicio"; // production has no Laboratorio
+    if (page !== LAB && !PAGES.includes(page)) page = "inicio";
+    if (`#/${page}` !== location.hash) history.replaceState(null, "", `#/${page}`);
+    const changed = page !== route;
+    const previous = route;
+    route = page;
+    const lab = page === LAB;
+    $("admin").hidden = lab;
+    if (state.dev) $("lab").hidden = !lab;
+    for (const a of document.querySelectorAll("#view-switch a")) {
+      if ((a.dataset.view === "lab") === lab) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+    document.title = `${TITLES[page]} · DiluxOne FM (${state.dev ? "desarrollo" : "producción"})`;
+    if (state.dev) window.FMLab.show(lab);
+    if (!lab) window.FMAdmin.show(page);
+    closeMenu();
+    if (changed && previous) {
+      window.scrollTo(0, 0);
+      if (!lab) $("content").focus({ preventScroll: true });
+    }
+  }
+
+  // ---- narrow screens: the sidebar slides in ----------------------------------------------------------------
+  function closeMenu() {
+    $("sidebar").classList.remove("open");
+    $("menu-toggle").setAttribute("aria-expanded", "false");
+  }
+  $("menu-toggle").addEventListener("click", () => {
+    const open = !$("sidebar").classList.contains("open");
+    $("sidebar").classList.toggle("open", open);
+    $("menu-toggle").setAttribute("aria-expanded", String(open));
+    if (open) $("sidebar").querySelector("a").focus();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+  });
+
+  // ---- environment ---------------------------------------------------------------------------------------
+  function setupEnvironment() {
+    document.body.classList.add(state.dev ? "env-dev" : "env-prod");
+    const tag = $("env-tag");
+    if (state.dev) {
+      tag.textContent = "DESARROLLO";
+      tag.title = "Este proceso corre con FM_MODE=development (npm run dev)";
+      $("view-switch").hidden = false;
+    } else {
+      tag.textContent = "🔒 PRODUCCIÓN";
+      tag.title = "Este proceso corre en producción (npm run control): sin laboratorio ni emulación";
+      $("lab").remove(); // nothing of the emulation stays in a production page
+    }
+  }
+
+  // ---- startup and live events -----------------------------------------------------------------------------
+  function listen() {
+    const events = new EventSource("/api/events");
+    const on = (name, fn) => events.addEventListener(name, (e) => fn(e.data ? JSON.parse(e.data) : {}));
+    on("hello", (data) => {
+      applyState(data);
+      state.nextAt = data.next;
+      state.usage = data.usage;
+      api.forget();
+      data.reports.forEach((r) => api.remember(r));
+      state.lastReport = data.reports.at(-1) || null;
+      app.emit("history", data.history);
+      if (state.dev) app.emit("activityHistory", data.activity);
+      for (const evt of ["settings", "brain", "usage", "state", "scene", "visits"]) app.emit(evt);
+    });
+    on("chat", (m) => app.emit("chat", m));
+    on("report", (r) => {
+      api.remember(r);
+      state.lastReport = r;
+      app.emit("report", r);
+    });
+    on("running", () => {
+      state.running = true;
+      app.emit("tick");
+    });
+    on("next", (d) => {
+      state.running = false;
+      state.nextAt = d.at;
+      app.emit("tick");
+    });
+    on("settings", (d) => {
+      state.settings = d.settings;
+      state.brain = d.brain;
+      app.emit("settings");
+    });
+    on("brain", (b) => {
+      state.brain = b;
+      app.emit("brain");
+    });
+    on("usage", (u) => {
+      state.usage = u;
+      app.emit("usage");
+    });
+    on("state", (s) => {
+      applyState(s);
+      app.emit("state");
+    });
+    on("visits", (v) => {
+      state.visits = v;
+      app.emit("visits");
+    });
+    on("scene", (s) => {
+      state.sceneState = s;
+      app.emit("scene");
+    });
+    if (state.dev) {
+      on("crowd", (c) => {
+        state.crowd = c;
+        app.emit("crowd", c);
+      });
+      on("activity", (a) => app.emit("activity", a));
+      on("reset", (data) => {
+        api.forget();
+        state.lastReport = null;
+        state.running = false;
+        state.nextAt = data.next;
+        state.sceneState = null;
+        applyState(data);
+        app.emit("reset");
+      });
+    }
+  }
+
+  api.config().then((c) => {
+    state.config = c;
+    state.dev = c.mode === "development";
+    state.usage = c.usage;
+    applyState(c);
+    setupEnvironment();
+    window.FMAdmin.init(app);
+    if (state.dev) window.FMLab.init(app);
+    window.addEventListener("hashchange", go);
+    go();
+    listen();
+    setInterval(() => app.emit("tick"), 1000);
+  });
+})();

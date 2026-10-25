@@ -28,7 +28,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
-| Chat | YouTube Data API v3: `liveChatMessages.streamList` to read, `liveChatMessages.insert` to reply |
+| Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
 Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and IP US$ 6). Claude stays within the subscription.
@@ -45,7 +45,7 @@ Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
 │  ROUNDS (every 180 s if there was chat)                                │
-│  YouTube chat ──streamList──> controller/                              │
+│  YouTube chat ──list (paced)──> controller/                            │
 │     filter → round → claude -p (no tools) → validation                 │
 │        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
@@ -167,7 +167,14 @@ systemd services of the `diluxone` user (with `loginctl enable-linger`), all wit
 
 Node.js 20+ with TypeScript. Modules:
 
-- `chat.ts`: reads the chat with `liveChatMessages.streamList`. If the library does not offer it, use `liveChatMessages.list` honoring `pollingIntervalMillis` and watching the quota. Resolves the `liveChatId` with `liveBroadcasts.list` (`mine=true`, active broadcast).
+- `youtube.ts`: the YouTube chat source and sink.
+  - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
+  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`).
+  - Reads with `liveChatMessages.list`, following `nextPageToken` and honoring `pollingIntervalMillis`. The first page after connecting is the backlog and never votes, and the bot's own messages are skipped.
+  - Replies with `liveChatMessages.insert`.
+  - Quota costs 1 (broadcasts list), 5 (chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. The day's replies (`repliesPerDay`) are reserved first and polling is paced so the remaining list calls fit until the reset. With the default quota that is about one poll every 3.6 minutes: enough for 3-minute rounds, but a viewer can wait one extra round. Faster reading needs a quota increase from Google or `streamList`, whose wire format the REST docs do not specify.
+  - On `quotaExceeded` it waits for the reset. When the chat ends (`liveChatEnded`, `offlineAt`) it looks for the next broadcast every 5 minutes. Other errors back off from 2 s to 5 minutes.
+  - `FM_YOUTUBE_API_BASE` and `FM_YOUTUBE_TOKEN_URL` point it at the fake YouTube in `tests/fake-youtube/`.
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
@@ -186,7 +193,7 @@ Node.js 20+ with TypeScript. Modules:
 - `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour: 6 to 12 `bossa`/`lofi` `chill` at 78 bpm; 12 to 18:30 `cumbia`/`reggae` `upbeat` at 94; 18:30 to 20:30 `jazz`/`bossa` `chill` at 82; the rest `lofi`/`electronic` `night` at 72. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
-- `chat.ts`: the chat source and reply sink interfaces. YouTube plugs in here; the simulator (section 4.5) is the other implementation.
+- `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `composer.ts` and `music-settings.ts`: Claude as composer (section 5.1) and its settings.
 - `controller.ts`: wires a chat source, the rounds, the WebSocket, the round timer and the tracks (a sheet at start, every `trackMinutes`, on a genre or vibe change from a round; one JSON log line per composition with its source, duration, tokens and cost).
 - Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
@@ -200,6 +207,7 @@ YT_STREAM_KEY=
 YT_CLIENT_ID=
 YT_CLIENT_SECRET=
 YT_REFRESH_TOKEN=
+YT_QUOTA_PER_DAY=10000
 ROUND_SECONDS=180
 ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
@@ -216,7 +224,7 @@ FM_SPAWN_SCENE=0
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
 - **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached later through Cloudflare Tunnel + Access (the server's `authorize` hook is where the Access JWT check goes). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
-- **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the production tabs plus the emulation tabs, an emulated chat and the scene's activity feed. Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
+- **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
 
@@ -244,17 +252,44 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 
 Distinct authors are counted in memory and only the count is written, so after a restart someone who writes again may be counted twice. Measured usage: a 2-message round reads about 5k tokens (half from cache) and writes about 1.4k (≈ US$ 0.0012 API-equivalent, 7 s); 300 messages, 7k and 2.3k (≈ US$ 0.0021, 11 s).
 
-**Tabs:** Estado (last round in detail, the visit line (who is on the beach, who waits) and the history; in development also the activity feed) · Claude (switch, overrides, schedule editor, round settings, today's usage; in development also "Simular caída de Claude") · En pantalla · Moderación · Resumen (today in four cards, the top requests and the minutes per genre and vibe as bars, and the last 7 days). Development adds, after "Emular": Audiencia · Estelita · Playa y vida · Hora y clima · Música.
+**Page structure** (`simulator/index.html`, `styles.css`, `ui.js`, `api.js`, `app.js`, `admin.js`, `lab.js`). A top bar with the brand and the environment: production shows a locked red **PRODUCCIÓN**; development shows **DESARROLLO** and a switch between two views that never share a screen:
 
-The development mode, in detail:
+- **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
+  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, next round) and an optional live preview that opens Monitor.
+  - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open.
+  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: subscription or API (pay per use), a plain explanation of each, whether each credential is present on the server (never its value) and a confirm step before switching.
+  - **En pantalla**, **Moderación** (blocked authors and words, strikes).
+  - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
+  - **Registros:** the round history with date and outcome filters, pagination, and a drawer with what Claude received and decided.
+  - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
+  - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
+  - **Configuración:** general data and retention.
+- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
-- **Chat (right column):** only what YouTube would show: viewers' messages and the bot's one reply per round, plus a box to write as anyone. No debug in it.
-- **Round status (under the video, always visible):** next round countdown, badges for Claude on/off and why, autopilot, and who controls Estelita, the music and the clock; "Ronda ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the activity feed, the audience emulator, the controller (`controller.reset()`: a new round runner from round 1, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, real weather; the control center's settings are kept) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, nothing held by hand, the autopilot's choice for the hour). Under it, one line with the latest activity.
+Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, and fully usable by keyboard with a visible focus ring.
+
+**History APIs** (served by the data store; `simulator/api.js` falls back to a stub, flagged on the page, while a route answers 404):
+
+| Route | Answer |
+|---|---|
+| `GET /api/rounds?from&to&outcome&q&page&pageSize` | `{ items: RoundRecord[], total, page, pageSize }`; `RoundRecord`: `{ id, at, round, skipped, mode, messages, valid, filtered, greetings, brainMs, outputTokens, costUsd, screen, chatReply, input, decision, errors }` |
+| `GET /api/security?from&to&type&severity&q&page&pageSize`, `GET /api/security.csv?…` | `{ items: [{ id, at, type, severity: "info" \| "warn" \| "high", actor, message, details }], total, page, pageSize }` |
+| `GET /api/stats?from&to`, `GET /api/stats.csv?…` | `{ from, to, days: DayStats[], totals, top: [{ label, votes }] }` |
+| `GET /api/costs?from&to`, `GET /api/costs.csv?…` | `{ days: [{ date, claude: { rounds_usd, composer_usd, tokens: { in, out, cache_read, cache_write }, equivalent_usd, limit_warnings }, infra_usd, total_usd, hours_on_air }], month_to_date_usd, projected_month_usd, budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing }` |
+| `POST /api/costs/budgets` | `{ daily_usd, monthly_usd, stop_brain_at_budget }` |
+| `GET /api/account`, `POST /api/account` | `{ billing: "subscription" \| "api", credentials: { subscription: { present, name }, api: { present, name } } }`; the POST takes `{ billing, confirm: true }` |
+
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }` for Inicio. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+
+The Laboratorio, in detail:
+
+- **Chat (next to the video):** only what YouTube would show: viewers' messages and the bot's one reply per round, plus a box to write as anyone. No debug in it.
+- **Round status (under the video):** next round countdown, badges for Claude on/off and why, autopilot, and who controls Estelita, the music and the clock; "Ronda ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the activity feed, the audience emulator, the controller (`controller.reset()`: a new round runner from round 1, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, real weather; the control center's settings are kept) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, nothing held by hand, the autopilot's choice for the hour). Under it, the activity feed, latest first.
 - **Feedback on every control:** each button says what it does and where it shows, shows a short busy state ("Ladrar…", "Entrando…"), and a toast confirms it. The scene reports back, only in dev mode, `{ "type": "activity", "kind", "text" }` lines from `scene/activity.js` ("Pasa un perro suelto (labrador) →", "Una persona acaricia a Estelita", "Estelita ladró", "Estelita está dormida: no ladra") and `{ "type": "scene_state", ... }` with who controls what; the controller validates them (`controller/scene-report.ts`) and the page shows them in the activity feed and the badges.
-- **Visits by hand** (Estelita tab): a name and one of the four kinds (Saludar, Jugar, Darle un premio, Acariciar) join the same line as the chat's visits (`POST /api/visit`, `controller.addVisit`, development only), one at a time on the beach. The audience emulator has "Piden visitar a Estelita" in its mix and a "Quieren visitarla" preset: viewers ask with their own first names, in Spanish, English and Portuguese. Each step of a visit shows in the activity feed ("Rogelio entra a la playa para jugar con ella", "Estelita le trae la pelota a Rogelio").
+- **Visits by hand** (Estelita y visitas): a name and one of the four kinds (Saludar, Jugar, Darle un premio, Acariciar) join the same line as the chat's visits (`POST /api/visit`, `controller.addVisit`, development only), one at a time on the beach. The audience emulator has "Piden visitar a Estelita" in its mix and a "Quieren visitarla" preset: viewers ask with their own first names, in Spanish, English and Portuguese. Each step of a visit shows in the activity feed ("Rogelio entra a la playa para jugar con ella", "Estelita le trae la pelota a Rogelio").
 - **Manual or automatic:** an Estelita state or music chosen in the dev center holds "a mano": neither the rounds nor the autopilot override it until "Automático" (the `estelita_state` command with `"auto"`, the `music` command with `auto: true`). The clock shows whether it is real or forced. Production offers none of this.
 - **Emular audiencia:** fake viewers writing in the chat, generated by `simulator/traffic.js` (seeded) and posted by `controller/crowd.ts`: number of viewers (1–2000), one batch (everyone writes once) or a stream (messages per minute for some minutes, or until stopped), the mix of what they write (music requests, Estelita/beach requests, questions, chatter and greetings, spam with links, manipulation attempts), languages (es/en/pt) and opinion (most agree, split, exact tie cumbia vs reggae). Presets fill the form ("Tarde tranquila", "Hora pico", "Viral", "Ataque de spam", "Empate cumbia vs reggae", "Todos preguntan"); live counters show messages sent, per minute and distinct authors.
-- **Simular caída de Claude** (Claude tab): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
+- **Simular caída de Claude** (status bar): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
 - **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM, next track and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), "Componer tema nuevo" (also behind "Próximo tema") and the last composition with its source, seconds, tokens and cost.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
@@ -313,13 +348,13 @@ Once per track the controller runs the same headless Claude Code, with the same 
 }
 ```
 
-The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"interactions": { "waiting": [names in line], "last_author": "@..." | null }` so the reply can say who comes next and the same viewer never gets two visits in a row.
+The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"visits": { "tier", "requesters", "now": { kind, name } | null, "waiting": [{ kind, name }], "slots_left", "last_author" }` so the reply describes the line as it is (who is with her now, who comes next), never promises a turn when it is full, and the same viewer never gets two visits in a row.
 
 `messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
 
 ### 6.2 Output (`schema/round.schema.json`)
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 2 viewer visits `{ kind: greet | play | treat | pet, author, name }`; a pick is kept only if its author is in the round and did not have the last visit, one per author, with a name of letters and spaces only (≤ 20, else the handle without @) (`validateInteractions`). Kept visits wait in a FIFO line of at most 6 (oldest dropped) and go to the scene one at a time as `{ type: "interaction", kind, name }`, at least 30 s apart (`controller/interactions.ts`); the scene plays them in `scene/life.js` (someone walks in with a tiny name tag, greets, plays fetch, gives a treat or rubs her belly, and leaves; a visit wakes her up).
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). The brain only fills names and looks: the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list.
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 

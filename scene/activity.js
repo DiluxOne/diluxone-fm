@@ -55,6 +55,15 @@
       case "clock":
         return e.hour === null ? "Reloj: hora real" : `Reloj: forzado a las ${Math.floor(e.hour)}:${e.hour % 1 ? "30" : "00"}${e.speed > 1 ? ` (×${e.speed})` : ""}`;
       case "visit": {
+        // A group or the whole audience: a few steps of their own.
+        if (e.visit === "greet_group") {
+          const group = { queued: `${e.name} están en la fila para saludarla juntos`, arriving: `${e.name} entran juntos a saludarla`, with: "Estelita va de uno a otro", bye: `${e.name} se despiden de Estelita` };
+          return group[e.phase] || "";
+        }
+        if (e.visit === "crowd_greet") {
+          const crowd = { queued: "Toda la tribuna quiere saludarla", arriving: "Estelita corre a saludar a la tribuna", greet: e.name };
+          return crowd[e.phase] || "";
+        }
         // A viewer's visit (greet, play, treat, pet), step by step; quiet steps say nothing.
         const what = VISIT_WHAT[e.visit] || "visitar a Estelita";
         const steps = {

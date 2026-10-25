@@ -1068,8 +1068,8 @@
         goal = { at: [interest.spot[0], interest.spot[1]], face: Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]), gait: "trot", still: "sit" };
       } else if (interest && interest.kind === "visit") {
         // The beach says where to be, how to get there and how to wait: sit for a treat, lie down for a belly
-        // rub, run after the ball. She faces the visitor unless she is chasing.
-        const face = interest.face === null ? null : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
+        // rub, run after the ball. She faces the visitor unless she is chasing (or the beach gives a facing).
+        const face = interest.face === null ? null : typeof interest.face === "number" ? interest.face : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
         goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;

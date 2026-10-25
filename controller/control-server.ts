@@ -32,6 +32,7 @@ export type ControlServerOptions = {
   controller: Controller;
   usage: UsageLog;
   chat?: EventEmitter; // "message" and "reply" events, for the chat column
+  chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
   routes?: (route: string, req: http.IncomingMessage, helpers: Helpers) => Promise<boolean>;
@@ -45,14 +46,18 @@ const ACTIVITY = 60;
 const USAGE_DAYS = 7;
 const TOP_REQUESTS = 10;
 const USAGE_PUSH_MS = 60_000;
-const STATIC: Record<string, string> = {
-  "/": "simulator/index.html",
-  "/simulator.js": "simulator/simulator.js",
-  "/simulator.css": "simulator/simulator.css",
-  "/traffic.js": "simulator/traffic.js",
-  "/music-controls.js": "simulator/music-controls.js",
-};
+// The page: simulator/index.html at "/", and its scripts and styles by plain file name (no folders, no dots
+// beyond the extension), so nothing else in the repo can be reached.
+const PAGE_DIR = "simulator";
+const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+function staticFile(pathname: string): string | null {
+  if (pathname === "/") return path.join(ROOT, PAGE_DIR, "index.html");
+  const match = ASSET.exec(pathname);
+  if (!match) return null;
+  const file = path.join(ROOT, PAGE_DIR, match[1]);
+  return fs.existsSync(file) ? file : null;
+}
 
 export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Record<string, any>> {
   return new Promise((resolve) => {
@@ -98,6 +103,8 @@ export function startControlServer(o: ControlServerOptions) {
     settings: controller.store.get(),
     brain: controller.brainStatus(),
     visits: controller.visits(),
+    // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false } },
     sceneState,
     ...(o.extraState?.() || {}),
   });
@@ -148,8 +155,8 @@ export function startControlServer(o: ControlServerOptions) {
     const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
     const route = `${req.method} ${url.pathname}`;
 
-    if (req.method === "GET" && STATIC[url.pathname]) {
-      const file = path.join(ROOT, STATIC[url.pathname]);
+    const file = req.method === "GET" ? staticFile(url.pathname) : null;
+    if (file) {
       res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": "no-cache" });
       res.end(fs.readFileSync(file));
       return;
