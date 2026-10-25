@@ -1,0 +1,131 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { openSimulator, settle } = require("./helpers/simulator-page");
+
+const ITEMS = [
+  { id: "ai", kind: "ai", enabled: true, texts: ["Música creada por una IA"], everySec: 300, showSec: 8 },
+  { id: "tips", kind: "tips", enabled: true, texts: ["Escribí cumbia", "Escribí olas"], everySec: 90, showSec: 10 },
+  { id: "custom-1", kind: "custom", enabled: false, texts: ["Hola"], everySec: 45, showSec: 5 },
+];
+const DEFAULTS = [{ id: "ai", kind: "ai", enabled: true, texts: ["Aviso de fábrica"], everySec: 600, showSec: 8 }];
+
+async function open(post = (body) => ({ settings: { screenMessages: { items: body.screenMessages.items } } })) {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js"], routes: { "POST /api/settings": (u, i, body) => post(body) } });
+  const handlers = {};
+  const app = {
+    state: { settings: { screenMessages: { items: structuredClone(ITEMS) } }, screenMessageDefaults: { items: DEFAULTS } },
+    on: (event, fn) => (handlers[event] = fn),
+  };
+  p.window.FMScreenMessages.init(app);
+  return { ...p, app, handlers };
+}
+const card = (p, id) => p.document.querySelector(`[data-msg-id="${id}"]`);
+const field = (p, id, name) => card(p, id).querySelector(`[data-field="${name}"]`);
+const saved = (p) => p.calls.filter((c) => c.url === "/api/settings");
+
+test("each message becomes a card: toggle, text, and the every/stay times in the unit that fits", async () => {
+  const p = await open();
+  assert.equal(p.$("sm-list").children.length, 3);
+  assert.equal(field(p, "ai", "enabled").checked, true);
+  assert.equal(field(p, "custom-1", "enabled").checked, false);
+  assert.equal(field(p, "ai", "text").value, "Música creada por una IA");
+  assert.equal(field(p, "ai", "text").maxLength, 90);
+  assert.equal(field(p, "tips", "text").value, "Escribí cumbia\nEscribí olas");
+  assert.equal(field(p, "tips", "text").tagName, "TEXTAREA");
+  // 300 s is 5 minutes, 8 s stays in seconds
+  assert.equal(field(p, "ai", "everySec").value, "5");
+  assert.equal(field(p, "ai", "everySec-unit").value, "min");
+  assert.equal(field(p, "ai", "showSec").value, "8");
+  assert.equal(field(p, "ai", "showSec-unit").value, "s");
+  assert.equal(field(p, "custom-1", "everySec").value, "45");
+  assert.equal(card(p, "custom-1").querySelector('[data-action="delete"]') !== null, true);
+  assert.equal(card(p, "ai").querySelector('[data-action="delete"]'), null, "only your own messages can be deleted");
+  assert.match(card(p, "tips").textContent, /Un consejo por vez/);
+  assert.equal(p.$("sm-saved").textContent, "");
+});
+
+test("editing marks unsaved changes and Guardar sends the draft with the edited values", async () => {
+  const p = await open();
+  p.type(field(p, "ai", "text"), "Aviso nuevo");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.type(field(p, "tips", "text"), " uno \n\n dos ");
+  p.type(field(p, "ai", "everySec"), "2");
+  p.type(field(p, "ai", "showSec"), "12.4");
+  const toggle = field(p, "custom-1", "enabled");
+  toggle.checked = true;
+  p.fire(toggle, "change");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(saved(p).length, 1);
+  const items = saved(p)[0].body.screenMessages.items;
+  assert.deepEqual(items.map((i) => [i.id, i.enabled, i.texts, i.everySec, i.showSec]), [
+    ["ai", true, ["Aviso nuevo"], 120, 12],
+    ["tips", true, ["uno", "dos"], 90, 10],
+    ["custom-1", true, ["Hola"], 45, 5],
+  ]);
+  assert.match(p.$("sm-saved").textContent, /^Guardado a las \d\d:\d\d\.$/);
+  assert.equal(p.document.querySelector("#toasts .toast").textContent, "Mensajes en pantalla guardados");
+});
+
+test("changing the unit shows the same duration in the other unit and keeps it for the next draw", async () => {
+  const p = await open();
+  const unit = field(p, "ai", "everySec-unit");
+  p.type(unit, "s", "change");
+  assert.equal(field(p, "ai", "everySec").value, "300");
+  p.type(field(p, "ai", "everySec"), "301"); // 301 s is not whole minutes; the user's chosen unit stays
+  p.click(p.$("sm-add")); // redraws all cards
+  assert.equal(field(p, "ai", "everySec-unit").value, "s");
+  assert.equal(field(p, "ai", "everySec").value, "301");
+  p.type(field(p, "ai", "everySec-unit"), "min", "change");
+  assert.equal(field(p, "ai", "everySec").value, String(301 / 60));
+});
+
+test("Agregar adds an empty own message, focuses its text and stops at the limit; Borrar removes it", async () => {
+  const p = await open();
+  p.reveal(p.$("sm-list"));
+  p.click(p.$("sm-add"));
+  assert.equal(p.$("sm-list").children.length, 4);
+  const added = p.$("sm-list").lastChild;
+  assert.match(added.dataset.msgId, /^custom-/);
+  assert.equal(added.querySelector('[data-field="text"]').value, "");
+  assert.equal(p.document.activeElement, added.querySelector('[data-field="text"]'));
+  assert.equal(added.querySelector('[data-field="everySec"]').value, "10");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.click(added.querySelector('[data-action="delete"]'));
+  assert.equal(p.$("sm-list").children.length, 3);
+  for (let i = 0; i < 30; i++) p.$("sm-add").click(); // the native click skips a disabled button
+  assert.equal(p.$("sm-list").children.length, 30);
+  assert.equal(p.$("sm-add").disabled, true);
+});
+
+test("a rejected save keeps the draft and the warning; a live settings event does not overwrite edits", async () => {
+  const p = await open(() => ({ status: 400, body: { error: "texto largo" } }));
+  p.type(field(p, "ai", "text"), "x".repeat(10));
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(p.document.querySelector("#toasts .toast").textContent, "No se pudo: texto largo");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  p.app.state.settings.screenMessages.items[0].texts = ["del servidor"];
+  p.handlers.settings();
+  assert.equal(field(p, "ai", "text").value, "xxxxxxxxxx");
+});
+
+test("without edits, a settings event from the server redraws the cards", async () => {
+  const p = await open();
+  p.app.state.settings.screenMessages.items[0].texts = ["del servidor"];
+  p.handlers.settings();
+  assert.equal(field(p, "ai", "text").value, "del servidor");
+});
+
+test("Restaurar asks first; confirmed, it saves the factory messages and clears the remembered units", async () => {
+  const p = await open();
+  p.window.confirm = () => false;
+  p.click(p.$("sm-reset"));
+  assert.equal(saved(p).length, 0);
+  p.window.confirm = () => true;
+  p.click(p.$("sm-reset"));
+  await settle();
+  assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
+  assert.equal(p.$("sm-list").children.length, 1);
+  assert.equal(field(p, "ai", "text").value, "Aviso de fábrica");
+});
