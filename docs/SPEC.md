@@ -28,7 +28,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
-| Chat | YouTube Data API v3: `liveChatMessages.streamList` to read, `liveChatMessages.insert` to reply |
+| Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
 Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and IP US$ 6). Claude stays within the subscription.
@@ -45,7 +45,7 @@ Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
 │  ROUNDS (every 180 s if there was chat)                                │
-│  YouTube chat ──streamList──> controller/                              │
+│  YouTube chat ──list (paced)──> controller/                            │
 │     filter → round → claude -p (no tools) → validation                 │
 │        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
@@ -164,7 +164,14 @@ systemd services of the `diluxone` user (with `loginctl enable-linger`), all wit
 
 Node.js 20+ with TypeScript. Modules:
 
-- `chat.ts`: reads the chat with `liveChatMessages.streamList`. If the library does not offer it, use `liveChatMessages.list` honoring `pollingIntervalMillis` and watching the quota. Resolves the `liveChatId` with `liveBroadcasts.list` (`mine=true`, active broadcast).
+- `youtube.ts`: the YouTube chat source and sink.
+  - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
+  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`).
+  - Reads with `liveChatMessages.list`, following `nextPageToken` and honoring `pollingIntervalMillis`. The first page after connecting is the backlog and never votes, and the bot's own messages are skipped.
+  - Replies with `liveChatMessages.insert`.
+  - Quota costs 1 (broadcasts list), 5 (chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. The day's replies (`repliesPerDay`) are reserved first and polling is paced so the remaining list calls fit until the reset. With the default quota that is about one poll every 3.6 minutes: enough for 3-minute rounds, but a viewer can wait one extra round. Faster reading needs a quota increase from Google or `streamList`, whose wire format the REST docs do not specify.
+  - On `quotaExceeded` it waits for the reset. When the chat ends (`liveChatEnded`, `offlineAt`) it looks for the next broadcast every 5 minutes. Other errors back off from 2 s to 5 minutes.
+  - `FM_YOUTUBE_API_BASE` and `FM_YOUTUBE_TOKEN_URL` point it at the fake YouTube in `tests/fake-youtube/`.
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
@@ -183,7 +190,7 @@ Node.js 20+ with TypeScript. Modules:
 - `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour: 6 to 12 `bossa`/`lofi` `chill` at 78 bpm; 12 to 18:30 `cumbia`/`reggae` `upbeat` at 94; 18:30 to 20:30 `jazz`/`bossa` `chill` at 82; the rest `lofi`/`electronic` `night` at 72. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
-- `chat.ts`: the chat source and reply sink interfaces. YouTube plugs in here; the simulator (section 4.5) is the other implementation.
+- `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `controller.ts`: wires a chat source, the rounds, the WebSocket and the round timer.
 - Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
@@ -196,6 +203,7 @@ YT_STREAM_KEY=
 YT_CLIENT_ID=
 YT_CLIENT_SECRET=
 YT_REFRESH_TOKEN=
+YT_QUOTA_PER_DAY=10000
 ROUND_SECONDS=180
 ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
