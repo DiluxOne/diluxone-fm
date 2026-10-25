@@ -7,12 +7,12 @@
 
   const REASONS = { link: "link", manipulation: "intento de manipular a Claude", repeat: "repetido (un voto por persona)", empty: "vacío", blocked: "bloqueado" };
   const MIX_LABELS = {
-    music: "Pedidos de música",
-    scene: "Pedidos de Estelita y la playa",
+    music: "Piden música",
+    scene: "Piden cosas a Estelita",
     questions: "Preguntas",
     chatter: "Charla y saludos",
     spam: "Spam con links",
-    injection: "Intentos de manipular a Claude",
+    injection: "Quieren manipular a Claude",
   };
   const LANG_LABELS = { es: "Español", en: "Inglés", pt: "Portugués" };
   const ACTION_LABELS = {
@@ -77,6 +77,42 @@
     input.addEventListener("input", sync);
     return sync;
   }
+
+  // ---- tabs --------------------------------------------------------------------------------------------
+
+  // One settings tab at a time, so the page fits a laptop screen; the last one is remembered.
+  const TAB_KEY = "diluxone-fm.dev-tab";
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  function selectTab(tab, focus) {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute("aria-controls")).hidden = !on;
+    }
+    if (focus) tab.focus();
+    try {
+      localStorage.setItem(TAB_KEY, tab.id);
+    } catch {
+      // Storage blocked: the page still works, it just won't remember the tab.
+    }
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener("click", () => selectTab(t));
+    t.addEventListener("keydown", (e) => {
+      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      selectTab(tabs[(next + tabs.length) % tabs.length], true);
+    });
+  });
+  let savedTab = null;
+  try {
+    savedTab = localStorage.getItem(TAB_KEY);
+  } catch {
+    savedTab = null;
+  }
+  selectTab(tabs.find((t) => t.id === savedTab) || tabs[0]);
 
   // ---- chat (only what YouTube shows) -----------------------------------------------------------------
 
@@ -185,12 +221,14 @@
     });
   }
 
+  // Presets fill the form; the chosen one's description replaces the explanation line.
   for (const p of traffic.PRESETS) {
-    const b = button("", () => {
+    const b = button(p.label, () => {
       fill(p.config);
       press($("presets"), b);
-    });
-    b.append(el("b", "", p.label), el("span", "", p.hint));
+      const explain = $("audience-explain");
+      explain.replaceChildren(el("b", "", `${p.label}: `), document.createTextNode(`${p.hint}. Ajustá lo que quieras y tocá Empezar.`));
+    }, p.hint);
     $("presets").append(b);
   }
   fill(traffic.DEFAULT);
@@ -212,6 +250,61 @@
   // ---- Claude and rounds card --------------------------------------------------------------------------
 
   $("round-now").addEventListener("click", () => post("/api/round-now"));
+
+  // "Empezar transmisión nueva" asks once more before wiping everything.
+  let resetTimer = 0;
+  $("reset").addEventListener("click", () => {
+    const b = $("reset");
+    if (b.dataset.confirm !== "1") {
+      b.dataset.confirm = "1";
+      b.textContent = "¿Seguro? Tocá de nuevo para borrar todo";
+      resetTimer = setTimeout(() => {
+        b.dataset.confirm = "";
+        b.textContent = "Empezar transmisión nueva";
+      }, 5000);
+      return;
+    }
+    clearTimeout(resetTimer);
+    b.dataset.confirm = "";
+    b.textContent = "Empezar transmisión nueva";
+    post("/api/reset");
+  });
+
+  // Back to a fresh page: empty chat and rounds, default audience and dev controls.
+  function resetPage(data) {
+    $("messages").replaceChildren();
+    seen.clear();
+    $("history").replaceChildren();
+    lastReport = null;
+    running = false;
+    nextAt = data.next;
+    $("last-summary").textContent = "Todavía no hubo rondas.";
+    for (const id of ["groups", "filtered"]) $(id).replaceChildren(el("li", "muted", "—"));
+    $("input").textContent = "—";
+    $("decision").textContent = "—";
+    fill(traffic.DEFAULT);
+    $("audience-explain").replaceChildren(
+      document.createTextNode("Simula gente escribiendo en el chat de YouTube, como pasaría en vivo. Elegí un ejemplo o armá tu audiencia y tocá "),
+      el("b", "", "Empezar"),
+      document.createTextNode("."),
+    );
+    for (const group of document.querySelectorAll(".presets, .buttons")) {
+      for (const b of group.querySelectorAll('button[aria-pressed]')) b.removeAttribute("aria-pressed");
+    }
+    for (const [id, value] of [["density", 1], ["waves", 0.5], ["hour", 12], ["temperature", 24]]) {
+      $(id).value = value;
+      $(id).dispatchEvent(new Event("input"));
+    }
+    $("speed").value = "1";
+    $("sky").selectedIndex = 0;
+    if (config) {
+      $("bpm").value = 84;
+      $("bpm").dispatchEvent(new Event("input"));
+    }
+    $("mute").setAttribute("aria-pressed", "false");
+    $("mute").textContent = "Silenciar";
+    renderState(data);
+  }
   $("round-seconds").addEventListener("change", (e) => post("/api/rounds", { roundSeconds: Number(e.target.value) }));
   $("max-per-hour").addEventListener("change", (e) => post("/api/rounds", { maxPerHour: Number(e.target.value) }));
   $("brain-down").addEventListener("click", () => post("/api/brain", { down: !brainDown }));
@@ -387,6 +480,7 @@
     });
     events.addEventListener("state", (e) => renderState(JSON.parse(e.data)));
     events.addEventListener("crowd", (e) => renderCrowd(JSON.parse(e.data)));
+    events.addEventListener("reset", (e) => resetPage(JSON.parse(e.data)));
   });
 
   setInterval(renderStatus, 500);

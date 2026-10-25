@@ -51,3 +51,71 @@ test("dev controls: weather override, round settings and messages to the scene",
     controller.close();
   }
 });
+
+test("reset: a fresh stream, as if the controller had just started", async () => {
+  const chat = new SimulatedChat();
+  let fail = false;
+  const replies: string[] = [];
+  chat.on("reply", (m) => replies.push(m.text));
+  const decide = async (input: any) =>
+    fail
+      ? { ok: false as const, error: "down", usageLimit: false, durationMs: 0 }
+      : {
+          ok: true as const,
+          durationMs: 1,
+          decision: {
+            round: input.round,
+            groups: [{ request: "más olas", votes: 1, applied: true }],
+            scene: { ...input.current_state.scene, waves: 0.8 },
+            music: input.current_state.music,
+            track_title: "Siesta en el médano",
+            screen: `Ronda ${input.round} · ganaron las olas`,
+            chat_reply: "Ganaron las olas.",
+          },
+        };
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  try {
+    const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
+
+    // Play a while: a round with a new track and greetings, new settings, a forced weather and an outage.
+    chat.post("@a", "más olas");
+    chat.post("@b", "saludos desde Córdoba");
+    await controller.runner.runRound();
+    controller.configure({ roundSeconds: 10, maxPerHour: 60 });
+    controller.setWeather({ temperature: 30, description: "despejado" });
+    fail = true;
+    for (let i = 0; i < 3; i++) {
+      chat.post(`@c${i}`, "más rápido");
+      await controller.runner.runRound();
+    }
+    assert.equal(controller.runner.mode, "autopilot");
+    assert.notDeepEqual(controller.runner.snapshot(), initial.snapshot);
+
+    const scene = await listen(PORT + 1);
+    await settle();
+    controller.reset();
+    await settle();
+
+    assert.deepEqual(controller.runner.snapshot(), initial.snapshot);
+    assert.deepEqual(controller.settings(), initial.settings);
+    assert.deepEqual(controller.runner.scene, initial.scene);
+    assert.deepEqual(controller.runner.music, initial.music);
+    assert.equal(controller.runner.mode, "normal");
+    // The scene hears it: a reset command, the fresh state and a full countdown.
+    assert.ok(scene.messages.some((m) => m.type === "dev" && m.command === "reset"));
+    assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
+    assert.deepEqual(scene.messages.filter((m) => m.type === "next_round").at(-1), { type: "next_round", seconds: 30 });
+
+    // Counting starts over: the next round is round 1 again and the bot replies.
+    fail = false;
+    const before = replies.length;
+    chat.post("@d", "más olas");
+    const report = await controller.runner.runRound();
+    assert.equal(report.round, 1);
+    await settle();
+    assert.equal(replies.length, before + 1);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});

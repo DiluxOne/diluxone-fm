@@ -30,6 +30,9 @@ export type Controller = EventEmitter & {
   setWeather(weather: Omit<Weather, "type"> | null): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
+  // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, the
+  // initial settings, real weather, and a reset command for the scene.
+  reset(): void;
   close(): void;
 };
 
@@ -58,7 +61,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let nextAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let weatherOverride: Weather | null = null;
-  const settings: RoundSettings = { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour };
+  const initialSettings: RoundSettings = { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour };
+  const settings: RoundSettings = { ...initialSettings };
 
   const socket = await startSceneSocket(options.wsPort, (send) => {
     for (const message of runner.snapshot()) send(message);
@@ -66,20 +70,28 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (reading) send(reading);
     send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - Date.now()) / 1000)) });
   });
-  const runner = new RoundRunner({
-    brain: options.brain,
-    broadcast: socket.broadcast,
-    reply: createReplyLimiter(options.sink),
-    maxPerHour: options.maxPerHour,
-  });
-  runner.on("report", (report: RoundReport) => {
-    log(logLine(report));
-    events.emit("report", report);
-  });
-  const weather = options.weather === false ? null : startWeather((reading) => {
-        // A forced weather from the dev center wins over the real readings.
-        if (!weatherOverride) socket.broadcast(reading);
-      });
+  function createRunner(): RoundRunner {
+    const fresh = new RoundRunner({
+      brain: options.brain,
+      broadcast: socket.broadcast,
+      reply: createReplyLimiter(options.sink),
+      maxPerHour: settings.maxPerHour,
+    });
+    fresh.on("report", (report: RoundReport) => {
+      if (fresh !== runner) return; // a round that was running when the stream was reset
+      log(logLine(report));
+      events.emit("report", report);
+    });
+    return fresh;
+  }
+  let runner = createRunner();
+  const weather =
+    options.weather === false
+      ? null
+      : startWeather((reading) => {
+          // A forced weather from the dev center wins over the real readings.
+          if (!weatherOverride) socket.broadcast(reading);
+        });
   options.chat.start((message) => runner.receive(message));
 
   function schedule() {
@@ -101,8 +113,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   schedule();
-  return Object.assign(events, {
-    runner,
+  const controller = Object.assign(events, {
     nextAt: () => nextAt,
     runNow: () => void tick(),
     sendToScene(message) {
@@ -127,6 +138,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
       }
     },
     settings: () => ({ ...settings }),
+    reset() {
+      Object.assign(settings, initialSettings);
+      runner = createRunner();
+      socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
+      for (const message of runner.snapshot()) socket.broadcast(message);
+      controller.setWeather(null);
+      schedule();
+    },
     close() {
       clearTimeout(timer);
       weather?.stop();
@@ -134,4 +153,6 @@ export async function startController(options: ControllerOptions): Promise<Contr
       socket.close();
     },
   });
+  // The runner changes on reset, so it is read through a getter.
+  return Object.defineProperty(controller, "runner", { get: () => runner, enumerable: true }) as Controller;
 }

@@ -47,3 +47,12 @@ test("stop halts it right away; minutes 0 runs until stopped", () => {
   assert.equal(posted.length, sent);
   assert.equal(crowd.stats().running, false);
 });
+
+test("clear stops it and zeroes the counters, for a new stream", () => {
+  const { crowd, advance } = setup();
+  crowd.start({ ...traffic.DEFAULT, viewers: 20, mode: "once" });
+  for (let i = 0; i < 20; i++) advance(250);
+  assert.equal(crowd.stats().sent, 20);
+  crowd.clear();
+  assert.deepEqual(crowd.stats(), { running: false, sent: 0, authors: 0, perMinute: 0, startedAt: null, config: null });
+});
