@@ -1,0 +1,556 @@
+// The admin pages (simulator/admin.js) in the real control-center page: each control sends the right request
+// (a stubbed fetch records it) and each page shows what comes back.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { openSimulator, settle } = require("./helpers/simulator-page");
+
+const today = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
+const settings = () => ({
+  brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
+  rounds: { roundSeconds: 60, minSeconds: 30, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 5 },
+  onScreen: { dedications: true, greetings: false, kind: true },
+  moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"] },
+  retention: { roundsDays: 30, securityDays: 30, auditDays: 90 },
+  review: { enabled: true, days: 7 },
+  screenMessages: { items: [] },
+});
+const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "normal", errors: [], brainMs: 2500, accepted: [{}, {}], dropped: [{}], greetings: [], decision: { screen: "Hola" }, readings: [], ...over });
+const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
+
+async function open({ routes = {}, state = {} } = {}) {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const handlers = {};
+  const app = {
+    state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
+      usage: { today: { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 } },
+      health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, pace: { seconds: 60 },
+      storage: { bytes: 2e6, warnMb: 100, over: false, lastBackup: { at: 1e9, bytes: 1e6 } },
+      reports: [], running: false, nextAt: Date.now() + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
+    on: (name, fn) => (handlers[name] = fn),
+    sceneUrl: () => "http://localhost:8081/",
+    paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
+    brainLine: (b) => (b ? (b.on ? "Claude prendido" : "Claude apagado") : "…"),
+  };
+  p.window.FMAdmin.init(app);
+  const downloads = [];
+  p.window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.getAttribute("href")); };
+  return { ...p, app, handlers, downloads, show: async (name) => { p.window.FMAdmin.show(name); await settle(); }, text: (id) => p.$(id).textContent };
+}
+const lastBody = (p, url) => p.sent("POST", url).at(-1).body;
+const ok = (extra = {}) => ({ settings: settings(), ...extra });
+const rowsOf = (p, id) => [...p.$(id).querySelectorAll("tbody tr")];
+const drawer = (p) => p.document.querySelector(".drawer");
+
+test("Claude: the switch, the exceptions and the schedule each save through /api/settings", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  p.click(p.$("brain-enabled"));
+  assert.deepEqual(lastBody(p, "/api/settings"), { brain: { enabled: false } });
+  for (const [sel, on, hours] of [["on", true, 1], ["off", false, 8]]) {
+    p.click(p.document.querySelector(`[data-override="${sel}"][data-hours="${hours}"]`));
+    const o = lastBody(p, "/api/settings").brain.override;
+    assert.equal(o.on, on);
+    assert.ok(Math.abs(o.until - (Date.now() + hours * 3600_000)) < 1000);
+  }
+  p.click(p.$("override-clear"));
+  assert.deepEqual(lastBody(p, "/api/settings"), { brain: { override: null } });
+  p.click(p.$("window-add"));
+  assert.equal(p.$("windows").children.length, 2);
+  p.click(p.$("schedule-save"));
+  await settle();
+  assert.equal(lastBody(p, "/api/settings").brain.schedule.windows.length, 2);
+  assert.match(p.$("toasts").textContent, /Horario guardado/);
+  p.click(p.$("windows").querySelector("li button.ghost")); // Quitar, on the first window
+  assert.equal(p.$("windows").children.length, 1);
+});
+
+test("Claude: round pace controls send the numbers, 'auto' sends null", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
+  const check = (id, v) => { p.$(id).checked = v; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
+  assert.deepEqual(change("round-seconds", "120"), { rounds: { roundSeconds: 120 } });
+  assert.deepEqual(change("min-seconds", "30"), { rounds: { minSeconds: 30 } });
+  assert.deepEqual(check("rounds-adaptive", false), { rounds: { adaptive: false } });
+  assert.deepEqual(check("rounds-early", false), { rounds: { earlyRound: false } });
+  option(p, "max-per-hour", "40");
+  assert.deepEqual(change("max-per-hour", "40"), { rounds: { maxPerHour: 40 } });
+  assert.deepEqual(change("max-per-hour", "auto"), { rounds: { maxPerHour: null } });
+  option(p, "replies-per-day", "9");
+  assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
+});
+
+test("Claude: the settings event redraws the switch, the windows, the rounds and the lists", async () => {
+  const p = await open();
+  const s = settings();
+  s.brain.enabled = false;
+  s.brain.override = { on: false, until: 1 };
+  s.brain.schedule.windows = [{ days: [0], from: "08:00", to: "24:00" }];
+  s.rounds = { roundSeconds: 45, minSeconds: 15, adaptive: false, earlyRound: false, maxPerHour: 12, repliesPerDay: 3 };
+  p.app.state.settings = s;
+  p.handlers.settings();
+  assert.equal(p.$("brain-enabled").getAttribute("aria-checked"), "false");
+  assert.match(p.$("brain-enabled").textContent, /Claude apagado/);
+  assert.equal(p.$("override-clear").disabled, false);
+  assert.equal(p.$("round-seconds").value, "45");
+  assert.equal(p.$("rounds-adaptive").checked, false);
+  assert.equal(p.$("max-per-hour").value, "12");
+  assert.match(p.text("max-per-hour-note"), /A mano/);
+  assert.equal(p.$("windows").querySelector("input[type=time]").value, "08:00");
+  p.handlers.brain();
+  assert.match(p.text("brain-now"), /Ahora: Claude prendido/);
+  p.handlers.pace();
+  assert.match(p.text("pace-now"), /cada 60 s/);
+});
+
+test("Claude: editing a window's days and times changes the draft that is saved", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  const row = p.$("windows").children[0];
+  const days = row.querySelectorAll(".days button"); // D L M M J V S
+  p.click(days[1]); // takes Monday out
+  p.click(days[0]); // puts Sunday in
+  assert.equal(days[1].getAttribute("aria-pressed"), "false");
+  assert.equal(days[0].getAttribute("aria-pressed"), "true");
+  const [from, to] = row.querySelectorAll("input");
+  p.type(from, "09:00", "change");
+  p.type(to, " 24:00 ", "change");
+  p.click(p.$("schedule-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings").brain.schedule.windows, [{ days: [0, 2], from: "09:00", to: "24:00" }]);
+});
+
+test("Claude › Cuenta: the billing buttons confirm first, then apply; credentials are shown", async () => {
+  const account = (billing) => ({ billing, engine: "claude-code", allowed: ["api", "subscription"], credentials: { subscription: { present: true, name: "TOKEN" }, api: { present: false, name: "API_KEY" } } });
+  const p = await open({ routes: { "GET /api/account": account("subscription"), "POST /api/account": account("api") } });
+  await p.show("claude");
+  assert.match(p.text("account-now"), /suscripción/);
+  assert.match(p.text("account-engine"), /Claude Code/);
+  assert.match(p.document.querySelector('[data-cred="api"]').textContent, /Falta API_KEY/);
+  assert.match(p.document.querySelector('[data-cred="subscription"]').textContent, /TOKEN cargada/);
+  assert.match(p.text("usage-today"), /Rondas con Claude/);
+  p.click(p.document.querySelector('[data-billing="subscription"]')); // already in use: nothing to confirm
+  assert.equal(p.$("account-confirm").hidden, true);
+  p.click(p.document.querySelector('[data-billing="api"]'));
+  assert.equal(p.$("account-confirm").hidden, false);
+  assert.match(p.text("account-confirm-text"), /Ojo: falta API_KEY/);
+  p.click(p.$("account-cancel"));
+  assert.equal(p.$("account-confirm").hidden, true);
+  assert.equal(p.sent("POST", "/api/account").length, 0);
+  p.click(p.document.querySelector('[data-billing="api"]'));
+  p.click(p.$("account-apply"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/account"), { billing: "api", confirm: true });
+  assert.match(p.text("account-now"), /API/);
+  assert.match(p.$("toasts").textContent, /Cuenta: API/);
+  p.click(p.document.querySelector('[data-billing="subscription"]'));
+  assert.match(p.text("account-confirm-text"), /Volver a Tu suscripción/);
+});
+
+test("Claude › Cuenta: a failed load shows the error", async () => {
+  const p = await open({ routes: { "GET /api/account": { status: 500, body: { error: "boom" } } } });
+  await p.show("claude");
+  assert.match(p.text("account-note"), /No se pudo cargar: boom/);
+});
+
+test("En pantalla and Moderación save what was toggled and typed", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  const box = p.document.querySelector('[data-screen="greetings"]');
+  box.checked = true;
+  p.fire(box, "change");
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { greetings: true } });
+  assert.match(p.text("screen-saved"), /Guardado a las/);
+  p.$("blocked-authors").value = " ana \n\n bob ";
+  p.$("blocked-words").value = "feo\nmalo";
+  p.click(p.$("moderation-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["ana", "bob"], blockedWords: ["feo", "malo"] } });
+  assert.match(p.$("toasts").textContent, /Moderación guardada/);
+});
+
+test("Moderación: today's strikes by author, and a read failure", async () => {
+  const items = [
+    { actor: "luis", type: "harm", at: 5 }, { actor: "luis", type: "abuse", at: 9 }, { actor: "luis", type: "auto_block", at: 10 },
+    { actor: "mia", type: "sexual", at: 7 }, { type: "harm", at: 1 },
+  ];
+  const p = await open({ routes: { "GET /api/security": { items, total: 5, page: 1, pageSize: 500, from: today(), to: today(), types: {} } } });
+  await p.show("moderacion");
+  const rows = rowsOf(p, "strikes").map((r) => r.textContent);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /luis.*2.*Bloqueado/);
+  assert.match(rows[1], /mia.*1.*Advertido/);
+  assert.match(p.sent("GET", "/api/security").at(-1).url, /type=harm%2Cabuse%2Csexual%2Cauto_block/);
+  const bad = await open({ routes: { "GET /api/security": { status: 500, body: { error: "db" } } } });
+  await bad.show("moderacion");
+  assert.match(bad.text("strikes"), /No se pudo cargar: db/);
+});
+
+test("Seguridad: filters go in the query, rows open a drawer, pages and CSV work", async () => {
+  const page = (n) => ({ from: "2026-10-01", to: "2026-10-07", total: 60, page: n, pageSize: 25, types: { b: { label: "Bravo" }, a: { label: "Alfa" } },
+    items: [{ at: 1_700_000_000_000, severity: "high", label: "Algo", type: "a", actor: "luis", message: "paso algo", details: { x: 1 } }, { at: 1, severity: "weird", type: "z", message: "m", details: null }] });
+  const p = await open({ routes: { "GET /api/security": (u) => page(Number(new URL(u, "http://x").searchParams.get("page") || 1)) } });
+  await p.show("seguridad");
+  assert.deepEqual([...p.$("sec-type").options].slice(1).map((o) => o.textContent), ["Alfa", "Bravo"]);
+  assert.match(p.text("security-note"), /lo más nuevo primero/);
+  option(p, "sec-severity", "high");
+  p.$("sec-severity").value = "high";
+  p.$("sec-q").value = " luis ";
+  p.fire(p.$("security-filters"), "submit");
+  await settle();
+  const url = p.sent("GET", "/api/security").at(-1).url;
+  assert.match(url, /severity=high/);
+  assert.match(url, /q=luis/);
+  p.click(rowsOf(p, "security-table")[0]);
+  assert.match(drawer(p).textContent, /Evento de seguridad.*paso algo/s);
+  assert.match(drawer(p).textContent, /"x": 1/);
+  p.click(drawer(p).querySelector("button")); // Cerrar
+  p.click(rowsOf(p, "security-table")[1]);
+  assert.match(drawer(p).textContent, /weird/);
+  p.click([...p.$("security-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente"));
+  await settle();
+  assert.match(p.sent("GET", "/api/security").at(-1).url, /page=2/);
+  p.click(p.$("security-csv"));
+  assert.match(p.downloads.at(-1), /^\/api\/security\.csv\?.*severity=high/);
+});
+
+test("Seguridad: a failed read shows the error; the sidebar badge counts today's high alerts", async () => {
+  const p = await open({ routes: { "GET /api/security": { status: 500, body: { error: "nope" } } } });
+  await p.show("seguridad");
+  assert.match(p.text("security-note"), /No se pudo cargar: nope/);
+  const q = await open({ routes: { "GET /api/security": { items: [], total: 3, page: 1, pageSize: 1, types: {} } } });
+  await q.show("inicio");
+  assert.equal(q.$("nav-security").hidden, false);
+  assert.equal(q.text("nav-security"), "3");
+  assert.match(q.text("home-cards"), /Alertas de seguridad hoy/);
+});
+
+const round = (over = {}) => ({ at: 1_700_000_000_000, round: 7, mode: "autopilot", messages: 4, valid: 2, greetings: 1, filtered: 1, brainMs: 1500, outputTokens: 33, costUsd: 0.0123,
+  decision: { screen: "Hola" }, groups: [{ label: "Cumbia", votes: 2, applied: true }, { label: "Rock", votes: 1, applied: false }], filteredBy: { link: 2, harm: 0, other: 1 }, errors: [], ...over });
+const roundsPage = (items) => ({ from: "2026-10-01", to: "2026-10-07", items, total: 80, page: 1, pageSize: 25 });
+
+test("Registros: filters, outcome text for every kind of round, paging and the round's drawer", async () => {
+  const items = [round(), round({ round: null, skipped: "no-requests" }), round({ skipped: "hourly-cap" }), round({ skipped: "brain-off" }), round({ errors: ["mal formato"], decision: null, outputTokens: null }), round({ decision: null, summary: "Resumen X" })];
+  const p = await open({ routes: { "GET /api/rounds": roundsPage(items) } });
+  await p.show("registros");
+  const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
+  assert.match(rows[1], /Sin pedidos válidos/);
+  assert.match(rows[2], /Tope de rondas por hora/);
+  assert.match(rows[3], /Claude apagado: no se lo llamó/);
+  assert.match(rows[4], /Descartada: mal formato/);
+  assert.match(rows[5], /Resumen X/);
+  assert.match(rows[0], /autopiloto/);
+  option(p, "rnd-outcome", "error");
+  p.$("rnd-outcome").value = "error";
+  p.type(p.$("rnd-q"), "hola");
+  p.fire(p.$("rounds-filters"), "submit");
+  await settle();
+  assert.match(p.sent("GET", "/api/rounds").at(-1).url, /outcome=error.*q=hola/);
+  p.click(rowsOf(p, "rounds-table")[0]);
+  const d = drawer(p).textContent;
+  assert.match(d, /Ronda 7/);
+  assert.match(d, /✔ Cumbia/);
+  assert.match(d, /2 votos/);
+  assert.match(d, /1 voto(?!s)/);
+  assert.match(d, /2 links · 1 other/);
+  assert.match(d, /US\$ 0,0123/);
+  assert.match(d, /Solo para las rondas recientes/);
+  p.click(drawer(p).querySelector("button"));
+  p.click(rowsOf(p, "rounds-table")[1]);
+  assert.match(drawer(p).textContent, /Ronda salteada/);
+  p.click([...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente"));
+  await settle();
+  assert.match(p.sent("GET", "/api/rounds").at(-1).url, /page=2/);
+});
+
+test("Registros: a failed read shows the error; a new round refreshes only page one", async () => {
+  const p = await open({ routes: { "GET /api/rounds": { status: 500, body: { error: "disk" } } } });
+  await p.show("registros");
+  assert.match(p.text("rounds-note"), /No se pudo cargar: disk/);
+  const q = await open({ routes: { "GET /api/rounds": roundsPage([]) } });
+  await q.show("registros");
+  const before = q.sent("GET", "/api/rounds").length;
+  q.handlers.report();
+  await settle();
+  assert.equal(q.sent("GET", "/api/rounds").length, before + 1);
+  assert.match(q.text("rounds-table"), /No hay rondas/);
+});
+
+test("Registros: 'Lo entendió mal' on a live round saves the expected reading as a case", async () => {
+  const readings = [{ text: "quiero cumbia", author: "luis", reading: ["genre cumbia"], brain: ["music"] }, { text: "hola", author: "mia", reading: [] }];
+  const r = round();
+  const p = await open({ state: { reports: [{ at: r.at, readings }] }, routes: { "GET /api/rounds": roundsPage([r]), "POST /api/review": { ok: true }, "GET /api/review": { items: [] } } });
+  await p.show("registros");
+  p.click(rowsOf(p, "rounds-table")[0]);
+  assert.match(p.document.querySelector(".readings").textContent, /Entendió: genre cumbia · Claude: music/);
+  assert.match(p.document.querySelector(".readings").textContent, /Entendió: nada/);
+  p.click(p.document.querySelector(".readings button"));
+  const form = drawer(p).querySelector("form");
+  const sel = [...form.querySelectorAll("select")];
+  sel[0].value = "rock"; // Género
+  sel[1].value = "chill"; // Onda
+  form.querySelector("input[type=checkbox]").checked = true;
+  form.querySelector("input.input").value = " ojo ";
+  p.fire(form, "submit");
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/review"), { text: "quiero cumbia", understood: { reading: ["genre cumbia"], brain: ["music"] }, expected: { music: { genre: "rock", vibe: "chill" }, scene: {}, intents: ["chatter"] }, note: "ojo" });
+  assert.match(drawer(p).textContent, /Guardado para las pruebas/);
+  assert.match(p.$("toasts").textContent, /Caso guardado/);
+});
+
+test("'Lo entendió mal' asks to turn the review on when it is off, and a rejected save keeps the form", async () => {
+  const r = round();
+  const routes = { "GET /api/rounds": roundsPage([r]), "POST /api/review": { status: 400, body: { error: "full" } } };
+  const p = await open({ state: { reports: [{ at: r.at, readings: [{ text: "hola", author: "mia", reading: [] }] }] }, routes });
+  p.app.state.settings.review.enabled = false;
+  await p.show("registros");
+  p.click(rowsOf(p, "rounds-table")[0]);
+  p.click(p.document.querySelector(".readings button"));
+  assert.match(p.$("toasts").textContent, /Prendé «Guardar los casos que marque»/);
+  p.app.state.settings.review.enabled = true;
+  p.click(p.document.querySelector(".readings button"));
+  p.fire(drawer(p).querySelector("form"), "submit");
+  await settle();
+  assert.ok(drawer(p).querySelector("form"), "the form stays so it can be retried");
+});
+
+test("Configuración: retention and review save, the export downloads, saved cases list and delete", async () => {
+  let list = { items: [{ id: 5, at: 1_700_000_000_000, text: "pone cumbia", expected: { music: { genre: "cumbia", vibe: "chill", bpm: "up" }, scene: { waves: "up" } } }, { id: 6, at: 1, text: "nada", expected: {} }] };
+  const p = await open({ routes: { "POST /api/settings": ok({ settings: { ...settings(), review: { enabled: false, days: 7 } } }), "GET /api/review": () => list, "POST /api/review/delete": () => { list = { items: [] }; return { ok: true }; } } });
+  await p.show("configuracion");
+  assert.match(p.text("config-general"), /Desarrollo \(npm run dev\)/);
+  assert.match(p.text("config-general"), /8081/);
+  assert.match(p.text("config-storage"), /Última copia/);
+  const rows = rowsOf(p, "review-table").map((r) => r.textContent);
+  assert.match(rows[0], /género: Cumbia · onda: tranqui · tempo: más rápido · olas: más olas/);
+  assert.match(rows[1], /nada/);
+  p.$("ret-rounds").value = "10";
+  p.$("ret-security").value = "20";
+  p.$("ret-audit").value = "30";
+  p.click(p.$("retention-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { retention: { roundsDays: 10, securityDays: 20, auditDays: 30 } });
+  assert.match(p.$("toasts").textContent, /Retención guardada/);
+  p.$("review-enabled").checked = false;
+  p.$("review-days").value = "14";
+  p.click(p.$("review-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { review: { enabled: false, days: 14 } });
+  assert.match(p.$("toasts").textContent, /No se guardan casos/);
+  p.click(p.$("review-export"));
+  assert.equal(p.downloads.at(-1), "/api/review.jsonl");
+  p.click(p.$("review-table").querySelector("button.danger"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/review/delete"), { id: 5 });
+  assert.match(p.text("review-table"), /Todavía no hay casos guardados/);
+});
+
+test("Configuración: production, no storage info, and live state updates", async () => {
+  const p = await open({ state: { storage: null }, routes: { "GET /api/review": { items: [] } } });
+  p.app.state.config.mode = "production";
+  await p.show("configuracion");
+  assert.match(p.text("config-general"), /Producción/);
+  assert.match(p.text("config-storage"), /Estado/);
+  p.app.state.settings.rounds.roundSeconds = 99;
+  p.handlers.state();
+  assert.match(p.text("config-general"), /99 s/);
+});
+
+test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and sets backlog states", async () => {
+  const uncovered = { items: [
+    { kind: "artist", name: "Soda", count: 5, mappedTo: "rock", lastAt: 1_700_000_000_000, firstAt: 1, examples: ["poné soda"] },
+    { kind: "weird", name: "Luis", count: 1, mappedTo: null, lastAt: 1, firstAt: 1, examples: [] },
+  ] };
+  let backlog = { items: [{ id: 3, kind: "song", name: "Luis", total: 2, status: "pendiente" }] };
+  const promote = () => { backlog = { items: [...backlog.items, { id: 4, kind: "artist", name: "Soda", total: 5, status: "pendiente" }] }; return { ok: true }; };
+  const p = await open({ routes: { "GET /api/uncovered": uncovered, "GET /api/backlog": () => backlog, "POST /api/uncovered/promote": promote, "POST /api/backlog/status": { ok: true } } });
+  await p.show("pedidos");
+  const rows = rowsOf(p, "pedidos-body");
+  assert.match(rows[0].textContent, /Artista.*5.*Rock/);
+  assert.match(rows[1].textContent, /weird.*—/);
+  p.click(rows[0].querySelector("button"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/uncovered/promote"), { kind: "artist", name: "Soda" });
+  assert.match(p.$("toasts").textContent, /«Soda» pasó al backlog/);
+  const done = rowsOf(p, "pedidos-body")[0].querySelector("button");
+  assert.equal(done.textContent, "En el backlog");
+  assert.equal(done.disabled, true);
+  p.click(rowsOf(p, "pedidos-body")[0]); // the drawer
+  assert.match(drawer(p).textContent, /poné soda/);
+  const sel = p.$("backlog-body").querySelector("select");
+  p.click(sel);
+  sel.value = "agregado";
+  p.fire(sel, "change");
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/backlog/status"), { id: 3, status: "agregado" });
+  assert.match(p.$("toasts").textContent, /«Luis»: agregado/);
+  p.$("ped-from").value = "2026-01-01";
+  p.fire(p.$("pedidos-filters"), "submit");
+  await settle();
+  assert.match(p.sent("GET", "/api/uncovered").at(-1).url, /from=2026-01-01/);
+  p.click(p.$("pedidos-csv"));
+  assert.match(p.downloads.at(-1), /^\/api\/uncovered\.csv\?from=2026-01-01/);
+});
+
+test("Pedidos sin cubrir: before the radio has noted anything the page says so", async () => {
+  const p = await open({ routes: { "GET /api/backlog": { items: [] } } });
+  p.window.FMAPI.uncovered = async () => null;
+  await p.show("pedidos");
+  assert.match(p.text("pedidos-body"), /Todavía no hay datos/);
+});
+
+const day = (date, over = {}) => ({ date, messages: 10, valid: 8, authors: 3, filtered: 2, rounds: 5, brainOnMinutes: 60, brainOffMinutes: 30, autopilotMinutes: 5, autopilotEntries: 1, greetingsShown: 2, shownOnScreen: 1, visitsDone: 1, security: { total: 2 }, filteredBy: { link: 2 }, genreMinutes: { cumbia: 30, jazz: 5 }, vibeMinutes: { chill: 20 }, ...over });
+const stats = () => ({ from: "2026-10-01", to: "2026-10-03", days: [day("2026-10-01"), day("2026-10-03", { security: undefined })], top: [{ label: "cumbia", votes: 4 }, { label: "rock", votes: 1 }],
+  totals: { messages: 20, valid: 16, authors: 6, filtered: 4, rounds: 10, skippedOff: 1, skippedCap: 2, brainOnMinutes: 120, brainOffMinutes: 60, autopilotMinutes: 10, autopilotEntries: 1, greetingsShown: 4, shownOnScreen: 2, visitsQueued: 3, visitsDone: 2, visitsDropped: 1, inputTokens: 1000, cacheCreationTokens: 10, cacheReadTokens: 90, outputTokens: 500, costUsd: 1.2, brainCalls: 4, brainMs: 8000, brainErrors: 1 } });
+
+test("Resumen: cards, chart, tops and the table from /api/stats; presets reload; CSV downloads the range", async () => {
+  const p = await open({ routes: { "GET /api/stats": stats() } });
+  await p.show("resumen");
+  assert.ok(p.sent("GET", "/api/stats").length >= 1);
+  const cards = p.text("stats-cards");
+  assert.match(cards, /Audiencia/);
+  assert.match(cards, /4 \(4 links\)/);
+  assert.match(cards, /1 vez/);
+  assert.match(p.text("stats-top"), /4 votos/);
+  assert.match(p.text("stats-top"), /1 voto(?!s)/);
+  assert.match(p.text("stats-genres"), /Cumbia/);
+  assert.match(p.text("stats-genres"), /jazz/);
+  assert.match(p.text("stats-vibes"), /Tranqui/);
+  assert.equal(p.$("stats-chart").children.length, 3);
+  assert.equal(rowsOf(p, "stats-table").length, 2);
+  const before = p.sent("GET", "/api/stats").length;
+  p.click(p.$("stats-presets").querySelector("button"));
+  await settle();
+  assert.equal(p.sent("GET", "/api/stats").length, before + 1);
+  await p.show("resumen"); // a second visit reloads with the current range
+  assert.equal(p.sent("GET", "/api/stats").length, before + 2);
+  p.click(p.$("stats-csv"));
+  assert.match(p.downloads.at(-1), /^\/api\/stats\.csv\?from=/);
+});
+
+test("Resumen: empty data and a failed read", async () => {
+  const empty = { from: "2026-10-01", to: "2026-10-01", days: [], top: undefined, totals: { ...stats().totals, filtered: 0, brainCalls: 0, autopilotEntries: 2 } };
+  const p = await open({ routes: { "GET /api/stats": empty } });
+  await p.show("resumen");
+  assert.match(p.text("stats-top"), /Todavía nada/);
+  assert.match(p.text("stats-cards"), /2 veces/);
+  const bad = await open({ routes: { "GET /api/stats": { status: 500, body: { error: "x" } } } });
+  await bad.show("resumen");
+  assert.match(bad.text("stats-note"), /No se pudo cargar: x/);
+});
+
+const cday = (date, over = {}) => ({ date, claude: { rounds_usd: 1, composer_usd: 0.5, tokens: { in: 100, out: 50, cache_read: 10, cache_write: 5 }, equivalent_usd: 2, limit_warnings: 1 }, infra_usd: 0.3, infra_source: "entered", total_usd: 1.8, hours_on_air: 6, ...over });
+const costs = (over = {}) => ({ from: `${today().slice(0, 7)}-01`, to: today(), billing: "subscription", month_to_date_usd: 9, projected_month_usd: 20, budgets: { daily_usd: 2, monthly_usd: 40, stop_brain_at_budget: true },
+  days: [cday(today()), cday(`${today().slice(0, 7)}-01`, { infra_source: "estimated" })], ...over });
+
+test("Costos: cards, budget meters, the table by day and by month, and the budget form", async () => {
+  const p = await open({ routes: { "GET /api/costs": costs(), "POST /api/costs/budgets": { ok: true } } });
+  await p.show("costos");
+  assert.match(p.text("costs-cards"), /Total del período/);
+  assert.match(p.text("costs-cards"), /Equivale por API/);
+  assert.match(p.text("costs-cards"), /2 avisos de límite del plan/);
+  assert.match(p.text("costs-note"), /estima/);
+  assert.match(p.text("costs-budgets"), /Claude hoy/);
+  assert.equal(p.$("budget-daily").value, "2");
+  assert.equal(p.$("budget-stop").checked, true);
+  assert.equal(p.text("costs-table-title"), "Día por día");
+  assert.match(p.text("costs-table"), /\(est\.\)/);
+  p.$("costs-group").value = "month";
+  p.fire(p.$("costs-group"), "change");
+  await settle();
+  assert.equal(p.text("costs-table-title"), "Mes por mes");
+  assert.equal(rowsOf(p, "costs-table").length, 1);
+  p.$("budget-daily").value = "";
+  p.$("budget-monthly").value = "55";
+  p.$("budget-stop").checked = false;
+  p.click(p.$("budget-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/costs/budgets"), { daily_usd: null, monthly_usd: 55, stop_brain_at_budget: false });
+  assert.match(p.$("toasts").textContent, /Presupuesto guardado/);
+  p.click(p.$("costs-csv"));
+  assert.match(p.downloads.at(-1), /^\/api\/costs\.csv\?from=/);
+  await p.show("costos");
+});
+
+test("Costos: API billing, budget thresholds, no hours, and a failed read", async () => {
+  const apiBilling = costs({ billing: "api", budgets: undefined, days: [cday(today(), { hours_on_air: 0 })] });
+  const p = await open({ routes: { "GET /api/costs": apiBilling } });
+  await p.show("costos");
+  assert.match(p.text("costs-cards"), /Avisos de límite/);
+  assert.match(p.text("costs-cards"), /Sin horas al aire/);
+  assert.match(p.text("costs-budgets"), /sin presupuesto/);
+  const warn = await open({ routes: { "GET /api/costs": costs({ budgets: { daily_usd: 1.8, monthly_usd: 1.8 } }) } });
+  await warn.show("costos");
+  assert.match(warn.text("costs-budgets"), /Pasó el 80%/);
+  const full = await open({ routes: { "GET /api/costs": costs({ budgets: { daily_usd: 1, monthly_usd: 1 } }) } });
+  await full.show("costos");
+  assert.match(full.text("costs-budgets"), /Llegó al presupuesto/);
+  const bad = await open({ routes: { "GET /api/costs": { status: 500, body: { error: "c" } } } });
+  await bad.show("costos");
+  assert.match(bad.text("costs-note"), /No se pudo cargar: c/);
+});
+
+test("Inicio: the health cards, the preview toggle and the live updates", async () => {
+  const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
+  await p.show("inicio");
+  const cards = p.text("home-cards");
+  for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima ronda", "Última: ronda 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
+  assert.match(p.text("home-updated"), /Actualizado/);
+  assert.match(p.text("home-preview"), /Una miniatura/);
+  p.click(p.$("home-preview").querySelector("button"));
+  assert.equal(p.$("home-preview").querySelector("iframe").src, "http://localhost:8081/");
+  p.click(p.$("home-preview").querySelector("button"));
+  assert.equal(p.$("home-preview").querySelector("iframe"), null);
+  p.click(p.$("home-preview").querySelector("button"));
+  await p.show("claude"); // leaving Inicio hides the live preview
+  assert.equal(p.$("home-preview").querySelector("iframe"), null);
+  await p.show("inicio");
+  p.app.state.running = true;
+  p.handlers.tick();
+  assert.match(p.text("home-cards"), /Decidiendo…/);
+  p.app.state.running = false;
+  p.handlers.tick();
+  assert.doesNotMatch(p.text("home-cards"), /Decidiendo…/);
+  p.app.state.health = null;
+  for (const e of ["usage", "state", "settings", "brain", "pace"]) p.handlers[e]();
+  assert.match(p.text("home-cards"), /Sin escena/);
+});
+
+test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
+  const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
+  await p.show("monitor");
+  assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/");
+  assert.equal(p.$("monitor-no-scene").hidden, true);
+  assert.equal(p.text("monitor-chat-source"), "emulado (laboratorio)");
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  p.handlers.chat({ id: 2, author: "DiluxOne FM (IA)", text: "chau", bot: true });
+  assert.equal(p.$("monitor-chat").children.length, 2);
+  assert.ok(p.$("monitor-chat").lastChild.classList.contains("bot"));
+  assert.match(p.text("monitor-round"), /Ronda4/);
+  assert.match(p.text("monitor-round"), /3 \/ 2 \/ 1/);
+  p.handlers.report();
+  p.handlers.tick();
+  assert.match(p.text("monitor-status"), /próxima ronda en/);
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }, { id: 6, author: "@bo", text: "b" }]);
+  assert.equal(p.$("monitor-chat").children.length, 2);
+  for (let i = 10; i < 420; i++) p.handlers.chat({ id: i, author: "@x", text: "m" });
+  assert.equal(p.$("monitor-chat").children.length, 400);
+  p.handlers.reset();
+  assert.equal(p.$("monitor-chat").children.length, 0);
+  await p.show("claude");
+  assert.equal(p.$("monitor-scene").getAttribute("src"), null);
+  p.app.state.lastReport = null;
+  await p.show("monitor");
+  assert.match(p.text("monitor-round"), /Todavía no hubo rondas/);
+  p.app.state.running = true;
+  p.handlers.tick();
+  assert.match(p.text("monitor-status"), /decidiendo/);
+});
+
+test("Monitor: without a scene to show the page says so; unknown pages are harmless", async () => {
+  const p = await open();
+  p.app.sceneUrl = () => null;
+  await p.show("monitor");
+  assert.equal(p.$("monitor-no-scene").hidden, false);
+  await p.show("mensajes");
+  await p.show("nada");
+});
