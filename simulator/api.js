@@ -145,11 +145,12 @@
   const setBudgets = (budgets) => post("/api/costs/budgets", budgets);
 
   /** @returns {Promise<Account>} */
-  async function account() {
+  // Production pays Claude by API only (Anthropic's terms ask for the API for public services).
+  async function account(mode) {
     const data = await get("/api/account");
     return (
       data || {
-        billing: "subscription",
+        billing: mode === "production" ? "api" : "subscription",
         credentials: { subscription: { present: null, name: "CLAUDE_CODE_OAUTH_TOKEN" }, api: { present: null, name: "ANTHROPIC_API_KEY" } },
         stub: true,
       }
