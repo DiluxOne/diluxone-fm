@@ -1,0 +1,156 @@
+// Administración, Mensajes en pantalla: the messages that rotate in the scene's bottom strip (the AI disclosure,
+// the help tips, the nap note and custom ones). Each has an on/off, its text, how often it comes and how long it
+// stays (seconds or minutes). Saved with the rest of the settings (audited) and pushed live to the scene.
+// Text from the server goes in with textContent / .value, never innerHTML.
+(function () {
+  const ui = window.FMUI;
+  const api = window.FMAPI;
+  const { $, el } = ui;
+  const NAMES = { ai: "Aviso de inteligencia artificial", tips: "Consejos de ayuda", nap: "Nota de siesta" };
+  const HINTS = {
+    ai: "Dice que la música la crea una IA en tiempo real. Conviene dejarlo prendido.",
+    tips: "Un consejo por vez, rotando; uno por línea.",
+    nap: "Sale solo cuando Claude está apagado y la radio sigue sola.",
+  };
+  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
+  const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
+
+  let app = null;
+  let draft = [];
+  let dirty = false;
+  const units = new Map(); // `${id}:${field}` → "s" | "min"
+
+  const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
+  const toSeconds = (value, unit) => Math.round(Number(value) * (unit === "min" ? 60 : 1));
+  const shown = (sec, unit) => (unit === "min" ? sec / 60 : sec);
+
+  function timeField(item, field, label) {
+    const unit = unitOf(item.id, field, item[field]);
+    const input = el("input");
+    Object.assign(input, { type: "number", min: "1", step: "any", value: String(shown(item[field], unit)) });
+    input.dataset.field = field;
+    const select = el("select");
+    for (const [v, t] of [["s", "segundos"], ["min", "minutos"]]) select.append(Object.assign(el("option"), { value: v, textContent: t }));
+    select.value = unit;
+    select.dataset.field = `${field}-unit`;
+    const sync = () => {
+      units.set(`${item.id}:${field}`, select.value);
+      item[field] = toSeconds(input.value, select.value);
+      dirty = true;
+      note();
+    };
+    input.addEventListener("input", sync);
+    select.addEventListener("change", () => {
+      // Same duration, shown in the other unit.
+      units.set(`${item.id}:${field}`, select.value);
+      input.value = String(shown(item[field], select.value));
+    });
+    const wrap = el("div", "field");
+    const id = `sm-${item.id}-${field}`;
+    input.id = id;
+    wrap.append(Object.assign(el("label"), { htmlFor: id, textContent: label }), el("div", "form-row"));
+    wrap.lastChild.append(input, select);
+    return wrap;
+  }
+
+  function card(item) {
+    const c = el("div", "card");
+    c.dataset.msgId = item.id;
+    const head = el("div", "card-head");
+    const check = el("label", "check");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = item.enabled;
+    box.dataset.field = "enabled";
+    box.addEventListener("change", () => {
+      item.enabled = box.checked;
+      dirty = true;
+      note();
+    });
+    check.append(box, el("span", "", NAMES[item.kind] || "Mensaje propio"));
+    head.append(el("h2", "", NAMES[item.kind] || "Mensaje propio"));
+    head.firstChild.hidden = true; // the toggle's label is the visible title
+    head.append(check);
+    if (item.kind === "custom") {
+      const del = el("button", "btn sm", "Borrar");
+      del.type = "button";
+      del.dataset.action = "delete";
+      del.addEventListener("click", () => {
+        draft = draft.filter((m) => m.id !== item.id);
+        dirty = true;
+        render();
+      });
+      head.append(del);
+    }
+    c.append(head);
+    if (HINTS[item.kind]) c.append(el("p", "muted", HINTS[item.kind]));
+
+    const multi = item.kind === "tips";
+    const text = el(multi ? "textarea" : "input");
+    if (multi) text.rows = 8;
+    else text.maxLength = LIMITS.textMax;
+    text.value = multi ? item.texts.join("\n") : item.texts[0] || "";
+    text.dataset.field = "text";
+    text.id = `sm-${item.id}-text`;
+    text.addEventListener("input", () => {
+      item.texts = multi ? text.value.split("\n").map((t) => t.trim()).filter(Boolean) : [text.value];
+      dirty = true;
+      note();
+    });
+    const field = el("div", "field");
+    field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno)` : `Texto (hasta ${LIMITS.textMax} caracteres)` }), text);
+    const row = el("div", "form-row");
+    row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
+    c.append(field, row);
+    return c;
+  }
+
+  function note() {
+    $("sm-saved").textContent = dirty ? "Hay cambios sin guardar." : "";
+  }
+
+  function render() {
+    const list = $("sm-list");
+    list.replaceChildren(...draft.map(card));
+    $("sm-add").disabled = draft.length >= LIMITS.itemsMax;
+    note();
+  }
+
+  function load() {
+    if (dirty) return;
+    draft = JSON.parse(JSON.stringify(app.state.settings.screenMessages.items));
+    render();
+  }
+
+  async function save(items) {
+    const res = await api.settings({ screenMessages: { items } });
+    if (res && res.settings) {
+      dirty = false;
+      draft = JSON.parse(JSON.stringify(res.settings.screenMessages.items));
+      render();
+      $("sm-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
+      ui.toast("Mensajes en pantalla guardados");
+    }
+  }
+
+  function init(appRef) {
+    app = appRef;
+    $("sm-save").addEventListener("click", () => save(draft));
+    $("sm-add").addEventListener("click", () => {
+      draft.push({ ...NEW_CUSTOM, texts: [""], id: `custom-${Date.now().toString(36)}` });
+      dirty = true;
+      render();
+      const last = $("sm-list").lastChild.querySelector('[data-field="text"]');
+      if (last) last.focus();
+    });
+    $("sm-reset").addEventListener("click", () => {
+      if (!window.confirm("Se vuelven a los mensajes, textos y tiempos de fábrica, y se borran los propios. ¿Seguimos?")) return;
+      units.clear();
+      save(app.state.screenMessageDefaults.items);
+    });
+    app.on("settings", load);
+    load();
+  }
+
+  window.FMScreenMessages = { init, load };
+})();

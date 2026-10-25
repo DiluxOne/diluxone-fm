@@ -65,6 +65,16 @@ export function quotesViewer(text: string, messages: string[]): boolean {
   return false;
 }
 
+// Text an admin writes for the strip goes through the same checks as the brain's `screen` line: no link, no
+// artist, no promotion. Returns the first problem, or null.
+export function screenTextProblem(text: string): string | null {
+  if (LINK.test(text)) return "contains a link";
+  const artist = genres.namesArtist(text) || artistNamedIn(text);
+  if (artist) return `names ${artist}`;
+  if (promotes(text)) return "promotes the channel or asks to subscribe, like or follow";
+  return null;
+}
+
 export function promotes(text: string): boolean {
   const t = normalize(text);
   return PROMO.some((p) => p.test(t));

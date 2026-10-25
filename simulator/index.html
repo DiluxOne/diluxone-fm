@@ -29,6 +29,7 @@
       <div class="sep" role="separator"></div>
       <a href="#/claude" data-page="claude">Claude</a>
       <a href="#/pantalla" data-page="pantalla">En pantalla</a>
+      <a href="#/mensajes" data-page="mensajes">Mensajes en pantalla</a>
       <a href="#/moderacion" data-page="moderacion">Moderación</a>
       <a href="#/pedidos" data-page="pedidos">Pedidos sin cubrir</a>
       <div class="sep" role="separator"></div>
@@ -211,7 +212,26 @@
         </div>
         <div class="card">
           <h2>Consejos</h2>
-          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Por ahora no se configuran desde acá.</p>
+          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>.</p>
+        </div>
+      </section>
+
+      <!-- Mensajes en pantalla -->
+      <section class="page" data-page="mensajes" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Mensajes en pantalla</h1>
+            <p class="lead">Los mensajes que rotan en la franja de abajo a la izquierda: el aviso de inteligencia artificial, los consejos y la nota de siesta, más los que agregues. Cada uno se prende o se apaga, se escribe, y se elige cada cuánto sale y cuánto se queda. Pasan por el mismo control que el texto de pantalla: sin links, sin artistas y sin promoción. Los cambios llegan al aire al guardar.</p>
+          </div>
+        </div>
+        <div id="sm-list"></div>
+        <div class="card">
+          <div class="form-row">
+            <button id="sm-add" class="btn" type="button">Agregar mensaje</button>
+            <button id="sm-save" class="btn primary" type="button">Guardar cambios</button>
+            <button id="sm-reset" class="btn" type="button">Restaurar valores por defecto</button>
+          </div>
+          <p id="sm-saved" class="muted" aria-live="polite"></p>
         </div>
       </section>
 
@@ -688,6 +708,7 @@
   <script src="ui.js"></script>
   <script src="api.js"></script>
   <script src="admin.js"></script>
+  <script src="screen-messages.js"></script>
   <script src="lab.js"></script>
   <script src="app.js"></script>
   <script src="music-controls.js"></script>

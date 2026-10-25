@@ -21,6 +21,7 @@ import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES } from "./settings.ts";
+import { screenMessageDefaults } from "./screen-messages.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
 
@@ -136,6 +137,7 @@ export function startControlServer(o: ControlServerOptions) {
   };
   const state = () => ({
     settings: controller.store.get(),
+    screenMessageDefaults: screenMessageDefaults(),
     storage: storageState(),
     brain: controller.brainStatus(),
     pace: controller.pace(),

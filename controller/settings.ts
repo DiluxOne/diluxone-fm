@@ -4,6 +4,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
+import { screenMessageDefaults, validateScreenMessages, type ScreenMessages } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -18,6 +19,8 @@ export type Settings = {
   // (controller/pace.ts). maxPerHour null: the cap is 3600 / the shortest interval.
   rounds: { roundSeconds: number; minSeconds: number; adaptive: boolean; earlyRound: boolean; maxPerHour: number | null; repliesPerDay: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
+  // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
+  screenMessages: ScreenMessages;
   moderation: { blockedAuthors: string[]; blockedWords: string[] };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
@@ -41,6 +44,7 @@ export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
   onScreen?: Partial<Settings["onScreen"]>;
+  screenMessages?: ScreenMessages;
   moderation?: Partial<Settings["moderation"]>;
   retention?: Partial<Settings["retention"]>;
   review?: Partial<Settings["review"]>;
@@ -75,6 +79,7 @@ export const DEFAULTS: Settings = Object.freeze({
   },
   rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 300 },
   onScreen: { greetings: true, kind: true, dedications: false },
+  screenMessages: screenMessageDefaults(),
   moderation: { blockedAuthors: [], blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
@@ -98,6 +103,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   }
   if (p.rounds) Object.assign(out.rounds, p.rounds);
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
+  if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
   if (p.moderation) Object.assign(out.moderation, p.moderation);
   if (p.retention) Object.assign(out.retention, p.retention);
   if (p.review) Object.assign(out.review, p.review);
@@ -152,6 +158,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of ["adaptive", "earlyRound"]) if (!isBool(r[key])) errors.push(`rounds.${key}: true or false`);
   const screen = s.onScreen || {};
   for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
+  errors.push(...validateScreenMessages(s.screenMessages));
   const m = s.moderation || {};
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);

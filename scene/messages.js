@@ -1,10 +1,10 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel) {
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages) {
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -75,6 +75,20 @@
         .slice(0, GREETINGS_MAX)
         .map((g) => ({ author: g.author, text: g.text.slice(0, TEXT_MAX) }));
       return { type: "greetings", items };
+    },
+    // The strip's rotating messages (controller/screen-messages.ts has the full validation; the scene keeps the limits).
+    messages(m) {
+      const L = stripMessages.LIMITS;
+      if (!Array.isArray(m.items) || m.items.length > L.itemsMax) return null;
+      const items = [];
+      for (const i of m.items) {
+        const max = isObject(i) && i.kind === "tips" ? L.textsMax : 1;
+        if (!isObject(i) || !stripMessages.KINDS.includes(i.kind) || !isText(i.id, 40) || typeof i.enabled !== "boolean") return null;
+        if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, L.showSec[0], L.showSec[1])) return null;
+        if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
+        items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
+      }
+      return { type: "messages", items };
     },
     track(m) {
       if (!isText(m.title, catalog.TITLE_MAX) || !isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
