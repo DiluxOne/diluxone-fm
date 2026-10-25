@@ -848,9 +848,80 @@
   }
 
   // ---- Pedidos sin cubrir --------------------------------------------------------------------------------
-  // The slot for the understanding agent's page; it fills in with their API when it lands.
-  function renderPedidos() {
-    $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
+  const UNCOVERED_KINDS = { artist: "Artista", song: "Tema", genre: "Estilo", other: "Otro" };
+  const BACKLOG = { pendiente: "Pendiente", investigando: "Investigando", agregado: "Agregado" };
+  const playedInstead = (u) => (u.mappedTo ? app.state.config.catalog.genreLabels[u.mappedTo] || u.mappedTo : "—");
+  const pedidosParams = () => ({ from: $("ped-from").value, to: $("ped-to").value });
+  async function renderPedidos() {
+    const [data, list] = await Promise.all([api.uncovered(pedidosParams()), api.backlog()]);
+    if (!data || !list) {
+      $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
+      return;
+    }
+    const inBacklog = new Set(list.items.map((b) => `${b.kind}|${b.name.toLowerCase()}`));
+    ui.table($("pedidos-body"), {
+      caption: "Pedidos sin cubrir",
+      columns: [
+        { label: "Pedido", value: (u) => u.name },
+        { label: "Tipo", value: (u) => UNCOVERED_KINDS[u.kind] || u.kind, nowrap: true },
+        { label: "Veces", value: (u) => n(u.count), nowrap: true },
+        { label: "Sonó en su lugar", value: (u) => playedInstead(u), nowrap: true },
+        { label: "Última vez", value: (u) => ui.dateTime(u.lastAt), nowrap: true },
+        {
+          label: "",
+          value: (u) => {
+            const done = inBacklog.has(`${u.kind}|${u.name.toLowerCase()}`);
+            const b = el("button", "btn sm", done ? "En el backlog" : "Pasar al backlog");
+            b.type = "button";
+            b.disabled = done;
+            b.addEventListener("click", async (e) => {
+              e.stopPropagation();
+              if ((await api.promote(u.kind, u.name)).error) return;
+              ui.toast(`«${u.name}» pasó al backlog`);
+              renderPedidos();
+            });
+            return b;
+          },
+        },
+      ],
+      rows: data.items,
+      empty: "Nada en este período.",
+      onRow: (u) => ui.drawer(u.name, [kvList([["Tipo", UNCOVERED_KINDS[u.kind] || u.kind], ["Veces", n(u.count)], ["Sonó en su lugar", playedInstead(u)], ["Primera vez", ui.dateTime(u.firstAt)], ["Última vez", ui.dateTime(u.lastAt)]]), el("h3", "", "Ejemplos"), ...u.examples.map((x) => el("p", "", `«${x}»`))]),
+    });
+    ui.table($("backlog-body"), {
+      caption: "Backlog del catálogo",
+      columns: [
+        { label: "Nombre", value: (b) => b.name },
+        { label: "Tipo", value: (b) => UNCOVERED_KINDS[b.kind] || b.kind, nowrap: true },
+        { label: "Pedidos", value: (b) => n(b.total), nowrap: true },
+        {
+          label: "Estado",
+          value: (b) => {
+            const s = el("select", "select");
+            s.setAttribute("aria-label", `Estado de ${b.name}`);
+            for (const [value, label] of Object.entries(BACKLOG)) s.append(new Option(label, value, false, value === b.status));
+            s.addEventListener("click", (e) => e.stopPropagation());
+            s.addEventListener("change", async () => {
+              if ((await api.setBacklogStatus(b.id, s.value)).error) return;
+              ui.toast(`«${b.name}»: ${BACKLOG[s.value].toLowerCase()}`);
+            });
+            return s;
+          },
+        },
+      ],
+      rows: list.items,
+      empty: "Nada en el backlog todavía.",
+    });
+  }
+  function setupPedidos() {
+    const t = ui.today();
+    $("ped-from").value = ui.addDays(t, -29);
+    $("ped-to").value = t;
+    $("pedidos-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      renderPedidos();
+    });
+    $("pedidos-csv").addEventListener("click", () => api.download(api.uncoveredCsv(pedidosParams())));
   }
 
   // ---- pages ---------------------------------------------------------------------------------------------
@@ -905,6 +976,7 @@
     ui.split($("monitor-split"), "monitor");
     setupClaude();
     setupScreenAndModeration();
+    setupPedidos();
     setupSecurity();
     setupRounds();
     setupStats();

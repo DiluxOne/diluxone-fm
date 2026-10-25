@@ -104,7 +104,7 @@ test("what the classifier couldn't read waits for the brain, and its resolution 
   const report = await runner.runRound();
   assert.equal(inputs[0].messages[0].text, "algo de los wachiturros");
   assert.equal(report.decision?.music.genre, "cumbia");
-  assert.deepEqual(report.uncovered, [{ kind: "artist", name: "los wachiturros", mapped_to: "cumbia", votes: 1 }]);
+  assert.deepEqual(report.uncovered, [{ kind: "artist", name: "los wachiturros", mapped_to: "cumbia", votes: 1, example: "algo de los wachiturros" }]);
 });
 
 test("a clear round goes on air at once, and a chatter item the brain resolves updates it", async () => {

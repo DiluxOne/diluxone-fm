@@ -161,7 +161,7 @@ export function unclear(items: Request[]): Request[] {
 export type Item = Request & { id: number };
 type Resolution = { id: number; genre?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
 export type BrainAnswer = { resolved?: Resolution[]; screen: string; chat_reply: string | null; track_title?: string; on_screen?: Decision["on_screen"] };
-export type Uncovered = { kind: string; name: string; mapped_to: string | null; votes: number };
+export type Uncovered = { kind: string; name: string; mapped_to: string | null; votes: number; example: string };
 
 const RESOLVED_FIELDS: [keyof Resolution, Field][] = [["genre", "music.genre"], ["vibe", "music.vibe"], ["bpm", "music.bpm"], ["waves", "scene.waves"], ["estelita", "scene.estelita"], ["time_of_day", "scene.time_of_day"]];
 
@@ -201,7 +201,7 @@ export function uncoveredOf(items: Item[], resolved: Resolution[]): Uncovered[] 
   return resolved.flatMap((r) => {
     const item = items.find((i) => i.id === r.id);
     if (!item || !r.uncovered || !r.asked) return [];
-    return [{ kind: r.uncovered, name: r.asked.slice(0, 60), mapped_to: r.genre ?? null, votes: item.authors }];
+    return [{ kind: r.uncovered, name: r.asked.slice(0, 60), mapped_to: r.genre ?? null, votes: item.authors, example: item.text }];
   });
 }
 

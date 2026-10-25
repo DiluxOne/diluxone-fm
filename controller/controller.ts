@@ -228,6 +228,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.record(report);
       if (options.storage) {
         options.storage.recordRound(report);
+        options.storage.recordUncovered(report);
         options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
         if (report.brainMs !== undefined) {
           recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });

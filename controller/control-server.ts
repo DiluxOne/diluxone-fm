@@ -95,7 +95,12 @@ function listChanges(before: string[], after: string[]) {
   return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
 }
 
-const ACTIONS: Record<string, string> = { "POST /api/settings": "settings.update", "POST /api/round-now": "round.now" };
+const ACTIONS: Record<string, string> = {
+  "POST /api/settings": "settings.update",
+  "POST /api/round-now": "round.now",
+  "POST /api/uncovered/promote": "backlog.promote",
+  "POST /api/backlog/status": "backlog.status",
+};
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -255,6 +260,26 @@ export function startControlServer(o: ControlServerOptions) {
       case "POST /api/round-now":
         controller.runNow();
         return json(200, { ok: true });
+
+      // "Pasar al backlog": the name, its kind and its total go to the catalog backlog; then its status.
+      case "POST /api/uncovered/promote": {
+        if (!o.storage) break;
+        const { kind, name } = await body();
+        try {
+          return json(200, o.storage.promoteUncovered(String(kind || ""), String(name || "")));
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
+      case "POST /api/backlog/status": {
+        if (!o.storage) break;
+        const { id, status } = await body();
+        try {
+          return o.storage.setBacklogStatus(Number(id), String(status || "")) ? json(200, { items: o.storage.backlog() }) : json(404, { error: "no such item" });
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
     }
 
     if (o.storage && (await handleRecords(route, url, res, o.storage))) return;

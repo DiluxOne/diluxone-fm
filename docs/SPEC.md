@@ -332,6 +332,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON: counts only |
 | `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
+| `uncovered_requests` | Argentina day × kind × name | requests for an artist, song or style we don't have (named by the brain, `uncovered` in the round report): kind, name, what played instead, count, first/last time and up to 2 example texts without @handles. **No authors.** Deleted after 30 days (chat-derived) |
+| `catalog_backlog` | name × kind | what an admin promoted from the uncovered requests: the name, its kind, the total count at promotion and a status (`pendiente`, `investigando`, `agregado`). Kept: generic knowledge, no user data |
 
 **Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
 
@@ -366,6 +368,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 - `DailyRepo`: `load`, `save`, `insertIfMissing`, `deleteBefore(day)`.
 
 `at` is epoch ms, `day` the Argentina date (`YYYY-MM-DD`), and JSON columns are strings. Build them over `Storage.open(file).db`, or use `Storage`'s own methods.
+
+**Uncovered requests** ("Pedidos sin cubrir" in Administración): `GET /api/uncovered?from&to` → `{ from, to, items: [{ kind, name, count, mappedTo, firstAt, lastAt, examples }] }`, most asked first; `GET /api/uncovered.csv`; `GET /api/backlog` → `{ items: [{ id, kind, name, total, status }] }`; `POST /api/uncovered/promote { kind, name }` copies the name, its kind and every count still on record into the backlog (again later: the total only grows, the status stays); `POST /api/backlog/status { id, status }`. Both POSTs are audited (`backlog.promote`, `backlog.status`). Once an uncovered request is covered (a new profile or preset), its examples become golden-dataset cases (`scripts/build-understanding-cases.mjs`).
 
 **Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
 
@@ -532,6 +536,15 @@ Everything that can be computed is: the pre-classifier (`controller/understand.t
 - Rounds never overlap: a round waiting for the brain keeps the next one out (`skipped: "running"`, its messages wait) and the next timer starts when it ends.
 - As messages arrive the runner emits `tally` with the likely genre and vibe and its share of the music votes, for the composer to start on the likely track before the round ends.
 - The brain resolves an artist, song or style we don't have to the closest genre and names it as `uncovered` (`{ kind, name, mapped_to, votes }` in the report, no authors).
+
+### 6.0b Measuring it (`npm run eval:understanding`)
+
+`controller/eval-understanding.ts` runs a dataset of chat messages as Argentine and Uruguayan viewers write them, through the pre-classifier and through real rounds on each engine (Haiku by default, with a spend cap). Each case starts from a state where the expected change shows. Each case says what a sensible DJ would understand: intents, genre/vibe/tempo direction, artist profile, scene changes, the visit's kind, name and look, the drop reason. Ambiguous cases list acceptable alternatives. Rounds of several messages are cases too. Two sets:
+
+- `tests/understanding/cases.jsonl`: 1000+ cases from `scripts/build-understanding-cases.mjs`, the set the classifier is tuned on.
+- `tests/understanding/holdout.jsonl`: from `scripts/build-understanding-holdout.mjs`, written apart and never used for tuning. It is the honest number.
+
+Scored per field (exact match, plus missing and extra intents), with the worst failures. For the brain, "nothing changes" counts for chatter, greetings, questions and drops. Results go to `FM_DATA_DIR/eval/<set>-<time>.json` and a Spanish `.md` (also `--report-dir`). Target: ≥ 95 % of the non-ambiguous cases.
 
 ### 6.1 Round input (brain stdin)
 

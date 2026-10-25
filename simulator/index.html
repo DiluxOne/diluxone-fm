@@ -250,10 +250,18 @@
         <div class="page-head">
           <div>
             <h1>Pedidos sin cubrir</h1>
-            <p class="lead">Lo que el público pide y la radio todavía no sabe hacer, agrupado y contado: ideas para lo próximo.</p>
+            <p class="lead">Lo que el público pide y la radio todavía no sabe hacer, agrupado y contado: ideas para lo próximo. Los conteos y ejemplos se borran a los 30 días; lo que pasás al backlog queda (solo el nombre y el total).</p>
           </div>
+          <button id="pedidos-csv" class="btn" type="button">Exportar CSV</button>
         </div>
+        <form id="pedidos-filters" class="card form-row">
+          <div class="field"><label for="ped-from">Desde</label><input id="ped-from" class="input" type="date"></div>
+          <div class="field"><label for="ped-to">Hasta</label><input id="ped-to" class="input" type="date"></div>
+          <button class="btn primary" type="submit">Filtrar</button>
+        </form>
         <div id="pedidos-body" class="card"></div>
+        <h2>Backlog del catálogo</h2>
+        <div id="backlog-body" class="card"></div>
       </section>
 
       <!-- Seguridad -->
