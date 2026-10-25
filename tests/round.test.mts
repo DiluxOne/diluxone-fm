@@ -107,6 +107,25 @@ test("what the classifier couldn't read waits for the brain, and its resolution 
   assert.deepEqual(report.uncovered, [{ kind: "artist", name: "los wachiturros", mapped_to: "cumbia", votes: 1 }]);
 });
 
+test("a clear round goes on air at once, and a chatter item the brain resolves updates it", async () => {
+  let release: (r: BrainResult) => void = () => {};
+  let seen: any = null;
+  const { runner } = setup((input) => ((seen = input), new Promise((resolve) => (release = resolve))));
+  runner.music = { genre: "jazz", vibe: "chill", bpm: 84 };
+  runner.receive(msg("@a", "más olas"));
+  runner.receive(msg("@b", "bossita para la tarde"));
+  runner.receive(msg("@c", "bossita para la tarde"));
+  const done = runner.runRound();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(runner.scene.waves, 0.8);
+  const id = seen.messages.find((m: any) => m.text === "bossita para la tarde").id;
+  release({ ok: true, decision: answerFor(null, { resolved: [{ id, genre: "bossa" }] }), durationMs: 5 });
+  const report = await done;
+  assert.equal(report.decision?.music.genre, "bossa");
+  assert.equal(runner.music.genre, "bossa");
+  assert.equal(runner.scene.waves, 0.8);
+});
+
 test("a reply that names an artist is replaced by the template; the changes stand", async () => {
   const { runner, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { chat_reply: "¡Va Gilda para todos!" }), durationMs: 5 }));
   runner.receive(msg("@a", "una de la gilda porfa"));

@@ -266,10 +266,11 @@ export class RoundRunner extends EventEmitter {
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
     const toBrain = unclear(items);
-    const state = (): State => ({ round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) });
+    // The state the round started from: the brain's resolutions are counted against it too.
+    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const counted = tally(asks);
-    let outcome = decide(counted, state());
+    let outcome = decide(counted, start);
     const picks = visitsOf(asks);
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
 
@@ -301,7 +302,7 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
-      if (waits && brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), state());
+      if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
       texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.track_title && { track_title: brain.track_title }), ...(brain.on_screen && { on_screen: brain.on_screen }) };
@@ -321,7 +322,9 @@ export class RoundRunner extends EventEmitter {
     // A reply that named an artist goes out as the template instead.
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
-    if (waits) this.#apply(decision);
+    // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
+    const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
+    if (waits || changed) this.#apply(decision);
     else if (decision.screen !== this.#last?.screen && this.#last) {
       this.#last = { ...this.#last, screen: decision.screen };
       this.#deps.broadcast(this.#last);
