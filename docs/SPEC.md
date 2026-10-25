@@ -180,7 +180,15 @@ Node.js 20+ with TypeScript. Modules:
   - messages longer than 200 characters (truncated) or empty;
   - repeats from the same author in the round (one counts);
   - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
+  - wanting to hurt Estelita or any animal (`harm`);
+  - insults, threats and death wishes against people (`abuse`);
+  - sexual content (`sexual`);
   - authors on a local block list.
+
+  Each content category is its own pattern list over the unmasked text (leetspeak, spaced-out letters and repeated letters undone), in Spanish, English and Portuguese. A new category is a new list.
+
+  `harm`, `abuse` and `sexual` are strikes: the third in an Argentina day adds the author to the blocked list. Those three and `manipulation` are security events. `RoundDeps.recordSecurityEvent` receives each one once (time, reason, author, an excerpt of up to 200 characters), and the store keeps them 30 days. The daily summary counts every reason under `filteredBy`.
+
   The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
 - `round.ts`: every `ROUND_SECONDS` (180) gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
 - `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.

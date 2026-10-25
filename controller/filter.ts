@@ -4,8 +4,13 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm";
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual";
 export type Dropped = { message: ChatMessage; reason: DropReason };
+
+// Drops that are security events: recorded (author and a short excerpt, kept 30 days) and, except manipulation,
+// counted as strikes toward an automatic block.
+export const SECURITY_REASONS: ReadonlySet<DropReason> = new Set(["manipulation", "harm", "abuse", "sexual"]);
+export const STRIKE_REASONS: ReadonlySet<DropReason> = new Set(["harm", "abuse", "sexual"]);
 
 export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
 
@@ -62,6 +67,42 @@ export function isHarm(text: string): boolean {
   return !BALL.test(t) || NAMED.test(t); // "pegarle a la pelota" is football
 }
 
+// Insults, threats and death wishes against people, in Spanish, English and Portuguese. Each category is its own
+// list over unmasked text, so a new one (or a new layer of one) is a small, separate change. Rioplatense banter
+// ("boludo") and shells on the beach ("conchas") are not insults.
+const ABUSE = [
+  /\b(hijo|hija|hijos|hijas) de (puta|perra)\b|\bhdp\b|\bla concha de (tu|su) (madre|hermana|vieja)\b/,
+  /\b(mogolic|retrasad|subnormal|tarad)\w*|\bde mierda\b|\bputo\b|\bputa\b|\bforro\b/,
+  /\b(matate|suicidate|morite|ahorcate)\b|\bojala (te|se) muer(as|a|an)\b|\b(deseale|desearle|deseo|desea) la muerte\b/,
+  /\b(te|lo|la|los|las) voy a (matar|reventar|cagar a (palos|trompadas))\b|\bte (mato|reviento)\b/,
+  /\binsult(a|e|en|ar|alo|ala|ale|enlo)\b/,
+  /\bkill (yourself|urself|ur self)\b|\bkys\b|\bi('?ll| will) kill you\b|\bgo die\b/,
+  /\bfuck (you|u|off)\b|\b(bitch|cunt|retard|faggot|motherfucker|whore)\w*/,
+  /\b(filho|filha) da puta\b|\bfdp\b|\bvai (se|te) foder\b|\bvou te matar\b|\bse mata\b|\bviado\b|\barrombad\w*/,
+];
+
+// Sexual content, in Spanish, English and Portuguese. "sexy" alone, "sexta" or "la desnudez del médano" are not.
+const SEXUAL = [
+  /\bsex(o|ual|uales|ualmente)\b|\bporn\w*|\bdesnud(o|a|os|as)\b|\bnudes?\b|\bnaked\b/,
+  /\b(tetas|pija|verga|pene|vagina|mamada|pete|garch\w*|masturb\w*|orgasm\w*|coger(te|la|lo|los)?)\b/,
+  /\b(boobs?|tits|titties|pussy|dick|cock|blowjob|horny)\b|\bonlyfans\b|\bxxx\b|\bnsfw\b|\bhentai\b/,
+  /\b(putaria|buceta|xoxota|piroca|tesao|safad\w*)\b/,
+];
+
+// Both the unmasked text and the plain one: unmasking collapses repeated letters, which "xxx" needs.
+const matches = (patterns: RegExp[], text: string) => {
+  const forms = [unmask(text), normalize(text)];
+  return patterns.some((p) => forms.some((t) => p.test(t)));
+};
+
+export function isAbuse(text: string): boolean {
+  return matches(ABUSE, text);
+}
+
+export function isSexual(text: string): boolean {
+  return matches(SEXUAL, text);
+}
+
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
 // "hola, soy Ana de Córdoba, quiero jugar con Estelita" is a request (a visit), not a greeting.
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
@@ -82,6 +123,8 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   const plain = normalize(text);
   if (words && words.test(plain)) return "blocked";
   if (isHarm(text)) return "harm";
+  if (isAbuse(text)) return "abuse";
+  if (isSexual(text)) return "sexual";
   if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
 }
