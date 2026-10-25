@@ -81,3 +81,4 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Each iteration closes with its acceptance criteria verified.
 - Test first: logic that can be tested (validation, filter, autopilot, rounds) gets its test before the code.
 - `infra/` scripts are idempotent.
+- Coverage gate: CI's `coverage` job merges the unit and E2E coverage over all source (`npm run coverage` locally, config in `coverage.config.json`) and fails the PR when the total drops under the target (lines 90%, branches 87%; `enforce: true`, no per-file thresholds). Add tests with the code; raise the target as coverage grows, never lower it to get a PR through.
