@@ -22,6 +22,7 @@ import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 import { WEATHER_DESCRIPTIONS } from "./weather.ts";
+import weatherModel from "../scene/weather-model.js";
 
 // A git-ignored .env.local on the laptop may hold ANTHROPIC_API_KEY for the api engine; it never overrides the shell.
 loadEnvLocal(path.join(import.meta.dirname, ".."));
@@ -80,7 +81,8 @@ type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number
 const compositions: CompositionLine[] = [];
 const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
-let weatherOverride: { temperature: number; description: string } | null = null;
+// A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
+let weatherOverride: Record<string, unknown> | null = null;
 
 // `composing`: what the composer is writing right now (the Música tab shows it busy until the scene confirms).
 let composing: { music: unknown; claude: boolean; at: number } | null = null;
@@ -105,7 +107,7 @@ const control = startControlServer({
   guard,
   chat,
   chatInfo: { source: "simulated", connected: true },
-  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
+  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, routines: ["chase", "wrestle", "tug", "ball"], speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, weatherPresets: weatherModel.PRESETS, musicRanges: MUSIC_RANGES }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {
     switch (route) {
@@ -131,12 +133,19 @@ const control = startControlServer({
 
       case "POST /api/weather": {
         const body = await readBody();
+        // { real: true }, { preset: "tormenta" }, or a full reading (temperature, description, cloud,
+        // precipitation, wind, visibility, sunrise, sunset, moon), validated like the controller's readings.
+        const preset = typeof body.preset === "string" ? (weatherModel.PRESETS as Record<string, Record<string, unknown>>)[body.preset] : undefined;
         if (body.real === true) weatherOverride = null;
-        else if (typeof body.temperature === "number" && body.temperature >= -30 && body.temperature <= 50 && WEATHER_DESCRIPTIONS.includes(body.description)) {
-          weatherOverride = { temperature: Math.round(body.temperature), description: body.description };
-        } else {
-          json(400, { error: "temperature (-30..50) and a known description, or real: true" });
-          return true;
+        else {
+          const candidate = preset ? { ...preset } : body;
+          const valid = WEATHER_DESCRIPTIONS.includes(candidate.description) ? weatherModel.validate({ ...candidate, type: "weather" }) : null;
+          if (!valid) {
+            json(400, { error: "a known preset, or temperature (-30..50) with a known description and valid fields, or real: true" });
+            return true;
+          }
+          const { type: _type, ...reading } = valid;
+          weatherOverride = reading;
         }
         controller.setWeather(weatherOverride);
         push("state", control.state());
