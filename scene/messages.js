@@ -11,6 +11,34 @@
   const WEATHER_MAX = 40;
   const NAME_MAX = 20;
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
+  const GROUP_MAX = 4;
+  const CROWD_NAMES = 3;
+  const COLORS = ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"];
+  const LOOK = {
+    hair: ["black", "brown", "blond", "red", "grey", "white", "bald"],
+    hair_length: ["short", "long"],
+    hat: ["none", "cap", "straw", "beanie"],
+    top_color: COLORS,
+    bottom_color: COLORS,
+    build: ["slim", "average", "wide"],
+    age: ["young", "adult", "older"],
+  };
+
+  const cleanName = (v) => (typeof v === "string" ? v.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim() : "");
+
+  // Only the known words of a look survive; null when nothing does.
+  function look(l) {
+    if (!isObject(l)) return null;
+    const out = {};
+    for (const [key, values] of Object.entries(LOOK)) if (values.includes(l[key])) out[key] = l[key];
+    for (const key of ["glasses", "beard"]) if (typeof l[key] === "boolean") out[key] = l[key];
+    return Object.keys(out).length ? out : null;
+  }
+  const person = (p) => {
+    const name = cleanName(p && p.name);
+    const l = name && look(p.look);
+    return name ? (l ? { name, look: l } : { name }) : null;
+  };
 
   const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isText = (v, max) => typeof v === "string" && v.length <= max;
@@ -65,11 +93,22 @@
       if (!isText(m.description, WEATHER_MAX)) return null;
       return { type: "weather", temperature: Math.round(m.temperature), description: m.description };
     },
-    // A viewer comes to the beach to greet, play with, feed or pet Estelita; the name is shown on a tiny tag.
+    // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a tiny tag, look as
+    // they said), a group of up to four, or a greeting to the whole audience (a few names and a count).
     interaction(m) {
-      if (!INTERACTIONS.includes(m.kind) || typeof m.name !== "string") return null;
-      const name = m.name.replace(/[^\p{L}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim();
-      return name ? { type: "interaction", kind: m.kind, name } : null;
+      if (INTERACTIONS.includes(m.kind)) {
+        const p = person(m);
+        return p ? { type: "interaction", kind: m.kind, ...p } : null;
+      }
+      if (m.kind === "greet_group" && Array.isArray(m.people)) {
+        const people = m.people.slice(0, GROUP_MAX).map(person).filter(Boolean);
+        return people.length ? { type: "interaction", kind: m.kind, people } : null;
+      }
+      if (m.kind === "crowd_greet" && Array.isArray(m.names) && isInt(m.count, 0, 1_000_000)) {
+        const names = m.names.slice(0, CROWD_NAMES).map(cleanName).filter(Boolean);
+        return { type: "interaction", kind: m.kind, names, count: m.count };
+      }
+      return null;
     },
     next_round(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;

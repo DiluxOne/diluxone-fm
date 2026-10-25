@@ -23,6 +23,7 @@
   const lerp = (a, b, k) => a + (b - a) * k;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const ease = (k) => k * k * (3 - 2 * k);
+  const STAND_HIP = 0.505; // hip height standing, as a share of the height
 
   // A random person. Night dresses darker and never wears shorts.
   function randomLook(rnd, night) {
@@ -41,9 +42,48 @@
       shorts,
       shoes: rnd() < 0.3 && !night ? "flipflops" : "sneakers",
       shoeColor: pick(rnd, SHOES),
-      hat: night ? "none" : pick(rnd, ["none", "none", "none", "cap", "sunhat", "bucket"]),
+      hat: night ? pick(rnd, ["none", "none", "none", "beanie"]) : pick(rnd, ["none", "none", "none", "cap", "sunhat", "bucket"]),
       hatColor: pick(rnd, TOPS),
+      glasses: rnd() < 0.15,
+      beard: rnd() < 0.15,
     };
+  }
+
+  // What a viewer said about themselves ("soy Rogelio, morocho y con gorra"), already reduced by the brain and
+  // the controller to a few known words, on top of a random person. Anything not given stays random; skin tone
+  // is never asked for nor set.
+  const LOOK = {
+    hair: { black: "#1c1714", brown: "#5b3b25", blond: "#e3cf9e", red: "#a8471f", grey: "#9b9b9b", white: "#e6e6e6" },
+    colors: {
+      red: "#c0392b", orange: "#f28f3b", yellow: "#f3c13a", green: "#3d8b4f", blue: "#2b4f8c", light_blue: "#6fb3d9",
+      purple: "#8e7dbe", pink: "#d17aa9", white: "#f5f2ea", black: "#1d1d1d", grey: "#7b7b7b", brown: "#7a4a2a",
+    },
+    hats: { none: "none", cap: "cap", straw: "sunhat", beanie: "beanie" },
+    build: { slim: 0.86, average: 1.02, wide: 1.28 },
+  };
+
+  function lookFrom(spec, rnd, night) {
+    const look = randomLook(rnd, night);
+    if (!spec || typeof spec !== "object") return look;
+    if (spec.age === "older" && !spec.hair) look.hair = pick(rnd, [LOOK.hair.grey, LOOK.hair.white]);
+    if (spec.age === "young" && look.hairStyle === "bald" && spec.hair !== "bald") look.hairStyle = "short";
+    if (spec.hair === "bald") look.hairStyle = "bald";
+    else if (LOOK.hair[spec.hair]) {
+      look.hair = LOOK.hair[spec.hair];
+      if (look.hairStyle === "bald") look.hairStyle = "short";
+    }
+    if (spec.hair_length === "short" && look.hairStyle !== "bald") look.hairStyle = "short";
+    if (spec.hair_length === "long" && look.hairStyle !== "bald") look.hairStyle = "long";
+    if (LOOK.hats[spec.hat]) {
+      look.hat = LOOK.hats[spec.hat];
+      if (spec.hat === "cap" || spec.hat === "beanie") look.hatColor = LOOK.colors[spec.top_color] || look.hatColor;
+    }
+    if (typeof spec.glasses === "boolean") look.glasses = spec.glasses;
+    if (typeof spec.beard === "boolean") look.beard = spec.beard;
+    if (LOOK.colors[spec.top_color]) look.top = LOOK.colors[spec.top_color];
+    if (LOOK.colors[spec.bottom_color]) look.bottom = LOOK.colors[spec.bottom_color];
+    if (LOOK.build[spec.build]) look.bulk = LOOK.build[spec.build];
+    return look;
   }
 
   // Local point (f forward, l lateral, h up) under a heading → [screen x, screen y, depth], in the person's units.
@@ -182,7 +222,7 @@
         return { side, f, h, pitch, lift };
       });
 
-      const standHip = 0.505 * H;
+      const standHip = STAND_HIP * H;
       let hipH = Math.min(standHip, reach(H, feet[0].f, feet[0].h), reach(H, feet[1].f, feet[1].h));
       hipH = lerp(hipH, 0.27 * H, crouch);
       hipH = lerp(hipH, 0.27 * H, sit);
@@ -206,7 +246,7 @@
       const jog = state.jog;
       const cyc = state.phase * Math.PI * 2;
       const { feet, hipH, hipF, moving, pelvisYaw, shoulderYaw } = legs(o);
-      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.6 - sit * 0.05;
+      const lean = lerp(0.04, 0.16, jog) * moving + crouch * 0.85 - sit * 0.05;
       const hipW = 0.05 * H * Math.min(1.15, L.bulk);
 
       const parts = [];
@@ -267,7 +307,8 @@
       }
 
       // Torso: a vertical tube, pants below the hem and the shirt above, leaning with the walk or the crouch.
-      const torsoAt = (h) => [hipF + (h - hipH) * Math.sin(lean), hipH + (h - hipH) * Math.cos(lean)];
+      // h is the height on the body standing up: the torso keeps its length when the hips go down.
+      const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const b = L.bulk;
       const sh = L.shoulders;
       const rings = [
@@ -283,7 +324,7 @@
             if (hf < from - 0.001 || hf > to + 0.001) continue;
             const u = (hf - 0.47) / 0.34;
             const hd = yawAt(u);
-            const [tf, th] = torsoAt(hf * H - (0.505 * H - hipH) * (1 - u));
+            const [tf, th] = torsoAt(hf * H);
             const cpt = project(tf + fo * H, 0, th, hd);
             const w = Math.sqrt((rf * H * Math.cos(hd)) ** 2 + (rl * H * Math.sin(hd)) ** 2);
             left.push([cpt[0] - w, cpt[1]]);
@@ -311,7 +352,7 @@
         band(0.47, 0.6, tint(L.bottom));
         band(0.6, 0.81, tint(L.top));
         // Hem and a little shading on the shirt.
-        const hem = project(...torsoAt(0.6 * H - (0.505 * H - hipH) * 0.62).slice(0, 1), 0, torsoAt(0.6 * H - (0.505 * H - hipH) * 0.62)[1], yawAt(0.38));
+        const hem = project(torsoAt(0.6 * H)[0], 0, torsoAt(0.6 * H)[1], yawAt(0.38));
         ctx.fillStyle = shade(tint(L.top), 0.18);
         ctx.beginPath();
         ctx.ellipse(hem[0], hem[1], 0.07 * H * b, 0.008 * H, 0, 0, Math.PI * 2);
@@ -319,7 +360,7 @@
       }]);
 
       // Neck and head: steady, a little ahead of the shoulders when leaning.
-      const neckBase = torsoAt(0.81 * H - (0.505 * H - hipH) * 0.0);
+      const neckBase = torsoAt(0.81 * H);
       const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
       const headH = neckBase[1] + 0.12 * H;
       const headHeading = heading + (o.lookTurn || 0);
@@ -328,7 +369,7 @@
 
       // Arms: each hand goes to a target for the pose or activity, and a two-bone IK places the elbow
       // hanging down, back and a little out (up and out when waving). Hands are always drawn.
-      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw });
+      const chains = armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog, cyc, shoulderYaw, feet, hipW, heading });
       for (const arm of chains) {
         const hd = heading + shoulderYaw;
         const top = project(arm.S[0], arm.S[1], arm.S[2], hd);
@@ -430,6 +471,45 @@
           ctx.fill();
         }
       }
+      // Beard along the jaw, in the hair's color (grey hair, grey beard).
+      if (L.beard) {
+        const jaw = P(0.022, 0, -0.04);
+        ctx.fillStyle = shade(hairColor, 0.05);
+        ctx.beginPath();
+        ctx.ellipse(jaw[0], jaw[1], across(0.044, 0.04), 0.034 * H, 0, 0, Math.PI);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.ellipse(jaw[0], jaw[1], across(0.044, 0.04), 0.012 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+      // Glasses: a thin dark frame over the eyes that show.
+      if (L.glasses) {
+        ctx.strokeStyle = "#222222";
+        ctx.lineWidth = 0.006 * H;
+        const lensL = P(0.055, 0.022, 0.012);
+        const lensR = P(0.055, -0.022, 0.012);
+        const shown = [lensL, lensR].filter((q, i) => 0.6 * s + 0.8 * c * (i ? -1 : 1) * 0.5 > 0.05 || Math.abs(c) > 0.6);
+        for (const q of shown) {
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], 0.014 * H, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (shown.length === 2) {
+          ctx.beginPath();
+          ctx.moveTo(lensL[0], lensL[1]);
+          ctx.lineTo(lensR[0], lensR[1]);
+          ctx.stroke();
+        }
+        // The temple arm back to the ear, seen from the side.
+        if (Math.abs(c) > 0.4) {
+          const ear2 = P(-0.004, 0.05 * earSide, 0.012);
+          const front = earSide === 1 ? lensL : lensR;
+          ctx.beginPath();
+          ctx.moveTo(front[0], front[1]);
+          ctx.lineTo(ear2[0], ear2[1]);
+          ctx.stroke();
+        }
+      }
       // Hair on top and at the back.
       if (L.hairStyle !== "bald") {
         const q = P(-0.012, 0, 0.022);
@@ -462,6 +542,18 @@
         const b0 = P(0.04, 0, 0.03);
         const b1 = P(0.11, 0, 0.022);
         bone(ctx, b0, b1, 0.012 * H, 0.01 * H);
+      } else if (L.hat === "beanie") {
+        // A knitted beanie: a round dome down to the ears, with a folded band.
+        ctx.fillStyle = tint(L.hatColor);
+        const dome = P(-0.008, 0, 0.026);
+        ctx.beginPath();
+        ctx.ellipse(dome[0], dome[1], across(0.062, 0.058), 0.06 * H, 0, Math.PI, Math.PI * 2);
+        ctx.fill();
+        const band = P(-0.008, 0, 0.02);
+        ctx.fillStyle = shade(tint(L.hatColor), 0.12);
+        ctx.beginPath();
+        ctx.ellipse(band[0], band[1], across(0.063, 0.059), 0.016 * H, 0, 0, Math.PI * 2);
+        ctx.fill();
       } else if (L.hat === "sunhat" || L.hat === "bucket") {
         const R = (L.hat === "sunhat" ? 0.12 : 0.078) * H;
         const brim = P(0, 0, 0.035);
@@ -535,6 +627,7 @@
       const targets = {};
       for (const side of [1, -1]) {
         const l = side * shoulderW;
+        const near = Math.cos(b.heading || 0) >= 0 ? 1 : -1; // the arm on the camera's side
         const sf = b.neckBase[0] + Math.sin(b.shoulderYaw) * l * 0.6;
         const S = [sf, l, shoulderH];
         // Walking swing (forward kinematics), the base for everything else.
@@ -579,14 +672,29 @@
 
         // Crouching to pet her: one hand reaches forward and down, stroking; the other rests on the knee.
         if (crouch > 0.01) {
+          // The arm nearer the camera reaches out to her (her head, when the scene says where it is) and
+          // strokes it; the other hand rests on its own knee.
           const pet = o.pet || 0;
-          if (side === 1) to([b.hipF + 0.32 * H + 0.035 * H * Math.sin(pet * Math.PI * 2), l * 0.4, b.hipH + 0.06 * H], crouch);
-          else to([b.hipF + 0.2 * H, l * 0.9, b.hipH + 0.03 * H], crouch);
+          if (side === near && !o.offer) {
+            const stroke = 0.035 * H * Math.sin(pet * Math.PI * 2);
+            const head = o.reach ? [o.reach[0], o.reach[1], o.reach[2]] : [b.hipF + 0.36 * H, l * 0.3, b.hipH + 0.1 * H];
+            to([head[0] - 0.02 * H + stroke, head[1], head[2] + 0.03 * H + 0.4 * Math.abs(stroke)], crouch);
+            pole = [-0.3, side * 0.5, -1];
+          } else if (side !== near) {
+            const ft = b.feet && b.feet.find((x) => x.side === side);
+            to(ft ? [ft.knee[0] + 0.02 * H, side * b.hipW * 1.1, ft.knee[1] + 0.03 * H] : [b.hipF + 0.2 * H, l * 0.9, b.hipH + 0.03 * H], crouch);
+          }
         }
 
+        // Clapping: both hands meet in front of the chest, a few times a second.
+        if (o.clap && sit < 0.5 && crouch < 0.5) {
+          const open = 0.5 + 0.5 * Math.sin(now * 14);
+          to([sf + 0.22 * H, side * (0.012 + 0.05 * open) * H, shoulderH - 0.12 * H], o.clap);
+          pole = [-0.2, side * 0.8, -0.6];
+        }
         // Offering a treat: crouched, the hand held out low in front, flat and still.
-        if (o.offer && side === 1) {
-          to([b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
+        if (o.offer && side === near) {
+          to(o.reach ? [o.reach[0] - 0.06 * H, o.reach[1], o.reach[2] - 0.05 * H] : [b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
           holds = "treat";
         }
         // A ball in hand; throwing it: the hand goes back behind the head, then swings forward and up.
@@ -800,13 +908,15 @@
     function arms(o) {
       const crouch = o.crouch || 0;
       const sit = o.sit || 0;
-      const { hipH, hipF, moving, shoulderYaw } = legs(o);
-      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.6 - sit * 0.05;
-      const torsoAt = (h) => [hipF + (h - hipH) * Math.sin(lean), hipH + (h - hipH) * Math.cos(lean)];
+      const { feet, hipH, hipF, moving, shoulderYaw } = legs(o);
+      const hipW = 0.05 * H * Math.min(1.15, L.bulk);
+      const lean = lerp(0.04, 0.16, state.jog) * moving + crouch * 0.85 - sit * 0.05;
+      // h is the height on the body standing up: the torso keeps its length when the hips go down.
+      const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const neckBase = torsoAt(0.81 * H);
       const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
       const headH = neckBase[1] + 0.12 * H;
-      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw });
+      return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw, feet, hipW, heading: o.heading });
     }
 
     return {
@@ -818,5 +928,5 @@
     };
   }
 
-  FM.human = { create, randomLook, foot, reach, project, drawBall, K };
+  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K };
 })(typeof self !== "undefined" ? self : this);

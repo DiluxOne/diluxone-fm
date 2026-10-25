@@ -173,3 +173,40 @@ test("on the beach chair she changes activities, with something in hand when it 
   for (const a of ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"]) assert.ok(seen.has(a), `never ${a}`);
   for (const h of ["mate", "book", "phone", "bottle"]) assert.ok(held.has(h), `never held a ${h}`);
 });
+
+test("a look from the chat is drawn as said; skin tone is never touched", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded, fakeContext } = require("./helpers/scene-sandbox.js");
+  const plain = FM.human.randomLook(seeded(3), false);
+  const look = FM.human.lookFrom({ hair: "black", hat: "cap", glasses: true, beard: true, top_color: "red", build: "wide" }, seeded(3), false);
+  assert.equal(look.hair, FM.human.LOOK.hair.black);
+  assert.notEqual(look.hairStyle, "bald");
+  assert.equal(look.hat, "cap");
+  assert.equal(look.glasses, true);
+  assert.equal(look.beard, true);
+  assert.equal(look.top, FM.human.LOOK.colors.red);
+  assert.equal(look.bulk, FM.human.LOOK.build.wide);
+  assert.equal(look.skin, plain.skin);
+  assert.equal(FM.human.lookFrom({ hair: "bald", hat: "beanie" }, seeded(4), false).hairStyle, "bald");
+  assert.ok([FM.human.LOOK.hair.grey, FM.human.LOOK.hair.white].includes(FM.human.lookFrom({ age: "older" }, seeded(4), false).hair));
+  FM.human.create(look).draw(fakeContext(), { heading: 0.4, light: 1 });
+});
+
+test("crouched to pet her, one hand reaches her head and the other rests on the knee, from every side", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const U = FM.estelita.UNIT_M;
+  for (const heading of [0, Math.PI, 0.5, Math.PI - 0.5, -0.5, Math.PI + 0.5, 1.2, Math.PI - 1.2]) {
+    const p = person(FM);
+    const reach = [0.65 / U, 0.05 / U, 0.6 / U];
+    const o = { heading, light: 1, crouch: 1, pet: 0, reach, time: 1 };
+    const chains = p.arms(o);
+    const near = Math.cos(heading) >= 0 ? 1 : -1;
+    const petting = chains.find((c) => c.side === near);
+    const other = chains.find((c) => c.side !== near);
+    const gap = Math.hypot(petting.W[0] - reach[0], petting.W[1] - reach[1], petting.W[2] - (reach[2] + 0.03 * p.look.H)) * U;
+    assert.ok(gap < 0.15, `heading ${heading.toFixed(2)}: hand ${gap.toFixed(2)} m from her head`);
+    const knee = p.legs(o).feet.find((f) => f.side === other.side).knee;
+    const toKnee = Math.hypot(other.W[0] - knee[0], other.W[2] - knee[1]) * U;
+    assert.ok(toKnee < 0.12, `heading ${heading.toFixed(2)}: other hand ${toKnee.toFixed(2)} m from the knee`);
+  }
+});

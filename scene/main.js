@@ -40,7 +40,8 @@
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
   const sfx = FM.sfx.create();
-  const life = FM.life.create({ sfx });
+  // A greeting to the whole audience shows on the strip ("Estelita saluda a Rogelio, Ana, Leo y 34 más").
+  const life = FM.life.create({ sfx, announce: (text) => overlay.visit(text) });
   const estelita = FM.estelita.create({ sfx });
   const music = FM.music.create();
 
