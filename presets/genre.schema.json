@@ -315,6 +315,18 @@
           },
           "description": "Where each drum lane sits (-1 left, 1 right)."
         },
+        "levels": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/lane"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": -24,
+            "maximum": 12
+          },
+          "description": "A drum lane louder or softer than its usual level, in dB (bossa's soft kick)."
+        },
         "sidechain": {
           "type": "object",
           "additionalProperties": false,

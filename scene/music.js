@@ -67,6 +67,8 @@
   const ACCENT = { x: 1, o: 0.7, ".": 0.32 };
   // Bus levels in dB that each genre's mix moves from.
   const BUS_LEVEL = { drums: 1.6, bass: 2.3, comp: 0.8, lead: 0.4 };
+  // A mono sound through an equal-power panner loses 3 dB at the center: given back where things are panned.
+  const PAN_LAW = 3;
   const at = (line, step) => (line ? line[step % line.length] : "-");
 
   // ---- instruments -----------------------------------------------------------------------------------------
@@ -75,7 +77,7 @@
   const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
-  const LAYERED = { upright: { volume: -4, release: 0.12 }, electric: { volume: -7, release: 0.08 } };
+  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 } };
   const HIT_VOLUME = {
     kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
@@ -221,7 +223,8 @@
     const out = c.outFor("drums");
     const lanes = {};
     const laneOut = (name) =>
-      lanes[name] || (lanes[name] = track(new Tone.Gain(Tone.dbToGain(HIT_VOLUME[name] ?? -14))).connect(track(new Tone.Panner((mix.pan && mix.pan[name]) || 0)).connect(out)));
+      lanes[name] ||
+      (lanes[name] = track(new Tone.Gain(Tone.dbToGain((HIT_VOLUME[name] ?? -14) + PAN_LAW + ((mix.levels && mix.levels[name]) || 0)))).connect(track(new Tone.Panner((mix.pan && mix.pan[name]) || 0)).connect(out)));
     function sampled(name, t, v) {
       const [lane, scale] = KIT_ALIAS[name] || [name, 1];
       const from = (mix.lanes && mix.lanes[lane]) || mix.kit;
@@ -359,7 +362,8 @@
     const buses = {};
     for (const name of ["drums", "bass", "comp", "lead"]) {
       const m = mix.buses[name];
-      const level = track(new Tone.Gain(Tone.dbToGain(BUS_LEVEL[name] + m.level))).connect(tone);
+      // The drums arrive in stereo (each lane panned); the other parts are mono into an equal-power panner.
+      const level = track(new Tone.Gain(Tone.dbToGain(BUS_LEVEL[name] + m.level + (name === "drums" ? 0 : PAN_LAW)))).connect(tone);
       const duck = track(new Tone.Gain(1)).connect(level);
       if (mix.sidechain && mix.sidechain.buses.includes(name)) ducks.push(duck);
       let head = track(new Tone.Panner(m.pan || 0)).connect(duck);

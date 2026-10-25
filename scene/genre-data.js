@@ -525,18 +525,18 @@
         "fx": {},
         "mix": {
           "kit": "studio",
-          "kick": "sample",
           "lanes": {
             "hatPedal": "brushes",
             "brush": "brushes"
           },
+          "kick": "sample",
           "buses": {
             "drums": {
-              "level": -2.5,
+              "level": 1,
               "eq": [
                 0,
                 0,
-                -1
+                2
               ],
               "pan": 0,
               "reverb": 1,
@@ -547,9 +547,9 @@
               ]
             },
             "bass": {
-              "level": 0.5,
+              "level": 2.5,
               "eq": [
-                1,
+                -1,
                 0,
                 -3
               ],
@@ -558,7 +558,7 @@
               "delay": 0
             },
             "comp": {
-              "level": 0.5,
+              "level": 4,
               "eq": [
                 -1,
                 1,
@@ -569,7 +569,7 @@
               "delay": 0
             },
             "lead": {
-              "level": -0.5,
+              "level": 3,
               "eq": [
                 0,
                 0,
@@ -585,6 +585,11 @@
             "shakerDown": 0.35,
             "hatPedal": -0.1,
             "brush": 0.1
+          },
+          "levels": {
+            "kick": -9,
+            "rim": -1,
+            "shakerDown": -2
           }
         },
         "harmony": {
@@ -1457,11 +1462,11 @@
               ]
             },
             "bass": {
-              "level": 2,
+              "level": 1,
               "eq": [
-                4,
-                -1,
-                -9
+                6,
+                -2,
+                -8
               ],
               "pan": 0,
               "reverb": 0.15,
