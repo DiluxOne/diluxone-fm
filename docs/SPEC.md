@@ -28,7 +28,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Round | Every 180 s, only if there were valid messages. At most 20 rounds per hour |
-| Chat | YouTube Data API v3: `liveChatMessages.streamList` to read, `liveChatMessages.insert` to reply |
+| Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
 Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and IP US$ 6). Claude stays within the subscription.
@@ -45,7 +45,7 @@ Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
 │  ROUNDS (every 180 s if there was chat)                                │
-│  YouTube chat ──streamList──> controller/                              │
+│  YouTube chat ──list (paced)──> controller/                            │
 │     filter → round → claude -p (no tools) → validation                 │
 │        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
@@ -164,7 +164,14 @@ systemd services of the `diluxone` user (with `loginctl enable-linger`), all wit
 
 Node.js 20+ with TypeScript. Modules:
 
-- `chat.ts`: reads the chat with `liveChatMessages.streamList`. If the library does not offer it, use `liveChatMessages.list` honoring `pollingIntervalMillis` and watching the quota. Resolves the `liveChatId` with `liveBroadcasts.list` (`mine=true`, active broadcast).
+- `youtube.ts`: the YouTube chat source and sink.
+  - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
+  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`).
+  - Reads with `liveChatMessages.list`, following `nextPageToken` and honoring `pollingIntervalMillis`. The first page after connecting is the backlog and never votes, and the bot's own messages are skipped.
+  - Replies with `liveChatMessages.insert`.
+  - Quota costs 1 (broadcasts list), 5 (chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. The day's replies (`repliesPerDay`) are reserved first and polling is paced so the remaining list calls fit until the reset. With the default quota that is about one poll every 3.6 minutes: enough for 3-minute rounds, but a viewer can wait one extra round. Faster reading needs a quota increase from Google or `streamList`, whose wire format the REST docs do not specify.
+  - On `quotaExceeded` it waits for the reset. When the chat ends (`liveChatEnded`, `offlineAt`) it looks for the next broadcast every 5 minutes. Other errors back off from 2 s to 5 minutes.
+  - `FM_YOUTUBE_API_BASE` and `FM_YOUTUBE_TOKEN_URL` point it at the fake YouTube in `tests/fake-youtube/`.
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
@@ -183,7 +190,7 @@ Node.js 20+ with TypeScript. Modules:
 - `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour: 6 to 12 `bossa`/`lofi` `chill` at 78 bpm; 12 to 18:30 `cumbia`/`reggae` `upbeat` at 94; 18:30 to 20:30 `jazz`/`bossa` `chill` at 82; the rest `lofi`/`electronic` `night` at 72. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
-- `chat.ts`: the chat source and reply sink interfaces. YouTube plugs in here; the simulator (section 4.5) is the other implementation.
+- `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `controller.ts`: wires a chat source, the rounds, the WebSocket and the round timer.
 - Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
@@ -196,6 +203,7 @@ YT_STREAM_KEY=
 YT_CLIENT_ID=
 YT_CLIENT_SECRET=
 YT_REFRESH_TOKEN=
+YT_QUOTA_PER_DAY=10000
 ROUND_SECONDS=180
 ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
@@ -330,13 +338,13 @@ claude -p \
 }
 ```
 
-The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"interactions": { "waiting": [names in line], "last_author": "@..." | null }` so the reply can say who comes next and the same viewer never gets two visits in a row.
+The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"visits": { "tier", "requesters", "now": { kind, name } | null, "waiting": [{ kind, name }], "slots_left", "last_author" }` so the reply describes the line as it is (who is with her now, who comes next), never promises a turn when it is full, and the same viewer never gets two visits in a row.
 
 `messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
 
 ### 6.2 Output (`schema/round.schema.json`)
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 2 viewer visits `{ kind: greet | play | treat | pet, author, name }`; a pick is kept only if its author is in the round and did not have the last visit, one per author, with a name of letters and spaces only (≤ 20, else the handle without @) (`validateInteractions`). Kept visits wait in a FIFO line of at most 6 (oldest dropped) and go to the scene one at a time as `{ type: "interaction", kind, name }`, at least 30 s apart (`controller/interactions.ts`); the scene plays them in `scene/life.js` (someone walks in with a tiny name tag, greets, plays fetch, gives a treat or rubs her belly, and leaves; a visit wakes her up).
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). The brain only fills names and looks: the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list.
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 

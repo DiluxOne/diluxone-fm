@@ -1,0 +1,161 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { QuotaBudget, YouTubeChat, msUntilPacificMidnight, pacificDay } from "../controller/youtube.ts";
+import type { ChatMessage } from "../controller/chat.ts";
+import { startFakeYouTube } from "./fake-youtube/server.mjs";
+
+type Fake = Awaited<ReturnType<typeof startFakeYouTube>>;
+
+// Fast timings so the suite stays quick; production uses YouTube's pollingIntervalMillis and the quota budget.
+async function connect(fake: Fake, extra: Record<string, unknown> = {}) {
+  const got: ChatMessage[] = [];
+  const statuses: string[] = [];
+  const chat = new YouTubeChat({
+    ...fake.credentials,
+    apiBase: fake.apiBase,
+    tokenUrl: fake.tokenUrl,
+    backoffMs: 20,
+    maxBackoffMs: 100,
+    idlePollMs: 50,
+    quotaPerDay: 1_000_000, // the fake's polling interval rules, not the daily pacing
+    log: () => {},
+    ...extra,
+  });
+  chat.on("status", (s) => statuses.push(s.state));
+  chat.start((m) => got.push(m));
+  await until(() => chat.status().state === "live");
+  return { chat, got, statuses };
+}
+
+async function until(check: () => boolean, ms = 4000) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error("timed out waiting");
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test("Pacific day and the time until YouTube's quota reset", () => {
+  // 2026-10-25 06:30 UTC is 23:30 on the 24th in Los Angeles (PDT, UTC−7): 30 minutes to the reset.
+  const t = Date.parse("2026-10-25T06:30:00Z");
+  assert.equal(pacificDay(t), "2026-10-24");
+  assert.equal(msUntilPacificMidnight(t), 30 * 60_000);
+});
+
+test("the quota budget paces polling so the day's list calls fit after the replies", () => {
+  let now = Date.parse("2026-10-24T07:00:00Z"); // midnight in Los Angeles: a full day ahead
+  const budget = new QuotaBudget(10_000, () => now);
+  // 400 replies × 20 = 8,000 reserved; 2,000 left = 400 list calls in 24 h = one every 216 s.
+  assert.equal(Math.round(budget.pollDelay(1000, 400) / 1000), 216);
+  // With a bigger quota from Google, YouTube's own interval rules.
+  assert.equal(new QuotaBudget(1_000_000, () => now).pollDelay(1000, 400), 1000);
+  budget.spend(1990);
+  // 10 units left after the reserve: two calls for the rest of the day.
+  assert.equal(Math.round(budget.pollDelay(1000, 400) / 3600_000), 12);
+  budget.spend(10);
+  // Nothing left but the reserve: wait for the reset.
+  assert.equal(budget.pollDelay(1000, 400), msUntilPacificMidnight(now));
+  now += 24 * 3600_000;
+  assert.equal(budget.remaining(), 10_000);
+});
+
+test("reads new messages in order across pages, skipping the backlog and its own posts", async () => {
+  const fake = await startFakeYouTube({ pageSize: 5, pollingIntervalMillis: 30 });
+  fake.inject("@old", "this was before the radio started");
+  const { chat, got } = await connect(fake, { pageSize: 5 }); // full pages are followed right away
+  for (let i = 1; i <= 12; i++) fake.inject(`@viewer${i}`, `más olas ${i}`);
+  await until(() => got.length === 12);
+  assert.deepEqual(got.map((m) => m.text), Array.from({ length: 12 }, (_, i) => `más olas ${i + 1}`));
+  assert.equal(got[0].author, "@viewer1");
+
+  await chat.send("Ganaron las olas, @viewer1.");
+  assert.deepEqual(fake.posts().map((p) => p.text), ["Ganaron las olas, @viewer1."]);
+  fake.inject("@viewer13", "que duerma estelita");
+  await until(() => got.length === 13);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!got.some((m) => m.author === "DiluxOne FM"), "its own reply must not come back as a request");
+  chat.stop();
+  await fake.close();
+});
+
+test("refreshes the access token on a 401 and keeps reading", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const { chat, got } = await connect(fake);
+  fake.fail("unauthorized");
+  fake.inject("@a", "hola");
+  await until(() => got.length === 1);
+  assert.ok(fake.stats().calls.token >= 2);
+  chat.stop();
+  await fake.close();
+});
+
+test("a revoked refresh token is an auth error, retried slowly", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const chat = new YouTubeChat({ ...fake.credentials, refreshToken: "revoked", apiBase: fake.apiBase, tokenUrl: fake.tokenUrl, backoffMs: 20, maxBackoffMs: 50, log: () => {} });
+  chat.start(() => {});
+  await until(() => chat.status().state === "auth-error");
+  assert.match(chat.status().lastError || "", /invalid_grant/);
+  chat.stop();
+  await fake.close();
+});
+
+test("quota exceeded pauses until the reset and says so", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const { chat } = await connect(fake);
+  fake.fail("quota");
+  await until(() => chat.status().state === "quota-exhausted");
+  const status = chat.status();
+  assert.ok(status.nextPollAt && status.nextPollAt > Date.now() + 60_000, "waits for the Pacific midnight reset");
+  chat.stop();
+  await fake.close();
+});
+
+test("server errors back off and recover", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const { chat, got } = await connect(fake);
+  fake.fail("server-error", 3);
+  fake.inject("@a", "más olas");
+  await until(() => got.length === 1);
+  assert.equal(chat.status().state, "live");
+  chat.stop();
+  await fake.close();
+});
+
+test("when the broadcast ends it waits and picks up the next one", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const { chat, got } = await connect(fake);
+  const first = chat.status().liveChatId;
+  fake.endBroadcast();
+  await until(() => chat.status().state === "waiting-broadcast");
+  fake.startBroadcast();
+  await until(() => chat.status().state === "live" && chat.status().liveChatId !== first);
+  fake.inject("@a", "volvimos!");
+  await until(() => got.length === 1);
+  await chat.send("Bienvenidos de nuevo");
+  assert.equal(fake.posts()[0].liveChatId, chat.status().liveChatId);
+  chat.stop();
+  await fake.close();
+});
+
+test("replies are skipped, not sent, when there is no live chat or no quota for them", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 30 });
+  const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0 });
+  await chat.send("primera");
+  await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
+  assert.deepEqual(fake.posts().map((p) => p.text), ["primera"]);
+  chat.stop();
+  await fake.close();
+});
+
+test("counts every call against the quota like YouTube does", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const { chat } = await connect(fake);
+  await chat.send("hola");
+  await new Promise((r) => setTimeout(r, 80));
+  const calls = fake.stats().calls;
+  const used = calls.broadcasts * 1 + calls.list * 5 + calls.insert * 20;
+  // The client may count a call or two the fake has not answered yet, never fewer.
+  assert.ok(Math.abs(chat.status().quota.used - used) <= 5, `${chat.status().quota.used} vs ${used}`);
+  chat.stop();
+  await fake.close();
+});

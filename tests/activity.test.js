@@ -35,3 +35,11 @@ test("listeners hear every event, and a broken listener does not stop the others
   assert.equal(heard[0].text, "Estelita ladró");
   assert.ok(Number.isFinite(heard[0].at));
 });
+
+test("group visits and the crowd greeting read well in the feed", () => {
+  const d = activity.describe;
+  assert.equal(d({ kind: "visit", visit: "greet_group", name: "Leo, Caro y Meli", phase: "arriving" }), "Leo, Caro y Meli entran juntos a saludarla");
+  assert.equal(d({ kind: "visit", visit: "greet_group", name: "Leo, Caro y Meli", phase: "with" }), "Estelita va de uno a otro");
+  assert.equal(d({ kind: "visit", visit: "crowd_greet", name: "Estelita saluda a Ana, Leo, Caro y 9 más", phase: "greet" }), "Estelita saluda a Ana, Leo, Caro y 9 más");
+  assert.equal(d({ kind: "visit", visit: "crowd_greet", phase: "done" }), "");
+});

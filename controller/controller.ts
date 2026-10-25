@@ -68,7 +68,9 @@ export function logLine(report: RoundReport): string {
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
-    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name })) ?? [],
+    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }) })) ?? [],
+    visits: report.visits ? { tier: report.visits.tier, requesters: report.visits.requesters, planned: report.visits.planned.map((v) => v.kind) } : null,
+    blocked: report.struck ?? [],
     filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
     brain_ms: report.brainMs ?? null,
@@ -113,6 +115,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
       broadcast: socket.broadcast,
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay),
       maxPerHour: current.rounds.maxPerHour,
+      // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
+      block: (author) => {
+        const list = current.moderation.blockedAuthors;
+        if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
+      },
       policy: () => ({
         brainOn: brain.on,
         onScreen: current.onScreen,

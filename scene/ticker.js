@@ -6,8 +6,9 @@
   if (typeof module === "object" && module.exports) module.exports = mod;
   else (root.FM = root.FM || {}).ticker = mod;
 })(typeof self !== "undefined" ? self : this, function () {
-  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3 };
-  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000 };
+  // "visit": Estelita greeting the whole audience, shown while it happens.
+  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4 };
+  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000 };
 
   function createStrip(options) {
     const o = {
@@ -15,6 +16,7 @@
       tipEveryMs: 200_000,
       tipMs: 8000,
       roundMs: 10_000,
+      visitMs: 8000,
       trackMs: 10_000,
       napMs: 10_000,
       napEveryMs: 240_000,
@@ -32,7 +34,7 @@
     function show(item, now, ms) {
       current = { kind: item.kind, text: item.text, since: now, until: now + ms };
     }
-    const duration = (kind) => ({ tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs })[kind];
+    const duration = (kind) => ({ tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs })[kind];
 
     function step(now) {
       if (current && now >= current.until) {
@@ -67,6 +69,9 @@
     }
 
     return {
+      visit(text, now) {
+        push("visit", text, now);
+      },
       round(number, screen, now) {
         push("round", number ? `Ronda ${number} · ${screen}` : screen, now);
       },

@@ -91,12 +91,27 @@ export function validateOnScreen(
   return { kept, dropped };
 }
 
+
 // ---- viewers who come to the beach to greet, play with, feed or pet Estelita -----------------------------
 
 export const INTERACTION_KINDS = ["greet", "play", "treat", "pet"] as const;
 export type InteractionKind = (typeof INTERACTION_KINDS)[number];
-export type Interaction = { kind: InteractionKind; author: string; name: string };
-export const INTERACTIONS_PER_ROUND = 2;
+
+// How a viewer said they look, reduced to a few known words (the scene draws them; anything else is random).
+// Skin tone is never part of it.
+const COLORS = ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"] as const;
+export const LOOK_ENUMS = {
+  hair: ["black", "brown", "blond", "red", "grey", "white", "bald"],
+  hair_length: ["short", "long"],
+  hat: ["none", "cap", "straw", "beanie"],
+  top_color: COLORS,
+  bottom_color: COLORS,
+  build: ["slim", "average", "wide"],
+  age: ["young", "adult", "older"],
+} as const;
+export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
+export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look };
+export const INTERACTIONS_PER_ROUND = 8;
 export const NAME_MAX = 20;
 
 // The name shown on the beach: letters and spaces only, at most NAME_MAX characters. Empty when nothing is left.
@@ -105,13 +120,25 @@ export function sanitizeName(name: string): string {
   return clean.slice(0, NAME_MAX).trim();
 }
 
-// The brain's picks are kept only when the author asked in this round, is not the one who just had a turn
-// (lastAuthor) and has a usable name (the given one, or their handle without @); at most two per round,
-// one per author. A bad pick drops that pick, never the round.
+// Keeps only the known words; undefined when nothing is left.
+export function sanitizeLook(look: unknown): Look | undefined {
+  if (!look || typeof look !== "object" || Array.isArray(look)) return undefined;
+  const raw = look as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, values] of Object.entries(LOOK_ENUMS)) {
+    if ((values as readonly unknown[]).includes(raw[key])) out[key] = raw[key];
+  }
+  for (const key of ["glasses", "beard"]) if (typeof raw[key] === "boolean") out[key] = raw[key];
+  return Object.keys(out).length ? (out as Look) : undefined;
+}
+
+// The brain names the round's visit requesters and fills their names and looks. A pick is kept only when its
+// author asked in this round, once per author, with a usable name (the given one, or their handle without @).
+// A bad pick drops that pick, never the round. Who actually goes to the beach, and how, is decided by the
+// controller (controller/interactions.ts).
 export function validateInteractions(
   items: Interaction[] | undefined,
   authors: string[],
-  lastAuthor: string | null,
 ): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[] } {
   const kept: Interaction[] = [];
   const dropped: { item: Interaction; reason: string }[] = [];
@@ -123,14 +150,14 @@ export function validateInteractions(
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
-    else if (lastAuthor && author === lastAuthor.toLowerCase()) reason = "same author twice in a row";
     else if (taken.has(author)) reason = "one per author";
     else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
     else if (!name) reason = "no usable name";
     if (reason) dropped.push({ item, reason });
     else {
       taken.add(author);
-      kept.push({ kind: item.kind, author: item.author, name });
+      const look = sanitizeLook(item.look);
+      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }) });
     }
   }
   return { kept, dropped };
