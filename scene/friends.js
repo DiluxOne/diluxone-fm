@@ -1,0 +1,485 @@
+// Estelita's dog friends. Someone comes with their dog, lets it loose near her, and the two play for a long
+// while, one routine after another: chasing each other with role swaps and zoomies along the shore, play bows
+// and fake lunges, play-wrestling on their feet with open mouths, tug-of-war with a stick, running the foam
+// together, a ball the person throws for both, resting side by side panting. Then the friend goes home on the
+// leash. The friend's temperament (shy, playful, hyper, puppy) changes the speed, the mix and the rests.
+//
+// Only friendly play, ever: the routines below are the whole repertoire, and none has the dogs on top of
+// each other or one nosing the other's rear (a quick nose-to-nose hello is the only greeting). The chaser
+// runs beside and behind the runner, never onto it. tests/friends.test.js checks both the list and the
+// geometry frame by frame.
+//
+// life.js owns the bodies (the person and the dog are ordinary beach entities) and asks a session, every
+// frame, where each dog goes and how: FM.friends.createSession(options) returns { update, updateOwner,
+// updateDog, interest, draw, … }.
+(function (root) {
+  const FM = (root.FM = root.FM || {});
+  const W = 1280;
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const angleTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+  const GAIT_MS = { walk: 1.0, trot: 1.9, run: 4.2 }; // the friend's speeds, m/s, before its temperament
+  const TEMPERAMENTS = {
+    playful: { speed: 1, weights: { chase: 3, bows: 2, wrestle: 2, tug: 2, foam: 2, ball: 2 }, routines: [3, 5], rest: [30, 45] },
+    shy: { speed: 0.85, weights: { chase: 1, bows: 3, wrestle: 0.5, tug: 1, foam: 2, ball: 1.5 }, routines: [2, 4], rest: [40, 60] },
+    hyper: { speed: 1.1, weights: { chase: 4, bows: 1, wrestle: 2, tug: 2, foam: 3, ball: 3 }, routines: [4, 6], rest: [20, 30] },
+    puppy: { speed: 0.8, size: 0.6, weights: { chase: 2, bows: 4, wrestle: 2, tug: 3, foam: 1, ball: 1 }, routines: [3, 4], rest: [35, 50] },
+  };
+  // The repertoire: how long each routine lasts (s) and the moves in it.
+  const ROUTINES = {
+    hello: { seconds: [5, 7], moves: ["approach", "nose_to_nose", "play_bow"] },
+    chase: { seconds: [60, 120], moves: ["run_after", "swap_roles", "zoomies"] },
+    bows: { seconds: [40, 75], moves: ["play_bow", "fake_lunge", "bounce_back"] },
+    wrestle: { seconds: [45, 90], moves: ["face_off", "circle", "mouth_play", "paw_tap"] },
+    tug: { seconds: [40, 75], moves: ["grab_stick", "pull", "win_and_run", "chase_the_stick"] },
+    foam: { seconds: [50, 100], moves: ["run_to_foam", "run_from_foam"] },
+    ball: { seconds: [60, 120], moves: ["throw", "race", "carry_back", "chase_the_carrier", "drop"] },
+    rest: { seconds: [30, 60], moves: ["lie_down", "pant"] },
+  };
+  // Coat colors a viewer can ask for ("un golden", "una perrita negra").
+  const COATS = { black: "#221e1b", brown: "#7a4a2a", chocolate: "#4a2f1c", golden: "#d49a55", cream: "#e8d3a8", white: "#efeae2", grey: "#8a8a86" };
+  const BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"];
+
+  const pickWeighted = (rnd, weights) => {
+    const entries = Object.entries(weights);
+    let r = rnd() * entries.reduce((a, [, w]) => a + w, 0);
+    for (const [k, w] of entries) if ((r -= w) <= 0) return k;
+    return entries[entries.length - 1][0];
+  };
+
+  // options: { rnd, report, temperament?, breed?, color?, name?, owner? (the requester's name), wake (a viewer's
+  // request wakes her up; the automatic ones do not), plan? }
+  function createSession(options) {
+    const rnd = options.rnd || Math.random;
+    const report = options.report || (() => {});
+    const temper = TEMPERAMENTS[options.temperament] ? options.temperament : pickWeighted(rnd, { playful: 4, shy: 2, hyper: 2, puppy: 2 });
+    const T = TEMPERAMENTS[temper];
+    const breedKey = BREEDS.includes(options.breed) ? options.breed : BREEDS[Math.floor(rnd() * BREEDS.length)];
+    const base = FM.estelita.BREEDS[breedKey];
+    const breed = { ...base, ...(COATS[options.color] && { coat: COATS[options.color] }), ...(T.size && { withers: base.withers * T.size }) };
+    const K = FM.estelita.K;
+
+    const s = {
+      temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
+      phase: "arriving", routine: null, done: false, plan: [], owner: null, dog: null, ball: null, stick: null, leaveEarly: false,
+    };
+    // options.plan (dev center and tests): the routines to play, in order.
+    const asked = Array.isArray(options.plan) ? options.plan.filter((r) => ROUTINES[r] && r !== "hello") : [];
+    const n = asked.length ? 0 : T.routines[0] + Math.floor(rnd() * (T.routines[1] - T.routines[0] + 1));
+    s.plan.push(...asked);
+    let last = null;
+    for (let i = 0, energetic = 0; i < n; i++) {
+      if (energetic >= 2) {
+        s.plan.push("rest");
+        energetic = 0;
+      }
+      const weights = { ...T.weights };
+      if (last) delete weights[last];
+      last = pickWeighted(rnd, weights);
+      s.plan.push(last);
+      energetic++;
+    }
+
+    // ---- geometry on the sand ------------------------------------------------------------------------------
+    const G = (x, y) => FM.space.toGround(x, y);
+    const P = (X, Z) => FM.space.fromGround(X, Math.max(1, Z));
+    const dist = (a, b) => Math.hypot(a.X - b.X, a.Z - b.Z);
+    // A spot on dry sand, on screen, above the overlay cards.
+    function onSand(X, Z, t, env) {
+      const [x0] = P(X, Z);
+      const x = clamp(x0, 130, W - 130);
+      const foam = FM.beach.shoreline(t, env.waves, x);
+      const y = clamp(P(X, Z)[1], foam + 22, FM.life.LANE_BOTTOM - 4);
+      return G(x, y);
+    }
+    const toward = (a, b, d) => {
+      const l = dist(a, b) || 1;
+      return { X: a.X + ((b.X - a.X) / l) * d, Z: a.Z + ((b.Z - a.Z) / l) * d };
+    };
+    const faceFrom = (a, b) => Math.atan2((P(b.X, b.Z)[1] - P(a.X, a.Z)[1]) / K, P(b.X, b.Z)[0] - P(a.X, a.Z)[0]);
+
+    function start(name, t) {
+      const [lo, hi] = name === "rest" ? T.rest : ROUTINES[name].seconds;
+      s.routine = { name, t0: t, until: t + (lo + rnd() * (hi - lo)) * 1000 };
+      s.stick = null;
+      report({ kind: "friend", phase: "routine", routine: name, name: s.name });
+    }
+
+    // ---- what each dog does, frame by frame ----------------------------------------------------------------
+    // Returns { friend: goal, her: goal }; a goal is { at: ground point, gait, still, face (angle, "other" or
+    // null), mouth }.
+    function plan(t, env, her, fr, owner) {
+      const r = s.routine;
+      const other = "other";
+      if (s.phase === "hello") {
+        // Nose to nose, a sniff, a bow: the only greeting.
+        const meet = toward(her, fr, 1.0);
+        return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: her, gait: "trot", still: "stand", face: other } };
+      }
+      if (s.phase === "leaving") {
+        const front = toward(owner, fr, 0.8);
+        return { friend: { at: front, gait: "trot", still: "stand", face: null }, her: { at: her, gait: "trot", still: "stand", face: other } };
+      }
+      const k = (t - r.t0) / 1000;
+      switch (r.name) {
+        case "chase": {
+          // One runs, the other runs after it, beside and a little behind; they swap now and then, and some
+          // stretches are zoomies along the shore.
+          if (!r.runner || t > r.swapAt) {
+            r.runner = r.runner === "her" ? "friend" : r.runner === "friend" ? "her" : rnd() < 0.5 ? "her" : "friend";
+            r.swapAt = t + 6000 + rnd() * 6000;
+            r.zoom = rnd() < 0.3;
+            r.wp = null;
+            report({ kind: "friend", phase: "swap", runner: r.runner });
+          }
+          const runner = r.runner === "her" ? her : fr;
+          const chaser = r.runner === "her" ? fr : her;
+          if (!r.wp || dist(runner, r.wp) < 0.9) {
+            const far = r.zoom ? (rnd() < 0.5 ? -1 : 1) * (6 + rnd() * 4) : (rnd() - 0.5) * 10;
+            const foamZ = G(640, FM.beach.shoreline(t, env.waves, 640) + 30).Z;
+            r.wp = onSand(runner.X + far, r.zoom ? foamZ : runner.Z + (rnd() - 0.5) * 4, t, env);
+          }
+          const away = toward(runner, chaser, 1.2);
+          const side = { X: away.X - (away.Z - runner.Z) * 0.5, Z: away.Z + (away.X - runner.X) * 0.5 };
+          const run = { at: r.wp, gait: "run", still: "alert", face: null };
+          const chase = { at: side, gait: "run", still: "alert", face: null };
+          return r.runner === "her" ? { her: run, friend: chase } : { friend: run, her: chase };
+        }
+        case "bows": {
+          if (!r.c) r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+          const a = { X: r.c.X - 0.85, Z: r.c.Z };
+          const b = { X: r.c.X + 0.85, Z: r.c.Z };
+          const herLeft = her.X < fr.X;
+          const mineH = herLeft ? a : b;
+          const mineF = herLeft ? b : a;
+          const cycle = Math.floor(k / 3.2);
+          const u = k % 3.2;
+          const bowing = cycle % 2 ? "her" : "friend";
+          const lunge = (spot, to) => (u > 1.3 && u < 2.0 ? toward(spot, to, 0.45) : spot);
+          const g = (who, spot, to) => ({
+            at: who === bowing ? spot : lunge(spot, to), gait: "trot", still: who === bowing && u < 1.3 ? "bow" : "alert", face: other, mouth: u > 1.3 && u < 2 ? 0.6 : 0,
+          });
+          return { her: g("her", mineH, mineF), friend: g("friend", mineF, mineH) };
+        }
+        case "wrestle": {
+          // Face to face, heads together, play-biting with open mouths. She holds her ground and turns to
+          // follow; the friend shifts around her front from side to side (never behind her).
+          if (!r.at) {
+            r.at = { X: her.X, Z: her.Z };
+            r.th0 = Math.atan2(fr.Z - her.Z, fr.X - her.X);
+            r.th = r.th0;
+            r.next = t;
+          }
+          if (t > r.next) {
+            r.th = clamp(r.th + (rnd() < 0.5 ? -1 : 1) * (0.2 + rnd() * 0.25), r.th0 - 0.7, r.th0 + 0.7);
+            r.next = t + 2200 + rnd() * 1600;
+            r.paw = rnd() < 0.3 ? t + 900 : 0;
+          }
+          const f = onSand(r.at.X + Math.cos(r.th) * 1.05, r.at.Z + Math.sin(r.th) * 1.05 * 0.7, t, env);
+          return {
+            friend: { at: f, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
+            her: { at: r.at, gait: "stroll", still: "stand", face: other, mouth: 1 },
+          };
+        }
+        case "tug": {
+          // Both pull a stick head to head; now and then one wins and runs off with it, the other chases.
+          if (!r.mode) {
+            r.mode = "pull";
+            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+            r.until2 = t + 4000 + rnd() * 3000;
+          }
+          if (r.mode === "pull" && t > r.until2) {
+            r.mode = "run";
+            r.winner = rnd() < 0.5 ? "her" : "friend";
+            const w = r.winner === "her" ? her : fr;
+            r.wp = onSand(w.X + (rnd() < 0.5 ? -1 : 1) * (2.5 + rnd() * 1.5), w.Z + (rnd() - 0.5) * 1.5, t, env);
+            report({ kind: "friend", phase: "stick", winner: r.winner });
+          } else if (r.mode === "run") {
+            const w = r.winner === "her" ? her : fr;
+            if (dist(w, r.wp) < 0.6 && dist(her, fr) < 1.6) {
+              r.mode = "pull";
+              r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+              r.until2 = t + 4000 + rnd() * 3000;
+            }
+          }
+          s.stick = r.mode === "pull" ? "between" : r.winner;
+          if (r.mode === "pull") {
+            // Each on the side it already is, so nobody walks round the other.
+            const side = her.X < fr.X ? 1 : -1;
+            const sway = 0.08 * Math.sin(t / 260);
+            return {
+              friend: { at: { X: r.c.X + side * 0.52 + sway, Z: r.c.Z }, gait: "walk", still: "stand", face: other, mouth: 0.3 },
+              her: { at: { X: r.c.X - side * 0.52 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth: 0.3 },
+            };
+          }
+          const w = r.winner === "her" ? her : fr;
+          const back = toward(w, r.winner === "her" ? fr : her, 1.2);
+          const after = { X: back.X - (back.Z - w.Z) * 0.6, Z: back.Z + (back.X - w.X) * 0.6 }; // beside, never at its tail
+          const win = { at: r.wp, gait: "trot", still: "stand", face: null };
+          const chase = { at: after, gait: "trot", still: "alert", face: other };
+          return r.winner === "her" ? { her: win, friend: chase } : { friend: win, her: chase };
+        }
+        case "foam": {
+          // Down to the foam while it pulls back, up the beach when it comes in, side by side.
+          if (!r.x) r.x = clamp((P(her.X, her.Z)[0] + P(fr.X, fr.Z)[0]) / 2, 260, W - 260);
+          const toSea = FM.beach.receding(t, env.waves);
+          const y = (x) => FM.beach.shoreline(t, env.waves, x) + (toSea ? 18 : 120);
+          const hx = r.x - 70;
+          const fx = r.x + 70;
+          return {
+            her: { at: onSand(G(hx, y(hx)).X, G(hx, y(hx)).Z, t, env), gait: "run", still: "alert", face: null },
+            friend: { at: onSand(G(fx, y(fx)).X, G(fx, y(fx)).Z, t, env), gait: "run", still: "alert", face: null },
+          };
+        }
+        case "ball": {
+          // The person throws; both race for it; whoever gets it brings it back with the other one alongside.
+          const b = s.ball;
+          const front = toward(owner, { X: (her.X + fr.X) / 2, Z: (her.Z + fr.Z) / 2 }, 1.0);
+          if (!b || b.state === "hand" || b.state === "flying") {
+            const wait = (who) => ({ at: b && b.state === "flying" ? { X: b.X, Z: b.Z } : who, gait: "run", still: "alert", face: b && b.state === "flying" ? null : other });
+            return { her: wait(her), friend: wait(fr) };
+          }
+          if (b.state === "ground") return { her: { at: b, gait: "run", still: "alert", face: null }, friend: { at: b, gait: "run", still: "alert", face: null } };
+          const carrier = b.carrier === "her" ? her : fr;
+          const back = { at: front, gait: "trot", still: "stand", face: null };
+          const along = { at: toward(carrier, b.carrier === "her" ? fr : her, 1.2), gait: "trot", still: "alert", face: other };
+          return b.carrier === "her" ? { her: back, friend: along } : { friend: back, her: along };
+        }
+        case "rest":
+        default: {
+          // Lying down side by side, panting, both looking the same way along the beach.
+          if (!r.c) {
+            r.c = onSand((her.X + fr.X) / 2, (her.Z + fr.Z) / 2, t, env);
+            r.face = her.X < fr.X ? 0 : Math.PI;
+          }
+          return {
+            her: { at: r.c, gait: "trot", still: "down", face: r.face },
+            friend: { at: onSand(r.c.X + 0.2, r.c.Z + 1.0, t, env), gait: "trot", still: "down", face: r.face },
+          };
+        }
+      }
+    }
+
+    // ---- the ball of the "ball" routine ----------------------------------------------------------------------
+    function updateBall(dt, t, env, her, fr, owner) {
+      const r = s.routine;
+      if (!r || r.name !== "ball") {
+        s.ball = null;
+        return;
+      }
+      if (!s.ball) s.ball = { state: "hand", since: t, throws: 0 };
+      const b = s.ball;
+      if (b.state === "hand" && t - b.since > 1800) {
+        b.state = "flying";
+        b.k = 0;
+        b.X0 = owner.X;
+        b.Z0 = owner.Z;
+        const away = toward(owner, { X: (her.X + fr.X) / 2, Z: (her.Z + fr.Z) / 2 }, 4 + rnd() * 3);
+        Object.assign(b, onSand(away.X + (rnd() - 0.5) * 2, away.Z + (rnd() - 0.5) * 2, t, env));
+        b.dur = 1.1;
+        b.throws++;
+        report({ kind: "friend", phase: "throw" });
+      } else if (b.state === "flying") {
+        b.k = Math.min(1, b.k + dt / b.dur);
+        if (b.k >= 1) b.state = "ground";
+      } else if (b.state === "ground") {
+        const dh = dist(her, b);
+        const df = dist(fr, b);
+        if (Math.min(dh, df) < 0.6) {
+          b.state = "carried";
+          b.carrier = dh <= df ? "her" : "friend";
+          report({ kind: "friend", phase: "fetched", by: b.carrier });
+        }
+      } else if (b.state === "carried") {
+        const c = b.carrier === "her" ? her : fr;
+        if (dist(c, owner) < 1.5) {
+          b.state = "hand";
+          b.since = t;
+        }
+      }
+    }
+
+    // ---- the session -----------------------------------------------------------------------------------------
+    let goals = null;
+    function update(dt, t, env, dogInfo) {
+      const owner = s.owner;
+      const fr = s.dog;
+      if (!owner || !fr) return;
+      if (owner.gone) {
+        s.done = true;
+        return;
+      }
+      const her = G(dogInfo.x, dogInfo.y);
+      const me = G(fr.x, fr.y);
+      const ow = G(owner.x, owner.y);
+      if (s.phase === "arriving" && owner.friendState === "standing") {
+        fr.leashed = false;
+        fr.owner = null;
+        s.phase = "hello";
+        start("hello", t);
+        report({ kind: "friend", phase: "unleashed", name: s.name, temperament: temper });
+      } else if (s.phase === "hello" && t > s.routine.until) {
+        s.phase = "play";
+        start(s.plan.shift(), t);
+      } else if (s.phase === "play" && (t > s.routine.until || s.next)) {
+        // While the "playing_with_friend" state holds, they never run out of games.
+        if (!s.plan.length && s.holding && !s.leaveEarly) s.plan.push(pickWeighted(rnd, s.routine.name === "rest" ? T.weights : { ...T.weights, rest: 1.5 }));
+        if (s.next) {
+          start(s.next, t);
+          s.next = null;
+        } else if (s.plan.length && !s.leaveEarly) start(s.plan.shift(), t);
+        else {
+          s.phase = "leaving";
+          s.routine = { name: "leaving", t0: t, until: Infinity };
+          s.ball = null;
+          s.stick = null;
+          report({ kind: "friend", phase: "leaving", name: s.name });
+        }
+      } else if (s.phase === "leaving" && !fr.leashed && dist(me, ow) < 1.1) {
+        fr.leashed = true;
+        fr.owner = owner;
+        owner.friendState = "leaving";
+        owner.dir = -owner.dir;
+        owner.face = null;
+      }
+      // Brought by the state and the state changed: wrap up.
+      if (s.byState && !s.holding) s.leaveEarly = true;
+      // Asleep (the automatic ones only come while she is awake) or someone waiting for a visit: wrap up.
+      if (s.phase === "play" && !s.wake && dogInfo.asleep) s.leaveEarly = true;
+      if (s.leaveEarly && s.phase === "play" && s.routine.name !== "rest") s.routine.until = Math.min(s.routine.until, t);
+      updateBall(dt, t, env, her, me, ow);
+      goals = s.phase === "arriving" ? null : plan(t, env, her, me, ow);
+    }
+
+    // The person: walks in with the dog on the leash, stops a few meters from her, watches (and throws the
+    // ball), and walks back the way they came with the dog on the leash.
+    function updateOwner(p, dt, t, env, dogInfo) {
+      const her = G(dogInfo.x, dogInfo.y);
+      const me = G(p.x, p.y);
+      let speed = 0;
+      if (!p.friendState) p.friendState = "walking";
+      if (p.friendState === "walking") {
+        speed = p.speed;
+        const ahead = (her.X - me.X) * p.dir;
+        if (ahead < 3.6 && p.x > 80 && p.x < W - 80) p.friendState = "standing";
+        else if (ahead < 5) speed *= clamp((ahead - 3.6) / 1.4, 0.3, 1);
+      } else if (p.friendState === "standing") {
+        const fr = s.dog;
+        const mid = fr ? { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 } : her;
+        p.face = faceFrom(me, mid);
+        const b = s.ball;
+        p.ball = Boolean(b && b.state === "hand");
+        p.throwK = b && b.state === "hand" ? clamp((t - b.since - 900) / 900, 0, 1) : 0;
+        p.crouch = lerp(p.crouch, b && b.state === "hand" && t - b.since < 700 ? 1 : 0, 1 - Math.exp(-dt * 4));
+      } else {
+        speed = p.speed;
+        p.ball = false;
+        p.throwK = 0;
+      }
+      return speed;
+    }
+
+    // The friend loose on the sand: turns toward where it goes and only walks where it faces, like everyone.
+    function updateDog(d, dt, t, env, dogInfo) {
+      const g = goals && goals.friend;
+      const sc = FM.estelita.scaleAt(d.y);
+      const me = G(d.x, d.y);
+      const herAt = [dogInfo.x, dogInfo.y];
+      const toHer = Math.atan2((herAt[1] - d.y) / K, herAt[0] - d.x);
+      let speed = 0;
+      let omega = 0;
+      let still = "stand";
+      if (g) {
+        const at = P(g.at.X, g.at.Z);
+        const far = dist(me, g.at);
+        const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
+        if (far > 0.25) {
+          const err = angleTo(d.heading, want);
+          const rate = d.vx < 30 ? 3.2 : 4.5;
+          omega = clamp(err * 4, -rate, rate);
+          const top = (GAIT_MS[g.gait] || GAIT_MS.trot) * T.speed;
+          speed = (top * clamp(far / 0.9, 0.2, 1) * clamp(Math.cos(err), 0, 1)) / FM.estelita.UNIT_M;
+        } else {
+          const face = g.face === "other" ? toHer : g.face;
+          if (face !== null && face !== undefined) omega = clamp(angleTo(d.heading, face) * 3, -3, 3);
+          still = g.still || "stand";
+        }
+      }
+      d.heading += omega * dt;
+      d.vx = lerp(d.vx || 0, speed, 1 - Math.exp(-dt * 5));
+      if (speed === 0 && d.vx < 6) d.vx = 0;
+      d.x += Math.cos(d.heading) * d.vx * dt * sc;
+      d.y += Math.sin(d.heading) * d.vx * K * dt * sc;
+      d.y = Math.min(d.y, FM.life.LANE_BOTTOM);
+      const look = clamp(angleTo(d.heading, toHer), -1.2, 1.2);
+      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega, heading: d.heading, look, excite: 1, mouth: g && d.vx < 20 ? g.mouth || 0 : 0, still, bpm: env.bpm });
+    }
+
+    // Where Estelita goes, as one of the beach's interests (scene/estelita.js).
+    function interest() {
+      if (!goals || !s.dog) return null;
+      const g = goals.her;
+      const at = P(g.at.X, g.at.Z);
+      const face = g.face === "other" ? undefined : g.face;
+      return { kind: "visit", friend: true, id: s.dog.id, person: s.dog.id, x: s.dog.x, y: s.dog.y, spot: at, gait: g.gait === "walk" ? "stroll" : g.gait, still: g.still, face, mouth: g.mouth || 0, wake: s.wake };
+    }
+
+    // The stick and the ball, at their dogs or in the air.
+    function draw(ctx, env, dogInfo, tint) {
+      const fr = s.dog;
+      if (!fr || !dogInfo || !dogInfo.head) return;
+      const herHead = dogInfo.head;
+      const frHead = fr.head || [fr.x, fr.y - 30];
+      if (s.stick) {
+        ctx.strokeStyle = tint("#7a5a3a");
+        ctx.lineCap = "round";
+        ctx.lineWidth = Math.max(2, 0.035 * FM.space.ppm(fr.y));
+        ctx.beginPath();
+        if (s.stick === "between") {
+          const dx = frHead[0] - herHead[0];
+          const dy = frHead[1] - herHead[1];
+          ctx.moveTo(herHead[0] - dx * 0.25, herHead[1] + 6 - dy * 0.25);
+          ctx.lineTo(frHead[0] + dx * 0.25, frHead[1] + 6 + dy * 0.25);
+        } else {
+          const h = s.stick === "her" ? herHead : frHead;
+          const half = 0.35 * FM.space.ppm(s.stick === "her" ? dogInfo.y : fr.y);
+          ctx.moveTo(h[0] - half, h[1] + 7);
+          ctx.lineTo(h[0] + half, h[1] + 5);
+        }
+        ctx.stroke();
+      }
+      const b = s.ball;
+      if (b && b.state !== "hand") {
+        let x;
+        let y;
+        let ground;
+        if (b.state === "carried") {
+          const h = b.carrier === "her" ? herHead : frHead;
+          [x, y] = [h[0], h[1] + 7];
+          ground = b.carrier === "her" ? dogInfo.y : fr.y;
+        } else {
+          const X = b.state === "flying" ? lerp(b.X0, b.X, b.k) : b.X;
+          const Z = b.state === "flying" ? lerp(b.Z0, b.Z, b.k) : b.Z;
+          [x, ground] = P(X, Z);
+          const hgt = b.state === "flying" ? lerp(1.4, 0, b.k) + 6 * b.k * (1 - b.k) : 0;
+          y = ground - hgt * FM.space.ppm(ground);
+        }
+        const r = Math.max(2, 0.034 * FM.space.ppm(ground));
+        FM.human.drawBall(ctx, x, y - (b.state === "carried" ? 0 : r), r, tint);
+      }
+    }
+
+    // The dev center: this routine now (or first, if they are still arriving).
+    function playNow(name) {
+      if (!ROUTINES[name] || name === "hello") return;
+      if (s.phase === "play") s.next = name;
+      else s.plan.unshift(name);
+      s.leaveEarly = false;
+    }
+
+    return Object.assign(s, { update, updateOwner, updateDog, interest, draw, breed, playNow });
+  }
+
+  FM.friends = { createSession, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
+})(typeof self !== "undefined" ? self : this);

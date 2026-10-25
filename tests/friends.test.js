@@ -1,0 +1,188 @@
+// Estelita's dog friends, with the real Estelita: long, varied play, then home on the leash. Only friendly
+// play, ever: no mounting, no nosing at the rear beyond a hello.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { load, seeded, fakeContext } = require("./helpers/scene-sandbox.js");
+
+const FRAME = 1000 / 30;
+
+test("the repertoire is friendly play only: nothing sexual, no mounting, no rear sniffing", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const words = JSON.stringify(FM.friends.ROUTINES).toLowerCase();
+  for (const bad of ["mount", "hump", "rear", "butt", "mate", "mating", "breed", "sex", "celo", "heat", "montar", "aparear"]) {
+    assert.ok(!words.includes(bad), `routines mention ${bad}`);
+  }
+  for (const [name, r] of Object.entries(FM.friends.ROUTINES)) {
+    assert.ok(r.seconds[0] >= 5 && r.seconds[1] <= 240, name);
+    assert.ok(r.moves.length >= 2, name);
+  }
+});
+
+// Runs the beach with a friend; returns what happened and the closest calls.
+function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "day", sleepFirst = 0, request = null }) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita, waves: 0.5, bpm: 90, light: period === "night" ? 0.4 : 1, period, life };
+  const ctx = fakeContext();
+  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {} };
+  const U = FM.estelita.UNIT_M;
+  let current = null;
+  let started = 0;
+  for (let i = 0; i < 30 * (seconds + sleepFirst); i++) {
+    const t = i * FRAME;
+    if (i === 30 * sleepFirst) {
+      out.asleepAtStart = dog.info().asleep;
+      if (request) FM.life.interaction(request);
+      else if (friend !== undefined) FM.life.trigger("friend", friend ? { friend } : undefined);
+    }
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    if (i % 2 === 0) {
+      life.draw(ctx, t, env, "back", dog.info().y);
+      dog.draw(ctx, t, env);
+      life.draw(ctx, t, env, "front", dog.info().y);
+    }
+    const f = life.friend;
+    if (f && !out.info) out.info = f;
+    const phase = f ? `${f.phase}:${f.routine || ""}` : "none";
+    if (out.phases[out.phases.length - 1] !== phase) out.phases.push(phase);
+    if (f && f.phase === "play") {
+      if (current !== f.routine) {
+        if (current) out.routines.set(current, (out.routines.get(current) || 0) + (t - started) / 1000);
+        current = f.routine;
+        started = t;
+      }
+    }
+    // The geometry: her rear and the friend's nose; their bodies.
+    const fd = life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+    if (fd) {
+      out.frames++;
+      const me = dog.info();
+      const s = (y) => FM.estelita.scaleAt(y);
+      const rear = FM.space.toGround(me.x - Math.cos(me.heading) * (0.38 / U) * s(me.y), me.y - Math.sin(me.heading) * (0.38 / U) * FM.estelita.K * s(me.y));
+      const nose = FM.space.toGround(fd.x + Math.cos(fd.heading) * (0.4 / U) * s(fd.y), fd.y + Math.sin(fd.heading) * (0.4 / U) * FM.estelita.K * s(fd.y));
+      const same = Math.cos(fd.heading - me.heading) > 0.5;
+      if (same && Math.hypot(rear.X - nose.X, rear.Z - nose.Z) < 0.3) {
+        out.rearNose += 1 / 30;
+        out.rearBy[phase] = (out.rearBy[phase] || 0) + 1 / 30;
+      }
+      const a = FM.space.toGround(me.x, me.y);
+      const b = FM.space.toGround(fd.x, fd.y);
+      const d = Math.hypot(a.X - b.X, a.Z - b.Z);
+      out.closest = Math.min(out.closest, d);
+      out.worst = Math.max(out.worst, me.r + fd.breed.withers * 0.7 - d);
+    }
+  }
+  if (current) out.routines.set(current, (out.routines.get(current) || 0) + 0);
+  out.life = life;
+  out.FM = FM;
+  return out;
+}
+
+test("a long session: several routines of a minute or more, then home on the leash", () => {
+  const out = run({ seconds: 900, friend: { temperament: "playful", plan: ["chase", "wrestle", "rest", "tug", "foam"] } });
+  const names = [...out.routines.keys()];
+  assert.deepEqual(names, ["chase", "wrestle", "rest", "tug", "foam"], out.phases.join(" "));
+  for (const [name, secs] of out.routines) if (secs) assert.ok(secs >= (name === "rest" ? 25 : 38), `${name} lasted ${secs.toFixed(0)} s`);
+  assert.ok(out.phases.includes("leaving:leaving"), out.phases.join(" "));
+  assert.equal(out.phases[out.phases.length - 1], "none", "they went home");
+  assert.ok(out.rearNose < 1.5, `nose at her rear for ${out.rearNose.toFixed(1)} s: ${JSON.stringify(out.rearBy)}`);
+  assert.ok(out.closest > 0.55, `bodies ${out.closest.toFixed(2)} m apart at the closest: never on top of each other`);
+  assert.ok(out.worst < 0.15, `overlap ${out.worst.toFixed(2)} m`);
+});
+
+test("bows, wrestling and the ball for both: friendly geometry all along", () => {
+  const out = run({ seconds: 600, friend: { temperament: "hyper", plan: ["bows", "ball", "wrestle"] }, seed: 21 });
+  assert.ok(out.routines.has("ball") && out.routines.has("bows") && out.routines.has("wrestle"), out.phases.join(" "));
+  assert.ok(out.rearNose < 1.5, `nose at her rear for ${out.rearNose.toFixed(1)} s`);
+  assert.ok(out.closest > 0.55, `closest ${out.closest.toFixed(2)} m`);
+});
+
+test("temperaments and breeds change the friend; a puppy is small", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const puppy = FM.friends.createSession({ rnd: seeded(3), temperament: "puppy", breed: "golden" });
+  const adult = FM.friends.createSession({ rnd: seeded(3), temperament: "playful", breed: "golden", color: "black" });
+  assert.ok(puppy.breed.withers < adult.breed.withers * 0.7);
+  assert.equal(adult.breed.coat, FM.friends.COATS.black);
+  assert.equal(adult.breedKey, "golden");
+  const plans = new Set();
+  for (let i = 0; i < 20; i++) plans.add(FM.friends.createSession({ rnd: seeded(100 + i) }).plan.join(","));
+  assert.ok(plans.size > 10, "sessions vary");
+});
+
+test("friends come on their own by day, never at night", () => {
+  for (const period of ["day", "night"]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(7) });
+    const dog = FM.estelita.create({ random: seeded(8) });
+    const env = { estelita: period === "night" ? "sleeping" : "watching_sea", waves: 0.5, bpm: 84, light: period === "night" ? 0.4 : 1, period, life };
+    let came = 0;
+    let was = null;
+    for (let i = 0; i < 30 * 60 * 30; i++) {
+      const t = i * FRAME;
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      const f = life.friend;
+      if (f && !was) came++;
+      was = f;
+    }
+    if (period === "day") assert.ok(came >= 1, "a friend came in half an hour of day");
+    else assert.equal(came, 0, "nobody brings a dog to play at night");
+  }
+});
+
+test("from the chat: Toby the golden comes to play, and wakes her up", () => {
+  const out = run({ seconds: 120, estelita: "sleeping", sleepFirst: 60, request: { kind: "play_friend", name: "Rogelio", friend: { name: "Toby", breed: "golden", color: "golden" } } });
+  assert.ok(out.asleepAtStart);
+  assert.equal(out.info.name, "Toby");
+  assert.equal(out.info.breed, "golden");
+  assert.ok(out.phases.some((p) => p.startsWith("play:")), out.phases.join(" "));
+});
+
+test("the playing_with_friend state brings a friend and they keep playing while it holds; then the friend goes", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(31) });
+  const dog = FM.estelita.create({ random: seeded(32) });
+  FM.life.setDensity(0);
+  const env = { estelita: "playing_with_friend", waves: 0.5, bpm: 90, light: 0.4, period: "night", life };
+  const routines = new Set();
+  let i = 0;
+  for (; i < 30 * 60 * 15; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    life.update(1 / 30, i * FRAME, env, dog.info());
+    const f = life.friend;
+    if (f && f.phase === "play") routines.add(f.routine);
+  }
+  assert.ok(life.friend && life.friend.phase === "play", "still playing after 15 minutes, even at night (it was asked)");
+  assert.ok(routines.size >= 4, [...routines].join(","));
+  env.estelita = "watching_sea";
+  for (let j = 0; j < 30 * 60 * 4; j++, i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    life.update(1 / 30, i * FRAME, env, dog.info());
+  }
+  assert.equal(life.friend, null, "the friend went home when the state changed");
+});
+
+test("the dev center starts a routine: with the friend there, or a friend comes for it", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(41) });
+  const dog = FM.estelita.create({ random: seeded(42) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 90, light: 1, period: "day", life };
+  assert.equal(FM.life.trigger("friend_routine", { routine: "mounting" }), false);
+  assert.equal(FM.life.trigger("friend_routine", { routine: "tug" }), true);
+  let first = null;
+  let i = 0;
+  for (; i < 30 * 90 && !first; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    life.update(1 / 30, i * FRAME, env, dog.info());
+    if (life.friend && life.friend.phase === "play") first = life.friend.routine;
+  }
+  assert.equal(first, "tug");
+  FM.life.trigger("friend_routine", { routine: "ball" });
+  dog.update(1 / 30, i * FRAME, env);
+  life.update(1 / 30, i * FRAME, env, dog.info());
+  assert.equal(life.friend.routine, "ball");
+});

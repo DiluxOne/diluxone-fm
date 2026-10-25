@@ -215,3 +215,56 @@ test("the brain sees the line as it is: who is on the beach, who waits, how many
   assert.equal(v.slots_left, 12);
   assert.equal(v.tier, "individual");
 });
+
+test("sexual requests about the dogs are dropped before the brain, masked or not; ordinary words are not", async () => {
+  const { isSexual } = await import("../controller/filter.ts");
+  const bad = [
+    "que se apareen Estelita y el golden", "crucen a Estelita con mi perro", "que la monte el perro", "Estelita está en celo?",
+    "mate them!", "breed her with my dog", "acasalar os cachorros", "s3x0 entre los perros", "que se c o g a n",
+  ];
+  const good = [
+    "quiero cruzar la playa", "más olas", "montar una fiesta de cumbia", "traigo a mi perro Toby a jugar", "hey mate, play some jazz",
+    "que juegue con otro perro", "quiero jugar con Estelita",
+  ];
+  for (const t of bad) assert.equal(isSexual(t), true, t);
+  for (const t of good) assert.equal(isSexual(t), false, t);
+  const { dropped } = filterMessages([{ id: "1", author: "@x", text: "que se apareen", at: 0 }]);
+  assert.equal(dropped[0].reason, "sexual");
+});
+
+test("three sexual messages in a day block the author, like harm", async () => {
+  const { r, blocked, inputs } = runner();
+  for (let i = 0; i < 3; i++) {
+    r.receive(msg("@sucio", "que se apareen los perros"));
+    r.receive(msg(`@ok${i}`, "más olas"));
+    await r.runRound();
+  }
+  assert.deepEqual(blocked, ["@sucio"]);
+  for (const input of inputs) assert.ok(!JSON.stringify(input).includes("apare"));
+});
+
+test("bringing a dog friend: recognized, its own short line, never a group or a crowd", () => {
+  assert.equal(visitKind("traé a Toby, un golden, que juegue con Estelita"), "play_friend");
+  assert.equal(visitKind("quiero que juegue con otro perro"), "play_friend");
+  assert.equal(visitKind("can my dog play with her?"), "play_friend");
+  assert.equal(visitKind("quiero jugar con Estelita"), "play");
+  const q = new VisitPlanner();
+  const friends = [1, 2, 3, 4].map((i) => ({ author: `@d${i}`, kind: "play_friend" as const, name: `D${i}` }));
+  const planned = q.plan([...friends, asker(1), asker(2), asker(3)], "group", [
+    { kind: "play_friend", author: "@d1", name: "Rogelio", friend: { name: "Toby", breed: "golden" } },
+  ]);
+  assert.deepEqual(planned[0], { kind: "play_friend", name: "Rogelio", friend: { name: "Toby", breed: "golden" } });
+  assert.equal(planned[1].kind, "greet_group");
+  assert.equal(planned.filter((v) => v.kind === "play_friend").length, 1, "one play session in the line");
+  assert.equal(q.refused, 1, "the friends' line holds three");
+  assert.deepEqual(q.plan([], "none").filter((v) => v.kind === "play_friend"), [], "the next waits for the first to play");
+});
+
+test("a friend's details keep only known breeds and coats", () => {
+  const context = { round: 1, scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" }, music: { genre: "bossa", vibe: "chill", bpm: 84 }, authors: ["@r"] };
+  const base = { round: 1, groups: [], scene: context.scene, music: context.music, screen: "", chat_reply: null };
+  assert.equal(validateDecision({ ...base, interactions: [{ kind: "play_friend", author: "@r", name: "R", friend: { name: "Toby", breed: "golden", color: "cream" } }] }, context).ok, true);
+  assert.equal(validateDecision({ ...base, interactions: [{ kind: "play_friend", author: "@r", name: "R", friend: { breed: "wolf" } }] }, context).ok, false);
+  const { kept } = validateInteractions([{ kind: "play_friend", author: "@r", name: "R", friend: { name: "Toby 2000!", breed: "golden" } }], ["@r"]);
+  assert.deepEqual(kept[0].friend, { name: "Toby", breed: "golden" });
+});

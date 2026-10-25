@@ -4,7 +4,7 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm";
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "sexual";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
 export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
@@ -42,6 +42,18 @@ const HURT = [
 ];
 const BALL = /\b(pelota|pelotita|balon|bocha|ball|bola|bolinha)\b/;
 const NAMED = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|animal\w*)\b/;
+
+// Sexual requests about the dogs (mating, mounting, in heat, slang), in Spanish, English and Portuguese: never
+// on this stream. Words that are sexual on their own always count; words that are only sometimes ("cruzar",
+// "montar", "breed", "mate") count when they are about Estelita or the dogs.
+const SEXUAL = /\b(aparea\w*|aparear\w*|apareen|aparee|apareamiento|en celo|celo|cog(er|erla|erle|ela|ele|erse|iendo|an|en)|garch\w*|cojer\w*|sexo|sexual\w*|hump\w*|in heat|sex|sexy|mating|acasal\w*|cruza(mento|ndo)?\s+(d[aeo]s?\s+)?(cachorr|cadela)\w*|no cio|transa(r|ndo)|trepa(r|ndo))\b/;
+const SEXUAL_ABOUT_DOGS = /\b(cruz(ar|arla|arlos|arlas|en|ala|alos)|cruc(e|en)|coj(an|a|e)|mont(ar|arla|arle|e|en|a)|mate|mates|breed(ing)?|cubrir|cobrir|preñ\w*|embaraz\w*|prenhe|crias?|cachorritos|perritos)\b/;
+const DOGS = /\b(estelita|perr\w*|cachorr\w*|cadela|dog\w*|pupp\w*|amig[oa]s?|friend|los dos|las dos|ellos|ambos|both|them)\b/;
+
+export function isSexual(text: string): boolean {
+  const t = unmask(text);
+  return SEXUAL.test(t) || (SEXUAL_ABOUT_DOGS.test(t) && DOGS.test(t));
+}
 
 // Undoes the usual masks: leetspeak (p3g4rl3), letters split by spaces or dots (p e g a r), repeated letters.
 export function unmask(text: string): string {
@@ -82,6 +94,7 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   const plain = normalize(text);
   if (words && words.test(plain)) return "blocked";
   if (isHarm(text)) return "harm";
+  if (isSexual(text)) return "sexual";
   if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
 }

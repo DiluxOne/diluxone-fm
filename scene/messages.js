@@ -13,6 +13,8 @@
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   const CROWD_NAMES = 3;
+  const FRIEND_BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"];
+  const FRIEND_COLORS = ["black", "brown", "chocolate", "golden", "cream", "white", "grey"];
   const COLORS = ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"];
   const LOOK = {
     hair: ["black", "brown", "blond", "red", "grey", "white", "bald"],
@@ -104,6 +106,16 @@
       if (INTERACTIONS.includes(m.kind)) {
         const p = person(m);
         return p ? { type: "interaction", kind: m.kind, ...p } : null;
+      }
+      // Someone brings their dog to play with her; the friend's name, breed and coat only from fixed lists.
+      if (m.kind === "play_friend") {
+        const name = cleanName(m.name);
+        const f = isObject(m.friend) ? m.friend : {};
+        const friend = {};
+        if (cleanName(f.name)) friend.name = cleanName(f.name);
+        if (FRIEND_BREEDS.includes(f.breed)) friend.breed = f.breed;
+        if (FRIEND_COLORS.includes(f.color)) friend.color = f.color;
+        return { type: "interaction", kind: m.kind, name, ...(Object.keys(friend).length && { friend }) };
       }
       if (m.kind === "greet_group" && Array.isArray(m.people)) {
         const people = m.people.slice(0, GROUP_MAX).map(person).filter(Boolean);

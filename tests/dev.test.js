@@ -34,6 +34,9 @@ test("the dev lists match what the scene implements", () => {
   const FM = load(["estelita.js", "life.js"]);
   assert.deepEqual(dev.ESTELITA_ACTIONS, [...FM.estelita.ACTIONS]);
   assert.deepEqual(dev.LIFE_KINDS, [...FM.life.TRIGGERS]);
+  for (const r of dev.FRIEND_ROUTINES) assert.ok(FM.friends.ROUTINES[r], r);
+  assert.deepEqual(dev.validate({ type: "dev", command: "friend_routine", routine: "tug" }), { type: "dev", command: "friend_routine", routine: "tug" });
+  assert.equal(dev.validate({ type: "dev", command: "friend_routine", routine: "mount" }), null);
 });
 
 test("valid dev commands come back normalized, without extra fields", () => {

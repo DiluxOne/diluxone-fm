@@ -189,6 +189,7 @@
       apply({ scene: scene({ estelita: state.manual.estelita || back }) });
       FM.activity.emit({ kind: "estelita_state", state: state.manual.estelita, manual: Boolean(state.manual.estelita) });
     } else if (m.command === "life") FM.life.trigger(m.kind);
+    else if (m.command === "friend_routine") FM.life.trigger("friend_routine", { routine: m.routine });
     else if (m.command === "life_density") FM.life.setDensity(m.value);
     else if (m.command === "life_clear") FM.life.clear();
     else if (m.command === "scene") {

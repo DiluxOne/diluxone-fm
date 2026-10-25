@@ -203,7 +203,9 @@ export class RoundRunner extends EventEmitter {
     const summary = summarize(accepted);
     // How many different people asked to visit her decides what happens on the beach (the brain fills names).
     const requesters = requestersOf(accepted);
-    const tier = tierFor(requesters.length);
+    // Bringing a dog friend is its own thing: it never makes a group or a crowd.
+    const visitors = requesters.filter((r) => r.kind !== "play_friend").length;
+    const tier = tierFor(visitors);
     const input = {
       round,
       argentina_time: clock.hhmm(new Date(now)),
@@ -215,7 +217,7 @@ export class RoundRunner extends EventEmitter {
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
       // Visits to Estelita: what this round's number of requesters makes happen, who is on the beach now, who
       // waits, how many more can join, and who had the last turn (never twice in a row).
-      visits: { tier, requesters: requesters.length, ...this.visits(), last_author: this.#visits.lastAuthor },
+      visits: { tier, requesters: visitors, ...this.visits(), last_author: this.#visits.lastAuthor },
     };
 
     const result = await this.#deps.brain(input);
@@ -250,7 +252,7 @@ export class RoundRunner extends EventEmitter {
     this.#health.success();
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: requesters.length, planned } });
+    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept, visits: { tier, requesters: visitors, planned } });
   }
 
   // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
@@ -278,13 +280,14 @@ export class RoundRunner extends EventEmitter {
     return this.#visits.snapshot(this.#now());
   }
 
-  // One strike per message that wants to hurt Estelita; the third in an Argentina day blocks the author.
+  // One strike per message that wants to hurt Estelita or is sexual about the dogs; the third in an Argentina
+  // day blocks the author.
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
     const blocked: string[] = [];
     for (const d of dropped) {
-      if (d.reason !== "harm") continue;
+      if (d.reason !== "harm" && d.reason !== "sexual") continue;
       const key = d.message.author.toLowerCase();
       const s = this.#strikes.get(key);
       const count = s && s.day === day ? s.count + 1 : 1;

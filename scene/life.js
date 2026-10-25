@@ -13,10 +13,12 @@
 //   goes from one to the next, some pet her, the others wave or clap; they leave together.
 // - { kind: "crowd_greet", names: [≤3], count }: too many to come in; she runs toward the camera, looks at it,
 //   wags and barks, and the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más" (options.announce).
+// - { kind: "play_friend", name, friend?: { name, breed, color } }: someone brings their dog and the two play
+//   for a long while (scene/friends.js). Friends also come on their own now and then by day.
 //
 // Dev API (for the dev center; no UI here), on the live beach:
 // - FM.life.trigger(kind): kind is one of FM.life.TRIGGERS: "seagulls", "shorebirds", "dog", "person",
-//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman". Returns false for an unknown kind.
+//   "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend". Returns false for an unknown kind.
 // - FM.life.trigger("interaction", { kind, name }): a viewer's visit, kind one of FM.life.VISITS.
 // - FM.life.setDensity(d): 0 (nobody comes) .. 1 (normal) .. 2 (twice as often, one more of each at a time).
 // - FM.life.clear(): everyone leaves the beach at once.
@@ -40,7 +42,9 @@
     night: { person: [150, 320], dog: [240, 480], gulls: null, sanderlings: null },
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
-  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman"];
+  const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
+  // Minutes between friends who come to play on their own; never at night.
+  const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
   const VISITS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   // Where each member of a group stands: meters along the beach from her, on the side they came from, and in
@@ -64,6 +68,11 @@
     if (m.kind === "greet_group" && Array.isArray(m.people)) {
       const people = m.people.map((x) => ({ name: cleanName(x && x.name), look: lookOf(x && x.look) })).filter((x) => x.name).slice(0, GROUP_MAX);
       return people.length ? { kind: m.kind, people } : null;
+    }
+    if (m.kind === "play_friend") {
+      const f = m.friend && typeof m.friend === "object" ? m.friend : {};
+      const friend = { name: cleanName(f.name) || null, breed: f.breed || null, color: f.color || null };
+      return { kind: m.kind, name: cleanName(m.name), friend };
     }
     if (m.kind === "crowd_greet" && Array.isArray(m.names)) {
       const names = m.names.map(cleanName).filter(Boolean).slice(0, 3);
@@ -106,6 +115,8 @@
     let ball = null; // the ball of a game of fetch, when it is not in a hand
     let group = null; // a group visit on the beach
     let crowd = null; // a greeting to the whole audience, on the beach
+    let friend = null; // a dog friend playing with her (scene/friends.js)
+    let pendingFriend = null; // what the dev center asked for the next "friend" trigger
     const announce = opts.announce || null;
 
     function laneY(t, env, x, near) {
@@ -147,6 +158,10 @@
     // A viewer's visit: they come in from the side nearer Estelita, on her row, with nothing in their hands but
     // what the visit needs.
     function spawnVisit(item, t, env, dogInfo) {
+      if (item.kind === "play_friend") {
+        spawnFriend(item, t, env, dogInfo);
+        return;
+      }
       if (item.kind === "crowd_greet") {
         crowd = { names: item.names, count: item.count, state: "run", since: t };
         report({ kind: "visit", visit: item.kind, name: crowdText(crowd), phase: "arriving" });
@@ -168,6 +183,29 @@
       }
       makeVisitor(item, dir, lane, t);
       report({ kind: "visit", visit: item.kind, name: item.name, phase: "arriving" });
+    }
+
+    // A person with their dog on the leash, to play with her (from the chat, or on their own).
+    function spawnFriend(item, t, env, dogInfo) {
+      const f = (item && item.friend) || {};
+      friend = FM.friends.createSession({
+        rnd, report, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        temperament: f.temperament, plan: f.plan,
+      });
+      friend.startedAt = t;
+      const dir = visitSide(dogInfo, 3.6);
+      const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
+      const lane = clamp(dogInfo.y + 12, foam + 24, LANE_BOTTOM);
+      const owner = makeVisitor({ kind: "greet", name: item && item.name ? item.name : "" }, dir, lane, t);
+      delete owner.visit;
+      owner.style = "leash";
+      owner.friendSession = friend;
+      const dog = makeDog(t, env, { owner, breed: friend.breed, breedKey: friend.breedKey });
+      dog.friendSession = friend;
+      entities.push(dog);
+      friend.owner = owner;
+      friend.dog = dog;
+      report({ kind: "friend", phase: "arriving", name: friend.name, breed: friend.breedKey, temperament: friend.temperament });
     }
 
     // They come in from the side nearer Estelita, unless they would stand under the umbrella's pole.
@@ -218,8 +256,8 @@
     }
 
     function makeDog(t, env, extra) {
-      const breedKey = pick(rnd, Object.keys(FM.estelita.BREEDS));
-      const breed = FM.estelita.BREEDS[breedKey];
+      const breedKey = (extra && extra.breedKey) || pick(rnd, Object.keys(FM.estelita.BREEDS));
+      const breed = (extra && extra.breed) || FM.estelita.BREEDS[breedKey];
       const owner = extra && extra.owner;
       const dir = owner ? owner.dir : rnd() < 0.5 ? 1 : -1;
       if (!owner) report({ kind: "dog", breed: breedKey, dir, leashed: false });
@@ -382,6 +420,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
+        else if (kind === "friend" && !friend) spawnFriend(pendingFriend, t, env, dogInfo);
       }
       pending.length = 0;
     }
@@ -394,7 +433,30 @@
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
-      if (visits.length && !entities.some((e) => e.visit) && !crowd) spawnVisit(visits.shift(), t, env, dogInfo);
+      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      // Someone waiting for a visit: the friend wraps up after a minute of play.
+      if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
+      if (friend) {
+        friend.update(dt, t, env, dogInfo);
+        if (friend.done) {
+          report({ kind: "friend", phase: "gone", name: friend.name });
+          friend = null;
+        }
+      }
+      // "playing_with_friend": a friend comes right away and they keep playing while the state holds.
+      if (env.estelita === "playing_with_friend" && !friend && !entities.some((e) => e.visit) && !crowd) {
+        spawnFriend({ friend: { plan: [] } }, t, env, dogInfo);
+        friend.byState = true;
+      }
+      if (friend) friend.holding = env.estelita === "playing_with_friend";
+      // A friend now and then, by day, while she is awake and the beach is free.
+      const minutes = FRIEND_MINUTES[env.period];
+      if (next.friend === undefined || (!minutes && !friend)) next.friend = t + (minutes ? (minutes[0] + rnd() * (minutes[1] - minutes[0])) * 60000 : 600000);
+      if (t > next.friend && !friend) {
+        next.friend = undefined;
+        const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < CAPS.person && count("dog") < CAPS.dog;
+        if (minutes && free) spawnFriend(null, t, env, dogInfo);
+      }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
       if (ball) updateBall(dt, t, dogInfo);
@@ -435,7 +497,7 @@
 
     function updatePerson(p, dt, t, env, dogInfo) {
       const s = scaleAt(p.y);
-      let speed = p.visit ? updateVisit(p, dt, t, env, dogInfo) : p.speed;
+      let speed = p.visit ? updateVisit(p, dt, t, env, dogInfo) : p.friendSession ? p.friendSession.updateOwner(p, dt, t, env, dogInfo) : p.speed;
       const g = p.greet;
       const dogThere = g && Math.hypot(dogInfo.x - greetSpot(p)[0], (dogInfo.y - greetSpot(p)[1]) * 2) < 28;
       if (g) {
@@ -470,9 +532,12 @@
           p.face = null;
         }
         p.wave = lerp(p.wave, (g.state === "waiting" && !dogThere) || g.state === "bye" ? 1 : 0, 1 - Math.exp(-dt * 5));
-        p.crouch = lerp(p.crouch, g.state === "petting" ? 1 : 0, 1 - Math.exp(-dt * 3));
+        p.crouch = lerp(p.crouch, g.state === "petting" ? crouchFor(p) : 0, 1 - Math.exp(-dt * 3));
         if (g.state === "petting") p.pet += dt * 1.3;
       }
+      // A hand on her: only when crouched to pet her (or holding out a treat) and she is within reach.
+      const petting = (p.visit && p.visit.state === "with" && p.visit.kind !== "treat") || (g && g.state === "petting");
+      p.touch = (petting && p.crouch > 0.3) || p.offer > 0.5 ? touchFor(p) : null;
       // Is Estelita close and awake? (A seated person may wave at her.)
       const gp = FM.space.toGround(p.x, p.y);
       const gd = FM.space.toGround(dogInfo.x, dogInfo.y);
@@ -489,7 +554,7 @@
       const omega = steer(p, p.face !== null ? p.face : travel, 2.4, dt);
       const aligned = Math.max(0, Math.min(1, (Math.cos(p.heading - travel) - 0.6) / 0.4)); // walks only once facing its way
       speed *= aligned * aligned;
-      const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving");
+      const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
       if (speed > 0) speed *= giveWay(p, dt, t, env, dogInfo, withHer);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
@@ -538,7 +603,7 @@
         if (there) go(v.kind === "play" ? "throw" : "with");
         else if (elapsed > 25000) go("bye");
       } else if (v.state === "with") {
-        crouch = 1;
+        crouch = crouchFor(p);
         if (v.kind !== "treat") p.pet += dt * (v.kind === "pet" ? 2.2 : 1.3);
         if (v.kind === "treat") {
           // Hand out low until she sits, then the treat is hers.
@@ -677,7 +742,7 @@
         const mine = G.state === "with" && G.members[G.turn] === p;
         v.state = mine && G.petFrom ? "with" : "waiting";
         if (v.state === "with") {
-          crouch = 1;
+          crouch = crouchFor(p);
           p.pet += dt * 1.3;
         } else if (G.state === "with" || G.state === "bye") {
           // The others cheer: some wave, some clap.
@@ -798,7 +863,12 @@
         // Back to them at a run, ball in her mouth.
         return { ...base, spot: greetSpot(p), still: "stand", gait: ball && ball.state === "carried" ? "run" : "trot" };
       }
-      return { ...base, spot: greetSpot(p), still: v.kind === "pet" ? "down" : "sit" };
+      // A belly rub: she lies down sideways to them, her flank toward the hand.
+      if (v.kind === "pet") {
+        const across = (p.face !== null && p.face !== undefined ? p.face : p.heading) + Math.PI / 2;
+        return { ...base, spot: greetSpot(p, 0.64), still: "down", face: across, petted: Boolean(p.touch) };
+      }
+      return { ...base, spot: greetSpot(p), still: "sit", petted: Boolean(p.touch && !(p.offer > 0.05)) };
     }
 
     function drawBall(ctx, env, dogInfoHead) {
@@ -819,6 +889,24 @@
         ctx.fill();
       }
       FM.human.drawBall(ctx, x, y - (ball.state === "carried" ? 0 : r), r, (c) => tint(c, env.light));
+    }
+
+    // A tiny name tag at (x, bottom): small, never mid-screen text.
+    function drawLabel(ctx, text, cx, bottom, env) {
+      ctx.save();
+      ctx.font = "600 11px system-ui, sans-serif";
+      const w = ctx.measureText(text).width + 12;
+      const x = clamp(cx - w / 2, 4, W - w - 4);
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = env.light > 0.5 ? "rgba(255,255,255,0.85)" : "rgba(20,26,44,0.8)";
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, bottom - 14, w, 16, 8);
+      else ctx.rect(x, bottom - 14, w, 16);
+      ctx.fill();
+      ctx.fillStyle = env.light > 0.5 ? "#1f2a3a" : "#f1ece2";
+      ctx.textBaseline = "middle";
+      ctx.fillText(text, x + 6, bottom - 6);
+      ctx.restore();
     }
 
     // A tiny name tag over the visitor's head while they are with her: small, never mid-screen text.
@@ -844,11 +932,12 @@
       ctx.restore();
     }
 
-    // Where Estelita sits to be petted: about a meter in front of the person, toward her (footprints apart).
-    function greetSpot(p) {
+    // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
+    // she takes little room, so the footprints stay apart).
+    function greetSpot(p, meters) {
       const s = scaleAt(p.y);
       const face = p.face !== null && p.face !== undefined ? Math.sign(Math.cos(p.face)) || p.dir : p.dir;
-      return [p.x + face * units(1.0) * s, p.y + 6];
+      return [p.x + face * units(meters || 0.6) * s, p.y + 6];
     }
 
     function barkVoice(d) {
@@ -856,6 +945,10 @@
     }
 
     function updateDog(d, dt, t, env, dogInfo) {
+      if (d.friendSession && !d.leashed) {
+        d.friendSession.updateDog(d, dt, t, env, dogInfo);
+        return;
+      }
       const s = scaleAt(d.y);
       let speed = d.speed;
       let look = null;
@@ -1007,12 +1100,16 @@
 
     function interest(x, y) {
       if (crowd) return { kind: "visit", id: "crowd", x: W / 2, y: 720, spot: crowdSpot(), gait: "run", still: "stand", face: Math.PI / 2, wake: true };
+      if (friend) {
+        const it = friend.interest();
+        if (it) return it;
+      }
       if (group && group.state !== "leaving") {
         const G = group;
         const p = G.members[Math.min(G.turn, G.members.length - 1)];
         const base = { kind: "visit", id: p.id, person: p.id, x: p.x, y: p.y, wake: true, gait: "trot" };
         if (G.state === "walking" || G.state === "bye") return { ...base, spot: [x, y], still: "sit" };
-        return { ...base, spot: greetSpot(p), still: "stand" };
+        return { ...base, spot: greetSpot(p), still: "stand", petted: Boolean(p.touch) };
       }
       for (const e of entities) {
         if (e.kind === "person" && e.visit) {
@@ -1025,7 +1122,7 @@
       for (const e of entities) {
         if (e.kind === "person" && e.greet && (e.greet.state === "waiting" || e.greet.state === "petting")) {
           const spot = greetSpot(e);
-          return { kind: "greet", id: e.id, x: e.x, y: e.y, spot };
+          return { kind: "greet", id: e.id, x: e.x, y: e.y, spot, petted: Boolean(e.touch) };
         }
         if (e.kind === "dog") {
           const d = Math.abs(e.x - x) + Math.abs(e.y - y) * 2;
@@ -1085,6 +1182,17 @@
       if (layer === "front") {
         if (ball && ball.state === "carried" && lastDog) drawBall(ctx, env, [lastDog.head[0], lastDog.head[1], lastDog.headHeading, scaleAt(lastDog.y)]);
         for (const e of entities) if (e.kind === "person" && e.visit) drawTag(ctx, e, env);
+        if (friend) {
+          friend.draw(ctx, env, lastDog, (c) => tint(c, env.light));
+          // Tiny tags while they play: the dog's name, and who brought it (from the chat).
+          if (friend.phase !== "arriving" && friend.dog && friend.dog.head) {
+            if (friend.name) drawLabel(ctx, friend.name, friend.dog.head[0], friend.dog.head[1] - 14, env);
+            if (friend.ownerName && friend.owner) {
+              const o = friend.owner;
+              drawLabel(ctx, friend.ownerName, o.x, o.y - o.human.look.H * scaleAt(o.y) * (1.08 - 0.32 * o.crouch) - 8, env);
+            }
+          }
+        }
       }
     }
 
@@ -1115,9 +1223,9 @@
       }
       p.human.draw(ctx, {
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, sit: p.sit, pet: p.pet,
-        waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash", dogNear: p.dogNear,
+        waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
-        reach: p.visit && (p.crouch > 0.05 || p.offer > 0.05) ? reachFor(p, s) : null,
+        reach: p.touch ? p.touch.local : null,
       });
       ctx.restore();
       const hand = p.human.hand;
@@ -1126,18 +1234,55 @@
 
     // Where Estelita's head is, in the person's own frame (f forward, l lateral, h up, in units): the petting
     // hand goes there.
-    function reachFor(p, s) {
-      if (!lastDog || !lastDog.head) return null;
-      const dx = (lastDog.head[0] - p.x) / s;
-      const dz = (lastDog.y - p.y) / s / FM.estelita.K;
-      const h = (lastDog.y - lastDog.head[1]) / scaleAt(lastDog.y);
+    // A point on her (from estelita's body points: on screen and the ground under it) in the person's own frame
+    // (f forward, l lateral, h up, in units).
+    function toLocal(p, s, pt) {
+      const dx = (pt.gx - p.x) / s;
+      const dz = (pt.gy - p.y) / s / FM.estelita.K;
+      const h = (pt.gy - pt.y) / scaleAt(lastDog.y);
       const c = Math.cos(p.heading);
       const sn = Math.sin(p.heading);
-      return [Math.max(0, dx * c + dz * sn), -dx * sn + dz * c, Math.max(0, h)];
+      return [dx * c + dz * sn, -dx * sn + dz * c, Math.max(0, h)];
+    }
+
+    // Where the hand goes on her right now: the top of the head stroking back to the nape for a greeting, the
+    // belly for a belly rub, the mouth for a treat; it follows her as she moves. Null when she is out of reach
+    // (the hand lifts).
+    function touchFor(p) {
+      const body = lastDog && lastDog.body;
+      if (!body) return null;
+      const u = (1 - Math.cos((p.pet || 0) * Math.PI * 2)) / 2; // the stroke: 0 at the head, 1 at the nape
+      const kind = p.visit ? p.visit.kind : "greet";
+      let pt;
+      if (p.offer > 0.05) pt = body.mouth;
+      else if (kind === "pet") {
+        const w = 0.6 * Math.sin((p.pet || 0) * Math.PI * 2);
+        pt = { x: body.belly.x + w * 6, y: body.belly.y, gx: body.belly.gx + w * 6, gy: body.belly.gy };
+      } else pt = { x: lerp(body.headTop.x, body.nape.x, u), y: lerp(body.headTop.y, body.nape.y, u), gx: lerp(body.headTop.gx, body.nape.gx, u), gy: lerp(body.headTop.gy, body.nape.gy, u) };
+      const s = scaleAt(p.y);
+      const local = toLocal(p, s, pt);
+      // Out of reach (she moved away): no contact; the shoulder is about 0.45 H up when crouched, 0.8 H standing.
+      const H = p.human.look.H;
+      const low = clamp((0.32 * H - local[2]) / (0.25 * H), 0, 1) * p.crouch; // leaning over something low
+      const shoulderH = (lerp(0.8, 0.46, p.crouch) - 0.12 * low) * H;
+      const shoulderF = (0.06 + 0.1 * low) * H;
+      if (local[0] < 0 || Math.hypot(local[0] - shoulderF, local[1], local[2] - shoulderH) > 0.37 * H) return null;
+      return { local, screen: [pt.x, pt.y] };
+    }
+
+    // How low to crouch for a point that high: a head held up needs a half crouch, a belly on the sand a full one.
+    function crouchFor(p) {
+      const body = lastDog && lastDog.body;
+      if (!body) return 1;
+      const kind = p.visit ? p.visit.kind : "greet";
+      const pt = kind === "pet" ? body.belly : body.headTop;
+      const h = (pt.gy - pt.y) / FM.space.ppm(lastDog.y);
+      return clamp((1.2 - h) / 0.45, 0.6, 1);
     }
 
     function drawDog(ctx, d, t, env) {
       const collar = d.rig.draw(ctx, d.x, d.y, scaleAt(d.y), env.light);
+      d.head = [collar[0], collar[1] - 0.06 * FM.space.ppm(d.y)];
       if (d.owner && d.owner.hand) {
         const hand = d.owner.hand;
         ctx.strokeStyle = tint("#c0392b", env.light);
@@ -1311,8 +1456,19 @@
 
     const api = {
       update, draw, interest, obstacles, entities,
+      // "friend" takes optional { friend: { temperament, breed, color, name, plan } } (dev center and tests).
       trigger(kind, options) {
         if (kind === "interaction") return api.interaction(options || {});
+        if (kind === "friend") pendingFriend = options && options.friend ? { friend: options.friend } : null;
+        // A play routine right now: with the friend on the beach, or one comes for it.
+        if (kind === "friend_routine") {
+          const routine = options && options.routine;
+          if (!FM.friends.ROUTINES[routine]) return false;
+          if (friend) friend.playNow(routine);
+          else pendingFriend = { friend: { plan: [routine] } };
+          if (!friend) pending.push("friend");
+          return true;
+        }
         if (!TRIGGERS.includes(kind)) return false;
         pending.push(kind);
         return true;
@@ -1336,6 +1492,11 @@
       get ball() {
         return ball ? { state: ball.state } : null;
       },
+      // The dog friend playing with her: { name, breed, temperament, phase, routine, plan }.
+      get friend() {
+        if (!friend) return null;
+        return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, routine: friend.routine && friend.routine.name, plan: [...friend.plan] };
+      },
       setDensity(d) {
         density = clamp(Number(d) || 0, 0, 2);
         for (const kind of Object.keys(next)) delete next[kind];
@@ -1346,6 +1507,7 @@
         ball = null;
         group = null;
         crowd = null;
+        friend = null;
         fisherman = null;
         forceFisherman = 0;
         report({ kind: "clear" });
@@ -1362,6 +1524,9 @@
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.
     get visiting() {
       return live ? live.visiting : null;
+    },
+    get friend() {
+      return live ? live.friend : null;
     },
     setDensity: (d) => live && live.setDensity(d),
     clear: () => live && live.clear(),
