@@ -162,7 +162,8 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
     await settle();
     assert.equal(asked.length, 2);
     assert.equal(asked[1].genre, "cumbia");
-    assert.equal(asked[1].hint, "Cumbia del muelle");
+    // "pongan cumbia" is read clearly: it goes on air before Claude writes a title, so the composer names it
+    assert.equal(asked[1].hint, undefined);
     const sheets = scene.messages.filter((m) => m.type === "track_sheet");
     assert.equal(sheets.at(-1).sheet.genre, "cumbia");
     assert.equal(sheets.at(-1).number, first.number + 1);

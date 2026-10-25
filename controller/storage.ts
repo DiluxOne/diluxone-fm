@@ -7,12 +7,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
-import { SecurityLog } from "./security.ts";
+import { SecurityLog, toCsv } from "./security.ts";
 import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
 import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
-import { AuditRepo, CallsRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
+import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, RoundsRepo, SecurityRepo, UncoveredRepo, type BacklogRow, type UncoveredRow } from "./store/repos.ts";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
 export { MIGRATIONS } from "./store/db.ts";
@@ -27,6 +27,10 @@ const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const stripHandles = (text: string) => text.replace(/@[\p{L}\p{N}_.-]+/gu, " ").replace(/\s+/g, " ").trim();
 const MB = 1024 * 1024;
+const UNCOVERED_KINDS = ["artist", "song", "genre", "other"];
+const UNCOVERED_SHOWN = 200;
+// "Los Wachiturros!!" and "los wachiturros" are the same request.
+const uncoveredKey = (name: string) => stripHandles(name).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 60);
 
 // What the round runner reports, as far as storage cares.
 type Message = { author: string; text: string };
@@ -85,6 +89,7 @@ const SKIPPED: Record<string, string> = {
   "no-requests": "sin pedidos válidos",
   "hourly-cap": "tope de rondas por hora",
   "brain-off": "Claude apagado",
+  running: "la ronda anterior seguía en curso",
 };
 
 export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };
@@ -117,6 +122,8 @@ export class Storage {
   #audit: AuditRepo;
   #daily: DailyRepo;
   #calls: CallsRepo;
+  #uncovered: UncoveredRepo;
+  #backlog: BacklogRepo;
   #lastBackup: Backup | null = null;
 
   private constructor(file: string, db: Db) {
@@ -127,6 +134,8 @@ export class Storage {
     this.#audit = new AuditRepo(db);
     this.#daily = new DailyRepo(db);
     this.#calls = new CallsRepo(db);
+    this.#uncovered = new UncoveredRepo(db);
+    this.#backlog = new BacklogRepo(db);
   }
 
   static open(file: string): Storage {
@@ -323,18 +332,59 @@ export class Storage {
     };
   }
 
+  // ---- requests we don't cover (artists, songs, styles), and the catalog backlog --------------------------
+
+  // From a round's report: one count per name and day, with up to 2 example texts without handles.
+  recordUncovered(r: { at: number; uncovered?: { kind: string; name: string; mapped_to: string | null; votes: number; example?: string }[] }): void {
+    const day = argentinaDate(r.at);
+    for (const u of r.uncovered || []) {
+      const key = uncoveredKey(u.name);
+      if (!key || !UNCOVERED_KINDS.includes(u.kind)) continue;
+      const example = u.example ? stripHandles(u.example).slice(0, 120) || null : null;
+      this.#uncovered.add({ day, at: r.at, kind: u.kind, key, name: stripHandles(u.name).slice(0, 60), mappedTo: u.mapped_to, count: Math.max(1, Math.round(num(u.votes))), example });
+    }
+  }
+
+  uncovered(q: PageQuery, now = Date.now()): { from: string; to: string; items: UncoveredRow[] } {
+    const range = parseRange(q, now);
+    return { from: range.from, to: range.to, items: this.#uncovered.ranking(range, UNCOVERED_SHOWN) };
+  }
+
+  uncoveredCsv(q: PageQuery, now = Date.now()): string {
+    const { items } = this.uncovered(q, now);
+    return toCsv([["tipo", "nombre", "pedidos", "se_toco", "primera_vez", "ultima_vez", "ejemplos"], ...items.map((u) => [u.kind, u.name, u.count, u.mappedTo || "", argentinaTime(u.firstAt), argentinaTime(u.lastAt), u.examples.join(" | ")])]);
+  }
+
+  // Into the backlog: the name, its kind and every count still on record. Nothing about who asked.
+  promoteUncovered(kind: string, name: string, now = Date.now()): BacklogRow {
+    const key = uncoveredKey(name);
+    if (!key || !UNCOVERED_KINDS.includes(kind)) throw new RangeError("kind and name are required");
+    const id = this.#backlog.upsert(kind, key, stripHandles(name).slice(0, 60), this.#uncovered.total(kind, key), now);
+    return this.#backlog.list().find((b) => b.id === id)!;
+  }
+
+  backlog(): BacklogRow[] {
+    return this.#backlog.list();
+  }
+
+  setBacklogStatus(id: number, status: string, now = Date.now()): boolean {
+    if (!(BACKLOG_STATUSES as readonly string[]).includes(status)) throw new RangeError(`status: one of ${BACKLOG_STATUSES.join(", ")}`);
+    return this.#backlog.setStatus(id, status, now);
+  }
+
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
   // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
   // and returns how many rows went (and how many lost their labels).
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; labels: number } {
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
       rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
       security: this.security.deleteBefore(cutoff(retention.securityDays)),
       audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+      uncovered: this.#uncovered.deleteBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
       labels:
         this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
         this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),

@@ -221,7 +221,7 @@ Node.js 20+ with TypeScript. Modules:
   If anything fails, the round is discarded, logged, and the scene stays as it is.
 - `audience.ts`: shrinks the round for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
 - `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour, each at its preset's bpm for the vibe: 6 to 12 `bossa`/`lofi` `chill`; 12 to 18:30 `cumbia`/`reggae` `upbeat`; 18:30 to 20:30 `jazz`/`bossa` `chill`; the rest `lofi`/`electronic` `night`. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
-- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round, only for a round with valid requests, and a daily counter that stops at `repliesPerDay` (300 by default, 6,000 quota units). A reply nearly identical to one posted in the last hour is skipped (same words once @handles, numbers and punctuation are set aside). A reply with a promotion or a call to subscribe, like or follow, or one that quotes a viewer's message verbatim (5 words in a row, or a whole message of 4 or more words), is dropped and the rest of the round stands (`replyProblem` in `validation.ts`); the drop is counted in the daily summary and recorded as a security event. If `chat_reply` is null, it posts nothing.
+- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round, only for a round with valid requests, and a daily counter that stops at `repliesPerDay` (300 by default, 6,000 quota units). A reply nearly identical to one posted in the last hour is skipped (same words once @handles, numbers and punctuation are set aside). A reply with a promotion or a call to subscribe, like or follow, or one that quotes a viewer's message verbatim (5 words in a row, or a whole message of 4 or more words), is replaced by the template reply, like one that names an artist, and the rest of the round stands (`replyProblem` in `validation.ts`); the drop is counted in the daily summary and recorded as a security event. If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `composer.ts` and `music-settings.ts`: Claude as composer (section 5.1) and its settings.
@@ -293,31 +293,23 @@ Distinct authors are counted in memory and only the count is written, so after a
 **Page structure** (`simulator/index.html`, `styles.css`, `ui.js`, `api.js`, `app.js`, `admin.js`, `lab.js`). A top bar with the brand and the environment: production shows a locked red **PRODUCCIÓN**; development shows **DESARROLLO** and a switch between two views that never share a screen:
 
 - **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
-  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, next round) and an optional live preview that opens Monitor.
-  - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open.
-  - **Claude:** switch, exceptions, weekly schedule, round settings, today's usage, and **Cuenta**: how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Production offers only the API (pay per use), saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
-  - **En pantalla**, **Moderación** (blocked authors and words, strikes).
+  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, the next round with the live pace, the database) and an optional live preview that opens Monitor.
+  - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open; production frames it only from `FM_SCENE_PUBLIC_ORIGIN` (`sceneOrigin` in the config, the one origin the CSP allows) and says so when it is not set.
+  - **Claude:** switch, exceptions, weekly schedule, today's usage, **Rondas** (the normal interval, "lo más seguido" (`minSeconds`), "Adaptar al tráfico", "Ronda anticipada ante avalanchas", the hourly cap with "Automático" (`null`), replies per day, and the live pace: "Ahora: cada 60 s · 38 personas pidiendo por minuto"), and **Cuenta**: the engine (Claude Code or API directa) and how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Only the options in the account's `allowed` are offered: production (and the api engine) pay by API, saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
+  - **En pantalla**, **Moderación** (blocked authors and words; today's strikes by author from the security log, and who got blocked on the third).
+  - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
-  - **Registros:** the round history with date and outcome filters, pagination, and a drawer with what Claude received and decided.
+  - **Registros:** the round history with date and outcome filters, pagination, and a drawer with the grouped requests, the filtered counts and what Claude decided (what Claude received and the bot's reply are never kept: they carry chat text and names).
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
-  - **Configuración:** general data and retention.
-- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
+  - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
+- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar with the live pace, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
 Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
-**History APIs** (served by the data store; `simulator/api.js` falls back to a stub, flagged on the page, while a route answers 404):
+**Data:** Seguridad, Registros, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
 
-| Route | Answer |
-|---|---|
-| `GET /api/rounds?from&to&outcome&q&page&pageSize` | `{ items: RoundRecord[], total, page, pageSize }`; `RoundRecord`: `{ id, at, round, skipped, mode, messages, valid, filtered, greetings, brainMs, outputTokens, costUsd, screen, chatReply, input, decision, errors }` |
-| `GET /api/security?from&to&type&severity&q&page&pageSize`, `GET /api/security.csv?…` | `{ items: [{ id, at, type, severity: "info" \| "warn" \| "high", actor, message, details }], total, page, pageSize }` |
-| `GET /api/stats?from&to`, `GET /api/stats.csv?…` | `{ from, to, days: DayStats[], totals, top: [{ label, votes }] }` |
-| `GET /api/costs?from&to`, `GET /api/costs.csv?…` | `{ days: [{ date, claude: { rounds_usd, composer_usd, tokens: { in, out, cache_read, cache_write }, equivalent_usd, limit_warnings }, infra_usd, total_usd, hours_on_air }], month_to_date_usd, projected_month_usd, budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing }` |
-| `POST /api/costs/budgets` | `{ daily_usd, monthly_usd, stop_brain_at_budget }` |
-| `GET /api/account`, `POST /api/account` | `{ billing: "subscription" \| "api", credentials: { subscription: { present, name }, api: { present, name } } }`; the POST takes `{ billing, confirm: true }` |
-
-`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }` for Inicio. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
 
 The Laboratorio, in detail:
 
@@ -342,6 +334,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON: counts only |
 | `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
+| `uncovered_requests` | Argentina day × kind × name | requests for an artist, song or style we don't have (named by the brain, `uncovered` in the round report): kind, name, what played instead, count, first/last time and up to 2 example texts without @handles. **No authors.** Deleted after 30 days (chat-derived) |
+| `catalog_backlog` | name × kind | what an admin promoted from the uncovered requests: the name, its kind, the total count at promotion and a status (`pendiente`, `investigando`, `agregado`). Kept: generic knowledge, no user data |
 
 **Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
 
@@ -376,6 +370,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 - `DailyRepo`: `load`, `save`, `insertIfMissing`, `deleteBefore(day)`.
 
 `at` is epoch ms, `day` the Argentina date (`YYYY-MM-DD`), and JSON columns are strings. Build them over `Storage.open(file).db`, or use `Storage`'s own methods.
+
+**Uncovered requests** ("Pedidos sin cubrir" in Administración): `GET /api/uncovered?from&to` → `{ from, to, items: [{ kind, name, count, mappedTo, firstAt, lastAt, examples }] }`, most asked first; `GET /api/uncovered.csv`; `GET /api/backlog` → `{ items: [{ id, kind, name, total, status }] }`; `POST /api/uncovered/promote { kind, name }` copies the name, its kind and every count still on record into the backlog (again later: the total only grows, the status stays); `POST /api/backlog/status { id, status }`. Both POSTs are audited (`backlog.promote`, `backlog.status`). Once an uncovered request is covered (a new profile or preset), its examples become golden-dataset cases (`scripts/build-understanding-cases.mjs`).
 
 **Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
 
@@ -533,6 +529,25 @@ Once per track the controller calls Claude through the same engine as the rounds
 
 ## 6. Contracts
 
+### 6.0 The round is decided by counting (`controller/decide.ts`)
+
+Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message, one per author, into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
+
+- When every request was read clearly, the decision goes on air at once and the brain's texts follow; otherwise the round waits for the brain.
+- The brain has `BRAIN_TIMEOUT_MS` (20 s). Late, failed or with a text that does not validate (a link, an @ outside the round, an artist's name), the decision stands and a template reply in Rioplatense Spanish goes out (`templateReply`; the report says `fallback: true`). Three failures in a row still hand the scene to the autopilot, as before.
+- Rounds never overlap: a round waiting for the brain keeps the next one out (`skipped: "running"`, its messages wait) and the next timer starts when it ends.
+- As messages arrive the runner emits `tally` with the likely genre and vibe and its share of the music votes, for the composer to start on the likely track before the round ends.
+- The brain resolves an artist, song or style we don't have to the closest genre and names it as `uncovered` (`{ kind, name, mapped_to, votes }` in the report, no authors).
+
+### 6.0b Measuring it (`npm run eval:understanding`)
+
+`controller/eval-understanding.ts` runs a dataset of chat messages as Argentine and Uruguayan viewers write them, through the pre-classifier and through real rounds on each engine (Haiku by default, with a spend cap). Each case starts from a state where the expected change shows. Each case says what a sensible DJ would understand: intents, genre/vibe/tempo direction, artist profile, scene changes, the visit's kind, name and look, the drop reason. Ambiguous cases list acceptable alternatives. Rounds of several messages are cases too. Two sets:
+
+- `tests/understanding/cases.jsonl`: 1000+ cases from `scripts/build-understanding-cases.mjs`, the set the classifier is tuned on.
+- `tests/understanding/holdout.jsonl`: from `scripts/build-understanding-holdout.mjs`, written apart and never used for tuning. It is the honest number.
+
+Scored per field (exact match, plus missing and extra intents), with the worst failures. For the brain, "nothing changes" counts for chatter, greetings, questions and drops. Results go to `FM_DATA_DIR/eval/<set>-<time>.json` and a Spanish `.md` (also `--report-dir`). Target: ≥ 95 % of the non-ambiguous cases.
+
 ### 6.1 Round input (brain stdin)
 
 ```json
@@ -544,29 +559,37 @@ Once per track the controller calls Claude through the same engine as the rounds
     "music": { "genre": "bossa", "vibe": "chill", "bpm": 84 },
     "current_track": "Viento sur en la bajada"
   },
-  "pending_requests": ["algo más tranquilo"],
   "audience": { "authors": 312, "messages": 340 },
+  "decided": {
+    "changes": [{ "what": "cumbia", "field": "music.genre", "from": "bossa", "to": "cumbia", "votes": 120, "authors": ["@mar_azul", "@vale", "@nico"] }],
+    "held": [],
+    "ties": [{ "field": "music.bpm", "between": ["más rápido", "más lento"], "commands": ["!rapido", "!lento"] }],
+    "visits": { "tier": "individual", "requesters": 1, "names": ["Rogelio"], "now": null, "waiting": [], "slots_left": 12 }
+  },
   "messages": [
-    { "text": "cumbia!!", "authors": 120, "sample_authors": ["@mar_azul", "@vale", "@nico"] },
-    { "text": "más olas", "authors": 64, "sample_authors": ["@lu.pinamar", "@pepe", "@ana"] },
-    { "text": "¿qué música hay?", "authors": 9, "sample_authors": ["@pablo", "@sofi", "@caro"] }
-  ]
+    { "id": 4, "text": "algo de los wachiturros", "authors": 9, "sample_authors": ["@pablo", "@sofi", "@caro"], "reading": ["chatter"] },
+    { "id": 7, "text": "¿qué música hay?", "authors": 3, "sample_authors": ["@lu", "@pepe"], "reading": ["question"] }
+  ],
+  "on_screen": ["kind"]
 }
 ```
 
-The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none). It also carries `"visits": { "tier", "requesters", "now": { kind, name } | null, "waiting": [{ kind, name }], "slots_left", "last_author" }` so the reply describes the line as it is (who is with her now, who comes next), never promises a turn when it is full, and the same viewer never gets two visits in a row.
+`messages` holds only what the classifier couldn't read clearly, questions and chatter (from `controller/audience.ts`: one item per distinct text with its votes and up to 3 `sample_authors`, at most 50, questions always kept). `audience` counts the different authors and the messages of the round (greetings excluded from the vote; a greeting that also asks for something counts as a request too).
 
-`messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
+### 6.2a Brain output (`schema/brain.schema.json`)
 
-### 6.2 Output (`schema/round.schema.json`)
+`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). The brain only fills names and looks: the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list. Sexual requests about the dogs (mating, crossing, mounting, in heat, slang, masked) are dropped the same way as `sexual` (`isSexual`) and count as strikes too; the scene has no such behavior at all. A viewer can also bring a dog friend: `play_friend` with optional `friend: { name, breed, color }` (fixed lists), its own short line of 3 that never counts for groups or crowds. Dog friends (`scene/friends.js`) play with Estelita for several minutes: chase with role swaps and zoomies, play bows and fake lunges, play-wrestling face to face, tug-of-war with a stick, the foam together, a ball for both, rest side by side; temperaments (playful, shy, hyper, puppy) change the mix. They also come on their own by day, and the Estelita state `playing_with_friend` brings one and keeps them playing while it holds.
+### 6.2 The round decision (`schema/round.schema.json`)
 
-### 6.3 Round rules (the brain applies them and the controller checks them)
+What goes on air, built by the controller and validated. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). Names and looks come from the pre-classifier (the brain adds the visits it missed): the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list. Sexual requests about the dogs (mating, crossing, mounting, in heat, slang, masked) are dropped the same way as `sexual` (`isSexual`) and count as strikes too; the scene has no such behavior at all. A viewer can also bring a dog friend: `play_friend` with optional `friend: { name, breed, color }` (fixed lists), its own short line of 3 that never counts for groups or crowds. Dog friends (`scene/friends.js`) play with Estelita for several minutes: chase with role swaps and zoomies, play bows and fake lunges, play-wrestling face to face, tug-of-war with a stick, the foam together, a ball for both, rest side by side; temperaments (playful, shy, hyper, puppy) change the mix. They also come on their own by day, and the Estelita state `playing_with_friend` brings one and keeps them playing while it holds.
+
+### 6.3 Round rules (`controller/decide.ts` applies them)
 
 - One vote per author per round (the controller enforces it before summarizing).
-- At most 2 changes are applied: the most voted one and, if compatible, the second. Genre and vibe count as two changes.
-- Opposite requests tied or one vote apart: that parameter does not change and the reply invites a tie-break with `!optionA` or `!optionB`.
+- At most 2 changes are applied: the most voted ones. Genre and vibe count as two changes.
+- Opposite requests (and two genres or two vibes) tied or one vote apart: that parameter does not change and the reply invites a tie-break (`!rapido` / `!lento`, `!masolas` / `!menosolas`).
+- No ping-pong: a new genre or vibe holds for `HOLD_MINUTES` (3) unless at least 60 % of that parameter's votes and twice the current one's ask for another ("la cumbia sigue un rato más; si siguen pidiendo lofi, entra en la próxima").
 - Requests outside the catalog are translated to the closest allowed option, explained in the reply.
 - `bpm` changes at most 8 per round; `waves`, 0.3.
 - Greetings do not vote: the controller handles them.

@@ -5,7 +5,9 @@
 // Its control files live in $CLAUDE_CONFIG_DIR (the one variable the brain passes through besides PATH and HOME):
 //   mode        "ok" (default), "fail" (an error result) or "usage-limit" (a 429)
 //   calls.jsonl one line per call: the round input it received
-// It answers from simple keyword rules over the round's messages, always within the validation limits.
+// Like the real brain since rounds are decided by counting (controller/decide.ts), it answers
+// schema/brain.schema.json: it resolves the items the classifier couldn't read (keyword rules over "messages") and
+// writes the texts from what was "decided".
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -22,7 +24,7 @@ process.stdin.on("end", () => {
   if (!Array.isArray(input.messages)) return out({ is_error: true, subtype: "error_during_execution", result: "fake brain: only rounds are emulated" });
   if (mode === "fail") return out({ is_error: true, subtype: "error_during_execution", result: "fake brain failure" });
   if (mode === "usage-limit") return out({ is_error: true, api_error_status: 429, result: "Claude AI usage limit reached" });
-  out({ is_error: false, subtype: "success", structured_output: decide(input), usage: { input_tokens: 900, output_tokens: 120 }, total_cost_usd: 0 });
+  out({ is_error: false, subtype: "success", structured_output: answer(input), usage: { input_tokens: 900, output_tokens: 120 }, total_cost_usd: 0 });
 });
 
 function out(result) {
@@ -31,55 +33,48 @@ function out(result) {
 
 const plain = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-function decide(input) {
-  const scene = { ...input.current_state.scene };
-  const music = { ...input.current_state.music };
-  const groups = [];
-  const winners = [];
-  const interactions = [];
-  const onScreen = [];
+// What an unclear message asks for, by keyword (the real brain reads it; this one guesses the same way every time).
+function resolve(m) {
+  const t = plain(m.text);
+  const r = { id: m.id };
+  if (/\bolas\b|waves|ondas/.test(t)) r.waves = "up";
+  else if (/duerm|dorm|sleep|siesta/.test(t)) r.estelita = "sleeping";
+  else if (/espuma|corr|foam/.test(t)) r.estelita = "chasing_foam";
+  else if (/cumbia/.test(t)) r.genre = "cumbia";
+  else if (/rapid|faster/.test(t)) r.bpm = "up";
+  const visit = t.match(/\b(saludar|jugar|premio|galletita|acariciar|greet|play|treat|pet)\b.*\b(?:soy|me llamo|i'm|i am)\s+(\p{L}+)/u);
+  if (visit) {
+    r.visit = { saludar: "greet", jugar: "play", premio: "treat", galletita: "treat", acariciar: "pet" }[visit[1]] || visit[1];
+    r.name = visit[2][0].toUpperCase() + visit[2].slice(1);
+  }
+  return Object.keys(r).length > 1 ? r : null;
+}
 
-  for (const m of input.messages || []) {
+function answer(input) {
+  const resolved = input.messages.map(resolve).filter(Boolean).slice(0, 20);
+  const onScreen = [];
+  for (const m of input.messages) {
     const t = plain(m.text);
     const author = m.sample_authors[0];
-    let applied = true;
-    if (/\bolas\b|waves|ondas/.test(t)) scene.waves = Math.min(1, Math.round((scene.waves + 0.3) * 100) / 100);
-    else if (/duerm|dorm|sleep|siesta/.test(t)) scene.estelita = "sleeping";
-    else if (/espuma|corr|foam/.test(t)) scene.estelita = "chasing_foam";
-    else if (/noche|night/.test(t)) scene.time_of_day = "night";
-    else if (/cumbia/.test(t)) music.genre = "cumbia";
-    else if (/rapid|faster/.test(t)) music.bpm = Math.min(110, music.bpm + 8);
-    else applied = false;
-
-    const visit = t.match(/\b(saludar|jugar|premio|galletita|acariciar|greet|play|treat|pet)\b.*\b(?:soy|me llamo|i'm|i am)\s+(\p{L}+)/u);
-    if (visit && interactions.length < 2) {
-      const kind = { saludar: "greet", jugar: "play", premio: "treat", galletita: "treat", acariciar: "pet" }[visit[1]] || visit[1];
-      const name = visit[2][0].toUpperCase() + visit[2].slice(1);
-      interactions.push({ kind, author, name });
-      applied = true;
-    }
     // Kind words go on screen when the control center allows "kind"; dedications when it allows them.
     if (/hermos|linda|genia|love|amo\b/.test(t) && (input.on_screen || []).includes("kind") && onScreen.length < 3) {
       onScreen.push({ author, text: m.text.slice(0, 120), category: "kind" });
     } else if (/dedic|para mi (mama|vieja|abuela)/.test(t) && (input.on_screen || []).includes("dedication") && onScreen.length < 3) {
       onScreen.push({ author, text: m.text.slice(0, 120), category: "dedication" });
     }
-
-    groups.push({ request: m.text.slice(0, 60), votes: m.authors, applied });
-    if (applied) winners.push(author);
   }
 
+  const decided = input.decided || { changes: [] };
+  const what = (decided.changes || []).map((c) => c.what);
+  const names = (decided.changes || []).flatMap((c) => c.authors || []).slice(0, 2);
   const round = input.round;
-  const decision = {
-    round,
-    groups: groups.slice(0, 10),
-    scene,
-    music,
-    screen: `Ronda ${round} · ${winners.length ? "ganó el chat" : "todo sigue igual"}`,
-    chat_reply: winners.length ? `Ronda ${round}: listo, ${winners.slice(0, 2).join(" y ")}.` : null,
+  const changed = what.length || resolved.length;
+  const answer = {
+    resolved,
+    screen: `Ronda ${round} · ${what.length ? what.join(" y ") : changed ? "ganó el chat" : "todo sigue igual"}`.slice(0, 60),
+    chat_reply: changed ? `Ronda ${round}: ${what.length ? `va ${what.join(" y ")}` : "listo"}${names.length ? `, ${names.join(" y ")}` : ""}.`.slice(0, 200) : null,
   };
-  if (winners.length) decision.track_title = `Tema de la ronda ${round}`;
-  if (onScreen.length) decision.on_screen = onScreen;
-  if (interactions.length) decision.interactions = interactions;
-  return decision;
+  if (changed) answer.track_title = `Tema de la ronda ${round}`;
+  if (onScreen.length) answer.on_screen = onScreen;
+  return answer;
 }

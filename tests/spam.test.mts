@@ -83,10 +83,12 @@ test("validation does not turn the round down for its reply; it does for promoti
 });
 
 test("a bad reply is dropped and the rest of the round stands, counted and recorded", async () => {
+  // The round is decided by counting (controller/decide.ts); Claude only writes the texts (schema/brain.schema.json).
+  // Its reply asks to subscribe: the template reply goes out instead, and the decision stands.
   const replies: string[] = [];
   const sent: any[] = [];
   const runner = new RoundRunner({
-    brain: async (input: any) => ({ ok: true, decision: { ...decision("¡Ganaron las olas! Suscribite al canal"), round: input.round, music: input.current_state.music }, durationMs: 1 }),
+    brain: async () => ({ ok: true, decision: { resolved: [], screen: "Ganaron las olas", chat_reply: "¡Ganaron las olas! Suscribite al canal" }, durationMs: 1 }),
     broadcast: (m) => sent.push(m),
     reply: (t) => void replies.push(t),
     now: () => Date.parse("2026-10-24T20:00:00Z"),
@@ -95,9 +97,11 @@ test("a bad reply is dropped and the rest of the round stands, counted and recor
   const report = await runner.runRound();
   assert.equal(report.errors, undefined);
   assert.equal(report.replyDropped, "promotion");
+  assert.equal(report.fallback, true);
   assert.ok(report.normalized?.includes("chat_reply dropped (promotion)"));
-  assert.deepEqual(replies, []);
-  assert.equal(sent.find((m) => m.type === "round")?.scene.waves, 0.8);
+  assert.equal(replies.length, 1);
+  assert.doesNotMatch(replies[0], /suscrib/i);
+  assert.ok(sent.find((m) => m.type === "round")?.scene.waves > 0.5); // the counted decision stands
   assert.equal(runner.mode, "normal"); // not a failure: no step toward the autopilot
 
   const usage = new UsageLog({});
@@ -107,7 +111,7 @@ test("a bad reply is dropped and the rest of the round stands, counted and recor
   assert.equal(day.normalizations, 1);
 
   const security = Storage.open(":memory:").security;
-  assert.deepEqual(security.fromReport(report as any).map((e) => e.type), ["reply_dropped"]);
+  assert.ok(security.fromReport(report as any).some((e) => e.type === "reply_dropped"));
 });
 
 test("a round without valid requests never replies", async () => {

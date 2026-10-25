@@ -57,7 +57,7 @@ let engine: EngineSettings = engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
 const realBrain = createConfiguredBrain({
   promptFile: path.join(ROOT, "prompts/round.md"),
-  schemaFile: path.join(ROOT, "schema/round.schema.json"),
+  schemaFile: path.join(ROOT, "schema/brain.schema.json"),
   mode,
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });

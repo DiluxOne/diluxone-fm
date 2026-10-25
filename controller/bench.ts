@@ -112,7 +112,7 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
     ((kind: "round" | "track", engine: Engine) =>
       createConfiguredBrain({
         promptFile: path.join(options.root, kind === "round" ? "prompts/round.md" : "prompts/track.md"),
-        schemaFile: path.join(options.root, kind === "round" ? "schema/round.schema.json" : "schema/track.schema.json"),
+        schemaFile: path.join(options.root, kind === "round" ? "schema/brain.schema.json" : "schema/track.schema.json"),
         mode: options.mode,
         env,
         timeoutMs: (kind === "round" ? 60 : music.composerTimeoutSeconds) * 1000,
