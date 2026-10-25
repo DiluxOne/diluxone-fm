@@ -9,8 +9,10 @@ import { createBrain } from "./brain.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
+import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
+import { MUSIC_DEFAULTS } from "./music-settings.ts";
 import { SettingsStore } from "./settings.ts";
 import { UsageLog } from "./usage.ts";
 
@@ -54,7 +56,10 @@ const chat =
       })
     : new PendingYouTubeChat();
 const rounds = settings.get().rounds;
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, mode });
+// Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
+const musicSettings = () => MUSIC_DEFAULTS;
+const composer = claudeComposer(ROOT, musicSettings);
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, mode, composer, musicSettings });
 
 const control = startControlServer({
   mode,

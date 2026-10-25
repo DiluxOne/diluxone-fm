@@ -41,6 +41,11 @@ export type DayStats = {
   brainOffMinutes: number;
   autopilotMinutes: number;
   autopilotEntries: number;
+  // compositions (one per track; their tokens are in the totals below too)
+  compositions: number;
+  compositionsByClaude: number;
+  compositionErrors: number;
+  composerMs: number;
   // tokens
   inputTokens: number;
   cacheCreationTokens: number;
@@ -107,6 +112,7 @@ function emptyDay(date: string): DayStats {
     authors: 0, requests: {},
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
+    compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0,
     inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0,
   };
 }
@@ -155,6 +161,23 @@ export class UsageLog {
     }
     this.#save(day);
     return { ...day };
+  }
+
+  // A track sheet: who wrote it, how long Claude took and what it cost (added to the day's tokens).
+  composition(c: { at: number; source: "claude" | "procedural"; durationMs: number; usage?: Usage; failed: boolean }): void {
+    const day = this.day(argentinaDate(c.at));
+    day.compositions++;
+    if (c.source === "claude") day.compositionsByClaude++;
+    if (c.failed) day.compositionErrors++;
+    day.composerMs += num(c.durationMs);
+    if (c.usage) {
+      day.inputTokens += c.usage.inputTokens;
+      day.cacheCreationTokens += c.usage.cacheCreationTokens;
+      day.cacheReadTokens += c.usage.cacheReadTokens;
+      day.outputTokens += c.usage.outputTokens;
+      day.costUsd = Math.round((day.costUsd + c.usage.costUsd) * 1e6) / 1e6;
+    }
+    this.#save(day);
   }
 
   // One minute of air: what played and who was deciding.

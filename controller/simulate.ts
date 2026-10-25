@@ -7,9 +7,11 @@ import path from "node:path";
 import dev from "../scene/dev.js";
 import { createBrain, type Brain } from "./brain.ts";
 import { SimulatedChat } from "./chat.ts";
+import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
+import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
 import { UsageLog } from "./usage.ts";
@@ -49,11 +51,17 @@ const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulate
 const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
 const usage = new UsageLog({ dir: path.join(dataDir, "stats") });
 const chat = new SimulatedChat();
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode });
+// The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
+// Música tab; the procedural generator when Claude is off or fails.
+let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
+const composer = claudeComposer(ROOT, () => musicSettings);
+const COMPOSITIONS = 10;
+const compositions: (Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string })[] = [];
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
-const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats() });
+const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions });
 
 const control = startControlServer({
   mode,
@@ -65,7 +73,7 @@ const control = startControlServer({
   usage,
   chat,
   chatInfo: { source: "simulated", connected: true },
-  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS }),
+  extraConfig: () => ({ dev: { actions: dev.ESTELITA_ACTIONS, kinds: dev.LIFE_KINDS, speedMax: dev.SPEED_MAX }, weatherDescriptions: WEATHER_DESCRIPTIONS, musicRanges: MUSIC_RANGES }),
   extraState: devState,
   async routes(route, req, { json, readBody, push }) {
     switch (route) {
@@ -115,6 +123,21 @@ const control = startControlServer({
         return true;
       }
 
+      case "POST /api/music": {
+        // The creative controls; "compose": true writes a new track now.
+        const { compose, ...change } = await readBody();
+        const checked = validateMusicSettings(change, musicSettings);
+        if (!checked.ok) {
+          json(400, { error: checked.errors.join("; ") });
+          return true;
+        }
+        musicSettings = checked.settings;
+        if (compose === true) controller.composeNow();
+        push("state", control.state());
+        json(200, control.state());
+        return true;
+      }
+
       case "POST /api/visit": {
         // A visit to Estelita by hand: the same line as the chat's, one at a time on the beach.
         const body = await readBody();
@@ -154,6 +177,13 @@ const control = startControlServer({
     }
     return false;
   },
+});
+
+controller.on("composition", (c: Composition & { number: number; at: number }) => {
+  const { sheet, ...rest } = c;
+  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  if (compositions.length > COMPOSITIONS) compositions.shift();
+  control.push("composition", compositions.at(-1));
 });
 
 // Audience counters, once a second while it runs and once more when it stops.

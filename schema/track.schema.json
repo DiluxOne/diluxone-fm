@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DiluxOne FM · track sheet",
+  "description": "What the music engine plays for one track. Written by Claude (prompts/track.md) or by the procedural generator (scene/sheet.js) in the same format.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "genre", "vibe", "key", "mode", "tempo_nudge", "instruments", "motif", "sections", "surprises"],
+  "properties": {
+    "title": { "type": "string", "minLength": 3, "maxLength": 48 },
+    "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"] },
+    "vibe": { "enum": ["chill", "upbeat", "night"] },
+    "key": { "enum": ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] },
+    "mode": { "enum": ["major", "minor", "dorian", "mixolydian", "lydian"] },
+    "tempo_nudge": { "type": "integer", "minimum": -4, "maximum": 4 },
+    "instruments": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["comp", "lead", "bass"],
+      "properties": {
+        "comp": { "enum": ["piano", "rhodes", "vibes", "marimba", "harp", "nylon", "stabs", "skank", "organ", "pad", "kalimba"] },
+        "lead": { "enum": ["flute", "clarinet", "trumpet", "sax", "vibes", "marimba", "kalimba", "accordion", "melodica", "pluck", "piano"] },
+        "bass": { "enum": ["upright", "round", "punch", "synth"] }
+      }
+    },
+    "motif": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 16,
+      "description": "The melodic idea: scale degrees of the mode (0 = tonic, 7 = tonic an octave up, negative = below; null = rest) and lengths in sixteenths. At most two bars (32 sixteenths) in total.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["degree", "len"],
+        "properties": {
+          "degree": { "type": ["integer", "null"], "minimum": -7, "maximum": 14 },
+          "len": { "type": "integer", "minimum": 1, "maximum": 8 }
+        }
+      }
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 14,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "bars", "chords", "groove", "energy", "melody", "fill"],
+        "properties": {
+          "name": { "enum": ["intro", "A", "B", "C", "break", "solo", "outro"] },
+          "bars": { "type": "integer", "minimum": 1, "maximum": 16 },
+          "chords": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "description": "One chord per bar, repeated in order to fill the section.",
+            "items": { "type": "string", "pattern": "^[A-G](#|b)?(maj7|maj9|m7b5|m7|m9|m6|m|7b9|13|9|7|6|sus|dim7)?$" }
+          },
+          "groove": { "type": "integer", "minimum": 0, "maximum": 9 },
+          "energy": { "type": "number", "minimum": 0, "maximum": 1 },
+          "melody": { "enum": ["motif", "answer", "vary", "sequence_up", "sequence_down", "invert", "rhythm_shift", "solo", "rest"] },
+          "fill": { "type": "boolean" }
+        }
+      }
+    },
+    "surprises": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["bar", "kind"],
+        "properties": {
+          "bar": { "type": "integer", "minimum": 0, "maximum": 199 },
+          "kind": { "enum": ["key_up", "key_down", "stop_time", "drum_break", "half_time", "double_time"] }
+        }
+      }
+    }
+  }
+}

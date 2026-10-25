@@ -476,8 +476,8 @@
       }
     });
     $("next-track").addEventListener("click", () => {
-      dev({ command: "next_track" });
-      ui.toast("Próximo tema: arranca en unos segundos");
+      api.post("/api/music", { compose: true });
+      ui.toast("Próximo tema: se está componiendo, arranca en unos segundos");
     });
     $("mute").addEventListener("click", () => {
       const muted = $("mute").getAttribute("aria-pressed") !== "true";

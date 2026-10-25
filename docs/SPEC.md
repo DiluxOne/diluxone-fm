@@ -117,21 +117,24 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "status", "mode": "normal" | "autopilot" | "off" }
 { "type": "next_round", "seconds": 180 }
 { "type": "weather", "temperature": 12, "description": "nublado" }
+{ "type": "track_sheet", "number": 12, "sheet": { ... } }
 ```
 
-`next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. `weather` comes from the controller (`controller/weather.ts`), which polls Open-Meteo (free, no key) for Mar de Ajó every 15 minutes and describes the WMO code in plain Spanish; without it the weather line stays hidden. Without a WebSocket, the scene runs by itself on autopilot.
+`track_sheet` carries the sheet of the track that starts now (section 6.4), validated by `scene/sheet.js`; the scene plays it only if it is for the genre playing. `next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. `weather` comes from the controller (`controller/weather.ts`), which polls Open-Meteo (free, no key) for Mar de Ajó every 15 minutes and describes the WMO code in plain Spanish; without it the weather line stays hidden. Without a WebSocket, the scene runs by itself on autopilot.
 
 ### 4.2 Music (`scene/music.js`)
 
-Generative Tone.js in the browser:
+Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per track with the form, the chords, a groove per section, the instruments, a motif and how to develop it, fills, surprises and the dynamics.
 
-- **Parameters**: `genre`, `vibe` and `bpm` (60 to 110). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido".
-- **Genres** (`genre`, on screen in Spanish): `lofi` (dusty swung drums, vinyl crackle, Rhodes, flute), `bossa` (nylon guitar with the bossa comping, upright bass, rim clave, shaker), `cumbia` (güiro, congas, cumbia bass, accordion stabs and lead), `reggae` (one drop, offbeat skank, deep bass riff, melodica), `electronic` ("electrónica": four-on-the-floor chill house, pumping pad and bass, plucked arpeggios), `jazz` (ride or brushes, walking bass, comping, vibraphone). All synthesized in the browser, no samples.
-- **Vibes** (`vibe`): `chill` ("tranqui"), `upbeat` ("arriba": brighter, more percussion), `night` ("de noche": darker, more reverb, minor progressions).
-- **Transitions**: a genre change crossfades over 2 bars on a bar line; a vibe change takes effect on the next bar inside the same engine; bpm ramps over 4 s.
-- **Tracks**: every 4 to 6 minutes a new track starts (new seed: key, progression, melodic motif and arrangement intro / A / B / breakdown). The brain proposes the title in the round; if there is none, it comes from a local list of titles.
-- Melodies are phrases: a two-bar motif and its answer, snapped to chord tones on strong beats.
-- Mix: shared reverb and delay buses, glue compressor and limiter on the master; the sea stays under the music.
+- **Who writes the sheets**: with a controller, Claude as composer (section 5.1), or the controller's procedural generator when Claude is off, over its hourly cap, slow or wrong. Standalone (no WebSocket), the scene's own generator (`scene/sheet.js`, the same code). The engine always plays from a sheet.
+- **Parameters**: `genre`, `vibe` and `bpm` (60 to 110). People ask in plain words: "poné cumbia", "algo más tranqui", "bossa de noche", "más rápido". A sheet may nudge the tempo ±4 bpm.
+- **Genres** (`genre`, on screen in Spanish), each with at least 5 groove variants written as 16-step patterns (`scene/music.js`): `lofi` (swung boom-bap and lazy variants, vinyl crackle, Rhodes or piano, flute, vibes, kalimba), `bossa` (nylon-guitar comping, samba and ballad feels, upright bass, rim clave), `cumbia` (güiro, congas, bongos, cowbell, cumbia bass, accordion stabs and lead, sonidera, andina and romántica feels), `reggae` (one drop, steppers, rockers, dub, lovers rock; skank, melodica), `electronic` ("electrónica": house, deep, broken beat, downtempo, 2-step, ambient; pumping pad and bass, arpeggios), `jazz` (swing ride, brushes ballad, latin, hard bop, two-feel; walking bass, comping, sax, trumpet or vibes).
+- **Instruments**: real CC0 multisamples in `scene/samples/` (VSCO 2 CE and VCSL by Versilian Studios: upright piano, vibraphone, marimba, flute, clarinet, muted trumpet, tenor sax, contrabass pizzicato, harp, kalimba, and the percussion: hi-hat, snare, ride, crash, congas, bongos, güiro, claves, cowbell, claps, shaker, tambourine, cajón), about 2 MB of mono OGG built by `scripts/build-samples.js`. They load in the background: until an instrument is ready its synth plays. Synths stay where they sound better: kick, basses other than the upright, pads, organ, accordion, melodica, Rhodes, nylon guitar (Karplus-Strong).
+- **Playing a sheet**: chords voice-led per bar; the groove per section, half or double time when a surprise asks; a fill on the last bar of a section with `fill` and a crash into the next one when the energy is up; `stop_time` (only the downbeat) and `drum_break` (drums alone) bars; `key_up`/`key_down` move everything a whole step from that bar on. The melody develops the motif per section (`motif`, `answer`, `vary`, `sequence_up`/`down`, `invert`, `rhythm_shift`, `solo` over the chords, `rest`), snapped to chord tones on strong beats. Section energy drives velocities, which layers play and the brightness. Humanized timing and velocity. When the form ends before the next sheet arrives, the body loops with the motif varied.
+- **Vibes** (`vibe`): `chill` ("tranqui"), `upbeat` ("arriba": brighter, more energy), `night` ("de noche": darker, more reverb); a vibe change applies inside the current track on the next bar.
+- **Transitions**: a new sheet crossfades over 2 bars on a bar line; bpm ramps over 4 s, one ramp at a time.
+- **Tracks**: every `trackMinutes` (default 5) a new track; a round that changes the genre or the vibe starts one too (the brain's `track_title` becomes the composer's hint). While the composer works, a genre change plays a sheet from the scene's generator so the music changes at once.
+- Mix: shared reverb and delay buses, glue compressor, the music's own level, a −6 dB high shelf at 4.5 kHz and a 10 kHz low-pass, limiter on the master; the sea stays under the music. Average around −14 to −17 dBFS.
 
 ### 4.3 Streamer (`infra/`)
 
@@ -191,7 +194,8 @@ Node.js 20+ with TypeScript. Modules:
 - `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
-- `controller.ts`: wires a chat source, the rounds, the WebSocket and the round timer.
+- `composer.ts` and `music-settings.ts`: Claude as composer (section 5.1) and its settings.
+- `controller.ts`: wires a chat source, the rounds, the WebSocket, the round timer and the tracks (a sheet at start, every `trackMinutes`, on a genre or vibe change from a round; one JSON log line per composition with its source, duration, tokens and cost).
 - Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
 **Environment variables** (`/etc/diluxone/secrets.env`, mode 600, owner `diluxone`):
@@ -286,7 +290,7 @@ The Laboratorio, in detail:
 - **Manual or automatic:** an Estelita state or music chosen in the dev center holds "a mano": neither the rounds nor the autopilot override it until "Automático" (the `estelita_state` command with `"auto"`, the `music` command with `auto: true`). The clock shows whether it is real or forced. Production offers none of this.
 - **Emular audiencia:** fake viewers writing in the chat, generated by `simulator/traffic.js` (seeded) and posted by `controller/crowd.ts`: number of viewers (1–2000), one batch (everyone writes once) or a stream (messages per minute for some minutes, or until stopped), the mix of what they write (music requests, Estelita/beach requests, questions, chatter and greetings, spam with links, manipulation attempts), languages (es/en/pt) and opinion (most agree, split, exact tie cumbia vs reggae). Presets fill the form ("Tarde tranquila", "Hora pico", "Viral", "Ataque de spam", "Empate cumbia vs reggae", "Todos preguntan"); live counters show messages sent, per minute and distinct authors.
 - **Simular caída de Claude** (status bar): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
-- **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM, next track and mute.
+- **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM, next track and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), "Componer tema nuevo" (also behind "Próximo tema") and the last composition with its source, seconds, tokens and cost.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
 
@@ -314,6 +318,12 @@ claude -p \
 - Do not use `--bare`: in bare mode Claude Code does not read `CLAUDE_CODE_OAUTH_TOKEN`.
 - The token is generated on Dilo's laptop with `claude setup-token` and lasts one year.
 - Rounds consume the plan's 5-hour and weekly limits, shared with Dilo's daily use. That is why the rounds-per-hour cap and the autopilot exist.
+
+### 5.1 Claude as composer
+
+Once per track the controller runs the same headless Claude Code, with the same flags and the same clean environment, with `prompts/track.md` and `schema/track.schema.json` (`controller/composer.ts`). Its input: the current `genre`, `vibe` and `bpm`, `target_bars` for the track length, the creative `controls`, the genre's instrument `palette` and number of `grooves`, the summaries of the last 3 sheets (so it changes key, progression, motif and instruments) and an optional `title_hint`. The sheet is validated by the schema and by `scene/sheet.js`; if Claude is off, over `maxCompositionsPerHour`, slower than `composerTimeoutSeconds`, failing or unplayable, the procedural generator writes the sheet. When the control center switches Claude off (by hand, override or schedule) the composer is off too and the generator writes every sheet. Each composition is logged and added to the daily usage summary (`controller/usage.ts`: `compositions`, `compositionsByClaude`, `compositionErrors`, `composerMs`, and its tokens and cost in the day's totals). Both `npm run control` (production, default controls) and `npm run dev` (controls in the Música tab) run the composer.
+
+`controller/music-settings.ts` holds the settings with defaults and validation: `creativity`, `repetition`, `complexity`, `surprises` (0–1), `trackMinutes` (2–12, default 5), `composer` (`claude` or `procedural`), `model` (`haiku` or `sonnet`), `composerTimeoutSeconds` (default 60) and `maxCompositionsPerHour` (default 20). Measured with Haiku: 17 to 28 s per sheet, about 6k to 17k input tokens and 3k to 6k output tokens, US$ 0.002 to 0.005 per track (inside the subscription, counted against its limits).
 
 ## 6. Contracts
 
@@ -357,6 +367,18 @@ See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, 
 - Questions get an answer: if anyone asks what can be requested, what music there is or how it works, `chat_reply` answers with the options even if nothing changed.
 - One reply per round, scaled to the audience: 1 to 5 authors, personal (each one named and answered); 6 to 30, the winners named and the most repeated question answered; more than 30, a general summary with vote counts naming one or two people at most.
 - Reply tone: warm, brief, with humor, in the language most of the round used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person.
+
+### 6.4 Track sheet (`schema/track.schema.json`)
+
+What the engine plays for one track; the composer's output and the generator's, the same format:
+
+- `title` (Rioplatense, ≤ 48), `genre` and `vibe` (always the current ones: the controller overrides them), `key` and `mode` (major, minor, dorian, mixolydian, lydian), `tempo_nudge` (−4 to 4).
+- `instruments`: `comp`, `lead` and `bass`, from the genre's palette (`scene/sheet.js` `PALETTES`; anything else falls back to the palette's first).
+- `motif`: 3 to 16 notes, `degree` of the mode (0 = tonic, null = rest) and `len` in sixteenths, at most two bars.
+- `sections`: 3 to 14 of `intro`, `A`, `B`, `C`, `break`, `solo`, `outro`, each with `bars`, `chords` (one per bar, cycled; symbols such as `Am7`, `Ebmaj9`, `F#m7b5`, `G13`, `Csus`, `Bdim7`), `groove` (an id below the genre's count), `energy` (0–1, the dynamics curve), `melody` (how the motif is developed) and `fill`.
+- `surprises`: up to 6 of `key_up`, `key_down`, `stop_time`, `drum_break`, `half_time`, `double_time` at absolute bars.
+
+`scene/sheet.js` validates and normalizes every sheet before it is played (`validate`), writes sheets procedurally (`generate`: keys away from the last tracks, reharmonizations, forms sized to the track, grooves, motif, surprises, all driven by the creative controls) and summarizes them for the next composition (`summary`).
 
 ## 7. Security
 

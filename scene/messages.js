@@ -1,10 +1,10 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog) {
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets) {
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -92,6 +92,11 @@
       if (typeof m.temperature !== "number" || !(m.temperature >= -30 && m.temperature <= 50)) return null;
       if (!isText(m.description, WEATHER_MAX)) return null;
       return { type: "weather", temperature: Math.round(m.temperature), description: m.description };
+    },
+    track_sheet(m) {
+      if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
+      const sheet = sheets.validate(m.sheet);
+      return sheet ? { type: "track_sheet", number: m.number, sheet } : null;
     },
     // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a tiny tag, look as
     // they said), a group of up to four, or a greeting to the whole audience (a few names and a count).

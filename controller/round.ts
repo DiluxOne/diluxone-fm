@@ -38,6 +38,7 @@ export type SceneMessage =
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
+  | { type: "track_sheet"; number: number; sheet: unknown }
   | { type: "weather"; temperature: number; description: string }
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" };
@@ -78,6 +79,9 @@ export type RoundDeps = {
   now?: () => number;
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
+  // When a composer owns the tracks: called when a round changes the genre or the vibe, with the brain's
+  // suggested title as a hint. Without it the runner announces the brain's track_title itself.
+  onMusic?: (change: { music: Music; previous: Music; titleHint?: string }) => void;
   policy?: () => RoundPolicy;
   // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
   block?: (author: string) => void;
@@ -106,6 +110,17 @@ export class RoundRunner extends EventEmitter {
     super();
     this.#deps = deps;
     this.#now = deps.now || Date.now;
+  }
+
+  // Whether a round has decided the music yet (until then the scene plays the autopilot's choice).
+  get decided(): boolean {
+    return this.#last !== null;
+  }
+
+  // A new track from the composer.
+  setTrack(title: string): { number: number; title: string } {
+    this.track = { number: this.track.number + 1, title };
+    return this.track;
   }
 
   // Dev center: change the hourly cap while running.
@@ -211,12 +226,17 @@ export class RoundRunner extends EventEmitter {
     if (!check.ok) return this.#fail({ ...base, ...spent }, check.errors, false);
 
     const decision = check.decision;
+    const previous = this.music;
     this.scene = decision.scene;
     this.music = decision.music;
     this.#pending = decision.groups.filter((g) => !g.applied).map((g) => g.request).slice(0, PENDING_KEPT);
     this.#last = { type: "round", round, scene: decision.scene, music: decision.music, screen: decision.screen };
     this.#deps.broadcast(this.#last);
-    if (decision.track_title && decision.track_title !== this.track.title) {
+    if (this.#deps.onMusic) {
+      if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
+        this.#deps.onMusic({ music: decision.music, previous, titleHint: decision.track_title });
+      }
+    } else if (decision.track_title && decision.track_title !== this.track.title) {
       this.track = { number: this.track.number + 1, title: decision.track_title };
       this.#deps.broadcast({ type: "track", ...this.track });
     }

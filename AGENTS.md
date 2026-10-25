@@ -19,6 +19,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Do not use `--bare`: it does not read the subscription token.
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
 - Every decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied. If it does not validate, the round is discarded.
+- The composer (`controller/composer.ts`, `prompts/track.md`) runs with exactly the same flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules
 
@@ -26,6 +27,8 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Fixed output: 1280×720, 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps. No 1080p without an explicit request.
 - No OBS on the VM: Chromium on Xvfb + PulseAudio + ffmpeg.
 - Nothing in `scene/` depends on the internet: fonts, libraries and assets live in the repo.
+- Samples only from CC0 or public-domain sources, built with `scripts/build-samples.js` into `scene/samples/` with their sources in `scene/samples/LICENSES.md`; keep the folder small (mono OGG, few notes and layers). They load in the background: a synth plays until they are ready.
+- The music keeps its tone shaping: a −6 dB high shelf at 4.5 kHz and a 10 kHz low-pass on the music bus; nothing harsh above 5 kHz.
 
 ## Scene rules
 
