@@ -26,7 +26,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
   FM.life.setDensity(0);
   const env = { estelita, waves: 0.5, bpm: 90, light: period === "night" ? 0.4 : 1, period, life };
   const ctx = fakeContext();
-  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {}, longestRear: 0 };
+  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {}, longestRear: 0, leashes: [], leashDrawn: 0 };
   let episode = 0;
   const U = FM.estelita.UNIT_M;
   let current = null;
@@ -47,6 +47,7 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
     }
     const f = life.friend;
     if (f && !out.info) out.info = f;
+    if (f && out.leashes[out.leashes.length - 1] !== f.leash) out.leashes.push(f.leash);
     const phase = f ? `${f.phase}:${f.routine || ""}` : "none";
     if (out.phases[out.phases.length - 1] !== phase) out.phases.push(phase);
     if (f && f.phase === "play") {
@@ -242,4 +243,46 @@ test("a friend who comes on its own lets her sleep", () => {
   assert.equal(s.wake, false);
   s.playNow("tug");
   assert.equal(s.wake, true, "but a routine asked for wakes her");
+});
+
+test("the leash state machine: unclip when the owner stops, call and clip back on to leave", () => {
+  const { createLeash, leashStep } = load(["estelita.js", "human.js", "life.js"]).friends;
+  let lg = createLeash();
+  assert.equal(lg.state, "arriving");
+  assert.ok(lg.onDog && lg.held);
+  lg = leashStep(lg, { t: 1000, standing: false, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "arriving", "walking in it stays clipped");
+  lg = leashStep(lg, { t: 2000, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "unclipping");
+  assert.equal(lg.crouch, 1, "the owner bends down");
+  assert.ok(lg.onDog);
+  lg = leashStep(lg, { t: 2500, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "unclipping", "it takes a moment");
+  lg = leashStep(lg, { t: 4000, standing: true, leaving: false, dist: 0.9 });
+  assert.equal(lg.state, "free");
+  assert.ok(lg.held && !lg.onDog, "the leash stays in their hand, off the dog");
+  lg = leashStep(lg, { t: 9000, standing: true, leaving: false, dist: 6 });
+  assert.equal(lg.state, "free", "it stays free while they play");
+  lg = leashStep(lg, { t: 20000, standing: true, leaving: true, dist: 6 });
+  assert.equal(lg.state, "calling");
+  assert.equal(lg.wave, 1, "an arm gesture");
+  lg = leashStep(lg, { t: 20500, standing: true, leaving: true, dist: 6 });
+  assert.equal(lg.state, "calling", "far away: keeps calling");
+  lg = leashStep(lg, { t: 20600, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "calling", "the gesture is not skipped");
+  lg = leashStep(lg, { t: 21500, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "clipping");
+  assert.equal(lg.crouch, 1);
+  assert.ok(lg.held && !lg.onDog);
+  lg = leashStep(lg, { t: 23500, standing: true, leaving: true, dist: 0.5 });
+  assert.equal(lg.state, "away");
+  assert.ok(lg.onDog && lg.held);
+  assert.equal(leashStep(lg, { t: 30000, standing: true, leaving: true, dist: 0.5 }), lg, "away is final");
+});
+
+test("a friend session unclips the leash, keeps it in hand while they play, and clips it back to leave", () => {
+  const out = run({ seconds: 330, friend: {} });
+  assert.deepEqual(out.leashes.slice(0, 6), ["arriving", "unclipping", "free", "calling", "clipping", "away"]);
+  const f = out.life.entities.find((e) => e.friendSession);
+  if (f && f.owner) assert.ok(f.owner.leash.held, "the leash never leaves the owner");
 });

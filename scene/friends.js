@@ -51,6 +51,47 @@
 
   // options: { rnd, report, temperament?, breed?, color?, name?, owner? (the requester's name), wake (a viewer's
   // request wakes her up; the automatic ones do not), plan? }
+  // The friend's leash, as a small state machine. "arriving": clipped on the dog while they walk in. At the
+  // spot the owner stops and bends down to "unclipping"; the leash comes off and stays in their hand ("free").
+  // To go, the owner "calling" with an arm gesture until the dog is back, bends down to "clipping" it on, and
+  // they walk off ("away"). Pure: leashStep(lg, { t, standing, leaving, dist }) returns the next state; the
+  // flags crouch, wave, onDog and held say what to draw (onDog: the leash joins the dog and the hand; held:
+  // the owner has it in hand, hanging when the dog is loose).
+  const UNCLIP_MS = 1600;
+  const CLIP_MS = 1500;
+  const CALL_MS = 1200; // the arm gesture lasts at least this long
+  const CLIP_DIST = 1.1; // m between owner and dog to clip it on
+  const LEASH_FLAGS = {
+    arriving: { crouch: 0, wave: 0, onDog: true },
+    unclipping: { crouch: 1, wave: 0, onDog: true },
+    free: { crouch: 0, wave: 0, onDog: false },
+    calling: { crouch: 0, wave: 1, onDog: false },
+    clipping: { crouch: 1, wave: 0, onDog: false },
+    away: { crouch: 0, wave: 0, onDog: true },
+  };
+  function leashFlags(state, since) {
+    return { state, since, held: true, ...LEASH_FLAGS[state] };
+  }
+  function createLeash() {
+    return leashFlags("arriving", 0);
+  }
+  function leashStep(lg, { t, standing, leaving, dist }) {
+    switch (lg.state) {
+      case "arriving":
+        return standing ? leashFlags("unclipping", t) : lg;
+      case "unclipping":
+        return t - lg.since >= UNCLIP_MS ? leashFlags("free", t) : lg;
+      case "free":
+        return leaving ? leashFlags("calling", t) : lg;
+      case "calling":
+        return dist <= CLIP_DIST && t - lg.since >= CALL_MS ? leashFlags("clipping", t) : lg;
+      case "clipping":
+        return t - lg.since >= CLIP_MS ? leashFlags("away", t) : lg;
+      default:
+        return lg;
+    }
+  }
+
   function createSession(options) {
     const rnd = options.rnd || Math.random;
     const report = options.report || (() => {});
@@ -65,7 +106,7 @@
 
     const s = {
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
-      phase: "arriving", routine: null, done: false, plan: [], owner: null, dog: null, ball: null, stick: null, leaveEarly: false,
+      phase: "arriving", leash: createLeash(), routine: null, done: false, plan: [], owner: null, dog: null, ball: null, stick: null, leaveEarly: false,
     };
     // options.plan (dev center and tests): the routines to play, in order.
     const asked = Array.isArray(options.plan) ? options.plan.filter((r) => ROUTINES[r] && r !== "hello") : [];
@@ -319,12 +360,21 @@
       s.herAt = her;
       const me = G(fr.x, fr.y);
       const ow = G(owner.x, owner.y);
-      if (s.phase === "arriving" && owner.friendState === "standing") {
+      const before = s.leash.state;
+      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing", leaving: s.phase === "leaving", dist: dist(me, ow) });
+      owner.leash = s.leash;
+      if (s.leash.state !== before && s.leash.state === "free") {
         fr.leashed = false;
         fr.owner = null;
         s.phase = "hello";
         start("hello", t);
         report({ kind: "friend", phase: "unleashed", name: s.name, temperament: temper });
+      } else if (s.leash.state !== before && s.leash.state === "away") {
+        fr.leashed = true;
+        fr.owner = owner;
+        owner.friendState = "leaving";
+        owner.dir = -owner.dir;
+        owner.face = null;
       } else if (s.phase === "hello" && t > s.routine.until) {
         s.phase = "play";
         start(s.plan.shift(), t);
@@ -342,12 +392,6 @@
           s.stick = null;
           report({ kind: "friend", phase: "leaving", name: s.name });
         }
-      } else if (s.phase === "leaving" && !fr.leashed && dist(me, ow) < 1.1) {
-        fr.leashed = true;
-        fr.owner = owner;
-        owner.friendState = "leaving";
-        owner.dir = -owner.dir;
-        owner.face = null;
       }
       // Brought by the state and the state changed: wrap up.
       if (s.byState && !s.holding) s.leaveEarly = true;
@@ -377,7 +421,8 @@
         const b = s.ball;
         p.ball = Boolean(b && b.state === "hand");
         p.throwK = b && b.state === "hand" ? clamp((t - b.since - 900) / 900, 0, 1) : 0;
-        p.crouch = lerp(p.crouch, b && b.state === "hand" && t - b.since < 700 ? 1 : 0, 1 - Math.exp(-dt * 4));
+        p.crouch = lerp(p.crouch, b && b.state === "hand" && t - b.since < 700 ? 1 : s.leash.crouch, 1 - Math.exp(-dt * 4));
+        p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));
       } else {
         speed = p.speed;
         p.ball = false;
@@ -494,5 +539,5 @@
     return Object.assign(s, { update, updateOwner, updateDog, interest, draw, breed, playNow });
   }
 
-  FM.friends = { createSession, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
+  FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };
 })(typeof self !== "undefined" ? self : this);
