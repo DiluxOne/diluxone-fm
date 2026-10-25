@@ -7,6 +7,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { summarize, type Request } from "./audience.ts";
+import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
@@ -416,7 +417,8 @@ export class RoundRunner extends EventEmitter {
     const clean = sanitizeName(name);
     if (!INTERACTION_KINDS.includes(kind) || !clean) return null;
     const visit = { kind, name: clean, author: "@dev-center" };
-    const queued = this.#visits.enqueue({ kind, name: clean });
+    // Who walks in follows the name, as for the chat's visits.
+    const queued = this.#visits.enqueue(kind === "play_friend" ? { kind, name: clean } : { kind, name: clean, look: fromName(clean) });
     this.emit("visits", { queued: queued ? 1 : 0, dropped: queued ? 0 : 1, line: this.visits() });
     this.playInteraction();
     return queued ? visit : null;

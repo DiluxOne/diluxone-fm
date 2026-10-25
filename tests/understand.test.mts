@@ -34,8 +34,8 @@ test("artists and songs map to a genre we play, with triggers for everyday words
 });
 
 test("visits with a name and a look", () => {
-  assert.deepEqual(read("soy rogelio morocho con gorra quiero saludarla").visit, { kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap" } });
-  assert.deepEqual(read("soy el tano, pelado y con barba, quiero saludarla").visit, { kind: "greet", name: "Tano", look: { hair: "bald", beard: true } });
+  assert.deepEqual(read("soy rogelio morocho con gorra quiero saludarla").visit, { kind: "greet", name: "Rogelio", look: { hair: "black", hat: "cap", gender: "male" } });
+  assert.deepEqual(read("soy el tano, pelado y con barba, quiero saludarla").visit, { kind: "greet", name: "Tano", look: { hair: "bald", beard: true, gender: "male" } });
 });
 
 test("greetings, questions and what must be dropped", () => {

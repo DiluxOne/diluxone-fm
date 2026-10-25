@@ -65,6 +65,18 @@
   function lookFrom(spec, rnd, night) {
     const look = randomLook(rnd, night);
     if (!spec || typeof spec !== "object") return look;
+    // "soy Sofía" brings a woman, "soy John" a man: from the name or what they said (controller/names.ts).
+    const [short, tall] = FM.space.SIZE.adult;
+    if (spec.gender === "female") {
+      look.H = (short + rnd() * 0.6 * (tall - short)) / FM.estelita.UNIT_M;
+      look.shoulders = 0.88 + rnd() * 0.1;
+      look.beard = false;
+      if (look.hairStyle === "bald" || (look.hairStyle === "short" && rnd() < 0.7)) look.hairStyle = pick(rnd, ["long", "bun"]);
+    } else if (spec.gender === "male") {
+      look.H = (short + (0.4 + rnd() * 0.6) * (tall - short)) / FM.estelita.UNIT_M;
+      look.shoulders = 1.02 + rnd() * 0.13;
+      if (look.hairStyle === "bun" || (look.hairStyle === "long" && rnd() < 0.7)) look.hairStyle = "short";
+    }
     if (spec.age === "older" && !spec.hair) look.hair = pick(rnd, [LOOK.hair.grey, LOOK.hair.white]);
     if (spec.age === "young" && look.hairStyle === "bald" && spec.hair !== "bald") look.hairStyle = "short";
     if (spec.hair === "bald") look.hairStyle = "bald";

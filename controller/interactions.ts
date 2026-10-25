@@ -8,6 +8,7 @@
 // the next rounds; the pool and the line of planned visits are capped. Planned visits go to the scene one at
 // a time, at least GAP_MS apart.
 import { normalize } from "./filter.ts";
+import { fromName } from "./names.ts";
 import { sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
 
 export const GAP_MS = 30_000; // one visit takes 15–35 s on the beach; the next one waits
@@ -75,7 +76,8 @@ export function requestersOf(messages: { author: string; text: string }[]): Requ
     const key = m.author.toLowerCase();
     if (!kind || seen.has(key)) continue;
     seen.add(key);
-    out.push({ author: m.author, kind, name: sanitizeName(m.author.replace(/^@/, "")) || "Alguien" });
+    const name = sanitizeName(m.author.replace(/^@/, "")) || "Alguien";
+    out.push({ author: m.author, kind, name, look: fromName(name) });
   }
   return out;
 }

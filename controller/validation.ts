@@ -130,6 +130,7 @@ export const LOOK_ENUMS = {
   bottom_color: COLORS,
   build: ["slim", "average", "wide"],
   age: ["young", "adult", "older"],
+  gender: ["female", "male"], // from the name ("soy Sofía") or what they said ("una señora"); the scene draws it
 } as const;
 export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
 export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look; friend?: Friend };
