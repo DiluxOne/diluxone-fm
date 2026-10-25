@@ -40,7 +40,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Parameter changes are interpolated; there are never abrupt jumps.
 - The debug panel only shows with `?panel=1`.
 - The sky, the time of day and the precipitation are always the real ones in Mar de Ajó (Argentina time). The chat cannot change them: the controller forces `time_of_day: "auto"` and clamps the waves to the weather (`scene/weather-model.js`), and the bot answers such requests with humor that it is real time. Only the dev center simulates weather and time.
-- The overlay is quiet: only the logo and one subtle "En vivo · Mar de Ajó · time · weather · respuestas por IA" line stay on screen, with "Clima: Open-Meteo.com" under it while the weather shows (the AI disclosure and the CC BY attribution are required, never remove them). Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
+- The overlay is quiet: only the logo with "radio con IA" under it and one subtle "En vivo · Mar de Ajó · time" pill stay on screen, with "11 °C · nublado · Clima: Open-Meteo.com" small under the pill while the weather shows. The AI disclosure ("radio con IA" on screen, the bot named "DiluxOne FM (IA)" in the chat, the channel description) and the CC BY attribution are required (Anthropic's usage policy, YouTube): never remove them. Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
 
 ## Chat rules
 
