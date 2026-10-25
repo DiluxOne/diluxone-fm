@@ -7,12 +7,18 @@
       "cumbia",
       "reggae",
       "electronic",
-      "jazz"
+      "jazz",
+      "rock",
+      "pop",
+      "cuarteto",
+      "chacarera",
+      "zamba"
     ],
     "presets": {
       "lofi": {
         "id": "lofi",
         "name": "lofi",
+        "mood": "Beats tranquis con crujido de vinilo, para laburar o estudiar mirando el mar.",
         "research": "lofi_hiphop",
         "description": "Boom bap lento con swing de MPC, acordes de jazz en Rhodes, vinilo, cinta y filtro: la base de la radio.",
         "meter": {
@@ -110,6 +116,71 @@
         "kick": "C1",
         "fx": {
           "crackle": 0.2
+        },
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                -1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                0,
+                -5
+              ],
+              "pan": 0,
+              "reverb": 0.3,
+              "delay": 0,
+              "comp": [
+                -22,
+                3
+              ]
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                -1,
+                -3
+              ],
+              "pan": -0.15,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -2
+              ],
+              "pan": 0.2,
+              "reverb": 1.3,
+              "delay": 0.3
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "hatPedal": 0.2,
+            "rim": 0.1,
+            "shakerDown": -0.3,
+            "crash": -0.25
+          }
         },
         "harmony": {
           "modes": [
@@ -380,6 +451,7 @@
       "bossa": {
         "id": "bossa",
         "name": "bossa",
+        "mood": "Bossa nova de guitarra y escobillas, suave como la brisa de la tarde.",
         "research": "bossa_nova",
         "description": "Samba destilado: batida de guitarra con pulgar en el pulso y dedos sincopados en 'clave' bossa, rim de batería, bajo de surdo y armonía de jazz.",
         "meter": {
@@ -458,6 +530,75 @@
         ],
         "kick": "D1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "lanes": {
+            "hatPedal": "brushes",
+            "brush": "brushes"
+          },
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 1,
+              "eq": [
+                0,
+                0,
+                2
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -24,
+                2
+              ]
+            },
+            "bass": {
+              "level": 2.5,
+              "eq": [
+                -1,
+                0,
+                -3
+              ],
+              "pan": 0,
+              "reverb": 0.4,
+              "delay": 0
+            },
+            "comp": {
+              "level": 4,
+              "eq": [
+                -1,
+                1,
+                0
+              ],
+              "pan": -0.25,
+              "reverb": 1,
+              "delay": 0
+            },
+            "lead": {
+              "level": 3,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": 0.2,
+              "reverb": 1.4,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "rim": 0.15,
+            "shakerDown": 0.35,
+            "hatPedal": -0.1,
+            "brush": 0.1
+          },
+          "levels": {
+            "kick": -9,
+            "rim": -1,
+            "shakerDown": -2
+          }
+        },
         "harmony": {
           "modes": [
             "major",
@@ -748,6 +889,7 @@
       "cumbia": {
         "id": "cumbia",
         "name": "cumbia",
+        "mood": "Cumbia de güiro y bajo saltarín, para mover los pies en la arena.",
         "research": "cumbia_argentina",
         "description": "La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.",
         "meter": {
@@ -855,6 +997,78 @@
         ],
         "kick": "E1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0.5,
+              "eq": [
+                1,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 0.2,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.15,
+              "reverb": 0.8,
+              "delay": 0
+            },
+            "lead": {
+              "level": 0,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": 0.12,
+              "reverb": 1,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "guiroLong": 0.35,
+            "guiroShort": 0.35,
+            "tumba": -0.3,
+            "conga": -0.2,
+            "congaSlap": -0.2,
+            "bongoHigh": 0.25,
+            "bongoLow": 0.2,
+            "cowbell": 0.3,
+            "cowbellMuted": 0.3,
+            "tambourine": 0.4,
+            "hat": 0.2,
+            "snare": 0.05
+          }
+        },
         "harmony": {
           "modes": [
             "minor",
@@ -970,6 +1184,7 @@
             "trumpet"
           ],
           "bass": [
+            "electric",
             "punch"
           ]
         },
@@ -1138,6 +1353,7 @@
       "reggae": {
         "id": "reggae",
         "name": "reggae",
+        "mood": "Reggae con skank y burbuja de órgano: sol, mate y siesta en la playa.",
         "research": "roots_reggae",
         "description": "El one drop de Carlton Barrett: bombo y rim juntos en el 3 (el 1 vacío), skank en 2 y 4, bubble de órgano, bajo melódico con mucho aire. Se siente en half time.",
         "meter": {
@@ -1234,6 +1450,71 @@
         "fx": {
           "dubThrows": 0.5,
           "hatTriplets": 0.2
+        },
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                1,
+                0,
+                0
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": -1,
+              "eq": [
+                6,
+                -2,
+                -8
+              ],
+              "pan": 0,
+              "reverb": 0.15,
+              "delay": 0,
+              "comp": [
+                -24,
+                4
+              ]
+            },
+            "comp": {
+              "level": -1,
+              "eq": [
+                -2,
+                0,
+                0
+              ],
+              "pan": 0.1,
+              "reverb": 0.9,
+              "delay": 0
+            },
+            "lead": {
+              "level": -1,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": -0.2,
+              "reverb": 1.2,
+              "delay": 0.4
+            }
+          },
+          "pan": {
+            "hat": 0.25,
+            "hatOpen": 0.25,
+            "rim": 0.05,
+            "shakerDown": -0.3,
+            "snare": 0.05
+          }
         },
         "harmony": {
           "modes": [
@@ -1351,11 +1632,12 @@
             "organ"
           ],
           "lead": [
-            "melodica",
             "trumpet",
-            "sax"
+            "sax",
+            "melodica"
           ],
           "bass": [
+            "electric",
             "round"
           ]
         },
@@ -1516,6 +1798,7 @@
       "electronic": {
         "id": "electronic",
         "name": "electrónica",
+        "mood": "Electrónica chill: house, pad y arpegio para el atardecer.",
         "research": "chill_house",
         "description": "Four on the floor suave, bajo en contratiempo, hats abiertos en el '&', pads con sidechain y arpegios pluck.",
         "meter": {
@@ -1619,8 +1902,79 @@
         ],
         "kick": "C1",
         "fx": {
-          "sidechain": true,
           "arpOwnsMelody": true
+        },
+        "mix": {
+          "kit": "studio",
+          "kick": "synth",
+          "sidechain": {
+            "depth": 0.6,
+            "buses": [
+              "bass",
+              "comp"
+            ]
+          },
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                4
+              ]
+            },
+            "bass": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -3
+              ],
+              "pan": 0,
+              "reverb": 0.1,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                -2,
+                0,
+                0
+              ],
+              "pan": 0,
+              "reverb": 1.2,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                0
+              ],
+              "pan": 0.15,
+              "reverb": 1,
+              "delay": 0.4
+            }
+          },
+          "pan": {
+            "hat": 0.3,
+            "hatOpen": -0.25,
+            "clap": 0,
+            "shakerDown": 0.35,
+            "rim": -0.1
+          }
         },
         "harmony": {
           "modes": [
@@ -1890,6 +2244,7 @@
       "jazz": {
         "id": "jazz",
         "name": "jazz",
+        "mood": "Jazz con walking bass, ride y vibráfono, de bar frente al mar.",
         "research": "jazz_lounge",
         "description": "Swing de corcheas en tresillo, ride 'ding ding-a ding', hi-hat en 2 y 4, walking bass y comping de piano en Charleston; cool y relajado.",
         "meter": {
@@ -1977,6 +2332,72 @@
         ],
         "kick": "D1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "lanes": {
+            "brush": "brushes",
+            "snare": "brushes"
+          },
+          "buses": {
+            "drums": {
+              "level": -1.5,
+              "eq": [
+                0,
+                0,
+                0
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -24,
+                2
+              ]
+            },
+            "bass": {
+              "level": 1,
+              "eq": [
+                1,
+                0,
+                -2
+              ],
+              "pan": 0,
+              "reverb": 0.5,
+              "delay": 0
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.25,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": 0.2,
+              "reverb": 1.2,
+              "delay": 0.1
+            }
+          },
+          "pan": {
+            "ride": -0.2,
+            "rideBell": -0.2,
+            "hatPedal": 0.2,
+            "brush": 0.05,
+            "snareGhost": 0.05,
+            "rim": 0.05
+          }
+        },
         "harmony": {
           "modes": [
             "major",
@@ -2273,6 +2694,2251 @@
             "Stan Getz"
           ]
         }
+      },
+      "rock": {
+        "id": "rock",
+        "name": "rock",
+        "mood": "Guitarras con crunch, redoblante y platillo: rock nacional de fogón y de estadio.",
+        "research": "rock_nacional",
+        "description": "Rock nacional: backbeat en 2 y 4 con redoblante y platillo reales, guitarra saturada en quintas (power chords) con palm mute, bajo en corcheas y melodías cantables tocadas por la guitarra; en tranqui, balada con guitarra limpia.",
+        "meter": {
+          "notated": "4/4",
+          "stepsPerBar": 16,
+          "stepValue": "16n",
+          "engineBeat": "quarter",
+          "feel": "binary"
+        },
+        "tempo": {
+          "range": [
+            76,
+            110
+          ],
+          "sweet": 94,
+          "real": "♩ = 76-110 (de la balada al rocanrol)"
+        },
+        "swing": {
+          "type": "straight",
+          "amount": 0,
+          "humanize": 0.006,
+          "notes": "Recto; el redoblante cae justo, el hi-hat apenas suelto."
+        },
+        "grooves": [
+          {
+            "name": "rock nacional",
+            "percussion": {
+              "kick": "x-----x-x-------",
+              "snare": "----x-------x---",
+              "hat": "x-o-x-o-x-o-x-o-",
+              "snareGhost": "-------.------.-"
+            },
+            "bass": "R~R~R~5~R~R~3~a~",
+            "comp": "x-mmx-mmx-mmx~~-"
+          },
+          {
+            "name": "himno",
+            "percussion": {
+              "kick": "x-------x-x-----",
+              "snare": "----x-------x---",
+              "ride": "x-o-x-o-x-o-x-o-",
+              "hatOpen": "--------------o-"
+            },
+            "bass": "R~~~R~~~R~~~5~a~",
+            "comp": "X~~~~~~~X~~~~~x-"
+          },
+          {
+            "name": "galope",
+            "percussion": {
+              "kick": "x-x-----x-x-x---",
+              "snare": "----x-------x---",
+              "hat": "x-x-x-x-x-x-x-x-"
+            },
+            "bass": "R-R-R-R-R-R-5-a-",
+            "comp": "m-mmx-mmm-mmx-m-"
+          },
+          {
+            "name": "balada",
+            "percussion": {
+              "kick": "x-------x-------",
+              "rim": "----x-------x---",
+              "hat": "o-o-o-o-o-o-o-o-"
+            },
+            "bass": "R~~~~~~~5~~~3~~~",
+            "comp": "x~~~x~~~x~~~x~x~"
+          },
+          {
+            "name": "medio tiempo",
+            "percussion": {
+              "kick": "x-------x-x-----",
+              "snareHard": "--------x-------",
+              "hat": "x-x-x-x-x-x-x-x-"
+            },
+            "bass": "R~~~~~~~R~~~5~~~",
+            "comp": "X~~~~~~~x~~~x~~~"
+          }
+        ],
+        "fills": {
+          "kick": "--------x-----x-",
+          "snareHard": "--------x-x-x-xx",
+          "hat": "--------x-------"
+        },
+        "defining": [
+          "snare"
+        ],
+        "kick": "D1",
+        "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0.5,
+              "eq": [
+                1,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 0.2,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.15,
+              "reverb": 0.8,
+              "delay": 0
+            },
+            "lead": {
+              "level": 0,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": 0.12,
+              "reverb": 1,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "snare": 0.05,
+            "crash": -0.25
+          }
+        },
+        "harmony": {
+          "modes": [
+            "major",
+            "minor",
+            "mixolydian"
+          ],
+          "byVibe": {
+            "chill": [
+              "major",
+              "major",
+              "minor"
+            ],
+            "upbeat": [
+              "major",
+              "mixolydian",
+              "minor"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "colors": {
+            "chill": [
+              "mixolydian"
+            ],
+            "upbeat": [
+              "mixolydian"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "progressions": [
+            {
+              "roman": "I – V – vi – IV",
+              "use": "himno"
+            },
+            {
+              "roman": "I – iii – IV – iv",
+              "use": "toque spinetteano"
+            },
+            {
+              "roman": "vi – IV – I – V",
+              "use": "estribillo"
+            },
+            {
+              "roman": "I – bVII – IV – I",
+              "use": "mixolidio"
+            }
+          ],
+          "extensions": [
+            "add9",
+            "maj7",
+            "sus4",
+            "iv menor prestado"
+          ],
+          "harmonicRhythm": "1 acorde por compás",
+          "notes": "Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico.",
+          "generator": [
+            [
+              0,
+              4,
+              5,
+              3
+            ],
+            [
+              5,
+              3,
+              0,
+              4
+            ],
+            [
+              0,
+              3,
+              4,
+              3
+            ],
+            {
+              "degrees": [
+                0,
+                6,
+                3,
+                0
+              ],
+              "modes": [
+                "mixolydian"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                5,
+                2,
+                6
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                6,
+                5,
+                6
+              ],
+              "modes": [
+                "minor"
+              ]
+            }
+          ],
+          "color": {
+            "minLevel": 0,
+            "plainDominant": true,
+            "sus": 0.3
+          }
+        },
+        "instruments": {
+          "comp": [
+            "drive",
+            "guitar",
+            "piano",
+            "organ"
+          ],
+          "lead": [
+            "guitar",
+            "piano",
+            "sax"
+          ],
+          "bass": [
+            "punch",
+            "round"
+          ]
+        },
+        "melody": {
+          "range": "1.5 octavas",
+          "cells": [
+            "x~x~x~x~x~~~----",
+            "--x-x-x~x~~~x~~~"
+          ],
+          "ornaments": [
+            "notas largas con vibrato",
+            "frases que empiezan anacrúsicas"
+          ],
+          "notes": "Melodías vocales tocadas por guitarra o sax; motivos de 2 compases.",
+          "eighths": 0.35
+        },
+        "arrangement": [
+          {
+            "section": "intro",
+            "bars": 8,
+            "layers": [
+              "comp",
+              "bass",
+              "perc"
+            ],
+            "energy": 0.5
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.8
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "solo",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.9
+          },
+          {
+            "section": "break",
+            "bars": 4,
+            "layers": [
+              "comp"
+            ],
+            "energy": 0.4
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.95
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "outro",
+            "bars": 8,
+            "layers": [
+              "comp",
+              "bass"
+            ],
+            "energy": 0.45
+          }
+        ],
+        "surprises": [
+          "half_time",
+          "double_time"
+        ],
+        "vibes": {
+          "chill": {
+            "bpm": 82,
+            "changes": "Balada: rim en vez de redoblante, guitarra limpia o piano, bajo largo.",
+            "mute": [
+              "hatOpen",
+              "snareGhost"
+            ],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 104,
+            "changes": "Rocanrol: hi-hat en corcheas, guitarra saturada en quintas, platillo en cada parte.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 88,
+            "changes": "Rock de noche: ride en vez de hi-hat, guitarra con eco, menos platillo.",
+            "mute": [
+              "hatOpen"
+            ],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "rock",
+            "rock nacional",
+            "rock and roll",
+            "rocanrol",
+            "rockcito",
+            "rock en español",
+            "rock argentino"
+          ],
+          "en": [
+            "rock",
+            "rock and roll",
+            "argentine rock"
+          ],
+          "pt": [
+            "rock nacional argentino",
+            "rock"
+          ],
+          "artists": [
+            "Charly García",
+            "Luis Alberto Spinetta",
+            "Soda Stereo",
+            "Gustavo Cerati",
+            "Fito Páez",
+            "Los Abuelos de la Nada",
+            "Virus"
+          ]
+        }
+      },
+      "pop": {
+        "id": "pop",
+        "name": "pop",
+        "mood": "Pop limpio y luminoso: teclados, pad, palmas y un estribillo para cantar en la arena.",
+        "research": "latin_pop",
+        "description": "Pop latino actual: batería limpia (bombo en negras, palmas o redoblante en 2 y 4), piano o guitarra limpia, pad de sintetizador, bajo sintético y un hook corto de dos compases (siempre original).",
+        "meter": {
+          "notated": "4/4",
+          "stepsPerBar": 16,
+          "stepValue": "16n",
+          "engineBeat": "quarter",
+          "feel": "binary"
+        },
+        "tempo": {
+          "range": [
+            84,
+            108
+          ],
+          "sweet": 96,
+          "real": "♩ = 84-108"
+        },
+        "swing": {
+          "type": "straight",
+          "amount": 0,
+          "humanize": 0.003,
+          "notes": "Cuantizado, apenas humano."
+        },
+        "grooves": [
+          {
+            "name": "pop",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "snare": "----x-------x---",
+              "hat": "--o---o---o---o-",
+              "shakerDown": "o.o.o.o.o.o.o.o."
+            },
+            "bass": "R~~~~~R~R~~~~~R~",
+            "comp": "X~~~~~~~X~~~~~~~"
+          },
+          {
+            "name": "dembow liviano",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "clap": "---x--x----x--x-",
+              "hat": "o-o-o-o-o-o-o-o-"
+            },
+            "bass": "R~~~~~R~R~~~~~R~",
+            "comp": "X~~~~~x~~~x~~~~~"
+          },
+          {
+            "name": "balada pop",
+            "percussion": {
+              "kick": "x-------x-x-----",
+              "snare": "----x-------x---",
+              "hatSoft": "o-o-o-o-o-o-o-o-"
+            },
+            "bass": "R~~~~~~~5~~~~~~~",
+            "comp": "x~~~~~x~~~x~~~~~"
+          },
+          {
+            "name": "pop rock",
+            "percussion": {
+              "kick": "x-----x-x-------",
+              "snare": "----x-------x---",
+              "hat": "x-x-x-x-x-x-x-x-"
+            },
+            "bass": "R~R~R~R~R~R~5~a~",
+            "comp": "x-x-x-x-x-x-x-x-"
+          },
+          {
+            "name": "palmas",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "clap": "----x-------x---",
+              "tambourine": "--o---o---o---o-"
+            },
+            "bass": "R-R-R~--5-5-5~a-",
+            "comp": "--x---x---x---x-"
+          }
+        ],
+        "fills": {
+          "kick": "--------x-x-x-x-",
+          "clap": "------------xxxx"
+        },
+        "defining": [
+          "kick"
+        ],
+        "kick": "C1",
+        "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                4
+              ]
+            },
+            "bass": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -3
+              ],
+              "pan": 0,
+              "reverb": 0.1,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                -2,
+                0,
+                0
+              ],
+              "pan": 0,
+              "reverb": 1.2,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                0
+              ],
+              "pan": 0.15,
+              "reverb": 1,
+              "delay": 0.4
+            }
+          },
+          "pan": {
+            "hat": 0.3,
+            "hatOpen": -0.25,
+            "clap": 0,
+            "shakerDown": 0.35,
+            "rim": -0.1
+          }
+        },
+        "harmony": {
+          "modes": [
+            "major",
+            "minor"
+          ],
+          "byVibe": {
+            "chill": [
+              "major",
+              "minor"
+            ],
+            "upbeat": [
+              "major",
+              "major",
+              "minor"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "colors": {
+            "chill": [
+              "minor"
+            ],
+            "upbeat": [
+              "minor"
+            ],
+            "night": [
+              "major"
+            ]
+          },
+          "progressions": [
+            {
+              "roman": "i – VI – III – VII",
+              "use": "loop"
+            },
+            {
+              "roman": "vi – IV – I – V",
+              "use": "estribillo"
+            },
+            {
+              "roman": "i – iv – VII – III",
+              "use": "loop"
+            }
+          ],
+          "extensions": [
+            "add9",
+            "m7"
+          ],
+          "harmonicRhythm": "1 acorde por compás",
+          "notes": "Loops de 4.",
+          "generator": [
+            [
+              0,
+              4,
+              5,
+              3
+            ],
+            [
+              5,
+              3,
+              0,
+              4
+            ],
+            [
+              0,
+              3,
+              0,
+              4
+            ],
+            [
+              0,
+              5,
+              3,
+              4
+            ],
+            {
+              "degrees": [
+                0,
+                5,
+                2,
+                6
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                3,
+                6,
+                2
+              ],
+              "modes": [
+                "minor"
+              ]
+            }
+          ],
+          "color": {
+            "minLevel": 0,
+            "sus": 0.2
+          }
+        },
+        "instruments": {
+          "comp": [
+            "piano",
+            "pad",
+            "guitar",
+            "nylon"
+          ],
+          "lead": [
+            "pluck",
+            "marimba",
+            "flute",
+            "piano"
+          ],
+          "bass": [
+            "synth",
+            "round",
+            "punch"
+          ]
+        },
+        "melody": {
+          "range": "1 octava",
+          "cells": [
+            "--x-x-x~--x-x~~~",
+            "x~~x~~x~x-x-x~~~"
+          ],
+          "ornaments": [
+            "notas repetidas",
+            "slides cortos"
+          ],
+          "notes": "Hook corto de 2 compases (original).",
+          "eighths": 0.25
+        },
+        "arrangement": [
+          {
+            "section": "intro",
+            "bars": 4,
+            "layers": [
+              "comp"
+            ],
+            "energy": 0.45
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.9
+          },
+          {
+            "section": "break",
+            "bars": 4,
+            "layers": [
+              "comp"
+            ],
+            "energy": 0.45
+          },
+          {
+            "section": "B",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.95
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.9
+          },
+          {
+            "section": "outro",
+            "bars": 4,
+            "layers": [
+              "comp"
+            ],
+            "energy": 0.45
+          }
+        ],
+        "surprises": [
+          "half_time"
+        ],
+        "vibes": {
+          "chill": {
+            "bpm": 88,
+            "changes": "Balada pop: redoblante suave en 2 y 4, piano o nylon, pad largo.",
+            "mute": [
+              "clap",
+              "tambourine"
+            ],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 102,
+            "changes": "Pop bailable: bombo en negras, palmas, pandereta, hook de pluck.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 90,
+            "changes": "Pop nocturno: filtrado, pad oscuro, bajo largo, sin pandereta.",
+            "mute": [
+              "tambourine",
+              "hat"
+            ],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "pop",
+            "pop latino",
+            "pop en español",
+            "popero",
+            "música pop",
+            "pop rock"
+          ],
+          "en": [
+            "pop",
+            "latin pop",
+            "pop music"
+          ],
+          "pt": [
+            "pop latino",
+            "música pop"
+          ],
+          "artists": [
+            "Shakira",
+            "Lali",
+            "Tini",
+            "Karol G",
+            "Emilia"
+          ]
+        }
+      },
+      "cuarteto": {
+        "id": "cuarteto",
+        "name": "cuarteto",
+        "mood": "El tunga-tunga cordobés: piano, acordeón y bombo en cada tiempo para bailar en ronda.",
+        "research": "cuarteto",
+        "description": "El 'tunga-tunga': piano que hace de base percusiva (bajo en el tiempo, acorde en el contratiempo), herencia de pasodoble y tarantela; luego sumó percusión caribeña y metales. Patrimonio inmaterial UNESCO (2025).",
+        "meter": {
+          "notated": "2/4",
+          "stepsPerBar": 16,
+          "stepValue": "16n",
+          "engineBeat": "quarter",
+          "feel": "binary"
+        },
+        "tempo": {
+          "range": [
+            100,
+            110
+          ],
+          "sweet": 106,
+          "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+        },
+        "swing": {
+          "type": "straight",
+          "amount": 0,
+          "notes": "Recto y marcado; el 'tun' cae exacto en el tiempo."
+        },
+        "grooves": [
+          {
+            "name": "tunga clásico",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "congaSlap": "--x---x---x---x-",
+              "guira": "x.o.x.o.x.o.x.o.",
+              "tumba": "------o-------o-"
+            },
+            "bass": "R~--5~--R~--5~--",
+            "comp": "b-x-b-x-b-x-b-x-"
+          },
+          {
+            "name": "cuartetazo",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "congaSlap": "--x---x---x---x-",
+              "guira": "x.o.x.o.x.o.x.o.",
+              "cowbell": "--o---o---o---o-",
+              "timbaleta": "--------------xx"
+            },
+            "bass": "R~--5~--R~--3~a-",
+            "comp": "b-x-b-x-b-x-b-x-"
+          },
+          {
+            "name": "característico",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "guira": "x-o-x-o-x-o-x-o-"
+            },
+            "bass": "R~--5~--R~--5~--",
+            "comp": "--x---x---x---x-"
+          },
+          {
+            "name": "con redoblante",
+            "percussion": {
+              "kick": "x---x---x---x---",
+              "snare": "--o---o---o---o-",
+              "congaSlap": "--x-------x-----",
+              "guira": "x.o.x.o.x.o.x.o."
+            },
+            "bass": "R~--5~--R~--5~a-",
+            "comp": "b-x-b-x-b-x-b-x-"
+          }
+        ],
+        "fills": {
+          "timbaleta": "--------x-x-xxxx",
+          "kick": "--------x---x---"
+        },
+        "defining": [
+          "kick",
+          "guira"
+        ],
+        "kick": "E1",
+        "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0.5,
+              "eq": [
+                1,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 0.2,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.15,
+              "reverb": 0.8,
+              "delay": 0
+            },
+            "lead": {
+              "level": 0,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": 0.12,
+              "reverb": 1,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "snare": 0.05,
+            "crash": -0.25,
+            "cowbell": 0.3,
+            "guira": 0.35
+          }
+        },
+        "harmony": {
+          "modes": [
+            "major",
+            "minor"
+          ],
+          "byVibe": {
+            "chill": [
+              "major",
+              "major",
+              "minor"
+            ],
+            "upbeat": [
+              "major",
+              "minor"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "colors": {
+            "chill": [
+              "minor"
+            ],
+            "upbeat": [
+              "minor"
+            ],
+            "night": [
+              "major"
+            ]
+          },
+          "progressions": [
+            {
+              "roman": "I – IV – V7 – I",
+              "use": "clásica"
+            },
+            {
+              "roman": "I – V7/IV – IV – V7",
+              "use": "dominante secundaria típica"
+            },
+            {
+              "roman": "i – iv – V7 – i",
+              "use": "menor, cuartetazo"
+            },
+            {
+              "roman": "i – VII – VI – V7",
+              "use": "estribillo"
+            }
+          ],
+          "extensions": [
+            "tríadas",
+            "V7",
+            "dominantes secundarias"
+          ],
+          "harmonicRhythm": "1 acorde cada 2 compases de 2/4",
+          "notes": "Mucha dominante; modulación de un tono en el último estribillo es clásica.",
+          "generator": [
+            [
+              0,
+              3,
+              4,
+              0
+            ],
+            [
+              0,
+              4,
+              4,
+              0
+            ],
+            [
+              0,
+              3,
+              0,
+              4
+            ],
+            [
+              0,
+              0,
+              3,
+              4
+            ],
+            {
+              "degrees": [
+                0,
+                6,
+                5,
+                4
+              ],
+              "modes": [
+                "minor"
+              ]
+            }
+          ],
+          "color": {
+            "minLevel": 0,
+            "plainDominant": true
+          }
+        },
+        "instruments": {
+          "comp": [
+            "piano",
+            "organ"
+          ],
+          "lead": [
+            "accordion",
+            "trumpet",
+            "sax",
+            "clarinet"
+          ],
+          "bass": [
+            "punch",
+            "upright"
+          ]
+        },
+        "melody": {
+          "range": "1.5 octavas",
+          "cells": [
+            "x-x-x-x-x~~~----",
+            "x~~-x-x-x~~-x-x-"
+          ],
+          "ornaments": [
+            "notas repetidas",
+            "terceras",
+            "contestación de metales"
+          ],
+          "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
+          "eighths": 0.5
+        },
+        "arrangement": [
+          {
+            "section": "intro",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.7
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.75
+          },
+          {
+            "section": "solo",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "break",
+            "bars": 2,
+            "layers": [
+              "perc"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.95
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 1
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.75
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.9
+          },
+          {
+            "section": "A",
+            "bars": 16,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.8
+          },
+          {
+            "section": "outro",
+            "bars": 4,
+            "layers": [
+              "perc",
+              "bass",
+              "comp"
+            ],
+            "energy": 0.6
+          }
+        ],
+        "surprises": [],
+        "vibes": {
+          "chill": {
+            "bpm": 102,
+            "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
+            "mute": [
+              "timbaleta",
+              "cowbell",
+              "congaSlap"
+            ],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 110,
+            "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 104,
+            "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
+            "mute": [
+              "cowbell"
+            ],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "cuarteto",
+            "cuarteto cordobés",
+            "tunga tunga",
+            "cuartetazo",
+            "cuartetero",
+            "música de córdoba"
+          ],
+          "en": [
+            "cuarteto",
+            "cordoba cuarteto"
+          ],
+          "pt": [
+            "cuarteto cordobés"
+          ],
+          "artists": [
+            "La Mona Jiménez",
+            "Rodrigo",
+            "Ulises Bueno",
+            "Jean Carlos",
+            "Q' Lokura",
+            "La K'onga",
+            "Damián Córdoba",
+            "Cuarteto Leo"
+          ]
+        }
+      },
+      "chacarera": {
+        "id": "chacarera",
+        "name": "chacarera",
+        "mood": "Folklore de peña: bombo legüero, guitarra rasgueada y violín, el 6/8 contra el 3/4.",
+        "research": "chacarera",
+        "description": "Danza folklórica viva en sesquiáltera: el bombo legüero marca el 3/4 con acento en la tercera negra y la guitarra rasguea el 6/8 con chasquido.",
+        "meter": {
+          "notated": "6/8 + 3/4 (sesquiáltera)",
+          "stepsPerBar": 16,
+          "stepValue": "8n",
+          "engineBeat": "dotted_quarter",
+          "feel": "sesquialtera",
+          "gridSpan": "16 pasos = 2 compases de 6/8: tres corcheas por negra con punto en los pasos 1-3 de cada grupo de 4 (el 4.º no suena)"
+        },
+        "tempo": {
+          "range": [
+            92,
+            110
+          ],
+          "sweet": 100,
+          "real": "♩. ≈ 95-120 (♩ de 3/4 ≈ 140-180); sin fuente métrica firme"
+        },
+        "swing": {
+          "type": "triplet",
+          "amount": 0,
+          "humanize": 0.008,
+          "notes": "Ternario: cada negra con punto son tres corcheas; la tensión 6/8 contra 3/4 es el swing."
+        },
+        "grooves": [
+          {
+            "name": "clásica",
+            "percussion": {
+              "bomboParche": "o----x--o----x--",
+              "bomboAro": "-oo-o-o--oo-o-o-"
+            },
+            "bass": "--R--5----R--5--",
+            "comp": "mxx-mxx-mxx-mxx-"
+          },
+          {
+            "name": "6/8 tranqui",
+            "percussion": {
+              "bomboParche": "x-------x-------",
+              "bomboAro": "--o---o---o---o-"
+            },
+            "bass": "R~~~5~~~R~~~5~~~",
+            "comp": "x~x-x~x-x~x-x~x-"
+          },
+          {
+            "name": "3/4 marcado",
+            "percussion": {
+              "bomboParche": "x-o--o--x-o--o--",
+              "bomboAro": "------o-------o-"
+            },
+            "bass": "R-5--5--R-5--5--",
+            "comp": "x-x--x--x-x--x--"
+          },
+          {
+            "name": "bombo pleno",
+            "percussion": {
+              "bomboParche": "x----x--x----x--",
+              "bomboAro": "-oo-o-o--oo-o-o-",
+              "shakerDown": "o-o-o-o-o-o-o-o-"
+            },
+            "bass": "--R--5----R--5--",
+            "comp": "m-x-m-x-m-x-m-x-"
+          }
+        ],
+        "fills": {
+          "bomboParche": "--------x-x--x--",
+          "bomboAro": "---------o--o-o-"
+        },
+        "defining": [
+          "bomboParche",
+          "bomboAro"
+        ],
+        "kick": "C1",
+        "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                -1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                0,
+                -5
+              ],
+              "pan": 0,
+              "reverb": 0.3,
+              "delay": 0,
+              "comp": [
+                -22,
+                3
+              ]
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                -1,
+                -3
+              ],
+              "pan": -0.15,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -2
+              ],
+              "pan": 0.2,
+              "reverb": 1.3,
+              "delay": 0.3
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "shakerDown": -0.3
+          }
+        },
+        "harmony": {
+          "modes": [
+            "minor",
+            "major"
+          ],
+          "byVibe": {
+            "chill": [
+              "minor",
+              "minor",
+              "major"
+            ],
+            "upbeat": [
+              "minor",
+              "major"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "colors": {
+            "chill": [
+              "major"
+            ],
+            "upbeat": [
+              "major"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "progressions": [
+            {
+              "roman": "i – V7 – i",
+              "use": "base"
+            },
+            {
+              "roman": "i – iv – V7 – i",
+              "use": "estrofa"
+            },
+            {
+              "roman": "III – VII7 – III – V7 – i",
+              "use": "paso al relativo mayor y vuelta"
+            }
+          ],
+          "extensions": [
+            "tríadas",
+            "V7"
+          ],
+          "harmonicRhythm": "1 acorde por compás de 6/8, cadencia cada 2",
+          "notes": "Casi siempre menor; dominante con sensible (menor armónica).",
+          "generator": [
+            [
+              0,
+              4,
+              4,
+              0
+            ],
+            [
+              0,
+              3,
+              4,
+              0
+            ],
+            {
+              "degrees": [
+                2,
+                6,
+                2,
+                4
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            [
+              0,
+              0,
+              3,
+              4
+            ],
+            [
+              0,
+              3,
+              0,
+              4
+            ]
+          ],
+          "color": {
+            "minLevel": 0,
+            "plainDominant": true
+          }
+        },
+        "instruments": {
+          "comp": [
+            "nylon",
+            "harp",
+            "piano"
+          ],
+          "lead": [
+            "violin",
+            "flute",
+            "accordion"
+          ],
+          "bass": [
+            "upright"
+          ]
+        },
+        "melody": {
+          "range": "1 octava + 4ta (D4-G5)",
+          "cells": [
+            "x~x-~x~~x~~~x~--",
+            "x-x-x-x-x~~~x~--"
+          ],
+          "ornaments": [
+            "hemiolas (grupos de 2 sobre 3)",
+            "apoyaturas",
+            "terceras de violín"
+          ],
+          "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+        },
+        "arrangement": [
+          {
+            "section": "intro",
+            "bars": 4,
+            "layers": [
+              "perc",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "A",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.7
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.8
+          },
+          {
+            "section": "A",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.75
+          },
+          {
+            "section": "break",
+            "bars": 2,
+            "layers": [
+              "perc"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "intro",
+            "bars": 4,
+            "layers": [
+              "perc",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "A",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.75
+          },
+          {
+            "section": "solo",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "A",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.8
+          },
+          {
+            "section": "A",
+            "bars": 12,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.75
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.85
+          },
+          {
+            "section": "outro",
+            "bars": 4,
+            "layers": [
+              "perc",
+              "comp"
+            ],
+            "energy": 0.5
+          }
+        ],
+        "surprises": [],
+        "vibes": {
+          "chill": {
+            "bpm": 94,
+            "changes": "Bombo sólo parche suave y aro bajito, guitarra arpegiada, flauta.",
+            "mute": [
+              "shakerDown"
+            ],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 106,
+            "changes": "Bombo pleno con aro brillante, violín, rasguido fuerte.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 96,
+            "changes": "Chacarera de fogón: reverb larga, menos aro, flauta grave.",
+            "mute": [
+              "shakerDown"
+            ],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "chacarera",
+            "folklore",
+            "folclore",
+            "folklore argentino",
+            "peña",
+            "chacarera santiagueña"
+          ],
+          "en": [
+            "chacarera",
+            "argentine folk",
+            "argentine folklore"
+          ],
+          "pt": [
+            "chacarera",
+            "folclore argentino"
+          ],
+          "artists": [
+            "Los Carabajal",
+            "Peteco Carabajal",
+            "Mercedes Sosa",
+            "Los Manseros Santiagueños",
+            "Raly Barrionuevo",
+            "Sixto Palavecino"
+          ]
+        }
+      },
+      "zamba": {
+        "id": "zamba",
+        "name": "zamba",
+        "mood": "Folklore lento de pañuelo: guitarra, flauta y bombo suave, para el atardecer en el médano.",
+        "research": "zamba",
+        "description": "Danza de pañuelo lenta y nostálgica en 6/8 con 3/4 de fondo; el bombo acentúa la segunda negra del 3/4.",
+        "meter": {
+          "notated": "6/8 + 3/4 (sesquiáltera)",
+          "stepsPerBar": 16,
+          "stepValue": "8n",
+          "engineBeat": "dotted_quarter",
+          "feel": "sesquialtera",
+          "gridSpan": "16 pasos = 2 compases de 6/8: tres corcheas por negra con punto en los pasos 1-3 de cada grupo de 4 (el 4.º no suena)"
+        },
+        "tempo": {
+          "range": [
+            60,
+            76
+          ],
+          "sweet": 64,
+          "real": "♩. ≈ 60-80"
+        },
+        "swing": {
+          "type": "triplet",
+          "amount": 0,
+          "humanize": 0.008,
+          "notes": "Ternario y lento; la melodía respira, la base es estable."
+        },
+        "grooves": [
+          {
+            "name": "zamba",
+            "percussion": {
+              "bomboParche": "xox-----xox-----",
+              "bomboAro": "----ooo-----ooo-"
+            },
+            "bass": "R~~~5~~~R~~~5~~~",
+            "comp": "xmx-xmx-xmx-xmx-"
+          },
+          {
+            "name": "arpegiada",
+            "percussion": {
+              "bomboParche": "x-------x-------"
+            },
+            "bass": "R~~~~~~~5~~~~~~~",
+            "comp": "x~~~x~~~x~~~x~~~"
+          },
+          {
+            "name": "3/4",
+            "percussion": {
+              "bomboParche": "x-x-----x-x-----",
+              "bomboAro": "-----o-------o--"
+            },
+            "bass": "R~5-~3~~R~5-~3~~",
+            "comp": "x-x--x--x-x--x--"
+          },
+          {
+            "name": "sin bombo",
+            "percussion": {
+              "bomboAro": "------o-------o-"
+            },
+            "bass": "R~~~~~~~R~~~~~~~",
+            "comp": "X~~~~~~~X~~~~~~~"
+          }
+        ],
+        "fills": {
+          "bomboParche": "--------x-o--x--",
+          "bomboAro": "---------o--o-o-"
+        },
+        "defining": [
+          "bomboParche"
+        ],
+        "kick": "C1",
+        "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                -1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                0,
+                -5
+              ],
+              "pan": 0,
+              "reverb": 0.3,
+              "delay": 0,
+              "comp": [
+                -22,
+                3
+              ]
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                -1,
+                -3
+              ],
+              "pan": -0.15,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -2
+              ],
+              "pan": 0.2,
+              "reverb": 1.3,
+              "delay": 0.3
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "shakerDown": -0.3
+          }
+        },
+        "harmony": {
+          "modes": [
+            "minor",
+            "major"
+          ],
+          "byVibe": {
+            "chill": [
+              "minor",
+              "minor",
+              "major"
+            ],
+            "upbeat": [
+              "minor",
+              "major"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "colors": {
+            "chill": [
+              "major"
+            ],
+            "upbeat": [
+              "major"
+            ],
+            "night": [
+              "minor"
+            ]
+          },
+          "progressions": [
+            {
+              "roman": "i – iv – VII7 – III – V7 – i",
+              "use": "círculo clásico"
+            },
+            {
+              "roman": "I – vi – ii – V7",
+              "use": "mayor"
+            },
+            {
+              "roman": "i – V7/iv – iv – V7",
+              "use": "estrofa"
+            }
+          ],
+          "extensions": [
+            "7",
+            "m7",
+            "algo de maj7 en versiones modernas"
+          ],
+          "harmonicRhythm": "1 acorde por compás",
+          "notes": "Más rica que la chacarera; ciclos de quintas.",
+          "generator": [
+            {
+              "degrees": [
+                0,
+                3,
+                6,
+                2,
+                4,
+                0
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                5,
+                1,
+                4
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            [
+              0,
+              3,
+              4,
+              0
+            ],
+            [
+              0,
+              3,
+              0,
+              4
+            ]
+          ],
+          "color": {
+            "minLevel": 1,
+            "plainDominant": true
+          }
+        },
+        "instruments": {
+          "comp": [
+            "nylon",
+            "harp",
+            "piano"
+          ],
+          "lead": [
+            "flute",
+            "clarinet",
+            "violin"
+          ],
+          "bass": [
+            "upright"
+          ]
+        },
+        "melody": {
+          "range": "1.5 octavas",
+          "cells": [
+            "x~x-x~x-x~~~x~x-",
+            "xxx-x~~~x~x-x~~~"
+          ],
+          "ornaments": [
+            "portamento",
+            "hemiola al final de frase",
+            "terceras"
+          ],
+          "notes": "Frases largas y cantabiles, cadencias suspendidas."
+        },
+        "arrangement": [
+          {
+            "section": "intro",
+            "bars": 4,
+            "layers": [
+              "comp",
+              "lead"
+            ],
+            "energy": 0.4
+          },
+          {
+            "section": "A",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.55
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "A",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "solo",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.65
+          },
+          {
+            "section": "break",
+            "bars": 2,
+            "layers": [
+              "comp"
+            ],
+            "energy": 0.4
+          },
+          {
+            "section": "A",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.7
+          },
+          {
+            "section": "A",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.6
+          },
+          {
+            "section": "B",
+            "bars": 8,
+            "layers": [
+              "perc",
+              "bass",
+              "comp",
+              "lead"
+            ],
+            "energy": 0.7
+          },
+          {
+            "section": "outro",
+            "bars": 4,
+            "layers": [
+              "comp",
+              "lead"
+            ],
+            "energy": 0.35
+          }
+        ],
+        "surprises": [],
+        "vibes": {
+          "chill": {
+            "bpm": 62,
+            "changes": "Guitarra arpegiada y flauta; bombo sólo en el parche.",
+            "mute": [
+              "bomboAro"
+            ],
+            "add": []
+          },
+          "upbeat": {
+            "bpm": 74,
+            "changes": "Bombo completo, violín, bajo en 3/4.",
+            "mute": [],
+            "add": []
+          },
+          "night": {
+            "bpm": 60,
+            "changes": "Piano y clarinete, reverb larga, casi sin bombo.",
+            "mute": [
+              "bomboParche"
+            ],
+            "add": []
+          }
+        },
+        "keywords": {
+          "es": [
+            "zamba",
+            "zamba argentina",
+            "folklore lento",
+            "pañuelo",
+            "zamba salteña"
+          ],
+          "en": [
+            "zamba",
+            "argentine folk ballad"
+          ],
+          "pt": [
+            "zamba argentina"
+          ],
+          "artists": [
+            "Los Chalchaleros",
+            "Los Fronterizos",
+            "Mercedes Sosa",
+            "Eduardo Falú",
+            "Cuchi Leguizamón",
+            "Jaime Torres"
+          ]
+        }
       }
     },
     "others": [
@@ -2290,21 +4956,6 @@
         "id": "cumbia_pop",
         "name": "Cumbia pop",
         "genre": "cumbia"
-      },
-      {
-        "id": "cuarteto",
-        "name": "Cuarteto cordobés",
-        "genre": "cumbia"
-      },
-      {
-        "id": "chacarera",
-        "name": "Chacarera",
-        "genre": "bossa"
-      },
-      {
-        "id": "zamba",
-        "name": "Zamba",
-        "genre": "bossa"
       },
       {
         "id": "chamame",
@@ -2327,14 +4978,9 @@
         "genre": "cumbia"
       },
       {
-        "id": "rock_nacional",
-        "name": "Rock nacional (feel)",
-        "genre": "electronic"
-      },
-      {
         "id": "folklore_fusion",
         "name": "Folklore fusión",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "id": "rkt",
@@ -2524,12 +5170,7 @@
       {
         "id": "pop_electro",
         "name": "Pop electrónico",
-        "genre": "electronic"
-      },
-      {
-        "id": "latin_pop",
-        "name": "Pop latino",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "id": "trap_argentino",
@@ -2544,12 +5185,12 @@
       {
         "id": "rock_barrial",
         "name": "Rock barrial (rock chabón)",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "id": "pop_rock_latino",
         "name": "Pop-rock latino",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "id": "murga_uruguaya",
@@ -2653,71 +5294,71 @@
       },
       {
         "name": "La Mona Jiménez",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Ulises Bueno",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Jean Carlos",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Q' Lokura",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Damián Córdoba",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Cuarteto Leo",
-        "genre": "cumbia"
+        "genre": "cuarteto"
       },
       {
         "name": "Los Carabajal",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Peteco Carabajal",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Mercedes Sosa",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Los Manseros Santiagueños",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Raly Barrionuevo",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Sixto Palavecino",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Los Chalchaleros",
-        "genre": "bossa"
+        "genre": "zamba"
       },
       {
         "name": "Los Fronterizos",
-        "genre": "bossa"
+        "genre": "zamba"
       },
       {
         "name": "Eduardo Falú",
-        "genre": "bossa"
+        "genre": "zamba"
       },
       {
         "name": "Cuchi Leguizamón",
-        "genre": "bossa"
+        "genre": "zamba"
       },
       {
         "name": "Jaime Torres",
-        "genre": "bossa"
+        "genre": "zamba"
       },
       {
         "name": "Raúl Barboza",
@@ -2813,51 +5454,51 @@
       },
       {
         "name": "Charly García",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Luis Alberto Spinetta",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Soda Stereo",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Gustavo Cerati",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Fito Páez",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Los Abuelos de la Nada",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Virus",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Aca Seca Trío",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Juan Quintero",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Liliana Herrero",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Bruno Arias",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "Tonolec",
-        "genre": "bossa"
+        "genre": "chacarera"
       },
       {
         "name": "L-Gante",
@@ -3641,27 +6282,27 @@
       },
       {
         "name": "Miranda!",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Tan Biónica",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Shakira",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Lali",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Tini",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Emilia",
-        "genre": "electronic"
+        "genre": "pop"
       },
       {
         "name": "Duki",
@@ -3697,39 +6338,39 @@
       },
       {
         "name": "Los Redondos",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "La Renga",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Los Piojos",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Callejeros",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Ciro y los Persas",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Maná",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Juanes",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Enanitos Verdes",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Diego Torres",
-        "genre": "electronic"
+        "genre": "rock"
       },
       {
         "name": "Agarrate Catalina",

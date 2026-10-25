@@ -39,15 +39,16 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - All text coming from the chat or the brain is painted with `textContent`, never `innerHTML`.
 - Parameter changes are interpolated; there are never abrupt jumps.
 - The debug panel only shows with `?panel=1`.
+- The sky, the time of day and the precipitation are always the real ones in Mar de Ajó (Argentina time). The chat cannot change them: the controller forces `time_of_day: "auto"` and clamps the waves to the weather (`scene/weather-model.js`), and the bot answers such requests with humor that it is real time. Only the dev center simulates weather and time.
 - The overlay is quiet: only the logo and one subtle "En vivo · Mar de Ajó · time · weather · respuestas por IA" line stay on screen, with "Clima: Open-Meteo.com" under it while the weather shows (the AI disclosure and the CC BY attribution are required, never remove them). Everything else appears only at moments, at the bottom corners, never in the middle of the screen, and fades out while it would cover Estelita or someone next to her.
 
 ## Chat rules
 
 - One round every 180 s, only if there were valid messages. At most 20 rounds per hour.
 - One vote per author, at most 2 changes per round, `bpm` ±8 and `waves` ±0.3 per round.
-- The bot writes at most 1 message per round and 400 per day.
+- The bot writes at most 1 message per round and 300 per day (default), only after a round with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
 - Greetings do not vote: they go to the on-screen greetings queue.
-- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
+- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
 - The bot never answers message by message: one reply per round, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
 - The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized requests, so a crowd costs the same as a few viewers.
 - Viewer messages reach the screen only in the categories the control center enables (greetings; kind messages and dedications picked by the brain), and only as the author's own words that passed the filter.

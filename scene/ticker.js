@@ -72,8 +72,8 @@
       visit(text, now) {
         push("visit", text, now);
       },
-      round(number, screen, now) {
-        push("round", number ? `Ronda ${number} · ${screen}` : screen, now);
+      round(screen, now) {
+        push("round", screen, now);
       },
       track(text, now) {
         push("track", text, now);

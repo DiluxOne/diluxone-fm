@@ -13,6 +13,8 @@
     VIBES: ["chill", "upbeat", "night"],
     // What people read on screen and write in the chat.
     GENRE_LABELS: Object.fromEntries(genres.ORDER.map((id) => [id, genres.get(id).name])),
+    // One line per genre for the control center: what it sounds like.
+    GENRE_MOODS: Object.fromEntries(genres.ORDER.map((id) => [id, genres.get(id).mood])),
     VIBE_LABELS: { chill: "tranqui", upbeat: "arriba", night: "de noche" },
     BPM_MIN: 60,
     BPM_MAX: 110,

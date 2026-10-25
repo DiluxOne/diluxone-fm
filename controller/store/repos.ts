@@ -209,3 +209,95 @@ export class DailyRepo {
       .run(day).changes;
   }
 }
+
+export type UncoveredInsert = { day: string; at: number; kind: string; key: string; name: string; mappedTo: string | null; count: number; example: string | null };
+export type UncoveredRow = { kind: string; key: string; name: string; mappedTo: string | null; count: number; examples: string[]; firstAt: number; lastAt: number };
+export const EXAMPLES_KEPT = 2;
+
+export class UncoveredRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  add(u: UncoveredInsert): void {
+    const row = this.#db.prepare("SELECT id, examples FROM uncovered_requests WHERE day = ? AND kind = ? AND name_key = ?").get(u.day, u.kind, u.key) as { id: number; examples: string } | undefined;
+    if (!row) {
+      this.#db
+        .prepare("INSERT INTO uncovered_requests (day, kind, name_key, name, mapped_to, count, examples, first_at, last_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(u.day, u.kind, u.key, u.name, u.mappedTo, u.count, JSON.stringify(u.example ? [u.example] : []), u.at, u.at);
+      return;
+    }
+    const examples: string[] = JSON.parse(row.examples);
+    if (u.example && examples.length < EXAMPLES_KEPT && !examples.includes(u.example)) examples.push(u.example);
+    this.#db
+      .prepare("UPDATE uncovered_requests SET count = count + ?, mapped_to = COALESCE(?, mapped_to), examples = ?, last_at = MAX(last_at, ?) WHERE id = ?")
+      .run(u.count, u.mappedTo, JSON.stringify(examples), u.at, row.id);
+  }
+  // Summed over the window's days, the most asked first.
+  ranking(w: Window, limit: number): UncoveredRow[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT kind, name_key AS key, MAX(name) AS name, SUM(count) AS count, MIN(first_at) AS firstAt, MAX(last_at) AS lastAt,
+                (SELECT u2.mapped_to FROM uncovered_requests u2 WHERE u2.kind = u.kind AND u2.name_key = u.name_key AND u2.mapped_to IS NOT NULL ORDER BY u2.last_at DESC LIMIT 1) AS mappedTo,
+                json_group_array(examples) AS examples
+           FROM uncovered_requests u WHERE last_at >= ? AND first_at < ? GROUP BY kind, name_key ORDER BY count DESC, lastAt DESC LIMIT ?`,
+      )
+      .all(w.startMs, w.endMs, limit) as any[];
+    return rows.map((r) => ({ ...r, examples: [...new Set((JSON.parse(r.examples) as string[]).flatMap((e) => JSON.parse(e)))].slice(0, EXAMPLES_KEPT) }));
+  }
+  total(kind: string, key: string): number {
+    return (this.#db.prepare("SELECT COALESCE(SUM(count), 0) AS n FROM uncovered_requests WHERE kind = ? AND name_key = ?").get(kind, key) as { n: number }).n;
+  }
+  deleteBefore(day: string): number {
+    return this.#db.prepare("DELETE FROM uncovered_requests WHERE day < ?").run(day).changes;
+  }
+}
+
+export const BACKLOG_STATUSES = ["pendiente", "investigando", "agregado"] as const;
+export type BacklogRow = { id: number; kind: string; name: string; total: number; status: (typeof BACKLOG_STATUSES)[number]; addedAt: number; updatedAt: number };
+
+export class BacklogRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  // Adds it, or brings its total up to date (the status stays).
+  upsert(kind: string, key: string, name: string, total: number, at: number): number {
+    this.#db
+      .prepare(
+        `INSERT INTO catalog_backlog (kind, name_key, name, total, added_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (kind, name_key) DO UPDATE SET total = MAX(total, excluded.total), updated_at = excluded.updated_at`,
+      )
+      .run(kind, key, name, total, at, at);
+    return (this.#db.prepare("SELECT id FROM catalog_backlog WHERE kind = ? AND name_key = ?").get(kind, key) as { id: number }).id;
+  }
+  list(): BacklogRow[] {
+    return this.#db.prepare("SELECT id, kind, name, total, status, added_at AS addedAt, updated_at AS updatedAt FROM catalog_backlog ORDER BY status = 'agregado', total DESC, id").all() as BacklogRow[];
+  }
+  setStatus(id: number, status: string, at: number): boolean {
+    return this.#db.prepare("UPDATE catalog_backlog SET status = ?, updated_at = ? WHERE id = ?").run(status, at, id).changes > 0;
+  }
+}
+
+export type ReviewRow = { id: number; at: number; text: string; understood: Record<string, unknown>; expected: Record<string, unknown>; note: string | null };
+
+export class ReviewsRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(r: { at: number; day: string; text: string; understood: string; expected: string; note: string | null }): number {
+    return Number(this.#db.prepare("INSERT INTO understanding_reviews (at, day, text, understood, expected, note) VALUES (@at, @day, @text, @understood, @expected, @note)").run(r).lastInsertRowid);
+  }
+  list(limit: number): ReviewRow[] {
+    return (this.#db.prepare("SELECT * FROM understanding_reviews ORDER BY at DESC, id DESC LIMIT ?").all(limit) as any[]).map((r) => ({
+      id: r.id, at: r.at, text: r.text, understood: JSON.parse(r.understood), expected: JSON.parse(r.expected), note: r.note,
+    }));
+  }
+  delete(id: number): boolean {
+    return this.#db.prepare("DELETE FROM understanding_reviews WHERE id = ?").run(id).changes > 0;
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM understanding_reviews WHERE at < ?").run(ms).changes;
+  }
+}

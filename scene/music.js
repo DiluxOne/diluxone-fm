@@ -51,10 +51,13 @@
   // a walking bass. Comp lines: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~"
   // hold, "-" rest.
 
-  // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat.
+  // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat;
+  // triplet plays 12/8 on the 16 steps (folklore): steps 1-3 of each beat are its three triplet eighths.
+  const TRIPLET = [0, 1 / 3, 2 / 3, 0];
   function swingOf(swing, s) {
     if (swing.type === "swing16") return s % 2 ? swing.amount : 0;
     if (swing.type === "swing8") return s % 4 === 2 ? swing.amount : 0;
+    if (swing.type === "triplet") return TRIPLET[s % 4];
     return 0;
   }
 
@@ -65,18 +68,53 @@
   };
 
   const ACCENT = { x: 1, o: 0.7, ".": 0.32 };
+  // Bus levels in dB that each genre's mix moves from.
+  const BUS_LEVEL = { drums: 1.6, bass: 2.3, comp: 0.8, lead: 0.4 };
+  // A mono sound through an equal-power panner loses 3 dB at the center: given back where things are panned.
+  const PAN_LAW = 3;
   const at = (line, step) => (line ? line[step % line.length] : "-");
 
   // ---- instruments -----------------------------------------------------------------------------------------
 
-  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [50, 67], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79] };
-  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, upright: -3, harp: -9, kalimba: -9 };
+  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67 };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
+  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
+  // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
+  const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -13, release: 0.25, strum: 0.012 } };
   const HIT_VOLUME = {
-    hat: -17, hatSoft: -17, hatOpen: -21, hatPedal: -19, snare: -10, snareHard: -10, snareGhost: -16, rim: -14, ride: -17, rideBell: -20, crash: -19,
+    kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
     cowbell: -21, cowbellMuted: -19, clap: -13, shakerDown: -20, shakerUp: -20, tambourine: -19, cajonBass: -9, cajonSlap: -11,
   };
+
+  // A one-voice synth needs each start strictly after the last: two parts on the same instant (a hat and a foot
+  // hat on the same stand-in) would throw and cut the rest of the step.
+  const lastStart = new WeakMap();
+  function later(node, t) {
+    const last = lastStart.get(node) ?? -1;
+    const at = t <= last ? last + 0.001 : t;
+    lastStart.set(node, at);
+    return at;
+  }
+
+  // A voice from layered multisamples (velocity layers × round robins), its synth until they load.
+  function layeredVoice(c, name, makeSynth, options) {
+    let synth = null;
+    let out = null;
+    let last = 0;
+    return {
+      play(notes, duration, at, velocity) {
+        const time = at <= last ? last + 0.003 : at;
+        last = time;
+        const zones = c.bank.layered(name);
+        if (!zones) return (synth || (synth = makeSynth())).triggerAttackRelease(Array.isArray(notes) ? notes.map(mtof) : mtof(notes), duration, time, velocity);
+        if (!out) out = c.track(new c.Tone.Gain(c.Tone.dbToGain(LAYERED[name].volume))).connect(c.outFor(options.bus));
+        const list = Array.isArray(notes) ? notes : [notes];
+        const strum = LAYERED[name].strum || 0;
+        list.forEach((midi, i) => c.player.note(zones, out, midi, time + i * strum, duration, velocity * (1 - i * 0.04), LAYERED[name].release));
+      },
+    };
+  }
 
   // A pitched voice that uses its samples once they are loaded and its synth until then.
   function pitchedVoice(c, name, makeSynth, options) {
@@ -152,6 +190,33 @@
       bubble: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.9, 0.7, 0, 0.45, 0, 0.2] }, envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.05 }, volume: -29 }, "comp", ["lowpass", 2500]),
       organ: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.6, 0.35, 0, 0.2, 0, 0.1] }, envelope: { attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.08 }, volume: -24 }, "comp", ["lowpass", 3000]),
       pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "pumped", ["lowpass", 1400]),
+      // Clean electric guitar (rock ballads, pop): plucked strings through a chorus, strummed.
+      guitar: () => {
+        const filter = filtered("lowpass", 3800, 0.6, "comp");
+        const chorus = track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filter);
+        const voices = Array.from({ length: 6 }, () => track(new Tone.PluckSynth({ attackNoise: 1.2, dampening: 4200, resonance: 0.96, release: 1, volume: -6 })).connect(chorus));
+        let i = 0;
+        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.012)) };
+      },
+      // Overdriven rhythm guitar (rock): power chords through a soft-clipping amp and a closed cabinet that
+      // rolls off above 3 kHz, so it bites without anything harsh above 5 kHz. Short notes are palm mutes.
+      drive: () => {
+        const cabinet = filtered("lowpass", 3000, 0.9, "comp");
+        const body = track(new Tone.Filter({ type: "peaking", frequency: 900, Q: 0.8, gain: 3 })).connect(cabinet);
+        const tight = track(new Tone.Filter({ type: "highpass", frequency: 90, Q: 0.7 })).connect(body);
+        const amp = track(new Tone.Distortion({ distortion: 0.75, oversample: "4x", wet: 1 })).connect(tight);
+        const p = track(new Tone.PolySynth(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 12 }, envelope: { attack: 0.003, decay: 0.4, sustain: 0.55, release: 0.12 }, volume: -30 }));
+        p.maxPolyphony = 12;
+        p.connect(amp);
+        return { triggerAttackRelease: (notes, d, t, v) => p.triggerAttackRelease(notes, d < 0.08 ? 0.06 : d, t, d < 0.08 ? v * 0.8 : v) };
+      },
+      // Overdriven lead guitar: a sustained line with vibrato through the same kind of amp.
+      guitarLead: () => {
+        const cabinet = filtered("lowpass", 2800, 0.9, "lead");
+        const amp = track(new Tone.Distortion({ distortion: 0.55, oversample: "4x", wet: 1 })).connect(cabinet);
+        const vib = track(new Tone.Vibrato(5.2, 0.05)).connect(amp);
+        return track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 8 }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3 }, volume: -28 })).connect(vib);
+      },
       lead: (kind) => {
         const presets = {
           flute: [{ oscillator: { type: "sine" }, envelope: { attack: 0.05, decay: 0.2, sustain: 0.7, release: 0.35 }, volume: -13 }, 4.8, 0.07, 5000],
@@ -161,6 +226,7 @@
           accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -24 }, 5.5, 0.06, 2300],
           melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
           pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
+          violin: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.8, release: 0.3 }, volume: -26 }, 5.6, 0.07, 2600],
         };
         const [options, rate, depth, cutoff] = presets[kind] || presets.flute;
         const filter = filtered("lowpass", cutoff, 0.7, "lead");
@@ -169,20 +235,37 @@
       },
       bass: (kind) => {
         const presets = {
+          electric: { oscillator: { type: "triangle" }, envelope: { attack: 0.005, decay: 0.3, sustain: 0.5, release: 0.15 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.4, release: 0.2, baseFrequency: 140, octaves: 2 }, volume: -8 },
           upright: { oscillator: { type: "triangle" }, envelope: { attack: 0.006, decay: 0.4, sustain: 0.2, release: 0.25 }, filterEnvelope: { attack: 0.002, decay: 0.2, sustain: 0.2, release: 0.3, baseFrequency: 110, octaves: 2.6 }, volume: -6 },
           round: { oscillator: { type: "sine" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.6, release: 0.2 }, filterEnvelope: { attack: 0.01, decay: 0.2, sustain: 0.6, release: 0.2, baseFrequency: 300, octaves: 1 }, volume: -13 },
           punch: { oscillator: { type: "square" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.35, release: 0.12 }, filterEnvelope: { attack: 0.002, decay: 0.15, sustain: 0.2, release: 0.2, baseFrequency: 160, octaves: 2.2 }, volume: -11 },
           synth: { oscillator: { type: "sawtooth" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.25, release: 0.1 }, filterEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.1, release: 0.2, baseFrequency: 90, octaves: 3.4 }, volume: -12 },
         };
-        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, kind === "synth" ? "pumped" : "bass");
+        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, "bass");
       },
     };
   }
 
-  // Drum and percussion hits: samples when loaded, a synth stand-in until then. The kick is always a synth.
-  function kit(c) {
+  // Drum and percussion hits. The kit lanes (kick, snare, hats, cymbals, brushes) are multisamples with velocity
+  // layers and round robins from the genre's kits (mix.kit, and mix.lanes per lane, the studio kit for the rest);
+  // the percussion is one sample per hit; a synth stands in until a sample loads. Each lane sits where the mix
+  // pans it. Softer and harder snares and hats are the same lane at another velocity.
+  const KIT_ALIAS = { snareGhost: ["snare", 0.35], snareHard: ["snare", 1.25], hatSoft: ["hat", 0.6] };
+  function kit(c, mix) {
     const { Tone, track } = c;
     const out = c.outFor("drums");
+    const lanes = {};
+    const laneOut = (name) =>
+      lanes[name] ||
+      (lanes[name] = track(new Tone.Gain(Tone.dbToGain((HIT_VOLUME[name] ?? -14) + PAN_LAW + ((mix.levels && mix.levels[name]) || 0)))).connect(track(new Tone.Panner((mix.pan && mix.pan[name]) || 0)).connect(out)));
+    function sampled(name, t, v) {
+      const [lane, scale] = KIT_ALIAS[name] || [name, 1];
+      const from = (mix.lanes && mix.lanes[lane]) || mix.kit;
+      const layers = c.bank.kit(from, lane) || c.bank.kit("studio", lane);
+      if (!layers) return false;
+      c.player.hit(layers, laneOut(name), t, Math.min(1, v * scale));
+      return true;
+    }
     const samplers = {};
     const filtered = (type, frequency, Q) => track(new Tone.Filter({ type, frequency, Q })).connect(out);
     const noise = (decay, volume, type, frequency, attack) =>
@@ -203,6 +286,8 @@
       guiro: () => make("guiro", () => noise(0.011, -20, "bandpass", 4200)),
       clap: () => make("clap", () => noise(0.12, -16, "bandpass", 1500)),
       drum: () => make("drum", () => membrane(0.22, -13)),
+      bombo: () => make("bombo", () => track(new Tone.MembraneSynth({ pitchDecay: 0.03, octaves: 2.5, envelope: { attack: 0.002, decay: 0.5, sustain: 0, release: 0.1 }, volume: -7 })).connect(out)),
+      timbal: () => make("timbal", () => membrane(0.12, -14)),
       click: () => make("click", () => click(-16)),
       brush: () => make("brush", () => track(new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.06, decay: 0.16, sustain: 0, release: 0.02 }, volume: -25 })).connect(filtered("bandpass", 3600, 0.8))),
       crackle: () => make("crackle", () => noise(0.003, -36, "bandpass", 2500)),
@@ -212,34 +297,71 @@
       ride: "ride", rideBell: "ride", crash: "crash", shakerDown: "shaker", shakerUp: "shaker", tambourine: "shaker",
       guiroShort: "guiro", guiroLong: "guiro", conga: "drum", congaSlap: "drum", quinto: "drum", tumba: "drum", bongoHigh: "drum", bongoLow: "drum",
       cajonBass: "drum", cajonSlap: "drum", rim: "click", claves: "click", cowbell: "click", cowbellMuted: "click",
+      // Folklore's bombo legüero (the skin, and the wooden rim), cuarteto's güira and timbaleta.
+      bomboParche: "bombo", bomboAro: "click", guira: "guiro", timbaleta: "timbal",
     };
-    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2" };
-    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560 };
+    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2", bomboParche: "D2", timbaleta: "E4" };
+    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560, bomboAro: 1150 };
 
     return {
       kick(t, v, note) {
-        kick.triggerAttackRelease(note || "C1", "8n", t, v);
+        if (mix.kick === "sample" && sampled("kick", t, v)) return;
+        kick.triggerAttackRelease(note || "C1", "8n", later(kick, t), v);
       },
       hit(name, t, v) {
-        if (name === "brush") return stand.brush().triggerAttackRelease(0.1, t, v);
-        if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, t, v);
+        if (sampled(name, t, v)) return;
+        if (name === "brush") return stand.brush().triggerAttackRelease(0.1, later(stand.brush(), t), v);
+        if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, later(stand.crackle(), t), v);
         if (!samplers[name]) {
           const buffer = c.bank.hit(name);
-          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4, volume: HIT_VOLUME[name] ?? -14 })).connect(out);
+          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4 })).connect(laneOut(name));
         }
         if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
         const f = FALLBACK[name];
         if (!f) return;
-        if (f === "drum") return stand.drum().triggerAttackRelease(DRUM_PITCH[name], "16n", t, v);
-        if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, t, v);
+        if (f === "drum" || f === "bombo" || f === "timbal") return stand[f]().triggerAttackRelease(DRUM_PITCH[name], "16n", later(stand[f](), t), v);
+        if (f === "click") return stand.click().triggerAttackRelease(CLICK_PITCH[name], 0.03, later(stand.click(), t), v);
         if (f === "guiro") {
-          const ticks = name === "guiroLong" ? 6 : 2;
-          for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, t + i * 0.018, v);
+          const ticks = name === "guiroLong" ? 6 : name === "guira" ? 3 : 2;
+          for (let i = 0; i < ticks; i++) stand.guiro().triggerAttackRelease(0.01, later(stand.guiro(), t + i * 0.018), v);
           return;
         }
-        stand[f]().triggerAttackRelease(f === "crash" ? 0.5 : 0.05, t, v);
+        stand[f]().triggerAttackRelease(f === "crash" ? 0.5 : 0.05, later(stand[f](), t), v);
       },
     };
+  }
+
+  // ---- the room ------------------------------------------------------------------------------------------
+
+  // The level (RMS dBFS of the music before the master) the radio steers toward: about -14 LUFS on air.
+  const LOUDNESS_TARGET = -25;
+
+  // A small warm room as an impulse response, made here (no recording, nothing to license): early reflections
+  // a little different left and right, then a dense tail that loses its highs as it decays.
+  function roomImpulse(Tone, seconds) {
+    const rate = Tone.getContext().sampleRate;
+    const length = Math.floor(seconds * rate);
+    const buffer = Tone.getContext().createBuffer(2, length, rate);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    const REFLECTIONS = [[0.011, 0.5], [0.017, 0.42], [0.023, 0.36], [0.029, 0.3], [0.037, 0.26], [0.046, 0.21], [0.057, 0.17], [0.069, 0.13]];
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let low = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / rate;
+        // RT60 about 1.7 s for the body, the brightness gone in about 0.6 s.
+        const n = rnd();
+        low += (n - low) * (0.08 + 0.5 * Math.exp(-t / 0.18));
+        const tail = t < 0.012 ? 0 : low * Math.exp((-6.9 * t) / 1.7) * Math.min(1, (t - 0.012) / 0.03);
+        data[i] = tail * 0.5;
+      }
+      for (const [at, gain] of REFLECTIONS) {
+        const i = Math.floor((at + ch * 0.0023 * (1 + at * 10)) * rate);
+        if (i < length) data[i] += gain * (ch ? -1 : 1) * (0.8 + 0.2 * rnd());
+      }
+    }
+    return new Tone.ToneAudioBuffer(buffer);
   }
 
   // ---- the sheet player -------------------------------------------------------------------------------------
@@ -300,20 +422,30 @@
 
     const fader = track(new Tone.Gain(0)).connect(bus);
     const tone = track(new Tone.Filter({ type: "lowpass", frequency: VIBES[opts.vibe].bright, rolloff: -12 })).connect(fader);
-    const send = track(new Tone.Gain(VIBES[opts.vibe].reverb)).connect(reverbIn);
-    fader.connect(send);
     const delay = track(new Tone.Gain(0)).connect(delayIn);
-    const buses = {
-      drums: track(new Tone.Gain(1.2)).connect(tone),
-      bass: track(new Tone.Gain(1.3)).connect(tone),
-      comp: track(new Tone.Gain(1.1)).connect(tone),
-      lead: track(new Tone.Gain(1.05)).connect(tone),
-    };
-    buses.lead.connect(delay);
-    // Sidechain-style pumping for electronic pads and bass.
-    const pump = track(new Tone.Gain(1)).connect(tone);
-    buses.pumped = pump;
-    const c = { Tone, track, bank, outFor: (name) => buses[name || "comp"] };
+    const wet = track(new Tone.Gain(0)).connect(reverbIn); // the reverb sends, faded with the track
+    // Each part's bus, as the genre's mix asks: EQ → compressor → pan → duck (under the kick) → level → the
+    // vibe's tone filter, with its own reverb and delay sends.
+    const mix = preset.mix;
+    const sends = [];
+    const ducks = [];
+    const buses = {};
+    for (const name of ["drums", "bass", "comp", "lead"]) {
+      const m = mix.buses[name];
+      // The drums arrive in stereo (each lane panned); the other parts are mono into an equal-power panner.
+      const level = track(new Tone.Gain(Tone.dbToGain(BUS_LEVEL[name] + m.level + (name === "drums" ? 0 : PAN_LAW)))).connect(tone);
+      const duck = track(new Tone.Gain(1)).connect(level);
+      if (mix.sidechain && mix.sidechain.buses.includes(name)) ducks.push(duck);
+      let head = track(new Tone.Panner(m.pan || 0)).connect(duck);
+      if (m.comp) head = track(new Tone.Compressor({ threshold: m.comp[0], ratio: m.comp[1], attack: 0.008, release: 0.2 })).connect(head);
+      if (name !== "bass") head = track(new Tone.Filter({ type: "peaking", frequency: 320, Q: 1, gain: -2.5 })).connect(head); // no mud in 200–500 Hz
+      buses[name] = track(new Tone.EQ3({ low: m.eq[0], mid: m.eq[1], high: m.eq[2], lowFrequency: 220, highFrequency: 2800 })).connect(head);
+      const reverbSend = track(new Tone.Gain(VIBES[opts.vibe].reverb * m.reverb)).connect(wet);
+      level.connect(reverbSend);
+      sends.push([reverbSend, m.reverb]);
+      if (m.delay) level.connect(track(new Tone.Gain(m.delay)).connect(delay));
+    }
+    const c = { Tone, track, bank, player: opts.player, outFor: (name) => buses[name || "comp"] };
 
     const make = synths(c);
     // Reggae extras: the organ bubble and a dub delay for the throws at phrase ends.
@@ -328,15 +460,19 @@
       }
       dub.triggerAttackRelease(notes, 0.07, t, v);
     }
-    const drums = kit(c);
+    const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad }[compName];
-    const comp = pitchedVoice(c, compName, compSynth, { bus: "comp" });
-    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead") }[leadName] || (() => make.lead(leadName));
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
+    const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
-    const bassVoice = pitchedVoice(c, bassName, () => make.bass(bassName), { bus: bassName === "synth" ? "pumped" : "bass", release: 0.2 });
+    const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
+    // Which parts play in each kind of section (the preset's arrangement); a section it does not list plays all.
+    const LAYERS = {};
+    for (const a of preset.arrangement || []) if (!LAYERS[a.section]) LAYERS[a.section] = new Set(a.layers);
+    const plays = (section, part) => !LAYERS[section.name] || LAYERS[section.name].has(part);
     const key = KEY_PC[sheet.key];
     const scale = FM.sheet.MODES[sheet.mode];
     const grooves = preset.grooves;
@@ -362,6 +498,12 @@
       let m = 36 + chord.pc;
       if (m > 43) m -= 12;
       return m;
+    }
+
+    // A power chord (root, fifth, octave) for the overdriven guitar.
+    function power(chord) {
+      const r = bassRoot(chord) + 12;
+      return [r, r + 7, r + 12];
     }
 
     function degreeToMidi(degree, shift) {
@@ -399,16 +541,17 @@
       const breakBar = bar.surprise === "drum_break";
 
       // Drums: the groove, its feel, the fill at the end of the section, a crash into a new one.
+      const drumsIn = plays(section, "perc");
       const fill = section.fill && bar.last && s >= 8;
       const g = bar.feel === "half_time" ? (n % 2) * 8 + Math.floor(s / 2) : bar.feel === "double_time" ? (s * 2) % 16 : s;
       const onGrid = bar.feel !== "half_time" || s % 2 === 0;
-      if (s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
+      if (drumsIn && s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
       if (stop) {
         if (s === 0) {
           drums.kick(t, vel(1));
           drums.hit("crash", t, vel(0.8));
         }
-      } else if (onGrid) {
+      } else if (onGrid && (drumsIn || fill)) {
         const lines = fill ? { ...groove.percussion, ...preset.fills } : groove.percussion;
         for (const [voiceName, line] of Object.entries(lines)) {
           if (muted.has(voiceName) && !(fill && voiceName in preset.fills)) continue; // the vibe leaves it out
@@ -419,9 +562,10 @@
           if (voiceName === "kick") {
             if (energy < 0.3 && !fill) continue;
             drums.kick(t, v, preset.kick);
-            if (fx.sidechain) {
-              pump.gain.setValueAtTime(0.3, t);
-              pump.gain.linearRampToValueAtTime(1, t + beat * 0.75);
+            // The sidechain: what the mix ducks dips on every kick and comes back within the beat.
+            for (const duck of ducks) {
+              duck.gain.setValueAtTime(1 - mix.sidechain.depth, t);
+              duck.gain.linearRampToValueAtTime(1, t + beat * 0.75);
             }
           } else drums.hit(voiceName, t, v);
         }
@@ -433,7 +577,7 @@
 
       // Bass.
       const root = bassRoot(bar.chord);
-      if (energy >= 0.25 && (!stop || s === 0)) {
+      if (plays(section, "bass") && energy >= 0.25 && (!stop || s === 0)) {
         if (groove.bass === "walk" && s % 4 === 0) {
           const b = s / 4;
           const third = QUALITIES[bar.chord.quality].includes(3) ? 3 : 4;
@@ -460,19 +604,20 @@
 
       // Comping: hits from the groove; electronic plays an arpeggio over the pad.
       const compMark = at(groove.comp, groove.comp.length === 32 ? (n % 2) * 16 + s : s);
-      if (compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
+      const compIn = plays(section, "comp");
+      if (compIn && compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
         let len = 1;
         while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
         const tc = straight("comp");
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
-        else if (compMark === "m") comp.play(voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
+        else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
         else {
-          const notes = compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
           comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
         }
       }
       // The organ bubble (reggae): short double chops under the skank.
-      if (groove.bubble && energy >= 0.45 && at(groove.bubble, s) === "x" && (!stop || s === 0)) {
+      if (compIn && groove.bubble && energy >= 0.45 && at(groove.bubble, s) === "x" && (!stop || s === 0)) {
         if (!bubble) bubble = make.bubble();
         bubble.triggerAttackRelease(voice(bar.chord.pc, bar.chord.quality, null, 55, 70).map(mtof), six * 0.6, straight("bubble"), vel(0.4));
       }
@@ -486,7 +631,7 @@
       }
 
       // Melody: the motif and its development, or a solo over the chords.
-      if (section.melody === "rest" || stop) return;
+      if (section.melody === "rest" || stop || !plays(section, "lead")) return;
       if (section.melody === "solo") {
         if (s % 2 === 0 && rnd() < 0.45 + energy * 0.4) {
           const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
@@ -527,25 +672,30 @@
         muted = new Set(preset.vibes[next].mute);
         const seconds = barSeconds(transport.bpm.value);
         tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
-        send.gain.setTargetAtTime(V.reverb, time, seconds / 3);
+        for (const [g, amount] of sends) g.gain.setTargetAtTime(V.reverb * amount, time, seconds / 3);
       },
       fadeIn(seconds, onStart) {
-        transport.scheduleOnce((time) => {
-          if (fading) return;
-          fader.gain.linearRampTo(1, seconds, time);
-          delay.gain.linearRampTo(0.3, seconds, time);
-          // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
-          // pauses, and drops late callbacks, so the "it started" line would never come.
-          if (onStart) setTimeout(onStart, Math.max(0, (time - Tone.now()) * 1000));
-        }, "@1m");
+        // From the next bar line, scheduled on the audio clock itself: no transport callback has to arrive for the
+        // track to come in (one that never did was silence). Within a bar and a half, whatever the tempo does.
+        const now = Tone.now();
+        let at = transport.nextSubdivision("1m");
+        if (!(at > now) || at - now > barSeconds(transport.bpm.value) * 1.5) at = now + 0.05;
+        fader.gain.linearRampTo(1, seconds, at);
+        delay.gain.linearRampTo(1, seconds, at);
+        wet.gain.linearRampTo(1, seconds, at);
+        // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
+        // pauses, and drops late callbacks, so the "it started" line would never come.
+        if (onStart) setTimeout(() => fading || onStart(), (at - now) * 1000);
       },
       fadeOutAndDispose(seconds) {
         fading = true;
         const now = Tone.now();
         fader.gain.cancelScheduledValues(now);
         delay.gain.cancelScheduledValues(now);
+        wet.gain.cancelScheduledValues(now);
         fader.gain.linearRampTo(0, seconds);
         delay.gain.linearRampTo(0, seconds);
+        wet.gain.linearRampTo(0, seconds);
         setTimeout(() => {
           transport.clear(id);
           for (const node of nodes) node.dispose();
@@ -564,15 +714,28 @@
 
     function build() {
       const Tone = root.Tone;
-      const limiter = new Tone.Limiter(-1).toDestination();
+      // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
+      const ceiling = new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), 2048).toDestination();
+      const limiter = new Tone.Limiter(-2).connect(ceiling);
       const master = new Tone.Gain(2).connect(limiter); // about +6 dB, the limiter catches the peaks
       // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
       const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
       const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
-      const level = new Tone.Gain(0.68).connect(soften); // the music's level; the sea keeps its own
-      const glue = new Tone.Compressor({ threshold: -22, ratio: 3, attack: 0.01, release: 0.25 }).connect(level);
+      // Warmth: a touch of body under 110 Hz and a little tape-like saturation in parallel.
+      const warm = new Tone.Filter({ type: "lowshelf", frequency: 110, gain: 1.5 }).connect(soften);
+      const tape = new Tone.WaveShaper((x) => Math.tanh(1.6 * x) / Math.tanh(1.6), 2048);
+      tape.connect(new Tone.Gain(0.18).connect(warm));
+      // The music's level, steered slowly toward a steady loudness (about -14 LUFS on air): quiet genres come
+      // up, loud ones down, like a radio's processor. The sea keeps its own level.
+      const autoGain = new Tone.Gain(1).connect(warm);
+      autoGain.connect(tape);
+      const level = new Tone.Gain(0.68).connect(autoGain);
+      const meter = new Tone.Meter({ smoothing: 0.8 });
+      level.connect(meter);
+      const glue = new Tone.Compressor({ threshold: -20, ratio: 2, attack: 0.03, release: 0.3, knee: 12 }).connect(level);
       const bus = new Tone.Gain(1).connect(glue);
-      const reverb = new Tone.Reverb({ decay: 3.2, preDelay: 0.02, wet: 1 }).connect(glue);
+      // One room for the whole band: every part sends to the same space, each at its own amount (the mix).
+      const reverb = new Tone.Convolver(roomImpulse(Tone, 2.4)).connect(new Tone.Filter(180, "highpass").connect(new Tone.Filter(6500, "lowpass").connect(glue)));
       const reverbIn = new Tone.Gain(1).connect(reverb);
       const delay = new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.32, wet: 1 }).connect(reverbIn);
       const delayOut = new Tone.Filter(350, "highpass").connect(bus);
@@ -591,7 +754,16 @@
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
-      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank };
+      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter, player: FM.multisample.create(Tone) };
+      // The loudness steering: every half second, a small step toward the target, within -8…+3 dB (it brings
+      // loud genres down more than it pushes quiet ones up: a pause must never be pumped up).
+      let gainDb = 0;
+      setInterval(() => {
+        const db = meter.getValue();
+        if (!(db > -50)) return; // silence or a pause: hold
+        gainDb = Math.max(-8, Math.min(3, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.03));
+        autoGain.gain.setTargetAtTime(Tone.dbToGain(gainDb), Tone.now(), 1.5);
+      }, 500);
       if (pending) play(pending, 1, pendingStart);
     }
 
@@ -603,22 +775,32 @@
       }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
-      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, vibe: music.vibe, seed: ++seed });
+      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed });
       engine.fadeIn(seconds, onStart);
       if (old) old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
       rampTempo();
     }
 
-    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time, from now:
-    // overlapping ramps on the transport's tempo corrupt its tick timeline.
+    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
+    // the bar line a new track waits for never comes (silence). A change during a ramp waits for it to end.
     let tempo = music.bpm;
+    let rampEnds = 0;
+    let rampLater = null;
+    const RAMP_SECONDS = 4;
     function rampTempo() {
       if (!graph || !engine) return;
       // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
       const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0));
       if (target === tempo) return;
+      const now = graph.Tone.now();
+      if (now < rampEnds) {
+        clearTimeout(rampLater);
+        rampLater = setTimeout(rampTempo, (rampEnds - now) * 1000 + 20);
+        return;
+      }
       tempo = target;
-      graph.transport.bpm.rampTo(target, 4);
+      rampEnds = now + RAMP_SECONDS;
+      graph.transport.bpm.rampTo(target, RAMP_SECONDS, now);
     }
 
     return {
@@ -632,6 +814,8 @@
       running() {
         return Boolean(root.Tone) && root.Tone.getContext().state === "running";
       },
+      // How loud the music is right now (dBFS, the sea apart), for the watchdog.
+      level: () => (graph ? graph.meter.getValue() : -Infinity),
       // A new track: crossfades on the next bar into the sheet; onStart runs when it really starts.
       playSheet(sheet, onStart) {
         play(sheet, 2, onStart);

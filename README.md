@@ -49,7 +49,7 @@ The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARRO
   - **Estelita y visitas:** actions (each button says what it does), states that hold "a mano" until "Automático", and visits by name.
   - **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, "Automático", next track, mute).
 - Every button gives feedback (a busy state and a toast).
-- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
+- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
 - Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour unless you raise the cap.
 - Development ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20). Production-like: `FM_SCENE_PORT` (8080), `FM_WS_PORT` (8081), `FM_CONTROL_PORT` (8083), `FM_DATA_DIR`, `FM_SPAWN_SCENE=0` when the scene runs as its own service.
 - `FM_MODE`: production is the default (unset or anything but `development`). `npm run dev` runs in development and refuses `FM_MODE=production`; `npm run control` refuses `FM_MODE=development`. 

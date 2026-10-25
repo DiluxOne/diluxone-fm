@@ -1,13 +1,10 @@
 {
-  "enabled": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"],
+  "enabled": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"],
   "standIns": {
-    "chacarera": "bossa",
-    "zamba": "bossa",
+    "pop_electro": "pop",
     "chamame": "cumbia",
-    "folklore_fusion": "bossa",
     "tango": "jazz",
     "milonga": "jazz",
-    "rock_nacional": "electronic",
     "salsa": "cumbia",
     "son_cubano": "cumbia",
     "festejo": "cumbia",

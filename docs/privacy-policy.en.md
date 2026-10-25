@@ -35,6 +35,8 @@ We do not sell or share your data with anyone else.
 
 - **The chat is not stored.** Messages are used during the round in which they arrive and then discarded.
 - **Security events: 30 days.** When a message is dropped for being aggressive, inappropriate or an attempt to manipulate the system, we keep your @handle and an excerpt of up to 200 characters of the message. It helps moderate the stream and block repeat offenders. These are deleted automatically after 30 days.
+- **Cases to improve how it understands: 30 days at most.** If whoever runs the radio marks a message as misunderstood, the text of that message (without your @handle) can be kept along with what the radio understood and what it should have understood, to improve its tests. It is off unless turned on, and it is deleted automatically after the chosen number of days, 30 at most.
+- **Requests we don't have: 30 days.** When someone asks for an artist, a song or a style the radio doesn't have, we keep the name of what was asked for, how many times, and up to two examples of the request's text without the @handle, so we know what to add to the radio's music. We don't keep who asked. They are deleted after 30 days; if we decide to add it, only the name and the total count remain.
 - **Aggregate figures.** We keep daily usage figures that identify no one: how many messages arrived, how many were filtered, how many different people wrote, what kind of music played. The day's most repeated requests (for example, "bigger waves") are deleted after 30 days; after that only the numbers remain.
 
 ## How to revoke access

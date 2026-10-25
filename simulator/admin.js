@@ -511,8 +511,118 @@
       el("p", "muted", "No se guardan: tienen textos del chat y nombres de YouTube. Arriba están los pedidos ya resumidos, sin nombres."),
     );
     if (r.errors && r.errors.length) nodes.push(el("h3", "", "Errores"), el("p", "", r.errors.join("; ")));
+    const live = app.state.reports.find((x) => x.at === r.at);
+    if (live && live.readings && live.readings.length) nodes.push(el("h3", "", "Qué entendió, mensaje por mensaje"), readingsList(live.readings));
+    else if (r.round) nodes.push(el("h3", "", "Qué entendió, mensaje por mensaje"), el("p", "muted", "Solo para las rondas recientes de esta sesión: los mensajes no se guardan."));
     ui.drawer(r.round ? `Ronda ${r.round}` : "Ronda salteada", nodes);
   }
+  // ---- "Lo entendió mal" --------------------------------------------------------------------------------
+  const EXPECT_FIELDS = [
+    ["music", "genre", "Género", null], // the catalog's genres, read when the form opens
+    ["music", "vibe", "Onda", { chill: "tranqui", upbeat: "arriba", night: "de noche" }],
+    ["music", "bpm", "Tempo", { up: "más rápido", down: "más lento" }],
+    ["scene", "waves", "Olas", { up: "más olas", down: "menos olas" }],
+    ["scene", "estelita", "Estelita", { sitting: "que se siente", watching_sea: "que mire el mar", trotting: "que pasee", chasing_foam: "que corra", sleeping: "que duerma" }],
+    ["scene", "time_of_day", "Hora", { auto: "la hora real", day: "de día", dusk: "atardecer", night: "de noche" }],
+  ];
+  function readingsList(readings) {
+    const list = el("ul", "readings");
+    for (const m of readings) {
+      const li = el("li");
+      const said = el("p", "", `«${m.text}» `);
+      said.append(el("span", "muted", m.author));
+      const read = el("p", "muted", `Entendió: ${m.reading.join(" · ") || "nada"}${m.brain ? ` · Claude: ${m.brain.join(" · ")}` : ""}`);
+      const wrong = el("button", "btn sm", "Lo entendió mal");
+      wrong.type = "button";
+      wrong.addEventListener("click", () => {
+        if (!app.state.settings.review.enabled) return ui.toast("Prendé «Guardar los casos que marque» en Configuración → Lo entendió mal", "bad");
+        wrong.replaceWith(reviewForm(m));
+      });
+      li.append(said, read, wrong);
+      list.append(li);
+    }
+    return list;
+  }
+  // What it should have been: the golden dataset's fields, as the catalog lists them.
+  function reviewForm(m) {
+    const form = el("form", "card form-row");
+    const { genres, genreLabels } = app.state.config.catalog;
+    const selects = EXPECT_FIELDS.map(([group, key, label, fixed]) => {
+      const options = fixed || Object.fromEntries(genres.map((g) => [g, genreLabels[g] || g]));
+      const id = `rv-${key}-${Math.random().toString(36).slice(2, 7)}`;
+      const s = el("select", "select");
+      s.id = id;
+      s.append(new Option("—", ""));
+      for (const [value, text] of Object.entries(options)) s.append(new Option(text, value));
+      const field = el("div", "field");
+      const l = el("label", "", label);
+      l.htmlFor = id;
+      field.append(l, s);
+      form.append(field);
+      return { group, key, s };
+    });
+    const nothing = el("label", "check");
+    const box = el("input");
+    box.type = "checkbox";
+    nothing.append(box, el("span", "", " No pedía nada"));
+    const noteField = el("div", "field");
+    const noteId = `rv-note-${Math.random().toString(36).slice(2, 7)}`;
+    const noteLabel = el("label", "", "Nota");
+    noteLabel.htmlFor = noteId;
+    const note = el("input", "input");
+    note.id = noteId;
+    note.maxLength = 200;
+    noteField.append(noteLabel, note);
+    const save = el("button", "btn primary", "Guardar el caso");
+    save.type = "submit";
+    form.append(nothing, noteField, save);
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const expected = { music: {}, scene: {} };
+      for (const { group, key, s } of selects) if (s.value) expected[group][key] = s.value;
+      if (box.checked) expected.intents = ["chatter"];
+      const res = await api.addReview({ text: m.text, understood: { reading: m.reading, ...(m.brain && { brain: m.brain }) }, expected, note: note.value.trim() });
+      if (res.error) return;
+      form.replaceWith(el("p", "muted", "Guardado para las pruebas."));
+      ui.toast("Caso guardado");
+    });
+    return form;
+  }
+  function expectedText(e) {
+    const parts = [];
+    for (const [group, key, label, fixed] of EXPECT_FIELDS) {
+      const v = e[group] && e[group][key];
+      if (v) parts.push(`${label.toLowerCase()}: ${fixed ? fixed[v] || v : app.state.config.catalog.genreLabels[v] || v}`);
+    }
+    return parts.join(" · ") || "nada";
+  }
+  async function loadReviews() {
+    const data = await api.reviews();
+    ui.table($("review-table"), {
+      caption: "Casos guardados",
+      columns: [
+        { label: "Fecha y hora", value: (c) => ui.dateTime(c.at), nowrap: true },
+        { label: "Mensaje", value: (c) => c.text },
+        { label: "Debía entender", value: (c) => expectedText(c.expected) },
+        {
+          label: "",
+          value: (c) => {
+            const b = el("button", "btn sm danger", "Borrar");
+            b.type = "button";
+            b.addEventListener("click", async (e) => {
+              e.stopPropagation();
+              if ((await api.deleteReview(c.id)).error) return;
+              loadReviews();
+            });
+            return b;
+          },
+        },
+      ],
+      rows: data ? data.items : [],
+      empty: "Todavía no hay casos guardados.",
+    });
+  }
+
   let roundsPage = 1;
   async function loadRounds(page = 1) {
     roundsPage = page;
@@ -828,6 +938,8 @@
     for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
       if (document.activeElement !== $(id)) $(id).value = st.retention[key];
     }
+    $("review-enabled").checked = st.review.enabled;
+    if (document.activeElement !== $("review-days")) $("review-days").value = st.review.days;
     const db = app.state.storage;
     const dl = $("config-storage");
     dl.replaceChildren();
@@ -845,12 +957,88 @@
       const res = await api.settings({ retention: { roundsDays: Number($("ret-rounds").value), securityDays: Number($("ret-security").value), auditDays: Number($("ret-audit").value) } });
       if (res && res.settings) ui.toast("Retención guardada: se aplica en la limpieza diaria");
     });
+    $("review-save").addEventListener("click", async () => {
+      const res = await api.settings({ review: { enabled: $("review-enabled").checked, days: Number($("review-days").value) } });
+      if (res && res.settings) ui.toast(res.settings.review.enabled ? "Los casos que marques se guardan" : "No se guardan casos");
+    });
+    $("review-export").addEventListener("click", () => api.download(api.reviewsJsonl()));
   }
 
   // ---- Pedidos sin cubrir --------------------------------------------------------------------------------
-  // The slot for the understanding agent's page; it fills in with their API when it lands.
-  function renderPedidos() {
-    $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
+  const UNCOVERED_KINDS = { artist: "Artista", song: "Tema", genre: "Estilo", other: "Otro" };
+  const BACKLOG = { pendiente: "Pendiente", investigando: "Investigando", agregado: "Agregado" };
+  const playedInstead = (u) => (u.mappedTo ? app.state.config.catalog.genreLabels[u.mappedTo] || u.mappedTo : "—");
+  const pedidosParams = () => ({ from: $("ped-from").value, to: $("ped-to").value });
+  async function renderPedidos() {
+    const [data, list] = await Promise.all([api.uncovered(pedidosParams()), api.backlog()]);
+    if (!data || !list) {
+      $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
+      return;
+    }
+    const inBacklog = new Set(list.items.map((b) => `${b.kind}|${b.name.toLowerCase()}`));
+    ui.table($("pedidos-body"), {
+      caption: "Pedidos sin cubrir",
+      columns: [
+        { label: "Pedido", value: (u) => u.name },
+        { label: "Tipo", value: (u) => UNCOVERED_KINDS[u.kind] || u.kind, nowrap: true },
+        { label: "Veces", value: (u) => n(u.count), nowrap: true },
+        { label: "Sonó en su lugar", value: (u) => playedInstead(u), nowrap: true },
+        { label: "Última vez", value: (u) => ui.dateTime(u.lastAt), nowrap: true },
+        {
+          label: "",
+          value: (u) => {
+            const done = inBacklog.has(`${u.kind}|${u.name.toLowerCase()}`);
+            const b = el("button", "btn sm", done ? "En el backlog" : "Pasar al backlog");
+            b.type = "button";
+            b.disabled = done;
+            b.addEventListener("click", async (e) => {
+              e.stopPropagation();
+              if ((await api.promote(u.kind, u.name)).error) return;
+              ui.toast(`«${u.name}» pasó al backlog`);
+              renderPedidos();
+            });
+            return b;
+          },
+        },
+      ],
+      rows: data.items,
+      empty: "Nada en este período.",
+      onRow: (u) => ui.drawer(u.name, [kvList([["Tipo", UNCOVERED_KINDS[u.kind] || u.kind], ["Veces", n(u.count)], ["Sonó en su lugar", playedInstead(u)], ["Primera vez", ui.dateTime(u.firstAt)], ["Última vez", ui.dateTime(u.lastAt)]]), el("h3", "", "Ejemplos"), ...u.examples.map((x) => el("p", "", `«${x}»`))]),
+    });
+    ui.table($("backlog-body"), {
+      caption: "Backlog del catálogo",
+      columns: [
+        { label: "Nombre", value: (b) => b.name },
+        { label: "Tipo", value: (b) => UNCOVERED_KINDS[b.kind] || b.kind, nowrap: true },
+        { label: "Pedidos", value: (b) => n(b.total), nowrap: true },
+        {
+          label: "Estado",
+          value: (b) => {
+            const s = el("select", "select");
+            s.setAttribute("aria-label", `Estado de ${b.name}`);
+            for (const [value, label] of Object.entries(BACKLOG)) s.append(new Option(label, value, false, value === b.status));
+            s.addEventListener("click", (e) => e.stopPropagation());
+            s.addEventListener("change", async () => {
+              if ((await api.setBacklogStatus(b.id, s.value)).error) return;
+              ui.toast(`«${b.name}»: ${BACKLOG[s.value].toLowerCase()}`);
+            });
+            return s;
+          },
+        },
+      ],
+      rows: list.items,
+      empty: "Nada en el backlog todavía.",
+    });
+  }
+  function setupPedidos() {
+    const t = ui.today();
+    $("ped-from").value = ui.addDays(t, -29);
+    $("ped-to").value = t;
+    $("pedidos-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      renderPedidos();
+    });
+    $("pedidos-csv").addEventListener("click", () => api.download(api.uncoveredCsv(pedidosParams())));
   }
 
   // ---- pages ---------------------------------------------------------------------------------------------
@@ -877,7 +1065,10 @@
         setupCosts.picker.init();
       }
     },
-    configuracion: renderConfig,
+    configuracion: () => {
+      renderConfig();
+      loadReviews();
+    },
   };
   function show(page) {
     current = page;
@@ -905,6 +1096,7 @@
     ui.split($("monitor-split"), "monitor");
     setupClaude();
     setupScreenAndModeration();
+    setupPedidos();
     setupSecurity();
     setupRounds();
     setupStats();

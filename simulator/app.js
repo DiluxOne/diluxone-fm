@@ -8,10 +8,11 @@
   const { $ } = ui;
   const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "pedidos", "seguridad", "registros", "resumen", "costos", "configuracion"];
   const LAB = "laboratorio";
+  const REPORTS_KEPT = 30; // the recent rounds as they happened (with what each message was read as), in memory only
   const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
-  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, pace: null };
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, pace: null, reports: [] };
   let route = null;
 
   const app = {
@@ -49,6 +50,7 @@
     for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "pace"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
+    if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
   }
 
   // ---- routing -------------------------------------------------------------------------------------------
@@ -116,6 +118,7 @@
       state.nextAt = data.next;
       state.usage = data.usage;
       state.lastReport = data.reports.at(-1) || null;
+      state.reports = data.reports.slice(-REPORTS_KEPT);
       app.emit("history", data.history);
       if (state.dev) app.emit("activityHistory", data.activity);
       for (const evt of ["settings", "brain", "usage", "state", "scene", "visits", "pace"]) app.emit(evt);
@@ -123,6 +126,7 @@
     on("chat", (m) => app.emit("chat", m));
     on("report", (r) => {
       state.lastReport = r;
+      state.reports = [...state.reports, r].slice(-REPORTS_KEPT);
       app.emit("report", r);
     });
     on("running", () => {

@@ -41,6 +41,7 @@
   const life = FM.life.create({ sfx, announce: (text) => overlay.visit(text) });
   const estelita = FM.estelita.create({ sfx });
   const music = FM.music.create();
+  const watchdog = FM.director.watchdog(); // never silence (see the watchdog below)
 
   function fit() {
     const s = Math.min(innerWidth / beach.W, innerHeight / beach.H);
@@ -72,6 +73,24 @@
     }, extra || {});
   }
 
+  // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
+  // contract suite and anyone poking at the dev center. Production never defines it.
+  function debugState() {
+    const e = estelita.info();
+    return {
+      target: { ...state.target },
+      mode: state.mode,
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      friend: FM.life.friend,
+      visiting: FM.life.visiting,
+      clock: { ...state.clock },
+    };
+  }
+  function exposeDebug() {
+    if (devMode) FM.debug = { state: debugState };
+    else delete FM.debug;
+  }
+
   function apply(change) {
     if (change.scene) {
       state.target.waves = change.scene.waves;
@@ -79,16 +98,17 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
-      const genreChanged = change.music.genre !== state.target.genre;
-      const vibeChanged = change.music.vibe !== state.target.vibe;
+      const before = { genre: state.target.genre, vibe: state.target.vibe };
       state.target.genre = change.music.genre;
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
-      // A new genre needs a new sheet: ours right away, the composer's when it arrives.
-      if (state.controllerTracks) {
-        if (genreChanged) playSheet(localSheet());
-      } else if (genreChanged || vibeChanged) nextLocalTrack();
+      // A new genre or vibe plays at once: our sheet from the next bar (a bridge while the composer writes), the
+      // composer's when it arrives and still fits. Never a wait in silence.
+      if (FM.director.needsBridge(before, change.music)) {
+        if (state.controllerTracks) playSheet(localSheet(), undefined, "bridge");
+        else nextLocalTrack();
+      }
       overlay.playing(change.music);
     }
     panel.sync();
@@ -108,9 +128,14 @@
   }
 
   // `number`: a controller's track; the dev center hears when it really starts (on the bar it crossfades in).
-  function playSheet(sheet, number) {
-    const started = number === undefined ? undefined : () => FM.activity.emit({ kind: "track_started", track: number, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  // `number`: a controller's track; `bridge`: ours, while the composer writes. The dev center hears when it
+  // really starts (on the bar it crossfades in).
+  function playSheet(sheet, number, bridge) {
+    const line = { title: sheet.title, genre: sheet.genre, vibe: sheet.vibe };
+    const started = number !== undefined ? () => FM.activity.emit({ kind: "track_started", track: number, ...line }) : bridge ? () => FM.activity.emit({ kind: "track_bridge", ...line }) : undefined;
     music.playSheet(sheet, started);
+    // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
+    watchdog.hold(Date.now(), 3 * (240 / state.target.bpm) * 1000);
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
   }
 
@@ -139,7 +164,7 @@
     if (m.type === "round") {
       state.roundSeen = true;
       applyExternal(m);
-      overlay.round(m.round, m.screen);
+      overlay.round(m.screen);
       mirror({ round: String(m.round) });
       overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
@@ -152,12 +177,13 @@
       // fit what plays is dropped, and the dev center hears why.
       state.controllerTracks = true;
       const t = state.target;
-      if (FM.sheet.fits(m.sheet, t)) playSheet(m.sheet, m.number);
+      if (FM.director.onSheet(m.sheet, t) === "play") playSheet(m.sheet, m.number);
       else FM.activity.emit({ kind: "track_skipped", track: m.number, title: m.sheet.title, genre: m.sheet.genre, vibe: m.sheet.vibe, playing: { genre: t.genre, vibe: t.vibe } });
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
       if (!devMode) panel.close();
+      exposeDebug();
       syncMute();
       reportControl();
     } else if (m.type === "status") {
@@ -166,6 +192,8 @@
       overlay.nap(m.mode === "autopilot");
     } else if (m.type === "weather") {
       overlay.weather(m);
+      FM.skyWeather.set(m);
+      mirror({ weather: m.description, weatherForced: String(Boolean(m.forced)) });
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
       mirror({ visit: `${m.kind}:${m.name}` });
@@ -275,6 +303,18 @@
     mirror({ round: "", visit: "" });
   }
 
+  // ---- the watchdog: never silence ------------------------------------------------------------------------
+
+  // If the music is not heard for 2 s while the audio runs and is not muted, the generator starts a track for
+  // what should be playing, and the dev center hears it.
+  setInterval(() => {
+    const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
+    if (!watchdog.check({ at: Date.now(), db: music.level(), running: music.running(), muted })) return;
+    const t = state.target;
+    FM.activity.emit({ kind: "watchdog", genre: t.genre, vibe: t.vibe });
+    playSheet(localSheet());
+  }, 250);
+
   // ---- panel and demo ----------------------------------------------------------------------------------
 
   const panel = FM.panel.create(document, params.get("panel") === "1", {
@@ -293,7 +333,7 @@
   });
 
   if (params.get("demo") === "1") {
-    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ronda 32 · ganaron las olas" });
+    onMessage({ type: "round", round: 32, scene: { waves: 0.75, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 88 }, screen: "Ganaron las olas" });
     onMessage({ type: "greetings", items: [{ author: "@lean", text: "saludos desde Córdoba" }, { author: "@caro", text: "saludos desde Rosario" }] });
     state.autopilotEnabled = false;
   }
@@ -332,8 +372,15 @@
 
   // ---- loop --------------------------------------------------------------------------------------------
 
+  // "auto" follows the real daylight of Mar de Ajó: the windows around today's sunrise and sunset (from the
+  // weather reading); the dev center can still force a fixed time of day.
+  function periodNow() {
+    const t = state.target.time_of_day;
+    return t === "auto" ? FM.weatherModel.periodAt(clock.argentinaHour(), FM.skyWeather.sun()) : t;
+  }
+
   function palette(now) {
-    const name = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    const name = periodNow();
     const f = state.fade;
     if (!f.to) {
       f.to = name;
@@ -378,17 +425,20 @@
     state.waves += (state.target.waves - state.waves) * k;
     state.bpm += (state.target.bpm - state.bpm) * k;
 
-    const P = palette(now);
-    const period = clock.palette(state.target.time_of_day, clock.argentinaHour());
+    FM.skyWeather.update(dt, t);
+    const P = FM.skyWeather.adjust(palette(now));
+    const period = periodNow();
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });
+    FM.skyWeather.drawBack(ctx, t, P);
     life.draw(ctx, t, env, "shadows");
     estelita.drawShadow(ctx);
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);
+    FM.skyWeather.drawFront(ctx, t, P);
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;

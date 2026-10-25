@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
+import path from "node:path";
 import { MUSIC_DEFAULTS, validateMusicSettings } from "../controller/music-settings.ts";
 import { createComposer, composerInput } from "../controller/composer.ts";
 import type { BrainResult } from "../controller/brain.ts";
 
 const require = createRequire(import.meta.url);
 const sheet = require("../scene/sheet.js");
+const trackSchema = require("../schema/track.schema.json");
 
 const context = { genre: "cumbia", vibe: "upbeat", bpm: 94 };
 const good = (input: any) => sheet.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 4, seed: 42 });
@@ -44,6 +47,21 @@ test("the composer's input carries the controls, the palette, the genre's rules 
   assert.ok(input.target_bars > 40);
   assert.deepEqual(input.previous, [previous]);
   assert.equal(input.title_hint, "Cumbia de la espuma");
+});
+
+test("the composer knows the new genres: palette inside the track schema, their rules and the folklore grid", () => {
+  const props = trackSchema.properties;
+  for (const genre of ["rock", "pop", "cuarteto", "chacarera", "zamba"]) {
+    assert.ok(props.genre.enum.includes(genre), genre);
+    const input = composerInput({ genre, vibe: "upbeat", bpm: 100 }, MUSIC_DEFAULTS, []);
+    for (const role of ["comp", "lead", "bass"] as const) for (const name of input.palette[role]) assert.ok(props.instruments.properties[role].enum.includes(name), `${genre} ${role} ${name}`);
+    assert.ok(input.rules.grooves.length >= 4, genre);
+  }
+  assert.equal(composerInput({ genre: "rock", vibe: "upbeat", bpm: 100 }, MUSIC_DEFAULTS, []).palette.comp[0], "drive");
+  const folk = composerInput({ genre: "chacarera", vibe: "chill", bpm: 94 }, MUSIC_DEFAULTS, []).rules;
+  assert.equal(folk.swing, "triplet");
+  assert.equal(folk.meter.engine_beat, "dotted_quarter");
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "prompts", "track.md"), "utf8"), /"triplet"/);
 });
 
 test("Claude's sheet is validated and used, with its usage", async () => {
