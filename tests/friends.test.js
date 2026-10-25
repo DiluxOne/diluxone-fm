@@ -193,3 +193,52 @@ test("the dev center starts a routine: with the friend there, or a friend comes 
   life.update(1 / 30, i * FRAME, env, dog.info());
   assert.equal(life.friend.routine, "ball");
 });
+
+// #132: "jugar con un amigo · pelea cara a cara" sent while she slept, and she kept sleeping while the friend
+// waited. Anything asked for wakes her up and she plays.
+test("a play routine asked for wakes her up, and she plays it with the friend", () => {
+  for (const ask of [(FM) => FM.life.trigger("friend_routine", { routine: "wrestle" }), (FM) => FM.life.trigger("friend")]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const life = FM.life.create({ random: seeded(51) });
+    const dog = FM.estelita.create({ random: seeded(52) });
+    FM.life.setDensity(0);
+    const env = { estelita: "sleeping", waves: 0.5, bpm: 84, light: 0.4, period: "night", life };
+    let asleepBefore = false;
+    let woke = false;
+    let closest = Infinity;
+    let routine = null;
+    for (let i = 0; i < 30 * 160; i++) {
+      const t = i * FRAME;
+      if (i === 30 * 60) {
+        asleepBefore = dog.info().asleep;
+        ask(FM);
+      }
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      if (i <= 30 * 60) continue;
+      const f = life.friend;
+      if (f && f.phase === "play") {
+        routine = routine || f.routine;
+        if (!dog.info().asleep) woke = true;
+        const fd = life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+        if (fd) {
+          const a = FM.space.toGround(fd.x, fd.y);
+          const b = FM.space.toGround(dog.info().x, dog.info().y);
+          closest = Math.min(closest, Math.hypot(a.X - b.X, a.Z - b.Z));
+        }
+      }
+    }
+    assert.ok(asleepBefore, "she was asleep");
+    assert.ok(woke, "she woke up to play");
+    assert.ok(closest < 1.5, `she went to the friend (${closest.toFixed(2)} m at the closest)`);
+    if (ask.toString().includes("wrestle")) assert.equal(routine, "wrestle");
+  }
+});
+
+test("a friend who comes on its own lets her sleep", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const s = FM.friends.createSession({ rnd: seeded(3) });
+  assert.equal(s.wake, false);
+  s.playNow("tug");
+  assert.equal(s.wake, true, "but a routine asked for wakes her");
+});
