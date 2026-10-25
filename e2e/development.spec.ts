@@ -134,7 +134,9 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     const [sun, sky] = await pixels([SUN, SKY]);
     if (id === "dia_soleado") {
       expect(lum(sun), "the sun shines on a clear day").toBeGreaterThan(0.9);
-      expect(sat(sky), "a blue sky").toBeGreaterThan(0.35);
+      // A drifting cloud can sit on any single pixel, so the sky is blue if the clear parts of it are.
+      const open = await pixels([20, 100, 200, 340, 480, 640, 760, 900].map((x) => [x, 30] as [number, number]));
+      expect(Math.max(...open.map(sat)), "a blue sky").toBeGreaterThan(0.35);
     }
     if (id === "llovizna" || id === "tormenta" || id === "niebla" || id === "nublado") {
       expect(Math.abs(lum(sun) - lum(sky)), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);

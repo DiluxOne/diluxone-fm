@@ -176,6 +176,8 @@ function layoutProblems() {
     const box = el as HTMLElement;
     // Visually hidden on purpose (the .sr-only pattern: a 1×1 box for screen readers) is not clipping.
     if (box.offsetWidth <= 1 && box.offsetHeight <= 1) continue;
+    // A text field scrolls its own text: a long value in a narrow box is not clipping.
+    if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") continue;
     if ((cs.overflowX === "hidden" || cs.overflowX === "clip") && cs.textOverflow !== "ellipsis" && box.clientWidth > 0 && box.scrollWidth > box.clientWidth + 1) {
       clipped.push(`${describe(el)} content ${box.scrollWidth}px in ${box.clientWidth}px`);
     }

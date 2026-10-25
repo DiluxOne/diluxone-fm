@@ -33,6 +33,7 @@
     for (const [v, t] of [["s", "segundos"], ["min", "minutos"]]) select.append(Object.assign(el("option"), { value: v, textContent: t }));
     select.value = unit;
     select.dataset.field = `${field}-unit`;
+    select.setAttribute("aria-label", `${label} (unidad)`);
     const sync = () => {
       units.set(`${item.id}:${field}`, select.value);
       item[field] = toSeconds(input.value, select.value);
