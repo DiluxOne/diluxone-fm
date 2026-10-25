@@ -2786,6 +2786,69 @@
         ],
         "kick": "D1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0.5,
+              "eq": [
+                1,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 0.2,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.15,
+              "reverb": 0.8,
+              "delay": 0
+            },
+            "lead": {
+              "level": 0,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": 0.12,
+              "reverb": 1,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "snare": 0.05,
+            "crash": -0.25
+          }
+        },
         "harmony": {
           "modes": [
             "major",
@@ -3187,6 +3250,71 @@
         ],
         "kick": "C1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                4
+              ]
+            },
+            "bass": {
+              "level": 0,
+              "eq": [
+                2,
+                0,
+                -3
+              ],
+              "pan": 0,
+              "reverb": 0.1,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                -2,
+                0,
+                0
+              ],
+              "pan": 0,
+              "reverb": 1.2,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                0
+              ],
+              "pan": 0.15,
+              "reverb": 1,
+              "delay": 0.4
+            }
+          },
+          "pan": {
+            "hat": 0.3,
+            "hatOpen": -0.25,
+            "clap": 0,
+            "shakerDown": 0.35,
+            "rim": -0.1
+          }
+        },
         "harmony": {
           "modes": [
             "major",
@@ -3562,6 +3690,71 @@
         ],
         "kick": "E1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0.5,
+              "eq": [
+                1,
+                0,
+                -1
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -18,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 0.2,
+              "delay": 0,
+              "comp": [
+                -20,
+                4
+              ]
+            },
+            "comp": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -1
+              ],
+              "pan": -0.15,
+              "reverb": 0.8,
+              "delay": 0
+            },
+            "lead": {
+              "level": 0,
+              "eq": [
+                0,
+                1,
+                -1
+              ],
+              "pan": 0.12,
+              "reverb": 1,
+              "delay": 0.2
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "snare": 0.05,
+            "crash": -0.25,
+            "cowbell": 0.3,
+            "guira": 0.35
+          }
+        },
         "harmony": {
           "modes": [
             "major",
@@ -3951,6 +4144,68 @@
         ],
         "kick": "C1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                -1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                0,
+                -5
+              ],
+              "pan": 0,
+              "reverb": 0.3,
+              "delay": 0,
+              "comp": [
+                -22,
+                3
+              ]
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                -1,
+                -3
+              ],
+              "pan": -0.15,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -2
+              ],
+              "pan": 0.2,
+              "reverb": 1.3,
+              "delay": 0.3
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "shakerDown": -0.3
+          }
+        },
         "harmony": {
           "modes": [
             "minor",
@@ -4335,6 +4590,68 @@
         ],
         "kick": "C1",
         "fx": {},
+        "mix": {
+          "kit": "studio",
+          "kick": "sample",
+          "buses": {
+            "drums": {
+              "level": 0,
+              "eq": [
+                2,
+                -1,
+                -4
+              ],
+              "pan": 0,
+              "reverb": 1,
+              "delay": 0,
+              "comp": [
+                -20,
+                3
+              ]
+            },
+            "bass": {
+              "level": 0.5,
+              "eq": [
+                2,
+                0,
+                -5
+              ],
+              "pan": 0,
+              "reverb": 0.3,
+              "delay": 0,
+              "comp": [
+                -22,
+                3
+              ]
+            },
+            "comp": {
+              "level": 0,
+              "eq": [
+                0,
+                -1,
+                -3
+              ],
+              "pan": -0.15,
+              "reverb": 1.1,
+              "delay": 0
+            },
+            "lead": {
+              "level": -0.5,
+              "eq": [
+                0,
+                0,
+                -2
+              ],
+              "pan": 0.2,
+              "reverb": 1.3,
+              "delay": 0.3
+            }
+          },
+          "pan": {
+            "hat": 0.2,
+            "shakerDown": -0.3
+          }
+        },
         "harmony": {
           "modes": [
             "minor",

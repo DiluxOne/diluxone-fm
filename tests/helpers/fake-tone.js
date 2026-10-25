@@ -67,14 +67,15 @@ function createFakeTone() {
     clear() {},
     nextSubdivision: () => 0.05,
   };
-  const TYPES = ["Gain", "Filter", "Tremolo", "FMSynth", "Synth", "PolySynth", "PluckSynth", "Panner", "NoiseSynth", "Chorus", "Distortion", "Vibrato", "MonoSynth", "MembraneSynth", "Sampler", "FeedbackDelay", "Limiter", "Compressor", "Reverb", "Noise", "ToneAudioBuffer", "Meter"];
+  const TYPES = ["Gain", "Filter", "Tremolo", "FMSynth", "Synth", "PolySynth", "PluckSynth", "Panner", "NoiseSynth", "Chorus", "Distortion", "Vibrato", "MonoSynth", "MembraneSynth", "Sampler", "FeedbackDelay", "Limiter", "Compressor", "Reverb", "Noise", "ToneAudioBuffer", "Meter", "WaveShaper", "Convolver", "EQ3"];
   const Tone = Object.fromEntries(TYPES.map((t) => [t, make(t)]));
   Object.assign(Tone, {
     getTransport: () => transport,
     Time: (v) => ({ toSeconds: () => (v === "16n" ? 0.15 : 0.6) }),
     now: () => 0,
+    dbToGain: (db) => 10 ** (db / 20),
     start: () => Promise.resolve(),
-    getContext: () => ({ state: "running" }),
+    getContext: () => ({ state: "running", sampleRate: 8000, createBuffer: (ch, n) => ({ getChannelData: () => new Float32Array(Math.min(n, 64)) }) }),
   });
   return { Tone, built, played, repeats, onces, transport };
 }
