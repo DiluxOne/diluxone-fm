@@ -35,6 +35,8 @@ No vendemos ni compartimos tus datos con nadie más.
 
 - **El chat no se guarda.** Los mensajes se usan durante la ronda en la que llegan y después se descartan.
 - **Eventos de seguridad: 30 días.** Cuando un mensaje se descarta por agresivo, por inapropiado o por intentar manipular al sistema, guardamos tu @usuario y un extracto de hasta 200 caracteres del mensaje. Sirve para moderar la transmisión y bloquear a quien insiste. Se borran automáticamente a los 30 días.
+- **Casos para mejorar cómo entiende: 30 días como máximo.** Si quien administra la radio marca que un mensaje se entendió mal, se puede guardar el texto de ese mensaje (sin tu @usuario) junto con lo que la radio entendió y lo que debía entender, para mejorar sus pruebas. Está apagado salvo que se active, y se borra solo a los días elegidos, 30 como máximo.
+- **Pedidos que no tenemos: 30 días.** Cuando alguien pide un artista, un tema o un estilo que la radio no tiene, guardamos el nombre de lo pedido, cuántas veces se pidió y hasta dos ejemplos del texto del pedido sin el @usuario, para saber qué sumar a la música de la radio. No guardamos quién lo pidió. Se borran a los 30 días; si decidimos sumarlo, queda solo el nombre y el total de pedidos.
 - **Cifras agregadas.** Guardamos cifras de uso de cada día que no identifican a nadie: cuántos mensajes llegaron, cuántos se filtraron, cuántas personas distintas escribieron, qué tipo de música sonó. Los pedidos más repetidos del día (por ejemplo, «más olas») se borran a los 30 días; después quedan solo los números.
 
 ## Cómo revocar el acceso

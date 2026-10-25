@@ -1,0 +1,445 @@
+{
+  "id": "zamba",
+  "name": "zamba",
+  "mood": "Folklore lento de pañuelo: guitarra, flauta y bombo suave, para el atardecer en el médano.",
+  "research": "zamba",
+  "region": "NOA (Salta, Tucumán), Argentina",
+  "countries": [
+    "AR"
+  ],
+  "family": "folklore",
+  "description": "Danza de pañuelo lenta y nostálgica en 6/8 con 3/4 de fondo; el bombo acentúa la segunda negra del 3/4.",
+  "meter": {
+    "notated": "6/8 + 3/4 (sesquiáltera)",
+    "stepsPerBar": 16,
+    "stepValue": "8n",
+    "engineBeat": "dotted_quarter",
+    "feel": "sesquialtera",
+    "gridSpan": "16 pasos = 2 compases de 6/8: tres corcheas por negra con punto en los pasos 1-3 de cada grupo de 4 (el 4.º no suena)"
+  },
+  "tempo": {
+    "range": [
+      60,
+      76
+    ],
+    "sweet": 64,
+    "real": "♩. ≈ 60-80"
+  },
+  "swing": {
+    "type": "triplet",
+    "amount": 0,
+    "humanize": 0.008,
+    "notes": "Ternario y lento; la melodía respira, la base es estable."
+  },
+  "grooves": [
+    {
+      "name": "zamba",
+      "percussion": {
+        "bomboParche": "xox-----xox-----",
+        "bomboAro": "----ooo-----ooo-"
+      },
+      "bass": "R~~~5~~~R~~~5~~~",
+      "comp": "xmx-xmx-xmx-xmx-"
+    },
+    {
+      "name": "arpegiada",
+      "percussion": {
+        "bomboParche": "x-------x-------"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "x~~~x~~~x~~~x~~~"
+    },
+    {
+      "name": "3/4",
+      "percussion": {
+        "bomboParche": "x-x-----x-x-----",
+        "bomboAro": "-----o-------o--"
+      },
+      "bass": "R~5-~3~~R~5-~3~~",
+      "comp": "x-x--x--x-x--x--"
+    },
+    {
+      "name": "sin bombo",
+      "percussion": {
+        "bomboAro": "------o-------o-"
+      },
+      "bass": "R~~~~~~~R~~~~~~~",
+      "comp": "X~~~~~~~X~~~~~~~"
+    }
+  ],
+  "fills": {
+    "bomboParche": "--------x-o--x--",
+    "bomboAro": "---------o--o-o-"
+  },
+  "defining": [
+    "bomboParche"
+  ],
+  "kick": "C1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "minor",
+      "major"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "minor",
+        "major"
+      ],
+      "upbeat": [
+        "minor",
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – iv – VII7 – III – V7 – i",
+        "use": "círculo clásico"
+      },
+      {
+        "roman": "I – vi – ii – V7",
+        "use": "mayor"
+      },
+      {
+        "roman": "i – V7/iv – iv – V7",
+        "use": "estrofa"
+      }
+    ],
+    "extensions": [
+      "7",
+      "m7",
+      "algo de maj7 en versiones modernas"
+    ],
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Más rica que la chacarera; ciclos de quintas.",
+    "generator": [
+      {
+        "degrees": [
+          0,
+          3,
+          6,
+          2,
+          4,
+          0
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          1,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 1,
+      "plainDominant": true
+    }
+  },
+  "instruments": {
+    "comp": [
+      "nylon",
+      "harp",
+      "piano"
+    ],
+    "lead": [
+      "flute",
+      "clarinet",
+      "violin"
+    ],
+    "bass": [
+      "upright"
+    ]
+  },
+  "melody": {
+    "range": "1.5 octavas",
+    "cells": [
+      "x~x-x~x-x~~~x~x-",
+      "xxx-x~~~x~x-x~~~"
+    ],
+    "ornaments": [
+      "portamento",
+      "hemiola al final de frase",
+      "terceras"
+    ],
+    "notes": "Frases largas y cantabiles, cadencias suspendidas."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "lead"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "solo",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "break",
+      "bars": 2,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.4
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "lead"
+      ],
+      "energy": 0.35
+    }
+  ],
+  "surprises": [],
+  "vibes": {
+    "chill": {
+      "bpm": 62,
+      "changes": "Guitarra arpegiada y flauta; bombo sólo en el parche.",
+      "mute": [
+        "bomboAro"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 74,
+      "changes": "Bombo completo, violín, bajo en 3/4.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 60,
+      "changes": "Piano y clarinete, reverb larga, casi sin bombo.",
+      "mute": [
+        "bomboParche"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "zamba",
+      "zamba argentina",
+      "folklore lento",
+      "pañuelo",
+      "zamba salteña"
+    ],
+    "en": [
+      "zamba",
+      "argentine folk ballad"
+    ],
+    "pt": [
+      "zamba argentina"
+    ],
+    "artists": [
+      "Los Chalchaleros",
+      "Los Fronterizos",
+      "Mercedes Sosa",
+      "Eduardo Falú",
+      "Cuchi Leguizamón",
+      "Jaime Torres"
+    ]
+  },
+  "fallback": "chacarera",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 5,
+    "firstSet": true
+  },
+  "confidence": "medium",
+  "confidenceNotes": "Acentuación verificada (Mola); grilla aproximada. Ojo: no confundir con samba brasileña (el chat puede escribir 'samba' queriendo zamba).",
+  "sources": [
+    "mola_unlp_2019",
+    "tajan_unlp",
+    "folkways_argentina",
+    "arizona_argentina"
+  ],
+  "engine": {
+    "mapsTo": "zamba"
+  },
+  "mix": {
+    "kit": "studio",
+    "kick": "sample",
+    "buses": {
+      "drums": {
+        "level": 0,
+        "eq": [
+          2,
+          -1,
+          -4
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -20,
+          3
+        ]
+      },
+      "bass": {
+        "level": 0.5,
+        "eq": [
+          2,
+          0,
+          -5
+        ],
+        "pan": 0,
+        "reverb": 0.3,
+        "delay": 0,
+        "comp": [
+          -22,
+          3
+        ]
+      },
+      "comp": {
+        "level": 0,
+        "eq": [
+          0,
+          -1,
+          -3
+        ],
+        "pan": -0.15,
+        "reverb": 1.1,
+        "delay": 0
+      },
+      "lead": {
+        "level": -0.5,
+        "eq": [
+          0,
+          0,
+          -2
+        ],
+        "pan": 0.2,
+        "reverb": 1.3,
+        "delay": 0.3
+      }
+    },
+    "pan": {
+      "hat": 0.2,
+      "shakerDown": -0.3
+    }
+  }
+}

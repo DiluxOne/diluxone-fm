@@ -74,6 +74,46 @@ export const MIGRATIONS: string[] = [
      usage_limit INTEGER NOT NULL
    );
    CREATE INDEX calls_at ON claude_calls (at);`,
+  // 3: requests for artists, songs or styles we don't have, per Argentina day (counts and up to 2 example texts,
+  // no authors; gone after 30 days with the rest of the chat-derived data), and the catalog backlog: only a name,
+  // its kind and a total, kept (generic knowledge, no user data).
+  `CREATE TABLE uncovered_requests (
+     id INTEGER PRIMARY KEY,
+     day TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('artist', 'song', 'genre', 'other')),
+     name_key TEXT NOT NULL,
+     name TEXT NOT NULL,
+     mapped_to TEXT,
+     count INTEGER NOT NULL,
+     examples TEXT NOT NULL DEFAULT '[]',
+     first_at INTEGER NOT NULL,
+     last_at INTEGER NOT NULL,
+     UNIQUE (day, kind, name_key)
+   );
+   CREATE INDEX uncovered_day ON uncovered_requests (day);
+   CREATE TABLE catalog_backlog (
+     id INTEGER PRIMARY KEY,
+     kind TEXT NOT NULL CHECK (kind IN ('artist', 'song', 'genre', 'other')),
+     name_key TEXT NOT NULL,
+     name TEXT NOT NULL,
+     total INTEGER NOT NULL,
+     status TEXT NOT NULL DEFAULT 'pendiente' CHECK (status IN ('pendiente', 'investigando', 'agregado')),
+     added_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL,
+     UNIQUE (kind, name_key)
+   );`,
+  // 4: "Lo entendió mal": a chat message an admin marked, what was understood and what it should have been. The
+  // text is chat-derived: opt-in (settings.review) and pruned after review.days, 30 at most. No author.
+  `CREATE TABLE understanding_reviews (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     text TEXT NOT NULL,
+     understood TEXT NOT NULL,
+     expected TEXT NOT NULL,
+     note TEXT
+   );
+   CREATE INDEX reviews_at ON understanding_reviews (at);`,
 ];
 
 export function openDatabase(file: string): Db {

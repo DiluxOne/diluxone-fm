@@ -23,6 +23,7 @@ import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 import genres from "../scene/genres.js";
+import sceneClock from "../scene/clock.js";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -74,7 +75,9 @@ export type Controller = EventEmitter & {
   // Development only (npm run dev); in production they throw.
   addVisit(kind: InteractionKind, name: string): Interaction | null;
   sendToScene(message: SceneMessage | { type: "dev"; [key: string]: unknown }): void;
-  setWeather(weather: Omit<Weather, "type"> | null): void;
+  setWeather(weather: Partial<Omit<Weather, "type">> & { temperature: number; description: string } | null): void;
+  // The dev center's clock ("Reloj de la radio"): the rounds read the same hour the scene shows. Development only.
+  setClock(next: { hour: number | null; speed: number } | null): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
   // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
@@ -200,6 +203,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
         options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
       ),
       maxPerHour: hourlyCap(current.rounds),
+      // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
+      weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
@@ -226,6 +231,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.record(report);
       if (options.storage) {
         options.storage.recordRound(report);
+        options.storage.recordUncovered(report);
         options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
         if (report.brainMs !== undefined) {
           recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
@@ -343,7 +349,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const today = argentinaDate(Date.now());
     if (!storage || dailyOn === today) return;
     dailyOn = today;
-    const removed = storage.prune(current.retention);
+    const removed = storage.prune({ ...current.retention, reviewDays: current.review.days });
     if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
     storage.checkSize(current.storage.warnMb);
     if (storage.file === ":memory:") return;
@@ -476,9 +482,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     setWeather(next) {
       devOnly("setWeather");
-      weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
+      // A simulation from the dev center (full reading, marked forced) wins over the real readings until "real".
+      // Without its own sunrise and sunset, a simulation keeps today's real ones (the scene does the same).
+      const real = weather?.last();
+      weatherOverride = next ? { ...(real?.sunrise && { sunrise: real.sunrise, sunset: real.sunset }), ...next, type: "weather", forced: true } : null;
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
+    },
+    setClock(next) {
+      devOnly("setClock");
+      sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
     },
     configure(next) {
       store.update({ rounds: next });
@@ -492,6 +505,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       for (const message of runner.snapshot()) socket.broadcast(message);
       runner.refreshStatus();
       useRealWeather();
+      sceneClock.setFake(null);
       pace = new Pace();
       lastRoundAt = clock.now();
       schedule();

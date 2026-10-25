@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RoundRunner, type WeatherMessage } from "../controller/round.ts";
+import { decide, readAsk, tally, templateReply, type State } from "../controller/decide.ts";
+import type { ChatMessage } from "../controller/chat.ts";
+import clock from "../scene/clock.js";
+
+let next = 0;
+const msg = (author: string, text: string): ChatMessage => ({ id: String(++next), author, text, at: 0 });
+
+const sunny: WeatherMessage = {
+  type: "weather", temperature: 26, description: "despejado", code: 0, cloud: 5,
+  precipitation: { rain: 0, showers: 0, snow: 0 }, wind: { speed: 6, direction: 90, gusts: 10 },
+  visibility: 40000, isDay: true, sunrise: "05:49", sunset: "19:12",
+};
+const storm: WeatherMessage = { ...sunny, description: "tormenta", code: 95, cloud: 100, precipitation: { rain: 6, showers: 2, snow: 0 }, wind: { speed: 60, direction: 120, gusts: 90 } };
+
+const state = (weather: WeatherMessage | null, waves = 0.5): State => ({
+  round: 1, scene: { waves, estelita: "watching_sea", time_of_day: "auto" }, music: { genre: "lofi", vibe: "chill", bpm: 80 }, screen: "", now: 0, weather,
+});
+const asks = (...texts: string[]) => texts.map((text, i) => readAsk({ author: `@v${i}`, text }).ask);
+
+test("the chat cannot change the time of day: it is always real time, and the reply says so", () => {
+  const o = decide(tally(asks("que se haga de noche", "noche porfa", "de noche!")), state(sunny));
+  assert.equal(o.decision.scene.time_of_day, "auto");
+  assert.ok(!o.changes.some((c) => c.field === "scene.time_of_day"));
+  assert.deepEqual(o.realTime.map((r) => r.asked), ["night"]);
+  assert.match(templateReply(o, { names: [], tier: "none" }, 3) || "", /Mar de Ajó en vivo/);
+});
+
+test("waves follow the chat within what the weather allows", () => {
+  const calm = decide(tally(asks("más olas", "mas olas!!", "olas grandes")), state(sunny, 0.5));
+  assert.ok(calm.decision.scene.waves <= 0.6, "a calm day caps the swell");
+  const rough = decide(tally(asks("menos olas", "mar calmo")), state(storm, 0.8));
+  assert.ok(rough.decision.scene.waves >= 0.75, "a storm brings big waves anyway");
+  const quiet = decide(tally([]), state(storm, 0.3));
+  assert.ok(quiet.decision.scene.waves >= 0.75, "a storm raises the waves even if nobody asks");
+  const none = decide(tally(asks("más olas", "mas olas!!", "olas grandes")), state(null, 0.5));
+  assert.equal(none.decision.scene.waves, 0.8, "no reading: the chat decides");
+});
+
+test("the brain is told it is real time and what the weather is", async () => {
+  const inputs: any[] = [];
+  const sent: any[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => {
+      inputs.push(input);
+      return { ok: true, durationMs: 5, decision: { resolved: [], screen: "En vivo", chat_reply: "En Mar de Ajó es de día y está soleado, esto es en vivo." } };
+    },
+    broadcast: (m) => sent.push(m),
+    reply: () => {},
+    now: () => Date.parse("2026-10-24T17:00:00Z"),
+    maxPerHour: 20,
+    weather: () => sunny,
+  });
+  runner.receive(msg("@a", "que se haga de noche"));
+  runner.receive(msg("@b", "noche porfa"));
+  runner.receive(msg("@c", "de noche!"));
+  await runner.runRound();
+  assert.equal(inputs[0].current_state.real_time, true);
+  assert.equal(inputs[0].current_state.weather.description, "despejado");
+  assert.equal(runner.scene.time_of_day, "auto");
+});
+
+test("a simulated clock and weather reach the brain: its reply matches the screen", async () => {
+  const fog: WeatherMessage = { ...sunny, description: "niebla", code: 45, cloud: 100, visibility: 400, forced: true };
+  const inputs: any[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => {
+      inputs.push(input);
+      return { ok: true, durationMs: 5, decision: { resolved: [], screen: "En vivo", chat_reply: "Mediodía con niebla en Mar de Ajó." } };
+    },
+    broadcast: () => {},
+    reply: () => {},
+    now: () => Date.now(),
+    maxPerHour: 20,
+    weather: () => fog,
+  });
+  clock.setFake({ hour: 12, speed: 1 });
+  try {
+    runner.receive(msg("@a", "que se haga de noche"));
+    await runner.runRound();
+  } finally {
+    clock.setFake(null);
+  }
+  assert.equal(inputs[0].argentina_time, "12:00");
+  assert.equal(inputs[0].current_state.period, "day");
+  assert.equal(inputs[0].current_state.weather.description, "niebla");
+});
+
+test("in the rain the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {
+  const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.3, showers: 0, snow: 0 } };
+  for (const weather of [storm, drizzle]) {
+    const o = decide(tally(asks("que persiga la espuma", "que corra!", "que juegue con un perrito")), { ...state(weather), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+    assert.equal(o.decision.scene.estelita, "sitting", `${weather.description}: she stays sheltered`);
+    assert.ok(o.sheltered.length >= 1, `${weather.description}: the request is reported as sheltered`);
+    assert.match(templateReply(o, { names: [], tier: "none" }, 3) || "", /sombrilla/);
+  }
+  // Sleeping is fine in the rain (she sleeps under the umbrella); and dry weather lets her go.
+  const sleep = decide(tally(asks("que duerma", "a dormir", "siesta")), { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+  assert.equal(sleep.decision.scene.estelita, "sleeping");
+  const dry = decide(tally(asks("que persiga la espuma", "que corra!", "que persiga la espuma!")), { ...state(sunny), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+  assert.equal(dry.decision.scene.estelita, "chasing_foam");
+  assert.deepEqual(dry.sheltered, []);
+});

@@ -120,9 +120,11 @@ test("the reply limiter reports the daily cap once per day", async () => {
   const caps: string[] = [];
   let now = ar("2026-10-24T10:00:00");
   const reply = createReplyLimiter({ send: (t: string) => void sent.push(t) }, 2, () => now, (day) => caps.push(day));
-  for (let i = 0; i < 5; i++) await reply(`r${i}`);
+  // Different words each time: nearly identical replies are skipped on their own (controller/reply.ts).
+  const words = ["olas", "espuma", "siesta", "cumbia", "luna", "medano", "muelle", "gaviota", "arena"];
+  for (let i = 0; i < 5; i++) await reply(words[i]);
   assert.deepEqual([sent.length, caps], [2, ["2026-10-24"]]);
   now = ar("2026-10-25T10:00:00");
-  for (let i = 0; i < 4; i++) await reply(`s${i}`);
+  for (let i = 0; i < 4; i++) await reply(words[5 + i]);
   assert.deepEqual([sent.length, caps], [4, ["2026-10-24", "2026-10-25"]]);
 });

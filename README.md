@@ -49,7 +49,7 @@ The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARRO
   - **Estelita y visitas:** actions (each button says what it does), states that hold "a mano" until "Automático", and visits by name.
   - **Playa y vida**, **Hora y clima** (time of day, a fake clock, forced or real weather) and **Música** (genre, vibe, BPM, "Automático", next track, mute).
 - Every button gives feedback (a busy state and a toast).
-- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
+- Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) and a vibe (tranqui, arriba, de noche), plus "más rápido" / "más lento".
 - Each round spends a little of your Claude plan (Haiku). Rounds only run when there are messages, at most 20 per hour unless you raise the cap.
 - Development ports and round length: `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182), `ROUND_SECONDS` (30), `ROUNDS_MAX_PER_HOUR` (20). Production-like: `FM_SCENE_PORT` (8080), `FM_WS_PORT` (8081), `FM_CONTROL_PORT` (8083), `FM_DATA_DIR`, `FM_SPAWN_SCENE=0` when the scene runs as its own service.
 - `FM_MODE`: production is the default (unset or anything but `development`). `npm run dev` runs in development and refuses `FM_MODE=production`; `npm run control` refuses `FM_MODE=development`. 
@@ -58,6 +58,7 @@ The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARRO
 
 - Two engines (`docs/SPEC.md` 5): `claude-code` (`claude -p`, as before) or `api` (the Messages API directly, without Claude Code's own prompt around ours). In development switch them in Laboratorio → Música → "Cómo se llama a Claude"; in production set `FM_BRAIN_ENGINE=claude-code` or `api`. Production always uses an API key.
 - Put your key in a git-ignored `.env.local` at the repo root (`ANTHROPIC_API_KEY=sk-ant-…`); `npm run dev` and `npm run control` load it without overriding the shell.
+- Measure how well the radio understands the chat: `npm run eval:understanding` (options: `-- --set cases|holdout --engines api,claude-code --classifier-only --no-hints --limit 100 --max-usd 2 --report-dir <folder>`). It runs the golden dataset (`tests/understanding/cases.jsonl`, built by `scripts/build-understanding-cases.mjs`) or the held-out set (`holdout.jsonl`, never used to tune the classifier) through the pre-classifier and through real rounds, scores each field, lists the worst failures and writes `data/dev/eval/<set>-<time>.json` and a Spanish `.md`.
 - Measure costs with real calls: `npm run bench:brain` (options: `-- --engines claude-code,api --tracks 10 --rounds 3 --max-usd 2`) or the "Medir costos" button in Laboratorio → Música. It composes tracks and runs rounds for the Tarde tranquila, Hora pico and Viral audiences on each engine, projects the cost per hour and per month with the adaptive round interval, stops at the spend cap and writes `data/dev/bench/<time>.json` and `.md`.
 
 ## Test stream with OBS

@@ -95,7 +95,14 @@ function listChanges(before: string[], after: string[]) {
   return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
 }
 
-const ACTIONS: Record<string, string> = { "POST /api/settings": "settings.update", "POST /api/round-now": "round.now" };
+const ACTIONS: Record<string, string> = {
+  "POST /api/settings": "settings.update",
+  "POST /api/round-now": "round.now",
+  "POST /api/uncovered/promote": "backlog.promote",
+  "POST /api/backlog/status": "backlog.status",
+  "POST /api/review": "review.add",
+  "POST /api/review/delete": "review.delete",
+};
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -211,6 +218,7 @@ export function startControlServer(o: ControlServerOptions) {
             genres: catalog.GENRES,
             vibes: catalog.VIBES,
             genreLabels: catalog.GENRE_LABELS,
+            genreMoods: catalog.GENRE_MOODS,
             vibeLabels: catalog.VIBE_LABELS,
             // Each genre's bpm range and the real tempo of one engine bpm (a bossa at 66 is ♩ = 132).
             tempo: Object.fromEntries(catalog.GENRES.map((g: string) => [g, { range: genres.get(g).tempo.range, real: genres.realTempo(g, 1) }])),
@@ -255,6 +263,42 @@ export function startControlServer(o: ControlServerOptions) {
       case "POST /api/round-now":
         controller.runNow();
         return json(200, { ok: true });
+
+      // "Pasar al backlog": the name, its kind and its total go to the catalog backlog; then its status.
+      case "POST /api/uncovered/promote": {
+        if (!o.storage) break;
+        const { kind, name } = await body();
+        try {
+          return json(200, o.storage.promoteUncovered(String(kind || ""), String(name || "")));
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
+      // "Lo entendió mal": only while the control center has it on (it stores chat text, without the author).
+      case "POST /api/review": {
+        if (!o.storage) break;
+        if (!controller.store.get().review.enabled) return json(403, { error: "review is off: turn it on in Configuración" });
+        const { text, understood, expected, note } = await body();
+        try {
+          return json(200, o.storage.addReview({ at: Date.now(), text, understood, expected, note }));
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
+      case "POST /api/review/delete": {
+        if (!o.storage) break;
+        const { id } = await body();
+        return o.storage.deleteReview(Number(id)) ? json(200, { items: o.storage.reviews() }) : json(404, { error: "no such case" });
+      }
+      case "POST /api/backlog/status": {
+        if (!o.storage) break;
+        const { id, status } = await body();
+        try {
+          return o.storage.setBacklogStatus(Number(id), String(status || "")) ? json(200, { items: o.storage.backlog() }) : json(404, { error: "no such item" });
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+      }
     }
 
     if (o.storage && (await handleRecords(route, url, res, o.storage))) return;

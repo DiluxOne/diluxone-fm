@@ -1,6 +1,7 @@
 {
   "id": "bossa",
   "name": "bossa",
+  "mood": "Bossa nova de guitarra y escobillas, suave como la brisa de la tarde.",
   "research": "bossa_nova",
   "region": "Río de Janeiro, Brasil",
   "countries": [
@@ -84,6 +85,75 @@
   ],
   "kick": "D1",
   "fx": {},
+  "mix": {
+    "kit": "studio",
+    "lanes": {
+      "hatPedal": "brushes",
+      "brush": "brushes"
+    },
+    "kick": "sample",
+    "buses": {
+      "drums": {
+        "level": 1,
+        "eq": [
+          0,
+          0,
+          2
+        ],
+        "pan": 0,
+        "reverb": 1,
+        "delay": 0,
+        "comp": [
+          -24,
+          2
+        ]
+      },
+      "bass": {
+        "level": 2.5,
+        "eq": [
+          -1,
+          0,
+          -3
+        ],
+        "pan": 0,
+        "reverb": 0.4,
+        "delay": 0
+      },
+      "comp": {
+        "level": 4,
+        "eq": [
+          -1,
+          1,
+          0
+        ],
+        "pan": -0.25,
+        "reverb": 1,
+        "delay": 0
+      },
+      "lead": {
+        "level": 3,
+        "eq": [
+          0,
+          0,
+          -1
+        ],
+        "pan": 0.2,
+        "reverb": 1.4,
+        "delay": 0.2
+      }
+    },
+    "pan": {
+      "rim": 0.15,
+      "shakerDown": 0.35,
+      "hatPedal": -0.1,
+      "brush": 0.1
+    },
+    "levels": {
+      "kick": -9,
+      "rim": -1,
+      "shakerDown": -2
+    }
+  },
   "harmony": {
     "modes": [
       "major",

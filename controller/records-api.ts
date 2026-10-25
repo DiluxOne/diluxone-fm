@@ -50,6 +50,26 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
       case "/api/audit":
         json(200, storage.auditPage(q, now()));
         return true;
+      // Requests we don't cover, most asked first, and the catalog backlog (docs/SPEC.md 4.6).
+      case "/api/uncovered":
+        json(200, storage.uncovered(q, now()));
+        return true;
+      case "/api/uncovered.csv": {
+        const range = storage.uncovered(q, now());
+        csv(res, `diluxone-fm-pedidos-sin-cubrir-${range.from}-a-${range.to}.csv`, storage.uncoveredCsv(q, now()));
+        return true;
+      }
+      case "/api/backlog":
+        json(200, { items: storage.backlog() });
+        return true;
+      // "Lo entendió mal" cases, and the same as lines for tests/understanding/cases.jsonl.
+      case "/api/review":
+        json(200, { items: storage.reviews() });
+        return true;
+      case "/api/review.jsonl":
+        res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="diluxone-fm-casos-revisados.jsonl"', "cache-control": "no-store" });
+        res.end(storage.reviewsJsonl() + "\n");
+        return true;
     }
     const detail = ROUND_DETAIL.exec(path);
     if (detail || path.startsWith("/api/rounds/")) {

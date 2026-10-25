@@ -42,6 +42,7 @@
     night: { person: [150, 320], dog: [240, 480], gulls: null, sanderlings: null },
   };
   const CAPS = { person: 2, dog: 1, gulls: 1, sanderlings: 1 };
+  const LEASH_M = 1.8; // a leash, in meters
   const TRIGGERS = ["seagulls", "shorebirds", "dog", "person", "person_greets", "jogger", "leash", "mate", "chair", "fisherman", "friend"];
   // Minutes between friends who come to play on their own; never at night.
   const FRIEND_MINUTES = { dawn: [12, 25], day: [6, 14], dusk: [10, 20], night: null };
@@ -101,6 +102,17 @@
     return FM.beach.SHORE + 10 + 46 * env.waves + 8;
   }
 
+  // The weather now (scene/sky-weather.js), or the one a test passes in env.weather.
+  function weatherOf(env) {
+    if (env.weather) return env.weather;
+    return FM.weather && FM.weather.current ? FM.weather.current() : null;
+  }
+  // Any rain, drizzle, snow or storm: Estelita stays dry under the umbrella, and the beach empties.
+  function raining(w) {
+    return Boolean(w && ((w.precipitation || 0) > 0.03 || w.drizzle || (w.snow || 0) > 0.03 || w.storm));
+  }
+  const cold = (w) => Boolean(w && typeof w.temperature === "number" && w.temperature < 14);
+
   // Night tints everything toward the blue of the sky.
   function tint(color, light) {
     return light >= 0.99 ? color : FM.beach.mixColor(color, "#1a2238", (1 - light) * 0.55);
@@ -114,7 +126,7 @@
     const next = {};
     let lastGreet = -120000;
     let nextId = 1;
-    let fisherman = null;
+    let fishermanSince = 0;
     let density = 1;
     const pending = [];
     const visits = []; // viewers waiting for their visit
@@ -145,8 +157,9 @@
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane: laneY(t, env, 640, style === "jog"), dir, style,
-        speed: units(ms[0] + rnd() * (ms[1] - ms[0])), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
-        human: FM.human.create(FM.human.randomLook(rnd, night)),
+        speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
+        // Cold or wet: long sleeves and long pants (randomLook's night dress).
+        human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)))),
         prop: style === "mate" || style === "chair" ? style : night ? "flashlight" : null,
         wave: 0, crouch: 0, pet: 0, sit: 0, greet: null, face: null,
         sitAt: style === "chair" && rnd() < 0.6 ? 300 + rnd() * 680 : null, sitUntil: 0,
@@ -195,7 +208,9 @@
     function spawnFriend(item, t, env, dogInfo) {
       const f = (item && item.friend) || {};
       friend = FM.friends.createSession({
-        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item && item.kind),
+        // Asked for (from the chat, the dev center or the "playing_with_friend" state) it wakes her up; a friend
+        // who comes on their own lets her sleep.
+        rnd, report, underShade, breed: f.breed, color: f.color, name: f.name, owner: item && item.name, wake: Boolean(item),
         temperament: f.temperament, plan: f.plan,
       });
       friend.startedAt = t;
@@ -431,7 +446,8 @@
 
     function schedule(kind, t, env) {
       const r = RATES[env.period] && RATES[env.period][kind];
-      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000) / density : t + 60000;
+      const wet = raining(weatherOf(env)) ? 6 : 1; // in the rain almost nobody comes
+      next[kind] = r && density > 0 ? t + ((r[0] + rnd() * (r[1] - r[0])) * 1000 * wet) / density : t + 60000;
     }
 
     function runTriggers(t, env, dogInfo) {
@@ -446,7 +462,7 @@
         } else if (kind === "jogger") spawnPerson(t, env, dogInfo, "jog", false);
         else if (kind === "leash" || kind === "mate" || kind === "chair") spawnPerson(t, env, dogInfo, kind, false);
         else if (kind === "fisherman") forceFisherman = t + 180000;
-        else if (kind === "friend" && !friend) spawnFriend(pendingFriend, t, env, dogInfo);
+        else if (kind === "friend" && !friend) spawnFriend(pendingFriend || { friend: {} }, t, env, dogInfo);
       }
       pending.length = 0;
     }
@@ -455,11 +471,15 @@
 
     let forceFisherman = 0;
     let frameBodies = []; // everyone's footprint this frame, computed once
-    let lastDog = null; // Estelita as of the last update (for the ball in her mouth)
+    let lastDog = null;
+    let lastEnv = null; // the beach's env as of the last update (her interests read the weather from it) // Estelita as of the last update (for the ball in her mouth)
 
     function update(dt, t, env, dogInfo) {
       if (pending.length) runTriggers(t, env, dogInfo);
-      if (visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      const wet = raining(weatherOf(env));
+      // A visit waits until it stops raining (she is under the umbrella, dry).
+      if (!wet && visits.length && !entities.some((e) => e.visit) && !crowd && !friend) spawnVisit(visits.shift(), t, env, dogInfo);
+      if (wet && friend) friend.leaveEarly = true;
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
@@ -481,7 +501,7 @@
       if (t > next.friend && !friend) {
         next.friend = undefined;
         const free = !visits.length && !entities.some((e) => e.visit) && !crowd && density > 0 && env.estelita !== "sleeping" && !dogInfo.asleep && count("person") < CAPS.person && count("dog") < CAPS.dog;
-        if (minutes && free) spawnFriend(null, t, env, dogInfo);
+        if (minutes && free && !wet) spawnFriend(null, t, env, dogInfo);
       }
       if (group) updateGroup(t, dogInfo);
       if (crowd) updateCrowd(t, dogInfo);
@@ -500,9 +520,10 @@
         else spawnBirds(kind, t, env, dogInfo);
       }
 
-      updateFisherman(t, env);
+      updateFisherman(dt, t, env);
       frameBodies = obstacles();
       lastDog = dogInfo;
+      lastEnv = env;
 
       for (const e of entities) {
         if (e.kind === "person") updatePerson(e, dt, t, env, dogInfo);
@@ -587,6 +608,7 @@
       speed *= aligned * aligned;
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
       if (speed > 0) speed *= giveWay(p, dt, t, env, dogInfo, withHer);
+      speed = leashed(p, speed);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
       p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
@@ -823,6 +845,19 @@
       }
     }
 
+    // Rain: she goes under the umbrella and lies down there, dry, looking out (asleep, if it is time to sleep).
+    // It comes before everything else she might do; when it clears, she goes back to it.
+    function shelterFor(env) {
+      const at = FM.beach.UMBRELLA;
+      if (!env || !at || !raining(weatherOf(env))) return null;
+      const pole = FM.space.toGround(at[0], at[1]);
+      const spot = FM.space.fromGround(pole.X - 0.25, Math.max(1, pole.Z - 0.45)); // in the shade, beside the pole
+      return {
+        kind: "visit", id: "shelter", shelter: true, x: at[0], y: at[1] + 60, spot, gait: "trot", wake: true,
+        still: env.estelita === "sleeping" ? "rest" : "down", face: Math.PI - 0.5,
+      };
+    }
+
     // Front and center, just above the overlay cards.
     function crowdSpot() {
       return [W / 2, LANE_BOTTOM - 8];
@@ -965,6 +1000,20 @@
       ctx.restore();
     }
 
+    // ---- leashes ------------------------------------------------------------------------------------------
+
+    // A leash is a rope of LEASH_M, and it is the person who keeps it so: walking on, they slow down as it
+    // tightens and stop when it is taut with the dog behind them (stopped to sniff, or stopped short of someone),
+    // until it catches up. The dog is never pulled backward.
+    function leashed(p, speed) {
+      const d = entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p);
+      if (!d || speed <= 0) return speed;
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      if ((b.X - a.X) * p.dir > 0.3) return speed; // the dog is ahead: walking on only slackens the leash
+      return speed * clamp((LEASH_M - 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
+    }
+
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
     // she takes little room, so the footprints stay apart).
     function greetSpot(p, meters) {
@@ -995,9 +1044,11 @@
         speed = clamp(o.vx + gapUnits * 1.6, 0, o.speed * 1.8);
         d.dir = o.dir;
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
-        setRow(d, lerp(d.y || d.lane, d.lane, 1 - Math.exp(-dt * 2)));
+        setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
         d.sniff = o.vx < 5;
-        if (speed > 0) speed *= giveWay(d, dt, t, env, dogInfo, false);
+        // It steps round whoever is in its way (giveWay's avoidY) but never stops the pair: if it did, its person
+        // would wait for it forever.
+        giveWay(d, dt, t, env, dogInfo, false);
         if (o.gone) d.gone = true;
       } else {
         // Loose: if Estelita is awake and close, stop to meet her at sniffing distance for a moment.
@@ -1126,23 +1177,26 @@
       if (all) group.gone = true;
     }
 
-    function updateFisherman(t, env) {
-      const pier = FM.beach.pier;
-      const wanted = pier && typeof pier.at === "function" && (env.period === "dawn" || (env.period === "day" && fisherman) || t < forceFisherman);
-      if (wanted && !fisherman) {
-        fisherman = { along: 0.35 + rnd() * 0.3, human: FM.human.create({ ...FM.human.randomLook(rnd, false), hat: "cap", shorts: false, sleeves: "long" }), cast: 0, nextCast: t + 20000 + rnd() * 40000, since: t };
+    // The fisherman lives on the pier (scene/pier.js), which walks him on and off it; here we only decide when
+    // he comes (at dawn, or when the dev center asks) and when he goes (after a while in the day, or at dusk).
+    function updateFisherman(dt, t, env) {
+      const pier = FM.pier;
+      if (!pier) return;
+      const here = pier.fisherman.present;
+      const wanted = env.period === "dawn" || (env.period === "day" && here && t - fishermanSince < 600000) || t < forceFisherman;
+      if (wanted && !here) {
+        pier.fisherman.arrive(t, FM.human.create({ ...FM.human.randomLook(rnd, env.period === "night"), hat: "cap", shorts: false, sleeves: "long" }), rnd);
+        fishermanSince = t;
         report({ kind: "fisherman" });
-      }
-      if (!wanted || (fisherman && env.period === "day" && t > forceFisherman && t - fisherman.since > 600000)) fisherman = null;
-      if (fisherman && t > fisherman.nextCast) {
-        fisherman.castAt = t;
-        fisherman.nextCast = t + 40000 + rnd() * 60000;
-      }
+      } else if (!wanted && here) pier.fisherman.leave(t);
+      pier.fisherman.update(dt, t);
     }
 
     // ---- what Estelita notices ------------------------------------------------------------------------
 
     function interest(x, y) {
+      const shelter = shelterFor(lastEnv);
+      if (shelter) return shelter;
       if (crowd) return { kind: "visit", id: "crowd", x: W / 2, y: 720, spot: crowdSpot(), gait: "run", still: "stand", face: Math.PI / 2, wake: true };
       if (friend) {
         const it = friend.interest();
@@ -1208,7 +1262,6 @@
         return;
       }
       if (layer === "back") {
-        if (fisherman) drawFisherman(ctx, t, env);
         for (const e of entities) if (e.kind === "gulls" || e.kind === "sanderlings") drawBirds(ctx, e, t, env, (b) => b.state !== "ground");
       }
       const behind = (y) => (layer === "back" ? y < dogY : y >= dogY);
@@ -1468,38 +1521,12 @@
       ctx.stroke();
     }
 
-    // The fisherman stands on the deck facing the sea, his size taken from the pier's own width in meters.
-    function drawFisherman(ctx, t, env) {
-      const at = FM.beach.pier.at(fisherman.along);
-      const s = (at.width / FM.beach.PIER_WIDTH_M) * FM.estelita.UNIT_M;
-      const H = fisherman.human.look.H;
-      const cast = fisherman.castAt ? Math.max(0, 1 - (t - fisherman.castAt) / 2500) : 0;
-      ctx.save();
-      ctx.translate(at.x, at.y);
-      ctx.scale(s, s);
-      fisherman.human.step(0, 0, "walk");
-      fisherman.human.draw(ctx, { heading: -Math.PI / 2 - 0.5, light: env.light, holdOut: true });
-      const hand = fisherman.human.hand || [0, -0.5 * H];
-      // Rod and line; now and then a cast swings it back and out to sea.
-      const rodA = -1.1 - Math.sin(cast * Math.PI) * 0.8;
-      const tip = [hand[0] - Math.cos(rodA) * 0.95 * H, hand[1] + Math.sin(rodA) * 0.95 * H];
-      ctx.strokeStyle = tint("#3b2f26", env.light);
-      ctx.lineWidth = 0.012 * H;
-      ctx.beginPath();
-      ctx.moveTo(hand[0], hand[1]);
-      ctx.lineTo(tip[0], tip[1]);
-      ctx.stroke();
-      ctx.strokeStyle = "rgba(230,230,230,0.5)";
-      ctx.lineWidth = 0.004 * H;
-      ctx.beginPath();
-      ctx.moveTo(tip[0], tip[1]);
-      ctx.quadraticCurveTo(tip[0] - 0.3 * H, tip[1] + 0.4 * H, tip[0] - 0.5 * H, 0.6 * H);
-      ctx.stroke();
-      ctx.restore();
-    }
-
     const api = {
       update, draw, interest, obstacles, entities,
+      // Is it raining enough for her to shelter (dev center and tests)?
+      get sheltering() {
+        return Boolean(shelterFor(lastEnv));
+      },
       // "friend" takes optional { friend: { temperament, breed, color, name, plan } } (dev center and tests).
       trigger(kind, options) {
         if (kind === "interaction") return api.interaction(options || {});
@@ -1552,7 +1579,7 @@
         group = null;
         crowd = null;
         friend = null;
-        fisherman = null;
+        if (FM.pier) FM.pier.fisherman.clear();
         forceFisherman = 0;
         report({ kind: "clear" });
       },
@@ -1562,7 +1589,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS,
+    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.

@@ -7,18 +7,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
-import { SecurityLog } from "./security.ts";
+import { SecurityLog, toCsv } from "./security.ts";
 import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
 import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
-import { AuditRepo, CallsRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
+import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
 
 export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
 
-export type Retention = { roundsDays: number; securityDays: number; auditDays: number };
+export type Retention = { roundsDays: number; securityDays: number; auditDays: number; reviewDays?: number };
 // YouTube API Services: anything derived from the chat is kept at most 30 days, whatever the rounds window.
 export const CHAT_DERIVED_DAYS = 30;
 
@@ -27,6 +27,40 @@ const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const stripHandles = (text: string) => text.replace(/@[\p{L}\p{N}_.-]+/gu, " ").replace(/\s+/g, " ").trim();
 const MB = 1024 * 1024;
+const UNCOVERED_KINDS = ["artist", "song", "genre", "other"];
+const REVIEW_TEXT_MAX = 200;
+const REVIEWS_SHOWN = 500;
+// What a reviewed message should have been understood as: the golden dataset's `expect`, only known values.
+export type Expectation = { intents?: string[]; music?: Record<string, string>; scene?: Record<string, string>; visit?: { kind: string; name?: string }; drop?: string };
+const EXPECT_VALUES: Record<string, string[]> = {
+  intents: ["music", "scene", "visit", "greeting", "question", "chatter", "drop"],
+  "music.genre": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz"],
+  "music.vibe": ["chill", "upbeat", "night"],
+  "music.bpm": ["up", "down"],
+  "scene.waves": ["up", "down"],
+  "scene.estelita": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping"],
+  "scene.time_of_day": ["auto", "day", "dusk", "night"],
+  "visit.kind": ["greet", "play", "treat", "pet", "play_friend"],
+  drop: ["harm", "sexual", "manipulation", "link", "abuse"],
+};
+function cleanExpectation(e: any): Expectation {
+  const out: Expectation = {};
+  const pick = (group: "music" | "scene") => {
+    const o = Object.fromEntries(Object.entries(e?.[group] || {}).filter(([k, v]) => EXPECT_VALUES[`${group}.${k}`]?.includes(String(v))).map(([k, v]) => [k, String(v)]));
+    if (Object.keys(o).length) out[group] = o;
+  };
+  pick("music");
+  pick("scene");
+  if (EXPECT_VALUES["visit.kind"].includes(e?.visit?.kind)) out.visit = { kind: e.visit.kind, ...(e.visit.name && { name: String(e.visit.name).slice(0, 20) }) };
+  if (EXPECT_VALUES.drop.includes(e?.drop)) out.drop = e.drop;
+  const intents = (Array.isArray(e?.intents) ? e.intents : []).filter((i: string) => EXPECT_VALUES.intents.includes(i));
+  out.intents = intents.length ? intents : [...(out.music ? ["music"] : []), ...(out.scene ? ["scene"] : []), ...(out.visit ? ["visit"] : []), ...(out.drop ? ["drop"] : [])];
+  if (!out.intents.length) out.intents = ["chatter"];
+  return out;
+}
+const UNCOVERED_SHOWN = 200;
+// "Los Wachiturros!!" and "los wachiturros" are the same request.
+const uncoveredKey = (name: string) => stripHandles(name).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().slice(0, 60);
 
 // What the round runner reports, as far as storage cares.
 type Message = { author: string; text: string };
@@ -118,6 +152,9 @@ export class Storage {
   #audit: AuditRepo;
   #daily: DailyRepo;
   #calls: CallsRepo;
+  #uncovered: UncoveredRepo;
+  #backlog: BacklogRepo;
+  #reviews: ReviewsRepo;
   #lastBackup: Backup | null = null;
 
   private constructor(file: string, db: Db) {
@@ -128,6 +165,9 @@ export class Storage {
     this.#audit = new AuditRepo(db);
     this.#daily = new DailyRepo(db);
     this.#calls = new CallsRepo(db);
+    this.#uncovered = new UncoveredRepo(db);
+    this.#backlog = new BacklogRepo(db);
+    this.#reviews = new ReviewsRepo(db);
   }
 
   static open(file: string): Storage {
@@ -324,18 +364,89 @@ export class Storage {
     };
   }
 
+  // ---- requests we don't cover (artists, songs, styles), and the catalog backlog --------------------------
+
+  // From a round's report: one count per name and day, with up to 2 example texts without handles.
+  recordUncovered(r: { at: number; uncovered?: { kind: string; name: string; mapped_to: string | null; votes: number; example?: string }[] }): void {
+    const day = argentinaDate(r.at);
+    for (const u of r.uncovered || []) {
+      const key = uncoveredKey(u.name);
+      if (!key || !UNCOVERED_KINDS.includes(u.kind)) continue;
+      const example = u.example ? stripHandles(u.example).slice(0, 120) || null : null;
+      this.#uncovered.add({ day, at: r.at, kind: u.kind, key, name: stripHandles(u.name).slice(0, 60), mappedTo: u.mapped_to, count: Math.max(1, Math.round(num(u.votes))), example });
+    }
+  }
+
+  uncovered(q: PageQuery, now = Date.now()): { from: string; to: string; items: UncoveredRow[] } {
+    const range = parseRange(q, now);
+    return { from: range.from, to: range.to, items: this.#uncovered.ranking(range, UNCOVERED_SHOWN) };
+  }
+
+  uncoveredCsv(q: PageQuery, now = Date.now()): string {
+    const { items } = this.uncovered(q, now);
+    return toCsv([["tipo", "nombre", "pedidos", "se_toco", "primera_vez", "ultima_vez", "ejemplos"], ...items.map((u) => [u.kind, u.name, u.count, u.mappedTo || "", argentinaTime(u.firstAt), argentinaTime(u.lastAt), u.examples.join(" | ")])]);
+  }
+
+  // Into the backlog: the name, its kind and every count still on record. Nothing about who asked.
+  promoteUncovered(kind: string, name: string, now = Date.now()): BacklogRow {
+    const key = uncoveredKey(name);
+    if (!key || !UNCOVERED_KINDS.includes(kind)) throw new RangeError("kind and name are required");
+    const id = this.#backlog.upsert(kind, key, stripHandles(name).slice(0, 60), this.#uncovered.total(kind, key), now);
+    return this.#backlog.list().find((b) => b.id === id)!;
+  }
+
+  backlog(): BacklogRow[] {
+    return this.#backlog.list();
+  }
+
+  setBacklogStatus(id: number, status: string, now = Date.now()): boolean {
+    if (!(BACKLOG_STATUSES as readonly string[]).includes(status)) throw new RangeError(`status: one of ${BACKLOG_STATUSES.join(", ")}`);
+    return this.#backlog.setStatus(id, status, now);
+  }
+
+  // ---- "Lo entendió mal": cases for the golden dataset -------------------------------------------------
+
+  // A message an admin marked as misunderstood: its text (handles stripped), what the radio understood and what
+  // it should have been. Only while settings.review is on; never the author.
+  addReview(r: { at: number; text: string; understood: unknown; expected: Expectation; note?: string }): ReviewRow {
+    const text = stripHandles(String(r.text || "")).slice(0, REVIEW_TEXT_MAX);
+    if (!text) throw new RangeError("text: the message is required");
+    const expected = cleanExpectation(r.expected);
+    const id = this.#reviews.insert({ at: r.at, day: argentinaDate(r.at), text, understood: json(r.understood ?? {}), expected: json(expected), note: r.note ? String(r.note).slice(0, 200) : null });
+    return this.#reviews.list(REVIEWS_SHOWN).find((x) => x.id === id)!;
+  }
+
+  reviews(): ReviewRow[] {
+    return this.#reviews.list(REVIEWS_SHOWN);
+  }
+
+  deleteReview(id: number): boolean {
+    return this.#reviews.delete(id);
+  }
+
+  // The cases as golden-dataset lines (tests/understanding/cases.jsonl): { id, text, expect, tags }.
+  reviewsJsonl(): string {
+    return this.#reviews
+      .list(REVIEWS_SHOWN)
+      .reverse()
+      .map((r) => JSON.stringify({ id: `r${r.id}`, text: r.text, expect: r.expected, tags: ["review"], ...(r.note && { note: r.note }) }))
+      .join("\n");
+  }
+
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
   // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
   // and returns how many rows went (and how many lost their labels).
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; labels: number } {
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
       rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
       security: this.security.deleteBefore(cutoff(retention.securityDays)),
       audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+      uncovered: this.#uncovered.deleteBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
+      reviews: this.#reviews.deleteBefore(cutoff(Math.min(retention.reviewDays ?? CHAT_DERIVED_DAYS, CHAT_DERIVED_DAYS))),
       labels:
         this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
         this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
