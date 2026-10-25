@@ -54,6 +54,11 @@ export type Controller = EventEmitter & {
   setWeather(weather: Omit<Weather, "type"> | null): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
+  // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
+  music(): { manual: boolean; genre: string; vibe: string; bpm: number };
+  // Development only: the dev center holds the music "a mano" (or gives it back with auto). The controller
+  // keeps it, composes for it and tells the scene, so the sheet and the scene always agree.
+  setManualMusic(change: { auto: true } | { genre?: string; vibe?: string; bpm?: number }): void;
   configure(settings: Partial<RoundSettings>): void;
   settings(): RoundSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
@@ -109,6 +114,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
       for (const message of runner.snapshot()) send(message);
+      // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
+      if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       if (sheetMessage) send(sheetMessage);
       const reading = weatherOverride || weather?.last();
       if (reading) send(reading);
@@ -116,7 +123,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     // Development only: what happens on the beach ("activity") and who controls what ("scene").
     (report) => {
-      if (mode === "development") events.emit(report.type === "activity" ? "activity" : "scene", report);
+      if (mode !== "development") return;
+      events.emit(report.type === "activity" ? "activity" : "scene", report);
+      // The scene says whether the sheet we sent started or did not fit what it plays.
+      if (report.type === "activity" && (report.kind === "track_started" || report.kind === "track_skipped")) {
+        events.emit("track_result", { number: report.track ?? null, started: report.kind === "track_started", text: report.text, at: Date.now() });
+      }
     },
   );
   function createRunner(): RoundRunner {
@@ -142,7 +154,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedAuthors: current.moderation.blockedAuthors,
         blockedWords: current.moderation.blockedWords,
       }),
-      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void newTrack(change.titleHint) } : {}),
+      // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
+      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void (manualMusic || newTrack(change.titleHint)) } : {}),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
@@ -173,9 +186,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let again: { hint?: string } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
-  // The music the scene is playing: the latest round's, or the autopilot's choice for the hour before the first
-  // round, while Claude is off and on autopilot.
-  const currentMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
+  // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
+  let manualMusic: { genre: string; vibe: string; bpm: number } | null = null;
+  // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
+  // for the hour before the first round, while Claude is off and on autopilot.
+  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
+  const currentMusic = () => manualMusic || decidedMusic();
 
   function scheduleTrack() {
     clearTimeout(trackTimer);
@@ -190,6 +206,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
     composing = true;
     const music = { ...currentMusic() };
+    const s = musicSettings();
+    events.emit("composing", { music, claude: brain.on && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
     try {
       composition = await options.composer.compose(music, titleHint, { claude: brain.on });
@@ -300,6 +318,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
     composeNow(titleHint) {
       void newTrack(titleHint);
     },
+    music: () => ({ manual: Boolean(manualMusic), ...currentMusic() }),
+    setManualMusic(change) {
+      devOnly("setManualMusic");
+      const before = currentMusic();
+      if ("auto" in change && change.auto) {
+        manualMusic = null;
+        socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
+      } else {
+        const { genre = before.genre, vibe = before.vibe, bpm = before.bpm } = change as { genre?: string; vibe?: string; bpm?: number };
+        manualMusic = { genre, vibe, bpm };
+        socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
+      }
+      const after = currentMusic();
+      if (after.genre !== before.genre || after.vibe !== before.vibe) void newTrack();
+    },
     setWeather(next) {
       devOnly("setWeather");
       weatherOverride = next ? { type: "weather", temperature: next.temperature, description: next.description } : null;
@@ -312,6 +345,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
     reset() {
       devOnly("reset");
+      manualMusic = null;
       runner = createRunner();
       socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
       for (const message of runner.snapshot()) socket.broadcast(message);

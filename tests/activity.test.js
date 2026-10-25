@@ -43,3 +43,12 @@ test("group visits and the crowd greeting read well in the feed", () => {
   assert.equal(d({ kind: "visit", visit: "crowd_greet", name: "Estelita saluda a Ana, Leo, Caro y 9 más", phase: "greet" }), "Estelita saluda a Ana, Leo, Caro y 9 más");
   assert.equal(d({ kind: "visit", visit: "crowd_greet", phase: "done" }), "");
 });
+
+test("the feed says when a composed track starts, or why it was dropped", () => {
+  const d = activity.describe;
+  assert.equal(d({ kind: "track_started", track: 5, title: "Brisa", genre: "reggae", vibe: "night" }), "Empezó el tema 5 «Brisa» (reggae de noche)");
+  assert.equal(
+    d({ kind: "track_skipped", track: 4, title: "Neón", genre: "electronic", vibe: "night", playing: { genre: "reggae", vibe: "night" } }),
+    "Tema 4 «Neón» descartado: es electrónica de noche y suena reggae de noche",
+  );
+});

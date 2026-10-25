@@ -102,6 +102,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.sm { min-height: 30px; padding: 0 var(--s3); font-size: var(--fs-sm); }
 .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .btn.busy { border-color: var(--warn); color: var(--warn); }
+.spinner { display: inline-block; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -0.1em; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
 .btn-row { display: flex; flex-wrap: wrap; gap: var(--s2); }
 
 /* A button that says what it does: a label and a one-line description. */

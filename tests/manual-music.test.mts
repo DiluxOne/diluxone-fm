@@ -1,0 +1,147 @@
+// The dev center's music "a mano" goes through the controller: it composes for it, forwards it to the scene, and
+// hears back whether the track started. The scene end is played by a client that follows the scene's own rule
+// (scene/main.js: a sheet plays only if FM.sheet.fits what plays) and reports like it does.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { WebSocket } from "ws";
+import { SimulatedChat } from "../controller/chat.ts";
+import { createComposer } from "../controller/composer.ts";
+import { startController } from "../controller/controller.ts";
+import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
+import { autopilotState } from "../controller/autopilot.ts";
+
+const require = createRequire(import.meta.url);
+const sheets = require("../scene/sheet.js");
+
+const PORT = 18_820;
+const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+
+// A scene: follows the controller's music, "a mano" included, and plays only the sheets that fit it.
+function fakeScene(port: number): Promise<{ playing: any; started: any[]; messages: any[]; close: () => void }> {
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const scene = { playing: null as any, started: [] as any[], messages: [] as any[], close: () => ws.close() };
+    let music = autopilotState(Date.now()).music;
+    let manual: any = null;
+    const report = (kind: string, track: number, text: string) => ws.send(JSON.stringify({ type: "activity", kind, track, text }));
+    ws.on("message", (data) => {
+      const m = JSON.parse(String(data));
+      scene.messages.push(m);
+      if (m.type === "round") music = m.music;
+      if (m.type === "dev" && m.command === "music") manual = m.auto ? null : { genre: m.genre, vibe: m.vibe, bpm: m.bpm };
+      if (m.type === "track_sheet") {
+        const now = manual || music;
+        if (sheets.fits(m.sheet, now)) {
+          scene.playing = m.sheet;
+          scene.started.push(m.number);
+          report("track_started", m.number, `Empezó el tema ${m.number}`);
+        } else report("track_skipped", m.number, `Tema ${m.number} descartado`);
+      }
+    });
+    ws.on("open", () => resolve(scene));
+  });
+}
+
+async function until(check: () => boolean, ms: number) {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) return false;
+    await settle(20);
+  }
+  return true;
+}
+
+test("music a mano: reggae de noche is composed, sent and played as reggae de noche", async () => {
+  const chat = new SimulatedChat();
+  const asked: any[] = [];
+  const inputs: any[] = [];
+  // Claude composes (a valid sheet for whatever it is asked), so the composer's input can be checked too.
+  const composer = createComposer({
+    brain: async (input: any) => (inputs.push(input), { ok: true as const, decision: sheets.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 4, seed: 7 }), durationMs: 5 }),
+    settings: () => MUSIC_DEFAULTS,
+  });
+  const spying = { ...composer, compose: (ctx: any, hint?: string, o?: any) => (asked.push({ ...ctx }), composer.compose(ctx, hint, o)) };
+  const decide = async (input: any) => ({
+    ok: true as const,
+    durationMs: 1,
+    decision: { round: input.round, groups: [], scene: input.current_state.scene, music: { ...input.current_state.music, genre: "cumbia", vibe: "upbeat" }, track_title: "Cumbia", screen: "cumbia", chat_reply: null },
+  });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  const results: any[] = [];
+  controller.on("track_result", (r: any) => results.push(r));
+  const scene = await fakeScene(PORT);
+  try {
+    await settle();
+    // The A mano choice, as the dev center sends it (POST /api/dev → setManualMusic).
+    controller.setManualMusic({ genre: "reggae", vibe: "night", bpm: 94 });
+    assert.deepEqual(controller.music(), { manual: true, genre: "reggae", vibe: "night", bpm: 94 });
+    const ok = await until(() => scene.playing?.genre === "reggae", 3000);
+    assert.ok(ok, "the scene plays a reggae sheet within 3 s");
+    assert.deepEqual(scene.messages.find((m) => m.type === "dev"), { type: "dev", command: "music", genre: "reggae", vibe: "night", bpm: 94 });
+    // What the composer was asked, and what Claude got: reggae de noche, inside reggae's tempo.
+    assert.equal(asked.at(-1).genre, "reggae");
+    assert.equal(asked.at(-1).vibe, "night");
+    assert.equal(inputs.at(-1).genre, "reggae");
+    assert.equal(inputs.at(-1).vibe, "night");
+    assert.equal(inputs.at(-1).bpm, 78);
+    assert.equal(scene.playing.vibe, "night");
+    // The scene told the controller the track started.
+    await until(() => results.length > 0, 1000);
+    const sheet = scene.messages.filter((m) => m.type === "track_sheet").at(-1);
+    assert.deepEqual(results.at(-1), { number: sheet.number, started: true, text: `Empezó el tema ${sheet.number}`, at: results.at(-1).at });
+
+    // A scene that reloads gets the music a mano before the sheet, so it plays it too.
+    const reloaded = await fakeScene(PORT);
+    assert.ok(await until(() => reloaded.playing?.genre === "reggae", 1000), "a reloaded scene plays the reggae sheet");
+    reloaded.close();
+
+    // A round that wins cumbia does not move the music a mano, nor compose for it.
+    const before = asked.length;
+    chat.post("@a", "cumbia!");
+    controller.runNow();
+    await settle(200);
+    assert.equal(asked.length, before);
+    controller.composeNow();
+    await until(() => asked.length > before, 1000);
+    assert.equal(asked.at(-1).genre, "reggae");
+
+    // Back to automatic: the round's cumbia, composed and played.
+    controller.setManualMusic({ auto: true });
+    assert.equal(controller.music().manual, false);
+    assert.ok(await until(() => scene.playing?.genre === "cumbia", 3000), "back to the round's cumbia");
+    assert.equal(scene.messages.filter((m) => m.type === "dev").at(-1).auto, true);
+  } finally {
+    scene.close();
+    controller.close();
+  }
+});
+
+test("a sheet that does not fit what plays is dropped, and the controller hears it", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 1, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const results: any[] = [];
+  controller.on("track_result", (r: any) => results.push(r));
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT + 1}`);
+  await new Promise((r) => ws.on("open", r));
+  try {
+    ws.send(JSON.stringify({ type: "activity", kind: "track_skipped", track: 4, text: "Tema 4 «Brisa» descartado: es electrónica de noche y suena reggae de noche" }));
+    assert.ok(await until(() => results.length === 1, 1000));
+    assert.equal(results[0].number, 4);
+    assert.equal(results[0].started, false);
+  } finally {
+    ws.close();
+    controller.close();
+  }
+});
+
+test("setManualMusic is development only", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT + 2, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  try {
+    assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
+  } finally {
+    controller.close();
+  }
+});
