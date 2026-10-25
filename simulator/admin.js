@@ -1,5 +1,5 @@
 // Administración: the pages production and development share (Inicio, Monitor, Claude, En pantalla, Moderación,
-// Seguridad, Registros, Resumen, Costos, Configuración). It reads the live state from the app and the history
+// Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos, Configuración). It reads the live state from the app and the history
 // from FMAPI; nothing here emulates anything.
 (function () {
   const ui = window.FMUI;
@@ -9,16 +9,17 @@
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
   const MODES = { autopilot: "autopiloto", off: "Claude apagado", normal: "normal" };
   const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales" };
-  const SECURITY_TYPES = { manipulation: "Manipulación", spam: "Spam o links", blocked: "Bloqueado", access: "Acceso", settings: "Ajustes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
+  const STRIKES = "harm,abuse,sexual,auto_block"; // each one is a strike; the third in a day blocks the author
+  const errorText = (err) => `No se pudo cargar: ${err.message}`;
 
   let app = null;
   let current = null; // the page on screen
 
   // ---- Inicio --------------------------------------------------------------------------------------------
-  let securityToday = null; // { total, stub }
+  let securityToday = null; // { total }, or null when it could not be read
   function healthCard(title, value, detail, tone, href) {
     const card = el("div", "card");
     const head = el("div", "card-head");
@@ -49,7 +50,7 @@
     const mode = (s.sceneState && s.sceneState.mode) || (s.lastReport && s.lastReport.mode) || "normal";
     cards.push(healthCard("Autopiloto", mode === "autopilot" ? "Activo" : "No", mode === "autopilot" ? "Claude no respondió: Estelita de siesta y la música según la hora." : "Las rondas llegan bien.", mode === "autopilot" ? "warn" : "ok"));
     const sec = securityToday;
-    cards.push(healthCard("Alertas de seguridad hoy", sec && !sec.stub ? n(sec.total) : "—", sec && sec.stub ? "Llegan con el registro de seguridad." : "Gravedad alta, desde la medianoche.", sec && !sec.stub && sec.total ? "danger" : "", "#/seguridad"));
+    cards.push(healthCard("Alertas de seguridad hoy", sec ? n(sec.total) : "—", "Gravedad alta, desde la medianoche.", sec && sec.total ? "danger" : sec ? "ok" : "", "#/seguridad"));
     const t = s.usage && s.usage.today;
     if (t) {
       const read = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
@@ -57,7 +58,9 @@
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
-    cards.push(healthCard("Próxima ronda", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), s.lastReport && s.lastReport.round ? `Última: ronda ${s.lastReport.round}.` : "Todavía no hubo rondas.", "", "#/registros"));
+    cards.push(healthCard("Próxima ronda", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.paceLine(s.pace), s.lastReport && s.lastReport.round ? `Última: ronda ${s.lastReport.round}.` : "Todavía no hubo rondas."].filter(Boolean).join(" · "), "", "#/registros"));
+    const db = s.storage;
+    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
 
     box.replaceChildren(...cards);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
@@ -66,6 +69,8 @@
   let previewOn = false;
   function renderPreview() {
     const box = $("home-preview");
+    box.hidden = !app.sceneUrl(); // no scene to show (production without its public origin)
+    if (box.hidden) return;
     const head = el("div", "card-head");
     head.append(el("h2", "", "Vista previa"));
     head.append(ui.button(previewOn ? "Ocultar" : "Mostrar", () => {
@@ -82,16 +87,16 @@
     const frame = el("iframe");
     frame.title = "Vista previa de la escena";
     frame.tabIndex = -1;
-    frame.src = app.sceneUrl();
+    frame.src = app.sceneUrl() || "about:blank";
     a.append(frame, el("span", "", "Abrir Monitor"));
     box.replaceChildren(head, a);
   }
   async function loadSecurityToday() {
     const t = ui.today();
     const page = await api.security({ from: t, to: t, severity: "high", pageSize: 1 }).catch(() => null);
-    securityToday = page ? { total: page.total, stub: Boolean(page.stub) } : null;
+    securityToday = page ? { total: page.total } : null;
     const badge = $("nav-security");
-    badge.hidden = !(securityToday && !securityToday.stub && securityToday.total);
+    badge.hidden = !(securityToday && securityToday.total);
     if (!badge.hidden) badge.textContent = n(securityToday.total);
   }
 
@@ -99,7 +104,7 @@
   const seen = new Set();
   function chatLine(m) {
     const li = el("li", m.bot ? "bot" : "");
-    const name = m.bot ? "DiluxOne FM" : m.author;
+    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
@@ -202,12 +207,30 @@
       draftWindows = s.brain.schedule.windows.map((w) => ({ ...w, days: [...w.days] }));
       renderWindows();
     }
-    selectValue("round-seconds", s.rounds.roundSeconds);
-    selectValue("max-per-hour", s.rounds.maxPerHour);
+    renderRounds(s.rounds);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
+  }
+  // Rondas: the normal interval, the shortest one, adapting to the traffic, early rounds and the hourly cap
+  // (null: automatic, 3600 / the shortest interval).
+  function renderRounds(r) {
+    selectValue("round-seconds", r.roundSeconds);
+    if (r.minSeconds !== undefined) selectValue("min-seconds", r.minSeconds);
+    // The shortest interval can never be longer than the normal one.
+    for (const o of $("min-seconds").options) o.disabled = Number(o.value) > r.roundSeconds;
+    $("rounds-adaptive").checked = r.adaptive !== false;
+    $("rounds-early").checked = r.earlyRound !== false;
+    if (r.maxPerHour === null) $("max-per-hour").value = "auto";
+    else selectValue("max-per-hour", r.maxPerHour);
+    const auto = Math.floor(3600 / (r.minSeconds || r.roundSeconds));
+    $("max-per-hour-note").textContent =
+      r.maxPerHour === null ? `Automático: hasta ${n(auto)} rondas por hora (una cada "lo más seguido").` : "A mano: pasado el tope, las rondas se saltean hasta la hora siguiente.";
+    renderPace();
+  }
+  function renderPace() {
+    $("pace-now").textContent = app.state.pace ? `Ahora: ${app.paceLine(app.state.pace)}` : "";
   }
   function renderUsageToday() {
     const t = app.state.usage && app.state.usage.today;
@@ -250,31 +273,40 @@
       if (res && res.settings) ui.toast("Horario guardado");
     });
     $("round-seconds").addEventListener("change", (e) => api.settings({ rounds: { roundSeconds: Number(e.target.value) } }));
-    $("max-per-hour").addEventListener("change", (e) => api.settings({ rounds: { maxPerHour: Number(e.target.value) } }));
+    $("min-seconds").addEventListener("change", (e) => api.settings({ rounds: { minSeconds: Number(e.target.value) } }));
+    $("rounds-adaptive").addEventListener("change", (e) => api.settings({ rounds: { adaptive: e.target.checked } }));
+    $("rounds-early").addEventListener("change", (e) => api.settings({ rounds: { earlyRound: e.target.checked } }));
+    $("max-per-hour").addEventListener("change", (e) => api.settings({ rounds: { maxPerHour: e.target.value === "auto" ? null : Number(e.target.value) } }));
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
     setupAccount();
   }
 
   // ---- Claude › Cuenta ----------------------------------------------------------------------------------
   const BILLING = { subscription: "Tu suscripción", api: "API (pago por uso)" };
+  const ENGINES = {
+    "claude-code": ["Claude Code", "La radio llama a Claude con Claude Code (claude -p). Se paga con tu suscripción (solo en desarrollo) o con la clave de la API."],
+    api: ["API directa", "La radio llama a la API de Anthropic sin pasar por Claude Code: menos tokens por ronda. Siempre se paga con la clave de la API."],
+  };
   let accountState = null;
   let pendingBilling = null;
   function renderAccount() {
     const a = accountState;
     if (!a) return;
-    // Production offers only the API: Anthropic's terms ask for it for public services.
-    const production = !app.state.dev;
-    document.querySelector('[data-billing="subscription"]').hidden = production;
-    $("account-why").hidden = !production;
+    // Only what the server allows: production (and the api engine) pay by API, as Anthropic's terms ask for
+    // public services.
+    const allowed = a.allowed || ["api"];
+    for (const b of document.querySelectorAll("[data-billing]")) b.hidden = !allowed.includes(b.dataset.billing) && b.dataset.billing !== a.billing;
+    $("account-why").hidden = allowed.includes("subscription");
+    const [engine, explain] = ENGINES[a.engine] || [a.engine, ""];
+    $("account-engine").replaceChildren(el("b", "", `Motor: ${engine}. `), document.createTextNode(explain));
     $("account-now").textContent = `En uso: ${BILLING[a.billing]}`;
     $("account-now").className = "badge ok";
     for (const b of document.querySelectorAll("[data-billing]")) b.setAttribute("aria-checked", String(b.dataset.billing === a.billing));
     for (const span of document.querySelectorAll("[data-cred]")) {
       const c = a.credentials[span.dataset.cred];
-      span.className = `cred ${c.present === true ? "ok" : c.present === false ? "missing" : ""}`;
-      span.textContent = c.present === true ? `✔ ${c.name} cargada` : c.present === false ? `✖ Falta ${c.name}` : `${c.name}: sin datos todavía`;
+      span.className = `cred ${c.present ? "ok" : "missing"}`;
+      span.textContent = c.present ? `✔ ${c.name} cargada` : `✖ Falta ${c.name}`;
     }
-    $("account-note").textContent = a.stub ? "Vista previa: el cambio de cuenta se habilita cuando el servidor tenga la API de cuenta." : "";
   }
   function setupAccount() {
     for (const b of document.querySelectorAll("[data-billing]")) {
@@ -303,12 +335,17 @@
       $("account-confirm").hidden = true;
       if (res.error) return;
       ui.toast(`Cuenta: ${BILLING[pendingBilling]}`);
-      accountState = await api.account(app.state.config.mode);
+      accountState = res;
       renderAccount();
     });
   }
   async function loadAccount() {
-    accountState = await api.account(app.state.config.mode).catch(() => null);
+    try {
+      accountState = await api.account();
+      $("account-note").textContent = "";
+    } catch (err) {
+      $("account-note").textContent = errorText(err);
+    }
     renderAccount();
   }
 
@@ -328,30 +365,89 @@
         ui.toast("Moderación guardada");
       }
     });
-    $("strikes").replaceChildren(el("p", "muted", "Quién recibió advertencias por intentar manipular a Claude o mandar spam. Aparecen acá cuando el servidor tenga el registro de seguridad."));
+  }
+  // Today's strikes (harm, insults or threats, sexual content) by author; the third in a day blocks the author.
+  async function loadStrikes() {
+    const t = ui.today();
+    const box = $("strikes");
+    let data;
+    try {
+      data = await api.security({ from: t, to: t, type: STRIKES, pageSize: 500 });
+    } catch (err) {
+      box.replaceChildren(el("p", "muted", errorText(err)));
+      return;
+    }
+    const by = new Map();
+    for (const e of data.items) {
+      if (!e.actor) continue;
+      const row = by.get(e.actor) || { actor: e.actor, strikes: 0, blocked: false, last: e.at };
+      if (e.type === "auto_block") row.blocked = true;
+      else row.strikes += 1;
+      row.last = Math.max(row.last, e.at);
+      by.set(e.actor, row);
+    }
+    const intro = el("p", "muted", "Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. A la tercera en el día, el autor queda bloqueado solo.");
+    const holder = el("div");
+    ui.table(holder, {
+      caption: "Advertencias de hoy",
+      columns: [
+        { label: "Autor", value: (r) => r.actor, nowrap: true },
+        { label: "Advertencias", value: (r) => n(r.strikes), num: true },
+        { label: "Estado", value: (r) => el("span", r.blocked ? "badge danger" : "badge warn", r.blocked ? "Bloqueado" : "Advertido") },
+        { label: "Última", value: (r) => ui.clockTime(r.last), nowrap: true },
+      ],
+      rows: [...by.values()].sort((a, b) => b.strikes - a.strikes),
+      empty: "Nadie recibió advertencias hoy.",
+    });
+    box.replaceChildren(intro, holder);
   }
 
   // ---- Seguridad -----------------------------------------------------------------------------------------
   let securityPage = 1;
+  const severityBadge = (sev) => el("span", (SEVERITY[sev] || [, "badge"])[1], (SEVERITY[sev] || [sev])[0]);
   const securityParams = () => ({ from: $("sec-from").value, to: $("sec-to").value, type: $("sec-type").value, severity: $("sec-severity").value, q: $("sec-q").value.trim() });
+  // The type filter lists what the server knows (GET /api/security answers its types with their labels).
+  function fillTypes(types) {
+    const select = $("sec-type");
+    if (select.options.length > 1 || !types) return;
+    for (const [type, t] of Object.entries(types).sort((x, y) => x[1].label.localeCompare(y[1].label, "es"))) {
+      const o = el("option", "", t.label);
+      o.value = type;
+      select.append(o);
+    }
+  }
   async function loadSecurity(page = 1) {
     securityPage = page;
-    const data = await api.security({ ...securityParams(), page });
-    $("security-note").textContent = data.stub ? "Vista previa: el registro de seguridad aparece cuando el servidor tenga la API (GET /api/security)." : "";
+    let data;
+    try {
+      data = await api.security({ ...securityParams(), page });
+    } catch (err) {
+      $("security-note").textContent = errorText(err);
+      return;
+    }
+    $("security-note").textContent = `Del ${ui.dayLabel(data.from)} al ${ui.dayLabel(data.to)}, lo más nuevo primero. Se guarda 30 días como máximo.`;
+    fillTypes(data.types);
     ui.table($("security-table"), {
       caption: "Registro de seguridad",
       columns: [
         { label: "Fecha y hora", value: (r) => ui.dateTime(r.at), nowrap: true },
-        { label: "Gravedad", value: (r) => el("span", (SEVERITY[r.severity] || [, "badge"])[1], (SEVERITY[r.severity] || [r.severity])[0]) },
-        { label: "Tipo", value: (r) => SECURITY_TYPES[r.type] || r.type, nowrap: true },
-        { label: "Quién", value: (r) => r.actor, nowrap: true },
-        { label: "Qué pasó", value: (r) => r.message, width: "280px" },
+        { label: "Gravedad", value: (r) => severityBadge(r.severity) },
+        { label: "Tipo", value: (r) => r.label || r.type, width: "180px" },
+        { label: "Quién", value: (r) => r.actor || "—", nowrap: true },
+        { label: "Qué pasó", value: (r) => r.message, width: "260px" },
       ],
       rows: data.items,
-      empty: data.stub ? "Todavía no hay registro de seguridad." : "Nada en este período.",
-      onRow: (r) => ui.drawer("Evento de seguridad", [kvList([["Fecha y hora", ui.dateTime(r.at)], ["Gravedad", (SEVERITY[r.severity] || [r.severity])[0]], ["Tipo", SECURITY_TYPES[r.type] || r.type], ["Quién", r.actor]]), el("p", "", r.message), el("h3", "", "Detalle"), code(r.details)]),
+      empty: "Nada en este período.",
+      onRow: (r) =>
+        ui.drawer("Evento de seguridad", [
+          kvList([["Fecha y hora", r.time || ui.dateTime(r.at)], ["Gravedad", (SEVERITY[r.severity] || [r.severity])[0]], ["Tipo", r.label || r.type], ["Quién", r.actor]]),
+          el("h3", "", "Qué pasó"),
+          el("p", "", r.message),
+          el("h3", "", "Detalle"),
+          code(r.details),
+        ]),
       page,
-      pageSize: data.pageSize || api.PAGE_SIZE,
+      pageSize: data.pageSize,
       total: data.total,
       onPage: loadSecurity,
     });
@@ -364,21 +460,17 @@
       e.preventDefault();
       loadSecurity(1);
     });
-    $("security-csv").addEventListener("click", () => {
-      const a = el("a");
-      a.href = api.securityCsv(securityParams());
-      a.download = `seguridad-${$("sec-from").value}-${$("sec-to").value}.csv`;
-      a.click();
-    });
+    $("security-csv").addEventListener("click", () => api.download(api.securityCsv(securityParams())));
   }
 
   // ---- Registros -----------------------------------------------------------------------------------------
   function outcome(r) {
+    if (r.summary) return r.summary;
     if (r.skipped === "no-requests") return "Sin pedidos válidos: no se llamó a Claude";
     if (r.skipped === "hourly-cap") return "Tope de rondas por hora";
     if (r.skipped === "brain-off") return "Claude apagado: no se lo llamó";
     if (r.errors && r.errors.length) return `Descartada: ${r.errors.join("; ")}`;
-    return r.screen || "—";
+    return r.screen || (r.decision && r.decision.screen) || "—";
   }
   const kvList = (rows) => {
     const kv = el("dl", "kv");
@@ -400,30 +492,38 @@
       el("h3", "", "Resultado"),
       el("p", "", outcome(r)),
     ];
-    if (r.chatReply) nodes.push(el("h3", "", "El bot escribió en el chat"), el("p", "", r.chatReply));
-    const groups = (r.decision && r.decision.groups) || [];
+    const groups = r.groups || [];
     if (groups.length) {
       const list = el("ul", "groups");
       for (const g of groups) {
         const li = el("li");
-        li.append(el("span", g.applied ? "applied" : "", `${g.applied ? "✔ " : ""}${g.request}${g.note ? ` — ${g.note}` : ""}`), el("span", "muted", `${g.votes} voto${g.votes === 1 ? "" : "s"}`));
+        li.append(el("span", g.applied ? "applied" : "", `${g.applied ? "✔ " : ""}${g.label}`), el("span", "muted", `${g.votes} voto${g.votes === 1 ? "" : "s"}`));
         list.append(li);
       }
       nodes.push(el("h3", "", "Lo que pidió el público, agrupado"), list);
     }
-    if (r.dropped && r.dropped.length) {
-      const counts = {};
-      for (const d of r.dropped) counts[d.reason] = (counts[d.reason] || 0) + 1;
-      nodes.push(el("h3", "", "Filtrados"), el("p", "", Object.entries(counts).map(([k, v]) => `${v} ${REASONS[k] || k}`).join(" · ")));
-    }
-    nodes.push(el("h3", "", "Lo que recibió Claude"), code(r.input), el("h3", "", "Lo que decidió Claude"), code(r.decision));
+    const filtered = Object.entries(r.filteredBy || {}).filter(([, v]) => v);
+    if (filtered.length) nodes.push(el("h3", "", "Filtrados"), el("p", "", filtered.map(([k, v]) => `${v} ${REASONS[k] || k}`).join(" · ")));
+    nodes.push(
+      el("h3", "", "Lo que decidió Claude"),
+      code(r.decision),
+      el("h3", "", "Lo que recibió Claude y lo que escribió el bot"),
+      el("p", "muted", "No se guardan: tienen textos del chat y nombres de YouTube. Arriba están los pedidos ya resumidos, sin nombres."),
+    );
+    if (r.errors && r.errors.length) nodes.push(el("h3", "", "Errores"), el("p", "", r.errors.join("; ")));
     ui.drawer(r.round ? `Ronda ${r.round}` : "Ronda salteada", nodes);
   }
   let roundsPage = 1;
   async function loadRounds(page = 1) {
     roundsPage = page;
-    const data = await api.rounds({ from: $("rnd-from").value, to: $("rnd-to").value, outcome: $("rnd-outcome").value, q: $("rnd-q").value.trim(), page });
-    $("rounds-note").textContent = data.stub ? "Vista previa: muestra las rondas desde que abriste esta página. El historial completo llega con la API (GET /api/rounds)." : "";
+    let data;
+    try {
+      data = await api.rounds({ from: $("rnd-from").value, to: $("rnd-to").value, outcome: $("rnd-outcome").value, q: $("rnd-q").value.trim(), page });
+    } catch (err) {
+      $("rounds-note").textContent = errorText(err);
+      return;
+    }
+    $("rounds-note").textContent = `Del ${ui.dayLabel(data.from)} al ${ui.dayLabel(data.to)}, lo más nuevo primero.`;
     ui.table($("rounds-table"), {
       caption: "Historial de rondas",
       columns: [
@@ -441,7 +541,7 @@
       empty: "No hay rondas en este período.",
       onRow: roundDrawer,
       page,
-      pageSize: data.pageSize || api.PAGE_SIZE,
+      pageSize: data.pageSize,
       total: data.total,
       onPage: loadRounds,
     });
@@ -509,10 +609,15 @@
     return card;
   }
   async function loadStats(range) {
-    statsData = await api.stats(range);
+    try {
+      statsData = await api.stats(range);
+    } catch (err) {
+      $("stats-note").textContent = errorText(err);
+      return;
+    }
     const d = statsData;
     const t = d.totals;
-    $("stats-note").textContent = d.stub ? "Vista previa: con los últimos 7 días que guarda el proceso. Rangos más largos llegan con la API (GET /api/stats)." : "";
+    $("stats-note").textContent = "";
     const filters = Object.entries(sumObjects(d.days, "filteredBy")).filter(([, v]) => v).map(([k, v]) => `${v} ${REASONS[k] || k}`).join(", ");
     const read = (t.inputTokens || 0) + (t.cacheCreationTokens || 0) + (t.cacheReadTokens || 0);
     $("stats-cards").replaceChildren(
@@ -556,24 +661,21 @@
     });
   }
   const STATS_COLUMNS = [
-    { label: "Día", value: (d) => ui.dayLabel(d.date), nowrap: true, csv: (d) => d.date },
-    { label: "Mensajes", value: (d) => n(d.messages), num: true, csv: (d) => d.messages },
-    { label: "Personas", value: (d) => n(d.authors), num: true, csv: (d) => d.authors },
-    { label: "Filtrados", value: (d) => n(d.filtered), num: true, csv: (d) => d.filtered },
-    { label: "Rondas", value: (d) => n(d.rounds), num: true, csv: (d) => d.rounds },
-    { label: "Claude prendido (min)", value: (d) => n(d.brainOnMinutes), num: true, csv: (d) => d.brainOnMinutes },
-    { label: "Autopiloto (min)", value: (d) => n(d.autopilotMinutes), num: true, csv: (d) => d.autopilotMinutes },
-    { label: "Visitas", value: (d) => n(d.visitsDone), num: true, csv: (d) => d.visitsDone },
-    { label: "En pantalla", value: (d) => n((d.greetingsShown || 0) + d.shownOnScreen), num: true, csv: (d) => (d.greetingsShown || 0) + d.shownOnScreen },
-    { label: "Equivale a", value: (d) => usd(d.costUsd), num: true, csv: (d) => d.costUsd },
+    { label: "Día", value: (d) => ui.dayLabel(d.date), nowrap: true },
+    { label: "Mensajes", value: (d) => n(d.messages), num: true },
+    { label: "Personas", value: (d) => n(d.authors), num: true },
+    { label: "Filtrados", value: (d) => n(d.filtered), num: true },
+    { label: "Rondas", value: (d) => n(d.rounds), num: true },
+    { label: "Claude prendido (min)", value: (d) => n(d.brainOnMinutes), num: true },
+    { label: "Autopiloto (min)", value: (d) => n(d.autopilotMinutes), num: true },
+    { label: "Visitas", value: (d) => n(d.visitsDone), num: true },
+    { label: "En pantalla", value: (d) => n((d.greetingsShown || 0) + d.shownOnScreen), num: true },
+    { label: "Seguridad", value: (d) => n(d.security ? d.security.total : 0), num: true },
   ];
   function setupStats() {
     const picker = ui.rangePicker({ presets: $("stats-presets"), from: $("stats-from"), to: $("stats-to"), onChange: loadStats });
     setupStats.picker = picker;
-    $("stats-csv").addEventListener("click", () => {
-      const r = picker.get();
-      api.csvOrLocal(api.statsCsv(r), `resumen-${r.from}-${r.to}.csv`, STATS_COLUMNS.map((c) => c.label), () => (statsData ? statsData.days.map((d) => STATS_COLUMNS.map((c) => c.csv(d))) : []));
-    });
+    $("stats-csv").addEventListener("click", () => api.download(api.statsCsv(picker.get())));
   }
 
   // ---- Costos --------------------------------------------------------------------------------------------
@@ -583,13 +685,14 @@
     if (by === "day") return days;
     const months = new Map();
     for (const d of days) {
-      const m = months.get(monthOf(d.date)) || { date: monthOf(d.date), claude: { rounds_usd: 0, composer_usd: 0, tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 }, equivalent_usd: 0, limit_warnings: 0 }, infra_usd: 0, total_usd: 0, hours_on_air: 0 };
+      const m = months.get(monthOf(d.date)) || { date: monthOf(d.date), claude: { rounds_usd: 0, composer_usd: 0, tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 }, equivalent_usd: 0, limit_warnings: 0 }, infra_usd: 0, infra_source: "entered", total_usd: 0, hours_on_air: 0 };
       m.claude.rounds_usd += d.claude.rounds_usd;
       m.claude.composer_usd += d.claude.composer_usd;
       for (const k of Object.keys(m.claude.tokens)) m.claude.tokens[k] += d.claude.tokens[k] || 0;
       m.claude.equivalent_usd += d.claude.equivalent_usd;
       m.claude.limit_warnings += d.claude.limit_warnings;
       m.infra_usd += d.infra_usd;
+      if (d.infra_source === "estimated") m.infra_source = "estimated";
       m.total_usd += d.total_usd;
       m.hours_on_air += d.hours_on_air || 0;
       months.set(m.date, m);
@@ -624,14 +727,14 @@
     return box;
   }
   const COST_COLUMNS = [
-    { label: "Período", value: (d) => (d.date.length === 7 ? ui.monthLabel(d.date) : ui.dayLabel(d.date)), nowrap: true, csv: (d) => d.date },
-    { label: "Rondas", value: (d) => usd(d.claude.rounds_usd), num: true, csv: (d) => d.claude.rounds_usd },
-    { label: "Música", value: (d) => usd(d.claude.composer_usd), num: true, csv: (d) => d.claude.composer_usd },
-    { label: "Tokens leídos / escritos", value: (d) => `${n(d.claude.tokens.in + d.claude.tokens.cache_read + d.claude.tokens.cache_write)} / ${n(d.claude.tokens.out)}`, num: true, csv: (d) => `${d.claude.tokens.in + d.claude.tokens.cache_read + d.claude.tokens.cache_write}/${d.claude.tokens.out}` },
-    { label: "Equivale a (API)", value: (d) => usd(d.claude.equivalent_usd), num: true, csv: (d) => d.claude.equivalent_usd },
-    { label: "Avisos de límite", value: (d) => n(d.claude.limit_warnings), num: true, csv: (d) => d.claude.limit_warnings },
-    { label: "Infraestructura", value: (d) => usd(d.infra_usd), num: true, csv: (d) => d.infra_usd },
-    { label: "Total", value: (d) => usd(d.total_usd), num: true, csv: (d) => d.total_usd },
+    { label: "Período", value: (d) => (d.date.length === 7 ? ui.monthLabel(d.date) : ui.dayLabel(d.date)), nowrap: true },
+    { label: "Rondas", value: (d) => usd(d.claude.rounds_usd), num: true },
+    { label: "Música", value: (d) => usd(d.claude.composer_usd), num: true },
+    { label: "Tokens leídos / escritos", value: (d) => `${n(d.claude.tokens.in + d.claude.tokens.cache_read + d.claude.tokens.cache_write)} / ${n(d.claude.tokens.out)}`, num: true },
+    { label: "Equivale a (API)", value: (d) => usd(d.claude.equivalent_usd), num: true },
+    { label: "Avisos de límite", value: (d) => n(d.claude.limit_warnings), num: true },
+    { label: "Infraestructura", value: (d) => `${usd(d.infra_usd)}${d.infra_source === "estimated" ? " (est.)" : ""}`, num: true },
+    { label: "Total", value: (d) => usd(d.total_usd), num: true },
   ];
   function costCard(title, value, detail) {
     const card = el("div", "card");
@@ -640,17 +743,25 @@
     return card;
   }
   async function loadCosts(range) {
-    costsData = await api.costs(range || setupCosts.picker.get());
+    let month;
+    try {
+      // The budgets are over the billable Claude cost of today and of this month, whatever range is on screen.
+      [costsData, month] = await Promise.all([api.costs(range || setupCosts.picker.get()), api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() })]);
+    } catch (err) {
+      $("costs-note").textContent = errorText(err);
+      return;
+    }
     const c = costsData;
-    $("costs-note").textContent = c.stub ? "Vista previa: solo el equivalente por API de Claude de los últimos 7 días. Los costos reales, la infraestructura y los presupuestos llegan con la API (GET /api/costs)." : "";
+    const estimated = c.days.some((d) => d.infra_source === "estimated");
+    $("costs-note").textContent = estimated ? "La infraestructura de los días sin cifras reales se estima por las horas al aire (est.)." : "";
     const sum = (f) => c.days.reduce((s, d) => s + f(d), 0);
     const claude = sum((d) => d.claude.rounds_usd + d.claude.composer_usd);
     const equivalent = sum((d) => d.claude.equivalent_usd);
     const warnings = sum((d) => d.claude.limit_warnings);
     const infra = sum((d) => d.infra_usd);
     const total = sum((d) => d.total_usd);
-    const hours = sum((d) => d.hours_on_air || 0) || c.hours_on_air || 0;
-    const subscription = (c.billing || (accountState && accountState.billing)) !== "api";
+    const hours = sum((d) => d.hours_on_air || 0);
+    const subscription = c.billing === "subscription";
     $("costs-cards").replaceChildren(
       costCard("Total del período", usd(total, 2), "Claude + infraestructura"),
       costCard("Claude", usd(claude, 2), `Rondas ${usd(sum((d) => d.claude.rounds_usd), 2)} · música ${usd(sum((d) => d.claude.composer_usd), 2)}`),
@@ -662,18 +773,18 @@
       costCard("Costo por hora al aire", hours ? usd(total / hours, 3) : "—", hours ? `${n(Math.round(hours))} horas al aire en el período` : "Sin horas al aire en el período"),
     );
     const b = c.budgets || {};
-    const todayRow = c.days.find((d) => d.date === ui.today());
-    $("costs-budgets").replaceChildren(meter("Hoy", todayRow ? todayRow.total_usd : 0, b.daily_usd), meter("Este mes", c.month_to_date_usd, b.monthly_usd));
+    const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
+    const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
+    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
     if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
     if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
     $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
-    for (const id of ["budget-daily", "budget-monthly", "budget-stop", "budget-save"]) $(id).disabled = Boolean(c.stub);
 
     const by = $("costs-group").value;
     const rows = groupCosts(c.days, by);
     $("costs-table-title").textContent = by === "month" ? "Mes por mes" : "Día por día";
     const byDate = new Map(rows.map((x) => [x.date, x]));
-    const keys = by === "month" ? rows.map((x) => x.date) : ui.daysBetween(c.from || range?.from || rows[0]?.date, c.to || range?.to || rows.at(-1)?.date);
+    const keys = by === "month" ? rows.map((x) => x.date) : ui.daysBetween(c.from, c.to);
     columns(
       $("costs-chart"),
       keys.filter(Boolean).map((k) => {
@@ -698,15 +809,13 @@
       ui.toast("Presupuesto guardado");
       loadCosts();
     });
-    $("costs-csv").addEventListener("click", () => {
-      const r = setupCosts.picker.get();
-      api.csvOrLocal(api.costsCsv(r), `costos-${r.from}-${r.to}.csv`, COST_COLUMNS.map((c) => c.label), () => (costsData ? groupCosts(costsData.days, $("costs-group").value).map((d) => COST_COLUMNS.map((c) => c.csv(d))) : []));
-    });
+    $("costs-csv").addEventListener("click", () => api.download(api.costsCsv(setupCosts.picker.get())));
   }
 
   // ---- Configuración -------------------------------------------------------------------------------------
   function renderConfig() {
     const c = app.state.config;
+    const st = app.state.settings;
     const kv = $("config-general");
     kv.replaceChildren();
     for (const [k, v] of [
@@ -714,12 +823,34 @@
       ["Puerto de la escena", c.scenePort],
       ["Puerto del WebSocket", c.wsPort],
       ["Zona horaria", "Argentina (UTC−3)"],
-      ["Ronda cada", `${app.state.settings.rounds.roundSeconds} s`],
+      ["Ronda cada (normal)", `${st.rounds.roundSeconds} s`],
     ]) kv.append(el("dt", "", k), el("dd", "", String(v)));
-    $("config-retention").replaceChildren(
-      el("p", "", "El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres."),
-      el("p", "muted", "Cuántos días se guardan las rondas y el registro de seguridad se configura acá cuando el servidor tenga el almacén de datos."),
-    );
+    for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
+      if (document.activeElement !== $(id)) $(id).value = st.retention[key];
+    }
+    const db = app.state.storage;
+    const dl = $("config-storage");
+    dl.replaceChildren();
+    const rows = db
+      ? [
+          ["Tamaño", `${ui.megabytes(db.bytes)}${db.over ? " (pasó el aviso)" : ""}`],
+          ["Aviso al pasar", `${n(db.warnMb)} MB`],
+          ["Última copia", db.lastBackup ? `${ui.dateTime(db.lastBackup.at)} · ${ui.megabytes(db.lastBackup.bytes)}` : "todavía ninguna"],
+        ]
+      : [["Estado", "—"]];
+    for (const [k, v] of rows) dl.append(el("dt", "", k), el("dd", "", v));
+  }
+  function setupConfig() {
+    $("retention-save").addEventListener("click", async () => {
+      const res = await api.settings({ retention: { roundsDays: Number($("ret-rounds").value), securityDays: Number($("ret-security").value), auditDays: Number($("ret-audit").value) } });
+      if (res && res.settings) ui.toast("Retención guardada: se aplica en la limpieza diaria");
+    });
+  }
+
+  // ---- Pedidos sin cubrir --------------------------------------------------------------------------------
+  // The slot for the understanding agent's page; it fills in with their API when it lands.
+  function renderPedidos() {
+    $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
   }
 
   // ---- pages ---------------------------------------------------------------------------------------------
@@ -734,11 +865,12 @@
       renderUsageToday();
       loadAccount();
     },
+    moderacion: loadStrikes,
+    pedidos: renderPedidos,
     seguridad: () => loadSecurity(securityPage),
     registros: () => loadRounds(roundsPage),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
     costos: () => {
-      if (!accountState) loadAccount();
       if (setupCosts.started) loadCosts();
       else {
         setupCosts.started = true;
@@ -756,7 +888,9 @@
     }
     // The monitor's scene runs only while the Monitor is on screen.
     const frame = $("monitor-scene");
-    if (page === "monitor" && !frame.src) frame.src = app.sceneUrl();
+    const url = app.sceneUrl();
+    $("monitor-no-scene").hidden = Boolean(url);
+    if (page === "monitor" && url && !frame.src) frame.src = url;
     if (page === "monitor") $("monitor-chat").scrollTop = $("monitor-chat").scrollHeight;
     if (page !== "monitor" && frame.src) frame.removeAttribute("src");
     if (page !== "inicio" && previewOn) {
@@ -775,6 +909,7 @@
     setupRounds();
     setupStats();
     setupCosts();
+    setupConfig();
     const chatInfo = app.state.health && app.state.health.chat;
     $("monitor-chat-source").textContent = chatInfo && chatInfo.source === "simulated" ? "emulado (laboratorio)" : "solo lectura";
 
@@ -801,7 +936,14 @@
       // Live: the first page of the records follows new rounds.
       if (current === "registros" && roundsPage === 1) loadRounds(1);
     });
-    app.on("state", () => current === "inicio" && renderHome());
+    app.on("state", () => {
+      if (current === "inicio") renderHome();
+      if (current === "configuracion") renderConfig();
+    });
+    app.on("pace", () => {
+      renderPace();
+      if (current === "inicio") renderHome();
+    });
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
       if (current === "inicio") {

@@ -10,7 +10,7 @@
 
   function create(doc, visible, api) {
     const node = doc.getElementById("panel");
-    if (!visible) return { sync() {} };
+    if (!visible) return { sync() {}, close() {} };
     node.hidden = false;
 
     const { catalog } = FM;
@@ -82,6 +82,12 @@
         controls.forEach((c) => c.sync());
         autopilotButton.setAttribute("aria-pressed", String(api.state.autopilotEnabled));
         status.textContent = `ws ${api.state.connected ? "connected" : "offline"} · mode ${api.state.mode}`;
+      },
+      // Production: the controller said so, so ?panel=1 means nothing. Gone, controls and all.
+      close() {
+        node.replaceChildren();
+        node.hidden = true;
+        this.sync = () => {};
       },
     };
   }
