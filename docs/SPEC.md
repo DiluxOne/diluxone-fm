@@ -113,7 +113,7 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "round", "round": 32, "scene": {...}, "music": {...}, "screen": "..." }
 { "type": "greetings", "items": [{ "author": "@lean", "text": "saludos desde Córdoba" }] }
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
-{ "type": "status", "mode": "normal" | "autopilot" }
+{ "type": "status", "mode": "normal" | "autopilot" | "off" }
 { "type": "next_round", "seconds": 180 }
 { "type": "weather", "temperature": 12, "description": "nublado" }
 ```
@@ -201,15 +201,38 @@ FM_WS_PORT=8081
 FM_SCENE_PORT=8080
 ```
 
-### 4.5 Dev center (`controller/simulate.ts`)
+### 4.5 Control center (`controller/control-server.ts`)
 
-`npm run dev` (same as `npm run simulate`) runs the scene, the real controller with the real brain, and a page on 127.0.0.1 laid out like a YouTube live page. Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s here (`ROUND_SECONDS`).
+One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
+
+- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached later through Cloudflare Tunnel + Access (the server's `authorize` hook is where the Access JWT check goes). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
+- **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the production tabs plus the emulation tabs, an emulated chat and the scene's activity feed. Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
+
+**Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
+
+| Setting | What it does |
+|---|---|
+| `brain.enabled` | The master switch. Off: no `claude -p` calls at all |
+| `brain.schedule` | Weekly windows in Argentina time (days 0 = Sunday … 6, `HH:MM` to `HH:MM` or `24:00`; a window whose end is not after its start crosses midnight and belongs to the day it starts) |
+| `brain.override` | `{ on, until }`: "prender 1 hora", "apagar 8 horas"; when it expires the schedule takes back |
+| `rounds` | `roundSeconds` (5–3600), `maxPerHour` (1–720), `repliesPerDay` (0–2000) |
+| `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
+| `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
+
+**Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
+
+**Usage meter** (`controller/usage.ts`): every `claude -p` JSON result carries `usage` and `total_cost_usd`; they are added up per Argentina day in `FM_DATA_DIR/stats/YYYY-MM-DD.json` with rounds, brain calls and errors, rounds skipped with Claude off, messages, greetings, filtered, shown on screen, tokens read and written, API-equivalent cost and latency. Only counts: no chat text is stored. Measured: a 2-message round reads about 5k tokens (half from cache) and writes about 1.4k (≈ US$ 0.0012 API-equivalent, 7 s); 300 messages, 7k and 2.3k (≈ US$ 0.0021, 11 s).
+
+**Tabs:** Estado (last round in detail and the history; in development also the activity feed) · Claude (switch, overrides, schedule editor, round settings, today's usage; in development also "Simular caída de Claude") · En pantalla · Moderación · Resumen (the last 7 days). Development adds, after "Emular": Audiencia · Estelita · Playa y vida · Hora y clima · Música.
+
+The development mode, in detail:
 
 - **Chat (right column):** only what YouTube would show: viewers' messages and the bot's one reply per round, plus a box to write as anyone. No debug in it.
-- **Round status (under the video, always visible):** next round countdown, normal/autopilot, "Ronda ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the audience emulator, the controller (`controller.reset()`: a new round runner from round 1, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, the initial settings, real weather) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, the autopilot's choice for the hour). Only the dev center calls it.
-- **Settings in tabs** (Audiencia · Claude y rondas · Estelita · Playa y vida · Hora y clima · Música), one at a time so the page fits a laptop screen; keyboard accessible, and the last tab is remembered.
+- **Round status (under the video, always visible):** next round countdown, badges for Claude on/off and why, autopilot, and who controls Estelita, the music and the clock; "Ronda ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the activity feed, the audience emulator, the controller (`controller.reset()`: a new round runner from round 1, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, real weather; the control center's settings are kept) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, nothing held by hand, the autopilot's choice for the hour). Under it, one line with the latest activity.
+- **Feedback on every control:** each button says what it does and where it shows, shows a short busy state ("Ladrar…", "Entrando…"), and a toast confirms it. The scene reports back, only in dev mode, `{ "type": "activity", "kind", "text" }` lines from `scene/activity.js` ("Pasa un perro suelto (labrador) →", "Una persona acaricia a Estelita", "Estelita ladró", "Estelita está dormida: no ladra") and `{ "type": "scene_state", ... }` with who controls what; the controller validates them (`controller/scene-report.ts`) and the page shows them in the activity feed and the badges.
+- **Manual or automatic:** an Estelita state or music chosen in the dev center holds "a mano": neither the rounds nor the autopilot override it until "Automático" (the `estelita_state` command with `"auto"`, the `music` command with `auto: true`). The clock shows whether it is real or forced. Production offers none of this.
 - **Emular audiencia:** fake viewers writing in the chat, generated by `simulator/traffic.js` (seeded) and posted by `controller/crowd.ts`: number of viewers (1–2000), one batch (everyone writes once) or a stream (messages per minute for some minutes, or until stopped), the mix of what they write (music requests, Estelita/beach requests, questions, chatter and greetings, spam with links, manipulation attempts), languages (es/en/pt) and opinion (most agree, split, exact tie cumbia vs reggae). Presets fill the form ("Tarde tranquila", "Hora pico", "Viral", "Ataque de spam", "Empate cumbia vs reggae", "Todos preguntan"); live counters show messages sent, per minute and distinct authors.
-- **Claude y rondas:** round length and hourly cap (`controller.configure`), "Simular caída de Claude" (the brain fails on purpose; after 3 rounds the autopilot takes over), the last round (grouped requests, filtered messages with their reason, what Claude received and decided, its duration) and the round history.
+- **Simular caída de Claude** (Claude tab): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
 - **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), a forced weather or the real one (`controller.setWeather`), genre, vibe, BPM, next track and mute.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The scene accepts them only in dev mode (inside the dev center's iframe or with `?panel=1`) and validates them like every other message; `scene/messages.js` never accepts the `dev` type, so on air (Chromium kiosk, top-level page, no params) they are dropped. The production controller never sends them.
@@ -262,11 +285,13 @@ claude -p \
 }
 ```
 
+The input also carries `"on_screen": ["kind", "dedication"]`: the categories of viewer messages the brain may pick for the screen, as enabled in the control center (an empty list means none).
+
 `messages` is already summarized by `controller/audience.ts`: one item per distinct request with its votes (`authors`) and up to 3 `sample_authors`, at most 50 items, questions always kept. `audience` counts the different authors and the messages of the round (greetings and filtered messages excluded from the vote).
 
 ### 6.2 Output (`schema/round.schema.json`)
 
-See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null).
+See the file. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue.
 
 ### 6.3 Round rules (the brain applies them and the controller checks them)
 
