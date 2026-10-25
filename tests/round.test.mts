@@ -325,3 +325,30 @@ test("a crowd of 1000 costs one brain call with a short summary", async () => {
   assert.ok((report.decideMs ?? 999) < 200, "headroom for a busy test machine; ~10 ms alone");
   assert.equal(inputs[0].decided.changes.length, 2);
 });
+
+test("a lone greeting to everyone is a greeting, not a request", async () => {
+  const { runner, sent, inputs } = setup();
+  runner.receive(msg("@saludador", "hola a todos!"));
+  const report = await runner.runRound();
+  assert.deepEqual(report.accepted, []);
+  assert.equal(report.greetings.length, 1);
+  assert.equal(report.skipped, "no-requests");
+  assert.equal(inputs.length, 0);
+  assert.deepEqual((sent.find((m) => m.type === "greetings") as any).items, [{ author: "@saludador", text: "hola a todos!" }]);
+});
+
+test("a question gets the what-can-I-ask answer even when the brain leaves the reply empty", async () => {
+  const { runner, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { chat_reply: null }), durationMs: 5 }));
+  runner.receive(msg("@curioso", "¿qué puedo pedir?"));
+  await runner.runRound();
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /Podés pedir música/);
+  assert.ok(replies[0].length <= 200);
+});
+
+test("the question answer is the fallback when the brain is down", async () => {
+  const { runner, replies } = setup(() => ({ ok: false, error: "down", durationMs: 5 }) as any);
+  runner.receive(msg("@curioso", "¿qué música hay?"));
+  await runner.runRound();
+  assert.match(replies[0] || "", /Podés pedir música/);
+});

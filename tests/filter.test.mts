@@ -82,3 +82,11 @@ test("recognizes greetings", () => {
     assert.ok(!isGreeting(t), t);
   }
 });
+
+test("plain greetings to the room are greetings; anything asking for something is not", async () => {
+  const { isGreeting } = await import("../controller/filter.ts");
+  const greetings = ["hola a todos!", "Hola, buenas tardes gente", "buenas!", "hello everyone"];
+  for (const t of [...greetings, "hola a todos, quiero jugar con Estelita", "hola poné cumbia", "hola qué música hay"]) {
+    assert.equal(isGreeting(t), greetings.includes(t), t);
+  }
+});
