@@ -139,6 +139,8 @@
       badges.append(el("span", m.manual ? "badge hand" : "badge", m.manual ? `Música: a mano · ${tune}` : `Música: automática · ${tune}`));
       if (sc.clock.forced) badges.append(el("span", "badge hand", `Reloj: a mano${sc.clock.hour !== null ? ` · ${hourLabel(sc.clock.hour)}` : ""}`));
     }
+    if (s.weather) badges.append(el("span", "badge hand", `Clima: simulado · ${s.weather.description}`));
+    renderWeather();
     if (s.brainDown) badges.append(el("span", "badge danger", "Claude caído (simulado)"));
     if (crowdRunning) badges.append(el("span", "badge info", "Audiencia emulada en curso"));
     const down = $("brain-down");
@@ -345,6 +347,16 @@
     );
     renderStatus();
   }
+  function renderWeather() {
+    const w = app.state.weather;
+    renderWho(
+      "weather",
+      Boolean(w),
+      w
+        ? `Simulado: ${w.description}, ${w.temperature} °C. La escena y las respuestas del bot usan este clima hasta que toques Real (Mar de Ajó).`
+        : "Real: el clima de Mar de Ajó ahora. Si elegís un ejemplo o tocás cualquier campo, pasa a simulado al instante.",
+    );
+  }
   function renderVisits() {
     const line = app.state.visits;
     if (!line) return;
@@ -437,9 +449,18 @@
     $("clear").addEventListener("click", () => dev({ command: "life_clear" }));
   }
   function setupTime(c) {
+    // A moment of the day moves the radio's clock there, so the sky, the light and the bot's replies agree
+    // (the rounds keep the period "auto": they would undo a period forced on the scene alone).
+    const TIME_HOURS = { day: 13, dusk: 19.5, night: 23 };
     for (const t of c.catalog.timesOfDay) {
       const b = ui.button(TIME_LABELS[t] || t, () => {
-        dev({ command: "scene", time_of_day: t });
+        const hour = TIME_HOURS[t];
+        if (hour === undefined) dev({ command: "clock", hour: null, speed: 1 });
+        else {
+          $("hour").value = String(hour);
+          $("hour").dispatchEvent(new Event("input"));
+          dev({ command: "clock", hour, speed: 1 });
+        }
         ui.press($("times"), b);
         ui.toast(`Momento del día: ${(TIME_LABELS[t] || t).toLowerCase()}`);
       }, { className: "btn sm" });
@@ -458,22 +479,56 @@
       }
     });
     for (const d of c.weatherDescriptions) $("sky").append(el("option", "", d));
+    // Choosing the sky's words moves the fields that draw it: "niebla" is fog on screen, not only a label.
+    const SKY_FIELDS = {
+      despejado: { cloud: 5, rain: 0, vis: 40, storm: false },
+      "mayormente despejado": { cloud: 20, rain: 0, vis: 40, storm: false },
+      "parcialmente nublado": { cloud: 50, rain: 0, vis: 30, storm: false },
+      nublado: { cloud: 95, rain: 0, vis: 20, storm: false },
+      niebla: { cloud: 100, rain: 0, vis: 0.4, storm: false },
+      llovizna: { cloud: 100, rain: 0.3, vis: 8, storm: false },
+      lluvia: { cloud: 100, rain: 3, vis: 6, storm: false },
+      chaparrones: { cloud: 90, rain: 5, vis: 6, storm: false },
+      tormenta: { cloud: 100, rain: 6, vis: 3, storm: true },
+    };
+    $("sky").addEventListener("change", () => {
+      const f = SKY_FIELDS[$("sky").value];
+      if (!f) return;
+      for (const [id, v] of [["w-cloud", f.cloud], ["w-rain", f.rain], ["w-vis", f.vis]]) {
+        $(id).value = String(v);
+        $(id).dispatchEvent(new Event("input"));
+      }
+      $("w-storm").checked = f.storm;
+    });
     range($("w-cloud"), $("w-cloud-out"), [0, 100], 5, (v) => `${v}%`)();
     range($("w-rain"), $("w-rain-out"), [0, 10], 0.1, (v) => (v > 0 ? `${v} mm` : "sin lluvia"))();
     range($("w-wind"), $("w-wind-out"), [0, 90], 1, (v) => `${v} km/h`)();
     range($("w-vis"), $("w-vis-out"), [0.2, 40], 0.2, (v) => `${v} km`)();
     const MOON = (v) => (v < 0.03 || v > 0.97 ? "nueva" : Math.abs(v - 0.5) < 0.03 ? "llena" : v < 0.5 ? "creciente" : "menguante");
     range($("w-moon"), $("w-moon-out"), [0, 1], 0.01, MOON)();
+    // Any choice simulates at once: it switches to "Simulado" (badge and toast) and holds until "Real".
+    function simulate(body, said) {
+      app.state.weather = { description: said, temperature: body.temperature ?? (c.weatherPresets[body.preset] || {}).temperature };
+      renderStatus();
+      api.post("/api/weather", body);
+      ui.toast(`Clima simulado: ${said}. Queda así hasta que toques Real (Mar de Ajó)`);
+    }
     // Presets: a complete simulated reading; "Noche de luna llena" also moves the radio's clock to the night.
     for (const [id, p] of Object.entries(c.weatherPresets || {})) {
       const b = ui.button(p.label, () => {
-        api.post("/api/weather", { preset: id });
-        if (typeof p.hour === "number") dev({ command: "clock", hour: p.hour, speed: 1 });
-        ui.toast(`Clima simulado: ${p.label.toLowerCase()}. Tocá "Real" para volver al de Mar de Ajó`);
+        simulate({ preset: id }, p.label.toLowerCase());
+        if (typeof p.hour === "number") {
+          $("hour").value = String(p.hour);
+          $("hour").dispatchEvent(new Event("input"));
+          dev({ command: "clock", hour: p.hour, speed: 1 });
+        }
       }, { className: "btn sm" });
+      b.dataset.preset = id;
       $("weather-presets").append(b);
     }
-    $("weather-apply").addEventListener("click", () => {
+    // Sunrise and sunset go only once touched: otherwise the simulation keeps today's real ones.
+    let sunTouched = false;
+    function simulateHand() {
       const rain = Number($("w-rain").value);
       const cloud = Number($("w-cloud").value);
       // Storm, rain and fog name the sky themselves (WMO code and its words); otherwise the chosen words go.
@@ -488,15 +543,24 @@
         wind: { speed: Number($("w-wind").value), direction: Number($("w-dir").value), gusts: Math.round(Number($("w-wind").value) * 1.5) },
         visibility: Math.round(Number($("w-vis").value) * 1000),
         moon: Number($("w-moon").value),
-        sunrise: $("w-sunrise").value,
-        sunset: $("w-sunset").value,
+        ...(sunTouched && { sunrise: $("w-sunrise").value, sunset: $("w-sunset").value }),
       };
-      api.post("/api/weather", reading);
-      ui.toast(`Clima simulado: ${reading.temperature} °C, ${reading.description}`);
-    });
-    $("weather-real").addEventListener("click", () => {
-      api.post("/api/weather", { real: true });
-      ui.toast("Clima real de Mar de Ajó");
+      simulate(reading, `${reading.description}, ${reading.temperature} °C`);
+    }
+    for (const id of ["temperature", "sky", "w-cloud", "w-rain", "w-wind", "w-dir", "w-vis", "w-moon", "w-storm", "w-sunrise", "w-sunset"]) {
+      $(id).addEventListener("change", () => {
+        if (id === "w-sunrise" || id === "w-sunset") sunTouched = true;
+        simulateHand();
+      });
+    }
+    onWho("weather", (toManual) => {
+      if (toManual) simulateHand();
+      else {
+        app.state.weather = null;
+        renderStatus();
+        api.post("/api/weather", { real: true });
+        ui.toast("Clima real de Mar de Ajó");
+      }
     });
   }
   // The engine's bpm and, when the genre counts another beat, the real tempo: "66 BPM (♩ = 132)".
