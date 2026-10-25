@@ -1,0 +1,205 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const same = require("node:assert").deepEqual; // what the page parses has the page's own prototypes
+const { openSimulator, settle } = require("./helpers/simulator-page");
+
+const SETTINGS = { brain: { schedule: { enabled: false } } };
+const CONFIG = { mode: "development", scenePort: 8081, wsPort: 8082, usage: { today: { costUsd: 1 } }, settings: SETTINGS, brain: { on: true }, pace: { seconds: 60 }, next: 0 };
+
+// The two views are other files; the shell is tested against stand-ins that note what it asks of them.
+async function open({ config = CONFIG, hash = "" } = {}) {
+  const p = openSimulator({ scripts: ["ui.js", "api.js"], hash, routes: { "GET /api/config": config } });
+  const log = [];
+  p.window.FMAdmin = { init: (app) => log.push(["admin.init", app]), show: (page) => log.push(["admin.show", page]) };
+  p.window.FMLab = { init: (app) => log.push(["lab.init", app]), show: (on) => log.push(["lab.show", on]) };
+  p.window.requestAnimationFrame = (fn) => fn();
+  p.load("app.js");
+  await settle();
+  const app = log.find(([name]) => name === "admin.init")?.[1];
+  return { ...p, log, app, events: p.sources()[0] };
+}
+const shown = (p) => p.log.filter(([name]) => name === "admin.show").map(([, page]) => page);
+const hello = (over = {}) => ({ settings: SETTINGS, brain: { on: true }, usage: { today: {} }, next: 1234, reports: [{ id: 1 }, { id: 2 }], history: ["h"], activity: ["a"], ...over });
+
+test("development: the shell reads the config, tags the environment and starts both views", async () => {
+  const p = await open();
+  assert.equal(p.app.state.dev, true);
+  assert.equal(p.app.state.config.scenePort, 8081);
+  assert.equal(p.document.body.classList.contains("env-dev"), true);
+  assert.equal(p.$("env-tag").textContent, "DESARROLLO");
+  assert.equal(p.$("view-switch").hidden, false);
+  assert.ok(p.$("lab"));
+  same(p.log.map(([name]) => name).slice(0, 2), ["admin.init", "lab.init"]);
+  same(shown(p), ["inicio"]);
+  assert.equal(p.window.location.hash, "#/inicio");
+  assert.match(p.document.title, /^Inicio · DiluxOne FM \(desarrollo\)$/);
+  assert.equal(p.app.state.settings, SETTINGS);
+  assert.equal(p.sources()[0].url, "/api/events");
+});
+
+test("production: no laboratorio at all, not even by URL", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" }, hash: "#/laboratorio" });
+  assert.equal(p.app.state.dev, false);
+  assert.equal(p.document.body.classList.contains("env-prod"), true);
+  assert.match(p.$("env-tag").textContent, /PRODUCCIÓN/);
+  assert.equal(p.$("lab"), null, "its markup is removed from the page");
+  assert.equal(p.log.some(([name]) => name.startsWith("lab")), false);
+  assert.equal(p.window.location.hash, "#/inicio");
+  assert.match(p.document.title, /\(producción\)$/);
+});
+
+test("routing: pages are shown by hash, unknown ones fall back to inicio, the laboratorio swaps the views", async () => {
+  const p = await open();
+  const go = (hash) => { p.window.location.hash = hash; p.window.dispatchEvent(new p.window.Event("hashchange")); };
+  go("#/monitor");
+  assert.equal(shown(p).at(-1), "monitor");
+  assert.equal(p.document.title, "Monitor · DiluxOne FM (desarrollo)");
+  go("#/nada");
+  assert.equal(p.window.location.hash, "#/inicio");
+  assert.equal(shown(p).at(-1), "inicio");
+  go("#/laboratorio");
+  assert.equal(p.$("admin").hidden, true);
+  assert.equal(p.$("lab").hidden, false);
+  same(p.log.filter(([n]) => n === "lab.show").at(-1), ["lab.show", true]);
+  assert.equal(p.app.isLab(), true);
+  const links = [...p.document.querySelectorAll("#view-switch a")];
+  same(links.map((a) => [a.dataset.view, a.getAttribute("aria-current")]), [["admin", null], ["lab", "page"]]);
+  go("#/costos");
+  assert.equal(p.$("admin").hidden, false);
+  assert.equal(p.app.isLab(), false);
+  assert.equal(p.document.activeElement, p.$("content"), "moving to a page focuses its content");
+});
+
+test("narrow screens: the menu button opens the sidebar, Escape closes it, and navigating closes it", async () => {
+  const p = await open();
+  p.reveal(p.$("sidebar"));
+  p.click(p.$("menu-toggle"));
+  assert.equal(p.$("sidebar").classList.contains("open"), true);
+  assert.equal(p.$("menu-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(p.document.activeElement, p.$("sidebar").querySelector("a"));
+  p.document.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(p.$("sidebar").classList.contains("open"), false);
+  assert.equal(p.$("menu-toggle").getAttribute("aria-expanded"), "false");
+  p.click(p.$("menu-toggle"));
+  p.click(p.$("menu-toggle"));
+  assert.equal(p.$("sidebar").classList.contains("open"), false);
+  p.click(p.$("menu-toggle"));
+  p.window.location.hash = "#/monitor";
+  p.window.dispatchEvent(new p.window.Event("hashchange"));
+  assert.equal(p.$("sidebar").classList.contains("open"), false);
+  p.document.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "a" }));
+});
+
+test("hello: the first event loads the state and replays history, then every area is told", async () => {
+  const p = await open();
+  const emitted = [];
+  for (const evt of ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "pace"]) p.app.on(evt, (d) => emitted.push([evt, d]));
+  p.events.emit("hello", hello({ visits: { now: null }, crowd: { on: false }, health: { sceneConnected: true }, sceneState: { mode: "normal" }, weatherOverride: "rain", brainDown: true }));
+  assert.equal(p.app.state.nextAt, 1234);
+  same(p.app.state.lastReport, { id: 2 });
+  assert.equal(p.app.state.reports.length, 2);
+  assert.equal(p.app.state.brainDown, true);
+  assert.equal(p.app.state.weather, "rain");
+  assert.equal(p.app.state.sceneState.mode, "normal");
+  same(emitted.map(([evt]) => evt), ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "pace"]);
+  same(emitted[0][1], ["h"]);
+  same(emitted[1][1], ["a"]);
+  p.events.emit("hello", hello({ reports: [] }));
+  assert.equal(p.app.state.lastReport, null);
+});
+
+test("hello keeps only the latest 30 rounds and live reports append to that window", async () => {
+  const p = await open();
+  p.events.emit("hello", hello({ reports: Array.from({ length: 40 }, (_, i) => ({ id: i })) }));
+  assert.equal(p.app.state.reports.length, 30);
+  assert.equal(p.app.state.reports[0].id, 10);
+  const seen = [];
+  p.app.on("report", (r) => seen.push(r.id));
+  p.events.emit("report", { id: 40 });
+  assert.equal(p.app.state.reports.length, 30);
+  assert.equal(p.app.state.reports.at(-1).id, 40);
+  assert.equal(p.app.state.lastReport.id, 40);
+  same(seen, [40]);
+});
+
+test("live events update the shared state and notify listeners", async () => {
+  const p = await open();
+  const emitted = [];
+  for (const evt of ["chat", "tick", "pace", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity", "reset"]) p.app.on(evt, (d) => emitted.push(evt));
+  const e = p.events;
+  e.emit("chat", { text: "hola" });
+  e.emit("running");
+  assert.equal(p.app.state.running, true);
+  e.emit("next", { at: 999, pace: { seconds: 30 } });
+  assert.equal(p.app.state.running, false);
+  assert.equal(p.app.state.nextAt, 999);
+  same(p.app.state.pace, { seconds: 30 });
+  e.emit("next", { at: 1000 });
+  assert.equal(p.app.state.nextAt, 1000);
+  e.emit("settings", { settings: { s: 1 }, brain: { on: false } });
+  same([p.app.state.settings, p.app.state.brain], [{ s: 1 }, { on: false }]);
+  e.emit("brain", { on: true });
+  e.emit("usage", { today: 1 });
+  same(p.app.state.usage, { today: 1 });
+  e.emit("state", { storage: { mb: 1 } });
+  same(p.app.state.storage, { mb: 1 });
+  e.emit("visits", { now: null });
+  e.emit("scene", { mode: "autopilot" });
+  assert.equal(p.app.state.sceneState.mode, "autopilot");
+  e.emit("crowd", { running: true });
+  same(p.app.state.crowd, { running: true });
+  e.emit("activity", { text: "x" });
+  same(emitted, ["chat", "tick", "pace", "tick", "tick", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity"]);
+});
+
+test("reset (development): clears the round and the scene, takes the new state and says so", async () => {
+  const p = await open();
+  p.events.emit("hello", hello());
+  p.events.emit("running");
+  let reset = 0;
+  p.app.on("reset", () => reset++);
+  p.events.emit("reset", { next: 5000, settings: { fresh: true } });
+  same([p.app.state.lastReport, p.app.state.running, p.app.state.nextAt, p.app.state.sceneState], [null, false, 5000, null]);
+  same(p.app.state.settings, { fresh: true });
+  assert.equal(reset, 1);
+});
+
+test("production does not subscribe to the development-only streams", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  assert.equal(p.app.state.crowd, null);
+  p.events.emit("crowd", { running: true });
+  p.events.emit("reset", { next: 1 });
+  p.events.emit("hello", hello());
+  assert.equal(p.app.state.crowd, null);
+  assert.equal(p.app.state.lastReport.id, 2);
+});
+
+test("the one-second tick drives the clocks", async () => {
+  const p = await open();
+  let ticks = 0;
+  p.app.on("tick", () => ticks++);
+  p.timers.tick(3000);
+  assert.equal(ticks, 3);
+});
+
+test("scene URL: local in development, public origin in production (or none)", async () => {
+  const dev = await open();
+  assert.equal(dev.app.sceneUrl(), `http://localhost:8081/?ws=${encodeURIComponent("ws://localhost:8082")}`);
+  const prod = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "https://fm.example" } });
+  assert.equal(prod.app.sceneUrl(), "https://fm.example/");
+  const none = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "" } });
+  assert.equal(none.app.sceneUrl(), null);
+});
+
+test("the pace and Claude status lines", async () => {
+  const { app } = await open();
+  assert.equal(app.paceLine(null), "");
+  assert.equal(app.paceLine({ seconds: 45 }), "cada 45 s");
+  assert.equal(app.paceLine({ seconds: 45, reason: "38 personas pidiendo por minuto" }), "38 personas pidiendo por minuto");
+  assert.equal(app.brainLine(null), "…");
+  assert.equal(app.brainLine({ reason: "manual" }), "Claude apagado (a mano)");
+  assert.equal(app.brainLine({ on: true }), "Claude prendido");
+  assert.equal(app.brainLine({ reason: "override", on: true }), "Claude prendido (excepción)");
+  assert.equal(app.brainLine({ reason: "schedule", on: false }), "Claude apagado (horario)");
+  assert.match(app.brainLine({ reason: "schedule", on: true, until: Date.now() + 60_000 }), /^Claude prendido \(horario\) hasta las \d\d:\d\d$/);
+});
