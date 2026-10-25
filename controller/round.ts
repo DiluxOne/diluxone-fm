@@ -106,6 +106,11 @@ export class RoundRunner extends EventEmitter {
     this.#now = deps.now || Date.now;
   }
 
+  // Whether a round has decided the music yet (until then the scene plays the autopilot's choice).
+  get decided(): boolean {
+    return this.#last !== null;
+  }
+
   // A new track from the composer.
   setTrack(title: string): { number: number; title: string } {
     this.track = { number: this.track.number + 1, title };

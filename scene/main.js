@@ -81,6 +81,18 @@
     panel.sync();
   }
 
+  function adoptMusic(sheet) {
+    const t = state.target;
+    if (sheet.genre === t.genre && sheet.vibe === t.vibe) return;
+    const next = { genre: sheet.genre, vibe: sheet.vibe, bpm: t.bpm };
+    state.external.music = next;
+    t.genre = next.genre;
+    t.vibe = next.vibe;
+    music.set(next);
+    overlay.playing(next);
+    panel.sync();
+  }
+
   function setTrack(number, title) {
     state.track = { number, title };
     state.trackEndsAt = Date.now() + TRACK_MINUTES * 60 * 1000;
@@ -127,8 +139,10 @@
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "track_sheet") {
-      // Only a sheet for what is playing now; a stale one is dropped (the next one is on its way).
+      // The controller's sheet is for what it decided (a round, or the autopilot for the hour): the scene follows
+      // its genre and vibe, unless the dev center holds the music "a mano"; then only a sheet for that genre plays.
       state.controllerTracks = true;
+      if (!state.manual.music) adoptMusic(m.sheet);
       if (m.sheet.genre === state.target.genre) playSheet(m.sheet);
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.

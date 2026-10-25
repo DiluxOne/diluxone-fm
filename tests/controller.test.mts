@@ -151,7 +151,9 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
     await settle();
     const first = scene.messages.find((m) => m.type === "track_sheet");
     assert.ok(first, "a scene that connects gets the current sheet");
-    assert.equal(first.sheet.genre, "bossa");
+    // Before any round the scene plays the autopilot's choice for the hour, so that is what gets composed.
+    const { autopilotState } = await import("../controller/autopilot.ts");
+    assert.equal(first.sheet.genre, autopilotState(Date.now()).music.genre);
     assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
 
     chat.post("@a", "pongan cumbia");

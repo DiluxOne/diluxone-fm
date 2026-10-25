@@ -157,8 +157,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let again: { hint?: string } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
-  // The music the scene is playing: the round's, or the autopilot's while the brain is down.
-  const currentMusic = () => (runner.mode === "autopilot" ? autopilotState(Date.now()).music : runner.music);
+  // The music the scene is playing: the latest round's, or the autopilot's choice for the hour before the first
+  // round, while Claude is off and on autopilot.
+  const currentMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
 
   function scheduleTrack() {
     clearTimeout(trackTimer);
