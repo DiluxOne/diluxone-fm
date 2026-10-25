@@ -75,7 +75,7 @@ export function logLine(report: RoundReport): string {
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
-    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }) })) ?? [],
+    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }), ...(i.friend && { friend: i.friend }) })) ?? [],
     visits: report.visits ? { tier: report.visits.tier, requesters: report.visits.requesters, planned: report.visits.planned.map((v) => v.kind) } : null,
     blocked: report.struck ?? [],
     filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),

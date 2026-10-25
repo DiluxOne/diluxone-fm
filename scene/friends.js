@@ -59,6 +59,8 @@
     const base = FM.estelita.BREEDS[breedKey];
     const breed = { ...base, ...(COATS[options.color] && { coat: COATS[options.color] }), ...(T.size && { withers: base.withers * T.size }) };
     const K = FM.estelita.K;
+    // Nose to nose: her half length and the friend's (a puppy or a terrier comes closer than a shepherd).
+    const NOSE_TO_NOSE = 0.5 + breed.withers * 0.75;
 
     const s = {
       temperament: temper, breedKey, name: options.name || null, ownerName: options.owner || null, wake: Boolean(options.wake),
@@ -114,7 +116,7 @@
       const other = "other";
       if (s.phase === "hello") {
         // Nose to nose, a sniff, a bow: the only greeting.
-        const meet = toward(her, fr, 1.0);
+        const meet = toward(her, fr, NOSE_TO_NOSE);
         return { friend: { at: meet, gait: "trot", still: t - r.t0 > 3500 ? "bow" : "stand", face: other }, her: { at: her, gait: "trot", still: "stand", face: other } };
       }
       if (s.phase === "leaving") {
@@ -176,7 +178,7 @@
             r.next = t + 2200 + rnd() * 1600;
             r.paw = rnd() < 0.3 ? t + 900 : 0;
           }
-          const f = onSand(r.at.X + Math.cos(r.th) * 1.05, r.at.Z + Math.sin(r.th) * 1.05 * 0.7, t, env);
+          const f = onSand(r.at.X + Math.cos(r.th) * NOSE_TO_NOSE, r.at.Z + Math.sin(r.th) * NOSE_TO_NOSE * 0.7, t, env);
           return {
             friend: { at: f, gait: "walk", still: r.paw && t < r.paw ? "bow" : "stand", face: other, mouth: 1 },
             her: { at: r.at, gait: "stroll", still: "stand", face: other, mouth: 1 },
@@ -209,8 +211,8 @@
             const side = her.X < fr.X ? 1 : -1;
             const sway = 0.08 * Math.sin(t / 260);
             return {
-              friend: { at: { X: r.c.X + side * 0.52 + sway, Z: r.c.Z }, gait: "walk", still: "stand", face: other, mouth: 0.3 },
-              her: { at: { X: r.c.X - side * 0.52 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth: 0.3 },
+              friend: { at: { X: r.c.X + side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "walk", still: "stand", face: other, mouth: 0.3 },
+              her: { at: { X: r.c.X - side * NOSE_TO_NOSE * 0.5 + sway, Z: r.c.Z }, gait: "stroll", still: "stand", face: other, mouth: 0.3 },
             };
           }
           const w = r.winner === "her" ? her : fr;
@@ -255,7 +257,8 @@
           }
           return {
             her: { at: r.c, gait: "trot", still: "down", face: r.face },
-            friend: { at: onSand(r.c.X + 0.2, r.c.Z + 1.0, t, env), gait: "trot", still: "down", face: r.face },
+            // Beside her, a little ahead and nearer the camera (the foam is behind them): never at her tail.
+            friend: { at: onSand(r.c.X + Math.cos(r.face) * 0.35, r.c.Z - 0.9, t, env), gait: "trot", still: "down", face: r.face },
           };
         }
       }

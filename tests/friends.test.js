@@ -26,7 +26,8 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
   FM.life.setDensity(0);
   const env = { estelita, waves: 0.5, bpm: 90, light: period === "night" ? 0.4 : 1, period, life };
   const ctx = fakeContext();
-  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {} };
+  const out = { routines: new Map(), phases: [], rearNose: 0, worst: 0, closest: Infinity, asleepAtStart: false, fetched: new Set(), info: null, frames: 0, rearBy: {}, longestRear: 0 };
+  let episode = 0;
   const U = FM.estelita.UNIT_M;
   let current = null;
   let started = 0;
@@ -67,7 +68,9 @@ function run({ seconds, friend, estelita = "watching_sea", seed = 11, period = "
       if (same && Math.hypot(rear.X - nose.X, rear.Z - nose.Z) < 0.3) {
         out.rearNose += 1 / 30;
         out.rearBy[phase] = (out.rearBy[phase] || 0) + 1 / 30;
-      }
+        episode += 1 / 30;
+        out.longestRear = Math.max(out.longestRear, episode);
+      } else episode = 0;
       const a = FM.space.toGround(me.x, me.y);
       const b = FM.space.toGround(fd.x, fd.y);
       const d = Math.hypot(a.X - b.X, a.Z - b.Z);
@@ -88,7 +91,10 @@ test("a long session: several routines of a minute or more, then home on the lea
   for (const [name, secs] of out.routines) if (secs) assert.ok(secs >= (name === "rest" ? 25 : 38), `${name} lasted ${secs.toFixed(0)} s`);
   assert.ok(out.phases.includes("leaving:leaving"), out.phases.join(" "));
   assert.equal(out.phases[out.phases.length - 1], "none", "they went home");
-  assert.ok(out.rearNose < 1.5, `nose at her rear for ${out.rearNose.toFixed(1)} s: ${JSON.stringify(out.rearBy)}`);
+  // At most a moment in passing (a turn, a swap), never a sniffing session: under a second at a time and under
+  // 1% of the time they spend together.
+  assert.ok(out.longestRear < 1, `nose at her rear for ${out.longestRear.toFixed(1)} s in a row`);
+  assert.ok(out.rearNose < 0.01 * (out.frames / 30), `nose at her rear ${out.rearNose.toFixed(1)} s in all: ${JSON.stringify(out.rearBy)}`);
   assert.ok(out.closest > 0.55, `bodies ${out.closest.toFixed(2)} m apart at the closest: never on top of each other`);
   assert.ok(out.worst < 0.15, `overlap ${out.worst.toFixed(2)} m`);
 });
@@ -96,7 +102,8 @@ test("a long session: several routines of a minute or more, then home on the lea
 test("bows, wrestling and the ball for both: friendly geometry all along", () => {
   const out = run({ seconds: 600, friend: { temperament: "hyper", plan: ["bows", "ball", "wrestle"] }, seed: 21 });
   assert.ok(out.routines.has("ball") && out.routines.has("bows") && out.routines.has("wrestle"), out.phases.join(" "));
-  assert.ok(out.rearNose < 1.5, `nose at her rear for ${out.rearNose.toFixed(1)} s`);
+  assert.ok(out.longestRear < 1, `nose at her rear for ${out.longestRear.toFixed(1)} s in a row`);
+  assert.ok(out.rearNose < 0.01 * (out.frames / 30), `nose at her rear ${out.rearNose.toFixed(1)} s in all`);
   assert.ok(out.closest > 0.55, `closest ${out.closest.toFixed(2)} m`);
 });
 
