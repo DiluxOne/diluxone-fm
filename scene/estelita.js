@@ -986,7 +986,9 @@
       if (dog.actions.length) runActions(t, env);
 
       // ---- what catches her attention ---------------------------------------------------------------
-      const interest = state !== "sleeping" && env.life ? env.life.interest(dog.x, dog.y, t) : null;
+      // A viewer's visit (greet, play, treat, pet) wakes her up; nothing else does.
+      const seen = env.life ? env.life.interest(dog.x, dog.y, t) : null;
+      const interest = seen && (state !== "sleeping" || seen.wake) ? seen : null;
       if (interest && (!dog.focus || dog.focus.id !== interest.id)) {
         if (interest.kind === "dog") {
           if (rnd() < 0.65) scheduleBarks(t + 500 + rnd() * 900, 1 + Math.floor(rnd() * 3));
@@ -994,7 +996,7 @@
         } else if (interest.kind === "bird") {
           if (rnd() < 0.25) scheduleBarks(t + 400 + rnd() * 700, 1);
           if (state === "chasing_foam" || (state === "trotting" && rnd() < 0.4)) dog.chaseUntil = t + 2500;
-        } else if (interest.kind === "greet" && rnd() < 0.35) {
+        } else if ((interest.kind === "greet" || interest.kind === "visit") && rnd() < 0.35) {
           scheduleBarks(t + 300 + rnd() * 400, 1);
         }
       }
@@ -1021,6 +1023,11 @@
         goal = { at: dog.forced.at, face: null, gait: "trot", still: dog.forced.still };
       } else if (interest && interest.kind === "greet") {
         goal = { at: [interest.spot[0], interest.spot[1]], face: Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]), gait: "trot", still: "sit" };
+      } else if (interest && interest.kind === "visit") {
+        // The beach says where to be, how to get there and how to wait: sit for a treat, lie down for a belly
+        // rub, run after the ball. She faces the visitor unless she is chasing.
+        const face = interest.face === null ? null : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
+        goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
@@ -1054,7 +1061,7 @@
       }
 
       // ---- sleeping: sit, lie down, head on the paws, then sleep -------------------------------------
-      const atBed = state === "sleeping" && Math.hypot(dog.x - BED[0], dog.y - BED[1]) < 6;
+      const atBed = state === "sleeping" && !goal.visit && Math.hypot(dog.x - BED[0], dog.y - BED[1]) < 6;
       if (atBed && dog.speed < 3) {
         dog.sleepTimer += dt;
         if (!LOW[dog.still.name]) setStill("sit");
@@ -1078,7 +1085,7 @@
       const others = env.life && env.life.obstacles ? env.life.obstacles() : [];
       if (others.length) {
         const me = FM.space.toGround(dog.x, dog.y);
-        const greeter = interest && interest.kind === "greet" ? interest.id : null;
+        const greeter = interest && (interest.kind === "greet" || interest.kind === "visit") ? interest.person || interest.id : null;
         for (const o of others) {
           const g = FM.space.toGround(o.x, o.y);
           const d = Math.hypot(g.X - me.X, g.Z - me.Z);
@@ -1137,7 +1144,7 @@
 
       // ---- final still pose ---------------------------------------------------------------------------
       const faced = goal.face === null || goal.face === undefined || Math.abs(angleTo(dog.heading, goal.face)) <= 0.12;
-      if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && state !== "sleeping") {
+      if (arrived && faced && dog.speed < 3 && Math.abs(dog.omega) < 0.15 && (state !== "sleeping" || goal.visit)) {
         setStill(goal.still);
       }
       dog.still.k = Math.min(1, dog.still.k + dt / (dog.still.dur || 0.7));
@@ -1269,7 +1276,7 @@
       v.neckHeading = v.shoulderHeading + dog.headTurn.x * 0.45;
 
       // ---- secondary motion on springs --------------------------------------------------------------
-      const excited = interest && (interest.kind === "dog" || interest.kind === "greet") ? 1 : 0;
+      const excited = interest && (interest.kind === "dog" || interest.kind === "greet" || interest.kind === "visit") ? 1 : 0;
       spring(dog.excite, excited, dt, 6, 4);
       const beatRate = (env.bpm / 60) * (1 + dog.excite.x);
       const beat = (t / 1000) * beatRate * Math.PI;
@@ -1350,6 +1357,8 @@
         return {
           x: dog.x, y: dog.y, heading: dog.heading, speed: dog.speed, still: dog.still.name, asleep: dog.sleepDepth.x > 0.3,
           r: FOOTPRINT,
+          head: dog.headScreen ? [dog.headScreen[0], dog.headScreen[1]] : [dog.x, dog.y],
+          headHeading: v.headHeading === undefined ? dog.heading : v.headHeading,
           // The beach may push her out of someone's footprint (pixels).
           nudge(dx, dy) {
             dog.x += dx;

@@ -118,6 +118,20 @@
 
   // ---- the person --------------------------------------------------------------------------------------
 
+  // A tennis ball of radius r (6.7 cm across in real life), lit from the top left.
+  function drawBall(ctx, x, y, r, tint) {
+    const t = tint || ((c) => c);
+    ctx.fillStyle = t("#d4e157");
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = t("#f5f5f0");
+    ctx.lineWidth = r * 0.22;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.9, y, r * 0.8, -0.9, 0.9);
+    ctx.stroke();
+  }
+
   function create(look) {
     const L = look;
     const H = L.H;
@@ -570,6 +584,26 @@
           else to([b.hipF + 0.2 * H, l * 0.9, b.hipH + 0.03 * H], crouch);
         }
 
+        // Offering a treat: crouched, the hand held out low in front, flat and still.
+        if (o.offer && side === 1) {
+          to([b.hipF + 0.34 * H, l * 0.3, b.hipH + 0.07 * H], o.offer);
+          holds = "treat";
+        }
+        // A ball in hand; throwing it: the hand goes back behind the head, then swings forward and up.
+        if (o.ball && side === 1) {
+          holds = o.throwK > 0.62 ? null : "ball";
+          if (o.throwK > 0) {
+            // Wind up (0–0.5), swing and let go (0.5–0.85), the arm comes down (0.85–1).
+            const k = o.throwK;
+            const back = [sf - 0.1 * H, l * 1.05, shoulderH + 0.1 * H];
+            const out = [sf + 0.28 * H, l * 0.8, shoulderH + 0.08 * H];
+            const swing = ease(clamp((k - 0.5) / 0.35, 0, 1));
+            const reach = k < 0.5 ? ease(k / 0.5) : k < 0.85 ? 1 : 1 - (k - 0.85) / 0.15;
+            to([lerp(back[0], out[0], swing), lerp(back[1], out[1], swing), lerp(back[2], out[2], swing)], reach);
+            pole = [-0.2, side * 0.6, -0.5];
+          }
+        }
+
         // Seated activities.
         if (sit > 0.01) {
           const seatedTarget = (name) => {
@@ -702,6 +736,19 @@
         ctx.moveTo(hand[0], hand[1]);
         ctx.lineTo(hand[0] - 0.1 * H, hand[1] + 0.27 * H);
         ctx.stroke();
+      } else if (holds === "treat") {
+        // A small bone-shaped biscuit.
+        ctx.fillStyle = tint("#c98b4a");
+        ctx.fillRect(hand[0] - 0.018 * H, hand[1] - 0.006 * H, 0.036 * H, 0.012 * H);
+        for (const dx of [-0.018, 0.018]) {
+          for (const dy of [-0.007, 0.007]) {
+            ctx.beginPath();
+            ctx.arc(hand[0] + dx * H, hand[1] + dy * H, 0.007 * H, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else if (holds === "ball") {
+        drawBall(ctx, hand[0], hand[1] - 0.01 * H, 0.02 * H, tint);
       }
       // "leash": the scene draws the leash from this hand.
     }
@@ -771,5 +818,5 @@
     };
   }
 
-  FM.human = { create, randomLook, foot, reach, project, K };
+  FM.human = { create, randomLook, foot, reach, project, drawBall, K };
 })(typeof self !== "undefined" ? self : this);

@@ -57,6 +57,20 @@
           "category": { "enum": ["kind", "dedication"] }
         }
       }
+    },
+    "interactions": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "author", "name"],
+        "properties": {
+          "kind": { "enum": ["greet", "play", "treat", "pet"] },
+          "author": { "type": "string", "maxLength": 60 },
+          "name": { "type": "string", "maxLength": 20 }
+        }
+      }
     }
   }
 }

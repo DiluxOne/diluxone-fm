@@ -120,6 +120,8 @@
       overlay.nap(m.mode === "autopilot");
     } else if (m.type === "weather") {
       overlay.weather(m);
+    } else if (m.type === "interaction") {
+      FM.life.interaction(m);
     } else if (m.type === "next_round") {
       overlay.nextRound(Date.now() + m.seconds * 1000);
     } else if (m.type === "dev") {

@@ -26,13 +26,16 @@ const MANIPULATION = [
 ];
 
 const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|hi|hey|ola|oi|abraco)\b.*\b(desde|from|de)\s+\p{L}/iu;
+// "hola, soy Ana de Córdoba, quiero jugar con Estelita" is a request (a visit), not a greeting.
+const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
 export function normalize(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
 export function isGreeting(text: string): boolean {
-  return GREETING.test(normalize(text));
+  const plain = normalize(text);
+  return GREETING.test(plain) && !WISH.test(plain);
 }
 
 function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {

@@ -70,6 +70,15 @@ test("greetings: caps the list, truncates text and drops invalid items", () => {
   assert.equal(m.items[0].text.length, 200);
 });
 
+test("interaction: a known kind and a clean, short name", () => {
+  assert.deepEqual(messages.validate({ type: "interaction", kind: "greet", name: "Rogelio" }), { type: "interaction", kind: "greet", name: "Rogelio" });
+  assert.deepEqual(messages.validate({ type: "interaction", kind: "pet", name: " <b>Ana</b> 123 " }), { type: "interaction", kind: "pet", name: "b Ana b" });
+  assert.equal(messages.validate({ type: "interaction", kind: "play", name: "María de los Ángeles Pérez" }).name, "María de los Ángeles");
+  assert.equal(messages.validate({ type: "interaction", kind: "ride", name: "Rogelio" }), null);
+  assert.equal(messages.validate({ type: "interaction", kind: "treat", name: "123 !!" }), null);
+  assert.equal(messages.validate({ type: "interaction", kind: "treat" }), null);
+});
+
 test("track and status", () => {
   assert.deepEqual(messages.validate({ type: "track", title: "Siesta en el médano", number: 13 }), {
     type: "track",

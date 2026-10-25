@@ -18,6 +18,7 @@
     ["más olas", "menos olas", "que se haga de noche", "atardecer", "más rápido", "más lento"].map((t) => `Pedí en el chat: «${t}»`),
     ["saludos desde Córdoba", "hola desde Montevideo", "saludos desde tu ciudad"].map((t) => `Mandá tus saludos: «${t}»`),
     ["¿qué música hay?", "¿cómo pido un tema?"].map((t) => `Preguntá en el chat: «${t}»`),
+    ["soy Ana, quiero saludarla", "quiero jugar con ella", "le doy un premio, soy Leo", "quiero hacerle mimos"].map((t) => `Visitá a Estelita: «${t}»`),
   ];
 
   function tip(i) {

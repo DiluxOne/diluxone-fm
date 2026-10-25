@@ -8,7 +8,18 @@ import type { ChatMessage } from "./chat.ts";
 import { summarize } from "./audience.ts";
 import { filterMessages, isGreeting, type Dropped } from "./filter.ts";
 import type { Usage } from "./usage.ts";
-import { validateDecision, validateOnScreen, type Decision, type Music, type OnScreenItem, type Scene } from "./validation.ts";
+import { InteractionQueue } from "./interactions.ts";
+import {
+  validateDecision,
+  validateInteractions,
+  validateOnScreen,
+  type Decision,
+  type Interaction,
+  type InteractionKind,
+  type Music,
+  type OnScreenItem,
+  type Scene,
+} from "./validation.ts";
 
 export const ROUNDS_PER_HOUR = 20;
 const GREETINGS_KEPT = 10;
@@ -24,7 +35,8 @@ export type SceneMessage =
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
-  | { type: "weather"; temperature: number; description: string };
+  | { type: "weather"; temperature: number; description: string }
+  | { type: "interaction"; kind: InteractionKind; name: string };
 
 export type RoundReport = {
   at: number;
@@ -34,6 +46,7 @@ export type RoundReport = {
   dropped: Dropped[];
   greetings: ChatMessage[];
   shown?: OnScreenItem[];
+  interactions?: Interaction[];
   input?: unknown;
   decision?: Decision;
   errors?: string[];
@@ -74,6 +87,7 @@ export class RoundRunner extends EventEmitter {
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: { author: string; text: string }[] = [];
+  #visits = new InteractionQueue();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
@@ -168,6 +182,8 @@ export class RoundRunner extends EventEmitter {
       messages: summary.messages,
       // Which viewer messages the brain may pick for the screen; none means it should not pick any.
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
+      // Viewers already waiting to visit Estelita, and who had the last turn (never twice in a row).
+      interactions: { waiting: this.#visits.waiting, last_author: this.#visits.lastAuthor },
     };
 
     const result = await this.#deps.brain(input);
@@ -189,11 +205,20 @@ export class RoundRunner extends EventEmitter {
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
+    const visits = validateInteractions(decision.interactions, accepted.map((m) => m.author), this.#visits.lastAuthor);
+    this.#visits.add(visits.kept);
+    this.playInteraction();
     if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
     this.#health.success();
     this.refreshStatus();
 
-    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept });
+    return this.#report({ ...base, ...spent, decision, shown: onScreen.kept, interactions: visits.kept });
+  }
+
+  // Sends the next waiting visit to the scene when the beach is free (the controller calls it every few seconds).
+  playInteraction(): void {
+    const next = this.#visits.next(this.#now());
+    if (next) this.#deps.broadcast({ type: "interaction", kind: next.kind, name: next.name });
   }
 
   // Greetings and the brain's picks share the scene's small on-screen queue.
