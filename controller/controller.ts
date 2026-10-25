@@ -11,7 +11,7 @@ import type { Composer, Composition } from "./composer.ts";
 import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport, type SceneMessage } from "./round.ts";
+import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
 import type { Storage } from "./storage.ts";
 import { argentinaDate, type UsageLog } from "./usage.ts";
@@ -35,6 +35,8 @@ export type ControllerOptions = {
   // Writes the track sheets; without it the scene's own generator does (standalone).
   composer?: Composer;
   musicSettings?: () => MusicSettings;
+  // Where security events go (the store keeps them 30 days); without it they are only logged.
+  recordSecurityEvent?: (event: SecurityEvent) => void;
   log?: (line: string) => void;
 };
 
@@ -143,6 +145,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
       ),
       maxPerHour: current.rounds.maxPerHour,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
+      recordSecurityEvent: (event) => {
+        if (fresh !== runner) return;
+        if (options.recordSecurityEvent) options.recordSecurityEvent(event);
+        else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason, author: event.author } }));
+        events.emit("security", event);
+      },
       block: (author) => {
         const list = current.moderation.blockedAuthors;
         if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
