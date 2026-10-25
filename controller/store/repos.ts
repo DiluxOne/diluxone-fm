@@ -56,6 +56,10 @@ export class RoundsRepo {
   deleteBefore(ms: number): number {
     return this.#db.prepare("DELETE FROM rounds WHERE at < ?").run(ms).changes;
   }
+  // Request labels come from the chat: after their window the round keeps only its numbers.
+  clearLabelsBefore(ms: number): number {
+    return this.#db.prepare("UPDATE rounds SET groups = '[]' WHERE at < ? AND groups <> '[]'").run(ms).changes;
+  }
 }
 
 export type SecurityInsert = { at: number; day: string; type: string; severity: string; author: string | null; excerpt: string | null; details: string };
@@ -197,5 +201,11 @@ export class DailyRepo {
   }
   deleteBefore(day: string): number {
     return this.#db.prepare("DELETE FROM daily_stats WHERE day < ?").run(day).changes;
+  }
+  // The day's top requests come from the chat: after their window the summary keeps only its numbers.
+  clearRequestsBefore(day: string): number {
+    return this.#db
+      .prepare("UPDATE daily_stats SET data = json_set(data, '$.requests', json('{}')) WHERE day < ? AND json_extract(data, '$.requests') IS NOT NULL AND json_extract(data, '$.requests') <> '{}'")
+      .run(day).changes;
   }
 }

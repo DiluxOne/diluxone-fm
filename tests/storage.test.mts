@@ -134,12 +134,36 @@ test("retention prunes what is older than its window and keeps the rest", () => 
   s.dailyStore().save({ date: "2025-01-01", rounds: 1 } as any);
   s.dailyStore().save({ date: "2026-10-24", rounds: 1 } as any);
   const removed = s.prune({ roundsDays: 365, securityDays: 90, auditDays: 365 }, now);
-  assert.deepEqual(removed, { rounds: 1, security: 1, audit: 1, daily: 1 });
+  assert.deepEqual(removed, { rounds: 1, security: 1, audit: 1, daily: 1, labels: 0 });
   assert.equal(s.rounds({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.security.page({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.auditPage({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.dailyStore().load("2025-01-01"), null);
   assert.ok(s.dailyStore().load("2026-10-24"));
+});
+
+test("after 30 days the request labels derived from the chat go; counts and costs stay for the rounds window", () => {
+  const s = Storage.open(":memory:");
+  const now = ar("2026-10-25T03:00:00");
+  s.recordRound(report({ at: ar("2026-09-20T12:00:00") })); // 35 days old
+  s.recordRound(report({ at: ar("2026-10-20T12:00:00") })); // 5 days old
+  const day = (date: string) => ({ date, rounds: 4, messages: 9, costUsd: 0.5, requests: { "mas olas": 3, cumbia: 1 } }) as any;
+  s.dailyStore().save(day("2026-09-20"));
+  s.dailyStore().save(day("2026-10-20"));
+
+  const removed = s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now);
+  assert.equal(removed.labels, 2); // one round, one day
+  const [recent, old] = s.rounds({ from: "2026-09-01", to: "2026-10-25" }).items;
+  assert.deepEqual(old.groups, []);
+  assert.equal(old.messages, 6);
+  assert.equal(old.costUsd, 0.0012);
+  assert.deepEqual(recent.groups, [{ label: "más olas", votes: 1, applied: true }, { label: "cumbia", votes: 1, applied: true }]);
+  assert.deepEqual(s.dailyStore().load("2026-09-20"), { date: "2026-09-20", rounds: 4, messages: 9, costUsd: 0.5, requests: {} });
+  assert.deepEqual(s.dailyStore().load("2026-10-20").requests, { "mas olas": 3, cumbia: 1 });
+  assert.deepEqual(s.stats({ from: "2026-09-20", to: "2026-09-20" }).top, []);
+
+  // Nothing left to strip: a second prune touches nothing.
+  assert.equal(s.prune({ roundsDays: 365, securityDays: 30, auditDays: 365 }, now).labels, 0);
 });
 
 test("the daily summary lives in SQLite, and old JSON files are imported once", () => {

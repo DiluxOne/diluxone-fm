@@ -343,7 +343,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (!storage || dailyOn === today) return;
     dailyOn = today;
     const removed = storage.prune(current.retention);
-    if (removed.rounds + removed.security + removed.audit + removed.daily) log(JSON.stringify({ pruned: removed }));
+    if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
     storage.checkSize(current.storage.warnMb);
     if (storage.file === ":memory:") return;
     storage
