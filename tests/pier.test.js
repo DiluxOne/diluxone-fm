@@ -6,8 +6,9 @@ const FRAME = 1000 / 30;
 const W = 1280;
 const H = 720;
 
-function pierWorld() {
-  const FM = load(["estelita.js", "human.js", "pier.js"]);
+// The real beach (dune height field included), the people and the pier.
+function world(extra = []) {
+  const FM = load(["beach.js", "estelita.js", "human.js", "pier.js", ...extra]);
   FM.pier.fisherman.clear();
   return FM;
 }
@@ -19,99 +20,127 @@ function fakeHuman(FM) {
 
 const inFrame = ([x, y]) => x >= 0 && x <= W && y >= 0 && y <= H;
 
-test("the pier's root stands on the sand, whole, inside the frame", () => {
-  const FM = pierWorld();
-  const { METERS: M, project } = FM.pier;
-  const outer = M.inner - M.width;
-  // Every corner of the root, from the footings to the rail tops, is on screen.
-  for (const X of [M.inner, outer]) for (const h of [0, M.deck, M.deck + M.rail]) assert.ok(inFrame(project(X, h, M.start)), `root corner ${X},${h} off screen`);
-  // On the sand: below (nearer than) the mean foam line, above the dry sand.
-  const [, y] = FM.pier.rootOnSand();
-  assert.ok(y > FM.beach.SHORE + 15 && y < 590, `root at row ${y}`);
-  // The stair reaches the sand.
-  assert.ok(inFrame(project(M.stairX, 0, M.stairBase)));
+test("the pier is tall: we look up at its underside and a person walks under its beams", () => {
+  const FM = world();
+  const M = FM.pier.METERS;
+  const under = M.deck - M.slab;
+  assert.ok(M.deck >= 5, `deck at ${M.deck} m`);
+  assert.ok(under > FM.space.CAMERA_HEIGHT_M, "the underside is above the camera");
+  // The lowest part over the beach is the cap block on each pile: a tall walker clears it with room to spare.
+  const clearance = under - M.girder - M.beam - M.cap.h;
+  assert.ok(clearance > FM.space.SIZE.adult[1] + 1, `${clearance} m under the caps`);
 });
 
-test("the deck recedes to the vanishing point, its rails converging", () => {
-  const FM = pierWorld();
+test("its landward start is out of the frame, and it runs along the left edge to the horizon", () => {
+  const FM = world();
   const { METERS: M, project, END } = FM.pier;
-  const outer = M.inner - M.width;
-  const near = Math.abs(project(M.inner, M.deck + M.rail, M.start)[0] - project(outer, M.deck + M.rail, M.start)[0]);
-  const far = Math.abs(project(M.inner, M.deck + M.rail, END)[0] - project(outer, M.deck + M.rail, END)[0]);
-  assert.ok(near > 200 && far < 12, `rails ${near} px apart at the root, ${far} px at the end`);
+  for (const X of [M.inner, M.inner - M.width]) for (const h of [M.deck - M.slab, M.deck + M.rail]) assert.ok(!inFrame(project(X, h, M.start)), `start corner ${X},${h} on screen`);
+  // Converging rails: far apart near the camera, a few pixels at the end, by the vanishing point.
   const [x, y] = project(M.inner, M.deck, END);
-  assert.ok(Math.hypot(x - 640, y - FM.space.HORIZON) < 25, "the end sits by the vanishing point");
-  // Never over Estelita's beach: nothing of the pier comes below the foam line except its root.
-  assert.ok(project(M.inner, 0, M.start + M.bent)[1] < FM.beach.SHORE);
+  assert.ok(Math.hypot(x - 640, y - FM.space.HORIZON) < 25);
+  // The whole pier stays on the left half: never over Estelita's beach or the center.
+  for (let Z = M.start; Z <= END; Z += 5) assert.ok(project(M.inner, 0, Z)[0] < 640);
 });
 
-test("every pile is anchored: the root on the sand, the rest in the water, none floating", () => {
-  const FM = pierWorld();
+test("no staircase: nothing of the pier stands in the walking lane but its piles", () => {
+  const FM = world();
+  const M = FM.pier.METERS;
+  assert.equal(M.stairBase, undefined);
+  assert.equal(M.stairX, undefined);
+});
+
+test("every pile is anchored: on the sand or the dune near the beach, in the water beyond", () => {
+  const FM = world();
   const { METERS: M, BENTS, project } = FM.pier;
-  // The root row stands on the sand above the swash; the next ones are always out in the sea.
-  const root = project(M.inner - 0.3, 0, BENTS[0])[1];
-  const swashTop = FM.beach.SHORE + 10 + 46 * 0.5; // highest foam line at waves 0.5
-  assert.ok(Math.abs(BENTS[0] - M.start) < 0.5, "a row of piles right at the root");
-  assert.ok(root > FM.beach.SHORE, `root piles at row ${root}, on the sand`);
-  // Even when the backwash pulls furthest down the beach (waves 0.5, ripple included).
+  for (let i = 1; i < BENTS.length; i++) assert.ok(BENTS[i] - BENTS[i - 1] <= M.bent + 1e-9, "no gap between rows of piles");
+  // The piles among the figures stand on the ground, lifted only by the dune under them.
+  const near = FM.pier.near();
+  assert.ok(near.length >= 1, "at least one pile on the beach in the frame");
+  for (const p of near) {
+    assert.ok(p.Z <= M.nearZ);
+    assert.deepEqual([p.x, p.y], project(p.X, 0, p.Z), "its ground point is on the flat beach");
+    assert.ok(p.y > FM.beach.SHORE - 5 && p.y < H, `pile ${p.id} stands on the beach (row ${p.y})`);
+  }
+  // The rest stand in the sea, beyond the lowest backwash (waves 0.5).
   const lowestFoam = FM.beach.SHORE - (10 + 46 * 0.5) - 8;
-  for (const Z of BENTS.slice(1)) assert.ok(project(0, 0, Z)[1] < lowestFoam, `piles at ${Z} m stand in the water`);
-  assert.ok(root < swashTop + 30);
+  for (const Z of BENTS.filter((z) => z > M.nearZ)) assert.ok(project(0, 0, Z)[1] < lowestFoam, `piles at ${Z} m stand in the water`);
 });
 
-test("the deck is continuous from the root to the end, with no gap between piles", () => {
-  const FM = pierWorld();
-  const { METERS: M, BENTS, END } = FM.pier;
-  assert.equal(M.start + M.length, END);
-  // Rows of piles every bent at most, from the root to the end platform.
-  for (let i = 1; i < BENTS.length; i++) {
-    const gap = BENTS[i] - BENTS[i - 1];
-    assert.ok(gap > 0 && gap <= M.bent + 1e-9, `gap of ${gap} m between piles`);
+test("the piles on the sand are sorted by depth with the figures, and everyone walks around them", () => {
+  const FM = world(["life.js"]);
+  const life = FM.life.create({ random: seeded(5) });
+  const ids = life.obstacles().map((o) => o.id);
+  for (const p of FM.pier.near()) assert.ok(ids.includes(p.id), `${p.id} is a footprint`);
+  // A pile further than Estelita is drawn behind her, a nearer one in front.
+  const P = { ...FM.beach.PALETTES.day, light: 1 };
+  FM.pier.draw(fakeContext(), P, 0, 0.5);
+  const pile = FM.pier.near()[0];
+  const calls = [];
+  const original = pile.draw;
+  pile.draw = (ctx) => calls.push("pile");
+  try {
+    const env = { period: "day", waves: 0.5, light: 1, palette: P };
+    life.draw(fakeContext(), 0, env, "back", pile.y + 20);
+    assert.deepEqual(calls, ["pile"], "behind a dog standing nearer");
+    calls.length = 0;
+    life.draw(fakeContext(), 0, env, "front", pile.y + 20);
+    assert.deepEqual(calls, []);
+    life.draw(fakeContext(), 0, env, "front", pile.y - 20);
+    assert.deepEqual(calls, ["pile"], "in front of a dog standing further");
+  } finally {
+    pile.draw = original;
   }
-  assert.ok(END - BENTS[BENTS.length - 1] < 1, "a row of piles under the end");
-  // The deck's edges are straight lines in perspective: points along it stay on the line root → end.
-  const a = FM.pier.deckAt(M.inner, M.start);
-  const b = FM.pier.deckAt(M.inner, END);
-  for (const Z of [20, 50, 120, 200]) {
-    const [x, y] = FM.pier.deckAt(M.inner, Z);
-    const cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
-    assert.ok(Math.abs(cross) / Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.01, `deck edge bends at ${Z} m`);
-  }
-  // The stair reaches the deck at the root, with no step up or down.
-  assert.ok(M.stairBase < M.start);
 });
 
-test("the fisherman walks onto the pier, casts, fishes and walks back off", () => {
-  const FM = pierWorld();
+test("walkers cross the beach under the pier without walking through its piles", () => {
+  const FM = world(["life.js"]);
+  const life = FM.life.create({ random: seeded(9) });
+  const env = { period: "day", waves: 0.5, light: 1 };
+  const dog = { x: 900, y: 640, asleep: false, speed: 0 };
+  const piles = FM.pier.near().map((p) => ({ ...FM.space.toGround(p.x, p.y), r: p.r, id: p.id }));
+  let underDeck = 0;
+  for (let i = 0; i < 30 * 60 * 6; i++) {
+    const t = i * FRAME;
+    if (i % (30 * 20) === 0) life.trigger(["person", "jogger", "leash", "dog"][(i / 600) % 4]);
+    life.update(1 / 30, t, env, dog);
+    for (const e of life.entities) {
+      if (e.kind !== "person") continue;
+      const g = FM.space.toGround(e.x, e.y);
+      if (g.X < FM.pier.METERS.inner && g.X > FM.pier.METERS.inner - FM.pier.METERS.width) underDeck++;
+      for (const p of piles) assert.ok(Math.hypot(g.X - p.X, g.Z - p.Z) > p.r, `a walker went through ${p.id}`);
+    }
+  }
+  assert.ok(underDeck > 0, "someone walked under the deck");
+});
+
+test("the fisherman is already on the deck: he walks out, casts, fishes and walks back out of the frame", () => {
+  const FM = world();
   const f = FM.pier.fisherman;
   const M = FM.pier.METERS;
   assert.equal(f.arrive(0, fakeHuman(FM), seeded(7)), true);
   assert.equal(f.arrive(0, fakeHuman(FM), seeded(7)), false, "only one fisherman");
+  // He first shows up already walking on the deck, out of the frame (head included): never climbing stairs.
+  const first = f.state;
+  const head = FM.pier.project(first.X, first.h + 1.9, first.Z);
+  assert.ok(!inFrame(first.screen) && !inFrame(head), "he enters from outside the frame");
   const states = [];
   const check = (s) => {
-    if (s.Z > M.start + 0.01) assert.equal(s.h, M.deck, "feet on the deck");
-    else assert.ok(s.h >= 0 && s.h <= M.deck && s.Z >= M.stairBase - 1e-9, "on the stair or the sand");
-    if (s.h === M.deck) {
-      // Feet on the deck between the rails, drawn where the deck is.
-      assert.ok(s.X < M.inner && s.X > M.inner - M.width);
-      assert.deepEqual(s.screen, FM.pier.deckAt(s.X, s.Z));
-    }
+    assert.equal(s.h, M.deck, "feet on the deck");
+    assert.ok(s.X < M.inner && s.X > M.inner - M.width, "between the rails");
+    assert.deepEqual(s.screen, FM.pier.deckAt(s.X, s.Z));
   };
   let t = 0;
   for (; t < 120000; t += FRAME) {
     f.update(1 / 30, t);
-    const s = f.state;
-    check(s);
-    if (states[states.length - 1] !== s.state) states.push(s.state);
-    if (s.state === "fish") break;
+    check(f.state);
+    if (states[states.length - 1] !== f.state.state) states.push(f.state.state);
+    if (f.state.state === "fish") break;
   }
   assert.deepEqual(states, ["walk", "turn", "cast", "fish"]);
   const spot = f.state;
-  assert.ok(spot.Z > 15 && spot.Z < 32, `fishing ${spot.Z} m out`);
-  // He stays put while fishing and casts again now and then.
   for (const end = t + 100000; t < end; t += FRAME) {
     f.update(1 / 30, t);
-    assert.equal(f.state.Z, spot.Z);
+    assert.equal(f.state.Z, spot.Z, "he stays put while fishing");
   }
   f.leave(t);
   let last = null;
@@ -123,15 +152,15 @@ test("the fisherman walks onto the pier, casts, fishes and walks back off", () =
     }
   }
   assert.equal(f.present, false, "he left");
-  assert.ok(last.screen[0] < 0, "out of the frame on the left");
+  assert.ok(!inFrame(last.screen), "out of the frame");
 });
 
 test("he turns back from wherever he is", () => {
-  const FM = pierWorld();
+  const FM = world();
   const f = FM.pier.fisherman;
   f.arrive(0, fakeHuman(FM), seeded(3));
   let t = 0;
-  for (; f.state.Z < FM.pier.METERS.start + 4; t += FRAME) f.update(1 / 30, t);
+  for (; f.state.Z < 15; t += FRAME) f.update(1 / 30, t);
   const Z = f.state.Z;
   f.leave(t);
   f.update(1 / 30, (t += FRAME));
@@ -140,13 +169,15 @@ test("he turns back from wherever he is", () => {
   assert.equal(f.present, false);
 });
 
-test("the pier draws without a canvas cache, by day and at night, with the fisherman", () => {
-  const FM = pierWorld();
-  const P = { light: 1, skyBottom: "#cfe8f2", glow: "#fff6d8", sun: [560, 96, 1], sea: "#2f6f7a", seaNear: "#5f9c98", foam: "#ffffff" };
+test("the pier draws without a canvas cache, by day and at night, with the fisherman and the near piles", () => {
+  const FM = world();
+  const P = { ...FM.beach.PALETTES.day };
   FM.pier.fisherman.arrive(0, fakeHuman(FM), seeded(1));
   for (let t = 0; t < 3000; t += FRAME) {
     FM.pier.fisherman.update(1 / 30, t);
     FM.pier.draw(fakeContext(), P, t, 0.5);
-    FM.pier.draw(fakeContext(), { ...P, light: 0.42, sun: [0, 0, 0] }, t, 1);
+    FM.pier.draw(fakeContext(), FM.beach.PALETTES.night, t, 1);
+    FM.pier.drawShade(fakeContext(), P);
+    for (const p of FM.pier.near()) p.draw(fakeContext());
   }
 });
