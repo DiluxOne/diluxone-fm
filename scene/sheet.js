@@ -23,15 +23,19 @@
   const MELODIES = ["motif", "answer", "vary", "sequence_up", "sequence_down", "invert", "rhythm_shift", "solo", "rest"];
   const SURPRISES = ["key_up", "key_down", "stop_time", "drum_break", "half_time", "double_time"];
 
-  // What each genre can play (first = default). Every name exists in the engine (scene/music.js).
+  // What each genre may play, nothing else (first = default): the instruments that belong to the style, so no
+  // harp in a cumbia or kalimba in a reggae. The composer must pick from these; validate() enforces it.
+  // Every name exists in the engine (scene/music.js).
   const PALETTES = {
-    lofi: { comp: ["rhodes", "piano", "vibes", "harp"], lead: ["flute", "vibes", "kalimba", "clarinet", "sax"], bass: ["upright", "round"] },
-    bossa: { comp: ["nylon", "piano", "vibes", "harp"], lead: ["flute", "clarinet", "sax", "vibes"], bass: ["upright"] },
-    cumbia: { comp: ["stabs", "piano", "marimba"], lead: ["accordion", "clarinet", "trumpet", "marimba", "flute"], bass: ["punch"] },
-    reggae: { comp: ["skank", "piano", "organ"], lead: ["melodica", "trumpet", "sax", "flute"], bass: ["round"] },
-    electronic: { comp: ["pad", "piano", "marimba", "kalimba"], lead: ["pluck", "kalimba", "marimba", "vibes"], bass: ["synth"] },
-    jazz: { comp: ["piano", "rhodes", "vibes"], lead: ["sax", "trumpet", "vibes", "clarinet", "piano"], bass: ["upright"] },
+    lofi: { comp: ["rhodes", "piano"], lead: ["flute", "vibes", "sax"], bass: ["upright", "round"] },
+    bossa: { comp: ["nylon", "piano"], lead: ["flute", "sax", "clarinet"], bass: ["upright"] },
+    cumbia: { comp: ["stabs", "piano"], lead: ["accordion", "clarinet", "trumpet"], bass: ["punch"] },
+    reggae: { comp: ["skank", "organ"], lead: ["melodica", "trumpet", "sax"], bass: ["round"] },
+    electronic: { comp: ["pad", "piano"], lead: ["pluck", "kalimba", "marimba"], bass: ["synth"] },
+    jazz: { comp: ["piano", "rhodes"], lead: ["sax", "trumpet", "vibes", "piano"], bass: ["upright"] },
   };
+  // The tempo each genre lives in (bpm): the audience's bpm moves inside it (reggae never at 94).
+  const TEMPO = { lofi: [70, 92], bossa: [76, 104], cumbia: [84, 106], reggae: [64, 78], electronic: [96, 110], jazz: [74, 110] };
   // How many groove variants the engine has per genre.
   const GROOVES = { lofi: 6, bossa: 5, cumbia: 6, reggae: 5, electronic: 6, jazz: 5 };
 
@@ -40,7 +44,8 @@
     lofi: [[0, 5, 1, 4], [3, 2, 1, 0], [1, 4, 0, 0], [0, 3, 1, 4], [5, 3, 0, 4], [3, 4, 2, 5], [0, 2, 3, 3]],
     bossa: [[1, 4, 0, 5], [0, 0, 1, 4], [0, 3, 2, 5], [1, 4, 0, 0], [3, 6, 2, 5], [0, 5, 1, 4]],
     cumbia: [[0, 3, 4, 0], [0, 6, 5, 4], [0, 4, 4, 0], [0, 3, 0, 4], [0, 5, 3, 4], [0, 6, 0, 4]],
-    reggae: [[0, 3], [0, 4, 5, 3], [0, 6], [1, 4], [0, 3, 4, 3], [5, 3, 0, 4]],
+    // I–IV, i–iv, I–bVII (degree 6 of mixolydian or minor), and a few longer turns.
+    reggae: [[0, 3], [0, 3, 0, 4], [0, 6], [0, 6, 3, 0], [0, 3, 4, 3]],
     electronic: [[5, 3, 0, 4], [0, 5, 2, 6], [0, 0, 3, 4], [0, 6, 5, 6], [3, 4, 5, 5], [0, 2, 5, 3]],
     jazz: [[1, 4, 0, 0], [0, 5, 1, 4], [2, 5, 1, 4], [0, 3, 2, 5], [1, 4, 2, 5], [3, 6, 2, 5]],
   };
@@ -91,6 +96,17 @@
     return KEYS[((pc % 12) + 12) % 12] + suffix;
   }
 
+  // A sheet plays only over the music it was written for: a sheet never changes the genre or the vibe.
+  function fits(sheet, music) {
+    return Boolean(sheet && music) && sheet.genre === music.genre && sheet.vibe === music.vibe;
+  }
+
+  // The bpm moved into the genre's range.
+  function genreTempo(genre, bpm) {
+    const [low, high] = TEMPO[genre] || [catalog.BPM_MIN, catalog.BPM_MAX];
+    return clamp(bpm, low, high);
+  }
+
   function targetBars(bpm, minutes) {
     return Math.round((minutes * 60) / ((60 / bpm) * 4));
   }
@@ -121,7 +137,8 @@
 
   // A progression from the genre's bank, reharmonized by creativity.
   function progression(genre, keyPc, mode, settings, rnd, avoid) {
-    const bank = PROGRESSIONS[genre];
+    // Reggae in major has no bVII of its own: those turns are for mixolydian and minor.
+    const bank = genre === "reggae" && mode === "major" ? PROGRESSIONS[genre].filter((p) => !p.includes(6)) : PROGRESSIONS[genre];
     let degrees = bank[Math.floor(rnd() * bank.length)];
     for (let i = 0; i < 4 && avoid && avoid.has(degrees.join()); i++) degrees = bank[Math.floor(rnd() * bank.length)];
     let chords = degrees.map((d) => diatonic(keyPc, mode, d, settings.complexity, genre, rnd));
@@ -133,7 +150,7 @@
       else if (move < 0.55 && (genre === "jazz" || genre === "bossa" || genre === "lofi")) chords[i] = { pc: (next.pc + 1) % 12, quality: "7" }; // tritone substitute
       else if (move < 0.75 && mode === "major") chords[i] = { pc: (keyPc + 5) % 12, quality: settings.complexity > 0.5 ? "m6" : "min" }; // borrowed iv
       else if (move < 0.9) chords[i] = { pc: (keyPc + 10) % 12, quality: settings.complexity > 0.5 ? "maj7" : "maj" }; // bVII
-      else chords[i] = { pc: (chords[i].pc + 3) % 12, quality: "dim7" };
+      else if (genre !== "reggae") chords[i] = { pc: (chords[i].pc + 3) % 12, quality: "dim7" }; // a passing dim7 (not in reggae)
     }
     let names = chords.map((c) => chordName(c.pc, c.quality));
     if (SLOW[genre]) names = names.flatMap((n) => [n, n]).slice(0, 8);
@@ -189,8 +206,11 @@
     let key = KEYS[Math.floor(rnd() * 12)];
     for (let i = 0; i < 12 && recentKeys.has(key); i++) key = KEYS[(KEYS.indexOf(key) + 5) % 12];
     let mode = vibe === "night" ? "minor" : genre === "cumbia" && rnd() < 0.6 ? "minor" : "major";
+    // Reggae lives in major, minor and mixolydian (its bVII); never a diminished vii.
+    if (genre === "reggae" && mode === "major" && rnd() < 0.5) mode = "mixolydian";
     if (rnd() < settings.creativity * 0.6) {
-      const colors = vibe === "night" ? ["dorian", "minor", "lydian"] : ["mixolydian", "dorian", "lydian"];
+      // Reggae's colors are its own: dorian's i–IV and mixolydian's bVII, never a dreamy lydian.
+      const colors = genre === "reggae" ? ["dorian", "mixolydian"] : vibe === "night" ? ["dorian", "minor", "lydian"] : ["mixolydian", "dorian", "lydian"];
       mode = colors[Math.floor(rnd() * colors.length)];
     }
     const keyPc = KEYS.indexOf(key);
@@ -360,5 +380,5 @@
     };
   }
 
-  return { KEYS, MODES, PALETTES, GROOVES, parseChord, chordName, targetBars, generate, summary, validate };
+  return { KEYS, MODES, PALETTES, TEMPO, GROOVES, genreTempo, fits, parseChord, chordName, targetBars, generate, summary, validate };
 });

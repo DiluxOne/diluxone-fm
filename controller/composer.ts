@@ -57,8 +57,9 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
 
   return {
     history: () => history.slice(),
-    async compose(context, titleHint, options) {
+    async compose(asked, titleHint, options) {
       const settings = deps.settings();
+      const context = { ...asked, bpm: sheets.genreTempo(asked.genre, asked.bpm) }; // reggae never at 94
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;

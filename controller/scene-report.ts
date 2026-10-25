@@ -1,6 +1,7 @@
 // What the scene sends back, only in dev mode (inside the dev center's iframe): its activity lines and who
 // controls Estelita, the music and the clock. Anything else, or anything malformed, is dropped.
-export type SceneActivity = { type: "activity"; kind: string; text: string };
+// `track`: the number of the track a "track_started" or "track_skipped" line is about.
+export type SceneActivity = { type: "activity"; kind: string; text: string; track?: number };
 export type SceneState = {
   type: "scene_state";
   estelita: { manual: boolean; state: string; pose?: string }; // pose: "asleep", or the still pose name
@@ -21,7 +22,8 @@ export function validateSceneReport(m: unknown): SceneReport | null {
   if (!isObject(m)) return null;
   if (m.type === "activity") {
     if (!isWord(m.kind) || typeof m.text !== "string" || !m.text || m.text.length > TEXT_MAX) return null;
-    return { type: "activity", kind: m.kind, text: m.text };
+    if (m.track !== undefined && !(Number.isInteger(m.track) && m.track >= 0)) return null;
+    return { type: "activity", kind: m.kind, text: m.text, ...(m.track !== undefined && { track: m.track }) };
   }
   if (m.type === "scene_state") {
     const { estelita: e, music: mu, clock: c } = m;

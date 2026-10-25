@@ -40,33 +40,177 @@
   const model = el("select", { id: "music-model" }, [el("option", { value: "haiku", textContent: "Haiku" }), el("option", { value: "sonnet", textContent: "Sonnet" })]);
   who.addEventListener("change", () => post({ composer: who.value }));
   model.addEventListener("change", () => post({ model: model.value }));
-  const last = el("p", { className: "muted", id: "music-last" });
+
+  // One compose button. It stays busy from the click until the scene says the new track started (or dropped it),
+  // with a timeout that explains itself when nothing comes back.
+  const composeButton = el("button", { type: "button", className: "btn", id: "music-compose" });
+  const composeLabel = "Componer tema nuevo ahora";
+  composeButton.textContent = composeLabel;
+  const status = el("p", { className: "muted", id: "music-status" });
+  const playing = el("p", { id: "music-playing" });
+  const sheetBox = el("details", { className: "card", id: "music-sheet" }, [el("summary", { textContent: "La hoja del tema que suena" })]);
+  const sheetText = el("pre", { className: "muted" });
+  sheetBox.append(sheetText);
+  const recentBody = el("tbody");
+  const recent = el("div", { className: "table-wrap" }, [
+    el("table", { className: "data" }, [
+      el("thead", {}, [el("tr", {}, ["Hora", "Tema", "Género", "Compuso", "Tokens", "US$", "Escena"].map((h) => el("th", { textContent: h })))]),
+      recentBody,
+    ]),
+  ]);
   const side = el("div", { className: "section" }, [
     el("h4", { textContent: "Quién compone" }),
     el("div", { className: "field" }, [el("label", { htmlFor: who.id, textContent: "Hojas de tema" }), who]),
     el("div", { className: "field" }, [el("label", { htmlFor: model.id, textContent: "Modelo" }), model]),
-    el("div", { className: "btn-row" }, [el("button", { type: "button", className: "btn", textContent: "Componer tema nuevo", onclick: () => post({ compose: true }) })]),
-    last,
+    el("div", { className: "btn-row" }, [composeButton]),
+    status,
+    playing,
   ]);
-  root.append(el("div", { className: "grid-2" }, [column, side]));
+  root.append(
+    el("div", { className: "grid-2" }, [column, side]),
+    el("div", { className: "section" }, [el("h4", { textContent: "Últimos temas" }), recent, sheetBox]),
+  );
+
+  let labels = { genres: {}, vibes: {} };
+  let settings = null;
+  let compositions = [];
+  let busy = null; // { since, music, claude, number?, timer }
+  let ticker = null;
+  const genreVibe = (m) => `${labels.genres[m.genre] || m.genre} ${labels.vibes[m.vibe] || m.vibe}`;
+  const ago = (t) => {
+    const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    return s < 60 ? `hace ${s} s` : `hace ${Math.floor(s / 60)} min`;
+  };
+  const toast = (text, kind) => window.FMUI && window.FMUI.toast(text, kind);
+
+  function idleText() {
+    const minutes = settings ? settings.trackMinutes : 4;
+    return `La IA compone un tema nuevo cada ${minutes} min o cuando cambia el género o la onda; las perillas se aplican al próximo tema.`;
+  }
+
+  function settingsText() {
+    if (!settings) return "";
+    const [, , creativity] = SLIDERS[0];
+    const [, , complexity] = SLIDERS[2];
+    const [, , surprises] = SLIDERS[3];
+    return `creatividad ${creativity(settings.creativity)}, complejidad ${complexity(settings.complexity)}, sorpresas ${surprises(settings.surprises)}`;
+  }
+
+  function setBusy(next) {
+    clearTimeout(busy && busy.timer);
+    clearInterval(ticker);
+    busy = next;
+    composeButton.disabled = Boolean(busy);
+    composeButton.classList.toggle("busy", Boolean(busy));
+    if (!busy) {
+      composeButton.textContent = composeLabel;
+      status.textContent = idleText();
+      return;
+    }
+    // The composer's own timeout plus a couple of bars for the crossfade.
+    const limit = ((settings ? settings.composerTimeoutSeconds : 60) + 30) * 1000;
+    busy.timer = setTimeout(() => {
+      toast("La escena no confirmó el tema nuevo: ¿está abierta y con sonido? (tocá una vez el parlante). Sigue el anterior.", "bad");
+      setBusy(null);
+    }, limit);
+    const paint = () => {
+      const s = Math.round((Date.now() - busy.since) / 1000);
+      const who = busy.claude ? "Claude" : "el generador";
+      composeButton.replaceChildren(el("span", { className: "spinner", ariaHidden: "true" }), ` ${busy.number ? "Entrando en la escena" : `Componiendo con ${who}`}… ${s} s`);
+      status.textContent = busy.number
+        ? `Tema ${busy.number} listo: entra en el próximo compás.`
+        : busy.music
+          ? `Componiendo ${genreVibe(busy.music)} con ${who} · ${settingsText()}.`
+          : "Pidiendo un tema nuevo…";
+    };
+    paint();
+    ticker = setInterval(paint, 1000);
+  }
+
+  composeButton.addEventListener("click", () => {
+    setBusy({ since: Date.now() });
+    post({ compose: true }).catch(() => {
+      toast("No se pudo pedir el tema nuevo", "bad");
+      setBusy(null);
+    });
+  });
 
   function renderSettings(s) {
     if (!s) return;
+    settings = s;
     for (const [key] of SLIDERS) {
       if (document.activeElement !== inputs[key]) inputs[key].value = s[key];
       outputs[key][0].textContent = outputs[key][1](s[key]);
     }
     who.value = s.composer;
     model.value = s.model;
+    if (!busy) status.textContent = idleText();
   }
 
-  function renderComposition(c) {
-    if (!c) return;
-    const who = c.source === "claude" ? "Claude" : "el generador";
-    const u = c.usage;
-    const tokens = u ? ` · ${u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens + u.outputTokens} tokens · US$ ${u.costUsd.toFixed(4)}` : "";
-    const why = c.error ? ` (Claude no pudo: ${c.error})` : "";
-    last.textContent = `Tema ${c.number}: «${c.title}», ${c.genre} ${c.vibe}, lo compuso ${who}${why} en ${(c.durationMs / 1000).toFixed(1)} s${tokens}.`;
+  function renderSheet(c) {
+    const s = c && c.summary;
+    if (!s) return;
+    const i = s.instruments || {};
+    sheetText.textContent = [
+      `«${c.title}» · ${genreVibe(c)} · ${s.key} ${s.mode}`,
+      `Instrumentos: acompaña ${i.comp}, melodía ${i.lead}, bajo ${i.bass}`,
+      `Forma: ${s.sections}`,
+      `Acordes (primera parte): ${s.chords}`,
+    ].join("\n");
+  }
+
+  // The line of what plays: the latest track the scene confirmed.
+  function renderPlaying() {
+    const c = [...compositions].reverse().find((x) => x.started);
+    playing.textContent = c ? `Sonando ahora: Tema ${c.number} «${c.title}» (${genreVibe(c)}) · empezó ${ago(c.startedAt)}` : "";
+  }
+
+  function renderRecent() {
+    recentBody.replaceChildren(
+      ...compositions
+        .slice(-5)
+        .reverse()
+        .map((c) => {
+          const u = c.usage;
+          const tokens = u ? String(u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens + u.outputTokens) : "—";
+          const scene = c.started === true ? "empezó" : c.started === false ? "descartado" : "—";
+          const whoText = c.source === "claude" ? "Claude" : c.error ? `generador (Claude: ${c.error})` : "generador";
+          return el("tr", {}, [
+            el("td", { className: "nowrap", textContent: new Date(c.at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) }),
+            el("td", { textContent: `${c.number} «${c.title}»` }),
+            el("td", { className: "nowrap", textContent: genreVibe(c) }),
+            el("td", { textContent: whoText }),
+            el("td", { className: "n", textContent: tokens }),
+            el("td", { className: "n", textContent: u ? u.costUsd.toFixed(4) : "—" }),
+            el("td", { title: c.note || "", textContent: scene }),
+          ]);
+        }),
+    );
+    renderPlaying();
+  }
+
+  function onComposing(c) {
+    setBusy({ ...(busy || {}), since: busy ? busy.since : c.at, music: c.music, claude: c.claude, number: undefined });
+  }
+
+  function onComposition(c) {
+    compositions = [...compositions.filter((x) => x.number !== c.number), c].slice(-10);
+    renderRecent();
+    if (c.error && c.source !== "claude") toast(`Claude no pudo componer (${c.error}): suena el generador`, "bad");
+    if (busy) setBusy({ ...busy, number: c.number });
+  }
+
+  function onTrackResult(r) {
+    const c = compositions.find((x) => x.number === r.number);
+    if (c) Object.assign(c, { started: r.started, startedAt: r.at, note: r.text });
+    renderRecent();
+    if (!busy || (busy.number !== undefined && busy.number !== r.number)) return;
+    // The activity feed already toasts the line ("Empezó el tema 6…" or why it was dropped).
+    if (r.started && c) {
+      renderSheet(c);
+      sheetBox.open = true;
+    }
+    setBusy(null);
   }
 
   fetch("/api/config").then((r) => r.json()).then((c) => {
@@ -74,10 +218,17 @@
       const [min, max] = c.musicRanges[key];
       Object.assign(inputs[key], { min, max });
     }
+    labels = { genres: c.catalog.genreLabels, vibes: c.catalog.vibeLabels };
     renderSettings(c.music);
-    renderComposition((c.compositions || []).at(-1));
+    compositions = c.compositions || [];
+    renderRecent();
+    renderSheet([...compositions].reverse().find((x) => x.started) || compositions.at(-1));
+    if (c.composing) onComposing(c.composing);
   });
+  setInterval(renderPlaying, 5000);
   const events = new EventSource("/api/events");
   events.addEventListener("state", (e) => renderSettings(JSON.parse(e.data).music));
-  events.addEventListener("composition", (e) => renderComposition(JSON.parse(e.data)));
+  events.addEventListener("composing", (e) => onComposing(JSON.parse(e.data)));
+  events.addEventListener("composition", (e) => onComposition(JSON.parse(e.data)));
+  events.addEventListener("track_result", (e) => onTrackResult(JSON.parse(e.data)));
 })();

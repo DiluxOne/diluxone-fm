@@ -56,12 +56,15 @@ const chat = new SimulatedChat();
 let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
 const composer = claudeComposer(ROOT, () => musicSettings);
 const COMPOSITIONS = 10;
-const compositions: (Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string })[] = [];
+type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
+const compositions: CompositionLine[] = [];
 const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, mode, composer, musicSettings: () => musicSettings });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
-const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions });
+// `composing`: what the composer is writing right now (the Música tab shows it busy until the scene confirms).
+let composing: { music: unknown; claude: boolean; at: number } | null = null;
+const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), music: musicSettings, compositions, composing });
 
 const control = startControlServer({
   mode,
@@ -118,7 +121,9 @@ const control = startControlServer({
           json(400, { error: "invalid dev command" });
           return true;
         }
-        controller.sendToScene(command);
+        // The music "a mano" goes through the controller: it composes for it and forwards it to the scene.
+        if (command.command === "music") controller.setManualMusic(command);
+        else controller.sendToScene(command);
         json(200, { ok: true });
         return true;
       }
@@ -179,11 +184,22 @@ const control = startControlServer({
   },
 });
 
+controller.on("composing", (c: { music: unknown; claude: boolean; at: number }) => {
+  composing = c;
+  control.push("composing", c);
+});
 controller.on("composition", (c: Composition & { number: number; at: number }) => {
   const { sheet, ...rest } = c;
-  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe });
+  composing = null;
+  compositions.push({ ...rest, title: sheet.title, genre: sheet.genre, vibe: sheet.vibe, summary: { key: sheet.key, mode: sheet.mode, instruments: sheet.instruments, sections: sheet.sections.map((s) => `${s.name}${s.bars}`).join(" "), chords: (sheet.sections.find((s) => s.name === "A") || sheet.sections[0])?.chords.join(" ") } });
   if (compositions.length > COMPOSITIONS) compositions.shift();
   control.push("composition", compositions.at(-1));
+});
+// The scene says whether the track started or was dropped (it did not fit what plays).
+controller.on("track_result", (r: { number: number | null; started: boolean; text: string; at: number }) => {
+  const line = compositions.find((c) => c.number === r.number);
+  if (line) Object.assign(line, { started: r.started, startedAt: r.at, note: r.text });
+  control.push("track_result", r);
 });
 
 // Audience counters, once a second while it runs and once more when it stops.

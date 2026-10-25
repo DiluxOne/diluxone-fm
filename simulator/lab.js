@@ -475,10 +475,6 @@
         ui.toast("Automático: la música la eligen el chat y el autopiloto");
       }
     });
-    $("next-track").addEventListener("click", () => {
-      api.post("/api/music", { compose: true });
-      ui.toast("Próximo tema: se está componiendo, arranca en unos segundos");
-    });
     $("mute").addEventListener("click", () => {
       const muted = $("mute").getAttribute("aria-pressed") !== "true";
       dev({ command: "mute", muted });
