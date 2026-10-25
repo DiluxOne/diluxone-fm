@@ -185,3 +185,63 @@ test("chasing the foam she bites it where it is: snout down on the white band in
   assert.ok(bites > 20, `bites: ${bites}`);
   assert.ok(onFoam / bites > 0.7, `nose on the foam in ${onFoam} of ${bites} bite frames`);
 });
+
+// A canvas that measures the white polygons it fills (the chest marking is drawn as surface quads).
+function whiteMeter() {
+  let path = [];
+  let area = 0;
+  const state = { fillStyle: "", globalAlpha: 1 };
+  const saved = [];
+  const noop = () => {};
+  const ctx = new Proxy(state, {
+    get(target, key) {
+      if (key in target) return target[key];
+      if (key === "save") return () => saved.push({ ...target });
+      if (key === "restore") return () => Object.assign(target, saved.pop() || {});
+      if (key === "beginPath") return () => (path = []);
+      if (key === "moveTo" || key === "lineTo") return (x, y) => path.push([x, y]);
+      if (key === "fill") {
+        return () => {
+          if (String(target.fillStyle).toLowerCase() !== "#f4f1ea" || path.length < 3) return;
+          let a = 0;
+          for (let i = 0; i < path.length; i++) {
+            const [x0, y0] = path[i];
+            const [x1, y1] = path[(i + 1) % path.length];
+            a += x0 * y1 - x1 * y0;
+          }
+          area += (Math.abs(a) / 2) * target.globalAlpha;
+        };
+      }
+      if (key === "createRadialGradient" || key === "createLinearGradient") return () => ({ addColorStop: noop });
+      if (key === "measureText") return () => ({ width: 0 });
+      return noop;
+    },
+    set(target, key, value) {
+      target[key] = value;
+      return true;
+    },
+  });
+  return { ctx, take: () => ((a) => ((area = 0), a))(area) };
+}
+
+test("the chest marking turns smoothly with her: a full stripe facing us, a sliver in three quarters, never a blob or a pop", () => {
+  const FM = load(["estelita.js"]);
+  const meter = whiteMeter();
+  for (const [pose, turn] of [["stand", 0], ["sit", 0], ["down", 0], ["sit", 0.6], ["alert", -0.6]]) {
+    const areas = [];
+    for (let deg = 0; deg <= 360; deg += 2) {
+      const hd = (deg * Math.PI) / 180;
+      FM.estelita.modelSheet(meter.ctx, 0, 0, 1, pose, hd, turn, 1);
+      areas.push(meter.take());
+    }
+    const max = Math.max(...areas);
+    assert.ok(max > 20, `${pose}: the marking shows facing the camera (${max.toFixed(0)})`);
+    for (let i = 1; i < areas.length; i++) {
+      const jump = Math.abs(areas[i] - areas[i - 1]);
+      assert.ok(jump <= 0.12 * max, `${pose} turn ${turn}: the marking jumps ${jump.toFixed(1)} of ${max.toFixed(0)} at ${i * 2}°`);
+    }
+    // Facing away (her back to the camera) none of it shows; it is never bigger than a narrow stripe.
+    assert.ok(areas[135] < 0.05 * max, `${pose}: shows from behind (${areas[135].toFixed(1)})`);
+    assert.ok(max < 400, `${pose}: a stripe, not a bib (${max.toFixed(0)})`);
+  }
+});

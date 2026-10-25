@@ -332,7 +332,7 @@
       pink: mix("#e07884", "#5a4250", k * 0.7),
       mouth: mix("#5a1822", "#2a1418", k * 0.6),
       earPink: mix("#9a5560", "#3e2c34", k * 0.7),
-      grey: `rgba(${Math.round(185 - 70 * k)},${Math.round(185 - 70 * k)},${Math.round(190 - 60 * k)},0.62)`,
+      grey: `rgba(${Math.round(196 - 75 * k)},${Math.round(196 - 75 * k)},${Math.round(200 - 65 * k)},0.85)`, // a senior's salty muzzle
       honey: mix("#c98a3a", "#5d4528", k * 0.6),
       sheen: `rgba(255,255,255,${(0.08 + 0.26 * wet) * (0.4 + 0.6 * light)})`,
       coat: mix(COAT, COAT_WET, wet),
@@ -421,6 +421,8 @@
       const z = f2 * s + l1 * c;
       return [ox + (f2 * c - l1 * s) * S * face.widen, oy + (-h2 + z * K) * S, z];
     };
+    // Grey speckles on her face when she is wet (they show in the photos, docs/estelita/).
+    const speckles = (B === ESTELITA ? face.speckle || 0 : 0) * 0.8;
     // Projected radius across for something of size rf along the snout and rl sideways.
     const across = (rf, rl) => Math.sqrt((rf * c) ** 2 + (rl * s) ** 2) * S * face.widen;
     const jawAngle = 0.03 + face.jaw * 0.045;
@@ -515,8 +517,21 @@
       const m = P(8 + 27 * SN, 0, -0.4);
       ctx.fillStyle = colors.grey;
       ctx.beginPath();
-      blob(ctx, m[0], m[1], Math.max(across(7.5, 4.4), 1), 3.4 * S, 0);
+      blob(ctx, m[0], m[1], Math.max(across(9, 4.8), 1), 3.8 * S, 0);
       ctx.fill();
+      // Grey up the muzzle and on the chin, like hers.
+      if (B === ESTELITA) {
+        const up = P(8 + 18 * SN, 0, 0.8);
+        ctx.globalAlpha = 0.7;
+        ctx.beginPath();
+        blob(ctx, up[0], up[1], Math.max(across(6, 3.6), 1), 2.6 * S, 0);
+        ctx.fill();
+        const chin = P(8 + 22 * SN, 0, -5.2 - 10 * jawAngle);
+        ctx.beginPath();
+        blob(ctx, chin[0], chin[1], Math.max(across(7, 3.2), 1), 2 * S, 0);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
       const n = P(8 + 35.6 * SN, 0, 0);
       ctx.fillStyle = "#050505";
       ctx.beginPath();
@@ -526,6 +541,18 @@
       ctx.beginPath();
       ctx.arc(n[0] + 0.6 * S * c, n[1] - 0.9 * S, 0.75 * S, 0, Math.PI * 2);
       ctx.fill();
+      if (speckles > 0.02) {
+        ctx.fillStyle = colors.grey;
+        ctx.globalAlpha = speckles;
+        for (const [f, l, h] of [[4, 3, 6], [2, -3, 5.5], [12, 2.5, 3], [14, -2, 2.5], [7, 4.5, 1], [9, -4.5, 1.5], [17, 1.5, 1.8]]) {
+          const q = P(f, l, h);
+          if (q[2] < P(f, 0, h)[2] - 0.3) continue; // only on the side toward the camera
+          ctx.beginPath();
+          ctx.arc(q[0], q[1], 0.55 * S, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
     }]);
 
     for (const side of [1, -1]) {
@@ -698,15 +725,56 @@
     parts.push([project(tailBase[0], 0, tailBase[1], th)[2] - 2, () => drawTail(ctx, tailBase, pose, v, th, colors, nearSign, B)]);
 
     // Body and neck as one silhouette of ellipsoids.
-    // Chest stripe with its cross: a line on the edge in profile, wide when she faces the camera. It is painted
-    // on the chest with the body, so the neck and the head (and the legs in front) always cover it.
-    const chest = sag(76, -4);
+    // Estelita's marking (docs/estelita/): a narrow white stripe down the middle of her throat and chest, a little
+    // wider low on the chest, with a small cross bar near the bottom. It lies on the body's surface and is drawn
+    // with it, quad by quad: each piece's width and strength come from how much that bit of surface faces the
+    // camera, so it turns smoothly from a full stripe (facing us) to a sliver (three quarters) to nothing (the
+    // far side), and the neck, the head and the legs in front always cover it.
     const facing = Math.sin(ts);
+    const surfaceStrip = (path, hd, origin) => {
+      ctx.save();
+      ctx.fillStyle = colors.white;
+      ctx.strokeStyle = colors.white;
+      ctx.lineWidth = 0.4;
+      // path: [f, h, half width, outward normal f, outward normal h] in the frame projected with heading hd.
+      for (let i = 0; i < path.length - 1; i++) {
+        const [f0, h0, w0, nf0, nh0] = path[i];
+        const [f1, h1, w1, nf1, nh1] = path[i + 1];
+        const vis = ((nf0 + nf1) / 2) * Math.sin(hd) + ((nh0 + nh1) / 2) * 0.3;
+        const alpha = smoothstep(0.02, 0.3, vis);
+        if (alpha <= 0) continue;
+        const q = (f, l, h) => {
+          const p = project(f, l, h, hd);
+          return [origin[0] + p[0], origin[1] + p[1]];
+        };
+        const pts = [q(f0, -w0, h0), q(f1, -w1, h1), q(f1, w1, h1), q(f0, w0, h0)];
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (const pt of pts.slice(1)) ctx.lineTo(pt[0], pt[1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+    // Down the front of the chest: from where the throat meets it to the brisket between the front legs.
+    const chestPath = () => {
+      const pts = [[81, 3, 1.7], [81, -4, 1.9], [79, -10, 2.1], [76, -15, 2.4], [72, -19, 2.7], [67, -22, 2.8]].map(([sv, hv, w]) => [...sag(sv, hv), w]);
+      return pts.map((q, i) => {
+        const a = pts[Math.max(0, i - 1)];
+        const c = pts[Math.min(pts.length - 1, i + 1)];
+        const tf = c[0] - a[0];
+        const th = c[1] - a[1];
+        const l = Math.hypot(tf, th) || 1;
+        return [q[0], q[1], q[2], -th / l, tf / l]; // outward: forward and down
+      });
+    };
     const drawStripe = () => {
-      if (facing < -0.2) return;
       if (!B.stripe) {
-        if (!colors.chest) return;
+        if (!colors.chest || facing < -0.2) return;
         // A white chest patch instead of Estelita's stripe.
+        const chest = sag(76, -4);
         const p = project(chest[0] - 4 * Math.abs(Math.cos(ts)), 0, chest[1] + 2, ts);
         ctx.fillStyle = colors.chest;
         ctx.globalAlpha *= smoothstep(-0.35, -0.08, facing);
@@ -716,17 +784,21 @@
         ctx.globalAlpha = 1;
         return;
       }
-      const p = project(chest[0] - 2.4 * Math.abs(Math.cos(ts)), 0, chest[1], ts);
-      const k = clamp01(facing);
-      ctx.fillStyle = colors.white;
-      ctx.globalAlpha *= smoothstep(-0.35, -0.08, facing);
-      ctx.beginPath();
-      blob(ctx, p[0], p[1], 2.1 + 2.4 * k, 12, -pose.tilt * Math.cos(ts) * 0.35);
-      ctx.fill();
-      ctx.beginPath();
-      blob(ctx, p[0], p[1] - 4, 2.2 + 4 * k, 1.6, 0);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      const path = chestPath();
+      surfaceStrip(path, ts, [0, 0]);
+      // The small cross bar, low on the chest.
+      const [f, h, , nf, nh] = path[3];
+      surfaceStrip([[f + nh * 0.8, h - nf * 0.8, 4.2, nf, nh], [f - nh * 0.8, h + nf * 0.8, 4.2, nf, nh]], ts, [0, 0]);
+    };
+    // Up the throat, on the underside of the neck (drawn after the neck so it sits on it).
+    const drawThroat = (p0, e) => {
+      if (!B.stripe) return;
+      const path = [];
+      for (const a of [3, 7, 11, 15]) {
+        const r = lerp(12, 7.5, a / NECK_LENGTH);
+        path.push([a * Math.cos(e) + r * Math.sin(e), a * Math.sin(e) - r * Math.cos(e), 1.5, Math.sin(e), -Math.cos(e)]);
+      }
+      surfaceStrip(path, v.neckHeading, p0);
     };
 
     const bodyMid = sag(30, 0);
@@ -764,6 +836,7 @@
         neck.push({ top: at(along, 1), bot: at(along, -1), c: at(along, 0), rx: lerp(9.5, 6.5, u) * BK * Math.abs(Math.sin(v.neckHeading)), ry: r * (0.7 + 0.3 * BK) });
       }
       tube(ctx, neck, [9, 6]);
+      drawThroat(p0, e);
       const back = sag(30, 19);
       const bp = project(back[0], 0, back[1], mid);
       ctx.fillStyle = colors.sheen;
@@ -1488,7 +1561,7 @@
 
       v.face = {
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
-        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1,
+        pant, jaw: sniffing ? 0 : 1.2 + 1.2 * pant * (0.3 + dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
       };
     }
 
