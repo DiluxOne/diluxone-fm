@@ -397,7 +397,7 @@
       back: at(sag(52, 17), 0, ts), // the withers
       midBack: at(sag(28, 18), 0, mid),
       chest: at(sag(76, -4), 0, ts),
-      belly: at(sag(32, -8), side * 9, mid),
+      belly: at(sag(30, -4), side * 11, mid), // the soft side of her belly, on the flank toward the hand
     };
   }
 
@@ -879,7 +879,16 @@
   }
 
   function inNoStop(x, y) {
-    return NO_STOP.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+    return NO_STOP.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) || underUmbrella(x, y);
+  }
+
+  // Under the umbrella (its pole and the shade of the canopy, plus her own size) is not a place to stop.
+  function underUmbrella(x, y) {
+    const at = FM.beach && FM.beach.UMBRELLA;
+    if (!at) return false;
+    const a = FM.space.toGround(x, y);
+    const b = FM.space.toGround(at[0], at[1]);
+    return Math.hypot(a.X - b.X, a.Z - b.Z) < FM.space.FOOTPRINT.umbrellaShade + FOOTPRINT;
   }
 
   function create(options) {

@@ -170,3 +170,47 @@ test("dev API: trigger, density and clear", () => {
   FM.life.clear();
   assert.equal(life.entities.length, 0);
 });
+
+test("no person stops under the umbrella, and nobody walks through its pole", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(17) });
+  const dog = FM.estelita.create({ random: seeded(18) });
+  FM.life.setDensity(2);
+  const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  const u = FM.space.toGround(1080, 548);
+  const still = new Map(); // seconds each one has been standing still under the shade
+  let pole = 0;
+  let longest = 0;
+  let who = "";
+  for (let i = 0; i < 30 * 60 * 5; i++) {
+    const t = i * FRAME;
+    if (i % (30 * 30) === 0) {
+      for (const k of ["person", "leash", "mate", "chair", "person_greets", "dog"]) FM.life.trigger(k);
+      if (i % (30 * 90) === 0) FM.life.interaction({ kind: i % 2 ? "pet" : "greet", name: "Ana" });
+      if (i === 30 * 60 * 2) FM.life.trigger("friend");
+      env.estelita = ["trotting", "watching_sea", "chasing_foam", "sitting"][(i / (30 * 30)) % 4];
+    }
+    const before = new Map(life.entities.filter((e) => e.kind === "person" || e.kind === "dog").map((e) => [e.id, [e.x, e.y]]));
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    for (const e of life.entities) {
+      if (!before.has(e.id)) continue;
+      const g = FM.space.toGround(e.x, e.y);
+      const d = Math.hypot(g.X - u.X, g.Z - u.Z);
+      const r = e.kind === "person" ? FM.space.FOOTPRINT.person : e.breed.withers * 0.7;
+      pole = Math.max(pole, FM.space.FOOTPRINT.umbrellaPole + r - d);
+      const [x0, y0] = before.get(e.id);
+      const moving = Math.hypot(e.x - x0, e.y - y0) > 0.05;
+      const shade = d < FM.space.FOOTPRINT.umbrellaShade;
+      const s = e.kind === "person" && shade && !moving ? (still.get(e.id) || 0) + 1 / 30 : 0;
+      still.set(e.id, s);
+      if (s > longest) who = `${e.kind} ${e.style || ""} visit=${e.visit ? e.visit.state : ""} greet=${e.greet ? e.greet.state : ""} friend=${e.friendState || ""} sit=${(e.sit || 0).toFixed(1)}`;
+      longest = Math.max(longest, s);
+    }
+    const me = FM.space.toGround(dog.info().x, dog.info().y);
+    if (dog.info().speed < 1 && Math.hypot(me.X - u.X, me.Z - u.Z) < FM.space.FOOTPRINT.umbrellaShade) longest = Math.max(longest, 99);
+  }
+  assert.ok(pole < 0.1, `someone ${pole.toFixed(2)} m into the pole`);
+  assert.ok(longest < 5, `someone stood still under the umbrella for ${longest.toFixed(1)} s: ${who}`);
+});
