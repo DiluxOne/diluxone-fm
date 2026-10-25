@@ -79,7 +79,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   const reports: any[] = [];
   controller.on("report", (r: any) => reports.push(r));
   const scene = await fakeScene(PORTS[0]);
-  const reggaeSheet = () => scene.messages.find((m) => m.type === "track_sheet" && m.sheet.genre === "reggae");
+  const reggaeSheet = () => scene.messages.find((m) => m.type === "track_sheet" && m.sheet.genre === "reggae" && m.sheet.vibe === "night");
   try {
     // The first track (the autopilot's) is in before anything else happens: nothing of it can race what follows.
     assert.ok(await until(() => scene.messages.some((m) => m.type === "track_sheet") && results.length > 0, PATIENCE), "the first track");
@@ -87,13 +87,14 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     controller.setManualMusic({ genre: "reggae", vibe: "night", bpm: 94 });
     // The bpm asked for lands inside reggae's range.
     assert.deepEqual(controller.music(), { manual: true, genre: "reggae", vibe: "night", bpm: 80 });
-    const ok = await until(() => scene.playing?.genre === "reggae", PATIENCE);
+    // The order first: the autopilot's own choice for the hour may already be reggae.
+    const ok = await until(() => scene.messages.some((m) => m.type === "dev") && scene.playing?.genre === "reggae" && scene.playing?.vibe === "night", PATIENCE);
     assert.ok(ok, "the scene plays a reggae sheet");
     assert.deepEqual(scene.messages.find((m) => m.type === "dev"), { type: "dev", command: "music", genre: "reggae", vibe: "night", bpm: 80 });
     // What the composer was asked, and what Claude got: reggae de noche, inside reggae's tempo.
     assert.ok(asked.some((a) => a.genre === "reggae" && a.vibe === "night"));
-    const input = inputs.find((i) => i.genre === "reggae");
-    assert.equal(input.vibe, "night");
+    const input = inputs.find((i) => i.genre === "reggae" && i.vibe === "night");
+    assert.ok(input, "Claude was asked for reggae de noche");
     assert.equal(input.bpm, 80);
     assert.equal(scene.playing.vibe, "night");
     // The scene told the controller that this very track started.
