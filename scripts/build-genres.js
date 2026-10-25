@@ -20,7 +20,7 @@ const OUT = {
   prompt: path.join(ROOT, "prompts", "round.md"),
 };
 // What the scene and the controller use; the long texts stay in the preset files.
-const ENGINE_FIELDS = ["id", "name", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
+const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));
@@ -113,22 +113,25 @@ function build() {
   };
 }
 
-if (require.main === module) {
-  const outputs = build();
-  const check = process.argv.includes("--check");
-  let stale = 0;
-  for (const [file, text] of Object.entries(outputs)) {
+// Writes the outputs that changed (or, with check, lists them without writing). Returns the stale files.
+function run({ check = false, log = console } = {}) {
+  const stale = [];
+  for (const [file, text] of Object.entries(build())) {
     const now = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     if (now === text) continue;
-    if (check) {
-      console.error(`out of date: ${path.relative(ROOT, file)}`);
-      stale++;
-    } else {
+    stale.push(path.relative(ROOT, file));
+    if (check) log.error(`out of date: ${path.relative(ROOT, file)}`);
+    else {
       fs.writeFileSync(file, text);
-      console.log(`wrote ${path.relative(ROOT, file)}`);
+      log.log(`wrote ${path.relative(ROOT, file)}`);
     }
   }
-  if (stale) process.exit(1);
+  return stale;
 }
 
-module.exports = { build, OUT };
+if (require.main === module) {
+  const check = process.argv.includes("--check");
+  if (run({ check }).length && check) process.exit(1);
+}
+
+module.exports = { build, run, closest, OUT };

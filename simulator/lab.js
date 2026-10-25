@@ -330,6 +330,7 @@
       m.manual ? `A mano: suena ${playing} hasta que toques Automático.` : `Automático: suena ${playing}, como lo deciden el chat y el autopiloto. Si tocás un género o una onda, pasa a mano.`,
     );
     markChips($("genres"), m.genre, m.manual);
+    $("genre-mood").textContent = cat.genreMoods[m.genre];
     markChips($("vibes"), m.vibe, m.manual);
     if (document.activeElement !== $("bpm")) {
       const [min, max] = cat.tempo[m.genre].range;
@@ -578,6 +579,7 @@
         handPick(c.catalog.genreLabels[g]);
       });
       b.dataset.value = g;
+      b.title = c.catalog.genreMoods[g];
       $("genres").append(b);
     }
     for (const v of c.catalog.vibes) {

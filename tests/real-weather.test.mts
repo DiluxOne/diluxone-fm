@@ -87,3 +87,19 @@ test("a simulated clock and weather reach the brain: its reply matches the scree
   assert.equal(inputs[0].current_state.period, "day");
   assert.equal(inputs[0].current_state.weather.description, "niebla");
 });
+
+test("in the rain the chat cannot take her out from under the umbrella; the reply says why, warmly", () => {
+  const drizzle: WeatherMessage = { ...sunny, description: "llovizna", code: 53, precipitation: { rain: 0.3, showers: 0, snow: 0 } };
+  for (const weather of [storm, drizzle]) {
+    const o = decide(tally(asks("que persiga la espuma", "que corra!", "que juegue con un perrito")), { ...state(weather), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+    assert.equal(o.decision.scene.estelita, "sitting", `${weather.description}: she stays sheltered`);
+    assert.ok(o.sheltered.length >= 1, `${weather.description}: the request is reported as sheltered`);
+    assert.match(templateReply(o, { names: [], tier: "none" }, 3) || "", /sombrilla/);
+  }
+  // Sleeping is fine in the rain (she sleeps under the umbrella); and dry weather lets her go.
+  const sleep = decide(tally(asks("que duerma", "a dormir", "siesta")), { ...state(storm), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+  assert.equal(sleep.decision.scene.estelita, "sleeping");
+  const dry = decide(tally(asks("que persiga la espuma", "que corra!", "que persiga la espuma!")), { ...state(sunny), scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } });
+  assert.equal(dry.decision.scene.estelita, "chasing_foam");
+  assert.deepEqual(dry.sheltered, []);
+});

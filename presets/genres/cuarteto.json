@@ -1,0 +1,414 @@
+{
+  "id": "cuarteto",
+  "name": "cuarteto",
+  "mood": "El tunga-tunga cordobés: piano, acordeón y bombo en cada tiempo para bailar en ronda.",
+  "research": "cuarteto",
+  "region": "Córdoba, Argentina",
+  "countries": [
+    "AR"
+  ],
+  "family": "cuarteto",
+  "description": "El 'tunga-tunga': piano que hace de base percusiva (bajo en el tiempo, acorde en el contratiempo), herencia de pasodoble y tarantela; luego sumó percusión caribeña y metales. Patrimonio inmaterial UNESCO (2025).",
+  "meter": {
+    "notated": "2/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      100,
+      110
+    ],
+    "sweet": 106,
+    "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+  },
+  "swing": {
+    "type": "straight",
+    "amount": 0,
+    "notes": "Recto y marcado; el 'tun' cae exacto en el tiempo."
+  },
+  "grooves": [
+    {
+      "name": "tunga clásico",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "congaSlap": "--x---x---x---x-",
+        "guira": "x.o.x.o.x.o.x.o.",
+        "tumba": "------o-------o-"
+      },
+      "bass": "R~--5~--R~--5~--",
+      "comp": "b-x-b-x-b-x-b-x-"
+    },
+    {
+      "name": "cuartetazo",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "congaSlap": "--x---x---x---x-",
+        "guira": "x.o.x.o.x.o.x.o.",
+        "cowbell": "--o---o---o---o-",
+        "timbaleta": "--------------xx"
+      },
+      "bass": "R~--5~--R~--3~a-",
+      "comp": "b-x-b-x-b-x-b-x-"
+    },
+    {
+      "name": "característico",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "guira": "x-o-x-o-x-o-x-o-"
+      },
+      "bass": "R~--5~--R~--5~--",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "con redoblante",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "snare": "--o---o---o---o-",
+        "congaSlap": "--x-------x-----",
+        "guira": "x.o.x.o.x.o.x.o."
+      },
+      "bass": "R~--5~--R~--5~a-",
+      "comp": "b-x-b-x-b-x-b-x-"
+    }
+  ],
+  "fills": {
+    "timbaleta": "--------x-x-xxxx",
+    "kick": "--------x---x---"
+  },
+  "defining": [
+    "kick",
+    "guira"
+  ],
+  "kick": "E1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "major",
+      "minor"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "major",
+        "minor"
+      ],
+      "upbeat": [
+        "major",
+        "minor"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "minor"
+      ],
+      "night": [
+        "major"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "I – IV – V7 – I",
+        "use": "clásica"
+      },
+      {
+        "roman": "I – V7/IV – IV – V7",
+        "use": "dominante secundaria típica"
+      },
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "menor, cuartetazo"
+      },
+      {
+        "roman": "i – VII – VI – V7",
+        "use": "estribillo"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7",
+      "dominantes secundarias"
+    ],
+    "harmonicRhythm": "1 acorde cada 2 compases de 2/4",
+    "notes": "Mucha dominante; modulación de un tono en el último estribillo es clásica.",
+    "generator": [
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        4,
+        4,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        0,
+        3,
+        4
+      ],
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      }
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true
+    }
+  },
+  "instruments": {
+    "comp": [
+      "piano",
+      "organ"
+    ],
+    "lead": [
+      "accordion",
+      "trumpet",
+      "sax",
+      "clarinet"
+    ],
+    "bass": [
+      "punch",
+      "upright"
+    ]
+  },
+  "melody": {
+    "range": "1.5 octavas",
+    "cells": [
+      "x-x-x-x-x~~~----",
+      "x~~-x-x-x~~-x-x-"
+    ],
+    "ornaments": [
+      "notas repetidas",
+      "terceras",
+      "contestación de metales"
+    ],
+    "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
+    "eighths": 0.5
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "solo",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "break",
+      "bars": 2,
+      "layers": [
+        "perc"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.95
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 1
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "bass",
+        "comp"
+      ],
+      "energy": 0.6
+    }
+  ],
+  "surprises": [],
+  "vibes": {
+    "chill": {
+      "bpm": 102,
+      "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
+      "mute": [
+        "timbaleta",
+        "cowbell",
+        "congaSlap"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 110,
+      "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 104,
+      "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
+      "mute": [
+        "cowbell"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cuarteto",
+      "cuarteto cordobés",
+      "tunga tunga",
+      "cuartetazo",
+      "cuartetero",
+      "música de córdoba"
+    ],
+    "en": [
+      "cuarteto",
+      "cordoba cuarteto"
+    ],
+    "pt": [
+      "cuarteto cordobés"
+    ],
+    "artists": [
+      "La Mona Jiménez",
+      "Rodrigo",
+      "Ulises Bueno",
+      "Jean Carlos",
+      "Q' Lokura",
+      "La K'onga",
+      "Damián Córdoba",
+      "Cuarteto Leo"
+    ]
+  },
+  "fallback": "cumbia_argentina",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 2,
+    "firstSet": false
+  },
+  "confidence": "medium",
+  "confidenceNotes": "Origen (Leonor Marzano, pasodoble+tarantela), función percusiva del piano y 2/4 verificados (Argentina.gob.ar, La Nación). Grilla del piano reconstruida de esa descripción.",
+  "sources": [
+    "lanacion_cuarteto_unesco",
+    "argob_leonor_marzano",
+    "lavoz_sanjusto_tunga"
+  ],
+  "engine": {
+    "mapsTo": "cuarteto"
+  }
+}

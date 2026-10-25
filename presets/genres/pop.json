@@ -1,0 +1,406 @@
+{
+  "id": "pop",
+  "name": "pop",
+  "mood": "Pop limpio y luminoso: teclados, pad, palmas y un estribillo para cantar en la arena.",
+  "research": "latin_pop",
+  "region": "Latinoamérica (2010s-2020s)",
+  "countries": [
+    "AR",
+    "CO",
+    "PR",
+    "global"
+  ],
+  "family": "pop",
+  "description": "Pop latino actual: batería limpia (bombo en negras, palmas o redoblante en 2 y 4), piano o guitarra limpia, pad de sintetizador, bajo sintético y un hook corto de dos compases (siempre original).",
+  "meter": {
+    "notated": "4/4",
+    "stepsPerBar": 16,
+    "stepValue": "16n",
+    "engineBeat": "quarter",
+    "feel": "binary"
+  },
+  "tempo": {
+    "range": [
+      84,
+      108
+    ],
+    "sweet": 96,
+    "real": "♩ = 84-108"
+  },
+  "swing": {
+    "type": "straight",
+    "amount": 0,
+    "humanize": 0.003,
+    "notes": "Cuantizado, apenas humano."
+  },
+  "grooves": [
+    {
+      "name": "pop",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "snare": "----x-------x---",
+        "hat": "--o---o---o---o-",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "bass": "R~~~~~R~R~~~~~R~",
+      "comp": "X~~~~~~~X~~~~~~~"
+    },
+    {
+      "name": "dembow liviano",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "---x--x----x--x-",
+        "hat": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~R~R~~~~~R~",
+      "comp": "X~~~~~x~~~x~~~~~"
+    },
+    {
+      "name": "balada pop",
+      "percussion": {
+        "kick": "x-------x-x-----",
+        "snare": "----x-------x---",
+        "hatSoft": "o-o-o-o-o-o-o-o-"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "x~~~~~x~~~x~~~~~"
+    },
+    {
+      "name": "pop rock",
+      "percussion": {
+        "kick": "x-----x-x-------",
+        "snare": "----x-------x---",
+        "hat": "x-x-x-x-x-x-x-x-"
+      },
+      "bass": "R~R~R~R~R~R~5~a~",
+      "comp": "x-x-x-x-x-x-x-x-"
+    },
+    {
+      "name": "palmas",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "----x-------x---",
+        "tambourine": "--o---o---o---o-"
+      },
+      "bass": "R-R-R~--5-5-5~a-",
+      "comp": "--x---x---x---x-"
+    }
+  ],
+  "fills": {
+    "kick": "--------x-x-x-x-",
+    "clap": "------------xxxx"
+  },
+  "defining": [
+    "kick"
+  ],
+  "kick": "C1",
+  "fx": {},
+  "harmony": {
+    "modes": [
+      "major",
+      "minor"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "minor"
+      ],
+      "upbeat": [
+        "major",
+        "major",
+        "minor"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "minor"
+      ],
+      "night": [
+        "major"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – VI – III – VII",
+        "use": "loop"
+      },
+      {
+        "roman": "vi – IV – I – V",
+        "use": "estribillo"
+      },
+      {
+        "roman": "i – iv – VII – III",
+        "use": "loop"
+      }
+    ],
+    "extensions": [
+      "add9",
+      "m7"
+    ],
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Loops de 4.",
+    "generator": [
+      [
+        0,
+        4,
+        5,
+        3
+      ],
+      [
+        5,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        5,
+        3,
+        4
+      ],
+      {
+        "degrees": [
+          0,
+          5,
+          2,
+          6
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          3,
+          6,
+          2
+        ],
+        "modes": [
+          "minor"
+        ]
+      }
+    ],
+    "color": {
+      "minLevel": 0,
+      "sus": 0.2
+    }
+  },
+  "instruments": {
+    "comp": [
+      "piano",
+      "pad",
+      "guitar",
+      "nylon"
+    ],
+    "lead": [
+      "pluck",
+      "marimba",
+      "flute",
+      "piano"
+    ],
+    "bass": [
+      "synth",
+      "round",
+      "punch"
+    ]
+  },
+  "melody": {
+    "range": "1 octava",
+    "cells": [
+      "--x-x-x~--x-x~~~",
+      "x~~x~~x~x-x-x~~~"
+    ],
+    "ornaments": [
+      "notas repetidas",
+      "slides cortos"
+    ],
+    "notes": "Hook corto de 2 compases (original).",
+    "eighths": 0.25
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.45
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.45
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.95
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "comp"
+      ],
+      "energy": 0.45
+    }
+  ],
+  "surprises": [
+    "half_time"
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 88,
+      "changes": "Balada pop: redoblante suave en 2 y 4, piano o nylon, pad largo.",
+      "mute": [
+        "clap",
+        "tambourine"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 102,
+      "changes": "Pop bailable: bombo en negras, palmas, pandereta, hook de pluck.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 90,
+      "changes": "Pop nocturno: filtrado, pad oscuro, bajo largo, sin pandereta.",
+      "mute": [
+        "tambourine",
+        "hat"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "pop",
+      "pop latino",
+      "pop en español",
+      "popero",
+      "música pop",
+      "pop rock"
+    ],
+    "en": [
+      "pop",
+      "latin pop",
+      "pop music"
+    ],
+    "pt": [
+      "pop latino",
+      "música pop"
+    ],
+    "artists": [
+      "Shakira",
+      "Lali",
+      "Tini",
+      "Karol G",
+      "Emilia"
+    ]
+  },
+  "fallback": "reggaeton",
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "beach": {
+    "chillFit": 3,
+    "firstSet": false
+  },
+  "confidence": "medium",
+  "confidenceNotes": "Convenciones de producción actuales.",
+  "sources": [
+    "wiki_latin_pop",
+    "wiki_dembow"
+  ],
+  "engine": {
+    "mapsTo": "pop"
+  }
+}
