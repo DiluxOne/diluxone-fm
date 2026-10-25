@@ -1,0 +1,39 @@
+// Seeds and reads the radio's SQLite records for the retention spec, through the store's own API
+// (controller/storage.ts), never raw SQL. Run with Node (type stripping), not inside Playwright:
+//   node e2e/helpers/records.mts seed <dataDir> <daysAgo...>
+//   node e2e/helpers/records.mts inspect <dataDir>    → JSON on stdout
+import path from "node:path";
+import { Storage } from "../../controller/storage.ts";
+import { argentinaDate, emptyDay } from "../../controller/usage.ts";
+
+const DAY = 86_400_000;
+const [command, dataDir, ...rest] = process.argv.slice(2);
+const storage = Storage.open(path.join(dataDir, "diluxone.db"));
+
+if (command === "seed") {
+  for (const ago of rest.map(Number)) {
+    const at = Date.now() - ago * DAY;
+    // A security event with a handle and an excerpt of what they wrote.
+    storage.security.record({ at, type: "harm", author: `@troll_${ago}`, excerpt: `pegale a estelita (${ago} días)` });
+    // A round with the chat's requests, as normalized labels.
+    storage.recordRound({
+      at,
+      round: 1,
+      mode: "normal",
+      accepted: [{ author: `@viewer_${ago}`, text: "más olas" }],
+      dropped: [],
+      greetings: [],
+      decision: { groups: [{ request: `mas olas ${ago}`, votes: 3, applied: true }], scene: { waves: 0.8 }, music: { genre: "bossa" }, screen: "Ronda 1 · ganaron las olas" },
+    } as any);
+    // That day's summary, with its top requests.
+    const day = { ...emptyDay(argentinaDate(at)), rounds: 1, messages: 3, valid: 3, requests: { [`mas olas ${ago}`]: 3 } };
+    storage.dailyStore().save(day);
+  }
+} else if (command === "inspect") {
+  const window = { from: argentinaDate(Date.now() - 400 * DAY), to: argentinaDate(Date.now()) };
+  const security = storage.security.page({ ...window, pageSize: 500 }).items.map((e: any) => ({ at: e.at, author: e.actor, excerpt: e.excerpt }));
+  const rounds = storage.rounds({ ...window, pageSize: 500 }).items.map((r: any) => ({ at: r.at, labels: (r.groups || []).map((g: any) => g.label) }));
+  const daily = storage.stats(window).days.map((d: any) => ({ date: d.date, requests: Object.keys(d.requests || {}) }));
+  process.stdout.write(JSON.stringify({ security, rounds, daily }));
+}
+storage.close();
