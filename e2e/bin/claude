@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// A deterministic stand-in for `claude -p` in the E2E suite. It is put first on PATH, so the controller spawns it
+// exactly as it would spawn the real CLI (same flags, same clean environment).
+//
+// Its control files live in $CLAUDE_CONFIG_DIR (the one variable the brain passes through besides PATH and HOME):
+//   mode        "ok" (default), "fail" (an error result) or "usage-limit" (a 429)
+//   calls.jsonl one line per call: the round input it received
+// It answers from simple keyword rules over the round's messages, always within the validation limits.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const dir = process.env.CLAUDE_CONFIG_DIR || "";
+const args = process.argv.slice(2);
+let raw = "";
+process.stdin.on("data", (d) => (raw += d));
+process.stdin.on("end", () => {
+  const input = JSON.parse(raw || "{}");
+  if (dir) fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args, input }) + "\n");
+  const mode = dir && fs.existsSync(path.join(dir, "mode")) ? fs.readFileSync(path.join(dir, "mode"), "utf8").trim() : "ok";
+
+  // The composer asks for track sheets: not emulated, so it falls back to its own generator.
+  if (!Array.isArray(input.messages)) return out({ is_error: true, subtype: "error_during_execution", result: "fake brain: only rounds are emulated" });
+  if (mode === "fail") return out({ is_error: true, subtype: "error_during_execution", result: "fake brain failure" });
+  if (mode === "usage-limit") return out({ is_error: true, api_error_status: 429, result: "Claude AI usage limit reached" });
+  out({ is_error: false, subtype: "success", structured_output: decide(input), usage: { input_tokens: 900, output_tokens: 120 }, total_cost_usd: 0 });
+});
+
+function out(result) {
+  process.stdout.write(JSON.stringify({ type: "result", num_turns: 2, ...result }));
+}
+
+const plain = (t) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+function decide(input) {
+  const scene = { ...input.current_state.scene };
+  const music = { ...input.current_state.music };
+  const groups = [];
+  const winners = [];
+  const interactions = [];
+  const onScreen = [];
+
+  for (const m of input.messages || []) {
+    const t = plain(m.text);
+    const author = m.sample_authors[0];
+    let applied = true;
+    if (/\bolas\b|waves|ondas/.test(t)) scene.waves = Math.min(1, Math.round((scene.waves + 0.3) * 100) / 100);
+    else if (/duerm|dorm|sleep|siesta/.test(t)) scene.estelita = "sleeping";
+    else if (/espuma|corr|foam/.test(t)) scene.estelita = "chasing_foam";
+    else if (/noche|night/.test(t)) scene.time_of_day = "night";
+    else if (/cumbia/.test(t)) music.genre = "cumbia";
+    else if (/rapid|faster/.test(t)) music.bpm = Math.min(110, music.bpm + 8);
+    else applied = false;
+
+    const visit = t.match(/\b(saludar|jugar|premio|galletita|acariciar|greet|play|treat|pet)\b.*\b(?:soy|me llamo|i'm|i am)\s+(\p{L}+)/u);
+    if (visit && interactions.length < 2) {
+      const kind = { saludar: "greet", jugar: "play", premio: "treat", galletita: "treat", acariciar: "pet" }[visit[1]] || visit[1];
+      const name = visit[2][0].toUpperCase() + visit[2].slice(1);
+      interactions.push({ kind, author, name });
+      applied = true;
+    }
+    // Kind words go on screen when the control center allows "kind"; dedications when it allows them.
+    if (/hermos|linda|genia|love|amo\b/.test(t) && (input.on_screen || []).includes("kind") && onScreen.length < 3) {
+      onScreen.push({ author, text: m.text.slice(0, 120), category: "kind" });
+    } else if (/dedic|para mi (mama|vieja|abuela)/.test(t) && (input.on_screen || []).includes("dedication") && onScreen.length < 3) {
+      onScreen.push({ author, text: m.text.slice(0, 120), category: "dedication" });
+    }
+
+    groups.push({ request: m.text.slice(0, 60), votes: m.authors, applied });
+    if (applied) winners.push(author);
+  }
+
+  const round = input.round;
+  const decision = {
+    round,
+    groups: groups.slice(0, 10),
+    scene,
+    music,
+    screen: `Ronda ${round} · ${winners.length ? "ganó el chat" : "todo sigue igual"}`,
+    chat_reply: winners.length ? `Ronda ${round}: listo, ${winners.slice(0, 2).join(" y ")}.` : null,
+  };
+  if (winners.length) decision.track_title = `Tema de la ronda ${round}`;
+  if (onScreen.length) decision.on_screen = onScreen;
+  if (interactions.length) decision.interactions = interactions;
+  return decision;
+}
