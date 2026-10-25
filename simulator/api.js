@@ -102,6 +102,13 @@
   }
   const securityCsv = (params) => `/api/security.csv${query(params)}`;
 
+  // Requests we don't cover, and the catalog backlog.
+  const uncovered = async ({ from, to } = {}) => (await get(`/api/uncovered${query({ from, to })}`)) || { items: [], stub: true };
+  const uncoveredCsv = (params) => `/api/uncovered.csv${query(params)}`;
+  const backlog = async () => (await get("/api/backlog")) || { items: [], stub: true };
+  const promote = (kind, name) => post("/api/uncovered/promote", { kind, name });
+  const setBacklogStatus = (id, status) => post("/api/backlog/status", { id, status });
+
   const sumDays = (days) => {
     const totals = {};
     for (const d of days) for (const [k, v] of Object.entries(d)) if (typeof v === "number") totals[k] = (totals[k] || 0) + v;
@@ -183,6 +190,11 @@
     rounds,
     security,
     securityCsv,
+    uncovered,
+    uncoveredCsv,
+    backlog,
+    promote,
+    setBacklogStatus,
     stats,
     statsCsv,
     costs,

@@ -6,9 +6,9 @@
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $ } = ui;
-  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  const PAGES = ["inicio", "monitor", "claude", "pantalla", "moderacion", "seguridad", "registros", "resumen", "costos", "sin-cubrir", "configuracion"];
   const LAB = "laboratorio";
-  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", "sin-cubrir": "Pedidos sin cubrir", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
   const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null };

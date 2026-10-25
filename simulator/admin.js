@@ -1,5 +1,5 @@
 // Administración: the pages production and development share (Inicio, Monitor, Claude, En pantalla, Moderación,
-// Seguridad, Registros, Resumen, Costos, Configuración). It reads the live state from the app and the history
+// Seguridad, Registros, Resumen, Costos, Pedidos sin cubrir, Configuración). It reads the live state from the app and the history
 // from FMAPI; nothing here emulates anything.
 (function () {
   const ui = window.FMUI;
@@ -372,6 +372,84 @@
     });
   }
 
+  // ---- Pedidos sin cubrir --------------------------------------------------------------------------------
+  const UNCOVERED_KINDS = { artist: "Artista", song: "Tema", genre: "Estilo", other: "Otro" };
+  const BACKLOG = { pendiente: "Pendiente", investigando: "Investigando", agregado: "Agregado" };
+  const playedInstead = (u) => (u.mappedTo ? app.state.config.catalog.genreLabels[u.mappedTo] || u.mappedTo : "—");
+  const uncoveredParams = () => ({ from: $("unc-from").value, to: $("unc-to").value });
+  async function loadUncovered() {
+    const [data, list] = await Promise.all([api.uncovered(uncoveredParams()), api.backlog()]);
+    const inBacklog = new Set(list.items.map((b) => `${b.kind}|${b.name.toLowerCase()}`));
+    ui.table($("uncovered-table"), {
+      caption: "Pedidos sin cubrir",
+      columns: [
+        { label: "Pedido", value: (u) => u.name },
+        { label: "Tipo", value: (u) => UNCOVERED_KINDS[u.kind] || u.kind, nowrap: true },
+        { label: "Veces", value: (u) => n(u.count), nowrap: true },
+        { label: "Sonó en su lugar", value: (u) => playedInstead(u), nowrap: true },
+        { label: "Última vez", value: (u) => ui.dateTime(u.lastAt), nowrap: true },
+        {
+          label: "",
+          value: (u) => {
+            const done = inBacklog.has(`${u.kind}|${u.name.toLowerCase()}`);
+            const b = el("button", "btn sm", done ? "En el backlog" : "Pasar al backlog");
+            b.type = "button";
+            b.disabled = done;
+            b.addEventListener("click", async (e) => {
+              e.stopPropagation();
+              if ((await api.promote(u.kind, u.name)).error) return;
+              ui.toast(`«${u.name}» pasó al backlog`);
+              loadUncovered();
+            });
+            return b;
+          },
+        },
+      ],
+      rows: data.items,
+      empty: data.stub ? "Todavía no hay registro de pedidos sin cubrir." : "Nada en este período.",
+      onRow: (u) => ui.drawer(u.name, [kvList([["Tipo", UNCOVERED_KINDS[u.kind] || u.kind], ["Veces", n(u.count)], ["Sonó en su lugar", playedInstead(u)], ["Primera vez", ui.dateTime(u.firstAt)], ["Última vez", ui.dateTime(u.lastAt)]]), el("h3", "", "Ejemplos"), ...u.examples.map((x) => el("p", "", `«${x}»`))]),
+    });
+    ui.table($("backlog-table"), {
+      caption: "Backlog del catálogo",
+      columns: [
+        { label: "Nombre", value: (b) => b.name },
+        { label: "Tipo", value: (b) => UNCOVERED_KINDS[b.kind] || b.kind, nowrap: true },
+        { label: "Pedidos", value: (b) => n(b.total), nowrap: true },
+        {
+          label: "Estado",
+          value: (b) => {
+            const s = el("select", "select");
+            s.setAttribute("aria-label", `Estado de ${b.name}`);
+            for (const [value, label] of Object.entries(BACKLOG)) s.append(new Option(label, value, false, value === b.status));
+            s.addEventListener("click", (e) => e.stopPropagation());
+            s.addEventListener("change", async () => {
+              if ((await api.setBacklogStatus(b.id, s.value)).error) return;
+              ui.toast(`«${b.name}»: ${BACKLOG[s.value].toLowerCase()}`);
+            });
+            return s;
+          },
+        },
+      ],
+      rows: list.items,
+      empty: "Nada en el backlog todavía.",
+    });
+  }
+  function setupUncovered() {
+    const t = ui.today();
+    $("unc-from").value = ui.addDays(t, -29);
+    $("unc-to").value = t;
+    $("uncovered-filters").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadUncovered();
+    });
+    $("uncovered-csv").addEventListener("click", () => {
+      const a = el("a");
+      a.href = api.uncoveredCsv(uncoveredParams());
+      a.download = `pedidos-sin-cubrir-${$("unc-from").value}-${$("unc-to").value}.csv`;
+      a.click();
+    });
+  }
+
   // ---- Registros -----------------------------------------------------------------------------------------
   function outcome(r) {
     if (r.skipped === "no-requests") return "Sin pedidos válidos: no se llamó a Claude";
@@ -735,6 +813,7 @@
       loadAccount();
     },
     seguridad: () => loadSecurity(securityPage),
+    "sin-cubrir": loadUncovered,
     registros: () => loadRounds(roundsPage),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
     costos: () => {
@@ -772,6 +851,7 @@
     setupClaude();
     setupScreenAndModeration();
     setupSecurity();
+    setupUncovered();
     setupRounds();
     setupStats();
     setupCosts();

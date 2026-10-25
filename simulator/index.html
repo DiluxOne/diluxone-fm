@@ -35,6 +35,7 @@
       <a href="#/registros" data-page="registros">Registros</a>
       <a href="#/resumen" data-page="resumen">Resumen</a>
       <a href="#/costos" data-page="costos" class="sub">Costos</a>
+      <a href="#/sin-cubrir" data-page="sin-cubrir" class="sub">Pedidos sin cubrir</a>
       <div class="sep" role="separator"></div>
       <a href="#/configuracion" data-page="configuracion">Configuración</a>
     </nav>
@@ -226,6 +227,25 @@
       </section>
 
       <!-- Seguridad -->
+      <!-- Pedidos sin cubrir -->
+      <section class="page" data-page="sin-cubrir" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Pedidos sin cubrir</h1>
+            <p class="lead">Artistas, temas y estilos que pidieron y no tenemos, con lo que sonó en su lugar. Los conteos y ejemplos se borran a los 30 días; lo que pasás al backlog queda (solo el nombre y el total).</p>
+          </div>
+          <button id="uncovered-csv" class="btn" type="button">Exportar CSV</button>
+        </div>
+        <form id="uncovered-filters" class="card form-row">
+          <div class="field"><label for="unc-from">Desde</label><input id="unc-from" class="input" type="date"></div>
+          <div class="field"><label for="unc-to">Hasta</label><input id="unc-to" class="input" type="date"></div>
+          <button class="btn primary" type="submit">Filtrar</button>
+        </form>
+        <div id="uncovered-table" class="card"></div>
+        <h2>Backlog del catálogo</h2>
+        <div id="backlog-table" class="card"></div>
+      </section>
+
       <section class="page" data-page="seguridad" hidden>
         <div class="page-head">
           <div>
