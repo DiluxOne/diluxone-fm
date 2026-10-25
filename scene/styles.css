@@ -53,9 +53,9 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   margin-left: 4px;
 }
 
-/* The scene is what people came to see: the overlay is quiet. Only the logo and this line stay on screen. The
-   line says the replies are AI-made, and the weather's source sits under it whenever the weather shows
-   (Open-Meteo's CC BY 4.0 asks for attribution next to the data). */
+/* The scene is what people came to see: the overlay is quiet. Only the logo (with "radio con IA" under it, the AI
+   disclosure, always on) and the "En vivo" pill stay on screen. The weather sits under the pill, small, with its
+   source on the same line (Open-Meteo's CC BY 4.0 asks for attribution next to the data). */
 .top {
   position: absolute;
   right: var(--safe);
@@ -65,7 +65,9 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   align-items: flex-end;
   gap: 4px;
 }
-.credit { font-size: 12px; font-weight: 500; opacity: 0.7; padding-right: 14px; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.credit, .ai-note { font-size: 12px; font-weight: 500; opacity: 0.7; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
+.credit { padding-right: 14px; }
+.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 36px); }
 .live {
   display: flex;
   align-items: center;
@@ -155,7 +157,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 92px;
+  top: 108px;
   width: 38px;
   height: 38px;
   display: grid;

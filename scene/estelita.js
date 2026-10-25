@@ -974,6 +974,12 @@
     return x < 0.04 ? x / 0.04 : Math.exp(-(x - 0.04) / 0.07);
   }
 
+  // The dune lifts a dog standing on it and pitches its body with the slope: [pixels up, radians].
+  function onDune(x, y) {
+    const b = FM.beach;
+    return b && b.liftAt ? [b.liftAt(x, y), 0.5 * b.slopeAt(x, y)] : [0, 0];
+  }
+
   function inNoStop(x, y) {
     return NO_STOP.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1) || underUmbrella(x, y);
   }
@@ -1597,30 +1603,35 @@
     function draw(ctx, t, env) {
       const colors = colorsFor(env.light, dog.wet);
       const s = scaleAt(dog.y);
+      const [lift, pitch] = onDune(dog.x, dog.y);
+      const gy = dog.y - lift; // her ground row on screen, on the dune's surface
       ctx.save();
-      ctx.translate(dog.x, dog.y);
+      ctx.translate(dog.x, gy);
+      ctx.rotate(pitch);
       ctx.scale(s, s);
       ctx.lineJoin = "round";
       v.noShadow = true;
       const head = drawDog(ctx, dog.pose, v, colors);
       ctx.restore();
-      dog.headScreen = [dog.x + head[0] * s, dog.y + head[1] * s];
+      dog.headScreen = [dog.x + head[0] * s, gy + head[1] * s];
       // Where a hand can touch her, on screen (the flank toward whoever pets her).
       const side = dog.touchSide || 1;
       const pts = bodyPoints(dog.pose, v, v.face, side);
       dog.body = {};
-      for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: dog.y + q.y * s, gx: dog.x + q.gx * s, gy: dog.y + q.gy * s };
+      for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: gy + q.y * s, gx: dog.x + q.gx * s, gy: gy + q.gy * s };
       const nose = noseAt(dog.pose, v, v.face.pitch);
-      dog.noseScreen = [dog.x + nose[0] * s, dog.y + nose[1] * s];
+      dog.noseScreen = [dog.x + nose[0] * s, gy + nose[1] * s];
       dog.noseToFoam = dog.noseScreen[1] - foamAt(dog.noseScreen[0], t, env); // pixels below the foam line
       if (dog.drops.length) drawDrops(ctx, dog.drops, env.light);
-      if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, dog.y + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
+      if (dog.sleepDepth.x > 0.5) drawSnore(ctx, t, dog.x + head[0] * s, gy + (head[1] - 26) * s, (dog.sleepDepth.x - 0.5) * 2, colors);
     }
 
     function drawShadow(ctx) {
       const s = scaleAt(dog.y);
+      const [lift, pitch] = onDune(dog.x, dog.y);
       ctx.save();
-      ctx.translate(dog.x, dog.y);
+      ctx.translate(dog.x, dog.y - lift);
+      ctx.rotate(pitch);
       ctx.scale(s, s);
       shadow(ctx, (v.hipHeading + v.shoulderHeading) / 2, dog.pose.flex);
       ctx.restore();
@@ -1769,19 +1780,24 @@
     // Draws it on ground point (x, y) with s screen pixels per shared unit; returns where its collar is.
     function draw(ctx, x, y, s, light) {
       const colors = colorsFor(light === undefined ? 1 : light, 0, breed);
+      const [lift, pitch] = onDune(x, y);
+      const gy = y - lift;
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(x, gy);
+      ctx.rotate(pitch);
       ctx.scale(s * scale, s * scale);
       ctx.lineJoin = "round";
       v.noShadow = true;
       const head = drawDog(ctx, st.pose, v, colors, breed);
       ctx.restore();
-      return [x + head[0] * s * scale, y + (head[1] + 8) * s * scale];
+      return [x + head[0] * s * scale, gy + (head[1] + 8) * s * scale];
     }
 
     function drawShadow(ctx, x, y, s) {
+      const [lift, pitch] = onDune(x, y);
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(x, y - lift);
+      ctx.rotate(pitch);
       ctx.scale(s * scale, s * scale);
       shadow(ctx, (v.hipHeading + v.shoulderHeading) / 2, st.pose.flex);
       ctx.restore();

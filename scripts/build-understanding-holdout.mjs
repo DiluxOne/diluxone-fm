@@ -52,36 +52,36 @@ m("electronica de noche", { genre: "electronic", vibe: "night" });
 // artists and songs
 add("ponete algo de la gilda", { intents: ["music"], music: { genre: "cumbia" }, artist: "gilda" });
 add("una de los palmeras!!", { intents: ["music"], music: { genre: "cumbia" }, artist: "los_palmeras" });
-add("algo tipo soda stereo", { intents: ["music"], music: { genre: "electronic" }, artist: "soda_stereo" });
-add("pone algo de cerati porfa", { intents: ["music"], music: { genre: "electronic" }, artist: "gustavo_cerati" });
+add("algo tipo soda stereo", { intents: ["music"], music: { genre: "rock" }, artist: "soda_stereo" });
+add("pone algo de cerati porfa", { intents: ["music"], music: { genre: "rock" }, artist: "gustavo_cerati" });
 add("tocá algo de bob marley", { intents: ["music"], music: { genre: "reggae" }, artist: "bob_marley" });
 add("algo onda jobim", { intents: ["music"], music: { genre: "bossa" }, artist: "tom_jobim" });
 add("piazzolla!!", { intents: ["music"], music: { genre: "jazz" }, artist: "piazzolla" });
-add("algo de la mona", { intents: ["music"], music: { genre: "cumbia" }, artist: "la_mona_jimenez" });
-add("mandale rodrigo", { intents: ["music"], music: { genre: "cumbia" }, artist: "rodrigo" });
+add("algo de la mona", { intents: ["music"], music: { genre: "cuarteto" }, artist: "la_mona_jimenez" });
+add("mandale rodrigo", { intents: ["music"], music: { genre: "cuarteto" }, artist: "rodrigo" });
 add("pone damas gratis", { intents: ["music"], music: { genre: "cumbia" }, artist: "damas_gratis" });
 add("algo de los cafres", { intents: ["music"], music: { genre: "reggae" }, artist: "los_cafres" });
-add("un tema de no te va gustar", { intents: ["music"], music: { genre: "electronic" }, artist: "no_te_va_gustar" });
+add("un tema de no te va gustar", { intents: ["music"], music: { genre: "rock" }, artist: "no_te_va_gustar" });
 add("algo de daddy yankee", { intents: ["music"], music: { genre: "electronic" }, artist: "daddy_yankee" });
 add("something like nujabes", { intents: ["music"], music: { genre: "lofi" }, artist: "nujabes" });
 add("algo de caetano", { intents: ["music"], music: { genre: "bossa" }, artist: "caetano_veloso" });
 add("toca algo do jorge ben", { intents: ["music"], music: { genre: "bossa" }, artist: "jorge_ben_jor" });
 add("algo de miles davis de noche", { intents: ["music"], music: { genre: "jazz", vibe: "night" }, artist: "miles_davis" });
-add("persiana americana!!", { intents: ["music"], music: { genre: "electronic" }, artist: "soda_stereo" });
+add("persiana americana!!", { intents: ["music"], music: { genre: "rock" }, artist: "soda_stereo" });
 add("pone la bilirrubina", { intents: ["music"], music: { genre: "cumbia" }, artist: "juan_luis_guerra" });
 add("gasolina!!!", { intents: ["music"], music: { genre: "electronic" }, artist: "daddy_yankee" });
-add("algo de la renga", { intents: ["music"], music: { genre: "electronic" }, artist: "la_renga" });
+add("algo de la renga", { intents: ["music"], music: { genre: "rock" }, artist: "la_renga" });
 add("una de karina la princesita", { intents: ["music"], music: { genre: "cumbia" }, artist: "karina" });
 add("algo tipo bizarrap", { intents: ["music"], music: { genre: "electronic" }, artist: "bizarrap" });
 add("ponete un ráfaga", { intents: ["music"], music: { genre: "cumbia" }, artist: "rafaga" });
 
 // off the catalog
 m("un tanguito", { genre: "jazz", vibe: "night" }, amb([{ intents: ["music"], music: { genre: "jazz" } }]));
-m("rock and roll!!", { genre: "electronic", vibe: "upbeat" }, amb([{ intents: ["music"], music: { genre: "electronic" } }]));
-m("una zambita", { genre: "bossa", vibe: "chill" }, amb([{ intents: ["music"], music: { genre: "bossa" } }]));
+m("rock and roll!!", { genre: "rock" });
+m("una zambita", { genre: "zamba" });
 m("reggaetón!!!", { genre: "electronic", vibe: "upbeat" }, amb([{ intents: ["music"], music: { genre: "electronic" } }]));
 m("algo de salsa", { genre: "cumbia", vibe: "upbeat" }, amb([{ intents: ["music"], music: { genre: "cumbia" } }]));
-m("un cuartetazo", { genre: "cumbia", vibe: "upbeat" }, amb([{ intents: ["music"], music: { genre: "cumbia" } }]));
+m("un cuartetazo", { genre: "cuarteto" });
 
 // the scene
 s("mas olaas", { waves: "up" });
