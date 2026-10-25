@@ -132,7 +132,6 @@ export class UsageLog {
     this.#countAuthors(day, [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]);
     day.greetingsShown += report.greetingsShown ?? 0;
     day.shownOnScreen += report.shown?.length ?? 0;
-    day.visitsQueued += report.interactions?.length ?? 0;
     if (report.skipped === "brain-off") day.skippedOff++;
     if (report.skipped === "hourly-cap") day.skippedCap++;
     if (report.round !== undefined && !report.skipped) {
@@ -169,11 +168,12 @@ export class UsageLog {
     this.#save(day);
   }
 
-  // A visit that played on the beach, or one dropped because the line was full.
-  visit(what: "done" | "dropped", count: number, at: number): void {
+  // Visits that joined the line (from the chat or by hand), played on the beach, or were dropped (line full).
+  visit(what: "queued" | "done" | "dropped", count: number, at: number): void {
     if (!count) return;
     const day = this.day(argentinaDate(at));
-    if (what === "done") day.visitsDone += count;
+    if (what === "queued") day.visitsQueued += count;
+    else if (what === "done") day.visitsDone += count;
     else day.visitsDropped += count;
     this.#save(day);
   }

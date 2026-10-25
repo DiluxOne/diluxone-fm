@@ -127,8 +127,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (options.usage) events.emit("usage", options.usage.today());
     });
     // Visits queued, played or dropped: into the summary, and the line to the control page.
-    fresh.on("visits", (v: { done?: number; dropped?: number; line: unknown }) => {
+    fresh.on("visits", (v: { queued?: number; done?: number; dropped?: number; line: unknown }) => {
       if (fresh !== runner) return;
+      options.usage?.visit("queued", v.queued ?? 0, Date.now());
       options.usage?.visit("done", v.done ?? 0, Date.now());
       options.usage?.visit("dropped", v.dropped ?? 0, Date.now());
       events.emit("visits", v.line);

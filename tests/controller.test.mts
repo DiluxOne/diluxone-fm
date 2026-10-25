@@ -199,6 +199,7 @@ test("a visit by hand joins the line, plays on the beach and is counted in the s
     assert.equal(controller.addVisit("dance" as any, "Ana"), null);
     assert.equal(controller.addVisit("pet", "!!!"), null);
     assert.equal(usage.today().visitsDone, 1);
+    assert.equal(usage.today().visitsQueued, 2);
     scene.close();
   } finally {
     controller.close();

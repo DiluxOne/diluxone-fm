@@ -50,6 +50,7 @@ test("a day adds up rounds, messages, filters, authors, requests, screen and vis
   log.record(round() as any);
   log.record(round({ round: 2, accepted: [msg("@nuevo", "más olas")], dropped: [], greetings: [], greetingsShown: 0, shown: [], interactions: [], decision: { groups: [{ request: "más olas", votes: 1, applied: true }] } }) as any);
   log.record(round({ round: undefined, skipped: "brain-off", accepted: [msg("@ana", "jazz")], dropped: [], greetings: [], greetingsShown: 0, shown: [], interactions: [], decision: undefined, usage: undefined, brainMs: undefined }) as any);
+  log.visit("queued", 1, AT);
   log.visit("dropped", 1, AT);
   log.visit("done", 1, AT);
 
