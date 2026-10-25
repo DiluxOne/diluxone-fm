@@ -13,8 +13,11 @@ import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
+import { BudgetWatch } from "./costs.ts";
+import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import type { Storage } from "./storage.ts";
-import { argentinaDate, type UsageLog } from "./usage.ts";
+import { recordSecurityEvent } from "./store/events.ts";
+import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
@@ -38,6 +41,8 @@ export type ControllerOptions = {
   musicSettings?: () => MusicSettings;
   // Where security events go (the store keeps them 30 days); without it they are only logged.
   recordSecurityEvent?: (event: SecurityEvent) => void;
+  // How Claude is reached and paid (controller/engine-settings.ts), for the costs of each call.
+  engine?: () => EngineSettings;
   log?: (line: string) => void;
 };
 
@@ -95,6 +100,7 @@ export function logLine(report: RoundReport): string {
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
     brain_ms: report.brainMs ?? null,
     tokens: report.usage ? { out: report.usage.outputTokens, usd: report.usage.costUsd } : null,
+    normalized: report.normalized ?? null,
     errors: report.errors ?? [],
     mode: report.mode,
   });
@@ -110,6 +116,28 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const store = options.settings || new SettingsStore({ defaults: { rounds: { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour } } });
   let current: Settings = store.get();
   let brain: BrainStatus = brainStatus(current, Date.now());
+  // Claude off until this time because the monthly budget was spent (settings.budget.stopAtMonthly).
+  let budgetStopUntil = 0;
+  const budget = options.storage ? new BudgetWatch(options.storage) : null;
+  const engine = options.engine || (() => ENGINE_DEFAULTS);
+
+  // Every Claude call (rounds and the composer) is kept for the costs, then the budget is checked.
+  function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }) {
+    if (!options.storage || (!c.durationMs && !c.usage)) return; // no call went out (a missing credential)
+    const u = c.usage;
+    const e = engine();
+    const callEngine = u?.engine || e.engine;
+    options.storage.recordCall({
+      at: c.at, kind, model: u?.model || "unknown", engine: callEngine, billing: callEngine === "api" ? "api" : e.billing, durationMs: c.durationMs,
+      inputTokens: u?.inputTokens ?? 0, outputTokens: u?.outputTokens ?? 0, cacheReadTokens: u?.cacheReadTokens ?? 0, cacheCreationTokens: u?.cacheCreationTokens ?? 0,
+      costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
+    });
+    const r = budget!.check(current, Date.now());
+    if (r.stopUntil && r.stopUntil !== budgetStopUntil) {
+      budgetStopUntil = r.stopUntil;
+      checkBrain();
+    }
+  }
   let nextAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let weatherOverride: Weather | null = null;
@@ -172,6 +200,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (options.storage) {
         options.storage.recordRound(report);
         options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
+        if (report.brainMs !== undefined) {
+          recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
+        }
       }
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
@@ -240,6 +271,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       socket.broadcast(sheetMessage);
       log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
       options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
+      recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
+      if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
       if (options.usage) events.emit("usage", options.usage.today());
       events.emit("composition", { ...composition, number: track.number, at: Date.now() });
     }
@@ -266,7 +299,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   // Claude on or off right now: by hand, by an override, or by the schedule.
   function checkBrain() {
-    const next = brainStatus(current, Date.now());
+    const next: BrainStatus = budgetStopUntil > Date.now() ? { on: false, reason: "budget", until: budgetStopUntil } : brainStatus(current, Date.now());
     const changed = JSON.stringify(next) !== JSON.stringify(brain);
     brain = next;
     runner.refreshStatus();

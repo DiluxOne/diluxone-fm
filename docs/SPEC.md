@@ -427,6 +427,42 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
    - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
    - a settings change appears in `GET /api/audit` with the email.
 
+### 4.8 Costs, budgets and the account (`controller/costs.ts`, `controller/costs-api.ts`)
+
+**The account** is the engine settings' `billing` (section 5, `controller/engine-settings.ts`); nothing here keeps a second copy. `GET /api/account` shows it with which credentials are present, by name, never their value. `POST /api/account` changes it with `confirm: true`, through the same validation as the engine settings:
+
+- Development changes it live (the Cuenta page and Laboratorio share the same engine settings); it applies on the next call and is audited as `account.update`.
+- Production's engine settings come from the environment and always bill the API. A request for the subscription answers 400 and is audited as `account.refused`.
+
+**Per call** (table `claude_calls`, migration 2; no user data; pruned with `retention.roundsDays`), with rounds and composer kept apart: time, kind, model and engine (from the unified usage record), billing, duration, input, output, cache-read and cache-write tokens, the recorded cost (the API price, or Claude Code's API-equivalent), ok, and whether it hit a usage limit (also a `usage_limit` event).
+
+**Cost** = tokens × `controller/pricing.ts` for the model on the call's date; without a price there, the recorded cost. **Billable** is what the API key pays (the `api` engine, or `claude-code` with `billing: api`); subscription calls bill nothing but keep their API-equivalent.
+
+**Infra** (setting `infra`):
+
+- `monthly`: the month's real figures, `{ month, vmUsd, egressUsd, diskIpUsd }`, spread evenly over its days.
+- `rates`: used when a month has no figures: hours on air (the daily summary's minutes) × (`vmPerHour` + `egressGbPerHour` × `egressPerGb`) + `diskIpPerMonth` / the month's days. The defaults are 0.068, 1.4, 0.08 and 6, from section 2.
+
+**Budgets** (setting `budget`, USD; 0 means none): `dailyUsd` 0 and `monthlyUsd` 30 by default, over the billable Claude cost. After every call, `budget_daily_80`/`_100` and `budget_monthly_80`/`_100` security events, each once per day or month. With `stopAtMonthly`, reaching the monthly budget switches Claude off until the next month (`brain.reason: "budget"`, a `budget_stop` event); the autopilot keeps the radio going.
+
+```text
+GET /api/costs?from&to|month   (+ /api/costs.csv: one row per day)
+→ { from, to,
+    days: [{ date,
+             claude: { rounds_usd, composer_usd, equivalent_usd, limit_warnings, calls: { rounds, composer },
+                       tokens: { in, out, cache_read, cache_write } },
+             infra_usd, infra_source: "entered"|"estimated", hours_on_air, total_usd }],
+    month_to_date_usd, projected_month_usd,          // Claude billable + infra; projected at the month's pace so far
+    budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing: "api"|"subscription" }
+
+POST /api/costs/budgets { daily_usd?, monthly_usd?, stop_brain_at_budget? } → the budgets   (audited: costs.budgets)
+
+GET /api/account
+→ { billing, engine, allowed: ["api"] | ["api", "subscription"],
+    credentials: { subscription: { present, name: "CLAUDE_CODE_OAUTH_TOKEN" }, api: { present, name: "ANTHROPIC_API_KEY" } } }
+POST /api/account { billing, confirm: true } → the account   (400 without confirm; production refuses the subscription)
+```
+
 ## 5. Brain: Claude Code or the API
 
 The round brain and the composer reach Claude through one of two engines, chosen in the engine settings (`controller/engine-settings.ts`), live from Laboratorio → Música in development and from `FM_BRAIN_ENGINE` (`claude-code` or `api`) in production. `controller/brain.ts` `createConfiguredBrain` reads the settings at every call, so a change applies on the next round or track.
@@ -435,7 +471,7 @@ The round brain and the composer reach Claude through one of two engines, chosen
 |---|---|---|
 | How | `claude -p` (below) | Messages API with `@anthropic-ai/sdk` (`controller/api-brain.ts`) |
 | Credential | `billing`: the subscription (`CLAUDE_CODE_OAUTH_TOKEN`, development only) or `ANTHROPIC_API_KEY` | always `ANTHROPIC_API_KEY` |
-| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`, unsupported constraints stripped; our validation still enforces them) |
+| Prompt and schema | `prompts/*.md`, `schema/*.json` | the same, the system prompt cached (`cache_control`), the schema as structured outputs (`output_config.format`). Structured outputs guarantee the shape but not lengths, counts or ranges, so those constraints are stripped and stated in each property's description instead, the prompt lists them, and `controller/normalize.ts` trims the answer to them before validation: strings cut at a word boundary, lists kept to the first items (the most voted for `groups`), an item dropped when cutting would change who said it. Nothing is invented; each trim is counted (`normalizations` in the day's usage, `normalized` in the round log). Our validation still enforces every constraint. |
 | Tools | none (`--tools ""`, no MCP) | none (no `tools` in the request) |
 | Model | `--model haiku` / `sonnet` | `claude-haiku-5-5` / `claude-sonnet-5-5` |
 | Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |

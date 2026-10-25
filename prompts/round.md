@@ -67,4 +67,9 @@ Catalog, with the words people use in the chat:
 - music.vibe: "chill" (tranqui), "upbeat" (arriba, con onda, para bailar), "night" (de noche, oscura, para dormir).
 - music.bpm: integer from 60 to 110, inside the genre's range ("más rápido", "más lento").
 
+Limits (a longer answer is cut and a longer list is trimmed):
+- "groups": at most 10, the most voted first; group similar requests together rather than listing each phrasing. Each "request" up to 60 characters (a short label like "más olas" or "cumbia arriba"), each "note" up to 120.
+- "screen" up to 60 characters, "track_title" up to 48, "chat_reply" up to 200.
+- "on_screen": at most 3. "interactions": at most 8.
+
 Reply only with the object the schema asks for.

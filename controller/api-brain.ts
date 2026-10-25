@@ -5,6 +5,7 @@ import fs from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { Effort, Thinking } from "./engine-settings.ts";
+import { normalizeToSchema } from "./normalize.ts";
 import { costUsd, modelId, priceFor } from "./pricing.ts";
 import type { Usage } from "./usage.ts";
 
@@ -22,10 +23,26 @@ export type ApiBrainOptions = {
 
 const TIMEOUT_MS = 60_000;
 const MAX_TOKENS = 16_000;
-// Structured outputs reject these; our own validation (ajv + validation.ts, sheet.js) still enforces them.
+// Structured outputs don't support these (lengths, counts, ranges, patterns): they are stripped from the schema
+// sent to the API and stated in the property's description instead, so the model still sees them. normalize.ts
+// trims the answer to the length and count limits, and our own validation (ajv + validation.ts, sheet.js) still
+// enforces all of them.
 const UNSUPPORTED = new Set(["$schema", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems"]);
 
-// The schema as structured outputs accepts it: unsupported constraints out, every object closed.
+function limitsText(schema: Record<string, any>): string {
+  const parts: string[] = [];
+  if (typeof schema.maxItems === "number") parts.push(`At most ${schema.maxItems} items.`);
+  if (typeof schema.minItems === "number" && schema.minItems > 0) parts.push(`At least ${schema.minItems} items.`);
+  if (typeof schema.maxLength === "number") parts.push(`At most ${schema.maxLength} characters.`);
+  if (typeof schema.minLength === "number" && schema.minLength > 0) parts.push(`At least ${schema.minLength} characters.`);
+  if (typeof schema.minimum === "number" && typeof schema.maximum === "number") parts.push(`From ${schema.minimum} to ${schema.maximum}.`);
+  else if (typeof schema.minimum === "number") parts.push(`At least ${schema.minimum}.`);
+  else if (typeof schema.maximum === "number") parts.push(`At most ${schema.maximum}.`);
+  if (typeof schema.pattern === "string") parts.push(`Matches ${schema.pattern}.`);
+  return parts.join(" ");
+}
+
+// The schema as structured outputs accepts it: unsupported constraints moved into descriptions, every object closed.
 export function apiSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(apiSchema);
   if (!schema || typeof schema !== "object") return schema;
@@ -34,6 +51,8 @@ export function apiSchema(schema: unknown): unknown {
     if (UNSUPPORTED.has(key)) continue;
     out[key] = key === "enum" || key === "const" || key === "required" ? value : apiSchema(value);
   }
+  const limits = limitsText(schema as Record<string, any>);
+  if (limits) out.description = [out.description, limits].filter(Boolean).join(" ");
   if (out.type === "object" || out.properties) out.additionalProperties = false;
   return out;
 }
@@ -54,7 +73,8 @@ function usageOf(message: { usage?: any }, model: string): Usage | undefined {
 
 export function createApiBrain(options: ApiBrainOptions): Brain {
   const system = fs.readFileSync(options.promptFile, "utf8");
-  const schema = apiSchema(JSON.parse(fs.readFileSync(options.schemaFile, "utf8"))) as Record<string, unknown>;
+  const contract = JSON.parse(fs.readFileSync(options.schemaFile, "utf8"));
+  const schema = apiSchema(contract) as Record<string, unknown>;
   const model = modelId(options.model);
   const timeoutMs = options.timeoutMs || TIMEOUT_MS;
   let client = options.client;
@@ -82,15 +102,20 @@ export function createApiBrain(options: ApiBrainOptions): Brain {
       return done({ ok: false, error: String((err as Error)?.message || err).slice(0, 300), usageLimit: false });
     }
 
-    const usage = usageOf(response, model);
-    const withUsage = usage ? { usage } : {};
-    if (response.stop_reason === "refusal") return done({ ok: false, error: "the model refused", usageLimit: false, ...withUsage });
-    if (response.stop_reason === "max_tokens") return done({ ok: false, error: "cut at max_tokens", usageLimit: false, ...withUsage });
+    let usage = usageOf(response, model);
+    const withUsage = () => (usage ? { usage } : {});
+    if (response.stop_reason === "refusal") return done({ ok: false, error: "the model refused", usageLimit: false, ...withUsage() });
+    if (response.stop_reason === "max_tokens") return done({ ok: false, error: "cut at max_tokens", usageLimit: false, ...withUsage() });
     const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+    let parsed: unknown;
     try {
-      return done({ ok: true, decision: JSON.parse(text), ...withUsage });
+      parsed = JSON.parse(text);
     } catch {
-      return done({ ok: false, error: `not JSON: ${text.slice(0, 120)}`, usageLimit: false, ...withUsage });
+      return done({ ok: false, error: `not JSON: ${text.slice(0, 120)}`, usageLimit: false, ...withUsage() });
     }
+    // Bring the answer within the contract's length and count limits (trimming only), and count what changed.
+    const { value, changes } = normalizeToSchema(parsed, contract);
+    if (changes.length && usage) usage = { ...usage, normalizations: changes.length };
+    return done({ ok: true, decision: value, ...withUsage(), ...(changes.length ? { normalized: changes.map((c) => `${c.path} ${c.kind} ${c.from}→${c.to}`) } : {}) });
   };
 }

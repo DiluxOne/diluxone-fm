@@ -1,0 +1,189 @@
+// What the radio costs: Claude per call (rounds and the composer apart, either engine), recomputed from tokens with
+// controller/pricing.ts when the model has a price for the call's date (the recorded cost otherwise: the API price,
+// or Claude Code's API-equivalent), and infra (the month's entered figures, or hours on air × rates). Billable is
+// what the API key pays; on the subscription (development only) nothing is billed and the API-equivalent is kept
+// for comparison. Budgets watch the billable Claude cost.
+import { dayStart, DAY_MS, parseRange } from "./dates.ts";
+import type { Billing, Engine } from "./engine-settings.ts";
+import { costUsd, priceFor } from "./pricing.ts";
+import type { Settings } from "./settings.ts";
+import type { Storage } from "./storage.ts";
+import { argentinaDate } from "./usage.ts";
+
+export type CallRow = {
+  at: number;
+  day: string;
+  kind: "round" | "composer";
+  model: string;
+  engine: Engine;
+  billing: Billing;
+  durationMs: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  costUsd: number; // as recorded: the API price, or Claude Code's API-equivalent
+  ok: boolean;
+  usageLimit: boolean;
+};
+
+const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
+const MIN_ELAPSED_DAYS = 1 / 24; // an hour into the month, so a projection never divides by almost nothing
+
+export function callCost(c: Pick<CallRow, "at" | "model" | "inputTokens" | "outputTokens" | "cacheCreationTokens" | "cacheReadTokens" | "costUsd">): number {
+  const price = priceFor(c.model, c.at);
+  return round4(price ? costUsd(c, price) : c.costUsd);
+}
+
+const monthOf = (now: number) => argentinaDate(now).slice(0, 7);
+const daysIn = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+const monthStart = (month: string) => dayStart(`${month}-01`);
+
+// From what was spent so far this month (Argentina) to the whole month, at the same daily pace.
+export function monthProjection(monthToDateUsd: number, now: number) {
+  const month = monthOf(now);
+  const daysInMonth = daysIn(month);
+  const daysElapsed = Math.max(MIN_ELAPSED_DAYS, (now - monthStart(month)) / DAY_MS);
+  return { month, daysInMonth, daysElapsed: round4(daysElapsed), projectedUsd: round4((monthToDateUsd / daysElapsed) * daysInMonth) };
+}
+
+export type CostsDay = {
+  date: string;
+  claude: {
+    rounds_usd: number;
+    composer_usd: number;
+    equivalent_usd: number;
+    limit_warnings: number;
+    calls: { rounds: number; composer: number };
+    tokens: { in: number; out: number; cache_read: number; cache_write: number };
+  };
+  infra_usd: number;
+  infra_source: "entered" | "estimated";
+  hours_on_air: number;
+  total_usd: number;
+};
+export type CostsReport = {
+  from: string;
+  to: string;
+  days: CostsDay[];
+  month_to_date_usd: number;
+  projected_month_usd: number;
+  budgets: { daily_usd: number; monthly_usd: number; stop_brain_at_budget: boolean };
+  billing: Billing;
+};
+
+function costDays(storage: Storage, settings: Settings, startMs: number, endMs: number): CostsDay[] {
+  const days = new Map<string, CostsDay>();
+  const daily = storage.dailyStore();
+  for (let t = startMs; t < endMs; t += DAY_MS) {
+    const date = argentinaDate(t + 3_600_000);
+    const month = date.slice(0, 7);
+    const saved = daily.load(date) as Record<string, number> | null;
+    const hours = round4(((saved?.brainOnMinutes || 0) + (saved?.brainOffMinutes || 0)) / 60);
+    const entered = settings.infra.monthly.find((m) => m.month === month);
+    const r = settings.infra.rates;
+    const infra = entered
+      ? (entered.vmUsd + entered.egressUsd + entered.diskIpUsd) / daysIn(month)
+      : hours * (r.vmPerHour + r.egressGbPerHour * r.egressPerGb) + r.diskIpPerMonth / daysIn(month);
+    days.set(date, {
+      date,
+      claude: { rounds_usd: 0, composer_usd: 0, equivalent_usd: 0, limit_warnings: 0, calls: { rounds: 0, composer: 0 }, tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 } },
+      infra_usd: round4(infra),
+      infra_source: entered ? "entered" : "estimated",
+      hours_on_air: hours,
+      total_usd: 0,
+    });
+  }
+  for (const c of storage.calls({ startMs, endMs })) {
+    const d = days.get(c.day);
+    if (!d) continue;
+    const cost = callCost(c);
+    const billable = c.billing === "api" ? cost : 0;
+    if (c.kind === "composer") {
+      d.claude.composer_usd = round4(d.claude.composer_usd + billable);
+      d.claude.calls.composer++;
+    } else {
+      d.claude.rounds_usd = round4(d.claude.rounds_usd + billable);
+      d.claude.calls.rounds++;
+    }
+    d.claude.equivalent_usd = round4(d.claude.equivalent_usd + cost);
+    d.claude.limit_warnings += c.usageLimit ? 1 : 0;
+    d.claude.tokens.in += c.inputTokens;
+    d.claude.tokens.out += c.outputTokens;
+    d.claude.tokens.cache_read += c.cacheReadTokens;
+    d.claude.tokens.cache_write += c.cacheCreationTokens;
+  }
+  for (const d of days.values()) d.total_usd = round4(d.claude.rounds_usd + d.claude.composer_usd + d.infra_usd);
+  return [...days.values()];
+}
+
+export function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): CostsReport {
+  const range = parseRange(q, now);
+  const days = costDays(storage, settings, range.startMs, range.endMs);
+
+  // This month so far, and at the same pace to its end (entered infra figures are the month's real ones).
+  const month = monthOf(now);
+  const sofar = costDays(storage, settings, monthStart(month), dayStart(argentinaDate(now)) + DAY_MS);
+  const claudeSoFar = sofar.reduce((n, d) => n + d.claude.rounds_usd + d.claude.composer_usd, 0);
+  const infraSoFar = sofar.reduce((n, d) => n + d.infra_usd, 0);
+  const entered = settings.infra.monthly.find((m) => m.month === month);
+  const projectedInfra = entered ? entered.vmUsd + entered.egressUsd + entered.diskIpUsd : monthProjection(infraSoFar, now).projectedUsd;
+
+  return {
+    from: range.from,
+    to: range.to,
+    days,
+    month_to_date_usd: round4(claudeSoFar + infraSoFar),
+    projected_month_usd: round4(monthProjection(claudeSoFar, now).projectedUsd + projectedInfra),
+    budgets: { daily_usd: settings.budget.dailyUsd, monthly_usd: settings.budget.monthlyUsd, stop_brain_at_budget: settings.budget.stopAtMonthly },
+    billing,
+  };
+}
+
+// After every call: alerts at 80% and 100% of the daily and monthly budgets (once per day or month), and, when
+// asked, Claude off until the next month once the monthly budget is spent (the autopilot keeps the radio going).
+export class BudgetWatch {
+  #storage: Storage;
+
+  constructor(storage: Storage) {
+    this.#storage = storage;
+  }
+
+  check(settings: Settings, now: number): { stopUntil: number | null; events: string[] } {
+    const b = settings.budget;
+    const events: string[] = [];
+    const today = argentinaDate(now);
+    const month = today.slice(0, 7);
+    const billable = (startMs: number) =>
+      this.#storage
+        .calls({ startMs, endMs: now + 1 })
+        .filter((c) => c.billing === "api")
+        .reduce((n, c) => n + callCost(c), 0);
+    const once = (type: string, period: { from: string; to: string }, details: Record<string, unknown>) => {
+      if (this.#storage.security.page({ ...period, type, pageSize: 1 }, now).total) return;
+      this.#storage.security.record({ at: now, type, details });
+      events.push(type);
+    };
+
+    if (b.dailyUsd > 0) {
+      const spent = round4(billable(dayStart(today)));
+      const day = { from: today, to: today };
+      if (spent >= b.dailyUsd * 0.8) once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+      if (spent >= b.dailyUsd) once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+    }
+    let stopUntil: number | null = null;
+    if (b.monthlyUsd > 0) {
+      const spent = round4(billable(monthStart(month)));
+      const period = { from: `${month}-01`, to: today };
+      if (spent >= b.monthlyUsd * 0.8) once("budget_monthly_80", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+      if (spent >= b.monthlyUsd) {
+        once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
+        if (b.stopAtMonthly) {
+          stopUntil = monthStart(month) + daysIn(month) * DAY_MS;
+          once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
+        }
+      }
+    }
+    return { stopUntil, events };
+  }
+}
