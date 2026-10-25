@@ -55,6 +55,25 @@ export const MIGRATIONS: string[] = [
      details TEXT NOT NULL DEFAULT '{}'
    );
    CREATE INDEX audit_at ON admin_audit (at);`,
+  // 2: one row per Claude call (rounds and the composer, either engine), for costs and budgets. No user data.
+  `CREATE TABLE claude_calls (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('round', 'composer')),
+     model TEXT NOT NULL,
+     engine TEXT NOT NULL CHECK (engine IN ('claude-code', 'api')),
+     billing TEXT NOT NULL CHECK (billing IN ('api', 'subscription')),
+     duration_ms INTEGER NOT NULL,
+     input_tokens INTEGER NOT NULL,
+     output_tokens INTEGER NOT NULL,
+     cache_read_tokens INTEGER NOT NULL,
+     cache_creation_tokens INTEGER NOT NULL,
+     cost_usd REAL NOT NULL,
+     ok INTEGER NOT NULL,
+     usage_limit INTEGER NOT NULL
+   );
+   CREATE INDEX calls_at ON claude_calls (at);`,
 ];
 
 export function openDatabase(file: string): Db {

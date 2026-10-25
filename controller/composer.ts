@@ -23,6 +23,7 @@ export type Composition = {
   durationMs: number;
   usage?: Usage;
   error?: string;
+  usageLimit?: boolean; // Claude's usage limit (a security event)
 };
 export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise<BrainResult>;
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
@@ -82,7 +83,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const sheet = procedural(context, settings);
       remember(sheet);
       const error = result.ok ? "invalid sheet from the composer" : result.error;
-      return { sheet, source: "procedural", durationMs: result.durationMs, error, ...(result.usage ? { usage: result.usage } : {}) };
+      return { sheet, source: "procedural", durationMs: result.durationMs, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
     },
   };
 }
