@@ -4,10 +4,11 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { usageFrom, type Usage } from "./usage.ts";
 
 export type BrainResult =
-  | { ok: true; decision: unknown; durationMs: number }
-  | { ok: false; error: string; usageLimit: boolean; durationMs: number };
+  | { ok: true; decision: unknown; durationMs: number; usage?: Usage }
+  | { ok: false; error: string; usageLimit: boolean; durationMs: number; usage?: Usage };
 
 export type Brain = (input: unknown) => Promise<BrainResult>;
 
@@ -51,7 +52,10 @@ export function brainEnv(source: Record<string, string | undefined>): Record<str
   return env;
 }
 
-export function parseOutput(stdout: string, stderr: string): { ok: true; decision: unknown } | { ok: false; error: string; usageLimit: boolean } {
+export function parseOutput(
+  stdout: string,
+  stderr: string,
+): { ok: true; decision: unknown; usage?: Usage } | { ok: false; error: string; usageLimit: boolean; usage?: Usage } {
   let out: Record<string, unknown>;
   try {
     out = JSON.parse(stdout);
@@ -59,12 +63,15 @@ export function parseOutput(stdout: string, stderr: string): { ok: true; decisio
     const text = (stderr || stdout).trim().slice(0, 300) || "no output";
     return { ok: false, error: text, usageLimit: USAGE_LIMIT.test(text) };
   }
+  // Tokens and API-equivalent cost come with every answer, ok or not.
+  const usage = usageFrom(out);
+  const withUsage = usage ? { usage } : {};
   if (out.is_error || out.structured_output === undefined) {
     const text = String(out.result ?? out.subtype ?? "no structured_output").slice(0, 300);
     const usageLimit = out.api_error_status === 429 || USAGE_LIMIT.test(text) || USAGE_LIMIT.test(stderr);
-    return { ok: false, error: out.is_error ? text : `no structured_output: ${text}`, usageLimit };
+    return { ok: false, error: out.is_error ? text : `no structured_output: ${text}`, usageLimit, ...withUsage };
   }
-  return { ok: true, decision: out.structured_output };
+  return { ok: true, decision: out.structured_output, ...withUsage };
 }
 
 export function createBrain(options: BrainOptions): Brain {
