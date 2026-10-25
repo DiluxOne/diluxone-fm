@@ -102,6 +102,18 @@ export const MIGRATIONS: string[] = [
      updated_at INTEGER NOT NULL,
      UNIQUE (kind, name_key)
    );`,
+  // 4: "Lo entendió mal": a chat message an admin marked, what was understood and what it should have been. The
+  // text is chat-derived: opt-in (settings.review) and pruned after review.days, 30 at most. No author.
+  `CREATE TABLE understanding_reviews (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     text TEXT NOT NULL,
+     understood TEXT NOT NULL,
+     expected TEXT NOT NULL,
+     note TEXT
+   );
+   CREATE INDEX reviews_at ON understanding_reviews (at);`,
 ];
 
 export function openDatabase(file: string): Db {

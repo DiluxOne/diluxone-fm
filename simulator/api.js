@@ -88,5 +88,10 @@
     backlog: () => get("/api/backlog"),
     promote: (kind, name) => post("/api/uncovered/promote", { kind, name }),
     setBacklogStatus: (id, status) => post("/api/backlog/status", { id, status }),
+    /** @returns {Promise<{ items: ReviewCase[] }>} "Lo entendió mal" */
+    reviews: () => get("/api/review"),
+    reviewsJsonl: () => "/api/review.jsonl",
+    addReview: (item) => post("/api/review", item),
+    deleteReview: (id) => post("/api/review/delete", { id }),
   };
 })();

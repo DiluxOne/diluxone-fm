@@ -28,7 +28,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Round | Every 180 s, shorter down to 60 s when the chat is busy (`controller/pace.ts`), only if there were valid messages. At most 3600 / the minimum per hour |
-| Chat | YouTube Data API v3: `liveChatMessages.list` paced by the daily quota to read, `liveChatMessages.insert` to reply |
+| Chat | YouTube Data API v3: `liveChatMessages.streamList` (gRPC) to read, with `liveChatMessages.list` polling as fallback; `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
 Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and IP US$ 6). Claude stays within the subscription.
@@ -45,7 +45,7 @@ Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
 │  ROUNDS (every 180 s if there was chat)                                │
-│  YouTube chat ──list (paced)──> controller/                            │
+│  YouTube chat ──streamList──> controller/                              │
 │     filter → round → claude -p (no tools) → validation                 │
 │        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
@@ -177,12 +177,19 @@ Node.js 20+ with TypeScript. Modules:
 
 - `youtube.ts`: the YouTube chat source and sink.
   - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
-  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`).
-  - Reads with `liveChatMessages.list`, following `nextPageToken` and honoring `pollingIntervalMillis`. The first page after connecting is the backlog and never votes, and the bot's own messages are skipped.
+  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`), once.
+    - It caches the id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses it without calling `liveBroadcasts.list`. The cache is dropped when that chat ended or after 30 days.
+    - With no broadcast live it looks again after 1 minute, doubling up to 30 minutes. It never loops.
+  - Reads with `liveChatMessages.streamList`, which YouTube recommends for live chat.
+    - It is a server-streaming gRPC call (`youtube.api.v3.V3DataLiveChatMessageService/StreamList` on `youtube.googleapis.com:443`, `controller/stream_list.proto` from the official guide), with the access token as `authorization: Bearer` metadata.
+    - A connection costs 5 units and stays open while YouTube pushes new messages. When the server closes it, it reconnects with the last `nextPageToken`, so nothing is lost; one that closes within 10 s is retried with backoff.
+    - The first page of a fresh stream is the backlog and never votes, and the bot's own messages are skipped.
+    - `UNAUTHENTICATED` refreshes the token. `FAILED_PRECONDITION` or `NOT_FOUND` (chat ended or gone) or `offlineAt` forgets the chat. `RESOURCE_EXHAUSTED` for quota waits for the reset.
+    - After three other failures in a row it falls back to `liveChatMessages.list` polling for 30 minutes, then tries the stream again.
+  - The `list` fallback follows `nextPageToken` and honors `pollingIntervalMillis`, paced by the quota: the day's replies are reserved first and the remaining list calls are spread until the reset. With the default quota that is about one poll every 3.6 minutes. `FM_YOUTUBE_TRANSPORT=list` forces it.
   - Replies with `liveChatMessages.insert`.
-  - Quota costs 1 (broadcasts list), 5 (chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. The day's replies (`repliesPerDay`) are reserved first and polling is paced so the remaining list calls fit until the reset. With the default quota that is about one poll every 3.6 minutes: enough for 3-minute rounds, but a viewer can wait one extra round. Faster reading needs a quota increase from Google or `streamList`, whose wire format the REST docs do not specify.
-  - On `quotaExceeded` it waits for the reset. When the chat ends (`liveChatEnded`, `offlineAt`) it looks for the next broadcast every 5 minutes. Other errors back off from 2 s to 5 minutes.
-  - `FM_YOUTUBE_API_BASE` and `FM_YOUTUBE_TOKEN_URL` point it at the fake YouTube in `tests/fake-youtube/`.
+  - Quota costs 1 (broadcasts list), 5 (stream connection or chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. On `quotaExceeded` it waits for the reset. Other errors back off from 2 s to 5 minutes.
+  - `FM_YOUTUBE_API_BASE`, `FM_YOUTUBE_TOKEN_URL` and `FM_YOUTUBE_GRPC_TARGET` (with `FM_YOUTUBE_GRPC_INSECURE=1`) point it at the fake YouTube in `tests/fake-youtube/`, which serves the REST calls and the gRPC stream.
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
@@ -219,7 +226,7 @@ Node.js 20+ with TypeScript. Modules:
   If anything fails, the round is discarded, logged, and the scene stays as it is.
 - `audience.ts`: shrinks the round for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
 - `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour, each at its preset's bpm for the vibe: 6 to 12 `bossa`/`lofi` `chill`; 12 to 18:30 `cumbia`/`reggae` `upbeat`; 18:30 to 20:30 `jazz`/`bossa` `chill`; the rest `lofi`/`electronic` `night`. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
-- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round and a daily counter that stops at 400 messages (8,000 quota units). If `chat_reply` is null, it posts nothing.
+- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round, only for a round with valid requests, and a daily counter that stops at `repliesPerDay` (300 by default, 6,000 quota units). A reply nearly identical to one posted in the last hour is skipped (same words once @handles, numbers and punctuation are set aside). A reply with a promotion or a call to subscribe, like or follow, or one that quotes a viewer's message verbatim (5 words in a row, or a whole message of 4 or more words), is replaced by the template reply, like one that names an artist, and the rest of the round stands (`replyProblem` in `validation.ts`); the drop is counted in the daily summary and recorded as a security event. If `chat_reply` is null, it posts nothing.
 - `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `composer.ts` and `music-settings.ts`: Claude as composer (section 5.1) and its settings.
@@ -333,6 +340,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
 | `uncovered_requests` | Argentina day × kind × name | requests for an artist, song or style we don't have (named by the brain, `uncovered` in the round report): kind, name, what played instead, count, first/last time and up to 2 example texts without @handles. **No authors.** Deleted after 30 days (chat-derived) |
+| `understanding_reviews` | case an admin marked "Lo entendió mal" | the message text (@handles stripped, 200 characters at most), what the pre-classifier and the brain read, what it should have been (the golden dataset's `expect`, known values only) and a note. **No author.** Only while `settings.review.enabled` (off by default) and pruned after `review.days` (1–30) |
 | `catalog_backlog` | name × kind | what an admin promoted from the uncovered requests: the name, its kind, the total count at promotion and a status (`pendiente`, `investigando`, `agregado`). Kept: generic knowledge, no user data |
 
 **Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
@@ -370,6 +378,8 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 `at` is epoch ms, `day` the Argentina date (`YYYY-MM-DD`), and JSON columns are strings. Build them over `Storage.open(file).db`, or use `Storage`'s own methods.
 
 **Uncovered requests** ("Pedidos sin cubrir" in Administración): `GET /api/uncovered?from&to` → `{ from, to, items: [{ kind, name, count, mappedTo, firstAt, lastAt, examples }] }`, most asked first; `GET /api/uncovered.csv`; `GET /api/backlog` → `{ items: [{ id, kind, name, total, status }] }`; `POST /api/uncovered/promote { kind, name }` copies the name, its kind and every count still on record into the backlog (again later: the total only grows, the status stays); `POST /api/backlog/status { id, status }`. Both POSTs are audited (`backlog.promote`, `backlog.status`). Once an uncovered request is covered (a new profile or preset), its examples become golden-dataset cases (`scripts/build-understanding-cases.mjs`).
+
+**"Lo entendió mal"**: each round report carries `readings` (per message: author, text, the pre-classifier's reading and confidence, and what the brain resolved for its item). It lives only in memory and in the control center's live stream, never in `rounds`. Registros shows it in the round's detail for the rounds of the session, with a "Lo entendió mal" button. The button opens what it should have been (genre, vibe, tempo, waves, Estelita, time of day, or "No pedía nada", plus a note). `POST /api/review { text, understood, expected, note }` stores it when `settings.review.enabled` is on (403 otherwise). `GET /api/review` lists the cases, `POST /api/review/delete { id }` removes one, and `GET /api/review.jsonl` exports them as golden-dataset lines (`{ id, text, expect, tags: ["review"] }`) to paste into `scripts/build-understanding-cases.mjs`. Both POSTs are audited (`review.add`, `review.delete`). Configuración → "Lo entendió mal" has the switch, the days (≤ 30), the list and the export.
 
 **Read API** (GET only, JSON unless noted). Dates are Argentina days: `from` and `to` as `YYYY-MM-DD` (both included) or `month=YYYY-MM`; without them, the last 30 days up to today; at most 732 days; a bad value answers 400 `{ "error" }`. Lists take `page` (from 1) and `pageSize` (default 50, at most 500), newest first. Times come as `at` (epoch ms) and `time` (`"2026-10-24 21:00:00"`, Argentina).
 
