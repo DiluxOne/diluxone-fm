@@ -110,6 +110,9 @@
   // How far down the neck and the head can go to bite the foam (radians).
   const NECK_REACH = 1.9;
   const PITCH_REACH = 1.1;
+  const BITE_REACH_M = 0.45; // how far ahead of her paws the foam can be for her to bite it
+  const BITE_READY_M = 0.8; // the incoming foam this close: she turns to it and gets down, ready to bite
+  const BACK_OFF_M = 0.03; // the incoming water at her paws: she hops back up the beach
 
   // What makes a dog look like itself on this rig. Estelita is the default; other dogs on the beach
   // change coat, proportions, ears and tail (see FM.estelita.BREEDS).
@@ -1126,28 +1129,52 @@
     // between; when a wave comes in she hops back and waits for the next one. All of it follows the real
     // swash (FM.beach.shoreline / receding), so she bites where the foam is.
     function playGoal(t, env, s) {
-      const P = dog.play || (dog.play = { mode: "approach", until: 0, x: clamp(dog.x, 300, 1000) });
+      const P = dog.play || (dog.play = { mode: "approach", until: 0, x: clamp(dog.x, 300, 1000), dir: rnd() < 0.5 ? -1 : 1 });
+      // She plays along the shore: each run carries on the way she was going, and turns back at the ends.
+      const along = (min, max) => {
+        if (rnd() < 0.2) P.dir = -P.dir;
+        let x = dog.x + P.dir * (min + rnd() * (max - min)) * ppm;
+        if (x < 320 || x > 980) {
+          P.dir = -P.dir;
+          x = dog.x + P.dir * (min + rnd() * (max - min)) * ppm;
+        }
+        return clamp(x, 300, 1000);
+      };
       const foamHere = foamAt(dog.x, t, env);
       const receding = FM.beach.receding(t, env.waves);
       const ppm = FM.space.ppm(dog.y);
-      const line = (x) => foamAt(x, t, env) + 16;
+      const line = (x) => foamAt(x, t, env) + (receding ? 0.25 : 0.6) * ppm; // close behind the water going out, waiting for it coming in
       // The water coming in: she turns to it and bites the foam as it arrives, then hops back when it reaches
       // her paws.
-      if (!receding && P.mode !== "retreat" && P.mode !== "bite" && dog.y > foamHere + 16 && dog.y < foamHere + 70 && dog.speed < 60) {
+      // Every move has its condition: she bites only with the foam within her nose's reach; when the water pulls
+      // away from her mouth she goes after it, straight down the beach, not along it.
+      const gap = dog.y - foamHere;
+      const inReach = gap > 0 && gap < BITE_REACH_M * ppm;
+      if (P.mode === "bite" && gap > BITE_REACH_M * 1.3 * ppm) {
+        P.mode = "approach";
+        P.x = along(0.5, 1);
+        P.snapped = false;
+      }
+      // The water turning to come in: she gets ready for it (turns to it, front down) a little before it is in reach.
+      if (!receding && P.mode !== "retreat" && P.mode !== "bite" && gap > 0 && gap < BITE_READY_M * ppm && dog.speed < 60) {
         P.mode = "bite";
         P.until = t + 4000;
         P.snapped = false;
         P.side = Math.cos(dog.heading) >= 0 ? 1 : -1;
       }
-      if (!receding && dog.y < foamHere + (P.mode === "bite" ? 12 : 16) && P.mode !== "retreat") {
+      if (!receding && gap < BACK_OFF_M * ppm && P.mode !== "retreat") {
         P.mode = "retreat";
         P.until = t + 1200;
-        P.x = clamp(dog.x + (rnd() - 0.5) * 90, 300, 1000);
+        // Back up the beach on a diagonal, still running along the shore the way she was going.
+        P.x = along(0.8, 1.6);
         dog.hopAt = t;
       }
       if (P.mode === "retreat") {
-        if (t > P.until && receding) P.mode = "approach";
-        return { at: [P.x, foamAt(P.x, t, env) + 105], face: null, gait: "run", still: "alert" };
+        if (t > P.until && receding) {
+          P.mode = "approach";
+          P.x = along(0.8, 1.6);
+        }
+        return { at: [P.x, foamAt(P.x, t, env) + 0.45 * ppm], face: null, gait: "run", still: "alert" };
       }
       if (P.mode === "approach") {
         if (Math.abs(dog.y - line(dog.x)) < 12 && Math.abs(dog.x - P.x) < 20) P.mode = "pick";
@@ -1155,10 +1182,14 @@
       }
       if (P.mode === "pick") {
         const r = rnd();
-        if (r < 0.55) {
+        if (!inReach) {
+          P.mode = "approach";
+          P.x = along(0.5, 1);
+        } else if (r < 0.55) {
+          // Her favourite: a run along the foam line, parallel to the shore (the beach is open that way).
           P.mode = "dash";
-          P.x = clamp(dog.x + (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 1.0) * ppm, 300, 1000);
-        } else if (r < 0.87) {
+          P.x = along(1, 2.5);
+        } else if (r < 0.87 && !receding) {
           P.mode = "bite";
           P.until = t + 4000;
           P.snapped = false;
@@ -1169,7 +1200,7 @@
         }
       }
       if (P.mode === "dash") {
-        if (Math.abs(dog.x - P.x) < 10) {
+        if (Math.abs(dog.x - P.x) < 10 && inReach && !receding) {
           P.mode = "bite";
           P.until = t + 4000;
           P.snapped = false;
@@ -1181,14 +1212,14 @@
         // Facing the water a little to one side, front down and rear up, she bites at the white band where it
         // is: snout down to the foam, head up with foam flying, down again, then the other side.
         const face = -Math.PI / 2 + P.side * 0.6;
-        if (!P.snapped && dog.still.name === "bow" && dog.still.k > 0.6 && Math.abs(angleTo(dog.heading, face)) < 0.2) {
+        if (!P.snapped && inReach && dog.still.name === "bow" && dog.still.k > 0.6 && Math.abs(angleTo(dog.heading, face)) < 0.2) {
           const n = 2 + Math.floor(rnd() * 2);
           scheduleSnaps(t + 60, n);
           P.snapped = true;
           P.until = t + 60 + n * 420 + 350;
         }
         if (t > P.until) {
-          P.mode = rnd() < 0.5 ? "bite" : "pick";
+          P.mode = inReach && !receding && rnd() < 0.5 ? "bite" : "pick";
           P.snapped = false;
           P.until = t + 4000;
         }
