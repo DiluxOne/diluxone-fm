@@ -1136,6 +1136,62 @@
     "rossi_scribd": {
       "title": "Pedro Rossi (taller, Scribd) — acentuación 6/8 y 3/4 en chacarera/zamba",
       "url": "https://es.scribd.com/document/639884653/Untitled"
+    },
+    "wiki_electropop": {
+      "title": "Wikipedia — Electropop",
+      "url": "https://en.wikipedia.org/wiki/Electropop"
+    },
+    "wiki_latin_pop": {
+      "title": "Wikipedia — Latin pop",
+      "url": "https://en.wikipedia.org/wiki/Latin_pop"
+    },
+    "wiki_trap_latino": {
+      "title": "Wikipedia — Latin trap",
+      "url": "https://en.wikipedia.org/wiki/Latin_trap"
+    },
+    "wiki_trap": {
+      "title": "Wikipedia — Trap music",
+      "url": "https://en.wikipedia.org/wiki/Trap_music"
+    },
+    "wiki_hip_hop_ar": {
+      "title": "Wikipedia — Freestyle Master Series (escena de batallas en español)",
+      "url": "https://es.wikipedia.org/wiki/Freestyle_Master_Series"
+    },
+    "wiki_boom_bap": {
+      "title": "Wikipedia — Boom bap",
+      "url": "https://en.wikipedia.org/wiki/Boom_bap"
+    },
+    "wiki_rock_barrial": {
+      "title": "Wikipedia — Rock barrial",
+      "url": "https://es.wikipedia.org/wiki/Rock_barrial"
+    },
+    "wiki_murga": {
+      "title": "Wikipedia — Murga uruguaya",
+      "url": "https://es.wikipedia.org/wiki/Murga_uruguaya"
+    },
+    "wiki_rumba_flamenca": {
+      "title": "Wikipedia — Rumba flamenca",
+      "url": "https://es.wikipedia.org/wiki/Rumba_flamenca"
+    },
+    "losandes_mano_arriba": {
+      "title": "Los Andes — La cumbia llega a la noche lujanina (Mano Arriba, 2017)",
+      "url": "https://www.losandes.com.ar/la-cumbia-llega-a-la-noche-lujanina"
+    },
+    "lastfm_mano_arriba": {
+      "title": "Last.fm — Mano Arriba (biografía)",
+      "url": "https://last.fm/es/music/MANO+ARRIBA/+wiki"
+    },
+    "lacapital_totora": {
+      "title": "La Capital MdP — Juani Giorgetti: 'Somos parte de un fenómeno más social que musical' (Los Totora)",
+      "url": "https://www.lacapitalmdp.com/juani-giorgetti-somos-parte-de-un-fenomeno-mas-social-que-musical/"
+    },
+    "elobservador_totora": {
+      "title": "El Observador — Los Totora, cumbia para todos (2018)",
+      "url": "https://www.elobservador.com.uy/nota/los-totora-cumbia-para-todos-2018112500"
+    },
+    "lanacion_cumbia_pop": {
+      "title": "La Nación — Explota la cumbia pop, cover, cheta",
+      "url": "https://www.lanacion.com.ar/espectaculos/explota-la-cumbia-pop-cover-cheta-nid1829470"
     }
   },
   "genres": [
@@ -18092,6 +18148,2388 @@
       "sources": [
         "premier_brazil",
         "wiki_lofi"
+      ],
+      "engine": {
+        "mapsTo": "bossa",
+        "needs": []
+      }
+    },
+    {
+      "id": "pop_electro",
+      "name": "Pop electrónico",
+      "region": "Argentina (2000s-2010s) / global",
+      "countries": [
+        "AR",
+        "global"
+      ],
+      "family": "pop",
+      "description": "Electropop bailable: bombo en negras, bajo sinte en corcheas, palmas en 2 y 4, sintes brillantes y estribillos que levantan.",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary"
+      },
+      "tempo": {
+        "range": [
+          96,
+          110
+        ],
+        "sweet": 106,
+        "real": "♩ = 110-128 (el motor topa en 110)"
+      },
+      "swing": {
+        "type": "straight",
+        "amount": 0.0,
+        "notes": "Cuantizado."
+      },
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "----x-------x---",
+        "hat": "-.o.-.o.-.o.-.o.",
+        "hatOpen": "--o---o---o---o-"
+      },
+      "defining": [
+        "kick",
+        "clap"
+      ],
+      "percussionNotes": "Four on the floor con palmas en 2 y 4; hats abiertos en el '&'.",
+      "bass": [
+        {
+          "name": "octavas",
+          "grid": "R-8-R-8-R-8-R-8-",
+          "notes": "Bajo sinte en corcheas con octava (disco/electro)."
+        },
+        {
+          "name": "pulso",
+          "grid": "R-R-R-R-R-R-R-R-",
+          "notes": "Corcheas en la raíz."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "major",
+          "minor"
+        ],
+        "progressions": [
+          {
+            "roman": "vi – IV – I – V",
+            "use": "estribillo"
+          },
+          {
+            "roman": "I – V – vi – IV",
+            "use": "pop"
+          },
+          {
+            "roman": "i – VI – III – VII",
+            "use": "menor dramático"
+          }
+        ],
+        "extensions": [
+          "tríadas",
+          "add9",
+          "sus2"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Diatónica, foco en el gancho."
+      },
+      "comping": [
+        {
+          "instrument": "stabs",
+          "grid": "--x---x---x---x-",
+          "notes": "Sinte corto en contratiempo."
+        },
+        {
+          "instrument": "pad",
+          "grid": "X~~~~~~~~~~~~~~~",
+          "notes": "Pad brillante (sin pasar 5 kHz)."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "x-x-x-x-x~~~----",
+          "--x-x-x~x-x-x~~~"
+        ],
+        "ornaments": [
+          "arpegios de sinte",
+          "pitch-up en el pre-estribillo"
+        ],
+        "lead": [
+          "pluck",
+          "keytar",
+          "marimba"
+        ],
+        "notes": "Motivos cortos repetidos (originales)."
+      },
+      "instruments": {
+        "comp": [
+          "stabs",
+          "pad",
+          "piano"
+        ],
+        "lead": [
+          "pluck",
+          "keytar",
+          "marimba"
+        ],
+        "bass": [
+          "synth"
+        ],
+        "color": [
+          "electricGuitar"
+        ],
+        "percussionSample": [
+          "clap",
+          "hat",
+          "hatOpen"
+        ],
+        "percussionSynth": [
+          "kick"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "comp"
+          ],
+          "energy": 0.55
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "break",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "lead"
+          ],
+          "energy": 0.5
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.95
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "outro",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "comp"
+          ],
+          "energy": 0.55
+        }
+      ],
+      "arrangementBars": 112,
+      "durationMinutesAtSweet": 4.23,
+      "vibes": {
+        "chill": {
+          "bpm": 98,
+          "changes": "Sin palmas, pad y pluck suave, bajo en negras.",
+          "mute": [
+            "clap",
+            "hatOpen"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 110,
+          "changes": "Completo, key_up final.",
+          "mute": [],
+          "add": []
+        },
+        "night": {
+          "bpm": 100,
+          "changes": "Filtro, delay en el lead, menor.",
+          "mute": [
+            "hat"
+          ],
+          "add": []
+        }
+      },
+      "keywords": {
+        "es": [
+          "pop electrónico",
+          "electropop",
+          "pop bailable"
+        ],
+        "en": [
+          "electropop",
+          "synth pop"
+        ],
+        "pt": [
+          "pop eletrônico"
+        ],
+        "artists": [
+          "Miranda!",
+          "Tan Biónica",
+          "Virus"
+        ]
+      },
+      "fallback": "chill_house",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 2,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Convenciones de producción de electropop.",
+      "sources": [
+        "wiki_electropop"
+      ],
+      "engine": {
+        "mapsTo": "electronic",
+        "needs": []
+      }
+    },
+    {
+      "id": "latin_pop",
+      "name": "Pop latino",
+      "region": "Latinoamérica (2010s-2020s)",
+      "countries": [
+        "AR",
+        "CO",
+        "PR",
+        "global"
+      ],
+      "family": "pop",
+      "description": "Pop latino actual: base de dembow liviano o pop en 4/4, guitarra nylon o sintes, estribillo grande y producción limpia.",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary"
+      },
+      "tempo": {
+        "range": [
+          86,
+          106
+        ],
+        "sweet": 94,
+        "real": "♩ = 86-106"
+      },
+      "swing": {
+        "type": "straight",
+        "amount": 0.0,
+        "notes": "Cuantizado."
+      },
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "snareClap": "---x--x----x--x-",
+        "hat": "o-o-o-o-o-o-o-o-",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "defining": [
+        "kick"
+      ],
+      "percussionNotes": "Dembow suave (snare 3+3+2) o kick en negras con snare en 2 y 4 según la sección.",
+      "sectionPercussion": {
+        "A": {
+          "snareClap": "----x-------x---"
+        }
+      },
+      "bass": [
+        {
+          "name": "pop_latino",
+          "grid": "R~~~~~R~R~~~~~R~",
+          "notes": "Sub en 3-3-2."
+        },
+        {
+          "name": "balada",
+          "grid": "R~~~~~~~5~~~~~~~",
+          "notes": "Largo para baladas."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "minor",
+          "major"
+        ],
+        "progressions": [
+          {
+            "roman": "i – VI – III – VII",
+            "use": "loop"
+          },
+          {
+            "roman": "vi – IV – I – V",
+            "use": "estribillo"
+          },
+          {
+            "roman": "i – iv – VII – III",
+            "use": "loop"
+          }
+        ],
+        "extensions": [
+          "add9",
+          "m7"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Loops de 4."
+      },
+      "comping": [
+        {
+          "instrument": "nylon",
+          "grid": "X~~~~~x~~~x~~~~~",
+          "notes": "Nylon en tresillo."
+        },
+        {
+          "instrument": "pad",
+          "grid": "X~~~~~~~~~~~~~~~",
+          "notes": "Pad."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "--x-x-x~--x-x~~~",
+          "x~~x~~x~x-x-x~~~"
+        ],
+        "ornaments": [
+          "notas repetidas",
+          "slides cortos"
+        ],
+        "lead": [
+          "marimba",
+          "pluck",
+          "flute",
+          "nylon"
+        ],
+        "notes": "Hook corto de 2 compases (original)."
+      },
+      "instruments": {
+        "comp": [
+          "nylon",
+          "pad",
+          "piano"
+        ],
+        "lead": [
+          "marimba",
+          "pluck",
+          "flute"
+        ],
+        "bass": [
+          "sub808",
+          "synth"
+        ],
+        "color": [
+          "brass"
+        ],
+        "percussionSample": [
+          "hat",
+          "shakerDown"
+        ],
+        "percussionSynth": [
+          "kick",
+          "snareClap"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.45
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.45
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.95
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "outro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.45
+        }
+      ],
+      "arrangementBars": 100,
+      "durationMinutesAtSweet": 4.26,
+      "vibes": {
+        "chill": {
+          "bpm": 88,
+          "changes": "Balada pop: snare en 2 y 4 suave, nylon.",
+          "mute": [
+            "snareClap"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 102,
+          "changes": "Dembow pleno, brass en el estribillo.",
+          "mute": [],
+          "add": [
+            "brass"
+          ]
+        },
+        "night": {
+          "bpm": 90,
+          "changes": "Filtrado, sub largo.",
+          "mute": [
+            "hat"
+          ],
+          "add": []
+        }
+      },
+      "keywords": {
+        "es": [
+          "pop latino",
+          "pop",
+          "pop en español"
+        ],
+        "en": [
+          "latin pop"
+        ],
+        "pt": [
+          "pop latino"
+        ],
+        "artists": [
+          "Shakira",
+          "Lali",
+          "Tini",
+          "Karol G",
+          "Emilia"
+        ]
+      },
+      "fallback": "reggaeton",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 3,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Convenciones de producción actuales.",
+      "sources": [
+        "wiki_latin_pop",
+        "wiki_dembow"
+      ],
+      "engine": {
+        "mapsTo": "electronic",
+        "needs": [
+          "lane snareClap",
+          "bass sub808"
+        ]
+      }
+    },
+    {
+      "id": "trap_argentino",
+      "name": "Trap argentino",
+      "region": "Argentina (2017-)",
+      "countries": [
+        "AR"
+      ],
+      "family": "urbano",
+      "description": "Trap en half time: 808 largo con glides, snare/clap en el 3, hats en semicorcheas con redobles, pads oscuros.",
+      "meter": {
+        "notated": "4/4 (half time)",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary",
+        "gridSpan": "16 pasos = 1 compás en half time"
+      },
+      "tempo": {
+        "range": [
+          64,
+          80
+        ],
+        "sweet": 70,
+        "real": "♩ = 130-160 contado en doble (half time 65-80)"
+      },
+      "swing": {
+        "type": "straight",
+        "amount": 0.0,
+        "notes": "Cuantizado; redobles de hat en tresillos de 16avo."
+      },
+      "percussion": {
+        "kick808": "x------x--x-----",
+        "snareClap": "--------x-------",
+        "hat": "oooooooo.ooooooo",
+        "hatOpen": "--------------o-"
+      },
+      "defining": [
+        "kick808",
+        "snareClap",
+        "hat"
+      ],
+      "percussionNotes": "Snare/clap en el 3 (half time). Hats en 16avos con un hueco y redobles (el motor puede subdividir un paso en 3).",
+      "bass": [
+        {
+          "name": "808",
+          "grid": "R~~~~~~R~~R~~~~~",
+          "notes": "808 siguiendo al bombo, glide a la octava en el último."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "minor",
+          "harmonic_minor",
+          "phrygian"
+        ],
+        "progressions": [
+          {
+            "roman": "i – VI",
+            "use": "loop"
+          },
+          {
+            "roman": "i – iv – VI – V",
+            "use": "loop menor armónico"
+          },
+          {
+            "roman": "i – bII",
+            "use": "frigio oscuro"
+          }
+        ],
+        "extensions": [
+          "m7",
+          "m9"
+        ],
+        "harmonicRhythm": "1 acorde cada 1-2 compases",
+        "notes": "Loops de 2-4 compases, oscuros."
+      },
+      "comping": [
+        {
+          "instrument": "pad",
+          "grid": "X~~~~~~~~~~~~~~~",
+          "notes": "Pad oscuro."
+        },
+        {
+          "instrument": "piano",
+          "grid": "X~~~----x~~~----",
+          "notes": "Piano/campana melancólico."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "x~x~x~x~----x~~~",
+          "x-x-x~~~x-x-x~~~"
+        ],
+        "ornaments": [
+          "notas largas con vibrato",
+          "pitch slides"
+        ],
+        "lead": [
+          "pluck",
+          "flute",
+          "vibes",
+          "kalimba"
+        ],
+        "notes": "Melodía de 'loop' minimal (original)."
+      },
+      "instruments": {
+        "comp": [
+          "pad",
+          "piano"
+        ],
+        "lead": [
+          "pluck",
+          "flute",
+          "vibes"
+        ],
+        "bass": [
+          "sub808"
+        ],
+        "color": [
+          "kalimba"
+        ],
+        "percussionSample": [
+          "hat",
+          "hatOpen"
+        ],
+        "percussionSynth": [
+          "kick808",
+          "snareClap"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.8
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "A",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "outro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        }
+      ],
+      "arrangementBars": 84,
+      "durationMinutesAtSweet": 4.8,
+      "vibes": {
+        "chill": {
+          "bpm": 66,
+          "changes": "Hats menos densos, piano, sin redobles.",
+          "mute": [
+            "hatOpen"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 78,
+          "changes": "Redobles de hat, 808 más saturado.",
+          "mute": [],
+          "add": []
+        },
+        "night": {
+          "bpm": 68,
+          "changes": "Pad y reverb, piano filtrado.",
+          "mute": [],
+          "add": []
+        }
+      },
+      "keywords": {
+        "es": [
+          "trap",
+          "trap argentino",
+          "trapero"
+        ],
+        "en": [
+          "trap",
+          "latin trap"
+        ],
+        "pt": [
+          "trap"
+        ],
+        "artists": [
+          "Duki",
+          "YSY A",
+          "Cazzu",
+          "Khea"
+        ]
+      },
+      "fallback": "reggaeton",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 2,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Convenciones de trap ampliamente documentadas.",
+      "sources": [
+        "wiki_trap_latino",
+        "wiki_trap"
+      ],
+      "engine": {
+        "mapsTo": "electronic",
+        "needs": [
+          "lanes kick808/snareClap",
+          "bass sub808",
+          "subdivisión de pasos para redobles de hat"
+        ]
+      }
+    },
+    {
+      "id": "hip_hop_argentino",
+      "name": "Hip hop argentino (boom bap / freestyle)",
+      "extends": "lofi_hiphop",
+      "region": "Argentina (escena de batallas, 2010s-)",
+      "countries": [
+        "AR"
+      ],
+      "family": "urbano",
+      "description": "Boom bap de batalla y freestyle: bombo y redoblante secos, samples de soul/jazz (aquí, Rhodes y piano), bajo gordo.",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary"
+      },
+      "tempo": {
+        "range": [
+          82,
+          98
+        ],
+        "sweet": 90,
+        "real": "♩ = 82-98"
+      },
+      "swing": {
+        "type": "swing16",
+        "amount": 0.2,
+        "notes": "Swing de MPC."
+      },
+      "percussion": {
+        "kick": "x-------x-x--x--",
+        "snare": "----x-------x---",
+        "hat": "o.o.o.o.o.o.o.o.",
+        "crackle": "----------------"
+      },
+      "defining": [
+        "kick",
+        "snare"
+      ],
+      "percussionNotes": "Kick en 1 y 3-&, snare en 2 y 4 con ghosts, hats en corcheas swingueadas con velocidad variable. Crujido de vinilo siempre.",
+      "bass": [
+        {
+          "name": "boom_bap",
+          "grid": "R~~~~~~~R~R~-5~-",
+          "notes": "Sigue al bombo."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "major",
+          "dorian",
+          "minor"
+        ],
+        "progressions": [
+          {
+            "roman": "ii9 – V13 – Imaj9 – vi9",
+            "use": "clásica"
+          },
+          {
+            "roman": "IVmaj7 – iii7 – vi9 – V7sus",
+            "use": "bajada"
+          },
+          {
+            "roman": "i9 – iv9",
+            "use": "vamp dórico"
+          },
+          {
+            "roman": "Imaj7 – bIIImaj7 – bVImaj7 – bIImaj7",
+            "use": "noche"
+          }
+        ],
+        "extensions": [
+          "maj7",
+          "maj9",
+          "m9",
+          "13",
+          "sus"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Voicings de jazz con 9nas; loops de 4."
+      },
+      "comping": [
+        {
+          "instrument": "rhodes",
+          "grid": "X~~~~~~~--x~~~~~",
+          "notes": "Rhodes con tremolo + wow de cinta (Vibrato 0.5 Hz depth 0.02)."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "--x~x~x~----x~~~",
+          "x~~~----x~x~----"
+        ],
+        "ornaments": [
+          "pocas notas",
+          "repetición con variación mínima"
+        ],
+        "lead": [
+          "kalimba",
+          "flute",
+          "vibes",
+          "sax"
+        ],
+        "notes": "Motivo corto y nostálgico."
+      },
+      "instruments": {
+        "comp": [
+          "rhodes",
+          "piano",
+          "vibes",
+          "harp"
+        ],
+        "lead": [
+          "flute",
+          "vibes",
+          "kalimba",
+          "clarinet",
+          "sax"
+        ],
+        "bass": [
+          "upright",
+          "round"
+        ],
+        "color": [
+          "pad"
+        ],
+        "percussionSample": [
+          "snare",
+          "hat"
+        ],
+        "percussionSynth": [
+          "kick",
+          "crackle"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 4,
+          "layers": [
+            "comp",
+            "fx"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.55
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "outro",
+          "bars": 4,
+          "layers": [
+            "comp",
+            "fx"
+          ],
+          "energy": 0.35
+        }
+      ],
+      "arrangementBars": 108,
+      "durationMinutesAtSweet": 4.8,
+      "vibes": {
+        "chill": {
+          "bpm": 84,
+          "changes": "Rhodes y piano, hats suaves.",
+          "mute": [],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 96,
+          "changes": "Bombo más lleno, scratch-like stabs.",
+          "mute": [],
+          "add": []
+        },
+        "night": {
+          "bpm": 86,
+          "changes": "Filtrado, reverb.",
+          "mute": [],
+          "add": [
+            "pad"
+          ]
+        }
+      },
+      "keywords": {
+        "es": [
+          "hip hop",
+          "rap",
+          "freestyle",
+          "boom bap",
+          "batalla"
+        ],
+        "en": [
+          "hip hop",
+          "rap",
+          "boom bap"
+        ],
+        "pt": [
+          "rap",
+          "hip hop"
+        ],
+        "artists": [
+          "Wos",
+          "Trueno",
+          "Acru",
+          "Paulo Londra"
+        ]
+      },
+      "fallback": "lofi_hiphop",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 3,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Convenciones de boom bap.",
+      "sources": [
+        "wiki_boom_bap",
+        "wiki_hip_hop_ar"
+      ],
+      "engine": {
+        "mapsTo": "lofi",
+        "needs": []
+      }
+    },
+    {
+      "id": "rock_barrial",
+      "name": "Rock barrial (rock chabón)",
+      "extends": "rock_nacional",
+      "region": "Conurbano bonaerense, Argentina (90s-)",
+      "countries": [
+        "AR"
+      ],
+      "family": "rock",
+      "description": "Rock and roll de estadio y bandera: batería stone en corcheas, guitarras con crunch, bajo en corcheas, coros de cancha (aquí, unísonos de guitarra o vientos).",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "8n",
+        "engineBeat": "half",
+        "feel": "binary",
+        "gridSpan": "16 pasos = 2 compases de 4/4 en corcheas"
+      },
+      "tempo": {
+        "range": [
+          60,
+          76
+        ],
+        "sweet": 66,
+        "real": "♩ = 120-152 (el motor cuenta blancas)"
+      },
+      "swing": {
+        "type": "shuffle",
+        "amount": 0.1,
+        "notes": "Corcheas apenas arrastradas (stone)."
+      },
+      "percussion": {
+        "kick": "x---xx--x---xx--",
+        "snare": "--x---x---x---x-",
+        "hat": "oooooooooooooooo",
+        "hatOpen": "----------------"
+      },
+      "defining": [
+        "snare"
+      ],
+      "percussionNotes": "Kick 1, 3, 3& y snare 2 y 4, hats en corcheas (en el grid de corcheas: 16 pasos = 2 compases).",
+      "bass": [
+        {
+          "name": "corcheas",
+          "grid": "RRRRRRRRRRRR5555",
+          "notes": "Corcheas en la raíz, cambio con quintas."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "major",
+          "mixolydian",
+          "minor"
+        ],
+        "progressions": [
+          {
+            "roman": "I – IV – I – V",
+            "use": "rock and roll"
+          },
+          {
+            "roman": "I – bVII – IV – I",
+            "use": "mixolidio"
+          },
+          {
+            "roman": "i – bVI – bVII",
+            "use": "épica menor"
+          }
+        ],
+        "extensions": [
+          "power chords",
+          "sus4",
+          "7"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Power chords y préstamos modales."
+      },
+      "comping": [
+        {
+          "instrument": "electricGuitar",
+          "grid": "X~x~X~x~X~x~X~x~",
+          "notes": "Guitarra rítmica con crunch (Distortion 0.25, lowpass 3 kHz)."
+        },
+        {
+          "instrument": "piano",
+          "grid": "--x---x---x---x-",
+          "notes": "Piano rock and roll (opcional)."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "x~x~x~x~x~~~----",
+          "x-x-x~~~x-x-x~~~"
+        ],
+        "ornaments": [
+          "bends",
+          "unísonos de guitarra",
+          "coro en terceras"
+        ],
+        "lead": [
+          "electricGuitar",
+          "sax",
+          "brass"
+        ],
+        "notes": "Melodías de canto de cancha llevadas por guitarra o vientos."
+      },
+      "instruments": {
+        "comp": [
+          "electricGuitar",
+          "piano"
+        ],
+        "lead": [
+          "electricGuitar",
+          "sax",
+          "brass"
+        ],
+        "bass": [
+          "punch"
+        ],
+        "color": [
+          "organ"
+        ],
+        "percussionSample": [
+          "snare",
+          "hat"
+        ],
+        "percussionSynth": [
+          "kick"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "bass",
+            "perc"
+          ],
+          "energy": 0.5
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.8
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "solo",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.95
+        },
+        {
+          "section": "outro",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "bass"
+          ],
+          "energy": 0.45
+        }
+      ],
+      "arrangementBars": 92,
+      "durationMinutesAtSweet": 5.58,
+      "vibes": {
+        "chill": {
+          "bpm": 62,
+          "changes": "Balada barrial: guitarras limpias, armónica-like (melodica), half time.",
+          "mute": [
+            "hatOpen"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 76,
+          "changes": "Rock and roll pleno, vientos.",
+          "mute": [],
+          "add": [
+            "brass"
+          ]
+        },
+        "night": {
+          "bpm": 64,
+          "changes": "Guitarras con delay, reverb.",
+          "mute": [],
+          "add": [
+            "pad"
+          ]
+        }
+      },
+      "keywords": {
+        "es": [
+          "rock barrial",
+          "rock chabón",
+          "rock de estadio",
+          "ricotero"
+        ],
+        "en": [
+          "argentine stadium rock"
+        ],
+        "pt": [],
+        "artists": [
+          "Los Redondos",
+          "La Renga",
+          "Los Piojos",
+          "Callejeros",
+          "Ciro y los Persas"
+        ]
+      },
+      "fallback": "rock_nacional",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 1,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Etiqueta sociocultural más que rítmica; grillas de rock stone estándar.",
+      "sources": [
+        "wiki_rock_barrial",
+        "wiki_rock_nacional"
+      ],
+      "engine": {
+        "mapsTo": null,
+        "needs": [
+          "engineBeat half",
+          "comp electricGuitar"
+        ]
+      }
+    },
+    {
+      "id": "pop_rock_latino",
+      "name": "Pop-rock latino",
+      "extends": "rock_nacional",
+      "region": "Latinoamérica (80s-2000s)",
+      "countries": [
+        "MX",
+        "CO",
+        "AR",
+        "global"
+      ],
+      "family": "rock",
+      "description": "Pop-rock radial latino: backbeat, guitarra acústica + eléctrica limpia, percusión latina de color (congas, shaker) y estribillos cantables.",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary"
+      },
+      "tempo": {
+        "range": [
+          76,
+          106
+        ],
+        "sweet": 92,
+        "real": "♩ = 76-120"
+      },
+      "swing": {
+        "type": "straight",
+        "amount": 0.0,
+        "notes": "Recto; baladas con leve swing de 16avos."
+      },
+      "percussion": {
+        "kick": "x-----x-x-------",
+        "snare": "----x-------x---",
+        "hat": "o-o-o-o-o-o-o-o-",
+        "conga": "----------o-o---",
+        "shakerDown": "o.o.o.o.o.o.o.o.",
+        "hatOpen": "----------------"
+      },
+      "defining": [
+        "snare"
+      ],
+      "percussionNotes": "Backbeat 2 y 4, bombo con la 'a' del 2; en baladas, cross-stick (rim) en vez de redoblante.",
+      "bass": [
+        {
+          "name": "rock_melodico",
+          "grid": "R~R~R~5~R~R~3~a~",
+          "notes": "Corcheas con notas de paso."
+        },
+        {
+          "name": "balada",
+          "grid": "R~~~~~~~5~~~3~~~",
+          "notes": "Blancas y negras."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "major",
+          "minor",
+          "mixolydian"
+        ],
+        "progressions": [
+          {
+            "roman": "I – V – vi – IV",
+            "use": "himno"
+          },
+          {
+            "roman": "I – iii – IV – iv",
+            "use": "toque spinetteano"
+          },
+          {
+            "roman": "vi – IV – I – V",
+            "use": "estribillo"
+          },
+          {
+            "roman": "I – bVII – IV – I",
+            "use": "mixolidio"
+          }
+        ],
+        "extensions": [
+          "add9",
+          "maj7",
+          "sus4",
+          "iv menor prestado"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico."
+      },
+      "comping": [
+        {
+          "instrument": "nylon",
+          "grid": "x-x-xmx-x-x-xmx-",
+          "notes": "Acústica rasgueada con chasquido."
+        },
+        {
+          "instrument": "electricGuitar",
+          "grid": "X~~~~~~~X~~~~~~~",
+          "notes": "Eléctrica limpia con chorus."
+        }
+      ],
+      "melody": {
+        "range": "1.5 octavas",
+        "cells": [
+          "x~x~x~x~x~~~----",
+          "--x-x-x~x~~~x~~~"
+        ],
+        "ornaments": [
+          "notas largas con vibrato",
+          "frases que empiezan anacrúsicas"
+        ],
+        "lead": [
+          "electricGuitar",
+          "piano",
+          "sax",
+          "flute"
+        ],
+        "notes": "Melodías vocales tocadas por guitarra o sax; motivos de 2 compases."
+      },
+      "instruments": {
+        "comp": [
+          "nylon",
+          "electricGuitar",
+          "piano"
+        ],
+        "lead": [
+          "electricGuitar",
+          "sax",
+          "flute"
+        ],
+        "bass": [
+          "punch",
+          "round"
+        ],
+        "color": [
+          "organ",
+          "strings"
+        ],
+        "percussionSample": [
+          "snare",
+          "hat",
+          "conga",
+          "shakerDown"
+        ],
+        "percussionSynth": [
+          "kick"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "bass",
+            "perc"
+          ],
+          "energy": 0.5
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.8
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "solo",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.4
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.95
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "outro",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "bass"
+          ],
+          "energy": 0.45
+        }
+      ],
+      "arrangementBars": 108,
+      "durationMinutesAtSweet": 4.7,
+      "vibes": {
+        "chill": {
+          "bpm": 80,
+          "changes": "Balada: rim en vez de redoblante, Rhodes, guitarra arpegiada.",
+          "mute": [
+            "hatOpen"
+          ],
+          "add": [
+            "rhodes"
+          ]
+        },
+        "upbeat": {
+          "bpm": 106,
+          "changes": "Pop-rock: hat en corcheas, guitarra con crunch suave (sin pasar de 5 kHz).",
+          "mute": [],
+          "add": [
+            "organ"
+          ]
+        },
+        "night": {
+          "bpm": 86,
+          "changes": "Dream-pop: guitarras con delay, pad, bajo largo.",
+          "mute": [
+            "hatOpen"
+          ],
+          "add": [
+            "pad"
+          ]
+        }
+      },
+      "keywords": {
+        "es": [
+          "pop rock",
+          "rock latino",
+          "rock en español"
+        ],
+        "en": [
+          "latin pop rock"
+        ],
+        "pt": [
+          "pop rock latino"
+        ],
+        "artists": [
+          "Maná",
+          "Juanes",
+          "Enanitos Verdes",
+          "Diego Torres"
+        ]
+      },
+      "fallback": "rock_nacional",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 3,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Plantilla de producción.",
+      "sources": [
+        "wiki_rock_arg"
+      ],
+      "engine": {
+        "mapsTo": null,
+        "needs": [
+          "comp electricGuitar"
+        ]
+      }
+    },
+    {
+      "id": "murga_uruguaya",
+      "name": "Murga uruguaya",
+      "region": "Montevideo, Uruguay (Carnaval)",
+      "countries": [
+        "UY"
+      ],
+      "family": "afro_rioplatense",
+      "description": "La batería de murga (bombo, platillo y redoblante) en marcha camión, con coro polifónico (aquí, vientos/cuerdas en bloque) y retirada.",
+      "meter": {
+        "notated": "2/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary",
+        "gridSpan": "16 pasos = 2 compases de 2/4"
+      },
+      "tempo": {
+        "range": [
+          90,
+          110
+        ],
+        "sweet": 100,
+        "real": "♩ ≈ 95-120"
+      },
+      "swing": {
+        "type": "swing16",
+        "amount": 0.08,
+        "notes": "Leve."
+      },
+      "percussion": {
+        "kick": "x--x--x-x--x--x-",
+        "snare": "x.o.o.x.x.o.o.x.",
+        "tambourine": "--x---x---x---x-"
+      },
+      "defining": [
+        "kick",
+        "snare"
+      ],
+      "percussionNotes": "Plantilla: bombo (con platillo encima) en 3-3-2 por compás de 2/4 y redoblante en semicorcheas acentuadas ('marcha camión'). Validar con transcripción.",
+      "bass": [
+        {
+          "name": "murga",
+          "grid": "R~~5~~R~R~~5~~R~",
+          "notes": "Opcional (la murga no usa bajo)."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "major",
+          "minor"
+        ],
+        "progressions": [
+          {
+            "roman": "I – IV – V7 – I",
+            "use": "cuplé"
+          },
+          {
+            "roman": "i – iv – V7 – i",
+            "use": "retirada"
+          }
+        ],
+        "extensions": [
+          "tríadas",
+          "7"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "Coro a 3-4 voces."
+      },
+      "comping": [
+        {
+          "instrument": "strings",
+          "grid": "X~~~~~~~X~~~~~~~",
+          "notes": "Bloque coral."
+        },
+        {
+          "instrument": "nylon",
+          "grid": "x-xx-x-xx-xx-x-x",
+          "notes": "Guitarra opcional."
+        }
+      ],
+      "melody": {
+        "range": "1 octava",
+        "cells": [
+          "x-x-x-x-x~~~x~~~",
+          "x~~x~~x~x~~~----"
+        ],
+        "ornaments": [
+          "voces en bloque (terceras/sextas)",
+          "remates del bombo"
+        ],
+        "lead": [
+          "brass",
+          "accordion",
+          "strings"
+        ],
+        "notes": "Melodías corales homofónicas."
+      },
+      "instruments": {
+        "comp": [
+          "strings",
+          "nylon"
+        ],
+        "lead": [
+          "brass",
+          "accordion",
+          "strings"
+        ],
+        "bass": [
+          "upright"
+        ],
+        "color": [],
+        "percussionSample": [
+          "snare",
+          "tambourine"
+        ],
+        "percussionSynth": [
+          "kick"
+        ]
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 8,
+          "layers": [
+            "perc"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.8
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.75
+        },
+        {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "perc"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.75
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "outro",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "lead"
+          ],
+          "energy": 0.6
+        }
+      ],
+      "arrangementBars": 116,
+      "durationMinutesAtSweet": 4.64,
+      "vibes": {
+        "chill": {
+          "bpm": 92,
+          "changes": "Retirada: coro lento, redoblante con escobillas.",
+          "mute": [
+            "tambourine"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 108,
+          "changes": "Marcha camión completa.",
+          "mute": [],
+          "add": []
+        },
+        "night": {
+          "bpm": 94,
+          "changes": "Coro con reverb, bombo suave.",
+          "mute": [
+            "tambourine"
+          ],
+          "add": [
+            "pad"
+          ]
+        }
+      },
+      "keywords": {
+        "es": [
+          "murga",
+          "murga uruguaya",
+          "carnaval uruguayo",
+          "retirada",
+          "marcha camión"
+        ],
+        "en": [
+          "uruguayan murga"
+        ],
+        "pt": [
+          "murga"
+        ],
+        "artists": [
+          "Agarrate Catalina",
+          "Falta y Resto",
+          "Curtidores de Hongos",
+          "La Mojigata"
+        ]
+      },
+      "fallback": "candombe",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 2,
+        "firstSet": false
+      },
+      "confidence": "low",
+      "confidenceNotes": "Instrumentación verificada en referencias generales; grilla de marcha camión sin transcripción.",
+      "sources": [
+        "wiki_murga"
+      ],
+      "engine": {
+        "mapsTo": "cumbia",
+        "needs": []
+      }
+    },
+    {
+      "id": "flamenco_pop",
+      "name": "Flamenco pop / rumba",
+      "region": "España (con mucha llegada en Argentina)",
+      "countries": [
+        "ES"
+      ],
+      "family": "flamenco",
+      "description": "Rumba flamenca y pop aflamencado: rasgueo de nylon 'ventilador', palmas en contratiempo, cajón y cadencia andaluza.",
+      "meter": {
+        "notated": "4/4",
+        "stepsPerBar": 16,
+        "stepValue": "16n",
+        "engineBeat": "quarter",
+        "feel": "binary"
+      },
+      "tempo": {
+        "range": [
+          90,
+          110
+        ],
+        "sweet": 100,
+        "real": "♩ = 95-120"
+      },
+      "swing": {
+        "type": "straight",
+        "amount": 0.0,
+        "notes": "Recto, con empuje."
+      },
+      "percussion": {
+        "clap": "--x---x---x---x-",
+        "cajonBass": "x-----x-x-------",
+        "cajonSlap": "----x-------x---"
+      },
+      "defining": [
+        "clap"
+      ],
+      "percussionNotes": "Palmas en cada contratiempo (sordas en estrofa, claras en estribillo) y cajón con bombo en tresillo.",
+      "bass": [
+        {
+          "name": "rumba",
+          "grid": "R~~~~~5~R~~~~~5~",
+          "notes": "Tresillo."
+        }
+      ],
+      "harmony": {
+        "modes": [
+          "phrygian_dominant",
+          "minor",
+          "major"
+        ],
+        "progressions": [
+          {
+            "roman": "i – VII – VI – V",
+            "use": "cadencia andaluza"
+          },
+          {
+            "roman": "vi – IV – I – V",
+            "use": "pop"
+          },
+          {
+            "roman": "I – bII – I",
+            "use": "frigio flamenco"
+          }
+        ],
+        "extensions": [
+          "tríadas",
+          "7",
+          "b9 en el V"
+        ],
+        "harmonicRhythm": "1 acorde por compás",
+        "notes": "La cadencia andaluza manda."
+      },
+      "comping": [
+        {
+          "instrument": "nylon",
+          "grid": "xmxxxmxxxmxxxmxx",
+          "notes": "Rasgueo de rumba con golpe (m)."
+        },
+        {
+          "instrument": "piano",
+          "grid": "--x---x---x---x-",
+          "notes": "Piano opcional."
+        }
+      ],
+      "melody": {
+        "range": "1.5 octavas",
+        "cells": [
+          "x-xx-x-x-xx-x~~~",
+          "x~x~x~x~x~~~----"
+        ],
+        "ornaments": [
+          "melismas",
+          "falsetas de guitarra",
+          "2da menor descendente"
+        ],
+        "lead": [
+          "nylon",
+          "flute",
+          "trumpet"
+        ],
+        "notes": "Falsetas de guitarra entre frases."
+      },
+      "instruments": {
+        "comp": [
+          "nylon",
+          "piano"
+        ],
+        "lead": [
+          "nylon",
+          "flute",
+          "trumpet"
+        ],
+        "bass": [
+          "upright",
+          "round"
+        ],
+        "color": [
+          "strings"
+        ],
+        "percussionSample": [
+          "clap",
+          "cajonBass",
+          "cajonSlap"
+        ],
+        "percussionSynth": []
+      },
+      "arrangement": [
+        {
+          "section": "intro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.5
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.65
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.85
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "solo",
+          "bars": 8,
+          "layers": [
+            "comp",
+            "lead"
+          ],
+          "energy": 0.8
+        },
+        {
+          "section": "B",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.7
+        },
+        {
+          "section": "B",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.9
+        },
+        {
+          "section": "A",
+          "bars": 16,
+          "layers": [
+            "perc",
+            "bass",
+            "comp",
+            "lead"
+          ],
+          "energy": 0.75
+        },
+        {
+          "section": "outro",
+          "bars": 4,
+          "layers": [
+            "comp"
+          ],
+          "energy": 0.5
+        }
+      ],
+      "arrangementBars": 112,
+      "durationMinutesAtSweet": 4.48,
+      "vibes": {
+        "chill": {
+          "bpm": 92,
+          "changes": "Guitarra sola + palmas sordas.",
+          "mute": [
+            "cajonSlap"
+          ],
+          "add": []
+        },
+        "upbeat": {
+          "bpm": 108,
+          "changes": "Rumba completa.",
+          "mute": [],
+          "add": []
+        },
+        "night": {
+          "bpm": 94,
+          "changes": "Frigio, reverb, flauta.",
+          "mute": [],
+          "add": [
+            "pad"
+          ]
+        }
+      },
+      "keywords": {
+        "es": [
+          "flamenco",
+          "rumba",
+          "rumba flamenca",
+          "flamenquito"
+        ],
+        "en": [
+          "flamenco pop",
+          "rumba flamenca"
+        ],
+        "pt": [
+          "flamenco"
+        ],
+        "artists": [
+          "Rosalía",
+          "Bebe",
+          "Gipsy Kings",
+          "Alejandro Sanz"
+        ]
+      },
+      "fallback": "bossa_nova",
+      "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+      "beach": {
+        "chillFit": 3,
+        "firstSet": false
+      },
+      "confidence": "medium",
+      "confidenceNotes": "Rumba flamenca: convenciones estándar (palmas, rasgueo, andaluza).",
+      "sources": [
+        "wiki_rumba_flamenca"
       ],
       "engine": {
         "mapsTo": "bossa",

@@ -4,6 +4,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
+import { artistNamedIn } from "./artists.ts";
 import { LINK, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
@@ -22,7 +23,8 @@ export type Decision = {
 };
 
 export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[] };
-export type Validation = { ok: true; decision: Decision } | { ok: false; errors: string[] };
+// withheld: fields taken out of an otherwise good decision (a chat reply that named an artist).
+export type Validation = { ok: true; decision: Decision; withheld?: string[] } | { ok: false; errors: string[] };
 
 export const BPM_STEP_MAX = 8;
 export const WAVES_STEP_MAX = 0.3;
@@ -50,6 +52,13 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   const wavesStep = Math.abs(decision.scene.waves - context.scene.waves);
   if (wavesStep > WAVES_STEP_MAX + 1e-9) errors.push(`waves: moved ${wavesStep.toFixed(2)}, at most ${WAVES_STEP_MAX}`);
 
+  // A reply that names an artist or one of their songs is withheld; the changes still go on air.
+  const withheld: string[] = [];
+  if (decision.chat_reply && (genres.namesArtist(decision.chat_reply) || artistNamedIn(decision.chat_reply))) {
+    decision.chat_reply = null;
+    withheld.push("chat_reply");
+  }
+
   const authors = new Set(context.authors.map((a) => a.toLowerCase()));
   const texts: [string, string | null | undefined][] = [
     ["screen", decision.screen],
@@ -60,14 +69,14 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     if (!text) continue;
     if (LINK.test(text)) errors.push(`${field}: contains a link`);
     // Artists only map a request to a genre: the radio never names them on screen or in a title.
-    const artist = field === "chat_reply" ? null : genres.namesArtist(text);
+    const artist = genres.namesArtist(text) || artistNamedIn(text);
     if (artist) errors.push(`${field}: names ${artist}`);
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, decision };
+  return errors.length ? { ok: false, errors } : { ok: true, decision, ...(withheld.length && { withheld }) };
 }
 
 // ---- what viewers wrote that may go on screen ----------------------------------------------------------
