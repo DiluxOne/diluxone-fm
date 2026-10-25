@@ -78,7 +78,7 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 let weatherOverride: { temperature: number; description: string } | null = null;
 
@@ -92,6 +92,8 @@ const devState = () => ({ brainDown, weatherOverride, crowd: crowd.stats(), musi
 const guard = createAdminGuard({ mode, storage, frameOrigins: [`http://127.0.0.1:${scenePort}`, `http://localhost:${scenePort}`] });
 
 const control = startControlServer({
+  // The Cuenta page changes the billing through the same engine settings as Laboratorio.
+  engine: { get: () => engine, set: (next) => (engine = next) },
   mode,
   host: HOST,
   port: simPort,

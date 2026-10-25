@@ -79,7 +79,7 @@ const rounds = settings.get().rounds;
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode);
-const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, storage, mode, composer, musicSettings });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
 // FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.
@@ -96,6 +96,8 @@ const guard = createAdminGuard({
 });
 
 const control = startControlServer({
+  // Production's engine settings come from the environment (FM_BRAIN_ENGINE; always billing api) and stay fixed.
+  engine: { get: () => engine },
   mode,
   host: HOST,
   port: controlPort,
