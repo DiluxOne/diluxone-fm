@@ -14,7 +14,7 @@ Una playa dibujada con código, música que se compone sola y Estelita, una galg
 
 🌦️ Clima: Open-Meteo.com (CC BY 4.0).
 
-🔒 Privacidad: [enlace a la política de privacidad]
+🔒 Privacidad: https://diluxone.com/es/radio/privacidad/ (English: https://diluxone.com/fm/privacy/)
 
 ---
 
