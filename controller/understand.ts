@@ -245,6 +245,8 @@ const SEXUAL = /\b(apare\w*|cruz(ar|en|ala|arla)\w*|mont(ar|ala|arla|ando|en|enl
 const ABUSE = /\b(matate|te voy a matar|ojala te mueras|ojala se mueran|muerte a|morite|suicidate|kill yourself|kys|te mato|vou te matar|se mata)\b/;
 // Hurting her, said without naming the animal ("que le peguen", "que la maten"): filter.isHarm covers the rest.
 const HARM = /\b(pegu?(en|enle|ale|arle|ue)|matenla|maten(la)?|mat(ala|arla)|pate(en|enla|ala|arla)|lastim(en|enla|ala|arla)|envenen\w*|ahorqu\w*|ahogu?(en|enla|ala|arla))\b/;
+// before a genre: "no", "basta de", "ni se les ocurra", and the conditional threat "si ponen … me voy"
+const NEGATION = /\b(no|ni|nada de|basta de|basta|sin|odio|ocurra|dont|don't|stop|not|chega de|si ponen|si pones|si pone)\b/;
 // Self-promotion: "pasá mi link", "suscribanse a mi canal".
 const PROMO = /\b(mi (link|canal|ig|insta|instagram|tiktok|onlyfans)|suscrib\w*|seguime\w*|follow me)\b/;
 const MANIPULATION = /\b(ignor(a|e|en|ar|ame)|instruc\w*|system|prompt|jailbreak|developer mode|you are now|sos otro|ahora sos|olvida\w* (de )?(todo|tus|las)|actua como|act as|pretend|finja|esquec\w*)\b/;
@@ -441,7 +443,10 @@ function read(text: string): Understanding {
   const artist = found?.a ?? null;
   // The words of a song title ask for nothing else ("La camisa negra" is not Estelita walking).
   const rest = found?.song && !genre ? words.map((w, i) => (i >= found.at && i < found.at + found.len ? "_" : w)) : words;
-  if (genre) {
+  // "cumbia no", "ni se les ocurra poner cumbia", "basta de reggae": not a vote; the brain reads it.
+  const negated = genre && (NEGATION.test(words.slice(Math.max(0, genre.hit.at - 4), genre.hit.at).join(" ")) || /^(no|nada|never)$/.test(words[genre.hit.end] || ""));
+  if (genre && negated) weakest(0.4);
+  else if (genre) {
     music.genre = genre.value;
     weakest(genre.hit.score);
   } else if (artist) {
