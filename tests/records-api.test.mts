@@ -103,6 +103,10 @@ test("retention is a setting with sane bounds", () => {
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 30 } })).ok, true);
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { securityDays: 3 } })).ok, false);
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { retention: { auditDays: 5000 } })).ok, false);
+  assert.deepEqual(DEFAULTS.storage, { warnMb: 1500, backupsKept: 14 });
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 10 } })).ok, false);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { backupsKept: 0 } })).ok, false);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 500, backupsKept: 30 } })).ok, true);
 });
 
 test("the reply limiter reports the daily cap once per day", async () => {

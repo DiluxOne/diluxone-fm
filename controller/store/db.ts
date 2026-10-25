@@ -1,0 +1,102 @@
+// The SQLite database behind the records (better-sqlite3). All SQL lives in controller/store/*, so another
+// backend (PostgreSQL) would be a contained change: the repositories keep their method names and shapes.
+import fs from "node:fs";
+import path from "node:path";
+import Database from "better-sqlite3";
+
+export type Db = Database.Database;
+
+// Versioned schema changes, applied in order, each in a transaction; PRAGMA user_version is the version.
+export const MIGRATIONS: string[] = [
+  `CREATE TABLE rounds (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     round INTEGER,
+     skipped TEXT,
+     mode TEXT NOT NULL,
+     messages INTEGER NOT NULL,
+     valid INTEGER NOT NULL,
+     greetings INTEGER NOT NULL,
+     filtered INTEGER NOT NULL,
+     filtered_by TEXT NOT NULL,
+     groups TEXT NOT NULL,
+     decision TEXT,
+     errors TEXT NOT NULL,
+     brain_ms INTEGER,
+     input_tokens INTEGER NOT NULL DEFAULT 0,
+     output_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+     cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+     cost_usd REAL NOT NULL DEFAULT 0
+   );
+   CREATE INDEX rounds_at ON rounds (at);
+   CREATE TABLE daily_stats (day TEXT PRIMARY KEY, data TEXT NOT NULL);
+   CREATE TABLE security_events (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     type TEXT NOT NULL,
+     severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high', 'critical')),
+     author TEXT,
+     excerpt TEXT,
+     details TEXT NOT NULL DEFAULT '{}'
+   );
+   CREATE INDEX security_at ON security_events (at);
+   CREATE INDEX security_type_at ON security_events (type, at);
+   CREATE TABLE admin_audit (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     actor TEXT NOT NULL,
+     action TEXT NOT NULL,
+     target TEXT,
+     ip TEXT,
+     details TEXT NOT NULL DEFAULT '{}'
+   );
+   CREATE INDEX audit_at ON admin_audit (at);`,
+];
+
+export function openDatabase(file: string): Db {
+  if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new Database(file);
+  // Incremental vacuum has to be chosen before anything is written to a new file (even the WAL switch).
+  if (version(db) === 0) db.pragma("auto_vacuum = INCREMENTAL");
+  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("foreign_keys = ON");
+  db.pragma("busy_timeout = 5000");
+  migrate(db);
+  return db;
+}
+
+export function version(db: Db): number {
+  return Number(db.pragma("user_version", { simple: true }));
+}
+
+function migrate(db: Db): void {
+  for (let v = version(db); v < MIGRATIONS.length; v++) {
+    db.transaction(() => {
+      db.exec(MIGRATIONS[v]);
+      db.pragma(`user_version = ${v + 1}`);
+    })();
+  }
+}
+
+// After pruning: give the freed pages back to the disk and refresh the planner's statistics.
+export function maintain(db: Db): void {
+  db.pragma("incremental_vacuum");
+  db.pragma("optimize");
+}
+
+// The file and its WAL, in bytes.
+export function sizeOnDisk(file: string): number {
+  if (file === ":memory:") return 0;
+  return [file, `${file}-wal`].reduce((n, f) => n + (fs.existsSync(f) ? fs.statSync(f).size : 0), 0);
+}
+
+// An online, consistent copy while the radio keeps writing.
+export async function backupTo(db: Db, dest: string): Promise<void> {
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  await db.backup(dest);
+}

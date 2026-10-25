@@ -2,8 +2,8 @@
 // Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
 // text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
 // filters them by day, month, type, severity and text, and exports them as CSV.
-import type { DatabaseSync } from "node:sqlite";
-import { argentinaTime, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
+import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Range } from "./dates.ts";
+import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate } from "./usage.ts";
 
 export type Severity = "info" | "low" | "medium" | "high" | "critical";
@@ -34,6 +34,8 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
   local_access: { severity: "medium", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
+  // from storage
+  db_size: { severity: "medium", label: "La base de datos pasó el tamaño de aviso" },
 };
 
 export const EXCERPT_MAX = 200;
@@ -89,10 +91,10 @@ export function toCsv(rows: unknown[][]): string {
 }
 
 export class SecurityLog {
-  #db: DatabaseSync;
+  #repo: SecurityRepo;
 
-  constructor(db: DatabaseSync) {
-    this.#db = db;
+  constructor(repo: SecurityRepo) {
+    this.#repo = repo;
   }
 
   record(e: SecurityInput): SecurityEvent {
@@ -103,10 +105,8 @@ export class SecurityLog {
     const author = e.author ? e.author.slice(0, AUTHOR_MAX) : null;
     const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
     const details = e.details || {};
-    const result = this.#db
-      .prepare("INSERT INTO security_events (at, day, type, severity, author, excerpt, details) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(at, argentinaDate(at), e.type, severity, author, excerpt, JSON.stringify(details));
-    return { id: Number(result.lastInsertRowid), at, time: argentinaTime(at), type: e.type, severity, author, excerpt, details };
+    const id = this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, excerpt, details: JSON.stringify(details) });
+    return { id, at, time: argentinaTime(at), type: e.type, severity, author, excerpt, details };
   }
 
   // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
@@ -139,33 +139,17 @@ export class SecurityLog {
     return out;
   }
 
-  #where(q: SecurityQuery, now: number) {
+  #filter(q: SecurityQuery, now: number): { range: Range; filter: SecurityFilter } {
     const range = parseRange(q, now);
-    const where = ["at >= ?", "at < ?"];
-    const args: (string | number)[] = [range.startMs, range.endMs];
-    const types = list(q.type);
-    if (types.length) {
-      where.push(`type IN (${types.map(() => "?").join(", ")})`);
-      args.push(...types);
-    }
-    const severities = list(q.severity);
-    if (severities.length) {
-      where.push(`severity IN (${severities.map(() => "?").join(", ")})`);
-      args.push(...severities);
-    }
+    let severities = list(q.severity);
     if (q.minSeverity) {
       const index = SEVERITIES.indexOf(q.minSeverity as Severity);
       if (index < 0) throw new RangeError(`minSeverity: one of ${SEVERITIES.join(", ")}`);
-      const at = SEVERITIES.slice(index);
-      where.push(`severity IN (${at.map(() => "?").join(", ")})`);
-      args.push(...at);
+      const atLeast = SEVERITIES.slice(index);
+      severities = severities.length ? severities.filter((v) => atLeast.includes(v as Severity)) : atLeast;
+      if (!severities.length) severities = ["none"];
     }
-    if (q.q) {
-      const like = `%${q.q.slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      where.push("(author LIKE ? ESCAPE '\\' OR excerpt LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\')");
-      args.push(like, like, like);
-    }
-    return { range, clause: where.join(" AND "), args };
+    return { range, filter: { ...range, types: list(q.type), severities, text: q.q ? q.q.slice(0, 100) : null } };
   }
 
   #row(r: any): SecurityEvent {
@@ -174,21 +158,31 @@ export class SecurityLog {
 
   // Newest first.
   page(q: SecurityQuery, now = Date.now()): Page<SecurityEvent> {
-    const { range, clause, args } = this.#where(q, now);
+    const { range, filter } = this.#filter(q, now);
     const { page, pageSize, offset } = paging(q);
-    const total = Number((this.#db.prepare(`SELECT COUNT(*) AS n FROM security_events WHERE ${clause}`).get(...args) as any).n);
-    const rows = this.#db.prepare(`SELECT * FROM security_events WHERE ${clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, pageSize, offset);
-    return { from: range.from, to: range.to, page, pageSize, total, items: rows.map((r) => this.#row(r)) };
+    const rows = this.#repo.list(filter, { limit: pageSize, offset }, "newest");
+    return { from: range.from, to: range.to, page, pageSize, total: this.#repo.count(filter), items: rows.map((r) => this.#row(r)) };
   }
 
   // For an audit: every matching event, oldest first, as CSV.
   csv(q: SecurityQuery, now = Date.now()): string {
-    const { clause, args } = this.#where(q, now);
-    const rows = this.#db.prepare(`SELECT * FROM security_events WHERE ${clause} ORDER BY at ASC, id ASC LIMIT ?`).all(...args, CSV_MAX_ROWS);
+    const rows = this.#repo.list(this.#filter(q, now).filter, { limit: CSV_MAX_ROWS, offset: 0 }, "oldest");
     const header = ["id", "fecha_hora_argentina", "tipo", "descripcion", "severidad", "autor", "extracto", "detalles"];
     return toCsv([
       header,
       ...rows.map((r) => this.#row(r)).map((e) => [e.id, e.time, e.type, EVENT_TYPES[e.type]?.label ?? "", e.severity, e.author, e.excerpt, e.details]),
     ]);
+  }
+
+  countsByDay(window: Range) {
+    return this.#repo.countsByDay(window);
+  }
+
+  happenedOn(day: string, type: string): boolean {
+    return this.#repo.existsOn(day, type);
+  }
+
+  deleteBefore(ms: number): number {
+    return this.#repo.deleteBefore(ms);
   }
 }

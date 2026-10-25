@@ -275,7 +275,7 @@ test("every round goes to storage with its security events; the reply cap and pr
     decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: "hola" },
   });
   const settings = new SettingsStore({ defaults: { rounds: { repliesPerDay: 1 } } });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORT + 4, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 18_771, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage });
   try {
     await settle();
     // Pruned at start.

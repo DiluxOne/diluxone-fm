@@ -102,8 +102,16 @@ export function startControlServer(o: ControlServerOptions) {
     const today = usage.today();
     return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS) };
   };
+  // The SQLite file, for the home tab: size, the warning threshold and the last backup.
+  const storageState = () => {
+    if (!o.storage) return null;
+    const warnMb = controller.store.get().storage.warnMb;
+    const bytes = o.storage.size();
+    return { bytes, warnMb, over: bytes > warnMb * 1024 * 1024, lastBackup: o.storage.lastBackup() };
+  };
   const state = () => ({
     settings: controller.store.get(),
+    storage: storageState(),
     brain: controller.brainStatus(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
@@ -187,6 +195,9 @@ export function startControlServer(o: ControlServerOptions) {
 
       case "GET /api/usage":
         return json(200, usageNow());
+
+      case "GET /api/storage":
+        return json(200, storageState());
 
       case "POST /api/settings": {
         const body = await readBody(req);

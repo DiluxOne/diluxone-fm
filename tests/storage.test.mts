@@ -156,6 +156,67 @@ test("the daily summary lives in SQLite, and old JSON files are imported once", 
   again.close();
 });
 
+test("the file is opened with WAL, NORMAL sync, foreign keys, a busy timeout and incremental vacuum", () => {
+  const s = Storage.open(path.join(tmp(), "diluxone.db"));
+  const pragma = (name: string) => s.db.pragma(name, { simple: true });
+  assert.equal(pragma("journal_mode"), "wal");
+  assert.equal(pragma("synchronous"), 1); // NORMAL
+  assert.equal(pragma("foreign_keys"), 1);
+  assert.equal(pragma("busy_timeout"), 5000);
+  assert.equal(pragma("auto_vacuum"), 2); // INCREMENTAL
+  s.close();
+});
+
+test("online backup to a timestamped file, keeping the latest ones, with an upload hook", async () => {
+  const dir = tmp();
+  const s = Storage.open(path.join(dir, "diluxone.db"));
+  s.recordRound(report());
+  const uploaded: string[] = [];
+  const backups = path.join(dir, "backups");
+  const first = await s.backup({ dir: backups, keep: 2, at: ar("2026-10-24T03:30:00"), upload: async (file) => void uploaded.push(file) });
+  assert.equal(path.basename(first.file), "diluxone-2026-10-24-033000.db");
+  assert.ok(first.bytes > 0);
+  assert.deepEqual(uploaded, [first.file]);
+  const copy = Storage.open(first.file);
+  assert.equal(copy.rounds({ from: "2026-10-24", to: "2026-10-24" }).total, 1);
+  copy.close();
+  await s.backup({ dir: backups, keep: 2, at: ar("2026-10-25T03:30:00") });
+  await s.backup({ dir: backups, keep: 2, at: ar("2026-10-26T03:30:00") });
+  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-10-25-033000.db", "diluxone-2026-10-26-033000.db"]);
+  assert.equal(s.lastBackup()?.file, path.join(backups, "diluxone-2026-10-26-033000.db"));
+  s.close();
+});
+
+test("the daily backup is taken once per Argentina day, even across restarts", async () => {
+  const dir = tmp();
+  const s = Storage.open(path.join(dir, "diluxone.db"));
+  const backups = path.join(dir, "backups");
+  const first = await s.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T08:00:00") });
+  assert.ok(first);
+  assert.equal(await s.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T22:00:00") }), null);
+  s.close();
+  const again = Storage.open(path.join(dir, "diluxone.db"));
+  assert.equal(await again.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-24T23:00:00") }), null);
+  assert.ok(await again.dailyBackup({ dir: backups, keep: 7, now: ar("2026-10-25T00:30:00") }));
+  assert.ok(again.size() > 0);
+  again.close();
+});
+
+test("size check: bytes on disk, and an event when over the warning threshold", () => {
+  const s = Storage.open(path.join(tmp(), "diluxone.db"));
+  const small = s.checkSize(1024, ar("2026-10-24T10:00:00"));
+  assert.ok(small.bytes > 0);
+  assert.equal(small.over, false);
+  const over = s.checkSize(0.001, ar("2026-10-24T10:00:00")); // 0.001 MB: certainly over
+  assert.equal(over.over, true);
+  const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" }).items;
+  assert.equal(events.length, 1);
+  assert.deepEqual(Object.keys(events[0].details).sort(), ["bytes", "warnMb"]);
+  s.checkSize(0.001, ar("2026-10-24T11:00:00")); // once per day
+  assert.equal(s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "db_size" }).total, 1);
+  s.close();
+});
+
 test("date ranges: Argentina days, months, defaults and limits", () => {
   const now = ar("2026-10-25T01:00:00");
   assert.deepEqual(parseRange({ from: "2026-10-01", to: "2026-10-24" }, now), {

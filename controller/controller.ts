@@ -3,6 +3,7 @@
 // (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
 // on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { autopilotState } from "./autopilot.ts";
 import type { Brain } from "./brain.ts";
 import type { ChatSink, ChatSource } from "./chat.ts";
@@ -27,7 +28,8 @@ export type ControllerOptions = {
   maxPerHour: number;
   settings?: SettingsStore;
   usage?: UsageLog;
-  storage?: Storage; // rounds, security events and pruning (controller/storage.ts)
+  storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
+  backupUpload?: (file: string) => Promise<void>; // the off-site copy of each daily backup (Azure Blob, iteration 2)
   mode?: Mode; // FM_MODE (controller/mode.ts); production when left out
   weather?: boolean; // fetch Mar de Ajó weather for the overlay (default on)
   // Writes the track sheets; without it the scene's own generator does (standalone).
@@ -253,17 +255,24 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
 
-  // Retention: old records go once per Argentina day (and at start).
-  let prunedOn = "";
-  function prune() {
+  // Once per Argentina day (and at start): old records go, the file's size is checked, and a backup is taken.
+  let dailyOn = "";
+  function daily() {
+    const storage = options.storage;
     const today = argentinaDate(Date.now());
-    if (!options.storage || prunedOn === today) return;
-    prunedOn = today;
-    const removed = options.storage.prune(current.retention);
+    if (!storage || dailyOn === today) return;
+    dailyOn = today;
+    const removed = storage.prune(current.retention);
     if (removed.rounds + removed.security + removed.audit + removed.daily) log(JSON.stringify({ pruned: removed }));
+    storage.checkSize(current.storage.warnMb);
+    if (storage.file === ":memory:") return;
+    storage
+      .dailyBackup({ dir: path.join(path.dirname(storage.file), "backups"), keep: current.storage.backupsKept, upload: options.backupUpload })
+      .then((b) => b && log(JSON.stringify({ backup: b })))
+      .catch((err) => log(JSON.stringify({ backupError: String(err) })));
   }
-  prune();
-  const pruneTimer = setInterval(prune, PRUNE_CHECK_MS);
+  daily();
+  const pruneTimer = setInterval(daily, PRUNE_CHECK_MS);
   const visitsTimer = setInterval(() => runner.playInteraction(), VISITS_CHECK_MS);
 
   // Once a minute, for the daily summary: what plays and who decides. Off or on autopilot, the scene plays the

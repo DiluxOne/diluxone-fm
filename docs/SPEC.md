@@ -237,6 +237,7 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen |
 | `retention` | `roundsDays` (365), `securityDays` (90), `auditDays` (365): whole days from 7 to 3650 (4.6) |
+| `storage` | `warnMb` (1500; 50–100000): the database size warning; `backupsKept` (14; 1–90): daily backups kept (4.6) |
 
 **Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
 
@@ -297,7 +298,7 @@ The page drives the scene through the controller WebSocket with `{ "type": "dev"
 
 ### 4.6 Records: storage, security events and the backoffice's read API
 
-Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/diluxone.db` (`/var/lib/diluxone/diluxone.db` on the VM, `data/dev/diluxone.db` with `npm run dev`), through Node's built-in `node:sqlite` (`controller/storage.ts`). Migrations are versioned (`MIGRATIONS`, applied in order inside a transaction, `PRAGMA user_version` is the version); WAL journal. The control center's settings stay in `settings.json`: small, read at start, easy to inspect or restore by hand. The daily summary moved into SQLite (`daily_stats`); the older `stats/YYYY-MM-DD.json` files are imported once on start and never overwritten.
+Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/diluxone.db` (`/var/lib/diluxone/diluxone.db` on the VM, `data/dev/diluxone.db` with `npm run dev`), through **better-sqlite3** (mature, prebuilt linux-x64 and linux-arm64 binaries; `node:sqlite` is still experimental in Node 22/24). Its install script is approved in `package.json` (`allowScripts`), so `npm ci` on the VM fetches the prebuilt binary. The file is opened with `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000` and `auto_vacuum=INCREMENTAL`. Migrations are versioned (`MIGRATIONS` in `controller/store/db.ts`, each in a transaction, `PRAGMA user_version` is the version). **All SQL lives in `controller/store/`** (`db.ts`: opening, migrations, maintenance, backup; `repos.ts`: one repository per table); `controller/storage.ts` and `controller/security.ts` hold the rules and never write SQL, so a PostgreSQL backend would only replace `controller/store/`. The control center's settings stay in `settings.json`: small, read at start, easy to inspect or restore by hand. The daily summary moved into SQLite (`daily_stats`); the older `stats/YYYY-MM-DD.json` files are imported once on start and never overwritten.
 
 | Table | One row per | Keeps |
 |---|---|---|
@@ -306,7 +307,11 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `security_events` | event | time, type, severity, author's handle, excerpt of the offending text (200 characters at most; the only place chat text is kept), details |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
 
-**Retention** (setting `retention`, whole days from 7 to 3650): rounds and the daily summary 365, security events 90, audit 365. The controller prunes at start and once per Argentina day.
+**Retention** (setting `retention`, whole days from 7 to 3650): rounds and the daily summary 365, security events 90, audit 365.
+
+**Daily job** (at start and once per Argentina day, `controller/controller.ts`): prune by retention, then `PRAGMA incremental_vacuum` and `PRAGMA optimize`; check the file's size (file + WAL) against `storage.warnMb` (default 1500 MB, 50–100000): over it, one `db_size` security event per day, and the home tab shows it (`GET /api/storage` → `{ bytes, warnMb, over, lastBackup: { file, at, bytes } | null }`, also in the page's state); take an online backup (`db.backup()`, consistent while the radio writes) to `FM_DATA_DIR/backups/diluxone-YYYY-MM-DD-HHMMSS.db` (Argentina time) unless today's exists, keeping the newest `storage.backupsKept` (default 14, 1–90). The controller's `backupUpload(file)` hook is where the off-site copy to Azure Blob plugs in (iteration 2).
+
+**Expected sizes.** A round row is about 0.5–1.5 KB (labels, decision summary and counts; no chat text). The worst case, a round every minute all day with full groups, is about 1,440 rows ≈ 2–3 MB per day including indexes; at 3-minute rounds, about 1 MB. Security events are ~0.3–0.5 KB each; even a heavy spam day (5,000 events) is about 2.5 MB. With the default retention (365 days of rounds, 90 of events) the file stays within 1–2 GB in the worst case and around a few hundred MB normally; each backup is a full copy, so `backupsKept` × the file size is the disk the backups need.
 
 **Security events** (`controller/security.ts`):
 

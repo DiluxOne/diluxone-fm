@@ -1,67 +1,19 @@
 // Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db; /var/lib/diluxone on the
-// VM) through Node's built-in node:sqlite: one row per round, the daily summary, security events and the admin
-// audit log. Rounds keep numbers and normalized labels only, never chat text or authors; only security events
-// keep an author and an excerpt of the offending text (200 characters at most). The control center's settings
-// stay in their JSON file (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
+// VM): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
+// normalized labels only, never chat text or authors; only security events keep an author and an excerpt of the
+// offending text (200 characters at most). The control center's settings stay in their JSON file
+// (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
+// This file holds the rules; the SQL is in controller/store/*.
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog } from "./security.ts";
+import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
+import { AuditRepo, DailyRepo, RoundsRepo, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate, requestLabel, type DayStats } from "./usage.ts";
 
+export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
-
-// Versioned schema changes, applied in order inside a transaction; PRAGMA user_version is the version.
-export const MIGRATIONS: string[] = [
-  `CREATE TABLE rounds (
-     id INTEGER PRIMARY KEY,
-     at INTEGER NOT NULL,
-     day TEXT NOT NULL,
-     round INTEGER,
-     skipped TEXT,
-     mode TEXT NOT NULL,
-     messages INTEGER NOT NULL,
-     valid INTEGER NOT NULL,
-     greetings INTEGER NOT NULL,
-     filtered INTEGER NOT NULL,
-     filtered_by TEXT NOT NULL,
-     groups TEXT NOT NULL,
-     decision TEXT,
-     errors TEXT NOT NULL,
-     brain_ms INTEGER,
-     input_tokens INTEGER NOT NULL DEFAULT 0,
-     output_tokens INTEGER NOT NULL DEFAULT 0,
-     cache_read_tokens INTEGER NOT NULL DEFAULT 0,
-     cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
-     cost_usd REAL NOT NULL DEFAULT 0
-   );
-   CREATE INDEX rounds_at ON rounds (at);
-   CREATE TABLE daily_stats (day TEXT PRIMARY KEY, data TEXT NOT NULL);
-   CREATE TABLE security_events (
-     id INTEGER PRIMARY KEY,
-     at INTEGER NOT NULL,
-     day TEXT NOT NULL,
-     type TEXT NOT NULL,
-     severity TEXT NOT NULL CHECK (severity IN ('info', 'low', 'medium', 'high', 'critical')),
-     author TEXT,
-     excerpt TEXT,
-     details TEXT NOT NULL DEFAULT '{}'
-   );
-   CREATE INDEX security_at ON security_events (at);
-   CREATE INDEX security_type_at ON security_events (type, at);
-   CREATE TABLE admin_audit (
-     id INTEGER PRIMARY KEY,
-     at INTEGER NOT NULL,
-     day TEXT NOT NULL,
-     actor TEXT NOT NULL,
-     action TEXT NOT NULL,
-     target TEXT,
-     ip TEXT,
-     details TEXT NOT NULL DEFAULT '{}'
-   );
-   CREATE INDEX audit_at ON admin_audit (at);`,
-];
 
 export type Retention = { roundsDays: number; securityDays: number; auditDays: number };
 
@@ -69,6 +21,7 @@ const json = (v: unknown) => JSON.stringify(v ?? null);
 const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const stripHandles = (text: string) => text.replace(/@[\p{L}\p{N}_.-]+/gu, " ").replace(/\s+/g, " ").trim();
+const MB = 1024 * 1024;
 
 // What the round runner reports, as far as storage cares.
 type Message = { author: string; text: string };
@@ -124,6 +77,7 @@ const SKIPPED: Record<string, string> = {
 
 export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };
 export type AuditRow = { id: number; at: number; time: string; actor: string; action: string; target: string | null; ip: string | null; details: Record<string, unknown> };
+export type Backup = { file: string; at: number; bytes: number };
 
 const emptyCounts = () => ({
   rounds: 0, brainCalls: 0, brainErrors: 0, rejected: 0, skippedCap: 0, skippedOff: 0,
@@ -134,39 +88,29 @@ const emptyCounts = () => ({
 export type DayCounts = ReturnType<typeof emptyCounts>;
 
 export class Storage {
-  readonly db: DatabaseSync;
+  readonly db: Db;
+  readonly file: string;
   readonly security: SecurityLog;
+  #rounds: RoundsRepo;
+  #audit: AuditRepo;
+  #daily: DailyRepo;
+  #lastBackup: Backup | null = null;
 
-  private constructor(db: DatabaseSync) {
+  private constructor(file: string, db: Db) {
+    this.file = file;
     this.db = db;
-    this.security = new SecurityLog(db);
+    this.security = new SecurityLog(new SecurityRepo(db));
+    this.#rounds = new RoundsRepo(db);
+    this.#audit = new AuditRepo(db);
+    this.#daily = new DailyRepo(db);
   }
 
   static open(file: string): Storage {
-    if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
-    const db = new DatabaseSync(file);
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
-    const storage = new Storage(db);
-    storage.#migrate();
-    return storage;
+    return new Storage(file, openDatabase(file));
   }
 
   version(): number {
-    return Number((this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-  }
-
-  #migrate(): void {
-    for (let v = this.version(); v < MIGRATIONS.length; v++) {
-      this.db.exec("BEGIN");
-      try {
-        this.db.exec(MIGRATIONS[v]);
-        this.db.exec(`PRAGMA user_version = ${v + 1}`);
-        this.db.exec("COMMIT");
-      } catch (err) {
-        this.db.exec("ROLLBACK");
-        throw err;
-      }
-    }
+    return dbVersion(this.db);
   }
 
   close(): void {
@@ -192,29 +136,33 @@ export class Storage {
           }
         : null;
     const u = r.usage;
-    const result = this.db
-      .prepare(
-        `INSERT INTO rounds (at, day, round, skipped, mode, messages, valid, greetings, filtered, filtered_by, groups, decision, errors,
-           brain_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        r.at, argentinaDate(r.at), r.round ?? null, r.skipped ?? null, r.mode,
-        r.accepted.length + r.dropped.length + r.greetings.length, r.accepted.length, r.greetings.length, r.dropped.length,
-        json(filteredBy), json(groups), decision ? json(decision) : null, json(r.errors || []),
-        r.brainMs ?? null, num(u?.inputTokens), num(u?.outputTokens), num(u?.cacheReadTokens), num(u?.cacheCreationTokens), num(u?.costUsd),
-      );
-    return Number(result.lastInsertRowid);
+    return this.#rounds.insert({
+      at: r.at,
+      day: argentinaDate(r.at),
+      round: r.round ?? null,
+      skipped: r.skipped ?? null,
+      mode: r.mode,
+      messages: r.accepted.length + r.dropped.length + r.greetings.length,
+      valid: r.accepted.length,
+      greetings: r.greetings.length,
+      filtered: r.dropped.length,
+      filteredBy: json(filteredBy),
+      groups: json(groups),
+      decision: decision ? json(decision) : null,
+      errors: json(r.errors || []),
+      brainMs: r.brainMs ?? null,
+      inputTokens: num(u?.inputTokens),
+      outputTokens: num(u?.outputTokens),
+      cacheReadTokens: num(u?.cacheReadTokens),
+      cacheCreationTokens: num(u?.cacheCreationTokens),
+      costUsd: num(u?.costUsd),
+    });
   }
 
   #roundRow(row: any): RoundRow {
     const decision = parse(row.decision);
     const errors: string[] = parse(row.errors);
-    const outcome = row.skipped
-      ? SKIPPED[row.skipped] || row.skipped
-      : errors.length
-        ? `descartada: ${errors.join("; ")}`
-        : decision?.screen || "—";
+    const outcome = row.skipped ? SKIPPED[row.skipped] || row.skipped : errors.length ? `descartada: ${errors.join("; ")}` : decision?.screen || "—";
     return {
       id: row.id, at: row.at, time: argentinaTime(row.at), day: row.day, round: row.round, skipped: row.skipped, mode: row.mode,
       messages: row.messages, valid: row.valid, greetings: row.greetings, filtered: row.filtered, filteredBy: parse(row.filtered_by),
@@ -225,15 +173,15 @@ export class Storage {
   rounds(q: PageQuery, now = Date.now()): Page<RoundRow> {
     const range = parseRange(q, now);
     const { page, pageSize, offset } = paging(q);
-    const total = Number((this.db.prepare("SELECT COUNT(*) AS n FROM rounds WHERE at >= ? AND at < ?").get(range.startMs, range.endMs) as any).n);
-    const rows = this.db
-      .prepare("SELECT * FROM rounds WHERE at >= ? AND at < ? ORDER BY at DESC, id DESC LIMIT ? OFFSET ?")
-      .all(range.startMs, range.endMs, pageSize, offset);
-    return { from: range.from, to: range.to, page, pageSize, total, items: rows.map((r) => this.#roundRow(r)) };
+    return {
+      from: range.from, to: range.to, page, pageSize,
+      total: this.#rounds.count(range),
+      items: this.#rounds.list(range, { limit: pageSize, offset }).map((r) => this.#roundRow(r)),
+    };
   }
 
   round(id: number): RoundDetail | null {
-    const row: any = this.db.prepare("SELECT * FROM rounds WHERE id = ?").get(id);
+    const row = this.#rounds.get(id);
     if (!row) return null;
     return {
       ...this.#roundRow(row),
@@ -272,14 +220,11 @@ export class Storage {
       target.costUsd = Math.round((target.costUsd + row.cost_usd) * 1e6) / 1e6;
       target.brainMs += row.brain_ms || 0;
     };
-    for (const row of this.db.prepare("SELECT * FROM rounds WHERE at >= ? AND at < ?").all(range.startMs, range.endMs) as any[]) {
+    for (const row of this.#rounds.all(range)) {
       add(byDay.get(row.day)!, row);
       add(totals, row);
     }
-    const events = this.db
-      .prepare("SELECT day, type, severity, COUNT(*) AS n FROM security_events WHERE at >= ? AND at < ? GROUP BY day, type, severity")
-      .all(range.startMs, range.endMs) as { day: string; type: string; severity: string; n: number }[];
-    for (const e of events) {
+    for (const e of this.security.countsByDay(range)) {
       for (const target of [byDay.get(e.day)!, totals]) {
         target.security.total += e.n;
         target.security.byType[e.type] = (target.security.byType[e.type] || 0) + e.n;
@@ -292,14 +237,14 @@ export class Storage {
   // ---- daily summary (controller/usage.ts) -----------------------------------------------------------
 
   dailyStore() {
-    const db = this.db;
+    const daily = this.#daily;
     return {
       load(date: string): DayStats | null {
-        const row = db.prepare("SELECT data FROM daily_stats WHERE day = ?").get(date) as { data: string } | undefined;
-        return row ? JSON.parse(row.data) : null;
+        const data = daily.load(date);
+        return data ? JSON.parse(data) : null;
       },
       save(day: DayStats): void {
-        db.prepare("INSERT INTO daily_stats (day, data) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET data = excluded.data").run(day.date, JSON.stringify(day));
+        daily.save(day.date, JSON.stringify(day));
       },
     };
   }
@@ -308,13 +253,12 @@ export class Storage {
   importStatsDir(dir: string): number {
     if (!fs.existsSync(dir)) return 0;
     let imported = 0;
-    const insert = this.db.prepare("INSERT OR IGNORE INTO daily_stats (day, data) VALUES (?, ?)");
     for (const name of fs.readdirSync(dir)) {
       const date = name.replace(/\.json$/, "");
       if (!DATE.test(date) || !name.endsWith(".json")) continue;
       try {
         const data = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
-        imported += Number(insert.run(date, JSON.stringify({ ...data, date })).changes);
+        if (this.#daily.insertIfMissing(date, JSON.stringify({ ...data, date }))) imported++;
       } catch {
         // A broken file is skipped; the day starts over in SQLite.
       }
@@ -326,45 +270,84 @@ export class Storage {
 
   audit(e: AuditEntry): AuditRow {
     const at = e.at ?? Date.now();
-    const result = this.db
-      .prepare("INSERT INTO admin_audit (at, day, actor, action, target, ip, details) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(at, argentinaDate(at), e.actor.slice(0, 200), e.action.slice(0, 80), e.target?.slice(0, 200) ?? null, e.ip?.slice(0, 64) ?? null, json(e.details || {}));
-    return { id: Number(result.lastInsertRowid), at, time: argentinaTime(at), actor: e.actor, action: e.action, target: e.target ?? null, ip: e.ip ?? null, details: e.details || {} };
+    const row = {
+      at,
+      day: argentinaDate(at),
+      actor: e.actor.slice(0, 200),
+      action: e.action.slice(0, 80),
+      target: e.target?.slice(0, 200) ?? null,
+      ip: e.ip?.slice(0, 64) ?? null,
+      details: json(e.details || {}),
+    };
+    const id = this.#audit.insert(row);
+    return { id, at, time: argentinaTime(at), actor: row.actor, action: row.action, target: row.target, ip: row.ip, details: e.details || {} };
   }
 
   auditPage(q: PageQuery & { actor?: string; action?: string }, now = Date.now()): Page<AuditRow> {
     const range = parseRange(q, now);
     const { page, pageSize, offset } = paging(q);
-    const where = ["at >= ?", "at < ?"];
-    const args: (string | number)[] = [range.startMs, range.endMs];
-    if (q.actor) {
-      where.push("actor = ?");
-      args.push(q.actor);
-    }
-    if (q.action) {
-      where.push("action = ?");
-      args.push(q.action);
-    }
-    const clause = where.join(" AND ");
-    const total = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM admin_audit WHERE ${clause}`).get(...args) as any).n);
-    const rows = this.db.prepare(`SELECT * FROM admin_audit WHERE ${clause} ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, pageSize, offset) as any[];
+    const filter = { ...range, actor: q.actor || null, action: q.action || null };
     return {
-      from: range.from, to: range.to, page, pageSize, total,
-      items: rows.map((r) => ({ id: r.id, at: r.at, time: argentinaTime(r.at), actor: r.actor, action: r.action, target: r.target, ip: r.ip, details: parse(r.details) })),
+      from: range.from, to: range.to, page, pageSize,
+      total: this.#audit.count(filter),
+      items: this.#audit.list(filter, { limit: pageSize, offset }).map((r) => ({
+        id: r.id, at: r.at, time: argentinaTime(r.at), actor: r.actor, action: r.action, target: r.target, ip: r.ip, details: parse(r.details),
+      })),
     };
   }
 
-  // ---- retention -------------------------------------------------------------------------------------
+  // ---- retention, size and backups -------------------------------------------------------------------
 
-  // Deletes what is older than each window (whole Argentina days), and returns how many rows went.
+  // Deletes what is older than each window (whole Argentina days), gives the space back, and returns how many rows went.
   prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
-    const del = (sql: string, v: number | string) => Number(this.db.prepare(sql).run(v).changes);
-    return {
-      rounds: del("DELETE FROM rounds WHERE at < ?", cutoff(retention.roundsDays)),
-      security: del("DELETE FROM security_events WHERE at < ?", cutoff(retention.securityDays)),
-      audit: del("DELETE FROM admin_audit WHERE at < ?", cutoff(retention.auditDays)),
-      daily: del("DELETE FROM daily_stats WHERE day < ?", argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
+    const removed = {
+      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)),
+      security: this.security.deleteBefore(cutoff(retention.securityDays)),
+      audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
+      daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
     };
+    maintain(this.db);
+    return removed;
+  }
+
+  // The file and its WAL on disk; over warnMb, one db_size security event per Argentina day.
+  checkSize(warnMb: number, now = Date.now()): { bytes: number; warnMb: number; over: boolean } {
+    const bytes = sizeOnDisk(this.file);
+    const over = bytes > warnMb * MB;
+    if (over && !this.security.happenedOn(argentinaDate(now), "db_size")) {
+      this.security.record({ at: now, type: "db_size", details: { bytes, warnMb } });
+    }
+    return { bytes, warnMb, over };
+  }
+
+  // An online copy to dir/diluxone-YYYY-MM-DD-HHMMSS.db (Argentina time), keeping the newest `keep`. `upload`
+  // is the hook for the off-site copy (Azure Blob, iteration 2).
+  async backup(o: { dir: string; keep: number; at?: number; upload?: (file: string) => Promise<void> }): Promise<Backup> {
+    const at = o.at ?? Date.now();
+    const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");
+    const file = path.join(o.dir, `diluxone-${stamp}.db`);
+    await backupTo(this.db, file);
+    const backups = fs.readdirSync(o.dir).filter((f) => /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/.test(f)).sort();
+    for (const old of backups.slice(0, Math.max(0, backups.length - o.keep))) fs.rmSync(path.join(o.dir, old));
+    this.#lastBackup = { file, at, bytes: fs.statSync(file).size };
+    await o.upload?.(file);
+    return this.#lastBackup;
+  }
+
+  lastBackup(): Backup | null {
+    return this.#lastBackup;
+  }
+
+  // The daily one: only when there is no backup of today (Argentina) in dir yet, so restarts don't pile them up.
+  async dailyBackup(o: { dir: string; keep: number; now?: number; upload?: (file: string) => Promise<void> }): Promise<Backup | null> {
+    const now = o.now ?? Date.now();
+    const today = argentinaDate(now);
+    if (fs.existsSync(o.dir) && fs.readdirSync(o.dir).some((f) => f.startsWith(`diluxone-${today}-`))) return null;
+    return this.backup({ dir: o.dir, keep: o.keep, at: now, upload: o.upload });
+  }
+
+  size(): number {
+    return sizeOnDisk(this.file);
   }
 }
