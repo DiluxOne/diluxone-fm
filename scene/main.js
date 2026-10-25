@@ -72,6 +72,24 @@
     }, extra || {});
   }
 
+  // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
+  // contract suite and anyone poking at the dev center. Production never defines it.
+  function debugState() {
+    const e = estelita.info();
+    return {
+      target: { ...state.target },
+      mode: state.mode,
+      estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
+      friend: FM.life.friend,
+      visiting: FM.life.visiting,
+      clock: { ...state.clock },
+    };
+  }
+  function exposeDebug() {
+    if (devMode) FM.debug = { state: debugState };
+    else delete FM.debug;
+  }
+
   function apply(change) {
     if (change.scene) {
       state.target.waves = change.scene.waves;
@@ -158,6 +176,7 @@
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
       if (!devMode) panel.close();
+      exposeDebug();
       syncMute();
       reportControl();
     } else if (m.type === "status") {
