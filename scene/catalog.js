@@ -17,8 +17,5 @@
     SCREEN_MAX: 60,
     TITLE_MAX: 48,
     ROUND_SECONDS: 180,
-    nowPlaying(music) {
-      return `Suena: ${this.GENRE_LABELS[music.genre]} ${this.VIBE_LABELS[music.vibe]}`;
-    },
   };
 });
