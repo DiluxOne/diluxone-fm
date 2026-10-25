@@ -1,74 +1,142 @@
-// On-air text. Everything that comes from the chat or the brain goes in with textContent, never innerHTML.
+// On-air text, kept quiet: the logo and one small "En vivo · Mar de Ajó · time · weather" line stay; the rest
+// shows only at moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat
+// or the brain goes in with textContent, never innerHTML.
 (function (root) {
   const FM = (root.FM = root.FM || {});
-  const GREETING_SECONDS = 10;
-  const HINT_EVERY_SECONDS = 120; // a discreet "what you can ask for" every two minutes
-  const HINT_SHOWN_SECONDS = 10;
+  const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      clock: $("clock"), track: $("track"), screen: $("screen"), nextRound: $("next-round"),
-      greeting: $("greeting"), greetingText: $("greeting-text"), nap: $("nap"), weather: $("weather"),
-      playing: $("playing"), hint: $("hint"), hintText: $("hint-text"),
+      clock: $("clock"), weather: $("weather"),
+      strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
+      greetings: $("greetings"),
     };
-    let greetings = [];
-    let greetingIndex = 0;
-    let greetingShownAt = 0;
+    const start = Date.now();
+    const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
+    const greetings = FM.ticker.createGreetings({ start });
+    const bubbles = new Map(); // key → node on screen
+    let music = null;
     let nextRoundAt = null;
-    const startedAt = Date.now();
+    let shownKind = null;
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
     }
+    function musicLabel() {
+      if (!music) return "";
+      const genre = FM.catalog.GENRE_LABELS[music.genre];
+      return `${genre.charAt(0).toUpperCase()}${genre.slice(1)} ${FM.catalog.VIBE_LABELS[music.vibe]}`;
+    }
+    function color(name) {
+      let h = 0;
+      for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+      return `hsl(${h} 75% 72%)`;
+    }
+    function box(node) {
+      return { x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.offsetHeight };
+    }
+
+    function renderStrip(now) {
+      const current = strip.current(now);
+      if (current) {
+        setText(el.stripText, current.text);
+        const left = nextRoundAt ? Math.max(0, Math.round((nextRoundAt - now) / 1000)) : null;
+        setText(el.stripExtra, left === null ? "" : `próxima ronda en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+        if (current.kind !== shownKind) {
+          el.strip.classList.remove("round", "track", "tip", "nap");
+          el.strip.classList.add(current.kind);
+          shownKind = current.kind;
+        }
+      }
+      el.strip.classList.toggle("on", Boolean(current));
+    }
+
+    function bubble(key, build) {
+      let node = bubbles.get(key);
+      if (!node) {
+        node = doc.createElement("div");
+        node.className = "bubble";
+        build(node);
+        el.greetings.prepend(node);
+        bubbles.set(key, node);
+        requestAnimationFrame(() => node.classList.add("in"));
+      }
+      return node;
+    }
+
+    function renderGreetings(now) {
+      const { bubbles: visible, cta } = greetings.visible(now);
+      const keep = new Set();
+      for (const g of visible) {
+        keep.add(g.key);
+        bubble(g.key, (node) => {
+          const who = doc.createElement("span");
+          who.className = "who";
+          who.textContent = g.author;
+          who.style.color = color(g.author);
+          node.append(who, doc.createTextNode(g.text));
+        });
+      }
+      if (cta) {
+        const key = `cta|${cta}`;
+        keep.add(key);
+        bubble(key, (node) => {
+          node.classList.add("cta");
+          node.textContent = cta;
+        });
+      }
+      for (const [key, node] of bubbles) {
+        if (keep.has(key) || node.classList.contains("out")) continue;
+        node.classList.add("out");
+        setTimeout(() => {
+          node.remove();
+          bubbles.delete(key);
+        }, 500);
+      }
+    }
 
     return {
       track(number, title) {
-        setText(el.track, `Tema ${number} · ${title}`);
+        setTimeout(() => {
+          const label = musicLabel();
+          strip.track(label ? `♪ ${label} · ${title}` : `♪ ${title}`, Date.now());
+        }, TRACK_DELAY_MS);
       },
-      playing(text) {
-        setText(el.playing, text);
+      playing(next) {
+        music = next;
       },
+      round(number, screen) {
+        strip.round(number, screen, Date.now());
+      },
+      // A round line without a number; an empty one clears the strip (a new stream).
       screen(text) {
-        setText(el.screen, text);
+        if (text) strip.round(null, text, Date.now());
+        else strip.clear();
       },
       greetings(items) {
-        greetings = items;
-        greetingIndex = 0;
-        greetingShownAt = 0;
+        if (items.length) greetings.feed(items, Date.now());
+        else greetings.clear();
       },
       nextRound(at) {
         nextRoundAt = at;
       },
       weather(w) {
-        setText(el.weather, `${w.temperature} °C · ${w.description}`);
-        el.weather.hidden = false;
+        setText(el.weather, ` · ${w.temperature} °C ${w.description}`);
       },
       nap(on) {
-        el.nap.hidden = !on;
+        strip.nap(on, Date.now());
       },
-      tick(now) {
+      tick() {
         setText(el.clock, FM.clock.hhmm12());
-
-        if (nextRoundAt) {
-          const left = Math.max(0, Math.round((nextRoundAt - now) / 1000));
-          setText(el.nextRound, `próxima ronda en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
-        }
-        el.nextRound.hidden = !nextRoundAt;
-
-        if (greetings.length && now - greetingShownAt > GREETING_SECONDS * 1000) {
-          const g = greetings[greetingIndex % greetings.length];
-          setText(el.greetingText, `${g.author} · ${g.text}`);
-          greetingIndex++;
-          greetingShownAt = now;
-        }
-        el.greeting.hidden = greetings.length === 0;
-
-        const sinceStart = (now - startedAt) / 1000 + HINT_EVERY_SECONDS - 20; // first hint 20 s after loading
-        const cycle = Math.floor(sinceStart / HINT_EVERY_SECONDS);
-        const showing = sinceStart % HINT_EVERY_SECONDS < HINT_SHOWN_SECONDS;
-        if (showing) setText(el.hintText, FM.help.hint(cycle).replace(/^Pedí en el chat: /, ""));
-        el.hint.hidden = !showing;
+      },
+      // About five times a second: what shows now, and out of the way of the guarded boxes.
+      update(now, guards) {
+        renderStrip(now);
+        renderGreetings(now);
+        const covers = (node) => guards.some((g) => FM.ticker.overlaps(box(node), g));
+        el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
+        el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
       },
     };
   }

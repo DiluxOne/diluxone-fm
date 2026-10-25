@@ -159,24 +159,8 @@ test("weather messages", () => {
   assert.equal(messages.validate({ type: "weather", temperature: 12, description: "x".repeat(41) }), null);
 });
 
-test("Spanish labels for what is playing", () => {
-  assert.equal(catalog.nowPlaying({ genre: "cumbia", vibe: "chill" }), "Suena: cumbia tranqui");
-  assert.equal(catalog.nowPlaying({ genre: "electronic", vibe: "night" }), "Suena: electrónica de noche");
-  assert.equal(catalog.nowPlaying({ genre: "reggae", vibe: "upbeat" }), "Suena: reggae arriba");
+test("Spanish labels for every genre and vibe", () => {
   for (const g of catalog.GENRES) assert.ok(catalog.GENRE_LABELS[g], g);
   for (const v of catalog.VIBES) assert.ok(catalog.VIBE_LABELS[v], v);
 });
 
-test("on-screen help hint names real things to ask for", () => {
-  const help = require("../scene/help.js");
-  const seen = new Set();
-  for (let i = 0; i < 40; i++) {
-    const hint = help.hint(i);
-    assert.match(hint, /^Pedí en el chat: [^·]+ · [^·]+ · [^·]+$/);
-    assert.ok(hint.length <= 70, hint);
-    const genre = hint.split(": ")[1].split(" · ")[0];
-    assert.ok(Object.values(catalog.GENRE_LABELS).includes(genre.split(" ")[0]), hint);
-    seen.add(hint);
-  }
-  assert.ok(seen.size > 10, "hints vary");
-});

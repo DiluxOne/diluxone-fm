@@ -97,15 +97,13 @@ Static page opened in Chromium. Three stacked layers:
 
 **Dev API** (no UI in the scene): `FM.estelita.act(action)` with `FM.estelita.ACTIONS` (`bark`, `look_at_camera`, `head_tilt`, `shake`, `sniff`, `sit`, `lie_down`, `zoomies`, `wander`); `FM.life.trigger(kind)` with `FM.life.TRIGGERS` (`seagulls`, `shorebirds`, `dog`, `person`, `person_greets`, `jogger`, `leash`, `mate`, `chair`, `fisherman`); `FM.life.setDensity(0..2)`; `FM.life.clear()`.
 
-**Overlay** (48 px safe margins):
+**Overlay** (48 px safe margins). The scene is what people came to see, often on a big screen: the overlay is quiet, nothing ever sits in the middle, and nothing covers Estelita.
 
-- Top left: small text logo "DiluxOne FM" (it does not compete with the scene).
-- Top right: "En vivo desde Mar de Ajó · 7:42 PM" with Argentina time in AM/PM, and discreetly under it the current temperature and weather in Mar de Ajó ("12 °C · nublado") when the controller provides it.
-- Bottom left: lower-third with what is playing ("Suena: cumbia tranqui"), the track title and the round line.
-- Bottom right, when there are any: chat greetings, rotating every 10 seconds.
-- Bottom center, every 2 minutes for 10 seconds: a discreet hint of what can be asked for ("Pedí en el chat: cumbia · más olas · que Estelita duerma"), built from the catalog (`scene/help.js`).
-- Discreet "próxima ronda en m:ss" indicator.
-- Special state "Estelita está de siesta" when the system is on autopilot because the brain failed.
+- Always on screen, and nothing else: the small text logo "DiluxOne FM" at the top left, and at the top right one subtle line "En vivo · Mar de Ajó · 8:54 PM · 12 °C nublado" (Argentina time in AM/PM; the weather when the controller provides it).
+- Bottom left: a slim one-line strip, hidden most of the time (`scene/ticker.js`). It shows only at moments, with a fade and slide: a round result ("Ronda 3 · ganó la cumbia", 10 s, interrupts anything else), a new track ("♪ Cumbia arriba · Estelita baila con la espuma", 10 s), the nap note while on autopilot ("Estelita está de siesta · la radio sigue sola", 10 s, again every 4 minutes), and every few minutes a tip ("Pedí en el chat: «que Estelita duerma»", 8 s; `scene/help.js`, never the same twice in a row). While it shows, it carries the "próxima ronda en m:ss" countdown.
+- Bottom right: chat greetings as small bubbles that slide in one at a time, stay a few seconds and fade (at most two at once); nothing when nobody greets. Only when it has been quiet for a while, now and then and briefly, an invitation ("Mandá tus saludos y salen en pantalla", varied).
+- Out of Estelita's way: five times a second the scene checks her screen box (and anyone standing next to her); a strip or a greeting that would cover them fades out meanwhile.
+- Sizes favor short text over big text: legible on a phone, discreet on a TV.
 
 Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends on the internet.
 
