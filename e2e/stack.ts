@@ -96,6 +96,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
+  // The control server starts the scene server; on a cold runner it can answer before the scene does.
+  await started(`http://127.0.0.1:${ports.scene}/`);
 
   const youtube = `http://127.0.0.1:${ports.youtube}/__fake`;
   async function api(method: string, url: string, body?: unknown) {
