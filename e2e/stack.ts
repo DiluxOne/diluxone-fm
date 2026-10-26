@@ -63,11 +63,19 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   const brainEnv: Record<string, string> = REAL_BRAIN
     ? {}
     : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: "e2e-fake-key-never-sent" };
-  const env: Record<string, string> = { FM_SCENE_PORT: String(ports.scene), FM_WS_PORT: String(ports.ws), FM_DATA_DIR: dataDir, ...brainEnv };
+  const env: Record<string, string> = {
+    FM_SCENE_PORT: String(ports.scene),
+    FM_WS_PORT: String(ports.ws),
+    FM_DATA_DIR: dataDir,
+    // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
+    FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
+    ...brainEnv,
+  };
 
+  // Both modes read the fake's weather; only production reads its YouTube.
+  run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--grpc-port", String(ports.grpc), "--polling", "200"], {});
+  await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
   if (mode === "production") {
-    run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--grpc-port", String(ports.grpc), "--polling", "200"], {});
-    await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
     run("control", ["controller/control.ts"], {
       ...env,
       FM_CONTROL_PORT: String(ports.control),
