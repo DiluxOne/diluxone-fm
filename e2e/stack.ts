@@ -3,6 +3,7 @@
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,15 +23,24 @@ const DEFAULT_SETTINGS = {
   moderation: { blockedAuthors: [], blockedWords: [] },
 };
 
-let nextBase = Number(process.env.FM_E2E_PORT_BASE || 8400);
+// Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
+async function freePorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(Array.from({ length: count }, () => new Promise<net.Server>((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  })));
+  const ports = servers.map((server) => (server.address() as net.AddressInfo).port);
+  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  return ports;
+}
 
 export type Stack = Awaited<ReturnType<typeof startStack>>;
 
 // `seed` writes into the data directory before anything starts (what a radio that ran before left behind).
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
-  const base = nextBase;
-  nextBase += 10;
-  const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3, grpc: base + 4 };
+  const free = await freePorts(5);
+  const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
