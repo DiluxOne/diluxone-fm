@@ -22,9 +22,9 @@ jobs:
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -47,7 +47,7 @@ jobs:
 
       - name: Upload the Playwright report and screenshots
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -57,7 +57,7 @@ jobs:
 
       - name: Keep the raw coverage for the coverage job
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-raw
           path: coverage/raw/
@@ -69,16 +69,16 @@ jobs:
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: coverage-raw
           path: coverage/raw/
@@ -88,7 +88,7 @@ jobs:
 
       - name: Upload the coverage report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: |
