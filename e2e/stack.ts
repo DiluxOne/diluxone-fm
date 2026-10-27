@@ -3,6 +3,7 @@
 // `claude` in e2e/bin unless FM_E2E_REAL_BRAIN=1. Everything listens on 127.0.0.1, on ports of its own.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -22,15 +23,24 @@ const DEFAULT_SETTINGS = {
   moderation: { blockedAuthors: [], blockedWords: [] },
 };
 
-let nextBase = Number(process.env.FM_E2E_PORT_BASE || 8400);
+// Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
+async function freePorts(count: number): Promise<number[]> {
+  const servers = await Promise.all(Array.from({ length: count }, () => new Promise<net.Server>((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  })));
+  const ports = servers.map((server) => (server.address() as net.AddressInfo).port);
+  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
+  return ports;
+}
 
 export type Stack = Awaited<ReturnType<typeof startStack>>;
 
 // `seed` writes into the data directory before anything starts (what a radio that ran before left behind).
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
-  const base = nextBase;
-  nextBase += 10;
-  const ports = { scene: base, ws: base + 1, control: base + 2, youtube: base + 3, grpc: base + 4 };
+  const free = await freePorts(5);
+  const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
@@ -63,11 +73,19 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   const brainEnv: Record<string, string> = REAL_BRAIN
     ? {}
     : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: "e2e-fake-key-never-sent" };
-  const env: Record<string, string> = { FM_SCENE_PORT: String(ports.scene), FM_WS_PORT: String(ports.ws), FM_DATA_DIR: dataDir, ...brainEnv };
+  const env: Record<string, string> = {
+    FM_SCENE_PORT: String(ports.scene),
+    FM_WS_PORT: String(ports.ws),
+    FM_DATA_DIR: dataDir,
+    // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
+    FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
+    ...brainEnv,
+  };
 
+  // Both modes read the fake's weather; only production reads its YouTube.
+  run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--grpc-port", String(ports.grpc), "--polling", "200"], {});
+  await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
   if (mode === "production") {
-    run("youtube", ["tests/fake-youtube/server.mjs", "--port", String(ports.youtube), "--grpc-port", String(ports.grpc), "--polling", "200"], {});
-    await started(`http://127.0.0.1:${ports.youtube}/__fake/stats`);
     run("control", ["controller/control.ts"], {
       ...env,
       FM_CONTROL_PORT: String(ports.control),
@@ -88,6 +106,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
+  // The control server starts the scene server; on a cold runner it can answer before the scene does.
+  await started(`http://127.0.0.1:${ports.scene}/`);
 
   const youtube = `http://127.0.0.1:${ports.youtube}/__fake`;
   async function api(method: string, url: string, body?: unknown) {
@@ -143,6 +163,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     // through the dev center's emulated chat.
     async chat(messages: { author: string; text: string }[]) {
       if (mode === "production") {
+        // On a busy runner the controller can still be connecting to the live chat when a spec starts writing.
+        await until(async () => (await stack.config()).youtube?.state === "live", 30_000);
         const before = (await stack.config()).youtube?.received ?? 0;
         await api("POST", `${youtube}/messages`, { messages });
         await until(async () => ((await stack.config()).youtube?.received ?? 0) >= before + messages.length);
