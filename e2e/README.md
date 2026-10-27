@@ -33,7 +33,7 @@
 
 ## The stack
 
-`stack.ts` starts the fake YouTube, the controller and the control center on ports of their own (from `FM_E2E_PORT_BASE`, 8400 by default) with a temporary data directory, and stops them after the spec.
+`stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory, and stops them after the spec.
 
 The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `data-mode`, `data-estelita`, `data-waves`, `data-genre`, `data-round`, `data-visit`…), and the specs assert on those.
 
