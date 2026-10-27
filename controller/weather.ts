@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const weatherModel = require("../scene/weather-model.js");
 
 const URL_BASE = "https://api.open-meteo.com/v1/forecast";
+// The E2E stack points this at its fake, so the waves a test expects do not depend on the real wind.
+const urlBase = () => process.env.FM_WEATHER_API_BASE || URL_BASE;
 const MAR_DE_AJO = { latitude: -36.7167, longitude: -56.6833 };
 const EVERY_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 10_000;
@@ -55,7 +57,7 @@ export async function fetchWeather(fetcher: Fetch = fetch, at: Date = new Date()
     timezone: "America/Argentina/Buenos_Aires",
   });
   try {
-    const res = await fetcher(`${URL_BASE}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetcher(`${urlBase()}?${params}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) return null;
     const body = await res.json();
     const c = body?.current ?? {};

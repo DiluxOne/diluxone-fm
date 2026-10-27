@@ -183,6 +183,15 @@ export function startFakeYouTube(options = {}) {
       return json(res, 200, { access_token: token, expires_in: config.tokenTtl, token_type: "Bearer", scope: "https://www.googleapis.com/auth/youtube" });
     }
 
+    // ---- Open-Meteo ----------------------------------------------------------------------------------
+    // A fixed breezy afternoon, so the waves a test asks for fit within what the weather allows.
+    if (route === "GET /v1/forecast") {
+      return json(res, 200, {
+        current: { temperature_2m: 18, weather_code: 2, cloud_cover: 40, precipitation: 0, rain: 0, showers: 0, snowfall: 0, wind_speed_10m: 25, wind_direction_10m: 90, wind_gusts_10m: 30, visibility: 20000, is_day: 1 },
+        daily: { sunrise: ["2026-10-25T06:20"], sunset: ["2026-10-25T19:45"] },
+      });
+    }
+
     // ---- YouTube Data API v3 -----------------------------------------------------------------------
     if (route === "GET /youtube/v3/liveBroadcasts") {
       if (!authorized(req, res)) return;

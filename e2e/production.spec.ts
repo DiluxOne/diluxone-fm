@@ -41,7 +41,8 @@ test("viewers post on YouTube → a round runs → the scene changes → the bot
   expect(report.decision).toBeTruthy();
 
   if (!REAL_BRAIN) {
-    await expect(stage()).toHaveAttribute("data-waves", "0.8");
+    // Waves interpolate toward the target, so read them as a number once the transition settles.
+    await expect.poll(async () => Number(await stage().getAttribute("data-waves")), { timeout: 15_000 }).toBeCloseTo(0.8, 2);
     await expect(stage()).toHaveAttribute("data-estelita", "chasing_foam");
   }
   await expect(stage()).toHaveAttribute("data-round", "1");
