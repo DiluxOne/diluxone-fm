@@ -28,7 +28,7 @@ async function open({ routes = {}, state = {} } = {}) {
       storage: { bytes: 2e6, warnMb: 100, over: false, lastBackup: { at: 1e9, bytes: 1e6 } },
       reports: [], running: false, nextAt: Date.now() + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
-    sceneUrl: () => "http://localhost:8081/",
+    sceneUrl: (embed) => `http://localhost:8081/${embed ? `?embed=${embed}` : ""}`,
     paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
     brainLine: (b) => (b ? (b.on ? "Claude prendido" : "Claude apagado") : "…"),
   };
@@ -497,7 +497,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-updated"), /Actualizado/);
   assert.match(p.text("home-preview"), /Una miniatura/);
   p.click(p.$("home-preview").querySelector("button"));
-  assert.equal(p.$("home-preview").querySelector("iframe").src, "http://localhost:8081/");
+  assert.equal(p.$("home-preview").querySelector("iframe").src, "http://localhost:8081/?embed=preview");
   p.click(p.$("home-preview").querySelector("button"));
   assert.equal(p.$("home-preview").querySelector("iframe"), null);
   p.click(p.$("home-preview").querySelector("button"));
@@ -518,7 +518,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
-  assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/");
+  assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/?embed=monitor");
   assert.equal(p.$("monitor-no-scene").hidden, true);
   assert.equal(p.text("monitor-chat-source"), "emulado (laboratorio)");
   p.handlers.chat({ id: 1, author: "@luis", text: "hola" });

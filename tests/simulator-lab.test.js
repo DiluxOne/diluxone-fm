@@ -33,7 +33,7 @@ async function open({ routes = {}, state = {} } = {}) {
     state: { config: CONFIG, brain: { on: true }, pace: { seconds: 60 }, running: false, nextAt: Date.now() + 30_000, lastReport: null, sceneState: sceneState(), weather: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
     isLab: () => labOn,
-    sceneUrl: () => "http://localhost:8081/",
+    sceneUrl: (embed) => `http://localhost:8081/?embed=${embed}`,
     paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
     brainLine: (b) => (b && b.on ? "Claude prendido" : "Claude apagado"),
   };
@@ -344,6 +344,19 @@ test("Actividad: lines come newest first, capped at six; the quiet ones do not t
   assert.doesNotMatch(p.toasts(), /callada/);
 });
 
+test("Actividad: a watchdog line's tooltip adds the level its scene measured and whether its audio ran", async () => {
+  const p = await open();
+  const text = "Sin música por 2 s en el Monitor (escena a3f9): arranca el generador con rock tranqui";
+  p.handlers.activity({ kind: "watchdog", text, scene: { id: "a3f9", embed: "monitor" }, db: -84.2, running: true });
+  assert.equal(p.$("lab-activity").firstChild.title, `${text}\n−84.2 dB · audio andando`);
+  p.handlers.activity({ kind: "watchdog", text, db: null, running: false });
+  assert.equal(p.$("lab-activity").firstChild.title, `${text}\n−∞ dB · audio parado`);
+  p.handlers.activity({ kind: "watchdog", text }); // an older scene: the line alone
+  assert.equal(p.$("lab-activity").firstChild.title, text);
+  p.handlers.activity({ kind: "dog", text: "Pasa un perro" });
+  assert.equal(p.$("lab-activity").firstChild.title, "Pasa un perro");
+});
+
 test("Audiencia: presets fill the form, Empezar sends the sanitized config and Parar stops; the stats show", async () => {
   const stats = (running) => ({ running, sent: 12, perMinute: 30, authors: 5 });
   const p = await open({ routes: { "POST /api/crowd/start": stats(true), "POST /api/crowd/stop": stats(false) } });
@@ -381,7 +394,7 @@ test("Escena: shown only while the Laboratorio is on screen", async () => {
   const p = await open();
   const lab = p.window.FMLab;
   lab.show(true);
-  assert.equal(p.$("lab-scene").getAttribute("src"), "http://localhost:8081/");
+  assert.equal(p.$("lab-scene").getAttribute("src"), "http://localhost:8081/?embed=lab");
   lab.show(false);
   assert.equal(p.$("lab-scene").getAttribute("src"), null);
   lab.show(false);

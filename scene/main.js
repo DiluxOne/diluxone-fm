@@ -289,8 +289,8 @@
       mode: state.mode,
     });
   }
-  // Sent in dev mode only; `track` says which of the controller's tracks a line is about.
-  FM.activity.on((e) => sendToController({ type: "activity", kind: e.kind, text: e.text.slice(0, 120), ...(e.track !== undefined && { track: e.track }) }));
+  // Sent in dev mode only (scene/activity.js `report`).
+  FM.activity.on((e) => sendToController(FM.activity.report(e)));
 
   // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
   // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
@@ -320,9 +320,12 @@
   // what should be playing, and the dev center hears it.
   setInterval(() => {
     const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
-    if (!watchdog.check({ at: Date.now(), db: music.level(), running: music.running(), muted })) return;
+    const db = music.level();
+    const running = music.running();
+    if (!watchdog.check({ at: Date.now(), db, running, muted })) return;
     const t = state.target;
-    FM.activity.emit({ kind: "watchdog", genre: t.genre, vibe: t.vibe });
+    // Every connected scene runs its own watchdog: the line says which one went quiet and where it is embedded.
+    FM.activity.emit({ kind: "watchdog", genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(db), running });
     playSheet(localSheet());
   }, 250);
 
