@@ -69,6 +69,39 @@ function areaProblems(sections) {
   return problems;
 }
 
+// A finding's fields, each a `- **Label:** value` item; a value may go on over the next lines.
+const FIELDS = ["Severity", "Likelihood", "Impact", "Affected", "Steps to reproduce", "Proposed fix"];
+const SEVERITIES = ["critical", "high", "medium", "low", "info"];
+const LEVELS = ["high", "medium", "low"];
+const FIELD = /^- \*\*([^*]+):\*\*(.*)$/;
+
+function fields(finding) {
+  const out = {};
+  let label = null;
+  for (const line of finding.lines) {
+    const m = FIELD.exec(line);
+    if (m) {
+      label = m[1];
+      out[label] = m[2].trim();
+    } else if (label && line.trim()) out[label] = `${out[label]} ${line.trim()}`.trim();
+  }
+  return out;
+}
+
+function findingProblems(sections) {
+  const problems = [];
+  const seen = new Set();
+  for (const f of sections.flatMap((s) => s.findings)) {
+    if (seen.has(f.id)) problems.push(`${f.id}: used twice`);
+    seen.add(f.id);
+    const v = fields(f);
+    for (const field of FIELDS) if (!v[field]) problems.push(`${f.id}: no ${field}`);
+    if (v.Severity && !SEVERITIES.includes(v.Severity)) problems.push(`${f.id}: severity ${v.Severity}`);
+    for (const field of ["Likelihood", "Impact"]) if (v[field] && !LEVELS.includes(v[field])) problems.push(`${f.id}: ${field.toLowerCase()} ${v[field]}`);
+  }
+  return problems;
+}
+
 const audit = () => parse(fs.readFileSync(AUDIT, "utf8"));
 
 test("the checks catch an audit missing an area, a Checked paragraph or its findings", () => {
@@ -82,4 +115,38 @@ test("the checks catch an audit missing an area, a Checked paragraph or its find
 
 test("C1: every scope area has a section with what was checked and its findings or No findings", () => {
   assert.deepEqual(areaProblems(audit()), []);
+});
+
+test("the checks catch a finding with a field missing, empty or out of its values", () => {
+  const fixture = [
+    "## Secrets",
+    "### F-01 · A leak",
+    "- **Severity:** severe",
+    "- **Likelihood:** low",
+    "- **Impact:** low",
+    "- **Affected:**",
+    "- **Steps to reproduce:** Run it",
+    "  and look.",
+    "### F-01 · The same id",
+  ].join("\n");
+  const sections = parse(fixture);
+  assert.equal(fields(sections[0].findings[0])["Steps to reproduce"], "Run it and look.");
+  assert.deepEqual(findingProblems(sections), [
+    "F-01: no Affected",
+    "F-01: no Proposed fix",
+    "F-01: severity severe",
+    "F-01: used twice",
+    "F-01: no Severity",
+    "F-01: no Likelihood",
+    "F-01: no Impact",
+    "F-01: no Affected",
+    "F-01: no Steps to reproduce",
+    "F-01: no Proposed fix",
+  ]);
+});
+
+test("C2: every finding has its severity, likelihood, impact, affected file or setting, steps and fix", () => {
+  const sections = audit();
+  assert.ok(sections.flatMap((s) => s.findings).length > 0, "the audit has findings");
+  assert.deepEqual(findingProblems(sections), []);
 });
