@@ -6,10 +6,15 @@
 # the general review profile applies.
 
 # What a mistake turns into a broken or exposed live stream, or a brain with
-# tools or the wrong credential: always high risk, always a human merge.
+# tools or the wrong credential, or a control center open to anyone: always
+# high risk, always a human merge.
 high-risk:
   - "infra/**"
   - "controller/brain*.ts"
+  - "controller/api-brain.ts"
+  - "controller/composer.ts"
+  - "controller/admin-guard.ts"
+  - "controller/mode.ts"
   - "controller/engine*.ts"
   - "controller/pricing.ts"
   - "controller/validation.ts"
