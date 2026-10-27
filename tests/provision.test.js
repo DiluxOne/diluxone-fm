@@ -38,3 +38,16 @@ test("provision.sh writes the journald drop-in: 30 days of retention and 1G at m
   assert.equal(fs.statSync(file).mode & 0o777, 0o644);
   assert.deepEqual(box.systemctl(), ["restart systemd-journald"]);
 });
+
+test("provision.sh run twice does not restart journald the second time (C2)", (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  box.run();
+  box.run();
+  assert.deepEqual(box.systemctl(), ["restart systemd-journald"]);
+  // A changed file is put back and journald restarts once more.
+  fs.writeFileSync(path.join(box.root, DROP_IN), "[Journal]\nMaxRetentionSec=1year\n");
+  box.run();
+  assert.deepEqual(box.systemctl(), ["restart systemd-journald", "restart systemd-journald"]);
+  assert.match(fs.readFileSync(path.join(box.root, DROP_IN), "utf8"), /^MaxRetentionSec=30day$/m);
+});
