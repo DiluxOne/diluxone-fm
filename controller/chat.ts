@@ -37,8 +37,9 @@ export class PendingYouTubeChat extends EventEmitter implements ChatSource, Chat
 
   stop(): void {}
 
-  send(text: string): void {
-    this.#log(`chat: reply not sent, YouTube is not connected: ${text}`);
+  // The reply's text stays out of the logs (YouTube API data rules).
+  send(_text: string): void {
+    this.#log("chat: reply not sent, YouTube is not connected");
   }
 }
 

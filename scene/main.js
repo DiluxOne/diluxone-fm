@@ -25,7 +25,6 @@
     controllerTracks: false, // the controller's composer is sending the sheets
     roundSeen: false, // before the first round the controller composes for the autopilot's hour, so the scene plays it
     history: [], // summaries of the last sheets, so a new one does not repeat them
-    fade: { from: null, to: null, start: 0 },
     // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
     manual: { estelita: null, music: null },
     external: { scene: null, music: null }, // the latest from rounds or the autopilot, to go back to
@@ -393,36 +392,10 @@
     return t === "auto" ? FM.weatherModel.periodAt(clock.argentinaHour(), FM.skyWeather.sun()) : t;
   }
 
-  function palette(now) {
-    const name = periodNow();
-    const f = state.fade;
-    if (!f.to) {
-      f.to = name;
-      f.from = beach.PALETTES[name];
-      f.start = now - PALETTE_FADE_MS;
-    }
-    const k = Math.min(1, (now - f.start) / PALETTE_FADE_MS);
-    const current = beach.mixPalette(f.from, beach.PALETTES[f.to], k * k * (3 - 2 * k));
-    if (name !== f.to) {
-      f.from = current;
-      f.to = name;
-      f.start = now;
-    }
-    return current;
-  }
+  const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
 
   // Screen boxes the overlay must not cover: Estelita, and anyone standing right next to her.
-  function guards() {
-    const [x, y] = estelita.position;
-    const p = FM.space.ppm(y);
-    const boxes = [{ x: x - 0.8 * p, y: y - 1.05 * p, w: 1.6 * p, h: 1.15 * p }];
-    for (const o of life.obstacles()) {
-      if (Math.hypot(o.x - x, o.y - y) > 2.5 * p) continue;
-      const q = FM.space.ppm(o.y);
-      boxes.push({ x: o.x - 0.45 * q, y: o.y - 1.95 * q, w: 0.9 * q, h: 2 * q });
-    }
-    return boxes;
-  }
+  const guards = () => FM.frameMath.guards(estelita.position, life.obstacles(), FM.space.ppm);
 
   let last = performance.now();
   let lastSea = 0;
@@ -440,8 +413,8 @@
     state.bpm += (state.target.bpm - state.bpm) * k;
 
     FM.skyWeather.update(dt, t);
-    const P = FM.skyWeather.adjust(palette(now));
     const period = periodNow();
+    const P = FM.skyWeather.adjust(palette(period, now));
     const env = { estelita: state.target.estelita, waves: state.waves, bpm: state.bpm, light: P.light, period, life, palette: P };
     estelita.update(dt, t, env);
     life.update(dt, t, env, estelita.info());

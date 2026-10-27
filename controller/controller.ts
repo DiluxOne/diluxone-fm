@@ -100,6 +100,8 @@ const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may star
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
 
+// The round's line on stdout (journald on the VM): counts and kinds only. Never chat text, authors, names,
+// the screen line (it can carry a viewer's own words) or the bot's reply (YouTube API data rules).
 export function logLine(report: RoundReport): string {
   return JSON.stringify({
     at: new Date(report.at).toISOString(),
@@ -109,11 +111,11 @@ export function logLine(report: RoundReport): string {
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
-    interactions: report.interactions?.map((i) => ({ kind: i.kind, author: i.author, name: i.name, ...(i.look && { look: i.look }), ...(i.friend && { friend: i.friend }) })) ?? [],
+    interactions: report.interactions?.map((i) => ({ kind: i.kind, ...(i.look && { look: i.look }), ...(i.friend && { friend: i.friend }) })) ?? [],
     visits: report.visits ? { tier: report.visits.tier, requesters: report.visits.requesters, planned: report.visits.planned.map((v) => v.kind) } : null,
-    blocked: report.struck ?? [],
-    filtered: report.dropped.map((d) => ({ author: d.message.author, reason: d.reason })),
-    decision: report.decision ? { scene: report.decision.scene, music: report.decision.music, screen: report.decision.screen } : null,
+    blocked: report.struck?.length ?? 0,
+    filtered: report.dropped.map((d) => ({ reason: d.reason })),
+    decision: report.decision ? { scene: report.decision.scene, music: report.decision.music } : null,
     brain_ms: report.brainMs ?? null,
     tokens: report.usage ? { out: report.usage.outputTokens, usd: report.usage.costUsd } : null,
     normalized: report.normalized ?? null,
@@ -210,7 +212,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       recordSecurityEvent: (event) => {
         if (fresh !== runner) return;
         if (options.recordSecurityEvent) options.recordSecurityEvent(event);
-        else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason, author: event.author } }));
+        else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason } })); // no author in the logs
         events.emit("security", event);
       },
       block: (author) => {
