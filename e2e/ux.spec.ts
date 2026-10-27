@@ -111,6 +111,8 @@ for (const mode of ["production", "development"] as Mode[]) {
           const end = await region.evaluate(scrollToEnd);
           expect.soft(end, `[${name}] the end of the page cannot be scrolled into view`).toBe("");
 
+          // A toast caught mid-fade reads as low contrast: let running transitions finish first.
+          await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
           const axe = await new AxeBuilder({ page }).exclude("iframe").analyze();
           const serious = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
           serious.filter((v) => known.axe.includes(v.id)).forEach((v) => note(`axe ${v.impact} ${v.id}`));
