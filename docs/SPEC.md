@@ -651,6 +651,8 @@ az vm create -g rg-diluxone-fm -n vm-fm \
 
 Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg jq`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping), Chromium, native Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), the `diluxone` service user, secrets and services. All of this lives in `infra/create-vm.sh` and `infra/provision.sh`, both idempotent.
 
+The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
+
 ## 9. Delivery plan and acceptance criteria
 
 ### Iteration 1 · Scene on the laptop

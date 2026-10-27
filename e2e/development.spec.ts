@@ -50,6 +50,23 @@ test("emulated chat → round → the scene changes and the reply shows in the c
   await expect(page.locator("#lab-chat")).toContainText(report.decision.chat_reply);
 });
 
+test("a round with chat messages leaves no chat text, author or reply in the controller's output (C3)", async () => {
+  const messages = [
+    { author: "@gaviota_rulo", text: "pongan bossa para la tía Herminia" },
+    { author: "@pinamar_sabri", text: "hola desde Tandil!!" },
+    { author: "@troll_xyz", text: "matate estelita" },
+  ];
+  await stack.chat(messages);
+  const report = await stack.round();
+  expect(report.accepted.length).toBeGreaterThan(0);
+  // The controller's stdout and stderr (journald on the VM), not the fake YouTube's.
+  const out = stack.logs.filter((l) => l.startsWith("[dev]")).join("\n").toLowerCase();
+  expect(out).toContain('"accepted":');
+  const secrets = [...messages.flatMap((m) => [m.author, m.author.slice(1), m.text]), "Herminia", "Tandil"];
+  if (report.decision?.chat_reply) secrets.push(report.decision.chat_reply);
+  for (const secret of secrets) expect(out, secret).not.toContain(secret.toLowerCase());
+});
+
 test("brain down by hand: three failures hand over to the autopilot and back", async () => {
   await stack.post("/api/brain-down", { down: true });
   for (let i = 0; i < 3; i++) {
