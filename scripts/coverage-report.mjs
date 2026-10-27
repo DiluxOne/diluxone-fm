@@ -41,11 +41,33 @@ const report = new CoverageReport({
   },
 });
 
+// CI collects the raw coverage in one checkout and reports in another (each job gets a runner of its own), so a
+// file URL from elsewhere is moved to the same repo-relative file here.
+const localUrl = (url) => {
+  if (!url.startsWith("file://")) return url;
+  const parts = fileURLToPath(url).split(path.sep);
+  if (!path.relative(ROOT, parts.join(path.sep)).startsWith("..")) return url;
+  for (let i = 1; i < parts.length; i++) {
+    const rel = parts.slice(i).join("/");
+    if (wanted(rel) && fs.existsSync(path.join(ROOT, rel))) return pathToFileURL(path.join(ROOT, rel)).href;
+  }
+  return url;
+};
+const relocate = (file, entries) => {
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const e of entries(data)) e.url = localUrl(e.url);
+  return data;
+};
+
 const nodeDir = path.join(RAW, "node");
+for (const name of fs.existsSync(nodeDir) ? fs.readdirSync(nodeDir).filter((n) => n.endsWith(".json")) : []) {
+  const file = path.join(nodeDir, name);
+  fs.writeFileSync(file, JSON.stringify(relocate(file, (d) => d.result || [])));
+}
 if (fs.existsSync(nodeDir)) await report.addFromDir(nodeDir);
 const browserDir = path.join(RAW, "browser");
 for (const name of fs.existsSync(browserDir) ? fs.readdirSync(browserDir) : []) {
-  await report.add(JSON.parse(fs.readFileSync(path.join(browserDir, name), "utf8")));
+  await report.add(relocate(path.join(browserDir, name), (d) => d));
 }
 const results = await report.generate();
 
