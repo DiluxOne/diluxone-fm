@@ -150,3 +150,101 @@ test("C2: every finding has its severity, likelihood, impact, affected file or s
   assert.ok(sections.flatMap((s) => s.findings).length > 0, "the audit has findings");
   assert.deepEqual(findingProblems(sections), []);
 });
+
+// ---- the risk matrix -------------------------------------------------------------------------------------
+
+// Likelihood × impact → severity, as the audit rates it.
+const RATING = {
+  high: { low: "medium", medium: "high", high: "critical" },
+  medium: { low: "low", medium: "medium", high: "high" },
+  low: { low: "info", medium: "low", high: "medium" },
+};
+const IDS = /F-\d{2}/g;
+const cells = (line) => line.split("|").slice(1, -1).map((c) => c.trim());
+
+// The grid (likelihood rows, impact columns) and the ranked table, from the "Risk matrix" section.
+function matrix(sections) {
+  const s = sections.find((x) => x.title === "Risk matrix");
+  if (!s) return null;
+  const rows = s.lines.filter((l) => l.startsWith("|") && !/^\|[\s-|]+\|$/.test(l)).map(cells);
+  const gridHead = rows.find((r) => r[0] === "Likelihood \\ Impact");
+  const rankHead = rows.find((r) => r[0] === "Rank");
+  const grid = [];
+  const ranked = [];
+  let into = null;
+  for (const r of rows) {
+    if (r === gridHead) into = "grid";
+    else if (r === rankHead) into = "ranked";
+    else if (into === "grid") r.slice(1).forEach((cell, i) => grid.push({ likelihood: r[0], impact: gridHead[i + 1], ids: cell.match(IDS) || [] }));
+    else if (into === "ranked") ranked.push(Object.fromEntries(rankHead.map((h, i) => [h, r[i]])));
+  }
+  return { grid, ranked };
+}
+
+function matrixProblems(sections) {
+  const m = matrix(sections);
+  if (!m) return ["no Risk matrix section"];
+  const problems = [];
+  const findings = new Map(sections.flatMap((s) => s.findings).map((f) => [f.id, fields(f)]));
+  const inGrid = m.grid.flatMap((c) => c.ids);
+  const inTable = m.ranked.flatMap((r) => (r.Finding || "").match(IDS) || []);
+  for (const [where, ids] of [["grid", inGrid], ["ranked table", inTable]]) {
+    for (const id of findings.keys()) {
+      const n = ids.filter((x) => x === id).length;
+      if (n !== 1) problems.push(`${id}: ${n} times in the ${where}`);
+    }
+    for (const id of new Set(ids)) if (!findings.has(id)) problems.push(`${id}: in the ${where} but not a finding`);
+  }
+  for (const cell of m.grid) {
+    for (const id of cell.ids) {
+      const f = findings.get(id);
+      if (f && (f.Likelihood !== cell.likelihood || f.Impact !== cell.impact)) problems.push(`${id}: in the ${cell.likelihood} × ${cell.impact} cell`);
+    }
+  }
+  for (const [id, f] of findings) {
+    const expected = RATING[f.Likelihood]?.[f.Impact];
+    if (expected && f.Severity !== expected) problems.push(`${id}: ${f.Severity}, but ${f.Likelihood} × ${f.Impact} is ${expected}`);
+  }
+  m.ranked.forEach((r, i) => {
+    const f = findings.get(r.Finding);
+    if (f && (r.Severity !== f.Severity || r.Likelihood !== f.Likelihood || r.Impact !== f.Impact)) problems.push(`${r.Finding}: the ranked table disagrees with the finding`);
+    const prev = m.ranked[i - 1];
+    if (prev && SEVERITIES.indexOf(r.Severity) < SEVERITIES.indexOf(prev.Severity)) problems.push(`${r.Finding}: ranked below a less severe finding`);
+  });
+  return problems;
+}
+
+test("the checks catch a finding missing from the matrix, a stray id and a wrong rating", () => {
+  const fixture = [
+    "## Secrets",
+    "**Checked:** all.",
+    "### F-01 · A leak",
+    "- **Severity:** high",
+    "- **Likelihood:** low",
+    "- **Impact:** low",
+    "### F-02 · Another",
+    "- **Severity:** info",
+    "- **Likelihood:** low",
+    "- **Impact:** low",
+    "## Risk matrix",
+    "| Likelihood \\ Impact | low | medium | high |",
+    "| --- | --- | --- | --- |",
+    "| low | F-01, F-02 | F-09 | |",
+    "",
+    "| Rank | Finding | Severity | Likelihood | Impact |",
+    "| --- | --- | --- | --- | --- |",
+    "| 1 | F-02 | info | low | low |",
+    "| 2 | F-01 | high | low | low |",
+    "| 3 | F-02 | info | low | low |",
+  ].join("\n");
+  assert.deepEqual(matrixProblems(parse(fixture)), [
+    "F-09: in the grid but not a finding",
+    "F-02: 2 times in the ranked table",
+    "F-01: high, but low × low is info",
+    "F-01: ranked below a less severe finding",
+  ]);
+});
+
+test("C3: the risk matrix places and ranks every finding exactly once, by its rating", () => {
+  assert.deepEqual(matrixProblems(audit()), []);
+});
