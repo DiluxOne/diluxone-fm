@@ -120,6 +120,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 ## Security
 
 - Records (SQLite, `controller/storage.ts`) never keep YouTube user data (chat text, authors, the bot's reply, what Claude received), except security events: the author's handle and an excerpt of at most 200 characters of the offending text, kept 30 days at most (YouTube API data rules). Any module records security events through `recordSecurityEvent` (`controller/store/events.ts`).
+- The services' logs (stdout, journald on the VM) never carry chat text, authors or the bot's reply: only counts, kinds and reasons. journald keeps 30 days and 1G at most (`infra/provision.sh`).
 - Internal ports only on `127.0.0.1`. SSH restricted to Dilo's IP.
 - The control center goes through the admin guard (`controller/admin-guard.ts`) first, always: in production a valid Cloudflare Access JWT on every request, and in both modes security headers, size and rate limits, CSRF checks and the audit of every change with who made it. No route may skip it; the production control server refuses to start without it.
 - Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
