@@ -163,6 +163,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     // through the dev center's emulated chat.
     async chat(messages: { author: string; text: string }[]) {
       if (mode === "production") {
+        // On a busy runner the controller can still be connecting to the live chat when a spec starts writing.
+        await until(async () => (await stack.config()).youtube?.state === "live", 30_000);
         const before = (await stack.config()).youtube?.received ?? 0;
         await api("POST", `${youtube}/messages`, { messages });
         await until(async () => ((await stack.config()).youtube?.received ?? 0) >= before + messages.length);
