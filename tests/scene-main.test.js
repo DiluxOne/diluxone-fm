@@ -1,0 +1,469 @@
+// scene/main.js, the scene's wiring, run in a sandbox (tests/helpers/main-sandbox.js): the controller's messages,
+// the dev center's commands, the reports back, the timers and the frame loop.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { mainSandbox } = require("./helpers/main-sandbox.js");
+
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const ROUND = { type: "round", round: 7, scene: { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 96 }, screen: "Ganó la cumbia" };
+const SHEET = { title: "Cumbia de la orilla", genre: "cumbia", vibe: "upbeat", bpm: 96 };
+const fakeTone = () => {
+  const destination = { mute: false };
+  return { destination, Tone: { getDestination: () => destination } };
+};
+// A scene the controller has spoken to: connected, with a hello in that mode and a first round.
+function connected(mode = "development", options = {}) {
+  const s = mainSandbox(options);
+  s.link.onConnection(true);
+  s.link.onMessage({ type: "hello", mode });
+  s.link.onMessage(ROUND);
+  s.clear();
+  s.link.sent.length = 0;
+  return s;
+}
+const dev = (s, command, fields = {}) => s.link.onMessage({ type: "dev", command, ...fields });
+const activity = (s) => s.named("activity.emit").map(([e]) => e);
+const sceneStates = (s) => s.link.sent.filter((m) => m.type === "scene_state");
+
+test("at start it fits the stage, plays its own track, follows the autopilot and connects to the controller", () => {
+  const s = mainSandbox();
+  assert.equal(s.doc.nodes.stage.style.transform, "translate(-50%, -50%) scale(1)");
+  s.ctx.innerWidth = 640;
+  s.windowListeners.resize();
+  assert.equal(s.doc.nodes.stage.style.transform, "translate(-50%, -50%) scale(0.5)");
+  // The autopilot's lofi replaces the default bossa at once, with a track of its own.
+  assert.equal(s.stage.genre, "lofi");
+  assert.equal(s.stage.track, "2");
+  assert.equal(s.stage.connected, "false");
+  assert.equal(s.stage.dev, "false");
+  assert.equal(s.link.url, "ws://127.0.0.1:8081");
+  assert.equal(s.link.dev(), false);
+  assert.equal(s.FM.debug, undefined);
+  assert.equal(mainSandbox({ search: "?ws=ws://example.test:9" }).link.url, "ws://example.test:9");
+});
+
+test("a round applies its scene and music, shows its line and the countdown", () => {
+  const s = mainSandbox();
+  s.link.onConnection(true);
+  s.clear();
+  s.link.onMessage(ROUND);
+  assert.equal(s.stage.round, "7");
+  assert.equal(s.stage.estelita, "chasing_foam");
+  assert.equal(s.stage.waves, "0.8");
+  assert.equal(s.stage.genre, "cumbia");
+  assert.equal(s.stage.bpm, "96");
+  assert.deepEqual(plain(s.named("music.set")), [[ROUND.music]]);
+  assert.deepEqual(s.named("overlay.round"), [["Ganó la cumbia"]]);
+  assert.deepEqual(s.named("overlay.nextRound"), [[s.time.now + s.FM.catalog.ROUND_SECONDS * 1000]]);
+  // A new genre plays at once: without the controller's composer, a track of our own.
+  assert.equal(s.stage.track, "3");
+  assert.equal(s.named("music.playSheet").length, 1);
+  // The same music again needs no bridge.
+  s.clear();
+  s.link.onMessage({ ...ROUND, round: 8 });
+  assert.equal(s.named("music.playSheet").length, 0);
+  assert.equal(s.stage.track, "3");
+});
+
+test("with the controller composing, a new genre plays our bridge until its sheet arrives", () => {
+  const s = connected();
+  s.link.onMessage({ type: "track_sheet", number: 4, sheet: SHEET });
+  s.clear();
+  s.link.onMessage({ ...ROUND, round: 8, music: { genre: "jazz", vibe: "night", bpm: 90 } });
+  const [[sheet, started]] = s.named("music.playSheet");
+  assert.equal(sheet.genre, "jazz");
+  assert.equal(s.stage.track, String(s.panelApi.state.track.number)); // no track of our own
+  started();
+  assert.deepEqual(activity(s).map((e) => e.kind), ["track_bridge"]);
+  assert.equal(s.link.sent.find((m) => m.type === "activity").kind, "track_bridge");
+});
+
+test("the controller's tracks and sheets: played when they fit, skipped when they do not", () => {
+  const s = connected();
+  s.link.onMessage({ type: "track", number: 5, title: "Cumbia de la orilla" });
+  assert.equal(s.stage.track, "5");
+  assert.deepEqual(s.named("overlay.track"), [[5, "Cumbia de la orilla"]]);
+
+  s.link.onMessage({ type: "track_sheet", number: 5, sheet: SHEET });
+  const [[played, started]] = s.named("music.playSheet");
+  assert.equal(played.title, SHEET.title);
+  // The watchdog waits three bars for it to come in.
+  assert.deepEqual(s.named("watchdog.hold"), [[s.time.now, 3 * (240 / 96) * 1000]]);
+  started();
+  assert.deepEqual(plain(s.link.sent.filter((m) => m.type === "activity")), [{ type: "activity", kind: "track_started", text: "Empezó el tema 5 «Cumbia de la orilla» (cumbia arriba)", track: 5 }]);
+
+  s.clear();
+  s.director.sheet = "skip";
+  s.link.onMessage({ type: "track_sheet", number: 6, sheet: { ...SHEET, genre: "rock" } });
+  assert.equal(s.named("music.playSheet").length, 0);
+  assert.deepEqual(plain(activity(s)), [{ kind: "track_skipped", track: 6, title: SHEET.title, genre: "rock", vibe: "upbeat", playing: { genre: "cumbia", vibe: "upbeat" } }]);
+  // With the controller composing, the scene never rolls its own track over.
+  const track = s.stage.track;
+  s.advance(6 * 60 * 1000);
+  assert.equal(s.stage.track, track);
+});
+
+test("greetings, strip messages, weather, interactions and the countdown go where they belong", () => {
+  const s = connected("production");
+  const items = [{ author: "@ana", text: "hola" }];
+  s.link.onMessage({ type: "greetings", items });
+  s.link.onMessage({ type: "messages", items: [{ id: "ai", text: "x" }] });
+  s.link.onMessage({ type: "next_round", seconds: 30 });
+  const weather = { type: "weather", description: "nublado" };
+  s.link.onMessage(weather);
+  assert.equal(s.stage.weather, "nublado");
+  assert.equal(s.stage.weatherForced, "false");
+  s.link.onMessage({ ...weather, forced: true });
+  assert.equal(s.stage.weatherForced, "true");
+  s.link.onMessage({ type: "interaction", kind: "greet", name: "Ana" });
+  assert.equal(s.stage.visit, "greet:Ana");
+  assert.deepEqual(s.named("overlay.greetings"), [[items]]);
+  assert.deepEqual(s.named("overlay.messages"), [[[{ id: "ai", text: "x" }]]]);
+  assert.deepEqual(s.named("overlay.nextRound"), [[s.time.now + 30000]]);
+  assert.equal(s.named("overlay.weather").length, 2);
+  assert.equal(s.named("skyWeather.set").length, 2);
+  assert.deepEqual(s.named("life.interaction"), [[{ type: "interaction", kind: "greet", name: "Ana" }]]);
+});
+
+test("the controller's hello decides dev mode: production closes the panel and reports nothing", () => {
+  const s = mainSandbox({ search: "?panel=1" });
+  assert.equal(s.link.dev(), true); // ?panel=1 with no controller yet
+  s.link.onMessage({ type: "hello", mode: "development" });
+  assert.equal(s.stage.dev, "true");
+  const debug = plain(s.FM.debug.state());
+  assert.equal(debug.target.genre, "lofi");
+  assert.deepEqual(debug.estelita, { asleep: false, still: "standing", speed: 0, x: 600, y: 500 });
+  assert.deepEqual(debug.clock, { hour: null, speed: 1 });
+  assert.equal(sceneStates(s).length, 1);
+  assert.equal(s.mute.hidden, false); // dev mode shows the mute button
+
+  s.link.sent.length = 0;
+  s.link.onMessage({ type: "hello", mode: "production" });
+  assert.equal(s.stage.dev, "false");
+  assert.equal(s.FM.debug, undefined);
+  assert.equal(s.named("panel.close").length, 1);
+  s.advance(4000);
+  s.FM.activity.emit({ kind: "clear" });
+  assert.deepEqual(s.link.sent, []);
+});
+
+test("in dev mode the scene reports who controls what every 2 s, and its activity", () => {
+  const s = connected();
+  s.advance(2000);
+  assert.deepEqual(plain(sceneStates(s)), [{
+    type: "scene_state",
+    estelita: { manual: false, state: "chasing_foam", pose: "standing" },
+    music: { manual: false, genre: "cumbia", vibe: "upbeat", bpm: 96 },
+    clock: { forced: false, hour: null, speed: 1 },
+    mode: "normal",
+  }]);
+  s.estelita.info = { ...s.estelita.info, asleep: true };
+  s.link.sent.length = 0;
+  s.advance(2000);
+  assert.equal(sceneStates(s)[0].estelita.pose, "asleep");
+  // Activity lines are cut to 120 characters, and carry no track unless they are about one.
+  s.link.sent.length = 0;
+  s.FM.activity.emit({ kind: "estelita_action", action: "x".repeat(200) });
+  s.FM.activity.emit({ kind: "unknown" }); // nothing to say: not sent
+  const [line] = s.link.sent;
+  assert.equal(line.text.length, 120);
+  assert.equal("track" in line, false);
+});
+
+test("disconnecting hands the music back to the autopilot; a status of autopilot or off does too", () => {
+  const s = connected();
+  // Connected after a round, in normal mode: the autopilot keeps quiet.
+  s.advance(1000);
+  assert.equal(s.named("autopilot.proposal").length, 0);
+
+  s.link.onMessage({ type: "status", mode: "autopilot" });
+  assert.deepEqual(s.named("overlay.nap"), [[true]]);
+  assert.equal(s.stage.mode, "autopilot");
+  s.advance(1000);
+  assert.equal(s.stage.genre, "lofi");
+  // The same proposal is not applied twice.
+  s.clear();
+  s.advance(1000);
+  assert.equal(s.named("music.set").length, 0);
+
+  s.link.onMessage({ type: "status", mode: "normal" });
+  s.link.onMessage(ROUND);
+  s.link.onMessage({ type: "status", mode: "off" });
+  assert.deepEqual(s.named("overlay.nap").at(-1), [false]);
+  s.clear();
+  s.advance(1000);
+  assert.equal(s.stage.genre, "lofi");
+
+  s.link.onMessage({ type: "status", mode: "normal" });
+  s.link.onMessage(ROUND);
+  s.link.onMessage({ type: "track_sheet", number: 9, sheet: SHEET });
+  s.clear();
+  s.link.onConnection(false);
+  assert.equal(s.stage.connected, "false");
+  assert.deepEqual(s.named("overlay.nap"), [[false]]);
+  s.advance(1000);
+  assert.equal(s.stage.genre, "lofi");
+  // Without the controller the scene rolls its own tracks over again.
+  const track = Number(s.stage.track);
+  s.advance(5 * 60 * 1000 + 1000);
+  assert.ok(Number(s.stage.track) > track);
+});
+
+test("dev commands: Estelita's actions, the beach's life and the scene", () => {
+  const s = connected();
+  dev(s, "estelita_act", { action: "bark" });
+  dev(s, "life", { kind: "seagulls" });
+  dev(s, "life_density", { value: 1.5 });
+  dev(s, "life_clear");
+  assert.deepEqual(s.named("estelita.act"), [["bark"]]);
+  assert.deepEqual(s.named("life.trigger"), [["seagulls"]]);
+  assert.deepEqual(s.named("life.setDensity"), [[1.5]]);
+  assert.equal(s.named("life.clear").length, 1);
+  dev(s, "scene", { waves: 0.2 });
+  assert.equal(s.stage.waves, "0.2");
+  assert.equal(s.stage.estelita, "chasing_foam");
+  dev(s, "scene", { time_of_day: "night" });
+  assert.equal(s.stage.timeOfDay, "night");
+  assert.equal(s.stage.waves, "0.2");
+  // Every command answers with who controls what.
+  assert.equal(sceneStates(s).length, 6);
+});
+
+test("a state pinned a mano holds through rounds until auto brings the round's back", () => {
+  const s = connected();
+  dev(s, "estelita_state", { state: "sleeping" });
+  assert.equal(s.stage.estelita, "sleeping");
+  assert.deepEqual(plain(activity(s).at(-1)), { kind: "estelita_state", state: "sleeping", manual: true });
+  s.link.onMessage({ ...ROUND, round: 8, scene: { ...ROUND.scene, estelita: "trotting" } });
+  assert.equal(s.stage.estelita, "sleeping");
+  assert.equal(sceneStates(s).at(-1).estelita.manual, true);
+  dev(s, "estelita_state", { state: "auto" });
+  assert.equal(s.stage.estelita, "trotting");
+  assert.equal(activity(s).at(-1).manual, false);
+});
+
+test("with no scene from a round or the autopilot yet, auto keeps the state she has", () => {
+  const s = mainSandbox({ search: "?panel=1", proposal: { music: { genre: "lofi", vibe: "chill", bpm: 80 } } });
+  dev(s, "estelita_state", { state: "sitting" });
+  dev(s, "estelita_state", { state: "auto" });
+  assert.equal(s.stage.estelita, "sitting");
+});
+
+test("a friend game moves a pinned state to playing, and leaves an unpinned one alone", () => {
+  const s = connected();
+  dev(s, "friend_routine", { routine: "chase" });
+  assert.equal(s.stage.estelita, "chasing_foam");
+  assert.deepEqual(plain(s.named("life.trigger").at(-1)), ["friend_routine", { routine: "chase" }]);
+  dev(s, "estelita_state", { state: "sleeping" });
+  dev(s, "friend_routine", { routine: "tug" });
+  assert.equal(s.stage.estelita, "playing_with_friend");
+  assert.equal(sceneStates(s).at(-1).estelita.manual, true);
+});
+
+test("the dev center's clock forces the hour and speed, and the real clock comes back", () => {
+  const s = connected();
+  dev(s, "clock", { hour: 21.5, speed: 60 });
+  assert.deepEqual(plain(s.named("clock.setFake")), [[{ hour: 21.5, speed: 60 }]]);
+  assert.deepEqual(plain(sceneStates(s).at(-1).clock), { forced: true, hour: 21.5, speed: 60 });
+  assert.equal(activity(s).at(-1).kind, "clock");
+  dev(s, "clock", { hour: null, speed: 1 });
+  assert.deepEqual(s.named("clock.setFake").at(-1), [null]);
+  assert.equal(sceneStates(s).at(-1).clock.forced, false);
+  dev(s, "clock", { hour: null, speed: 10 });
+  assert.equal(sceneStates(s).at(-1).clock.forced, true);
+});
+
+test("music chosen a mano holds through rounds until auto brings the latest back", () => {
+  const s = connected();
+  dev(s, "music", { genre: "jazz" });
+  assert.equal(s.stage.genre, "jazz");
+  assert.equal(s.stage.vibe, "upbeat");
+  assert.equal(s.stage.bpm, "96");
+  dev(s, "music", { vibe: "night", bpm: 70 });
+  assert.equal(s.stage.genre, "jazz");
+  assert.equal(s.stage.bpm, "70");
+  assert.deepEqual(plain(activity(s).at(-1)), { kind: "music", genre: "jazz", vibe: "night", bpm: 70, manual: true });
+  s.link.onMessage({ ...ROUND, round: 8, music: { genre: "rock", vibe: "chill", bpm: 100 } });
+  assert.equal(s.stage.genre, "jazz");
+  dev(s, "music", { auto: true });
+  assert.equal(s.stage.genre, "rock");
+  assert.equal(activity(s).at(-1).manual, false);
+  assert.equal(sceneStates(s).at(-1).music.manual, false);
+});
+
+test("music auto with nothing to go back to keeps what plays", () => {
+  const s = mainSandbox({ search: "?panel=1", proposal: { scene: { waves: 0.4, estelita: "sitting", time_of_day: "auto" } } });
+  dev(s, "music", { genre: "jazz" });
+  dev(s, "music", { auto: true });
+  assert.equal(s.stage.genre, "jazz");
+});
+
+test("next track and reset start our own track; reset brings a fresh stream", () => {
+  const s = connected();
+  const track = Number(s.stage.track);
+  dev(s, "next_track");
+  assert.equal(s.stage.track, String(track + 1));
+  dev(s, "estelita_state", { state: "sleeping" });
+  dev(s, "music", { genre: "jazz" });
+  dev(s, "clock", { hour: 3, speed: 2 });
+  s.panelApi.setAutopilot(false);
+  s.clear();
+  dev(s, "reset");
+  assert.deepEqual(s.named("clock.setFake"), [[null]]);
+  assert.equal(s.named("life.clear").length, 1);
+  assert.deepEqual(s.named("life.setDensity"), [[1]]);
+  assert.deepEqual(plain(s.named("overlay.greetings")), [[[]]]);
+  assert.deepEqual(s.named("overlay.screen"), [[""]]);
+  assert.deepEqual(s.named("overlay.nap"), [[false]]);
+  // The autopilot's choice for this hour, nothing held a mano, and track 1 again.
+  assert.equal(s.stage.estelita, "watching_sea");
+  assert.equal(s.stage.genre, "lofi");
+  assert.equal(s.stage.track, "1");
+  assert.equal(s.stage.round, "");
+  assert.equal(s.stage.visit, "");
+  assert.equal(s.stage.mode, "normal");
+  assert.deepEqual(plain(sceneStates(s).at(-1)), {
+    type: "scene_state",
+    estelita: { manual: false, state: "watching_sea", pose: "standing" },
+    music: { manual: false, genre: "lofi", vibe: "chill", bpm: 80 },
+    clock: { forced: false, hour: null, speed: 1 },
+    mode: "normal",
+  });
+});
+
+test("mute from the dev center starts the audio when it has to, and sets Tone's mute", async () => {
+  const { Tone, destination } = fakeTone();
+  const s = connected("development", { Tone });
+  s.music.running = false;
+  dev(s, "mute", { muted: false });
+  await s.flush();
+  assert.equal(s.named("music.start").length, 1);
+  assert.equal(destination.mute, false);
+  dev(s, "mute", { muted: true });
+  await s.flush();
+  assert.equal(destination.mute, true);
+  assert.equal(s.mute.attributes["aria-pressed"], "true");
+  assert.equal(s.mute.attributes["aria-label"], "Activar sonido");
+  assert.equal(s.named("music.start").length, 1);
+  // Without Tone loaded it only syncs the button.
+  const bare = connected();
+  bare.music.running = true;
+  dev(bare, "mute", { muted: true });
+  await bare.flush();
+  assert.equal(bare.named("music.start").length, 0);
+  assert.equal(bare.mute.attributes["aria-pressed"], "false");
+});
+
+test("the mute button starts blocked audio, then toggles; on air it hides once the audio runs", async () => {
+  const { Tone, destination } = fakeTone();
+  const s = mainSandbox({ Tone });
+  await s.flush();
+  // music.start resolved at boot: on air the button hides.
+  assert.equal(s.mute.hidden, true);
+  assert.equal(s.mute.attributes["aria-label"], "Silenciar");
+  s.music.running = false; // the browser blocked it
+  s.advance(800); // the late sync
+  assert.equal(s.mute.hidden, false);
+  assert.equal(s.mute.attributes["aria-pressed"], "true");
+  destination.mute = true;
+  await s.muteListeners.click();
+  assert.equal(s.music.running, true);
+  assert.equal(destination.mute, false);
+  await s.muteListeners.click();
+  assert.equal(destination.mute, true);
+  assert.equal(s.mute.attributes["aria-pressed"], "true");
+  await s.muteListeners.click();
+  assert.equal(destination.mute, false);
+});
+
+test("the watchdog starts a track for what should play when the music goes silent", () => {
+  const { Tone, destination } = fakeTone();
+  const s = connected("development", { Tone });
+  destination.mute = true;
+  s.advance(250);
+  const [[check]] = s.named("watchdog.check");
+  assert.deepEqual(plain(check), { at: s.time.now, db: -20, running: true, muted: true });
+  assert.equal(s.named("music.playSheet").length, 0);
+  s.watchdog.silent = true;
+  s.advance(250);
+  assert.equal(s.named("music.playSheet").length, 1);
+  assert.deepEqual(plain(activity(s).map(({ kind, genre, vibe }) => ({ kind, genre, vibe }))), [{ kind: "watchdog", genre: "cumbia", vibe: "upbeat" }]);
+  assert.equal(mainSandbox().named("watchdog.check").length, 0);
+});
+
+test("the debug panel drives the scene by hand and can hand it back to the autopilot", () => {
+  const s = mainSandbox({ search: "?panel=1" });
+  const api = s.panelApi;
+  api.apply({ scene: { waves: 0.1, estelita: "sitting", time_of_day: "dawn" } });
+  assert.equal(s.stage.estelita, "sitting");
+  assert.equal(api.state.autopilotEnabled, false);
+  s.advance(1000);
+  assert.equal(s.stage.estelita, "sitting"); // the autopilot stays off
+  api.setAutopilot(true);
+  assert.equal(s.stage.estelita, "watching_sea");
+  api.message({ type: "greetings", items: [] });
+  assert.equal(s.named("overlay.greetings").length, 1);
+  const track = Number(s.stage.track);
+  api.nextTrack();
+  assert.equal(s.stage.track, String(track + 1));
+});
+
+test("?demo=1 shows a round and greetings and keeps the autopilot off", () => {
+  const s = mainSandbox({ search: "?demo=1" });
+  assert.equal(s.stage.round, "32");
+  assert.equal(s.stage.genre, "cumbia");
+  assert.equal(s.named("overlay.greetings")[0][0].length, 2);
+  s.advance(1000);
+  assert.equal(s.stage.genre, "cumbia");
+});
+
+test("the frame loop skips early frames, eases toward the targets and throttles the overlay and the sea", () => {
+  const s = connected();
+  const state = s.panelApi.state;
+  s.frames(1, 10); // too soon after the last frame: nothing drawn
+  assert.equal(s.named("beach.draw").length, 0);
+  assert.equal(s.rafCount, 1); // but the loop goes on
+  const waves = state.waves;
+  s.frames(1, 40);
+  assert.equal(s.named("beach.draw").length, 1);
+  assert.ok(state.waves > waves && state.waves < 0.8);
+  // The steps are clamped at 0.1 s: one long pause never jumps to the target.
+  const gap = state.target.waves - state.waves;
+  s.frames(1, 5000);
+  assert.ok(Math.abs(state.target.waves - state.waves - gap * Math.exp(-0.1 / 1.6)) < 1e-9);
+  s.clear();
+  s.frames(12, 50); // 600 ms: the overlay only past 200 ms since the last, the sea past 100 ms
+  assert.equal(s.named("beach.draw").length, 12);
+  assert.equal(s.named("overlay.update").length, 2);
+  assert.equal(s.named("music.sea").length, 4);
+  const [[, boxes]] = s.named("overlay.update");
+  assert.equal(boxes.length, 1);
+  s.life.obstacles = [{ x: 610, y: 500 }, { x: 1200, y: 100 }];
+  s.clear();
+  s.frames(8);
+  assert.equal(s.named("overlay.update")[0][1].length, 2);
+  // Ten seconds on, the waves and the bpm are there.
+  s.frames(300);
+  assert.ok(Math.abs(state.waves - 0.8) < 0.01);
+  assert.ok(Math.abs(state.bpm - 96) < 0.1);
+});
+
+test("the sky fades between periods: auto follows the real daylight, a forced time of day skips it", () => {
+  const s = connected();
+  s.frames(1, 40);
+  const [[first]] = s.named("beach.draw").map((c) => c.slice(1));
+  assert.equal(first.from.name, "day");
+  assert.equal(first.k, 1);
+  assert.equal(s.named("weatherModel.periodAt").length, 1);
+  dev(s, "scene", { time_of_day: "night" });
+  s.clear();
+  s.frames(1, 40); // the frame that sees the change still paints the day
+  s.frames(1, 200); // a little into the fade
+  const draws = s.named("beach.draw").map((c) => c[1]);
+  assert.equal(draws[0].to.name, "day");
+  assert.equal(draws[1].to.name, "night");
+  assert.ok(draws[1].k > 0 && draws[1].k < 1);
+  assert.equal(s.named("weatherModel.periodAt").length, 0);
+  s.frames(400);
+  assert.equal(s.named("beach.draw").at(-1)[1].k, 1);
+});
