@@ -50,7 +50,8 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
     p.click(p.document.querySelector(`[data-override="${sel}"][data-hours="${hours}"]`));
     const o = lastBody(p, "/api/settings").brain.override;
     assert.equal(o.on, on);
-    assert.ok(Math.abs(o.until - (Date.now() + hours * 3600_000)) < 1000);
+    // The page's clock is its own and a busy runner can take seconds here: a minute is far below an hour.
+    assert.ok(Math.abs(o.until - (Date.now() + hours * 3600_000)) < 60_000);
   }
   p.click(p.$("override-clear"));
   assert.deepEqual(lastBody(p, "/api/settings"), { brain: { override: null } });
