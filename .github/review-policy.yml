@@ -21,6 +21,14 @@ high-risk:
   - "schema/**"
   - "prompts/**"
 
+# What `make pre-pr` runs (the Makefile), the same as the pull request's CI
+# (.github/workflows/ci.yml): DiluxOne/.github#479, scripts/pre-pr.py.
+pre-pr:
+  - "dependencies: npm ci when node_modules differs from package-lock.json, and Playwright's Chromium"
+  - "unit tests: npm test (node:test, tests/**/*.test.{js,mts}), with Node's coverage"
+  - "E2E: npm run e2e (Playwright, every spec in e2e/), starting its own controller, scene and fakes"
+  - "coverage gate: npm run coverage:report over all source (coverage.config.json)"
+
 # How a bug is reproduced (DiluxOne/.github, scripts/repro-ways.py): a failing
 # test proves it before anything is fixed. The runner has no Node of the
 # version this repository needs, so `setup` downloads it under build/, the one
