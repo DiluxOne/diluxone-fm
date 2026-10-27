@@ -467,3 +467,47 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   s.frames(400);
   assert.equal(s.named("beach.draw").at(-1)[1].k, 1);
 });
+
+test("C2: a malformed message from the controller is ignored and the scene keeps running", () => {
+  const s = mainSandbox({ realSocket: true });
+  const [socket] = s.sockets;
+  socket.readyState = 1;
+  socket.onopen();
+  const send = (data) => socket.onmessage({ data: typeof data === "string" ? data : JSON.stringify(data) });
+  send({ type: "hello", mode: "production" });
+  const watched = () => s.calls.filter(([name]) => name.startsWith("overlay.") || name.startsWith("music.")).length;
+  let round = 10;
+  const bad = [
+    "not json {",
+    { type: "earthquake", magnitude: 9 },
+    { ...ROUND, round: 0, scene: { waves: 7, estelita: "flying", time_of_day: "noon" }, music: { genre: "polka", vibe: "chill", bpm: 9999 } },
+    { type: "dev", command: "estelita_state", state: "sleeping" }, // a dev command while not in dev mode
+    { type: "dev", command: "music", genre: "jazz" },
+    null,
+    [ROUND],
+  ];
+  for (const message of bad) {
+    const stage = { ...s.stage };
+    const calls = watched();
+    assert.doesNotThrow(() => send(message));
+    assert.deepEqual({ ...s.stage }, stage, JSON.stringify(message));
+    assert.equal(watched(), calls, JSON.stringify(message));
+    // A valid round right after still applies.
+    round += 1;
+    const genre = round % 2 ? "jazz" : "cumbia";
+    send({ ...ROUND, round, music: { ...ROUND.music, genre } });
+    assert.equal(s.stage.round, String(round));
+    assert.equal(s.stage.genre, genre);
+    // And the clock and the frames keep firing.
+    const ticks = s.named("overlay.tick").length;
+    const draws = s.named("beach.draw").length;
+    s.advance(1000);
+    s.frames(2, 40);
+    assert.ok(s.named("overlay.tick").length > ticks);
+    assert.ok(s.named("beach.draw").length > draws);
+    assert.equal(s.rafCount, 1);
+  }
+  assert.equal(s.estelita.info.asleep, false);
+  assert.equal(s.named("estelita.act").length, 0);
+  assert.deepEqual(socket.sent, []); // production: nothing reported back
+});
