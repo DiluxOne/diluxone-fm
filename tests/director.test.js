@@ -41,6 +41,32 @@ test("the watchdog fires after 2 s of silence while the audio runs, and only the
   assert.equal(off.check({ at: 5000, ...quiet, running: false }), false, "audio not started yet");
 });
 
+// Every connected scene runs its own watchdog and reports to the same feed: the one playing music never fires,
+// so no watchdog line comes from it, while a silent one does and says which scene it is.
+test("two scenes side by side: the one playing music yields no watchdog report, the silent one does", () => {
+  const activity = require("../scene/activity.js");
+  const scenes = [
+    { source: { id: "a3f9", embed: "monitor" }, audio: { db: director.SILENT_DB + 30, running: true }, dog: director.watchdog() },
+    { source: { id: "b7c2", embed: "lab" }, audio: { db: -Infinity, running: true }, dog: director.watchdog() },
+  ];
+  const bus = activity.createBus();
+  const reports = [];
+  bus.on((e) => reports.push(activity.report(e)));
+  const fired = { a3f9: 0, b7c2: 0 };
+  for (let at = 0; at <= 10_000; at += 250) {
+    for (const { source, audio, dog } of scenes) {
+      if (!dog.check({ at, ...audio, muted: false })) continue;
+      fired[source.id]++;
+      bus.emit({ kind: "watchdog", genre: "cumbia", vibe: "chill", scene: source, db: activity.roundDb(audio.db), running: audio.running });
+    }
+  }
+  assert.equal(fired.a3f9, 0, "the scene playing music never fires");
+  assert.ok(fired.b7c2 >= 1, "the silent scene fires");
+  assert.ok(reports.length >= 1);
+  assert.ok(reports.every((r) => r.kind === "watchdog" && r.scene.id === "b7c2"), "no watchdog report from the scene playing music");
+  assert.ok(reports.every((r) => r.db === null && r.running === true));
+});
+
 // Pablo's log: rounds ping-pong cumbia/lofi every 25-60 s, Claude takes 40 s per sheet. The scene's rule
 // (bridge on every change, composer's sheet only if it still fits) never leaves the current music without a
 // sheet for more than the bar a crossfade waits for.

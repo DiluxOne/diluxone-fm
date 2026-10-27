@@ -29,3 +29,29 @@ test("accepts the scene's activity lines and its control state, nothing else", (
   assert.equal(validateSceneReport({ type: "round" }), null);
   assert.equal(validateSceneReport("hola"), null);
 });
+
+test("a watchdog line carries which scene, where it is embedded, the level it measured and whether its audio ran", () => {
+  const line = { type: "activity", kind: "watchdog", text: "Sin música por 2 s en el Monitor (escena a3f9): arranca el generador con rock tranqui" };
+  const full = { ...line, scene: { id: "a3f9", embed: "monitor" }, db: -84.2, running: true };
+  assert.deepEqual(validateSceneReport(full), full);
+  assert.deepEqual(validateSceneReport({ ...full, db: null, running: false }), { ...full, db: null, running: false });
+  for (const embed of ["preview", "lab", "standalone"]) assert.deepEqual(validateSceneReport({ ...full, scene: { id: "b7", embed } }), { ...full, scene: { id: "b7", embed } });
+  // Each field is optional: an older scene sends the line alone.
+  assert.deepEqual(validateSceneReport(line), line);
+  assert.deepEqual(validateSceneReport({ ...line, running: false }), { ...line, running: false });
+  // Extra keys inside scene are not passed along.
+  assert.deepEqual(validateSceneReport({ ...full, scene: { id: "a3f9", embed: "lab", extra: 1 } }), { ...full, scene: { id: "a3f9", embed: "lab" } });
+  // A malformed one is dropped whole.
+  for (const bad of [
+    { scene: "a3f9" },
+    { scene: { id: "a3f9" } },
+    { scene: { id: "a3f9", embed: "tv" } },
+    { scene: { id: "", embed: "lab" } },
+    { scene: { id: "a3f9-<b>", embed: "lab" } },
+    { scene: { id: "x".repeat(20), embed: "lab" } },
+    { scene: { id: 7, embed: "lab" } },
+    { db: Infinity },
+    { db: "-80" },
+    { running: "yes" },
+  ]) assert.equal(validateSceneReport({ ...full, ...bad }), null, JSON.stringify(bad));
+});

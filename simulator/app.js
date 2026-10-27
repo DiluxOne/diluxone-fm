@@ -26,10 +26,12 @@
     isLab: () => route === LAB,
     // Production frames the scene only from its public origin (FM_SCENE_PUBLIC_ORIGIN, allowed by the CSP), where
     // it runs by itself; without one there is no scene on the page (null). Development frames the local scene.
-    sceneUrl() {
-      if (state.config.sceneOrigin !== undefined) return state.config.sceneOrigin ? `${state.config.sceneOrigin}/` : null;
+    // `embed` ("monitor", "preview", "lab") tells the scene where it is framed, a label for its watchdog lines.
+    sceneUrl(embed) {
+      const where = embed ? `embed=${embed}` : "";
+      if (state.config.sceneOrigin !== undefined) return state.config.sceneOrigin ? `${state.config.sceneOrigin}/${where && `?${where}`}` : null;
       const host = location.hostname;
-      return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}`;
+      return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}${where && `&${where}`}`;
     },
     // The live round pace (controller/pace.ts): "cada 60 s · 38 personas pidiendo por minuto".
     paceLine(p) {

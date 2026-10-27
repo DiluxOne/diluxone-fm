@@ -26,6 +26,19 @@
   const GENRES = catalog.GENRE_LABELS;
   const VIBES = catalog.VIBE_LABELS;
 
+  // Where a scene is embedded, from its ?embed parameter (only a label for diagnosis: the mode comes from the
+  // controller's hello), and how the feed says it.
+  const PLACES = { monitor: "en el Monitor", preview: "en la vista previa de Inicio", lab: "en el Laboratorio", standalone: "en una escena suelta" };
+  function embedFrom(search) {
+    const found = /[?&]embed=([^&#]*)/.exec(search || "");
+    return found && Object.hasOwn(PLACES, found[1]) ? found[1] : "standalone";
+  }
+  // A short random id, picked once when the page loads, so a reconnect keeps it.
+  const newId = (random = Math.random) => Math.floor(random() * 0x10000).toString(16).padStart(4, "0");
+  const source = { id: newId(), embed: embedFrom(typeof location !== "undefined" ? location.search : "") };
+  // The music level the watchdog measured, to 0.1 dB; silence below any number (−∞) is null.
+  const roundDb = (db) => (Number.isFinite(db) ? Math.round(db * 10) / 10 : null);
+
   // Who arrives from the left walks right (→); from the right, left (←).
   const way = (dir, text) => (dir === -1 ? `← ${text}` : `${text} →`);
 
@@ -58,7 +71,7 @@
       case "track_bridge":
         return `Puente: suena ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} mientras se compone el tema nuevo`;
       case "watchdog":
-        return `Sin música por 2 s: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
+        return `Sin música por 2 s${e.scene ? ` ${PLACES[e.scene.embed] || PLACES.standalone} (escena ${e.scene.id})` : ""}: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
       case "track_skipped":
         return `Tema ${e.track} «${e.title}» descartado: es ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} y suena ${GENRES[e.playing.genre] || e.playing.genre} ${VIBES[e.playing.vibe] || e.playing.vibe}`;
       case "clock":
@@ -109,6 +122,18 @@
     }
   }
 
+  // What the scene sends the controller for a line (controller/scene-report.ts): `track` says which track it is
+  // about; a watchdog line says which scene went quiet, the level it measured and whether its audio ran.
+  function report(e) {
+    return {
+      type: "activity",
+      kind: e.kind,
+      text: e.text.slice(0, 120),
+      ...(e.track !== undefined && { track: e.track }),
+      ...(e.scene && { scene: { id: e.scene.id, embed: e.scene.embed }, db: e.db, running: e.running }),
+    };
+  }
+
   function createBus() {
     const listeners = [];
     return {
@@ -131,5 +156,5 @@
   }
 
   const bus = createBus();
-  return { describe, createBus, on: bus.on, emit: bus.emit };
+  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit };
 });
