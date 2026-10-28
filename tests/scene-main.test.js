@@ -511,3 +511,10 @@ test("C2: a malformed message from the controller is ignored and the scene keeps
   assert.equal(s.named("estelita.act").length, 0);
   assert.deepEqual(socket.sent, []); // production: nothing reported back
 });
+
+test("each thunder of the storm reaches the sound effects with its flash's strength", () => {
+  const s = mainSandbox();
+  const [[listener]] = s.named("skyWeather.onThunder");
+  listener({ strength: 0.7 });
+  assert.deepEqual(s.named("sfx.thunder"), [[0.7]]);
+});

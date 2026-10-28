@@ -121,11 +121,12 @@ function mainSandbox(options = {}) {
     adjust: (p) => p,
     drawBack: record("skyWeather.drawBack"),
     drawFront: record("skyWeather.drawFront"),
+    onThunder: record("skyWeather.onThunder"),
   };
   FM.space = { ppm: (y) => y / 10 };
   const overlayMethods = ["visit", "playing", "track", "round", "nextRound", "greetings", "messages", "nap", "weather", "tick", "screen", "update"];
   FM.overlay = { create: () => Object.fromEntries(overlayMethods.map((m) => [m, record(`overlay.${m}`)])) };
-  FM.sfx = { create: () => ({}) };
+  FM.sfx = { create: () => ({ thunder: record("sfx.thunder") }) };
   FM.life = {
     create: record("life.create", () => ({ update: record("life.update"), draw: record("life.draw"), obstacles: () => life.obstacles })),
     interaction: record("life.interaction"),

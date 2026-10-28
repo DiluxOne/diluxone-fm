@@ -36,6 +36,8 @@
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
   const sfx = FM.sfx.create();
+  // The storm's thunder, a couple of seconds after each flash (scene/sky-weather.js).
+  FM.skyWeather.onThunder((e) => sfx.thunder(e.strength));
   // A greeting to the whole audience shows on the strip ("Estelita saluda a Rogelio, Ana, Leo y 34 más").
   const life = FM.life.create({ sfx, announce: (text) => overlay.visit(text) });
   const estelita = FM.estelita.create({ sfx });
