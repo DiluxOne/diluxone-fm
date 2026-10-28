@@ -514,7 +514,7 @@ test("C2: a malformed message from the controller is ignored and the scene keeps
 
 test("each thunder of the storm reaches the sound effects with its flash's strength", () => {
   const s = mainSandbox();
-  const [[listener]] = s.named("skyWeather.onThunder");
+  const [[listener]] = s.named("weather.onThunder");
   listener({ strength: 0.7 });
   assert.deepEqual(s.named("sfx.thunder"), [[0.7]]);
 });

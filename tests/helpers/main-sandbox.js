@@ -121,8 +121,8 @@ function mainSandbox(options = {}) {
     adjust: (p) => p,
     drawBack: record("skyWeather.drawBack"),
     drawFront: record("skyWeather.drawFront"),
-    onThunder: record("skyWeather.onThunder"),
   };
+  FM.weather = { onThunder: record("weather.onThunder") };
   FM.space = { ppm: (y) => y / 10 };
   const overlayMethods = ["visit", "playing", "track", "round", "nextRound", "greetings", "messages", "nap", "weather", "tick", "screen", "update"];
   FM.overlay = { create: () => Object.fromEntries(overlayMethods.map((m) => [m, record(`overlay.${m}`)])) };
