@@ -38,5 +38,19 @@ for (const mode of ["production", "development"] as Mode[]) {
       }
       await context.close();
     });
+
+    test("C2: closed, the menu's links are not in the accessibility tree; opened, they are back", async ({ browser }) => {
+      const { context, page } = await home(browser);
+      const total = await page.locator("#sidebar a").count();
+      const links = page.locator("#sidebar").getByRole("link");
+      await expect(links).toHaveCount(0);
+      expect(await page.getByRole("navigation", { name: "Secciones" }).count()).toBe(0);
+      expect(await page.locator("body").ariaSnapshot()).not.toContain('navigation "Secciones"');
+      await page.getByRole("button", { name: "Menú" }).click();
+      await expect(links).toHaveCount(total);
+      await expect(page.getByRole("navigation", { name: "Secciones" }).getByRole("link")).toHaveCount(total);
+      expect(await page.locator("body").ariaSnapshot()).toContain('navigation "Secciones"');
+      await context.close();
+    });
   });
 }
