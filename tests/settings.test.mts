@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULTS, SettingsStore, brainStatus, mergeSettings, validateSettings } from "../controller/settings.ts";
+import { DEFAULTS, SettingsStore, brainStatus, expireBlocked, mergeSettings, validateSettings } from "../controller/settings.ts";
 import { ENGINE_DEFAULTS } from "../controller/engine-settings.ts";
 
 // Argentina is UTC−3: 2026-10-24 is a Saturday (day 6).
@@ -120,4 +120,43 @@ test("the engine chosen by hand in development survives a restart; an invalid on
   assert.throws(() => new SettingsStore({ file }).update({ engine: { ...ENGINE_DEFAULTS, engine: "gpt" as any } }), /engine/);
   new SettingsStore({ file }).update({ engine: null });
   assert.equal(new SettingsStore({ file }).get().engine, null);
+});
+
+const DAY = 86_400_000;
+const blocked = (names: string[], since: Record<string, number>) =>
+  mergeSettings(DEFAULTS, { moderation: { blockedAuthors: names, blockedSince: since } });
+
+test("expireBlocked: an author blocked more than 30 days ago goes; a newer or renewed one stays", () => {
+  const now = ar("2026-10-28T10:00");
+  const s = blocked(["@Old", "@new", "@renewed"], { "@old": now - 31 * DAY, "@new": now - 29 * DAY, "@renewed": now - DAY });
+  const next = expireBlocked(s, now);
+  assert.deepEqual(next.moderation.blockedAuthors, ["@new", "@renewed"]);
+  assert.deepEqual(next.moderation.blockedSince, { "@new": now - 29 * DAY, "@renewed": now - DAY });
+  assert.equal(validateSettings(next).ok, true);
+  // Pure: the settings it was given are untouched.
+  assert.deepEqual(s.moderation.blockedAuthors, ["@Old", "@new", "@renewed"]);
+  assert.deepEqual(expireBlocked(next, now), next);
+});
+
+test("blocked authors get a date: now when added or found without one, dropped when removed, never in the future", () => {
+  let t = ar("2026-10-28T10:00");
+  const store = new SettingsStore({ now: () => t });
+  store.update({ moderation: { blockedAuthors: ["@Troll"] } });
+  assert.deepEqual(store.get().moderation.blockedSince, { "@troll": t });
+  const added = t;
+  t += DAY;
+  store.update({ moderation: { blockedAuthors: ["@Troll", "@spam"] } });
+  assert.deepEqual(store.get().moderation.blockedSince, { "@troll": added, "@spam": t });
+  // A renewal resets one author's date; the others keep theirs. A date in the future is brought back to now.
+  t += DAY;
+  store.update({ moderation: { blockedSince: { "@troll": t + 365 * DAY } } });
+  assert.deepEqual(store.get().moderation.blockedSince, { "@troll": t, "@spam": t - DAY });
+  store.update({ moderation: { blockedAuthors: ["@spam"] } });
+  assert.deepEqual(store.get().moderation.blockedSince, { "@spam": t - DAY });
+  assert.throws(() => store.update({ moderation: { blockedSince: { "@spam": "ayer" as any } } }), /blockedSince/);
+
+  // Settings saved before the dates: every blocked author starts its 30 days when the settings load.
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-blocked-")), "settings.json");
+  fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, moderation: { blockedAuthors: ["@viejo"], blockedWords: [] } }));
+  assert.deepEqual(new SettingsStore({ file, now: () => t }).get().moderation.blockedSince, { "@viejo": t });
 });

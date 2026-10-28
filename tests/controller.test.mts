@@ -356,6 +356,28 @@ test("every round goes to storage with its security events; the reply cap and pr
   }
 });
 
+test("the daily job drops the authors blocked more than 30 days ago and not renewed (C1)", async () => {
+  const { Storage } = await import("../controller/storage.ts");
+  const storage = Storage.open(":memory:");
+  const now = Date.now();
+  const settings = new SettingsStore({ now: () => now });
+  settings.update({ moderation: { blockedAuthors: ["@viejo", "@renovado"], blockedSince: { "@viejo": now - 31 * 86_400_000, "@renovado": now - 31 * 86_400_000 } } });
+  settings.update({ moderation: { blockedSince: { "@renovado": now } } }); // "Renovar 30 días"
+  const chat = new SimulatedChat();
+  const lines: string[] = [];
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: (l) => lines.push(l), settings, storage });
+  try {
+    await settle();
+    assert.deepEqual(settings.get().moderation.blockedAuthors, ["@renovado"]);
+    assert.deepEqual(settings.get().moderation.blockedSince, { "@renovado": now });
+    // The log says how many, never who.
+    assert.ok(lines.some((l) => l.includes('"blockedExpired":1')));
+    assert.ok(!lines.some((l) => l.includes("@viejo")));
+  } finally {
+    controller.close();
+  }
+});
+
 test("the controller's log lines carry no chat text, authors, names or the bot's reply (C3)", async () => {
   const chat = new SimulatedChat();
   const lines: string[] = [];

@@ -212,6 +212,36 @@
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
+    renderBlocked(s.moderation);
+  }
+  // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
+  const BLOCK_DAYS = 30;
+  function renderBlocked(m) {
+    const since = m.blockedSince || {};
+    const left = (name) => {
+      const at = since[name.toLowerCase()];
+      return Math.max(0, Math.ceil(BLOCK_DAYS - (Date.now() - (at ?? Date.now())) / 86_400_000));
+    };
+    ui.table($("blocked-expiry"), {
+      caption: "Usuarios bloqueados y días que les quedan",
+      columns: [
+        { label: "Usuario", value: (name) => name, nowrap: true },
+        { label: "Quedan", value: (name) => `${n(left(name))} ${left(name) === 1 ? "día" : "días"}`, num: true, nowrap: true },
+        { label: "", value: (name) => {
+          const b = el("button", "btn", "Renovar 30 días");
+          b.type = "button";
+          b.addEventListener("click", () => renewBlock(name));
+          return b;
+        } },
+      ],
+      rows: m.blockedAuthors,
+      empty: "Nadie bloqueado.",
+    });
+  }
+  async function renewBlock(name) {
+    if (!window.confirm(`¿Bloquear a ${name} 30 días más, desde hoy?`)) return;
+    const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
+    if (res && res.settings) ui.toast("Bloqueo renovado");
   }
   // Rondas: the normal interval, the shortest one, adapting to the traffic, early rounds and the hourly cap
   // (null: automatic, 3600 / the shortest interval).

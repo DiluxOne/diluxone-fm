@@ -21,7 +21,9 @@ export type Settings = {
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
   screenMessages: ScreenMessages;
-  moderation: { blockedAuthors: string[]; blockedWords: string[] };
+  // blockedSince: when each blocked author (lowercased) was blocked or last renewed, in ms. A block lasts
+  // BLOCK_DAYS: the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
+  moderation: { blockedAuthors: string[]; blockedSince: Record<string, number>; blockedWords: string[] };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
   // "Lo entendió mal": cases an admin marks in Registros, with the chat text (no author). Opt-in, kept `days` at
@@ -69,6 +71,7 @@ const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
 const AUTHOR_MAX = 60;
+export const BLOCK_DAYS = 30;
 
 export const DEFAULTS: Settings = Object.freeze({
   version: 1,
@@ -80,7 +83,7 @@ export const DEFAULTS: Settings = Object.freeze({
   rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 300 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
-  moderation: { blockedAuthors: [], blockedWords: [] },
+  moderation: { blockedAuthors: [], blockedSince: {}, blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
@@ -104,7 +107,12 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.rounds) Object.assign(out.rounds, p.rounds);
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
-  if (p.moderation) Object.assign(out.moderation, p.moderation);
+  if (p.moderation) {
+    // The dates merge name by name, so a renewal sends only the author it renews.
+    const { blockedSince, ...moderation } = p.moderation;
+    Object.assign(out.moderation, moderation);
+    if (blockedSince) out.moderation.blockedSince = { ...out.moderation.blockedSince, ...blockedSince };
+  }
   if (p.retention) Object.assign(out.retention, p.retention);
   if (p.review) Object.assign(out.review, p.review);
   if (p.storage) Object.assign(out.storage, p.storage);
@@ -161,6 +169,13 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   errors.push(...validateScreenMessages(s.screenMessages));
   const m = s.moderation || {};
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
+  const since = m.blockedSince;
+  if (
+    !since || typeof since !== "object" || Array.isArray(since) || Object.keys(since).length > BLOCKED_MAX ||
+    !Object.entries(since).every(([name, at]) => name.length <= AUTHOR_MAX && typeof at === "number" && Number.isFinite(at) && at >= 0)
+  ) {
+    errors.push(`moderation.blockedSince: a date in ms for each blocked name`);
+  }
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
   const keep = s.retention || {};
   for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
@@ -196,11 +211,37 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   return errors.length ? { ok: false, errors } : { ok: true, settings: s as Settings };
 }
 
+const DAY_MS = 86_400_000;
+
+// ---- blocked authors expire --------------------------------------------------------------------------
+
+// Every blocked author gets a date: now when it has none (just added, or saved before the dates), never later
+// than now (a renewal cannot block for longer); a name no longer blocked loses its date.
+export function stampBlocked(settings: Settings, now: number): Settings {
+  const out = clone(settings);
+  const before = settings.moderation.blockedSince || {};
+  out.moderation.blockedSince = {};
+  for (const name of out.moderation.blockedAuthors) {
+    const key = name.toLowerCase();
+    const at = before[key];
+    // Anything but a number is left for validateSettings to reject.
+    out.moderation.blockedSince[key] = at === undefined ? now : typeof at === "number" ? Math.min(at, now) : at;
+  }
+  return out;
+}
+
+// The daily job: drops every author blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
+export function expireBlocked(settings: Settings, now: number): Settings {
+  const out = stampBlocked(settings, now);
+  const since = out.moderation.blockedSince;
+  out.moderation.blockedAuthors = out.moderation.blockedAuthors.filter((name) => now - since[name.toLowerCase()] <= BLOCK_DAYS * DAY_MS);
+  return stampBlocked(out, now);
+}
+
 // ---- Claude on or off right now ----------------------------------------------------------------------
 
 export type BrainStatus = { on: boolean; reason: "manual" | "override" | "schedule" | "always" | "budget"; until?: number };
 
-const DAY_MS = 86_400_000;
 const AR_OFFSET_MS = 3 * 3_600_000; // Argentina is UTC−3, no daylight saving
 const minutes = (hhmm: string) => (hhmm === "24:00" ? 1440 : Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3)));
 
@@ -236,7 +277,7 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
 
 // ---- the store -----------------------------------------------------------------------------------------
 
-export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void };
+export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void; now?: () => number };
 
 // Round settings from before the adaptive interval (no minSeconds): the interval is brought into 30–600 s, the
 // minimum never above it, and the old default cap of 20 an hour becomes the derived one.
@@ -252,18 +293,24 @@ function olderRounds<T extends SettingsPatch | undefined>(patch: T, base: Settin
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
+  #now: () => number;
 
   constructor(options: SettingsStoreOptions = {}) {
     super();
     this.#file = options.file;
-    const defaults = mergeSettings(DEFAULTS, olderRounds(options.defaults, DEFAULTS));
+    this.#now = options.now || Date.now;
+    const defaults = stampBlocked(mergeSettings(DEFAULTS, olderRounds(options.defaults, DEFAULTS)), this.#now());
     this.#current = defaults;
     if (this.#file && fs.existsSync(this.#file)) {
       try {
         const saved = olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults);
-        const check = validateSettings(mergeSettings(defaults, saved));
-        if (check.ok) this.#current = check.settings;
-        else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
+        const merged = mergeSettings(defaults, saved);
+        const check = validateSettings(stampBlocked(merged, this.#now()));
+        if (check.ok) {
+          this.#current = check.settings;
+          // Authors saved without a date start their days now, and keep that date across restarts.
+          if (JSON.stringify(check.settings.moderation.blockedSince) !== JSON.stringify(merged.moderation.blockedSince)) this.#save();
+        } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
       }
@@ -276,7 +323,7 @@ export class SettingsStore extends EventEmitter {
 
   // Throws with every reason when the result would be invalid; nothing changes then.
   update(patch: SettingsPatch): Settings {
-    const check = validateSettings(mergeSettings(this.#current, patch));
+    const check = validateSettings(stampBlocked(mergeSettings(this.#current, patch), this.#now()));
     if (!check.ok) throw new RangeError(check.errors.join("; "));
     this.#current = check.settings;
     this.#save();

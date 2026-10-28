@@ -168,6 +168,33 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   assert.match(p.$("toasts").textContent, /Moderación guardada/);
 });
 
+test("Moderación: each blocked user shows the days left, and \"Renovar 30 días\" confirms, then resets that user's date (C1)", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  const now = p.window.Date.now(); // the page's clock
+  const s = settings();
+  s.moderation = { blockedAuthors: ["@Ana", "bob"], blockedSince: { "@ana": now - 28 * 86_400_000, bob: now }, blockedWords: [] };
+  p.app.state.settings = s;
+  p.handlers.settings();
+  await p.show("moderacion");
+  const rows = rowsOf(p, "blocked-expiry").map((r) => r.textContent);
+  assert.equal(rows.length, 2);
+  assert.match(rows[0], /@Ana.*2 días.*Renovar 30 días/);
+  assert.match(rows[1], /bob.*30 días/);
+  let asked = "";
+  p.window.confirm = (q) => ((asked = q), false);
+  p.click(p.$("blocked-expiry").querySelector("button"));
+  await settle();
+  assert.match(asked, /@Ana.*30 días/);
+  assert.equal(p.sent("POST", "/api/settings").length, 0); // not confirmed: nothing sent
+  p.window.confirm = () => true;
+  p.click(p.$("blocked-expiry").querySelector("button"));
+  await settle();
+  const body = lastBody(p, "/api/settings");
+  assert.deepEqual(Object.keys(body.moderation.blockedSince), ["@ana"]);
+  assert.ok(Math.abs(body.moderation.blockedSince["@ana"] - now) < 60_000);
+  assert.match(p.$("toasts").textContent, /Bloqueo renovado/);
+});
+
 test("Moderación: today's strikes by author, and a read failure", async () => {
   const items = [
     { actor: "luis", type: "harm", at: 5 }, { actor: "luis", type: "abuse", at: 9 }, { actor: "luis", type: "auto_block", at: 10 },

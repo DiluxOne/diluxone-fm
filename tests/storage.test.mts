@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Storage, MIGRATIONS, parseRange } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { SettingsStore, expireBlocked } from "../controller/settings.ts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "fm-storage-"));
@@ -140,6 +141,16 @@ test("retention prunes what is older than its window and keeps the rest", () => 
   assert.equal(s.auditPage({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.dailyStore().load("2025-01-01"), null);
   assert.ok(s.dailyStore().load("2026-10-24"));
+});
+
+test("retention: a blocked author's handle goes from the settings 30 days after the block unless renewed (C1)", () => {
+  const blockedOn = ar("2026-09-27T10:00:00");
+  const store = new SettingsStore({ file: path.join(tmp(), "settings.json"), now: () => blockedOn });
+  store.update({ moderation: { blockedAuthors: ["@troll"] } });
+  assert.deepEqual(expireBlocked(store.get(), blockedOn + 30 * 86_400_000).moderation.blockedAuthors, ["@troll"]);
+  const after = expireBlocked(store.get(), ar("2026-10-28T10:00:00")); // 31 days later
+  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedWords: [] });
+  assert.ok(!JSON.stringify(after).includes("troll"));
 });
 
 test("after 30 days the request labels derived from the chat go; counts and costs stay for the rounds window", () => {
