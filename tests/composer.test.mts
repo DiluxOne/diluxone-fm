@@ -235,3 +235,22 @@ test("Claude's sheet for a style keeps its tempo and its lead and comp instrumen
   // The profile's 72 is below rock's 76: the range is the intersection.
   assert.deepEqual(style.tempo, [76, 104]);
 });
+
+test("with Claude off, the generator writes the style's sheet: same tempo and instruments (C3)", async () => {
+  const { styleFor } = await import("../controller/artists.ts");
+  const style = styleFor("andres_calamaro", "rock")!;
+  let called = false;
+  const composer = createComposer({ brain: async (input: any) => ((called = true), { ok: true, decision: good(input), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  for (const bpm of [70, 80, 100, 110]) {
+    for (let i = 0; i < 20; i++) {
+      const r = await composer.compose({ genre: "rock", vibe: "night", bpm }, undefined, { claude: false, style: "andres_calamaro" });
+      assert.equal(r.source, "procedural");
+      const played = Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) + (r.sheet.tempo_nudge as number);
+      assert.ok(played >= style.tempo[0] && played <= style.tempo[1], `${bpm}: ${played}`);
+      const ins = r.sheet.instruments as Record<string, string>;
+      assert.ok(style.instruments.lead.includes(ins.lead), ins.lead);
+      assert.ok(style.instruments.comp.includes(ins.comp), ins.comp);
+    }
+  }
+  assert.equal(called, false);
+});

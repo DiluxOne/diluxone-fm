@@ -199,3 +199,20 @@ test("validate with a style: bpm + nudge inside its tempo, lead and comp from it
   assert.equal(sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102 }).tempo_nudge, 4);
   assert.equal(checkSchema(v), true);
 });
+
+test("generate with a style stays in its tempo and its instruments over many seeds (C3)", () => {
+  for (const settings of SETTINGS) {
+    for (let seed = 1; seed <= 60; seed++) {
+      for (const bpm of [76, 90, 104]) {
+        const s = sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm, seed, settings, style: ROCK_STYLE });
+        assert.ok(bpm + s.tempo_nudge >= 76 && bpm + s.tempo_nudge <= 104, `seed ${seed} bpm ${bpm} nudge ${s.tempo_nudge}`);
+        assert.ok(ROCK_STYLE.instruments.lead.includes(s.instruments.lead), s.instruments.lead);
+        assert.ok(ROCK_STYLE.instruments.comp.includes(s.instruments.comp), s.instruments.comp);
+        assert.ok(sheet.PALETTES.rock.bass.includes(s.instruments.bass));
+        assert.deepEqual(sheet.validate(s, { genre: "rock", vibe: "upbeat", bpm, style: ROCK_STYLE }), s);
+      }
+    }
+  }
+  // Without a style, the same seed writes the same sheet as ever.
+  assert.deepEqual(sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100, style: undefined }), sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100 }));
+});

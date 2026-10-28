@@ -186,6 +186,7 @@
     return "Estelita en la orilla";
   }
 
+  // `context.style` (optional): an artist's style; its tempo and lead and comp instruments bound the sheet.
   function generate(context) {
     const { genre, vibe, bpm, minutes } = context;
     const preset = genres.get(genre);
@@ -282,7 +283,7 @@
 
     const palette = preset.instruments;
     const pick = (list) => (rnd() < 0.45 + (1 - settings.creativity) * 0.35 ? list[0] : list[Math.floor(rnd() * list.length)]);
-    const tempo = clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4);
+    const tempo = styleNudge(clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4), context.style, bpm);
 
     return {
       title: makeTitle(vibe, rnd, history),
@@ -291,7 +292,7 @@
       key,
       mode,
       tempo_nudge: tempo === 0 ? 0 : tempo,
-      instruments: { comp: pick(palette.comp), lead: pick(palette.lead), bass: pick(palette.bass) },
+      instruments: { comp: pick(allowed(palette, "comp", context.style)), lead: pick(allowed(palette, "lead", context.style)), bass: pick(palette.bass) },
       motif: makeMotif(preset, settings, rnd),
       sections,
       surprises,
