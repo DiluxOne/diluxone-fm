@@ -94,3 +94,11 @@ test("C2: every page records the keyboard-only result and the screen reader resu
     assert.ok(line(body, "Lector de pantalla"), `[${name}] no "Lector de pantalla" line, or it is empty`);
   }
 });
+
+test("C3: every high finding links to its open issue", () => {
+  const high = [...findings()].filter(([, f]) => f.severity === "high");
+  assert.ok(high.length > 0, "no high finding to check");
+  for (const [id, f] of high) {
+    assert.match(f.issue, /\(https:\/\/github\.com\/DiluxOne\/diluxone-fm\/issues\/\d+\)/, `${id} has no issue link: "${f.issue}"`);
+  }
+});
