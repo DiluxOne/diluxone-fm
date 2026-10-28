@@ -25,6 +25,11 @@ export type Composition = {
   usage?: Usage;
   error?: string;
   usageLimit?: boolean; // Claude's usage limit (a security event)
+  // What wrote it, for the Listening room: the engine and model when Claude did (null for the generator), and the
+  // brief, the composer's input without the previous sheets (no chat text: only the decision and the settings).
+  engine: string | null;
+  model: string | null;
+  brief: Record<string, unknown>;
 };
 export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise<BrainResult>;
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
@@ -66,7 +71,13 @@ export function composerInput(context: MusicContext, settings: MusicSettings, pr
   };
 }
 
-export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number }): Composer {
+// The input as the Listening room keeps it: no previous sheets, no genre rules or palette (they come from the preset).
+export function briefOf(input: ReturnType<typeof composerInput>) {
+  const { genre, vibe, bpm, target_bars, controls, title_hint } = input;
+  return { genre, vibe, bpm, target_bars, controls, ...(title_hint ? { title_hint } : {}) };
+}
+
+export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; engine?: () => string }): Composer {
   const now = deps.now || Date.now;
   const history: unknown[] = [];
   let calls: number[] = [];
@@ -89,24 +100,28 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
+      const input = composerInput(context, settings, history.slice(-3), titleHint);
+      const brief = briefOf(input);
+      const generated = { engine: null, model: null, brief };
       if (settings.composer !== "claude" || capped || options?.claude === false) {
         const sheet = procedural(context, settings);
         remember(sheet);
-        return { sheet, source: "procedural", durationMs: 0, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
+        return { sheet, source: "procedural", durationMs: 0, ...generated, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
       }
       calls.push(started);
-      const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint), settings);
+      const result = await deps.brain(input, settings);
       if (result.ok) {
         const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity });
         if (sheet) {
           remember(sheet);
-          return { sheet, source: "claude", durationMs: result.durationMs, ...(result.usage ? { usage: result.usage } : {}) };
+          const engine = result.usage?.engine || deps.engine?.() || null;
+          return { sheet, source: "claude", durationMs: result.durationMs, engine, model: result.usage?.model || settings.model, brief, ...(result.usage ? { usage: result.usage } : {}) };
         }
       }
       const sheet = procedural(context, settings);
       remember(sheet);
       const error = result.ok ? "invalid sheet from the composer" : result.error;
-      return { sheet, source: "procedural", durationMs: result.durationMs, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
+      return { sheet, source: "procedural", durationMs: result.durationMs, ...generated, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
     },
   };
 }
@@ -122,6 +137,7 @@ export function claudeComposer(
   const brains = new Map<number, Brain>();
   return createComposer({
     settings,
+    engine: () => engine().engine,
     brain: (input, s) => {
       const timeout = s.composerTimeoutSeconds;
       if (!brains.has(timeout)) {

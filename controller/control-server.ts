@@ -9,6 +9,7 @@
 import type { EventEmitter } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
+import { createRequire } from "node:module";
 import path from "node:path";
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
@@ -63,8 +64,32 @@ const USAGE_PUSH_MS = 60_000;
 const PAGE_DIR = "simulator";
 const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+// The Listening room plays sheets in the page with the scene's music engine: these scene files and the samples it
+// loads (scene/samples/samples.js lists them; the engine asks for them as "samples/<file>" next to the page),
+// by exact name, read-only. Nothing else of scene/ is reachable.
+const SCENE_FILES = new Set(["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"]);
+const SAMPLE_FILES = new Set<string>();
+(function collect(v: unknown): void {
+  if (typeof v === "string") {
+    if (v.endsWith(".ogg") && !v.split("/").includes("..")) SAMPLE_FILES.add(v);
+  } else if (v && typeof v === "object") for (const x of Object.values(v)) collect(x);
+})(createRequire(import.meta.url)("../scene/samples/samples.js").FM?.samples);
+TYPES[".ogg"] = "audio/ogg";
+function sceneFile(pathname: string): string | null {
+  if (pathname.startsWith("/scene/") && SCENE_FILES.has(pathname.slice(7))) return path.join(ROOT, "scene", pathname.slice(7));
+  if (!pathname.startsWith("/samples/")) return null;
+  let name = "";
+  try {
+    name = decodeURIComponent(pathname.slice(9));
+  } catch {
+    return null;
+  }
+  return SAMPLE_FILES.has(name) ? path.join(ROOT, "scene/samples", name) : null;
+}
 function staticFile(pathname: string): string | null {
   if (pathname === "/") return path.join(ROOT, PAGE_DIR, "index.html");
+  const scene = sceneFile(pathname);
+  if (scene) return scene;
   const match = ASSET.exec(pathname);
   if (!match) return null;
   const file = path.join(ROOT, PAGE_DIR, match[1]);
@@ -202,7 +227,9 @@ export function startControlServer(o: ControlServerOptions) {
 
     const file = req.method === "GET" ? staticFile(url.pathname) : null;
     if (file) {
-      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": "no-cache" });
+      // The samples never change under the same name: the browser keeps them an hour (a page has ~260 of them).
+      const cache = file.endsWith(".ogg") ? "private, max-age=3600" : "no-cache";
+      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": cache });
       res.end(fs.readFileSync(file));
       return;
     }

@@ -151,6 +151,29 @@ for (const mode of ["production", "development"] as Mode[]) {
         await context.close();
       });
     }
+
+    // The Listening room plays a track that played on air, in the page, with the scene's own engine.
+    test("Sala de escucha opens, lists the tracks and plays one", async ({ browser }) => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+      const page = await context.newPage();
+      const samples: number[] = [];
+      page.on("response", (r) => {
+        if (new URL(r.url()).pathname.startsWith("/samples/")) samples.push(r.status());
+      });
+      await page.goto(`${stack.controlUrl}/#/inicio`);
+      await page.getByRole("navigation", { name: "Secciones" }).getByRole("link", { name: "Sala de escucha" }).click();
+      await expect(page.getByRole("heading", { name: "Sala de escucha" })).toBeVisible();
+      const play = page.getByRole("button", { name: /^Escuchar «/ }).first();
+      await expect(play).toBeVisible();
+      await play.click();
+      await expect(page.locator("#listening-now")).toHaveText(/^Sonando: «/);
+      await expect.poll(() => page.evaluate(() => (window as any).Tone.getContext().state)).toBe("running");
+      await expect.poll(() => samples.length).toBeGreaterThan(0);
+      expect(samples.every((s) => s === 200)).toBe(true);
+      await page.getByRole("button", { name: "■ Parar" }).first().click();
+      await expect(page.locator("#listening-now")).toHaveText("");
+      await context.close();
+    });
   });
 }
 

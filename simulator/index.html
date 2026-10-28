@@ -35,6 +35,7 @@
       <div class="sep" role="separator"></div>
       <a href="#/seguridad" data-page="seguridad">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
       <a href="#/registros" data-page="registros">Registros</a>
+      <a href="#/escucha" data-page="escucha">Sala de escucha</a>
       <a href="#/resumen" data-page="resumen">Resumen</a>
       <a href="#/costos" data-page="costos" class="sub">Costos</a>
       <div class="sep" role="separator"></div>
@@ -343,6 +344,22 @@
         </form>
         <div id="rounds-note" class="muted"></div>
         <div id="rounds-table"></div>
+      </section>
+
+      <!-- Sala de escucha: every track that played, to listen back, see how it was made and rate it -->
+      <section class="page" data-page="escucha" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Sala de escucha</h1>
+            <p class="lead">Cada tema que sonó, lo más nuevo primero: escuchalo acá, mirá cómo se hizo y puntualo de 1 a 5. El compositor toma de referencia los mejor puntuados de cada género y onda, y evita lo de los peores.</p>
+          </div>
+        </div>
+        <div class="card listening-player">
+          <p id="listening-now" class="muted" aria-live="polite"></p>
+          <button id="listening-stop" class="btn sm" type="button" hidden>■ Parar</button>
+        </div>
+        <div id="listening-note" class="muted"></div>
+        <div id="listening-table"></div>
       </section>
 
       <!-- Resumen -->
@@ -709,6 +726,7 @@
   <script src="api.js"></script>
   <script src="admin.js"></script>
   <script src="screen-messages.js"></script>
+  <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="app.js"></script>
   <script src="music-controls.js"></script>

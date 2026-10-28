@@ -10,8 +10,8 @@ import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { summarize, type Request } from "./audience.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
-import { asksSomething, understand } from "./understand.ts";
+import { CLEAR_CONFIDENCE, decide, describe, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tally, type Tie, type Uncovered } from "./decide.ts";
+import { artistById, asksSomething, understand } from "./understand.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
@@ -118,7 +118,7 @@ export type RoundDeps = {
   blocked?: ReadonlySet<string>;
   // When a composer owns the tracks: called when a round changes the genre or the vibe, with the brain's
   // suggested title as a hint. Without it the runner announces the brain's track_title itself.
-  onMusic?: (change: { music: Music; previous: Music; titleHint?: string }) => void;
+  onMusic?: (change: MusicChange) => void;
   policy?: () => RoundPolicy;
   // Each item sent to the brain carries the pre-classifier's reading (default on; the eval turns it off to compare).
   hints?: boolean;
@@ -150,6 +150,33 @@ export type WeatherMessage = {
   moon?: number;
   forced?: boolean;
 };
+
+// A round's new music, for the composer and the Listening room: the round, the artist-style profile most asked
+// for the winning genre (an internal id, never on air) and the vote as counts per value. No authors, no text.
+export type Votes = { genre?: Record<string, number>; vibe?: Record<string, number> };
+export type MusicChange = { music: Music; previous: Music; titleHint?: string; roundId: number; profile: string | null; votes: Votes };
+
+export function votesOf(t: Tally): Votes {
+  const counts = (field: "music.genre" | "music.vibe") => (t[field]?.length ? Object.fromEntries(t[field]!.map((c) => [c.value, c.votes])) : undefined);
+  const genre = counts("music.genre");
+  const vibe = counts("music.vibe");
+  return { ...(genre && { genre }), ...(vibe && { vibe }) };
+}
+
+// The artist profile most asked for (one per author) among those that play the genre; null when none.
+export function profileOf(accepted: ChatMessage[], genre: string): string | null {
+  const counts = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const m of accepted) {
+    const id = understand(m.text).artist;
+    const author = m.author.toLowerCase();
+    if (!id || seen.has(author) || artistById(id)?.genre !== genre) continue;
+    seen.add(author);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  const [best] = [...counts].sort((a, b) => b[1] - a[1]);
+  return best ? best[0] : null;
+}
 
 export type SecurityEvent = { at: number; reason: DropReason; author: string; excerpt: string };
 export const SECURITY_EXCERPT_MAX = 200;
@@ -317,6 +344,7 @@ export class RoundRunner extends EventEmitter {
     const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const counted = tally(asks);
     let outcome = decide(counted, start);
+    let votes = counted;
     const picks = visitsOf(asks);
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
 
@@ -347,7 +375,8 @@ export class RoundRunner extends EventEmitter {
 
     // Clear requests go on air now; what the classifier couldn't read waits for the brain (or its timeout).
     const waits = toBrain.some((m) => (m.confidence ?? 0) < CLEAR_CONFIDENCE);
-    if (!waits) this.#apply(outcome.decision);
+    const why = (genre: string) => ({ roundId: round, profile: profileOf(accepted, genre), votes: votesOf(votes) });
+    if (!waits) this.#apply(outcome.decision, why(outcome.decision.music.genre));
     const result = await this.#ask(input);
     const spent = { round, input, brainMs: result.durationMs, decideMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
     const errors: string[] = [];
@@ -358,7 +387,10 @@ export class RoundRunner extends EventEmitter {
     let rejected = false;
     if (result.ok) {
       const brain = result.decision as BrainAnswer;
-      if (brain.resolved?.length) outcome = decide(withResolved(counted, items, brain.resolved), start);
+      if (brain.resolved?.length) {
+        votes = withResolved(counted, items, brain.resolved);
+        outcome = decide(votes, start);
+      }
       resolved = visitsResolved(items, brain.resolved || []);
       uncovered = uncoveredOf(items, brain.resolved || []);
       brainResolved = brain.resolved || [];
@@ -387,7 +419,7 @@ export class RoundRunner extends EventEmitter {
     if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
-    if (waits || changed) this.#apply(decision);
+    if (waits || changed) this.#apply(decision, why(decision.music.genre));
     else if (decision.screen !== this.#last?.screen && this.#last) {
       this.#last = { ...this.#last, screen: decision.screen };
       this.#deps.broadcast(this.#last);
@@ -493,7 +525,7 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
-  #apply(decision: Decision): void {
+  #apply(decision: Decision, why: Pick<MusicChange, "roundId" | "profile" | "votes">): void {
     const previous = this.music;
     this.scene = decision.scene;
     this.music = decision.music;
@@ -502,7 +534,7 @@ export class RoundRunner extends EventEmitter {
     this.#deps.broadcast(this.#last);
     if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
       this.#musicChangedAt = this.#now();
-      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title });
+      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...why });
     }
   }
 

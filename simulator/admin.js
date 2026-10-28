@@ -1058,6 +1058,7 @@
     pedidos: renderPedidos,
     seguridad: () => loadSecurity(securityPage),
     registros: () => loadRounds(roundsPage),
+    escucha: () => window.FMListening && window.FMListening.load(),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
     costos: () => {
       if (setupCosts.started) loadCosts();
@@ -1098,6 +1099,7 @@
     setupClaude();
     setupScreenAndModeration();
     window.FMScreenMessages.init(app);
+    if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();
     setupRounds();

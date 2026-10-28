@@ -11,7 +11,7 @@ import type { Composer, Composition } from "./composer.ts";
 import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
+import { RoundRunner, type MusicChange, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
@@ -49,6 +49,9 @@ export type ControllerOptions = {
   clock?: Clock;
   log?: (line: string) => void;
 };
+
+// The round behind a track, for the Listening room.
+type TrackWhy = { round: number; profile: string | null; votes: MusicChange["votes"] };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
 const REAL_CLOCK: Clock = {
@@ -226,7 +229,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedWords: current.moderation.blockedWords,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
-      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void (manualMusic || newTrack(change.titleHint)) } : {}),
+      ...(options.composer ? { onMusic: (change: MusicChange) => void (manualMusic || newTrack(change.titleHint, false, { round: change.roundId, profile: change.profile, votes: change.votes })) } : {}),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
@@ -264,7 +267,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let composing = false;
   // Closed: a composition still in flight neither plays nor schedules the next one.
   let closed = false;
-  let again: { hint?: string; asked?: boolean } | null = null;
+  let again: { hint?: string; asked?: boolean; why?: TrackWhy } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
@@ -279,11 +282,27 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (options.composer && !closed) trackTimer = setTimeout(() => void newTrack(), musicSettings().trackMinutes * 60_000);
   }
 
+  // Every track that played goes to the records (the Listening room). A failure there never stops the track: it
+  // is logged by kind only.
+  function recordTrack(composition: Composition, track: { number: number; title: string }, music: { genre: string; vibe: string; bpm: number }, why: TrackWhy | undefined) {
+    if (!options.storage) return;
+    try {
+      options.storage.recordTrack({
+        at: Date.now(), number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, bpm: genres.clampBpm(music.genre, music.bpm),
+        profile: why?.profile ?? null, source: composition.source, engine: composition.engine, model: composition.model, brief: composition.brief,
+        round: why?.round ?? null, votes: why?.votes ?? {}, costUsd: composition.usage?.costUsd ?? 0, sheet: composition.sheet,
+      });
+    } catch (err) {
+      log(JSON.stringify({ trackRecordError: (err as Error).name }));
+    }
+  }
+
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
-  async function newTrack(titleHint?: string, asked = false) {
+  // `why`: the round that asked for it (its number, the profile and the vote counts); none for the timer.
+  async function newTrack(titleHint?: string, asked = false, why?: TrackWhy) {
     if (!options.composer || closed) return;
     if (composing) {
-      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
+      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked), why: why ?? again?.why };
       return;
     }
     composing = true;
@@ -312,6 +331,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
       recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
       if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
+      recordTrack(composition, track, music, why);
       if (options.usage) events.emit("usage", options.usage.today());
       events.emit("composition", { ...composition, number: track.number, at: Date.now() });
     }
@@ -319,7 +339,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (again) {
       const next = again;
       again = null;
-      void newTrack(next.hint, next.asked);
+      void newTrack(next.hint, next.asked, next.why);
     }
   }
   const weather =

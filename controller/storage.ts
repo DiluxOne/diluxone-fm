@@ -1,10 +1,12 @@
 // Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db; /var/lib/diluxone on the
-// VM): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
+// VM): one row per round, the daily summary, security events, the admin audit log and every track that played
+// (with its sheet and rating, for the Listening room and the composer). Rounds and tracks keep numbers and
 // normalized labels only, never chat text or authors; only security events keep an author and an excerpt of the
 // offending text (200 characters at most). The control center's settings stay in their JSON file
 // (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
 // This file holds the rules; the SQL is in controller/store/*.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
@@ -12,8 +14,11 @@ import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, typ
 import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
-import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
+import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
+
+const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+const catalog = createRequire(import.meta.url)("../scene/catalog.js");
 
 export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
@@ -122,6 +127,64 @@ const SKIPPED: Record<string, string> = {
   running: "la ronda anterior seguía en curso",
 };
 
+// A track that played, as the controller reports it (controller/controller.ts newTrack). Only enum values, numbers,
+// the brain-written title and the sheet: nothing from the chat but the vote counts per value.
+export type TrackInput = {
+  at: number;
+  number: number;
+  title: string;
+  genre: string;
+  vibe: string;
+  bpm: number;
+  profile?: string | null; // the artist-style profile id (presets/artists), internal, never on air
+  source: "claude" | "procedural";
+  engine?: string | null;
+  model?: string | null;
+  brief?: Record<string, unknown>; // the composer's input without `previous` and `references`
+  round?: number | null; // the round that asked for it; null for the timer or the autopilot
+  votes?: Record<string, Record<string, number>>; // { genre: { cumbia: 4 }, vibe: { chill: 2 } }
+  costUsd?: number;
+  sheet: Record<string, any>;
+};
+// A track as the Listening room reads it. `style` is the sheet's musical summary.
+export type TrackRow = {
+  id: number; at: number; time: string; day: string; number: number; title: string; genre: string; vibe: string; bpm: number;
+  profile: string | null; source: "claude" | "procedural"; engine: string | null; model: string | null; brief: Record<string, unknown>;
+  round: number | null; votes: Record<string, Record<string, number>>; costUsd: number;
+  style: { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
+  rating: number | null; ratedAt: number | null;
+};
+const ENGINES = ["claude-code", "api"];
+const PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,59}$/;
+const VOTE_VALUES: Record<string, string[]> = { genre: catalog.GENRES, vibe: catalog.VIBES, bpm: ["up", "down"] };
+const BRIEF_NUMBERS = ["bpm", "target_bars"];
+const CONTROLS = ["creativity", "repetition", "complexity", "surprises"];
+const TITLE_MAX = 80;
+
+// The vote as counts per known value only.
+function cleanVotes(v: unknown): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const [field, values] of Object.entries(VOTE_VALUES)) {
+    const counts = (v as any)?.[field];
+    if (!counts || typeof counts !== "object") continue;
+    const kept = Object.fromEntries(Object.entries(counts).filter(([k, n]) => values.includes(k) && Number.isFinite(n) && (n as number) > 0).map(([k, n]) => [k, Math.round(n as number)]));
+    if (Object.keys(kept).length) out[field] = kept;
+  }
+  return out;
+}
+
+// The brief: the genre and vibe, numbers, the creative controls and the title hint without handles.
+function cleanBrief(b: any): Record<string, unknown> {
+  if (!b || typeof b !== "object") return {};
+  const out: Record<string, unknown> = {};
+  if (catalog.GENRES.includes(b.genre)) out.genre = b.genre;
+  if (catalog.VIBES.includes(b.vibe)) out.vibe = b.vibe;
+  for (const k of BRIEF_NUMBERS) if (Number.isFinite(b[k])) out[k] = b[k];
+  if (b.controls && typeof b.controls === "object") out.controls = Object.fromEntries(CONTROLS.filter((k) => Number.isFinite(b.controls[k])).map((k) => [k, b.controls[k]]));
+  if (typeof b.title_hint === "string" && stripHandles(b.title_hint)) out.title_hint = stripHandles(b.title_hint).slice(0, TITLE_MAX);
+  return out;
+}
+
 export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };
 export type AuditRow = { id: number; at: number; time: string; actor: string; action: string; target: string | null; ip: string | null; details: Record<string, unknown> };
 export type Backup = { file: string; at: number; bytes: number };
@@ -155,6 +218,7 @@ export class Storage {
   #uncovered: UncoveredRepo;
   #backlog: BacklogRepo;
   #reviews: ReviewsRepo;
+  #tracks: TracksRepo;
   #lastBackup: Backup | null = null;
 
   private constructor(file: string, db: Db) {
@@ -168,6 +232,7 @@ export class Storage {
     this.#uncovered = new UncoveredRepo(db);
     this.#backlog = new BacklogRepo(db);
     this.#reviews = new ReviewsRepo(db);
+    this.#tracks = new TracksRepo(db);
   }
 
   static open(file: string): Storage {
@@ -433,6 +498,56 @@ export class Storage {
       .join("\n");
   }
 
+  // ---- tracks: the Listening room (Administración > Sala de escucha) --------------------------------------
+
+  recordTrack(t: TrackInput): number {
+    if (!catalog.GENRES.includes(t.genre) || !catalog.VIBES.includes(t.vibe)) throw new RangeError("genre and vibe: one of the catalog's");
+    return this.#tracks.insert({
+      at: t.at,
+      day: argentinaDate(t.at),
+      number: Math.max(0, Math.round(num(t.number))),
+      title: stripHandles(String(t.title || "")).slice(0, TITLE_MAX) || "—",
+      genre: t.genre,
+      vibe: t.vibe,
+      bpm: Math.round(num(t.bpm)),
+      profile: typeof t.profile === "string" && PROFILE_ID.test(t.profile) ? t.profile : null,
+      source: t.source === "claude" ? "claude" : "procedural",
+      engine: t.engine && ENGINES.includes(t.engine) ? t.engine : null,
+      model: typeof t.model === "string" && t.model ? t.model.slice(0, 80) : null,
+      brief: json(cleanBrief(t.brief)),
+      round: Number.isInteger(t.round) ? (t.round as number) : null,
+      votes: json(cleanVotes(t.votes)),
+      costUsd: num(t.costUsd),
+      sheet: json(t.sheet),
+    });
+  }
+
+  #trackRow(r: any): TrackRow {
+    const { title: _t, motif: _m, ...style } = sheets.summary(JSON.parse(r.sheet));
+    return {
+      id: r.id, at: r.at, time: argentinaTime(r.at), day: r.day, number: r.number, title: r.title, genre: r.genre, vibe: r.vibe, bpm: r.bpm,
+      profile: r.profile, source: r.source, engine: r.engine, model: r.model, brief: parse(r.brief), round: r.round, votes: parse(r.votes),
+      costUsd: r.cost_usd, style, rating: r.rating, ratedAt: r.rated_at,
+    };
+  }
+
+  // Every track that played, newest first.
+  tracks(q: { page?: number | string; pageSize?: number | string }): { page: number; pageSize: number; total: number; items: TrackRow[] } {
+    const { page, pageSize, offset } = paging(q);
+    return { page, pageSize, total: this.#tracks.count(), items: this.#tracks.page({ limit: pageSize, offset }).map((r) => this.#trackRow(r)) };
+  }
+
+  track(id: number): TrackRow | null {
+    const row = this.#tracks.get(id);
+    return row ? this.#trackRow(row) : null;
+  }
+
+  // The sheet as it played, for the Listening room's player.
+  trackSheet(id: number): Record<string, unknown> | null {
+    const row = this.#tracks.get(id);
+    return row ? JSON.parse(row.sheet) : null;
+  }
+
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
@@ -441,7 +556,7 @@ export class Storage {
   prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
-      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
+      rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)) + this.#tracks.deleteBefore(cutoff(retention.roundsDays)),
       security: this.security.deleteBefore(cutoff(retention.securityDays)),
       audit: this.#audit.deleteBefore(cutoff(retention.auditDays)),
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),

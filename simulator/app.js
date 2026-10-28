@@ -6,10 +6,10 @@
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $ } = ui;
-  const PAGES = ["inicio", "monitor", "claude", "pantalla", "mensajes", "moderacion", "pedidos", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  const PAGES = ["inicio", "monitor", "claude", "pantalla", "mensajes", "moderacion", "pedidos", "seguridad", "registros", "escucha", "resumen", "costos", "configuracion"];
   const LAB = "laboratorio";
   const REPORTS_KEPT = 30; // the recent rounds as they happened (with what each message was read as), in memory only
-  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", escucha: "Sala de escucha", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
   const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, pace: null, reports: [] };

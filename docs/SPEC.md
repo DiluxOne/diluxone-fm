@@ -310,6 +310,7 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
   - **Registros:** the round history with date and outcome filters, pagination, and a drawer with the grouped requests, the filtered counts and what Claude decided (what Claude received and the bot's reply are never kept: they carry chat text and names).
+  - **Sala de escucha:** every track that played, newest first, paginated. Each row plays its sheet in the page itself with the scene's own music engine (a click starts the audio; "Parar" stops it), and shows the style (the sheet's summary: key, mode, progression, instruments), genre, vibe and bpm, the artist-style profile (an internal key, never on air), the composer's engine and model (or the procedural generator), its cost, the brief the composer got, the date and the round (or "temporizador"), and the vote as counts per value. Text goes in with `textContent`.
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
   - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
@@ -317,9 +318,9 @@ Distinct authors are counted in memory and only the count is written, so after a
 
 Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
-**Data:** Seguridad, Registros, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
+**Data:** Seguridad, Registros, Sala de escucha, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
 
-`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); for the Sala de escucha's player, a fixed list of the scene's music engine files (`/scene/vendor/Tone.js`, `genre-data.js`, `genres.js`, `catalog.js`, `sheet.js`, `samples/samples.js`, `instruments.js`, `multisample.js`, `music.js`) and the sample files `scene/samples/samples.js` lists (`/samples/<file>`), by exact name. Nothing else in the repo is reachable.
 
 The Laboratorio, in detail:
 
@@ -346,6 +347,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
 | `uncovered_requests` | Argentina day × kind × name | requests for an artist, song or style we don't have (named by the brain, `uncovered` in the round report): kind, name, what played instead, count, first/last time and up to 2 example texts without @handles. **No authors.** Deleted after 30 days (chat-derived) |
 | `understanding_reviews` | case an admin marked "Lo entendió mal" | the message text (@handles stripped, 200 characters at most), what the pre-classifier and the brain read, what it should have been (the golden dataset's `expect`, known values only) and a note. **No author.** Only while `settings.review.enabled` (off by default) and pruned after `review.days` (1–30) |
+| `tracks` | track that played | time, Argentina day, track number, title (@handles stripped), genre, vibe, bpm, the artist-style profile id (internal, never on air), source (`claude` or `procedural`), engine and model (null for the generator), the brief (the composer's input without the previous sheets: genre, vibe, bpm, target bars, controls, title hint), the round that asked for it (null for the timer), the vote as counts per known value only (`{ genre: { cumbia: 4 }, vibe: { chill: 2 } }`), cost, the validated sheet, and the rating (1–5 or null) with when it was rated. **No chat text, authors or handles.** Kept like the rounds (`retention.roundsDays`) |
 | `catalog_backlog` | name × kind | what an admin promoted from the uncovered requests: the name, its kind, the total count at promotion and a status (`pendiente`, `investigando`, `agregado`). Kept: generic knowledge, no user data |
 
 **Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
@@ -409,6 +411,13 @@ GET /api/rounds/:id → RoundRecord (404 if missing)
                   screen, chatReply: null, input: null,       // never kept: they carry chat text and handles
                   decision: { scene, music, screen, trackTitle? } | null,
                   groups: [{ label, votes, applied }], errors: [string] }
+
+GET /api/tracks?page&pageSize   (the Sala de escucha, newest first)
+→ { page, pageSize, total, items: TrackRow[] }
+  TrackRow = { id, at, time, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round,
+               votes: { genre?: { <value>: n }, vibe?: { <value>: n } }, costUsd,
+               style: { key, mode, progression, grooves, instruments }, rating, ratedAt }
+GET /api/tracks/:id/sheet → the sheet as it played (404 if missing)
 
 GET /api/stats?from&to|month   (+ /api/stats.csv: one row per day, the numeric fields)
 → { from, to, days: [DayStats & { security: { total, bySeverity, byType } }], totals, top: [{ label, votes }] }

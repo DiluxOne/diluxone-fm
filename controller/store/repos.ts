@@ -301,3 +301,48 @@ export class ReviewsRepo {
     return this.#db.prepare("DELETE FROM understanding_reviews WHERE at < ?").run(ms).changes;
   }
 }
+
+export type TrackInsert = {
+  at: number; day: string; number: number; title: string; genre: string; vibe: string; bpm: number; profile: string | null;
+  source: "claude" | "procedural"; engine: string | null; model: string | null; brief: string; round: number | null; votes: string; costUsd: number; sheet: string;
+};
+
+export class TracksRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(t: TrackInsert): number {
+    return Number(
+      this.#db
+        .prepare(
+          `INSERT INTO tracks (at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, votes, cost_usd, sheet)
+           VALUES (@at, @day, @number, @title, @genre, @vibe, @bpm, @profile, @source, @engine, @model, @brief, @round, @votes, @costUsd, @sheet)`,
+        )
+        .run(t).lastInsertRowid,
+    );
+  }
+  count(): number {
+    return (this.#db.prepare("SELECT COUNT(*) AS n FROM tracks").get() as { n: number }).n;
+  }
+  // Newest first, without the sheet (the player asks for it by id).
+  page(s: Slice): any[] {
+    return this.#db.prepare("SELECT * FROM tracks ORDER BY at DESC, id DESC LIMIT ? OFFSET ?").all(s.limit, s.offset);
+  }
+  get(id: number): any {
+    return this.#db.prepare("SELECT * FROM tracks WHERE id = ?").get(id);
+  }
+  rate(id: number, rating: number | null, at: number): boolean {
+    return this.#db.prepare("UPDATE tracks SET rating = ?, rated_at = ? WHERE id = ?").run(rating, rating === null ? null : at, id).changes > 0;
+  }
+  // The best-rated (rating >= best, highest and newest first) and worst-rated (rating <= worst, lowest and newest
+  // first) sheets of one genre and vibe.
+  rated(genre: string, vibe: string, o: { best: number; worst: number; limit: number }): { best: any[]; worst: any[] } {
+    const pick = (where: string, order: string, rating: number) =>
+      this.#db.prepare(`SELECT bpm, sheet, rating FROM tracks WHERE genre = ? AND vibe = ? AND ${where} ORDER BY ${order} LIMIT ?`).all(genre, vibe, rating, o.limit);
+    return { best: pick("rating >= ?", "rating DESC, at DESC, id DESC", o.best), worst: pick("rating <= ?", "rating ASC, at DESC, id DESC", o.worst) };
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM tracks WHERE at < ?").run(ms).changes;
+  }
+}

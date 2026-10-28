@@ -13,6 +13,11 @@
    * @typedef {{ id: number, at: number, time: string, type: string, label: string, severity: "info" | "warn" | "high",
    *   actor: string | null, message: string, excerpt: string | null, details: unknown }} SecurityEvent
    * @typedef {{ from: string, to: string, items: any[], total: number, page: number, pageSize: number }} Page
+   * @typedef {{ id: number, at: number, time: string, number: number, title: string, genre: string, vibe: string, bpm: number,
+   *   profile: string | null, source: "claude" | "procedural", engine: string | null, model: string | null,
+   *   brief: Record<string, unknown>, round: number | null, votes: Record<string, Record<string, number>>, costUsd: number,
+   *   style: { key: string, mode: string, progression: string, grooves: number[], instruments: Record<string, string> },
+   *   rating: number | null, ratedAt: number | null }} TrackRow
    * @typedef {{ from: string, to: string, days: any[], totals: Record<string, any>, top: { label: string, votes: number }[] }} Stats
    * @typedef {{ date: string, claude: { rounds_usd: number, composer_usd: number, equivalent_usd: number,
    *   limit_warnings: number, calls: { rounds: number, composer: number },
@@ -91,6 +96,10 @@
     /** @returns {Promise<{ items: ReviewCase[] }>} "Lo entendió mal" */
     reviews: () => get("/api/review"),
     reviewsJsonl: () => "/api/review.jsonl",
+    /** @returns {Promise<{ items: TrackRow[], total: number, page: number, pageSize: number }>} the Listening room, newest first */
+    tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
+    /** @returns {Promise<object>} the sheet as it played */
+    trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
     addReview: (item) => post("/api/review", item),
     deleteReview: (id) => post("/api/review/delete", { id }),
   };
