@@ -346,6 +346,15 @@ test("a leash never stretches past its length, over seeds 1 to 20", () => {
   for (const r of stress()) assert.ok(r.longest <= 1.9, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
+test("a taut leash never moves the dog back against its heading", () => {
+  let taut = 0;
+  for (const r of [...leashes(), ...stress()]) {
+    taut += r.taut;
+    assert.ok(r.back <= 1e-6, `seed ${r.seed}: a dog on a taut leash went ${r.back.toFixed(3)} m back`);
+  }
+  assert.ok(taut > 1000, `frames on a taut leash: ${taut}`);
+});
+
 // #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
 test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
   for (const estelita of ["chasing_foam", "sleeping"]) {
