@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "DiluxOne FM · what Claude adds to a round",
-  "description": "The controller decides the round by counting (controller/decide.ts). Claude resolves the items the classifier couldn't read and writes the texts; the merged decision goes through schema/round.schema.json and controller/validation.ts.",
+  "title": "DiluxOne FM · what Claude adds to a pass",
+  "description": "The controller counts the chat live (controller/block.ts, controller/decide.ts); Claude is called once per pass. Claude resolves the items the classifier couldn't read and writes the texts; the merged decision goes through schema/round.schema.json and controller/validation.ts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["resolved", "screen", "chat_reply"],

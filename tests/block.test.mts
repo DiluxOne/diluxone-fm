@@ -136,3 +136,70 @@ test("C1: a valid message reaches the scene's bars within a second; greetings an
   // the music stays on air while the vote runs
   assert.equal(runner.music.genre, "bossa");
 });
+
+// ---- C2: the pass asks Claude only about what was not read -------------------------------------------------
+
+test("C2: a pass sends Claude only the unread messages since the last pass, deduplicated, and its answer joins the count", async () => {
+  const { runner, inputs, sent } = setup((input) => ({
+    ok: true,
+    durationMs: 5,
+    decision: { resolved: [{ id: input.messages.find((m: any) => /verano/.test(m.text)).id, genre: "cumbia" }], screen: "Piden cumbia para el próximo bloque", chat_reply: null },
+  }));
+  let votes = 0;
+  runner.on("vote", () => votes++);
+  runner.receive(msg("@a", "pongan cumbia"));
+  runner.receive(msg("@b", "ponele algo que me haga acordar al verano"));
+  runner.receive(msg("@c", "ponele algo que me haga acordar al verano!!"));
+  runner.receive(msg("@d", "más olas"));
+  const report = await runner.runPass();
+  assert.equal(report.kind, "pass");
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].pass, 1);
+  assert.equal(inputs[0].round, undefined);
+  const unread = inputs[0].messages;
+  assert.equal(unread.length, 1, "the clear ones never go, the same one twice goes once");
+  assert.equal(unread[0].authors, 2);
+  assert.deepEqual(inputs[0].decided.block_vote["music.genre"].asked, [{ what: "cumbia", votes: 1 }]);
+  // the resolution counts for both senders, one vote each
+  assert.deepEqual(runner.tally.tally()["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 3]]);
+  assert.ok(votes >= 2, "the bars update with the resolutions");
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "Piden cumbia para el próximo bloque");
+  // nothing unread in the next pass: no call at all
+  runner.receive(msg("@e", "más olas"));
+  const quiet = await runner.runPass();
+  assert.equal(inputs.length, 1);
+  assert.equal(quiet.brainMs, undefined);
+  assert.equal(quiet.round, 2);
+  // and an empty pass is skipped
+  assert.equal((await runner.runPass()).skipped, "no-requests");
+});
+
+test("C2: the unread batch of a crowd is capped at 50 items", async () => {
+  const { runner, inputs } = setup();
+  for (let i = 0; i < 80; i++) runner.receive(msg(`@p${i}`, `ponele algo raro número ${i} xq ${"z".repeat(i % 7)}`));
+  await runner.runPass();
+  assert.ok(inputs[0].messages.length <= 50);
+  assert.equal(inputs[0].audience.authors, 80);
+});
+
+test("C2: a failed or late brain leaves the count and the template; a question is still answered", async () => {
+  const { runner, replies, inputs } = setup(() => ({ ok: false, error: "timeout", usageLimit: false, durationMs: 20_000 }));
+  runner.receive(msg("@a", "qué se puede pedir?"));
+  runner.receive(msg("@b", "más olas"));
+  const report = await runner.runPass();
+  assert.equal(inputs.length, 1);
+  assert.ok(report.fallback);
+  assert.deepEqual(report.errors, ["timeout"]);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /Podés pedir/);
+});
+
+test("C2: with Claude off the pass makes no call and the counting still applies", async () => {
+  const { runner, inputs } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
+  runner.receive(msg("@a", "ponele algo que me haga acordar al verano"));
+  runner.receive(msg("@b", "más olas"));
+  runner.receive(msg("@c", "más olas porfa"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0);
+  assert.equal(runner.scene.waves, 0.8);
+});

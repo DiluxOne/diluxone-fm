@@ -111,7 +111,8 @@ const current = (field: Field, s: State): string => {
   return String((s[group] as Record<string, unknown>)[key]);
 };
 
-export function decide(t: Tally, s: State): Outcome {
+// `fields`: the parameters this decision may change (a pass: the scene; a block's close: the music).
+export function decide(t: Tally, s: State, fields: readonly Field[] = FIELDS): Outcome {
   const ties: Tie[] = [];
   const held: Held[] = [];
   const realTime: RealTime[] = [];
@@ -120,7 +121,7 @@ export function decide(t: Tally, s: State): Outcome {
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
-  for (const field of FIELDS) {
+  for (const field of fields) {
     const list = t[field];
     if (!list?.length) continue;
     const [first, second] = list;
