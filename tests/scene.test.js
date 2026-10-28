@@ -106,9 +106,12 @@ test("track and status", () => {
 });
 
 test("next round countdown", () => {
-  assert.deepEqual(messages.validate({ type: "next_round", seconds: 30 }), { type: "next_round", seconds: 30 });
-  assert.equal(messages.validate({ type: "next_round", seconds: 0 }), null);
-  assert.equal(messages.validate({ type: "next_round", seconds: "30" }), null);
+  assert.deepEqual(messages.validate({ type: "next_pass", seconds: 30 }), { type: "next_pass", seconds: 30 });
+  assert.equal(messages.validate({ type: "next_pass", seconds: 0 }), null);
+  assert.equal(messages.validate({ type: "next_pass", seconds: "30" }), null);
+  assert.equal(messages.validate({ type: "next_round", seconds: 30 }), null);
+  assert.deepEqual(messages.validate({ type: "block", endsAt: 2000, closesAt: 1000 }), { type: "block", endsAt: 2000, closesAt: 1000 });
+  assert.equal(messages.validate({ type: "block", endsAt: 1000, closesAt: 2000 }), null);
 });
 
 test("Argentina time is UTC−3", () => {

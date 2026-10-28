@@ -168,7 +168,6 @@
       applyExternal(m);
       overlay.round(m.screen);
       mirror({ round: String(m.round) });
-      overlay.nextRound(Date.now() + catalog.ROUND_SECONDS * 1000);
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
     } else if (m.type === "track") {
@@ -203,8 +202,10 @@
       mirror({ visit: `${m.kind}:${m.name}` });
     } else if (m.type === "vote") {
       vote.render(m);
-    } else if (m.type === "next_round") {
-      overlay.nextRound(Date.now() + m.seconds * 1000);
+    } else if (m.type === "next_pass") {
+      mirror({ nextPass: String(m.seconds) });
+    } else if (m.type === "block") {
+      overlay.block(m.endsAt);
     } else if (m.type === "dev") {
       onDev(m);
     }

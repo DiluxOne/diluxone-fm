@@ -160,9 +160,15 @@
       }
       return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt, open: m.open };
     },
-    next_round(m) {
+    // When Claude reads the chat next (a pass).
+    next_pass(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
-      return { type: "next_round", seconds: m.seconds };
+      return { type: "next_pass", seconds: m.seconds };
+    },
+    // The block on air: when its music ends and when its vote closes.
+    block(m) {
+      if (!isInt(m.endsAt, 0, Number.MAX_SAFE_INTEGER) || !isInt(m.closesAt, 0, m.endsAt)) return null;
+      return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
     },
   };
 

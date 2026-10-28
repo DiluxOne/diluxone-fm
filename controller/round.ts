@@ -63,7 +63,8 @@ export type SceneMessage =
   | { type: "messages"; items: ScreenMessage[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
-  | { type: "next_round"; seconds: number }
+  | { type: "next_pass"; seconds: number }
+  | { type: "block"; endsAt: number; closesAt: number }
   | VoteMessage
   | { type: "track_sheet"; number: number; sheet: unknown }
   | WeatherMessage
@@ -350,8 +351,15 @@ export class RoundRunner extends EventEmitter {
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
     };
 
-    // No call when there is nothing to resolve, or with Claude off: the counting and the template go on.
-    const result = policy.brainOn && toBrain.length ? await this.#ask(input) : null;
+    // Claude off: no call and no reply (the scene runs on its own); the count still moves the waves and Estelita.
+    if (!policy.brainOn) {
+      this.scene = outcome.decision.scene;
+      this.tally.clear(SCENE_FIELDS);
+      this.emit("vote");
+      return this.#report({ ...base, round: pass, decideMs, skipped: "brain-off" });
+    }
+    // No call when there is nothing to resolve: the counting and the template go on.
+    const result = toBrain.length ? await this.#ask(input) : null;
     const spent = { round: pass, input, decideMs, ...(result && { brainMs: result.durationMs }), ...(result?.usage && { usage: result.usage }), ...(result?.ok && result.normalized && { normalized: result.normalized }) };
     const errors: string[] = [];
     let texts: Pick<Decision, "screen" | "chat_reply" | "on_screen"> | null = null;
@@ -447,7 +455,8 @@ export class RoundRunner extends EventEmitter {
 
   // A block starts with its music (decided at the last close, or the hour's for the first one); its vote opens.
   startBlock(music: Music): void {
-    if (music.genre !== this.music.genre || music.vibe !== this.music.vibe) this.#musicChangedAt = this.#now();
+    // The first block's music is the hour's, not a change the chat made: no hold starts with it.
+    if (this.#blockStarted && (music.genre !== this.music.genre || music.vibe !== this.music.vibe)) this.#musicChangedAt = this.#now();
     this.music = { ...music };
     this.#voteOpen = true;
     this.#blockStarted = true;

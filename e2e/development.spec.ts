@@ -70,12 +70,13 @@ test("a round with chat messages leaves no chat text, author or reply in the con
 test("brain down by hand: three failures hand over to the autopilot and back", async () => {
   await stack.post("/api/brain-down", { down: true });
   for (let i = 0; i < 3; i++) {
-    await stack.chat([{ author: `@t${i}`, text: "más olas" }]);
+    // Only what the classifier could not read goes to Claude.
+    await stack.chat([{ author: `@t${i}`, text: "ponele algo que me haga acordar al verano" }]);
     expect((await stack.round()).errors).toEqual(["simulated failure"]);
   }
   await expect(stage()).toHaveAttribute("data-mode", "autopilot");
   await stack.post("/api/brain-down", { down: false });
-  await stack.chat([{ author: "@t9", text: "que duerma estelita" }]);
+  await stack.chat([{ author: "@t9", text: "hermosa la radio, gracias!" }]);
   await stack.round();
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 });

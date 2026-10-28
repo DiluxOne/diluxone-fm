@@ -28,14 +28,46 @@ function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
   });
 }
 const settle = () => new Promise((r) => setTimeout(r, 80));
-// The countdown the scene gets is the seconds left until the next round: on a loaded machine a second may
+// The countdown the scene gets is the seconds left until the next pass: on a loaded machine a second may
 // already have passed when it is computed.
-const countdown = (messages: any[]) => messages.filter((m) => m.type === "next_round").at(-1);
+const countdown = (messages: any[]) => messages.filter((m) => m.type === "next_pass").at(-1);
 function assertFullCountdown(messages: any[], seconds: number) {
   const last = countdown(messages);
-  assert.equal(last?.type, "next_round");
+  assert.equal(last?.type, "next_pass");
   assert.ok(last.seconds <= seconds && last.seconds >= seconds - 2, `a full countdown of ${seconds} s, got ${last.seconds}`);
 }
+
+// A fake clock for the pass and block timers: advance() runs every timer due, in order.
+function fakeClock(start = Date.now()) {
+  let now = start;
+  let timers: { at: number; fn: () => void; id: number }[] = [];
+  let ids = 0;
+  const clock = {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => {
+      const t = { at: now + ms, fn, id: ++ids };
+      timers.push(t);
+      return t.id;
+    },
+    clearTimeout: (id: unknown) => {
+      timers = timers.filter((t) => t.id !== id);
+    },
+  };
+  const advance = (ms: number) => {
+    const until = now + ms;
+    for (;;) {
+      const due = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
+      if (!due) break;
+      timers = timers.filter((t) => t !== due);
+      now = due.at;
+      due.fn();
+    }
+    now = until;
+  };
+  return { clock, advance };
+}
+// A short block for the tests: 10 minutes, a pass every 5, the vote closing 1 minute before the end.
+const SHORT = { blockMinutes: 10, passMinutes: 5, closeMinutes: 1 };
 
 test("dev controls: weather override, round settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
@@ -55,13 +87,10 @@ test("dev controls: weather override, round settings and messages to the scene",
     await settle();
     assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado", forced: true });
 
-    const before = controller.nextAt();
     controller.configure({ roundSeconds: 60, maxPerHour: 60 });
     await settle();
     assert.equal(controller.settings().roundSeconds, 60);
     assert.equal(controller.settings().maxPerHour, 60);
-    assert.ok(controller.nextAt() > before);
-    assertFullCountdown(scene.messages, 60);
 
     assert.throws(() => controller.configure({ roundSeconds: 1 }));
     assert.throws(() => controller.configure({ maxPerHour: 0 }));
@@ -122,10 +151,10 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     assert.deepEqual(controller.runner.scene, initial.scene);
     assert.deepEqual(controller.runner.music, initial.music);
     assert.equal(controller.runner.mode, "normal");
-    // The scene hears it: a reset command, the fresh state and a full countdown.
+    // The scene hears it: a reset command, the fresh state and a full countdown to the next pass.
     assert.ok(scene.messages.some((m) => m.type === "dev" && m.command === "reset"));
     assert.deepEqual(scene.messages.filter((m) => m.type === "status").at(-1), { type: "status", mode: "normal" });
-    assertFullCountdown(scene.messages, 120);
+    assertFullCountdown(scene.messages, 300);
 
     // Counting starts over: the next round is round 1 again and the bot replies.
     fail = false;
@@ -161,7 +190,8 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
       chat_reply: null,
     },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  const { clock, advance } = fakeClock();
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock, blocks: () => SHORT });
   try {
     await settle();
     assert.equal(asked.length, 1, "a sheet for the first track");
@@ -175,13 +205,14 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
     assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
 
     chat.post("@a", "pongan cumbia");
-    controller.runNow();
-    await settle();
+    chat.post("@b", "cumbia porfa");
+    advance(9 * 60_000); // the block's vote closes: the next block's first track is composed now
     await settle();
     assert.equal(asked.length, 2);
     assert.equal(asked[1].genre, "cumbia");
-    // "pongan cumbia" is read clearly: it goes on air before Claude writes a title, so the composer names it
     assert.equal(asked[1].hint, undefined);
+    advance(60_000); // the block ends: the cumbia goes on air with its sheet
+    await settle();
     const sheets = scene.messages.filter((m) => m.type === "track_sheet");
     assert.equal(sheets.at(-1).sheet.genre, "cumbia");
     assert.equal(sheets.at(-1).number, first.number + 1);
@@ -210,12 +241,14 @@ test("a round asked as an artist's style gives the composer that profile's trait
   const inputs: any[] = [];
   const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
   const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena rock", chat_reply: null } });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  const { clock, advance } = fakeClock();
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock, blocks: () => SHORT });
   try {
     await settle();
     assert.equal(inputs.length, 0, "nobody in the chat yet: the generator wrote the first track");
     chat.post("@a", "algo tipo Calamaro");
-    controller.runNow();
+    chat.post("@b", "algo tipo Calamaro porfa");
+    advance(10 * 60_000);
     await settle();
     await settle();
     assert.equal(controller.music().genre, "rock");
@@ -283,11 +316,7 @@ test("control center settings apply live: Claude off, overrides, round length an
     assert.equal(today.skippedOff, 1);
     assert.equal(today.outputTokens, 300);
 
-    // The round length from the settings restarts the countdown.
-    settings.update({ rounds: { roundSeconds: 90 } });
-    await settle();
-    assert.equal(controller.settings().roundSeconds, 90);
-    assertFullCountdown(scene.messages, 90);
+    assertFullCountdown(scene.messages, 300);
     scene.close();
   } finally {
     controller.close();
@@ -415,4 +444,92 @@ test("without YouTube the reply is not sent and its text is not logged (C3)", ()
   new PendingYouTubeChat((l) => lines.push(l)).send("Gracias Rulo, subimos las olas.");
   assert.equal(lines.length, 1);
   assert.ok(!lines[0].includes("Rulo"));
+});
+
+test("C5: the vote closes 5 min before the block ends, the next track is composed then and starts at the boundary", async () => {
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const chat = new SimulatedChat();
+  const asked: { at: number; genre: string; claude?: boolean }[] = [];
+  const { clock, advance } = fakeClock();
+  const composer = {
+    history: () => [],
+    compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => {
+      asked.push({ at: clock.now(), genre: ctx.genre, claude: o?.claude });
+      return { sheet: { title: `Tema de ${ctx.genre}`, genre: ctx.genre, vibe: ctx.vibe }, source: "claude" as const, durationMs: 1 };
+    },
+  };
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock });
+  try {
+    const scene = await listen(PORTS[0]);
+    await settle();
+    const start = clock.now();
+    const first = controller.pace().block;
+    assert.equal(first.endsAt - start, 30 * 60_000);
+    assert.equal(first.closesAt - start, 25 * 60_000);
+    assert.deepEqual(scene.messages.find((m) => m.type === "block"), { type: "block", endsAt: first.endsAt, closesAt: first.closesAt });
+    const onAir = controller.music().genre;
+    const wanted = onAir === "cumbia" ? "jazz" : "cumbia";
+    for (const a of ["@a", "@b", "@c"]) chat.post(a, wanted === "cumbia" ? "pongan cumbia" : "pongan jazz");
+    asked.length = 0;
+    advance(25 * 60_000 - 1);
+    await settle();
+    assert.equal(asked.filter((x) => x.genre === wanted).length, 0, "nothing composed for it before the close");
+    assert.equal(controller.music().genre, onAir);
+    advance(1); // the close
+    await settle();
+    const atClose = asked.find((x) => x.genre === wanted);
+    assert.equal(atClose?.at, start + 25 * 60_000, "composed at the close, Claude allowed: a block was voted");
+    assert.equal(atClose?.claude, true);
+    assert.equal(controller.music().genre, onAir, "the music stays until the block ends");
+    assert.equal(controller.pace().block.open, false);
+    const sheetsBefore = scene.messages.filter((m) => m.type === "track_sheet").length;
+    advance(5 * 60_000); // the boundary
+    await settle();
+    assert.equal(controller.music().genre, wanted);
+    const sheets = scene.messages.filter((m) => m.type === "track_sheet");
+    assert.equal(sheets.length, sheetsBefore + 1, "the composed sheet starts right at the boundary");
+    assert.equal(sheets.at(-1).sheet.genre, wanted);
+    assert.equal(asked.filter((x) => x.genre === wanted).length, 1, "no second composition at the boundary");
+    const round = scene.messages.filter((m) => m.type === "round").at(-1);
+    assert.equal(round.music.genre, wanted);
+    const next = controller.pace().block;
+    assert.equal(next.startedAt, start + 30 * 60_000);
+    assert.equal(next.open, true);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
+
+test("C5: a composer still busy at the boundary leaves the generator's sheet on air, and its late sheet is dropped", async () => {
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const chat = new SimulatedChat();
+  const { clock, advance } = fakeClock();
+  let release: () => void = () => {};
+  const calls: any[] = [];
+  const composer = {
+    history: () => [],
+    compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => {
+      calls.push({ genre: ctx.genre, claude: o?.claude });
+      if (o?.claude !== false && calls.length > 1) await new Promise<void>((r) => (release = r));
+      return { sheet: { title: o?.claude === false ? "Del generador" : "De Claude", genre: ctx.genre, vibe: ctx.vibe }, source: o?.claude === false ? ("procedural" as const) : ("claude" as const), durationMs: 1 };
+    },
+  };
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock, blocks: () => SHORT });
+  try {
+    const scene = await listen(PORTS[1]);
+    await settle();
+    advance(9 * 60_000); // the close: Claude starts on the next track and takes its time
+    await settle();
+    advance(60_000); // the boundary
+    await settle();
+    const sheets = scene.messages.filter((m) => m.type === "track_sheet");
+    assert.equal(sheets.at(-1).sheet.title, "Del generador");
+    release();
+    await settle();
+    assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.title, "Del generador", "the late sheet never plays");
+    scene.close();
+  } finally {
+    controller.close();
+  }
 });

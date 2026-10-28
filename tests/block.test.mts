@@ -194,12 +194,13 @@ test("C2: a failed or late brain leaves the count and the template; a question i
   assert.match(replies[0], /Podés pedir/);
 });
 
-test("C2: with Claude off the pass makes no call and the counting still applies", async () => {
+test("C2: with Claude off the pass makes no call and no reply, and the counting still applies", async () => {
   const { runner, inputs } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
   runner.receive(msg("@a", "ponele algo que me haga acordar al verano"));
   runner.receive(msg("@b", "más olas"));
   runner.receive(msg("@c", "más olas porfa"));
-  await runner.runPass();
+  const report = await runner.runPass();
+  assert.equal(report.skipped, "brain-off");
   assert.equal(inputs.length, 0);
   assert.equal(runner.scene.waves, 0.8);
 });

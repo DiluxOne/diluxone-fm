@@ -253,6 +253,12 @@ const control = startControlServer({
         json(200, crowd.stats());
         return true;
 
+      case "POST /api/block-now":
+        // The block's vote closes and the next block starts now (its music by count), for the lab and the E2E.
+        await controller.endBlockNow();
+        json(200, { ok: true });
+        return true;
+
       case "POST /api/reset":
         // "Empezar transmisión nueva": everything back to a fresh stream; the settings are kept.
         crowd.clear();

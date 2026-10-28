@@ -108,21 +108,23 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.ok(await until(() => reloaded.playing?.genre === "reggae", PATIENCE), "a reloaded scene plays the reggae sheet");
     reloaded.close();
 
-    // A round that wins cumbia does not move the music a mano, nor compose for it.
+    // A pass that counts cumbia does not move the music a mano, nor compose for it.
     const before = asked.length;
     chat.post("@a", "cumbia!");
     const roundsBefore = reports.length;
     controller.runNow();
-    assert.ok(await until(() => reports.length > roundsBefore, PATIENCE), "the round ran");
+    assert.ok(await until(() => reports.length > roundsBefore, PATIENCE), "the pass ran");
     assert.equal(asked.length, before);
     controller.composeNow();
     assert.ok(await until(() => asked.length > before, PATIENCE));
     assert.equal(asked.at(-1).genre, "reggae");
 
-    // Back to automatic: the round's cumbia, composed and played.
+    // Back to automatic: the block's music, composed and played (the cumbia waits for the block's close).
     controller.setManualMusic({ auto: true });
-    assert.equal(controller.music().manual, false);
-    assert.ok(await until(() => scene.playing?.genre === "cumbia", PATIENCE), "back to the round's cumbia");
+    const block = controller.music();
+    assert.equal(block.manual, false);
+    assert.equal(block.genre, controller.runner.music.genre);
+    if (block.genre !== "reggae" || block.vibe !== "night") assert.ok(await until(() => scene.playing?.genre === block.genre && scene.playing?.vibe === block.vibe, PATIENCE), "back to the block's music");
     assert.equal(scene.messages.filter((m) => m.type === "dev").at(-1).auto, true);
   } finally {
     scene.close();
