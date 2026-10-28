@@ -555,3 +555,33 @@ test("Monitor: without a scene to show the page says so; unknown pages are harml
   await p.show("mensajes");
   await p.show("nada");
 });
+
+// The whole page in production, as the browser runs it: the shell (app.js), Administración and the Sala de escucha.
+test("C5: Sala de escucha is an Administración page, there in production, with nothing of the Laboratorio", async () => {
+  const track = { id: 3, at: Date.now(), number: 3, title: "La marea sin apuro", genre: "cumbia", vibe: "chill", bpm: 90, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, votes: {}, costUsd: 0, style: { key: "C", mode: "major", progression: "C F G", grooves: [0], instruments: { comp: "piano" } }, rating: 4, ratedAt: 1 };
+  const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true }, pace: { seconds: 60 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] } };
+  const p = openSimulator({
+    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js"],
+    hash: "#/escucha",
+    routes: { "GET /api/config": config, "GET /api/tracks": { items: [track], total: 1, page: 1, pageSize: 20 }, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },
+  });
+  p.window.requestAnimationFrame = (fn) => fn();
+  p.load("app.js");
+  await settle();
+  const link = p.document.querySelector('#sidebar a[href="#/escucha"]');
+  assert.ok(link, "a link in the Administración sidebar");
+  assert.equal(link.textContent, "Sala de escucha");
+  assert.equal(link.getAttribute("aria-current"), "page");
+  const page = p.document.querySelector('#content > .page[data-page="escucha"]');
+  assert.ok(page.closest("#admin"), "inside Administración");
+  assert.equal(page.hidden, false);
+  assert.equal(p.document.title, "Sala de escucha · DiluxOne FM (producción)");
+  assert.equal(p.$("lab"), null, "no Laboratorio in production");
+  assert.equal(p.$("view-switch").hidden, true);
+  assert.equal(p.window.FMLab, undefined);
+  assert.equal(p.sent("GET", "/api/tracks").length, 1);
+  assert.match(page.textContent, /La marea sin apuro/);
+  // Only what the page needs: listening, rating; no emulation or scene commands.
+  assert.equal(page.querySelector("[data-lab], .tools, iframe"), null);
+  assert.equal(p.calls.some((c) => c.url.startsWith("/api/dev")), false);
+});

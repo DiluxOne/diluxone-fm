@@ -197,3 +197,56 @@ test("emergency local access: only with FM_ALLOW_LOCAL, only straight from loopb
     open.close();
   }
 });
+
+test("C5 production: the Sala de escucha's routes and files go through the guard; rating needs CSRF and is audited", async () => {
+  const p = await production();
+  try {
+    const { createRequire } = await import("node:module");
+    const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+    const id = p.storage.recordTrack({ at: NOW, number: 1, title: "La marea", genre: "cumbia", vibe: "chill", bpm: 90, source: "procedural", sheet: sheets.generate({ genre: "cumbia", vibe: "chill", bpm: 90, minutes: 3, seed: 1 }) });
+    const outside = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
+    const rateBody = JSON.stringify({ id, rating: 5 });
+    const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
+    // Without a valid Access token nothing is reachable: the list, the sheet, the rating, the engine's files.
+    for (const [method, path] of [["GET", "/api/tracks"], ["GET", `/api/tracks/${id}/sheet`], ["POST", "/api/tracks/rate"], ["GET", "/scene/music.js"], ["GET", "/samples/piano/C2.ogg"]]) {
+      const r = await p.request(method, path, { ...outside, "content-type": "application/json", origin: "https://fm.example.com" }, method === "POST" ? rateBody : undefined);
+      assert.equal(r.status, 403, `${method} ${path}`);
+    }
+    const forged = await p.request("POST", "/api/tracks/rate", { ...outside, "cf-access-jwt-assertion": `${p.jwt["cf-access-jwt-assertion"].slice(0, -4)}AAAA`, "content-type": "application/json" }, rateBody);
+    assert.equal(forged.status, 403);
+    // With it, the list and the sheet.
+    const list = await p.request("GET", "/api/tracks", p.jwt);
+    assert.equal(list.status, 200);
+    assert.equal(JSON.parse(list.body).items[0].id, id);
+    assert.equal((await p.request("GET", `/api/tracks/${id}/sheet`, p.jwt)).status, 200);
+    // The engine's files, by exact name only: nothing else of scene/ or the repo.
+    const engine = await p.request("GET", "/scene/music.js", p.jwt);
+    assert.equal(engine.status, 200);
+    assert.match(String(engine.headers["content-type"]), /javascript/);
+    assert.match(String(engine.headers["content-security-policy"]), /script-src 'self'/);
+    const sample = await p.request("GET", "/samples/piano/C2.ogg", p.jwt);
+    assert.equal(sample.status, 200);
+    assert.equal(sample.headers["content-type"], "audio/ogg");
+    assert.equal((await p.request("GET", "/samples/kits/studio/kick/1-1.ogg", p.jwt)).status, 200);
+    for (const path of ["/scene/main.js", "/scene/index.html", "/scene/../package.json", "/scene/%2e%2e/package.json", "/scene/vendor/Tone.LICENSE.md", "/samples/LICENSES.md", "/samples/INVENTORY.json", "/samples/../sheet.js", "/samples/%E0%A4%A", "/samples/piano/nope.ogg"]) {
+      assert.equal((await p.request("GET", path, p.jwt)).status, 404, path);
+    }
+    // Rating: CSRF-checked like every change (another origin, a form post), then audited with the email.
+    const crossSite = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, rateBody);
+    assert.equal(crossSite.status, 403);
+    const form = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/x-www-form-urlencoded", origin: "https://fm.example.com" }, "id=1&rating=5");
+    assert.equal(form.status, 415);
+    assert.equal(p.storage.track(id)!.rating, null);
+    assert.ok(p.storage.security.page({ type: "csrf_blocked" }, NOW).total >= 1);
+    const rated = await p.request("POST", "/api/tracks/rate", json, rateBody);
+    assert.equal(rated.status, 200);
+    assert.equal(p.storage.track(id)!.rating, 5);
+    const audit = p.storage.auditPage({}, NOW).items.filter((a) => a.action === "track.rate");
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor, "pablo@example.com");
+    assert.equal(audit[0].ip, "203.0.113.5");
+    assert.deepEqual(audit[0].details, { id, from: null, to: 5 });
+  } finally {
+    p.close();
+  }
+});
