@@ -1,6 +1,8 @@
 // Sound effects that sit under the music. Synthesized with Tone.js, so nothing is loaded from the internet.
 // A bark is a short voiced burst: a sawtooth whose pitch jumps up and falls, shaped by two mouth formants,
 // with a breathy noise attack and a little grit. Each voice has its own size (pitch, length, formants).
+// A thunder is a low rumble: brown noise through a low-pass that darkens as it rolls away, louder and longer
+// the stronger the flash.
 (function (root) {
   const FM = (root.FM = root.FM || {});
 
@@ -11,6 +13,8 @@
     big: { pitch: 240, length: 0.22, formants: [600, 1400], grit: 0.55, level: 0.8 },
   };
   const MASTER_DB = -13; // under the music
+  // level ≤ 1 keeps the thunder at or under the bus; the cutoffs stay well under 5 kHz (nothing harsh).
+  const THUNDER = { level: 0.85, cutoff: 900, tail: 250, length: [2.5, 6] };
 
   function create() {
     let out = null;
@@ -57,8 +61,30 @@
           for (const node of [osc, breath, env, breathEnv, grit, f1, f2, air, level, panner]) node.dispose();
         }, (len + 0.6) * 1000);
       },
+
+      // strength 0..1, from the lightning flash (scene/sky-weather.js onThunder).
+      thunder(strength) {
+        const Tone = ready();
+        if (!Tone) return;
+        const k = Math.max(0, Math.min(1, Number(strength) || 0));
+        const now = Tone.now() + 0.01;
+        const len = THUNDER.length[0] + (THUNDER.length[1] - THUNDER.length[0]) * k;
+
+        const level = new Tone.Gain(k * THUNDER.level).connect(out);
+        const filter = new Tone.Filter(THUNDER.cutoff, "lowpass").connect(level);
+        filter.frequency.exponentialRampTo(THUNDER.tail, len, now + 0.2);
+        const env = new Tone.AmplitudeEnvelope({ attack: 0.12, decay: len * 0.35, sustain: 0.4, release: len * 0.6 }).connect(filter);
+        const noise = new Tone.Noise("brown").connect(env);
+
+        noise.start(now);
+        env.triggerAttackRelease(len * 0.4, now);
+        noise.stop(now + len + 0.2);
+        setTimeout(() => {
+          for (const node of [noise, env, filter, level]) node.dispose();
+        }, (len + 0.6) * 1000);
+      },
     };
   }
 
-  FM.sfx = { create, VOICES };
+  FM.sfx = { create, VOICES, THUNDER };
 })(typeof self !== "undefined" ? self : this);

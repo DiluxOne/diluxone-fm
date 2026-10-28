@@ -109,6 +109,9 @@
   const cloudX = CLOUDS.map(([x0]) => x0);
   let cloudDrift = 0.25 + sky.wind * 1.1;
   let cloudClock = null;
+  // The sea's chop follows the wind frame by frame (a few seconds to settle), so a new reading never jumps.
+  let chop = sky.wind;
+  let chopClock = null;
   function setWeather(v) {
     if (!v) return;
     sky.cloud = v.cloud;
@@ -324,6 +327,75 @@
     for (let x = W; x >= 0; x -= 10) ctx.lineTo(x, yb + 5 + waves * 6 + Math.sin(x * 0.03 - t * 0.0008) * 2);
     ctx.closePath();
     ctx.fill();
+
+    drawWind(ctx, P, t, yb, b);
+  }
+
+  // A fixed pseudo-random 0..1 for a whole number, so the wind's marks have stable places without a table.
+  const hash = (n) => {
+    const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return s - Math.floor(s);
+  };
+
+  // The wind on the water: a short chop, whitecaps that swell and fade, and streaks on the breaker's foam. They
+  // start with a moderate breeze (about 12 km/h) and grow to a gale; calm water gets none of them.
+  function drawWind(ctx, P, t, yb, b) {
+    const dt = chopClock === null ? 0 : Math.min(Math.max(t - chopClock, 0), 250);
+    chopClock = t;
+    const target = Math.max(0, Math.min(1, Number(sky.wind) || 0));
+    chop += (target - chop) * Math.min(1, dt / 2500);
+    const amount = smooth(0.2, 0.9, chop);
+    if (amount < 0.01) return;
+    const lean = Math.max(-1, Math.min(1, Number(sky.windX) || 0));
+    const depth = yb - 14 - HORIZON;
+
+    // Chop: short dashes between the horizon and the breaker, longer near the shore, drifting with the wind.
+    const dashes = Math.round(amount * 46);
+    ctx.strokeStyle = rgba(P.foam, 0.12 + 0.28 * amount);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < dashes; i++) {
+      const k = Math.pow(hash(i), 1.4);
+      const y = HORIZON + 6 + k * depth;
+      const len = (3 + k * 14) * (0.6 + 0.4 * amount);
+      const x = ((((hash(i + 50) * W + t * 0.012 * lean * (0.3 + k)) % W) + W) % W);
+      const sway = Math.sin(t * 0.004 + i * 2.3) * (0.5 + k);
+      ctx.moveTo(x, y + sway);
+      ctx.lineTo(x + len, y + sway - 0.6 - k);
+    }
+    ctx.stroke();
+
+    // Whitecaps: each one swells and fades over its life, then comes back somewhere else.
+    const caps = Math.round(amount * 26);
+    ctx.fillStyle = rgba(P.foam, 0.2 + 0.5 * amount);
+    ctx.beginPath();
+    for (let i = 0; i < caps; i++) {
+      const life = t * 0.00045 + hash(i + 100);
+      const cycle = Math.floor(life);
+      const size = Math.sin((life - cycle) * Math.PI);
+      if (size < 0.05) continue;
+      const k = Math.pow(hash(i * 7 + cycle * 13), 1.2);
+      const x = hash(i * 3 + cycle * 17 + 200) * W;
+      const y = HORIZON + 10 + k * (depth - 6);
+      const w = (1.5 + k * 9) * size * (0.6 + 0.4 * amount);
+      ctx.moveTo(x + w, y);
+      ctx.ellipse(x, y, w, w * 0.32, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // Streaks on the breaker's foam, leaning the way the wind blows.
+    const streaks = Math.round(amount * 16);
+    ctx.strokeStyle = rgba(P.foam, (0.2 + 0.4 * amount) * (0.5 + 0.5 * b));
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < streaks; i++) {
+      const x = ((((hash(i + 300) * W + t * 0.02 * lean) % W) + W) % W);
+      const y = yb + 1 + hash(i + 400) * 6;
+      const len = 10 + hash(i + 500) * 22 * amount;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len * (lean >= 0 ? 1 : -1), y - 1.5);
+    }
+    ctx.stroke();
   }
 
   function drawSand(ctx, P, t, waves) {
@@ -541,7 +613,9 @@
 
   FM.beach = {
     W, H, HORIZON, SHORE, DRY, PALETTES,
-    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather, DUNE, heightAt, liftAt, slopeAt,
+    mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather, DUNE, heightAt, liftAt, slopeAt, drawSea,
+    // How rough the sea is with the wind, 0..1 (eased toward the real wind; read-only).
+    chop: () => chop,
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
