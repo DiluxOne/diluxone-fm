@@ -177,3 +177,25 @@ test("folklore motifs stay on the triplet grid: no note starts on the 4th sixtee
     }
   }
 });
+
+// An artist's style (controller/artists.ts styleFor): tempo inside the genre's, lead and comp from the palette.
+const ROCK_STYLE = { tempo: [76, 104], instruments: { lead: ["guitar", "piano"], comp: ["piano", "guitar"] } };
+
+test("validate with a style: bpm + nudge inside its tempo, lead and comp from its instruments (C2)", () => {
+  const raw = { ...sheet.generate({ ...base, genre: "rock", vibe: "night", bpm: 100 }), instruments: { comp: "organ", lead: "sax", bass: "round" }, tempo_nudge: 4 };
+  const v = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102, style: ROCK_STYLE });
+  assert.equal(v.tempo_nudge, 2, "102 + 4 would leave 76–104");
+  assert.deepEqual(v.instruments, { comp: "piano", lead: "guitar", bass: "round" }, "off-style instruments go to the style's first, the bass stays");
+  // In-style choices stay; a nudge already inside stays.
+  const ok = sheet.validate({ ...raw, instruments: { comp: "guitar", lead: "piano", bass: "punch" }, tempo_nudge: -3 }, { genre: "rock", vibe: "night", bpm: 90, style: ROCK_STYLE });
+  assert.deepEqual(ok.instruments, { comp: "guitar", lead: "piano", bass: "punch" });
+  assert.equal(ok.tempo_nudge, -3);
+  // A bpm below the range: the nudge pulls toward it, 4 at most.
+  assert.equal(sheet.validate({ ...raw, tempo_nudge: -2 }, { genre: "rock", vibe: "night", bpm: 70, style: ROCK_STYLE }).tempo_nudge, 4);
+  // A style whose instruments the palette lacks never widens it: the palette as without a style.
+  const none = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 90, style: { tempo: [76, 104], instruments: { lead: ["melodica"], comp: [] } } });
+  assert.deepEqual(none.instruments, sheet.validate(raw, { genre: "rock", vibe: "night" }).instruments);
+  // Without a style nothing changes.
+  assert.equal(sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102 }).tempo_nudge, 4);
+  assert.equal(checkSchema(v), true);
+});

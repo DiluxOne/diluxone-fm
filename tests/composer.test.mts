@@ -215,3 +215,23 @@ test("the composer's input carries the style's traits and descriptor, never who 
   assert.equal(inputs[0].bpm, 104, "the bpm inside the style's tempo");
   for (const a of profiles) assert.deepEqual(namesOwn(a, values(composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, styleFor(a.id, "rock")).style).join(" | ")), [], a.id);
 });
+
+test("Claude's sheet for a style keeps its tempo and its lead and comp instruments (C2)", async () => {
+  const { styleFor } = await import("../controller/artists.ts");
+  const style = styleFor("andres_calamaro", "rock")!;
+  const inputs: any[] = [];
+  const offStyle = (input: any) => ({ ...good(input), instruments: { comp: "drive", lead: "sax", bass: "punch" }, tempo_nudge: 4 });
+  const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: true, decision: offStyle(input), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  for (const bpm of [70, 90, 104, 110]) {
+    const r = await composer.compose({ genre: "rock", vibe: "upbeat", bpm }, undefined, { style: "andres_calamaro" });
+    assert.equal(r.source, "claude");
+    const played = inputs.at(-1).bpm + (r.sheet.tempo_nudge as number);
+    assert.ok(played >= style.tempo[0] && played <= style.tempo[1], `${bpm}: ${played} inside ${style.tempo}`);
+    const sheetIns = r.sheet.instruments as Record<string, string>;
+    assert.ok(style.instruments.lead.includes(sheetIns.lead), sheetIns.lead);
+    assert.ok(style.instruments.comp.includes(sheetIns.comp), sheetIns.comp);
+    assert.equal(sheetIns.bass, "punch", "the bass is the genre's");
+  }
+  // The profile's 72 is below rock's 76: the range is the intersection.
+  assert.deepEqual(style.tempo, [76, 104]);
+});
