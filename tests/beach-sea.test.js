@@ -14,11 +14,11 @@ function beachAt(wind) {
   return beach;
 }
 
-// Draws frames of the sea every `step` ms from `t` for `ms`; returns the time after the last one.
+// Draws frames of the sea every `step` ms from `t` for `ms`; returns the time of the last one.
 function run(beach, t, ms, step = 250) {
   const ctx = fakeContext();
-  for (let end = t + ms; t < end; t += step) beach.drawSea(ctx, beach.PALETTES.day, t, WAVES);
-  return t;
+  for (const end = t + ms; t < end; t += step) beach.drawSea(ctx, beach.PALETTES.day, t, WAVES);
+  return t - step;
 }
 
 // The calls one frame makes, counted by method.
@@ -46,4 +46,30 @@ test("calm water has no whitecaps or chop; the windy sea, with the same waves an
   assert.ok(rough.ellipse > 0, "whitecaps in the wind");
   assert.ok(rough.stroke >= swell + 2, "chop and foam streaks in the wind");
   assert.ok(rough.moveTo > still.moveTo + 10);
+});
+
+test("a change of wind moves the chop gradually, frame by frame, never in one jump", () => {
+  const beach = beachAt(0);
+  let t = run(beach, 1000, 60_000);
+  assert.ok(beach.chop() < 0.01);
+  beach.setWeather({ cloud: 0.2, wind: 1, windX: 0.6 });
+  const ctx = fakeContext();
+  let before = beach.chop();
+  let near = null;
+  for (let elapsed = FRAME; elapsed <= 15_000; elapsed += FRAME) {
+    t += FRAME;
+    beach.drawSea(ctx, beach.PALETTES.day, t, WAVES);
+    const now = beach.chop();
+    assert.ok(now >= before, "it only rises");
+    assert.ok(now - before < 0.02, `a small step (${now - before})`);
+    if (near === null && now > 0.95) near = elapsed;
+    before = now;
+  }
+  assert.ok(near !== null, "it gets there");
+  assert.ok(near > 3000, `only after several seconds (${near} ms)`);
+  // A long stall between frames (a hidden tab) still moves it only a capped step.
+  beach.setWeather({ cloud: 0.2, wind: 0, windX: 0.6 });
+  const high = beach.chop();
+  beach.drawSea(ctx, beach.PALETTES.day, t + 60_000, WAVES);
+  assert.ok(high - beach.chop() <= 0.11);
 });
