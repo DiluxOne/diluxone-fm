@@ -332,7 +332,7 @@ test("no two bodies overlap, leashed dogs and the dog friend at play included", 
 });
 
 // #116: the person keeps the leash's length (slowing, stopping, turning toward the dog); the dog is never pulled back.
-test("a leash never stretches past its length", { todo: "#116: until the person keeps the rope" }, () => {
+test("a leash never stretches past its length", () => {
   const r = leashes()[0];
   assert.equal(r.seed, 8);
   assert.ok(r.longest <= r.max + 0.1, `seed 8: a leash stretched to ${r.longest.toFixed(2)} m`);
