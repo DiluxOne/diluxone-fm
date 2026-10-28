@@ -52,5 +52,27 @@ for (const mode of ["production", "development"] as Mode[]) {
       expect(await page.locator("body").ariaSnapshot()).toContain('navigation "Secciones"');
       await context.close();
     });
+
+    test("C3: Menú opens the menu on its first link, and closing it brings focus back to Menú", async ({ browser }) => {
+      const { context, page } = await home(browser);
+      const menu = page.getByRole("button", { name: "Menú" });
+      const first = page.locator("#sidebar a").first();
+      await menu.click();
+      await expect(first).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await page.keyboard.press("Enter");
+      await expect(first).toBeFocused();
+      await menu.click();
+      await expect(menu).toBeFocused();
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      // Navigating from the menu still takes focus to the page's content.
+      await menu.click();
+      await page.locator("#sidebar a").nth(1).click();
+      await expect(page.locator("#content")).toBeFocused();
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      await context.close();
+    });
   });
 }

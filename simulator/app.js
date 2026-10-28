@@ -82,18 +82,21 @@
   }
 
   // ---- narrow screens: the sidebar slides in ----------------------------------------------------------------
-  function closeMenu() {
+  // Closed, the menu is hidden (styles.css), so focus left inside it goes back to "Menú" when asked.
+  function closeMenu({ restoreFocus = false } = {}) {
+    const wasOpen = $("sidebar").classList.contains("open");
     $("sidebar").classList.remove("open");
     $("menu-toggle").setAttribute("aria-expanded", "false");
+    if (wasOpen && restoreFocus) $("menu-toggle").focus();
   }
   $("menu-toggle").addEventListener("click", () => {
-    const open = !$("sidebar").classList.contains("open");
-    $("sidebar").classList.toggle("open", open);
-    $("menu-toggle").setAttribute("aria-expanded", String(open));
-    if (open) $("sidebar").querySelector("a").focus();
+    if ($("sidebar").classList.contains("open")) return closeMenu({ restoreFocus: true });
+    $("sidebar").classList.add("open");
+    $("menu-toggle").setAttribute("aria-expanded", "true");
+    $("sidebar").querySelector("a").focus();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeMenu();
+    if (e.key === "Escape") closeMenu({ restoreFocus: true });
   });
 
   // ---- environment ---------------------------------------------------------------------------------------
