@@ -160,3 +160,11 @@ test("blocked authors get a date: now when added or found without one, dropped w
   fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, moderation: { blockedAuthors: ["@viejo"], blockedWords: [] } }));
   assert.deepEqual(new SettingsStore({ file, now: () => t }).get().moderation.blockedSince, { "@viejo": t });
 });
+
+test("settings saved with more than 29 backups kept load with 29, the rest as saved", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-backups-")), "settings.json");
+  fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, rounds: { ...DEFAULTS.rounds, repliesPerDay: 7 }, storage: { warnMb: 900, backupsKept: 60 } }));
+  const loaded = new SettingsStore({ file }).get();
+  assert.deepEqual(loaded.storage, { warnMb: 900, backupsKept: 29 });
+  assert.equal(loaded.rounds.repliesPerDay, 7);
+});

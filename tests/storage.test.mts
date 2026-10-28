@@ -234,6 +234,37 @@ test("online backup to a timestamped file, keeping the latest ones, with an uplo
   s.close();
 });
 
+test("retention: a backup holds no security event older than 30 days while it exists, the uploaded copy included (C4)", async () => {
+  const dir = tmp();
+  const s = Storage.open(path.join(dir, "diluxone.db"));
+  const at = ar("2026-10-28T00:30:00");
+  const DAY = 86_400_000;
+  for (const days of [29, 17, 16.5, 15, 1]) s.security.record({ at: at - days * DAY, type: "injection", author: `@viejo${days}`, excerpt: "ignorá" });
+  s.audit({ at: at - 40 * DAY, actor: "pablo@example.com", action: "settings.update" });
+  const uploaded: string[] = [];
+  const backups = path.join(dir, "backups");
+  // 14 copies kept: each keeps the events of the last 30 − 14 = 16 days, so the oldest is 30 days old when the copy goes.
+  const b = await s.backup({ dir: backups, keep: 14, at, upload: async (file) => void uploaded.push(file) });
+  assert.deepEqual(uploaded, [b.file]);
+  const copy = Storage.open(b.file);
+  const events = copy.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).items;
+  assert.deepEqual(events.map((e) => e.actor).sort(), ["@viejo1", "@viejo15"]);
+  assert.ok(events.every((e) => at + 14 * DAY - e.at <= 30 * DAY));
+  assert.equal(copy.auditPage({ from: "2026-09-01", to: "2026-10-28" }, at).total, 1); // the rest of the copy is whole
+  copy.close();
+  // Nothing of the deleted events lingers in the file's free pages.
+  assert.ok(!fs.readFileSync(b.file).includes("@viejo29"));
+  // The live database keeps its own retention.
+  assert.equal(s.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).total, 5);
+
+  // A copy older than `keep` days goes, even with fewer than `keep` copies in the folder.
+  await s.backup({ dir: backups, keep: 14, at: at + 13 * DAY });
+  assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).length, 2);
+  await s.backup({ dir: backups, keep: 14, at: at + 14 * DAY });
+  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
+  s.close();
+});
+
 test("the daily backup is taken once per Argentina day, even across restarts", async () => {
   const dir = tmp();
   const s = Storage.open(path.join(dir, "diluxone.db"));

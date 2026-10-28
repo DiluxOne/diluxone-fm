@@ -66,7 +66,8 @@ export const RANGES = {
 // stats and the audit hold no YouTube user data.
 export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
 export const REVIEW_DAYS = [1, 30] as const;
-export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 90] } as const;
+// A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
+export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
@@ -290,6 +291,13 @@ function olderRounds<T extends SettingsPatch | undefined>(patch: T, base: Settin
   return { ...patch, rounds: { ...r, roundSeconds, minSeconds: Math.min(base.rounds.minSeconds, roundSeconds), ...(maxPerHour !== undefined && { maxPerHour }) } };
 }
 
+// Settings from before backups were capped at 29 copies: more is brought down to 29.
+function olderStorage<T extends SettingsPatch | undefined>(patch: T): T {
+  const kept = patch?.storage?.backupsKept;
+  const max = STORAGE_RANGES.backupsKept[1];
+  return typeof kept === "number" && kept > max ? { ...patch, storage: { ...patch!.storage, backupsKept: max } } : patch;
+}
+
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
@@ -303,7 +311,7 @@ export class SettingsStore extends EventEmitter {
     this.#current = defaults;
     if (this.#file && fs.existsSync(this.#file)) {
       try {
-        const saved = olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults);
+        const saved = olderStorage(olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults));
         const merged = mergeSettings(defaults, saved);
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {

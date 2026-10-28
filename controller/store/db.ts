@@ -159,3 +159,17 @@ export async function backupTo(db: Db, dest: string): Promise<void> {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   await db.backup(dest);
 }
+
+// A backup copy keeps no security event from before `before` (ms): the copy's own journal, the rows deleted,
+// and a full VACUUM so nothing of them lingers in free pages. The rest of the copy stays as it was.
+export function pruneBackupCopy(file: string, before: number): number {
+  const copy = new Database(file);
+  try {
+    copy.pragma("journal_mode = DELETE");
+    const removed = copy.prepare("DELETE FROM security_events WHERE at < ?").run(before).changes;
+    copy.exec("VACUUM");
+    return removed;
+  } finally {
+    copy.close();
+  }
+}

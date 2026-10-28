@@ -112,7 +112,9 @@ test("retention is a setting with sane bounds", () => {
   assert.deepEqual(DEFAULTS.storage, { warnMb: 1500, backupsKept: 14 });
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 10 } })).ok, false);
   assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { backupsKept: 0 } })).ok, false);
-  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 500, backupsKept: 30 } })).ok, true);
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { warnMb: 500, backupsKept: 29 } })).ok, true);
+  // A backup keeps 30 − backupsKept days of security events: at least one.
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { storage: { backupsKept: 30 } })).ok, false);
 });
 
 test("the reply limiter reports the daily cap once per day", async () => {
