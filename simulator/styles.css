@@ -516,3 +516,4 @@ details.card > summary { cursor: pointer; list-style: revert; }
 .track-cell { display: flex; align-items: flex-start; gap: var(--s2); }
 .track-cell .btn { flex: none; }
 .cell-lines { display: flex; flex-direction: column; gap: 2px; }
+.rating { display: flex; flex-wrap: wrap; gap: var(--s1); }

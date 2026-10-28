@@ -146,3 +146,80 @@ test("C1: the controller records the track a round asked for, with its round, pr
     controller.close();
   }
 });
+
+test("C2: a rating is kept in the database file: reopened, it reads back; clearing it works too", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-tracks-"));
+  const file = path.join(dir, "diluxone.db");
+  try {
+    let s = Storage.open(file);
+    const a = s.recordTrack(trackInput());
+    const b = s.recordTrack(trackInput({ number: 8 }));
+    assert.deepEqual(s.rateTrack(a, 4, NOW), { before: null, after: 4 });
+    assert.deepEqual(s.rateTrack(a, 5, NOW + 1000), { before: 4, after: 5 });
+    s.close();
+    s = Storage.open(file); // the stream restarted
+    const t = s.track(a)!;
+    assert.equal(t.rating, 5);
+    assert.equal(t.ratedAt, NOW + 1000);
+    assert.equal(s.track(b)!.rating, null);
+    assert.deepEqual(s.rateTrack(a, null, NOW), { before: 5, after: null });
+    assert.equal(s.track(a)!.rating, null);
+    assert.equal(s.track(a)!.ratedAt, null);
+    assert.equal(s.rateTrack(999, 3), null);
+    s.close();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("C2: bad ratings are refused", () => {
+  const s = Storage.open(":memory:");
+  const id = s.recordTrack(trackInput());
+  for (const bad of [0, 6, 2.5, "3", undefined, NaN, true, {}]) assert.throws(() => s.rateTrack(id, bad), RangeError, String(bad));
+  for (const bad of [0, -1, 1.5, "1", null]) assert.throws(() => s.rateTrack(bad, 3), RangeError, String(bad));
+  assert.equal(s.track(id)!.rating, null);
+});
+
+test("C2: POST /api/tracks/rate rates through the control server and audits who, the track and old and new rating", async () => {
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { startControlServer } = await import("../controller/control-server.ts");
+  const { createAdminGuard } = await import("../controller/admin-guard.ts");
+  const { UsageLog } = await import("../controller/usage.ts");
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", storage });
+  const guard = createAdminGuard({ mode: "development", storage });
+  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => control.server.once("listening", r));
+  const port = (control.server.address() as { port: number }).port;
+  const post = async (body: unknown) => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/tracks/rate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const id = storage.recordTrack(trackInput());
+    const ok = await post({ id, rating: 2 });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.rating, 2);
+    assert.equal(ok.body.id, id);
+    await post({ id, rating: 4 });
+    const audit = storage.auditPage({}, Date.now()).items.filter((a) => a.action === "track.rate");
+    assert.equal(audit.length, 2);
+    assert.equal(audit[0].actor, "dev-local");
+    assert.equal(audit[0].target, String(id));
+    assert.deepEqual(audit[0].details, { id, from: 2, to: 4 });
+    assert.deepEqual(audit[1].details, { id, from: null, to: 2 });
+    for (const bad of [{ id, rating: 9 }, { id, rating: "5" }, { id }, { id: "x", rating: 3 }]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await post({ id: 999, rating: 3 })).status, 404);
+    assert.equal(storage.track(id)!.rating, 4);
+    assert.equal(storage.auditPage({}, Date.now()).items.filter((a) => a.action === "track.rate").length, 2, "refused ratings are not audited");
+  } finally {
+    control.close();
+    controller.close();
+  }
+});

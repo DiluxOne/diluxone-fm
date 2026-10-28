@@ -57,7 +57,7 @@ test("C1: the page lists the tracks newest first with every field and a player p
   assert.match(second.textContent, /Generador procedural/);
   assert.match(second.textContent, /sin ronda \(temporizador\)/);
   const headers = [...p.document.querySelectorAll("#listening-table th")].map((th) => th.textContent);
-  assert.deepEqual(headers, ["Tema", "Música", "Compositor", "Pedido al compositor", "Cuándo", "Votos"]);
+  assert.deepEqual(headers, ["Tema", "Música", "Compositor", "Pedido al compositor", "Cuándo", "Votos", "Puntaje"]);
   assert.equal(p.$("listening-note").textContent, "Lo más nuevo primero.");
 });
 
@@ -129,4 +129,41 @@ test("C1: an error loading the list says so", async () => {
   const p = open({ extra: { "GET /api/tracks": { status: 500, body: { error: "boom" } } } });
   await p.window.FMListening.load(1);
   assert.equal(p.$("listening-note").textContent, "No se pudo cargar: boom");
+});
+
+test("C2: five rating buttons per row; a click saves the rating and reloads; the pressed one clears it", async () => {
+  let items = [track({ rating: 3 }), TIMER];
+  const p = open({
+    extra: {
+      "GET /api/tracks": () => ({ items, total: items.length, page: 1, pageSize: 20 }),
+      "POST /api/tracks/rate": (u, i, body) => {
+        items = items.map((t) => (t.id === body.id ? { ...t, rating: body.rating } : t));
+        return items.find((t) => t.id === body.id);
+      },
+    },
+  });
+  await p.window.FMListening.load(1);
+  const buttons = () => [...rows(p)[0].querySelectorAll("[data-rating]")];
+  assert.deepEqual(buttons().map((b) => b.textContent), ["1", "2", "3", "4", "5"]);
+  assert.deepEqual(buttons().map((b) => b.getAttribute("aria-pressed")), ["false", "false", "true", "false", "false"]);
+  assert.equal(rows(p)[0].querySelector(".rating").getAttribute("aria-label"), "Puntaje de «Cumbia del muelle»");
+  p.click(buttons()[4]);
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/tracks/rate").map((c) => c.body), [{ id: 7, rating: 5 }]);
+  assert.equal(p.sent("GET", "/api/tracks").length, 2, "reloaded");
+  assert.equal(buttons()[4].getAttribute("aria-pressed"), "true");
+  assert.equal(p.document.querySelector("#toasts .toast").textContent, "«Cumbia del muelle»: 5 de 5");
+  p.click(buttons()[4]);
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/tracks/rate").at(-1).body, { id: 7, rating: null });
+  assert.ok(buttons().every((b) => b.getAttribute("aria-pressed") === "false"));
+});
+
+test("C2: a refused rating does not reload the list", async () => {
+  const p = open({ extra: { "POST /api/tracks/rate": { status: 400, body: { error: "rating: an integer from 1 to 5, or null" } } } });
+  await p.window.FMListening.load(1);
+  p.click(rows(p)[0].querySelector("[data-rating='2']"));
+  await settle();
+  assert.equal(p.sent("GET", "/api/tracks").length, 1);
+  assert.match(p.document.querySelector("#toasts .toast").textContent, /No se pudo/);
 });

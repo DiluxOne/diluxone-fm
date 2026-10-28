@@ -310,7 +310,7 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
   - **Registros:** the round history with date and outcome filters, pagination, and a drawer with the grouped requests, the filtered counts and what Claude decided (what Claude received and the bot's reply are never kept: they carry chat text and names).
-  - **Sala de escucha:** every track that played, newest first, paginated. Each row plays its sheet in the page itself with the scene's own music engine (a click starts the audio; "Parar" stops it), and shows the style (the sheet's summary: key, mode, progression, instruments), genre, vibe and bpm, the artist-style profile (an internal key, never on air), the composer's engine and model (or the procedural generator), its cost, the brief the composer got, the date and the round (or "temporizador"), and the vote as counts per value. Text goes in with `textContent`.
+  - **Sala de escucha:** every track that played, newest first, paginated. Each row plays its sheet in the page itself with the scene's own music engine (a click starts the audio; "Parar" stops it), and shows the style (the sheet's summary: key, mode, progression, instruments), genre, vibe and bpm, the artist-style profile (an internal key, never on air), the composer's engine and model (or the procedural generator), its cost, the brief the composer got, the date and the round (or "temporizador"), and the vote as counts per value, with five buttons to rate it from 1 to 5 (pressing the chosen one again clears it). Text goes in with `textContent`.
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
   - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
@@ -418,6 +418,8 @@ GET /api/tracks?page&pageSize   (the Sala de escucha, newest first)
                votes: { genre?: { <value>: n }, vibe?: { <value>: n } }, costUsd,
                style: { key, mode, progression, grooves, instruments }, rating, ratedAt }
 GET /api/tracks/:id/sheet → the sheet as it played (404 if missing)
+POST /api/tracks/rate { id, rating }   (rating: an integer 1–5, or null to clear; anything else 400, no such track 404)
+→ TrackRow; audited as `track.rate` with the actor, the track id and the old and new rating
 
 GET /api/stats?from&to|month   (+ /api/stats.csv: one row per day, the numeric fields)
 → { from, to, days: [DayStats & { security: { total, bySeverity, byType } }], totals, top: [{ label, votes }] }

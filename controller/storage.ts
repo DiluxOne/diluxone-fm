@@ -542,6 +542,17 @@ export class Storage {
     return row ? this.#trackRow(row) : null;
   }
 
+  // An admin's rating, 1 to 5, or null to clear it. Returns the rating before and after, or null when there is no
+  // such track; anything else is a RangeError.
+  rateTrack(id: unknown, rating: unknown, now = Date.now()): { before: number | null; after: number | null } | null {
+    if (!Number.isInteger(id) || (id as number) < 1) throw new RangeError("id: a track id");
+    if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5)) throw new RangeError("rating: an integer from 1 to 5, or null");
+    const row = this.#tracks.get(id as number);
+    if (!row) return null;
+    this.#tracks.rate(id as number, rating as number | null, now);
+    return { before: row.rating, after: rating as number | null };
+  }
+
   // The sheet as it played, for the Listening room's player.
   trackSheet(id: number): Record<string, unknown> | null {
     const row = this.#tracks.get(id);

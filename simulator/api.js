@@ -100,6 +100,8 @@
     tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
     /** @returns {Promise<object>} the sheet as it played */
     trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
+    /** @returns {Promise<TrackRow>} rating: 1 to 5, or null to clear */
+    rateTrack: (id, rating) => post("/api/tracks/rate", { id, rating }),
     addReview: (item) => post("/api/review", item),
     deleteReview: (id) => post("/api/review/delete", { id }),
   };

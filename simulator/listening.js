@@ -2,7 +2,8 @@
 // in the control page, with the scene's own music engine (scene/music.js and the files it needs, served by the
 // control server from a fixed list), and shows how it was made: style, genre, vibe and bpm, the artist-style
 // profile (an internal key, never on air), the composer's engine and model, the brief, the date and the round, the
-// vote as counts and the cost. Text from the server goes in with textContent, never innerHTML.
+// vote as counts and the cost; and five buttons to rate it (the composer leans on the best and avoids the worst).
+// Text from the server goes in with textContent, never innerHTML.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
@@ -128,6 +129,27 @@
     return genre || vibe ? lines(genre, vibe && { text: vibe, muted: true }) : "—";
   }
 
+  // Five buttons, the chosen one pressed; pressing it again clears the rating.
+  function ratingCell(t) {
+    const box = el("div", "rating");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", `Puntaje de «${t.title}»`);
+    for (let n = 1; n <= 5; n++) {
+      const b = ui.button(String(n), () => rate(t, t.rating === n ? null : n), { className: "btn sm", title: t.rating === n ? "Sacar el puntaje" : `Puntuar ${n} de 5` });
+      b.dataset.rating = String(n);
+      b.setAttribute("aria-pressed", String(t.rating === n));
+      box.append(b);
+    }
+    return box;
+  }
+
+  async function rate(t, rating) {
+    const saved = await api.rateTrack(t.id, rating);
+    if (saved.error) return;
+    ui.toast(rating === null ? `Sin puntaje: «${t.title}»` : `«${t.title}»: ${rating} de 5`);
+    await load(page);
+  }
+
   async function load(next = page) {
     page = next;
     let data;
@@ -147,6 +169,7 @@
         { label: "Pedido al compositor", value: briefCell },
         { label: "Cuándo", value: whenCell },
         { label: "Votos", value: votesCell },
+        { label: "Puntaje", value: ratingCell },
       ],
       rows: data.items,
       empty: "Todavía no sonó ningún tema.",
