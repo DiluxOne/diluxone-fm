@@ -121,7 +121,7 @@ test("the controller keeps every call with its engine and billing, and the stop 
   });
   const settings = new SettingsStore({ defaults: { budget: { monthlyUsd: 4, stopAtMonthly: true } } });
   const engine: EngineSettings = engineDefaults({}, "production");
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage, engine: () => engine });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, settings, storage, engine: () => engine });
   try {
     chat.post("@a", "más olas");
     await controller.runner.runRound();
@@ -139,7 +139,7 @@ async function server(mode: "production" | "development") {
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({});
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode, settings, storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode, settings, storage });
   const guard = createAdminGuard({ mode, storage, allowLocal: true });
   const env = { ANTHROPIC_API_KEY: "sk-ant-x" };
   let engine = engineDefaults({}, mode);

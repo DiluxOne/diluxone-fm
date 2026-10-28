@@ -13,10 +13,10 @@ import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
-import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
+import { SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
-import { BLOCK_DEFAULTS, blockTimes, throttle, type BlockSettings, type BlockTimes } from "./block.ts";
+import { blockTimes, throttle, type BlockSettings, type BlockTimes } from "./block.ts";
 import type { Music } from "./validation.ts";
 import type { Storage } from "./storage.ts";
 import { recordSecurityEvent } from "./store/events.ts";
@@ -32,8 +32,6 @@ export type ControllerOptions = {
   sink: ChatSink;
   brain: Brain;
   wsPort: number;
-  roundSeconds: number; // defaults for a store created here; a given store wins
-  maxPerHour: number | null;
   settings?: SettingsStore;
   usage?: UsageLog;
   storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
@@ -61,7 +59,6 @@ const REAL_CLOCK: Clock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-export type RoundSettings = { roundSeconds: number; maxPerHour: number | null };
 // The passes and the block right now, for the control center: when Claude reads the chat next, when the block's
 // vote closes and when its music ends.
 export type PaceInfo = { seconds: number; reason: string; nextAt: number; block: BlockTimes; settings: BlockSettings };
@@ -92,16 +89,15 @@ export type Controller = EventEmitter & {
   // Development only: the dev center holds the music "a mano" (or gives it back with auto). The controller
   // keeps it, composes for it and tells the scene, so the sheet and the scene always agree.
   setManualMusic(change: { auto: true } | { genre?: string; vibe?: string; bpm?: number }): void;
-  configure(settings: Partial<RoundSettings>): void;
-  settings(): RoundSettings;
+  // The block, pass and close lengths: validated, saved and applied live like any other setting.
+  configure(settings: Partial<BlockSettings>): void;
+  settings(): BlockSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
   // weather, and a reset command for the scene. The control center's settings are kept. Development only.
   reset(): void;
   close(): void;
 };
 
-export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
-export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
@@ -139,7 +135,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const devOnly = (what: string) => {
     if (mode !== "development") throw new Error(`${what} is development only; this controller runs in production`);
   };
-  const store = options.settings || new SettingsStore({ defaults: { rounds: { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour } } });
+  const store = options.settings || new SettingsStore();
   let current: Settings = store.get();
   let brain: BrainStatus = brainStatus(current, Date.now());
   // Claude off until this time because the monthly budget was spent (settings.budget.stopAtMonthly).
@@ -147,7 +143,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const budget = options.storage ? new BudgetWatch(options.storage) : null;
   const engine = options.engine || (() => ENGINE_DEFAULTS);
   const clock = options.clock ?? REAL_CLOCK;
-  const blockSettings = options.blocks ?? (() => BLOCK_DEFAULTS);
+  const blockSettings = options.blocks ?? (() => current.blocks);
 
   // Every Claude call (rounds and the composer) is kept for the costs, then the budget is checked.
   function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }) {
@@ -474,6 +470,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
   store.on("change", (next: Settings) => {
     const before = current;
     current = next;
+    // A new pass interval applies from the next pass; a new block length or close from the next block.
+    if (JSON.stringify(next.blocks) !== JSON.stringify(before.blocks)) {
+      if (!running) schedule(lastPassAt);
+      events.emit("pace", paceInfo());
+    }
     checkBrain();
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     events.emit("settings", next);
@@ -579,9 +580,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
     },
     configure(next) {
-      store.update({ rounds: next });
+      store.update({ blocks: next });
     },
-    settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
+    settings: () => ({ ...current.blocks }),
     reset() {
       devOnly("reset");
       manualMusic = null;

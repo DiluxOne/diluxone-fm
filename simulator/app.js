@@ -33,7 +33,7 @@
       const host = location.hostname;
       return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}${where && `&${where}`}`;
     },
-    // The live round pace (controller/pace.ts): "cada 60 s · 38 personas pidiendo por minuto".
+    // The passes and the block (controller/controller.ts paceInfo): "Claude lee el chat cada 5 min · bloques de 30 min…".
     paceLine(p) {
       if (!p) return "";
       return p.reason || `cada ${p.seconds} s`;

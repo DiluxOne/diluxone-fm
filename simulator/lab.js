@@ -120,7 +120,7 @@
     const s = app.state;
     const parts = [];
     if (s.lastReport && s.lastReport.round) parts.push(`Ronda ${s.lastReport.round}`);
-    parts.push(s.running ? "Claude está decidiendo…" : `próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`);
+    parts.push(s.running ? "Claude está leyendo el chat…" : `próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`);
     $("lab-status").textContent = parts.join(" · ");
     $("lab-pace").textContent = app.paceLine(s.pace);
     const badges = $("lab-badges");

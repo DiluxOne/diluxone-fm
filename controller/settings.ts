@@ -15,9 +15,12 @@ export type Settings = {
     schedule: { enabled: boolean; windows: ScheduleWindow[] };
     override: { on: boolean; until: number } | null; // "on until 23:00" or "off until tomorrow 10:00"
   };
-  // roundSeconds is the default interval; with adaptive on, a busy chat shortens it down to minSeconds
-  // (controller/pace.ts). maxPerHour null: the cap is 3600 / the shortest interval.
-  rounds: { roundSeconds: number; minSeconds: number; adaptive: boolean; earlyRound: boolean; maxPerHour: number | null; repliesPerDay: number };
+  // The bot's replies (at most one per pass) and its daily cap.
+  rounds: { repliesPerDay: number };
+  // Minutes (controller/block.ts): a block's length, how often Claude reads the chat (a pass) and how long before
+  // the block's end its music vote closes. A new block length applies from the next block, a new pass interval
+  // from the next pass.
+  blocks: { blockMinutes: number; passMinutes: number; closeMinutes: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
   screenMessages: ScreenMessages;
@@ -43,6 +46,7 @@ export type Settings = {
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
+  blocks?: Partial<Settings["blocks"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   screenMessages?: ScreenMessages;
   moderation?: Partial<Settings["moderation"]>;
@@ -55,11 +59,10 @@ export type SettingsPatch = {
 };
 
 export const RANGES = {
-  roundSeconds: [30, 600],
-  minSeconds: [30, 600],
-  maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
+// Minutes. Besides these: the pass is not longer than the block, and the vote closes before the block starts.
+export const BLOCK_RANGES = { blockMinutes: [10, 120], passMinutes: [1, 30], closeMinutes: [1, 119] } as const;
 // Days. Security events hold YouTube users' handles and text: 30 days at most (YouTube API data rules); rounds,
 // stats and the audit hold no YouTube user data.
 export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
@@ -77,7 +80,8 @@ export const DEFAULTS: Settings = Object.freeze({
     schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] },
     override: null,
   },
-  rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 300 },
+  rounds: { repliesPerDay: 300 },
+  blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
   moderation: { blockedAuthors: [], blockedWords: [] },
@@ -92,6 +96,11 @@ export const DEFAULTS: Settings = Object.freeze({
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
+// Only the keys a section has: an older file's retired ones (the round pace) are left out.
+function assignKnown<T extends object>(target: T, patch: object): void {
+  for (const [key, value] of Object.entries(patch)) if (Object.hasOwn(target, key)) (target as Record<string, unknown>)[key] = value;
+}
+
 // Applies a partial change: each section merges key by key; arrays and the override are replaced whole.
 export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settings {
   const out = clone(base);
@@ -101,7 +110,8 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     Object.assign(out.brain, brain);
     if (schedule) Object.assign(out.brain.schedule, schedule);
   }
-  if (p.rounds) Object.assign(out.rounds, p.rounds);
+  if (p.rounds) assignKnown(out.rounds, p.rounds);
+  if (p.blocks) assignKnown(out.blocks, p.blocks);
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
   if (p.moderation) Object.assign(out.moderation, p.moderation);
@@ -149,13 +159,18 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
 
   const r = s.rounds || {};
   for (const key of Object.keys(RANGES) as (keyof typeof RANGES)[]) {
-    if (key === "maxPerHour" && r[key] === null) continue;
-    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}${key === "maxPerHour" ? ", or null" : ""}`);
+    if (!isInt(r[key], RANGES[key])) errors.push(`rounds.${key}: an integer from ${RANGES[key][0]} to ${RANGES[key][1]}`);
   }
-  if (isInt(r.minSeconds, RANGES.minSeconds) && isInt(r.roundSeconds, RANGES.roundSeconds) && r.minSeconds > r.roundSeconds) {
-    errors.push("rounds.minSeconds: not more than rounds.roundSeconds");
+  const bl = s.blocks || {};
+  for (const key of Object.keys(BLOCK_RANGES) as (keyof typeof BLOCK_RANGES)[]) {
+    if (!isInt(bl[key], BLOCK_RANGES[key])) errors.push(`blocks.${key}: whole minutes from ${BLOCK_RANGES[key][0]} to ${BLOCK_RANGES[key][1]}`);
   }
-  for (const key of ["adaptive", "earlyRound"]) if (!isBool(r[key])) errors.push(`rounds.${key}: true or false`);
+  if (isInt(bl.blockMinutes, BLOCK_RANGES.blockMinutes) && isInt(bl.passMinutes, BLOCK_RANGES.passMinutes) && bl.passMinutes > bl.blockMinutes) {
+    errors.push("blocks.passMinutes: not more than blocks.blockMinutes");
+  }
+  if (isInt(bl.blockMinutes, BLOCK_RANGES.blockMinutes) && isInt(bl.closeMinutes, BLOCK_RANGES.closeMinutes) && bl.closeMinutes >= bl.blockMinutes) {
+    errors.push("blocks.closeMinutes: less than blocks.blockMinutes");
+  }
   const screen = s.onScreen || {};
   for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
   errors.push(...validateScreenMessages(s.screenMessages));
@@ -238,17 +253,6 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
 
 export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void };
 
-// Round settings from before the adaptive interval (no minSeconds): the interval is brought into 30–600 s, the
-// minimum never above it, and the old default cap of 20 an hour becomes the derived one.
-function olderRounds<T extends SettingsPatch | undefined>(patch: T, base: Settings): T {
-  const r = patch?.rounds;
-  if (!r || r.minSeconds !== undefined || r.roundSeconds === undefined) return patch;
-  const [low, high] = RANGES.roundSeconds;
-  const roundSeconds = Math.min(high, Math.max(low, r.roundSeconds));
-  const maxPerHour = r.maxPerHour === 20 ? null : r.maxPerHour;
-  return { ...patch, rounds: { ...r, roundSeconds, minSeconds: Math.min(base.rounds.minSeconds, roundSeconds), ...(maxPerHour !== undefined && { maxPerHour }) } };
-}
-
 export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
@@ -256,11 +260,12 @@ export class SettingsStore extends EventEmitter {
   constructor(options: SettingsStoreOptions = {}) {
     super();
     this.#file = options.file;
-    const defaults = mergeSettings(DEFAULTS, olderRounds(options.defaults, DEFAULTS));
+    const defaults = mergeSettings(DEFAULTS, options.defaults);
     this.#current = defaults;
     if (this.#file && fs.existsSync(this.#file)) {
       try {
-        const saved = olderRounds(JSON.parse(fs.readFileSync(this.#file, "utf8")), defaults);
+        // An older file loads too: retired keys are left out and new sections take their defaults.
+        const saved = JSON.parse(fs.readFileSync(this.#file, "utf8"));
         const check = validateSettings(mergeSettings(defaults, saved));
         if (check.ok) this.#current = check.settings;
         else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);

@@ -19,8 +19,6 @@ test("rejects bad values with a reason", () => {
     const r = validateSettings(mergeSettings(DEFAULTS, patch as any));
     assert.equal(r.ok, false, JSON.stringify(patch));
   };
-  bad({ rounds: { roundSeconds: 1 } });
-  bad({ rounds: { maxPerHour: 0 } });
   bad({ rounds: { repliesPerDay: -1 } });
   bad({ brain: { schedule: { windows: [{ days: [7], from: "10:00", to: "12:00" }] } } });
   bad({ brain: { schedule: { windows: [{ days: [], from: "10:00", to: "12:00" }] } } });
@@ -31,10 +29,53 @@ test("rejects bad values with a reason", () => {
   bad({ moderation: { blockedWords: ["x".repeat(61)] } });
 });
 
+test("C6: blocks, passes and the close have their ranges and cross checks", () => {
+  assert.deepEqual(DEFAULTS.blocks, { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 });
+  const check = (blocks: Record<string, unknown>) => validateSettings(mergeSettings(DEFAULTS, { blocks } as any));
+  for (const blocks of [{ blockMinutes: 10, passMinutes: 1, closeMinutes: 1 }, { blockMinutes: 120, passMinutes: 30, closeMinutes: 119 }, { blockMinutes: 10, passMinutes: 10, closeMinutes: 9 }]) {
+    assert.equal(check(blocks).ok, true, JSON.stringify(blocks));
+  }
+  const errors = (blocks: Record<string, unknown>) => {
+    const r = check(blocks);
+    assert.equal(r.ok, false, JSON.stringify(blocks));
+    return (r as { errors: string[] }).errors.join("; ");
+  };
+  assert.match(errors({ blockMinutes: 9 }), /blocks.blockMinutes: whole minutes from 10 to 120/);
+  assert.match(errors({ blockMinutes: 121 }), /blocks.blockMinutes/);
+  assert.match(errors({ blockMinutes: 30.5 }), /blocks.blockMinutes/);
+  assert.match(errors({ passMinutes: 0 }), /blocks.passMinutes: whole minutes from 1 to 30/);
+  assert.match(errors({ passMinutes: 31 }), /blocks.passMinutes/);
+  assert.match(errors({ closeMinutes: 0 }), /blocks.closeMinutes: whole minutes from 1 to 119/);
+  assert.match(errors({ blockMinutes: 10, passMinutes: 15 }), /blocks.passMinutes: not more than blocks.blockMinutes/);
+  assert.match(errors({ blockMinutes: 10, closeMinutes: 10 }), /blocks.closeMinutes: less than blocks.blockMinutes/);
+  assert.match(errors({ passMinutes: "5" }), /blocks.passMinutes/);
+});
+
+test("C6: an older settings file loads: the round pace is left out and the blocks take their defaults", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-old-"));
+  const file = path.join(dir, "settings.json");
+  const old: any = JSON.parse(JSON.stringify(DEFAULTS));
+  delete old.blocks;
+  old.rounds = { roundSeconds: 120, minSeconds: 60, adaptive: true, earlyRound: false, maxPerHour: null, repliesPerDay: 42 };
+  old.onScreen.dedications = true;
+  fs.writeFileSync(file, JSON.stringify(old));
+  const store = new SettingsStore({ file, log: (line) => assert.fail(line) });
+  const s = store.get();
+  assert.deepEqual(s.rounds, { repliesPerDay: 42 });
+  assert.deepEqual(s.blocks, DEFAULTS.blocks);
+  assert.equal(s.onScreen.dedications, true);
+  // Saving writes the new shape; a patch with a retired key changes nothing else.
+  store.update({ blocks: { blockMinutes: 45 }, rounds: { maxPerHour: 3 } as any });
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(saved.rounds, { repliesPerDay: 42 });
+  assert.equal(saved.blocks.blockMinutes, 45);
+  assert.equal(new SettingsStore({ file }).get().blocks.blockMinutes, 45);
+});
+
 test("a patch only changes what it names", () => {
-  const next = mergeSettings(DEFAULTS, { rounds: { maxPerHour: 60 }, onScreen: { dedications: true } } as any);
-  assert.equal(next.rounds.maxPerHour, 60);
-  assert.equal(next.rounds.roundSeconds, DEFAULTS.rounds.roundSeconds);
+  const next = mergeSettings(DEFAULTS, { blocks: { passMinutes: 10 }, onScreen: { dedications: true } } as any);
+  assert.equal(next.blocks.passMinutes, 10);
+  assert.equal(next.blocks.blockMinutes, DEFAULTS.blocks.blockMinutes);
   assert.equal(next.onScreen.dedications, true);
   assert.equal(next.onScreen.greetings, DEFAULTS.onScreen.greetings);
   assert.deepEqual(next.brain, DEFAULTS.brain);
@@ -92,22 +133,22 @@ test("the store saves to its file, validates and announces changes", () => {
   const file = path.join(dir, "settings.json");
   const store = new SettingsStore({ file });
   const seen: number[] = [];
-  store.on("change", (s) => seen.push(s.rounds.maxPerHour));
-  store.update({ rounds: { maxPerHour: 30 } });
-  assert.deepEqual(seen, [30]);
-  assert.throws(() => store.update({ rounds: { maxPerHour: 0 } }));
-  assert.equal(store.get().rounds.maxPerHour, 30);
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rounds.maxPerHour, 30);
+  store.on("change", (s) => seen.push(s.blocks.passMinutes));
+  store.update({ blocks: { passMinutes: 3 } });
+  assert.deepEqual(seen, [3]);
+  assert.throws(() => store.update({ blocks: { passMinutes: 0 } }));
+  assert.equal(store.get().blocks.passMinutes, 3);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).blocks.passMinutes, 3);
 
   // A new store reads it back; a broken file falls back to the defaults instead of crashing.
-  assert.equal(new SettingsStore({ file }).get().rounds.maxPerHour, 30);
+  assert.equal(new SettingsStore({ file }).get().blocks.passMinutes, 3);
   fs.writeFileSync(file, "{ not json");
   assert.deepEqual(new SettingsStore({ file }).get(), DEFAULTS);
 });
 
 test("a store without a file lives in memory, with its own defaults", () => {
-  const store = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
-  assert.equal(store.get().rounds.roundSeconds, 30);
+  const store = new SettingsStore({ defaults: { blocks: { passMinutes: 2 } } });
+  assert.equal(store.get().blocks.passMinutes, 2);
   store.update({ brain: { enabled: false } });
   assert.equal(store.get().brain.enabled, false);
 });

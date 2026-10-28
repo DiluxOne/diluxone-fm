@@ -219,11 +219,6 @@ export class RoundRunner extends EventEmitter {
     return this.track;
   }
 
-  // Dev center: change the hourly cap while running.
-  setMaxPerHour(n: number): void {
-    this.#deps.maxPerHour = n;
-  }
-
   get mode(): Mode {
     return this.#health.mode;
   }

@@ -73,7 +73,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   });
   // Claude composes even with a quiet chat here (the cost guard has its own test).
   const musicSettings = () => ({ ...MUSIC_DEFAULTS, claudeOnlyWithChat: false });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[0], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development", composer: spying, musicSettings });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const reports: any[] = [];
@@ -134,7 +134,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
 
 test("a sheet that does not fit what plays is dropped, and the controller hears it", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development" });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const ws = new WebSocket(`ws://127.0.0.1:${PORTS[1]}`);
@@ -152,7 +152,7 @@ test("a sheet that does not fit what plays is dropped, and the controller hears 
 
 test("setManualMusic is development only", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {} });
   try {
     assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
   } finally {
@@ -167,7 +167,7 @@ test("cost guard: Claude composes only after a chat message in the last minutes,
     history: () => [],
     compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => (claude.push(Boolean(o?.claude)), { sheet: sheets.generate({ ...ctx, minutes: 4, seed: claude.length }), source: "procedural" as const, durationMs: 0 }),
   };
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
   try {
     assert.ok(await until(() => claude.length === 1, PATIENCE));
     assert.equal(claude[0], false, "nobody in the chat: the generator writes it");

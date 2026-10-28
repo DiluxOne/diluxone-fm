@@ -142,7 +142,7 @@ export function computeCosts(storage: Storage, settings: Settings, billing: Bill
 
 // After every call: alerts at 80% and 100% of the daily and monthly budgets (once per day or month), and, when
 // asked, Claude off until the next month once the monthly budget is spent (the autopilot keeps the radio going).
-// Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
+// Tight: past 80% of either budget (an alert in the control center).
 export class BudgetWatch {
   #storage: Storage;
 

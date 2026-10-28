@@ -58,7 +58,7 @@
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
-    cards.push(healthCard("Próxima ronda", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.paceLine(s.pace), s.lastReport && s.lastReport.round ? `Última: ronda ${s.lastReport.round}.` : "Todavía no hubo rondas."].filter(Boolean).join(" · "), "", "#/registros"));
+    cards.push(healthCard("Próxima pasada", s.running ? "Leyendo el chat…" : ui.countdown(s.nextAt - Date.now()), [app.paceLine(s.pace), s.pace && s.pace.block ? `Música nueva en ${ui.countdown(s.pace.block.endsAt - Date.now())}.` : "", s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     const db = s.storage;
     if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
 
@@ -126,7 +126,7 @@
   }
   function renderMonitorInfo() {
     const s = app.state;
-    $("monitor-status").textContent = s.running ? "· Claude está decidiendo…" : `· próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`;
+    $("monitor-status").textContent = s.running ? "· Claude está leyendo el chat…" : `· próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`;
     const r = s.lastReport;
     const box = $("monitor-round");
     if (!r) {
@@ -207,26 +207,21 @@
       draftWindows = s.brain.schedule.windows.map((w) => ({ ...w, days: [...w.days] }));
       renderWindows();
     }
-    renderRounds(s.rounds);
+    renderBlocks(s.blocks);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
   }
-  // Rondas: the normal interval, the shortest one, adapting to the traffic, early rounds and the hourly cap
-  // (null: automatic, 3600 / the shortest interval).
-  function renderRounds(r) {
-    selectValue("round-seconds", r.roundSeconds);
-    if (r.minSeconds !== undefined) selectValue("min-seconds", r.minSeconds);
-    // The shortest interval can never be longer than the normal one.
-    for (const o of $("min-seconds").options) o.disabled = Number(o.value) > r.roundSeconds;
-    $("rounds-adaptive").checked = r.adaptive !== false;
-    $("rounds-early").checked = r.earlyRound !== false;
-    if (r.maxPerHour === null) $("max-per-hour").value = "auto";
-    else selectValue("max-per-hour", r.maxPerHour);
-    const auto = Math.floor(3600 / (r.minSeconds || r.roundSeconds));
-    $("max-per-hour-note").textContent =
-      r.maxPerHour === null ? `Automático: hasta ${n(auto)} rondas por hora (una cada "lo más seguido").` : "A mano: pasado el tope, las rondas se saltean hasta la hora siguiente.";
+  // Bloques y pasadas: how long the music lasts, how often Claude reads the chat and when the vote closes. Choices
+  // that would break the cross checks (a pass longer than the block, a close at or past its start) are disabled.
+  function renderBlocks(b) {
+    selectValue("block-minutes", b.blockMinutes);
+    selectValue("pass-minutes", b.passMinutes);
+    selectValue("close-minutes", b.closeMinutes);
+    for (const o of $("pass-minutes").options) o.disabled = Number(o.value) > b.blockMinutes;
+    for (const o of $("close-minutes").options) o.disabled = Number(o.value) >= b.blockMinutes;
+    $("blocks-note").textContent = `La votación de música está abierta ${n(b.blockMinutes - b.closeMinutes)} minutos de cada bloque; las olas y Estelita cambian en cada pasada. Un cambio vale desde el próximo bloque o la próxima pasada.`;
     renderPace();
   }
   function renderPace() {
@@ -272,11 +267,9 @@
       const res = await api.settings({ brain: { schedule: { enabled: $("schedule-enabled").checked, windows: draftWindows } } });
       if (res && res.settings) ui.toast("Horario guardado");
     });
-    $("round-seconds").addEventListener("change", (e) => api.settings({ rounds: { roundSeconds: Number(e.target.value) } }));
-    $("min-seconds").addEventListener("change", (e) => api.settings({ rounds: { minSeconds: Number(e.target.value) } }));
-    $("rounds-adaptive").addEventListener("change", (e) => api.settings({ rounds: { adaptive: e.target.checked } }));
-    $("rounds-early").addEventListener("change", (e) => api.settings({ rounds: { earlyRound: e.target.checked } }));
-    $("max-per-hour").addEventListener("change", (e) => api.settings({ rounds: { maxPerHour: e.target.value === "auto" ? null : Number(e.target.value) } }));
+    for (const [id, key] of [["block-minutes", "blockMinutes"], ["pass-minutes", "passMinutes"], ["close-minutes", "closeMinutes"]]) {
+      $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
+    }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
     setupAccount();
   }
@@ -933,7 +926,7 @@
       ["Puerto de la escena", c.scenePort],
       ["Puerto del WebSocket", c.wsPort],
       ["Zona horaria", "Argentina (UTC−3)"],
-      ["Ronda cada (normal)", `${st.rounds.roundSeconds} s`],
+      ["Bloques", `${st.blocks.blockMinutes} min · Claude cada ${st.blocks.passMinutes} min · cierre ${st.blocks.closeMinutes} min antes`],
     ]) kv.append(el("dt", "", k), el("dd", "", String(v)));
     for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
       if (document.activeElement !== $(id)) $(id).value = st.retention[key];
@@ -1141,8 +1134,8 @@
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
       if (current === "inicio") {
-        const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima ronda");
-        if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());
+        const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima pasada");
+        if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Leyendo el chat…" : ui.countdown(app.state.nextAt - Date.now());
       }
     });
     app.on("reset", () => {

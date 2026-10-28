@@ -88,19 +88,22 @@ test("a visit by hand plays on the beach", async () => {
 });
 
 test("a fresh stream clears the chat, the rounds and the scene's round line, and keeps the settings", async () => {
-  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 } });
+  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 }, blocks: { blockMinutes: 90, passMinutes: 20, closeMinutes: 10 } });
   const res = await stack.post("/api/reset");
   expect(res.status).toBe(200);
   const hello = await stack.hello();
   expect(hello.history).toEqual([]);
   expect(hello.reports).toEqual([]);
   expect(hello.settings.rounds.repliesPerDay).toBe(123);
+  expect(hello.settings.blocks).toEqual({ blockMinutes: 90, passMinutes: 20, closeMinutes: 10 });
+  expect(hello.pace.block.endsAt - hello.pace.block.startedAt).toBe(90 * 60_000);
   await expect(stage()).toHaveAttribute("data-round", "");
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 
   // The next round is round 1 again.
   await stack.chat([{ author: "@nuevo", text: "más olas" }]);
   expect((await stack.round()).round).toBe(1);
+  await stack.post("/api/settings", { blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 } });
 });
 
 test("Laboratorio's round-now button runs a round", async () => {

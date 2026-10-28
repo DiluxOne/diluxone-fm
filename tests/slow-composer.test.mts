@@ -35,7 +35,7 @@ test("rapid changes with a slow composer: no stale sheet reaches the scene, the 
   const nextSheet = () => new Promise<void>((resolve) => (arrived = resolve));
 
   const first = nextCall();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 60, weather: false, log: () => {}, mode: "development", composer, musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, weather: false, log: () => {}, mode: "development", composer, musicSettings: () => MUSIC_DEFAULTS });
   const ws = new WebSocket(`ws://127.0.0.1:${PORT}`);
   ws.on("message", (data) => {
     const m = JSON.parse(String(data));

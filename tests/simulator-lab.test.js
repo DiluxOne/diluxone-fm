@@ -318,17 +318,17 @@ test("Barra de estado: round, countdown, pace, brain and autopilot badges follow
   const p = await open({ state: { lastReport: { round: 12, mode: "autopilot" }, brain: { on: false }, sceneState: sceneState({ mode: undefined }) } });
   p.handlers.report();
   const status = p.text("lab-status");
-  assert.match(status, /Ronda 12 · próxima ronda en/);
+  assert.match(status, /Ronda 12 · próxima pasada en/);
   assert.equal(p.text("lab-pace"), "cada 60 s");
   assert.match(p.text("lab-badges"), /Claude apagado/);
   assert.match(p.text("lab-badges"), /Autopiloto: Estelita de siesta/);
   p.app.state.running = true;
   p.handlers.pace();
-  assert.match(p.text("lab-status"), /Claude está decidiendo…/);
+  assert.match(p.text("lab-status"), /Claude está leyendo el chat…/);
   p.setLab(false);
   p.app.state.running = false;
   p.handlers.tick();
-  assert.match(p.text("lab-status"), /decidiendo/, "off the lab page the bar is left alone");
+  assert.match(p.text("lab-status"), /leyendo el chat/, "off the lab page the bar is left alone");
 });
 
 test("Actividad: lines come newest first, capped at six; the quiet ones do not toast", async () => {
@@ -400,5 +400,5 @@ test("Escena: shown only while the Laboratorio is on screen", async () => {
   lab.show(false);
   p.app.state.sceneState = null;
   p.handlers.scene(); // without a scene snapshot only the bar is drawn
-  assert.match(p.text("lab-status"), /próxima ronda/);
+  assert.match(p.text("lab-status"), /próxima pasada/);
 });

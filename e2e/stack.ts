@@ -17,8 +17,10 @@ export type BrainMode = "ok" | "fail" | "usage-limit";
 const DEFAULT_SETTINGS = {
   version: 1,
   brain: { enabled: true, schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] }, override: null },
-  // Rounds only when a test asks for one (POST /api/round-now): the timer is an hour away.
-  rounds: { roundSeconds: 3600, maxPerHour: 720, repliesPerDay: 300 },
+  // Passes only when a test asks for one (POST /api/round-now), and blocks that outlast the suite: the music changes
+  // only when a test ends the block (POST /api/block-now).
+  rounds: { repliesPerDay: 300 },
+  blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
 };
@@ -102,7 +104,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       FM_YOUTUBE_GRPC_INSECURE: "1",
     });
   } else {
-    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600", FM_SIM_RATE_PER_MINUTE: "100000" });
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), FM_SIM_RATE_PER_MINUTE: "100000" });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
