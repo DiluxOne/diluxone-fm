@@ -217,6 +217,55 @@ test("no person stops under the umbrella, and nobody walks through its pole", { 
   assert.ok(longest < 5, `someone stood still under the umbrella for ${longest.toFixed(1)} s: ${who}`);
 });
 
+// #117: on a full beach walkers met head-on, or held by the umbrella, froze for minutes. Whoever wants to walk
+// (people and loose dogs whose intended speed is above 0) gets past, takes a detour or turns back: still for 10 s
+// at most (turning on the spot is not standing still).
+test("a full beach never jams: no walker stays still for more than 10 s", () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    FM.beach.UMBRELLA = [1080, 548];
+    const life = FM.life.create({ random: seeded(seed) });
+    const dog = FM.estelita.create({ random: seeded(seed + 100) });
+    FM.life.setDensity(2);
+    const env = { estelita: "trotting", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    const still = new Map();
+    let longest = 0;
+    let who = "";
+    let walkers = 0;
+    for (let i = 0; i < 30 * 60 * 5; i++) {
+      const t = i * FRAME;
+      if (i % (30 * 30) === 0) {
+        for (const k of ["person", "leash", "mate", "chair", "person_greets", "dog"]) FM.life.trigger(k);
+        if (i % (30 * 90) === 0) FM.life.interaction({ kind: i % 2 ? "pet" : "greet", name: "Ana" });
+        if (i === 30 * 60 * 2) FM.life.trigger("friend");
+        env.estelita = ["trotting", "watching_sea", "chasing_foam", "sitting"][(i / (30 * 30)) % 4];
+      }
+      const walking = (e) => (e.kind === "person" || (e.kind === "dog" && !e.leashed)) && e.want > 0;
+      const before = new Map(life.entities.filter((e) => e.kind === "person" || e.kind === "dog").map((e) => [e.id, { ...FM.space.toGround(e.x, e.y), heading: e.heading }]));
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      for (const e of life.entities) {
+        const b = before.get(e.id);
+        if (!b || !walking(e)) {
+          still.delete(e.id);
+          continue;
+        }
+        walkers++;
+        const g = FM.space.toGround(e.x, e.y);
+        const stands = Math.hypot(g.X - b.X, g.Z - b.Z) < 0.05 / 30 && Math.abs(e.heading - b.heading) < 1e-3;
+        const s = stands ? (still.get(e.id) || 0) + 1 / 30 : 0;
+        still.set(e.id, s);
+        if (s > longest) {
+          longest = s;
+          who = `seed ${seed}: ${e.kind} ${e.style || ""} at ${Math.round(e.x)},${Math.round(e.y)} visit=${e.visit ? e.visit.state : ""} friend=${e.friendState || ""} t=${Math.round(t / 1000)} s`;
+        }
+      }
+    }
+    assert.ok(walkers > 10000, `seed ${seed}: walker frames ${walkers}`);
+    assert.ok(longest <= 10, `a walker stood still for ${longest.toFixed(1)} s: ${who}`);
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
