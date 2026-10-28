@@ -82,3 +82,19 @@ test("no thunder before the audio runs, or without Tone, and nothing throws", ()
   assert.equal(stub.nodes.filter((n) => n.type !== "Destination").length, 0);
   root.Tone = saved;
 });
+
+test("a thunder goes through a low-pass that never rises above 5 kHz", () => {
+  const stub = withTone();
+  FM.sfx.create().thunder(1);
+  const filters = stub.nodes.filter((n) => n.type === "Filter");
+  assert.equal(filters.length, 1);
+  const [lowpass] = filters;
+  assert.equal(lowpass.args[1], "lowpass");
+  assert.ok(lowpass.args[0] <= 5000);
+  const ramps = (lowpass.params.frequency || { events: [] }).events;
+  assert.ok(ramps.length > 0, "it darkens as it rolls away");
+  for (const [, target] of ramps) assert.ok(target <= 5000);
+  // Everything the noise makes passes through it.
+  const env = stub.nodes.find((n) => n.type === "AmplitudeEnvelope");
+  assert.deepEqual(env.connected, [lowpass]);
+});
