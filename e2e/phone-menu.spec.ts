@@ -1,0 +1,42 @@
+// The "Secciones" menu at a phone size (390×844), in both modes: closed, it is out of the Tab order and the
+// accessibility tree; "Menú" opens it on its first link, and closing it brings focus back to "Menú" (#242).
+import { test, expect, type Page } from "./fixtures";
+import { startStack, type Mode, type Stack } from "./stack";
+
+const PHONE = { width: 390, height: 844 };
+
+// Whether the focused element is inside the "Secciones" menu (`#sidebar`).
+const focusInMenu = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest("#sidebar")));
+
+for (const mode of ["production", "development"] as Mode[]) {
+  test.describe(`phone menu · ${mode}`, () => {
+    let stack: Stack;
+
+    test.beforeAll(async () => {
+      stack = await startStack(mode);
+    });
+    test.afterAll(async () => stack?.stop());
+
+    async function home(browser: import("@playwright/test").Browser) {
+      const context = await browser.newContext({ viewport: PHONE });
+      const page = await context.newPage();
+      await page.goto(`${stack.controlUrl}/#/inicio`);
+      await expect(page.getByRole("main")).toBeVisible();
+      return { context, page };
+    }
+
+    test("C1: Tab from Menú with the menu closed never lands on a link of the menu", async ({ browser }) => {
+      const { context, page } = await home(browser);
+      const menu = page.getByRole("button", { name: "Menú" });
+      await expect(menu).toHaveAttribute("aria-expanded", "false");
+      const links = await page.locator("#sidebar a").count();
+      expect(links).toBeGreaterThan(3);
+      await menu.focus();
+      for (let i = 0; i < links + 3; i++) {
+        await page.keyboard.press("Tab");
+        expect(await focusInMenu(page), `Tab ${i + 1} from Menú`).toBe(false);
+      }
+      await context.close();
+    });
+  });
+}
