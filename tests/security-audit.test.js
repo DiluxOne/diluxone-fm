@@ -248,3 +248,43 @@ test("the checks catch a finding missing from the matrix, a stray id and a wrong
 test("C3: the risk matrix places and ranks every finding exactly once, by its rating", () => {
   assert.deepEqual(matrixProblems(audit()), []);
 });
+
+// ---- the issues ------------------------------------------------------------------------------------------
+
+const ISSUE = /^\[#(\d+)\]\(https:\/\/github\.com\/DiluxOne\/[\w.-]+\/issues\/(\d+)\)/;
+
+// Every high or critical finding links the open issue that tracks its fix (that it is open, the maintainer
+// confirms before merging).
+function issueProblems(sections) {
+  const problems = [];
+  for (const f of sections.flatMap((s) => s.findings)) {
+    const v = fields(f);
+    if (!["high", "critical"].includes(v.Severity)) continue;
+    const m = ISSUE.exec(v.Issue || "");
+    if (!m) problems.push(`${f.id}: no issue link`);
+    else if (m[1] !== m[2]) problems.push(`${f.id}: the link's text and target disagree`);
+  }
+  return problems;
+}
+
+test("the checks catch a high or critical finding without its issue link", () => {
+  const fixture = [
+    "## Secrets",
+    "### F-01 · A leak",
+    "- **Severity:** critical",
+    "- **Issue:** to open",
+    "### F-02 · Another",
+    "- **Severity:** high",
+    "- **Issue:** [#7](https://github.com/DiluxOne/diluxone-fm/issues/8)",
+    "### F-03 · Fine",
+    "- **Severity:** high",
+    "- **Issue:** [#9](https://github.com/DiluxOne/diluxone-fm/issues/9)",
+    "### F-04 · Minor",
+    "- **Severity:** low",
+  ].join("\n");
+  assert.deepEqual(issueProblems(parse(fixture)), ["F-01: no issue link", "F-02: the link's text and target disagree"]);
+});
+
+test("C4: every high or critical finding links the issue that tracks its fix", () => {
+  assert.deepEqual(issueProblems(audit()), []);
+});
