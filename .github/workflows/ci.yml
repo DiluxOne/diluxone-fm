@@ -1,4 +1,4 @@
-# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request and on main, recording
+# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request, in the merge queue and on main, recording
 # coverage on the way (Node's for the unit tests and the stack's processes, Chromium's for every page); the
 # "coverage" job merges it over all source and applies the gate in coverage.config.json.
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
@@ -7,6 +7,7 @@ name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
