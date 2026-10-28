@@ -203,3 +203,72 @@ test("C2: with Claude off the pass makes no call and the counting still applies"
   assert.equal(inputs.length, 0);
   assert.equal(runner.scene.waves, 0.8);
 });
+
+// ---- C3: the pass's summary, the filtered picks and one reply ----------------------------------------------
+
+test("C3: the pass shows its summary and only valid, enabled-category picks, and replies once", async () => {
+  const { runner, sent, replies } = setup((input) => ({
+    ok: true,
+    durationMs: 5,
+    decision: {
+      resolved: [],
+      screen: "El chat quiere cumbia y más olas",
+      chat_reply: "¡Hola @luz! Gracias por la buena onda.",
+      on_screen: [
+        { author: "@luz", text: "hermosa la radio, gracias!", category: "kind" },
+        { author: "@luz", text: "te dedico este tema mamá", category: "dedication" }, // category off
+        { author: "@sol", text: "otra cosa que nunca escribió", category: "kind" }, // not their words
+      ],
+    },
+  }));
+  runner.receive(msg("@luz", "hermosa la radio, gracias!"));
+  runner.receive(msg("@sol", "pongan cumbia"));
+  runner.receive(msg("@spam", "visiten www.spam.com"));
+  const report = await runner.runPass();
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "El chat quiere cumbia y más olas");
+  assert.deepEqual(report.shown, [{ author: "@luz", text: "hermosa la radio, gracias!", category: "kind" }]);
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1)!.items, [{ author: "@luz", text: "hermosa la radio, gracias!" }]);
+  assert.equal(replies.length, 1);
+  assert.equal(report.dropped.length, 1, "the filter still drops links");
+});
+
+test("C3: a reply that quotes a viewer or promotes is replaced by the template; a bad screen line falls back", async () => {
+  const { runner, replies, sent } = setup(() => ({
+    ok: true,
+    durationMs: 5,
+    decision: { resolved: [], screen: "Mirá www.spam.com", chat_reply: "Suscribite al canal!" },
+  }));
+  runner.receive(msg("@sol", "pongan cumbia"));
+  runner.receive(msg("@mar", "más olas"));
+  runner.receive(msg("@luz", "hermosa la radio, gracias!"));
+  const report = await runner.runPass();
+  assert.ok(report.fallback);
+  assert.ok(report.rejected);
+  assert.ok(replies.length <= 1);
+  assert.doesNotMatch(replies.join(" "), /suscrib|www/i);
+  assert.doesNotMatch(sent.filter((m) => m.type === "round").at(-1)!.screen, /www/);
+});
+
+test("C3: at most one reply per pass, within the daily cap", async () => {
+  const { createReplyLimiter } = await import("../controller/reply.ts");
+  const posted: string[] = [];
+  let i = 0;
+  const limiter = createReplyLimiter({ send: async (t: string) => void posted.push(t) } as any, 2, () => Date.parse("2026-10-24T13:00:00Z") + i * 2 * 3600_000);
+  const { runner } = setup((input) => ({ ok: true, durationMs: 5, decision: { resolved: [], screen: "Pasada", chat_reply: `Respuesta distinta número ${input.pass} con otras palabras ${"x".repeat(input.pass)}` } }), { reply: limiter });
+  for (i = 0; i < 4; i++) {
+    runner.receive(msg(`@q${i}`, "qué se puede pedir?"));
+    runner.receive(msg(`@r${i}`, "hola qué onda la radio?"));
+    await runner.runPass();
+  }
+  assert.equal(posted.length, 2, "two passes replied, then the daily cap");
+});
+
+test("C3: with nothing to ask Claude, the screen line sums up what the chat asks for", async () => {
+  const { runner, sent, replies, inputs } = setup();
+  runner.receive(msg("@a", "pongan cumbia"));
+  runner.receive(msg("@b", "cumbia porfa"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0);
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "El chat pide cumbia (2 votos)");
+  assert.equal(replies.length, 0, "no change, no question: the bot stays quiet");
+});
