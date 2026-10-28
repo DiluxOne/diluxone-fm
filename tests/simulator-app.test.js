@@ -72,21 +72,28 @@ test("routing: pages are shown by hash, unknown ones fall back to inicio, the la
 
 test("narrow screens: the menu button opens the sidebar, Escape closes it, and navigating closes it", async () => {
   const p = await open();
+  const escape = () => p.document.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape" }));
   p.reveal(p.$("sidebar"));
   p.click(p.$("menu-toggle"));
   assert.equal(p.$("sidebar").classList.contains("open"), true);
   assert.equal(p.$("menu-toggle").getAttribute("aria-expanded"), "true");
-  assert.equal(p.document.activeElement, p.$("sidebar").querySelector("a"));
-  p.document.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(p.document.activeElement, p.$("sidebar").querySelector("a"), "opening focuses the first link");
+  escape();
   assert.equal(p.$("sidebar").classList.contains("open"), false);
   assert.equal(p.$("menu-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(p.document.activeElement, p.$("menu-toggle"), "Escape brings focus back to Menú");
   p.click(p.$("menu-toggle"));
   p.click(p.$("menu-toggle"));
   assert.equal(p.$("sidebar").classList.contains("open"), false);
+  assert.equal(p.document.activeElement, p.$("menu-toggle"), "Menú again brings focus back to it");
+  p.$("content").focus();
+  escape();
+  assert.equal(p.document.activeElement, p.$("content"), "Escape with the menu closed leaves focus alone");
   p.click(p.$("menu-toggle"));
   p.window.location.hash = "#/monitor";
   p.window.dispatchEvent(new p.window.Event("hashchange"));
   assert.equal(p.$("sidebar").classList.contains("open"), false);
+  assert.equal(p.document.activeElement, p.$("content"), "navigating focuses the page's content");
   p.document.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: "a" }));
 });
 

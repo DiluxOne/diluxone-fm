@@ -29,9 +29,10 @@ type Area = { name: string; hash: string; tab?: string };
 async function areasOf(page: Page, url: string, mode: Mode): Promise<Area[]> {
   await page.goto(`${url}/#/inicio`);
   await expect(page.getByRole("main")).toBeVisible();
+  // At the phone size the closed menu is hidden from the accessibility tree: its links still list every page.
   const links = await page
-    .getByRole("navigation", { name: "Secciones" })
-    .getByRole("link")
+    .getByRole("navigation", { name: "Secciones", includeHidden: true })
+    .getByRole("link", { includeHidden: true })
     .evaluateAll((els) => els.map((e) => ({ name: (e.firstChild?.textContent || e.textContent || "").trim(), hash: e.getAttribute("href") || "" })));
   const areas: Area[] = links.filter((l) => l.hash.startsWith("#/"));
   if (mode === "development") {
