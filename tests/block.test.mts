@@ -272,3 +272,64 @@ test("C3: with nothing to ask Claude, the screen line sums up what the chat asks
   assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "El chat pide cumbia (2 votos)");
   assert.equal(replies.length, 0, "no change, no question: the bot stays quiet");
 });
+
+// ---- C4: waves and Estelita per pass, the music per block -------------------------------------------------
+
+const weatherOf = (speed: number, code = 0) => ({ type: "weather" as const, temperature: 18, description: "despejado", code, wind: { speed, direction: 90 }, ...(code >= 51 && { precipitation: { rain: 2, showers: 0, snow: 0 } }) });
+
+test("C4: the waves move ±0.3 at a pass, never past what the real weather allows, and Estelita by count", async () => {
+  let weather = weatherOf(5);
+  const { runner } = setup(undefined, { weather: () => weather });
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "más olas"));
+  runner.receive(msg("@d", "que duerma estelita"));
+  runner.receive(msg("@e", "que duerma"));
+  await runner.runPass();
+  assert.equal(Math.round(runner.scene.waves * 100) / 100, 0.56, "0.5 + 0.3 clamped to the calm sea's 0.56");
+  assert.equal(runner.scene.estelita, "sleeping");
+  // the scene's votes covered that pass only
+  assert.equal(runner.tally.tally()["scene.waves"], undefined);
+  weather = weatherOf(5);
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "menos olas"));
+  await runner.runPass();
+  assert.equal(runner.scene.waves, 0.27, "0.56… − 0.3, to two decimals without passing the step");
+});
+
+test("C4: rain keeps her under the umbrella whatever the count", async () => {
+  const { runner, replies } = setup(undefined, { weather: () => weatherOf(10, 61) });
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra estelita"));
+  await runner.runPass();
+  assert.notEqual(runner.scene.estelita, "chasing_foam");
+  assert.match(replies[0], /sombrilla/);
+});
+
+test("C4: genre, vibe and bpm stay through the passes and change only when the block ends", async () => {
+  const { runner, sent } = setup();
+  const before = { ...runner.music };
+  for (const a of ["@a", "@b", "@c", "@d"]) runner.receive(msg(a, "pongan cumbia de noche más rápido"));
+  await runner.runPass();
+  await runner.runPass();
+  assert.deepEqual(runner.music, before);
+  assert.ok(sent.filter((m) => m.type === "round").every((m) => m.music.genre === before.genre));
+  // the vote closes: the next block's music by count; music asked from now on waits for the next vote
+  const next = runner.closeVote();
+  assert.equal(next.music.genre, "cumbia");
+  assert.equal(next.music.vibe, "night");
+  assert.equal(runner.voteOpen, false);
+  runner.receive(msg("@z", "pongan jazz"));
+  assert.equal(runner.tally.tally()["music.genre"], undefined);
+  assert.deepEqual(runner.music, before, "still on air until the block ends");
+  runner.startBlock(next.music);
+  assert.equal(runner.music.genre, "cumbia");
+  assert.equal(runner.voteOpen, true);
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.music.genre, "cumbia");
+  assert.ok(runner.decided);
+});
+
+test("C4: an unread music request resolved by Claude after the close waits for the next block's vote", async () => {
+  const { runner } = setup((input) => ({ ok: true, durationMs: 5, decision: { resolved: [{ id: input.messages[0].id, genre: "jazz", waves: "up" }], screen: "Pasada", chat_reply: null } }));
+  runner.closeVote();
+  runner.receive(msg("@a", "ponele algo que me haga acordar al verano"));
+  await runner.runPass();
+  assert.equal(runner.tally.tally()["music.genre"], undefined);
+  assert.equal(runner.scene.waves, 0.8);
+});

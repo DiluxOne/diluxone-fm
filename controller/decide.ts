@@ -112,6 +112,15 @@ const current = (field: Field, s: State): string => {
 };
 
 // `fields`: the parameters this decision may change (a pass: the scene; a block's close: the music).
+// One step of the waves, to two decimals, never more than WAVES_STEP_MAX from a current value the weather clamped
+// to any number of decimals.
+function stepWaves(current: number, direction: 1 | -1): number {
+  const target = Math.min(1, Math.max(0, current + direction * WAVES_STEP_MAX));
+  const rounded = Math.round(target * 100) / 100;
+  if (Math.abs(rounded - current) <= WAVES_STEP_MAX + 1e-9) return rounded;
+  return (direction > 0 ? Math.floor(target * 100) : Math.ceil(target * 100)) / 100;
+}
+
 export function decide(t: Tally, s: State, fields: readonly Field[] = FIELDS): Outcome {
   const ties: Tie[] = [];
   const held: Held[] = [];
@@ -160,7 +169,7 @@ export function decide(t: Tally, s: State, fields: readonly Field[] = FIELDS): O
     if (field === "music.genre") music.genre = w.value;
     if (field === "music.vibe") music.vibe = w.value;
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
-    if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
+    if (field === "scene.waves") scene.waves = weatherModel.clampWaves(stepWaves(scene.waves, w.value === "up" ? 1 : -1), s.weather ?? null);
     if (field === "scene.estelita") {
       if (wet && OUTDOOR.includes(w.value)) {
         sheltered.push({ asked: w.value, votes: w.votes });
