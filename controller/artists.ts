@@ -39,6 +39,15 @@ export function artistNamedIn(text: string): string | null {
   return named.find((n) => t.includes(n.phrase))?.id ?? null;
 }
 
+// Whether a text names this profile by any of its phrases, everyday words and one-word song titles too ("Flaca"):
+// for the round that asked for its style, where such a word on air would point at it.
+export function namesProfile(id: string, text: string): boolean {
+  const p = rawProfile(id);
+  if (!p) return false;
+  const t = plain(text);
+  return [p.name, ...(p.aliases || []), ...(p.songKeywords || [])].some((x) => typeof x === "string" && plain(x).trim() !== "" && t.includes(plain(x)));
+}
+
 // Profiles whose genre resolves; the rest are left out (and listed in `unresolved`).
 export function loadArtists(file = process.env.FM_ARTISTS_FILE || path.join(root, "presets/artists/artists.json")): { artists: ArtistProfile[]; unresolved: string[] } {
   const artists: ArtistProfile[] = [];

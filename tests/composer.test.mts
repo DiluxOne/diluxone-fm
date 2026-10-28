@@ -254,3 +254,12 @@ test("with Claude off, the generator writes the style's sheet: same tempo and in
   }
   assert.equal(called, false);
 });
+
+test("a sheet title with a word of the style's artist is never played: the generator writes it (C4)", async () => {
+  const composer = createComposer({ brain: async (input: any) => ({ ok: true, decision: { ...good(input), title: "Flaca en la orilla" }, durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  const styled = await composer.compose({ genre: "rock", vibe: "night", bpm: 90 }, undefined, { style: "andres_calamaro" });
+  assert.equal(styled.source, "procedural");
+  assert.doesNotMatch(styled.sheet.title, /flaca|calamaro/i);
+  // Without that style, "flaca" is an everyday word.
+  assert.equal((await composer.compose({ genre: "rock", vibe: "night", bpm: 90 })).source, "claude");
+});

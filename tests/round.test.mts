@@ -352,3 +352,37 @@ test("the question answer is the fallback when the brain is down", async () => {
   await runner.runRound();
   assert.match(replies[0] || "", /Podés pedir música/);
 });
+
+test("a round asked as an artist's style never names the artist or a song on air (C4)", async () => {
+  const plain = (text: string) => ` ${text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const names = (text: unknown) => typeof text === "string" && [" calamaro ", " flaca "].some((w) => plain(text).includes(w));
+  const cases: [string, Record<string, unknown>][] = [
+    ["reply", { chat_reply: "¡Va Flaca para todos!" }],
+    ["reply", { chat_reply: "Rock tipo Calamaro, @a" }],
+    ["screen", { screen: "Suena Calamaro en la orilla" }],
+    ["screen", { screen: "Flaca, de noche en el muelle" }],
+    ["title", { track_title: "Flaca en la orilla" }],
+    ["title", { track_title: "El salmón y la marea" }],
+  ];
+  for (const [field, change] of cases) {
+    const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Rock crudo en la orilla", chat_reply: "¡Va rock, @a!", ...change }), durationMs: 5 }));
+    runner.receive(msg("@a", "algo tipo Calamaro"));
+    const report = await runner.runRound();
+    const label = JSON.stringify(change);
+    assert.equal(report.decision?.music.genre, "rock", label);
+    assert.ok(report.fallback, label);
+    if (field === "reply") assert.deepEqual(report.withheld, ["chat_reply"], label);
+    else assert.ok(report.rejected, label);
+    // What went on air: the screen line, the track title and the reply.
+    const published = [...sent.map((m) => m.screen), ...sent.map((m) => m.title), report.decision?.screen, report.decision?.track_title, report.decision?.chat_reply, ...replies];
+    assert.deepEqual(published.filter(names), [], label);
+    assert.deepEqual(replies, ["¡Va rock!"], label);
+  }
+  // A clean round from the same request keeps the brain's texts.
+  const { runner, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Rock crudo en la orilla", chat_reply: "¡Va rock, @a!", track_title: "La espuma de las seis" }), durationMs: 5 }));
+  runner.receive(msg("@a", "algo tipo Calamaro"));
+  const report = await runner.runRound();
+  assert.equal(report.fallback, undefined);
+  assert.equal(report.decision?.screen, "Rock crudo en la orilla");
+  assert.deepEqual(replies, ["¡Va rock, @a!"]);
+});

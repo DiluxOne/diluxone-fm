@@ -4,7 +4,7 @@
 // generator (scene/sheet.js) writes the sheet instead: the engine always plays from a sheet.
 import { createRequire } from "node:module";
 import path from "node:path";
-import { styleFor, type Style } from "./artists.ts";
+import { namesProfile, styleFor, type Style } from "./artists.ts";
 import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
@@ -107,7 +107,8 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint, style), settings);
       if (result.ok) {
         const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { style: kept }) });
-        if (sheet) {
+        // A title with any word of the style's artist (a one-word song title too) is never played.
+        if (sheet && !(style && options?.style && namesProfile(options.style, sheet.title))) {
           remember(sheet);
           return { sheet, source: "claude", durationMs: result.durationMs, ...(result.usage ? { usage: result.usage } : {}) };
         }

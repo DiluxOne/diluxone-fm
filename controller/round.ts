@@ -368,6 +368,7 @@ export class RoundRunner extends EventEmitter {
 
     // The brain's texts go through the same checks as ever; a bad one is replaced by the template reply.
     const visitNames = [...picks, ...resolved].map((p) => p.name);
+    if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
     if (!check.ok && texts) {
