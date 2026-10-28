@@ -266,6 +266,62 @@ test("a full beach never jams: no walker stays still for more than 10 s", () => 
   }
 });
 
+// Walkers placed by hand on an empty beach: FM, life and a far-away stand-in for Estelita.
+function emptyBeach(seed) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  FM.beach.UMBRELLA = [1080, 548];
+  const life = FM.life.create({ random: seeded(seed) });
+  FM.life.setDensity(0);
+  const dog = { x: 150, y: 560, asleep: true, speed: 0 };
+  const env = { period: "day", waves: 0.5, light: 1 };
+  // A walker on the ground at (X, Z) meters, going dir.
+  const place = (X, Z, dir) => {
+    FM.life.trigger("person");
+    life.update(1 / 30, 0, env, dog);
+    const p = life.entities[life.entities.length - 1];
+    const [x, y] = FM.space.fromGround(X, Z);
+    Object.assign(p, { x, y, lane: y, dir, heading: dir === 1 ? 0 : Math.PI, vx: p.speed, avoidY: undefined });
+    return p;
+  };
+  return { FM, life, dog, env, place };
+}
+
+// #117: held against the umbrella's pole, after 2 s the walker heads for a point past it on the free side (here
+// toward the sea: someone sits past the pole on the camera side), and gets past.
+test("a walker held by the umbrella's pole takes a detour on its free side and gets past", () => {
+  const { FM, life, dog, env, place } = emptyBeach(41);
+  const pole = FM.space.toGround(1080, 548);
+  const sitter = place(pole.X - 0.9, pole.Z - 0.55, 1);
+  Object.assign(sitter, { sitUntil: Infinity, sit: 1, vx: 0 });
+  const p = place(pole.X + 0.47, pole.Z, -1); // the pole right ahead, too close to walk on
+  const [x0, y0] = [p.x, p.y];
+  let t = 0;
+  // Held there for 2.2 s.
+  for (; t < 2200; t += FRAME) {
+    Object.assign(p, { x: x0, y: y0 });
+    life.update(1 / 30, t, env, dog);
+  }
+  assert.ok(p.detour, "a detour waypoint after 2 s");
+  assert.ok((p.detour.X - pole.X) * p.dir > 0.4, `the waypoint is past the pole (${(p.detour.X - pole.X).toFixed(2)} m)`);
+  assert.ok(p.detour.Z > pole.Z + 0.4, `on the free side, toward the sea (${(p.detour.Z - pole.Z).toFixed(2)} m from the pole)`);
+  const band = [FM.space.toGround(0, FM.life.LANE_BOTTOM).Z, FM.space.toGround(0, FM.beach.SHORE + 10 + 46 * env.waves + 12).Z];
+  assert.ok(p.detour.Z >= band[0] && p.detour.Z <= band[1], "inside the lane band");
+  // Let go: the row moves toward that side and they walk past the pole, never into it.
+  let past = false;
+  let closest = Infinity;
+  for (const end = t + 10000; t < end && !past; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    const g = FM.space.toGround(p.x, p.y);
+    closest = Math.min(closest, Math.hypot(g.X - pole.X, g.Z - pole.Z));
+    past = (g.X - pole.X) * p.dir > 0.8;
+  }
+  const g = FM.space.toGround(p.x, p.y);
+  assert.ok(past, `got past the pole (${(g.X - pole.X).toFixed(2)} m along the beach)`);
+  assert.ok(g.Z > pole.Z + 0.3, `went round on the sea side (${(g.Z - pole.Z).toFixed(2)} m)`);
+  assert.equal(p.dir, -1, "it did not turn back");
+  assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
