@@ -634,6 +634,7 @@ What the engine plays for one track; the composer's output and the generator's, 
 - Secrets only in `/etc/diluxone/secrets.env`. Never in the repo or in logs.
 - The `diluxone` user has no sudo.
 - Automatic security updates (`unattended-upgrades`).
+- The October 2026 security audit, with its findings and risk matrix: [`docs/security/audit-2026-10.md`](security/audit-2026-10.md).
 
 ## 8. VM setup
 
