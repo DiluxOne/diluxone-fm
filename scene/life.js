@@ -356,6 +356,8 @@
       // The umbrella pole is not someone to wait for: the separation slides walkers around it in depth.
       const bodies = frameBodies.filter((o) => o.id !== e.id && o.id !== "umbrella" && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
+      const pet = e.kind === "person" ? leashDog(e) : e.leashed ? e.owner : null; // a leash goes round on its other end's side
+      const petZ = pet ? FM.space.toGround(pet.x, pet.y).Z : null;
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
         const ahead = (g.X - me.X) * e.dir;
@@ -366,7 +368,8 @@
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
         const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
-        shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
+        const wantNearer = pet ? petZ < g.Z : side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14;
+        shiftZ = nearerY <= LANE_BOTTOM && wantNearer ? nearer : farther;
         slow = Math.min(slow, Math.max(0, (ahead - need) / 1.4)); // stop short rather than tread into them
       }
       if (shiftZ !== null) e.avoidY = FM.space.fromGround(me.X, Math.max(1, shiftZ))[1];
@@ -403,6 +406,13 @@
         body.y = to[1];
       };
       for (let pass = 0; pass < 5; pass++) {
+        // The rope holds while they part: whoever is pushed off past it steps back toward their dog first.
+        keepLeashes();
+        for (const body of bodies) {
+          if (!body.e) continue;
+          body.x = body.e.x;
+          body.y = body.e.y;
+        }
         for (let i = 0; i < bodies.length; i++) {
           for (let j = i + 1; j < bodies.length; j++) {
             const a = bodies[i];
@@ -542,6 +552,7 @@
       }
       for (let i = entities.length - 1; i >= 0; i--) if (entities[i].gone) entities.splice(i, 1);
       if (dogInfo.nudge) separate(dogInfo);
+      keepLeashes();
     }
 
     // Turn a heading toward a target at a limited rate; returns the turning rate used.
@@ -618,15 +629,21 @@
       speed *= aligned * aligned;
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
       if (speed > 0) speed *= giveWay(p, dt, t, env, dogInfo, withHer);
-      speed = leashed(p, speed);
+      const pet = leashDog(p);
+      if (pet) speed = leashed(p, pet, speed, dt * s);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
-      p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
+      const step = p.vx * aligned * aligned * dt * s;
+      const kept = pet ? leashStep(p, pet, step) : step;
+      if (kept < step) p.vx *= kept / step; // stopped at the end of the rope: the legs stop with the body
+      p.x += p.dir * kept; // only ever where the body faces
       p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
+      if (pet && leashLength(p, pet) > LEASH_M - 0.3) p.lane = lerp(p.lane, pet.y, 1 - Math.exp(-dt * 2)); // taut: turn toward the dog
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is.
-      setRow(p, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM));
+      const row = clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM);
+      setRow(p, pet ? leashRow(p, pet, row) : row);
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -1000,14 +1017,67 @@
 
     // A leash is a rope of LEASH_M, and it is the person who keeps it so: walking on, they slow down as it
     // tightens and stop when it is taut with the dog behind them (stopped to sniff, or stopped short of someone),
-    // until it catches up. The dog is never pulled backward.
-    function leashed(p, speed) {
-      const d = entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p);
-      if (!d || speed <= 0) return speed;
+    // until it catches up; taut sideways, they turn toward the dog's row. The dog is never pulled backward.
+    function leashDog(p) {
+      return entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p) || null;
+    }
+
+    function leashLength(p, d) {
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      return Math.hypot(a.X - b.X, a.Z - b.Z);
+    }
+
+    // The speed they choose: slowing with slack still left, by the length they will have after this frame's
+    // step (their pace lags behind the speed they choose).
+    function leashed(p, d, speed, ds) {
+      if (speed <= 0) return speed;
       const a = FM.space.toGround(p.x, p.y);
       const b = FM.space.toGround(d.x, d.y);
       if ((b.X - a.X) * p.dir > 0.3) return speed; // the dog is ahead: walking on only slackens the leash
-      return speed * clamp((LEASH_M - 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
+      const X = a.X + (p.dir * p.vx * ds) / FM.space.ppm(p.y);
+      return speed * clamp((LEASH_M - 0.3 - Math.hypot(X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
+    }
+
+    // Their step along the beach (screen units, forward), cut where it would take the rope past its length.
+    function leashStep(p, d, step) {
+      if (step <= 0) return step;
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      const ppm = FM.space.ppm(p.y);
+      const dz = a.Z - b.Z;
+      const now = (a.X - b.X) * p.dir; // how far ahead of their dog they are
+      const next = now + step / ppm;
+      if (Math.hypot(next, dz) <= LEASH_M || Math.abs(next) <= Math.abs(now)) return step;
+      const room = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - dz * dz));
+      return Math.max(0, (Math.max(now, room) - now) * ppm);
+    }
+
+    // Their new row, cut where it would take the rope past its length (never farther than it already is).
+    function leashRow(p, d, y) {
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      const Z = FM.space.toGround(p.x, y).Z;
+      const room = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - (a.X - b.X) ** 2));
+      const far = Math.max(room, Math.abs(a.Z - b.Z));
+      if (Math.abs(Z - b.Z) <= far) return y;
+      return FM.space.fromGround(a.X, b.Z + Math.sign(Z - b.Z) * far)[1];
+    }
+
+    // After everyone is pushed apart: a person pushed off in depth past the rope's length steps back toward
+    // their dog's row (along the beach nobody is pushed, so the rope can only be off in depth). The dog stays.
+    function keepLeashes() {
+      for (const d of entities) {
+        if (d.kind !== "dog" || !d.leashed || !d.owner || d.owner.gone) continue;
+        const p = d.owner;
+        if (leashLength(p, d) <= LEASH_M) continue;
+        const a = FM.space.toGround(p.x, p.y);
+        const b = FM.space.toGround(d.x, d.y);
+        const room = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - (a.X - b.X) ** 2));
+        const to = FM.space.fromGround(a.X, Math.max(1, b.Z + Math.sign(a.Z - b.Z) * room));
+        p.x = to[0];
+        p.y = to[1];
+      }
     }
 
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying

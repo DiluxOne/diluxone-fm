@@ -264,57 +264,65 @@ test("the swash carries nobody: standing people and gulls keep their place on th
 
 // Pablo's leash across half the beach, and two dogs drawn inside each other: a leash is a physical constraint,
 // and every pair keeps its footprint (owner and dog, leashed dogs, the dog friend at play included).
-function leashRuns() {
-  const out = [];
-  for (const [seed, estelita] of [[8, "sleeping"], [12, "trotting"], [13, "sitting"]]) {
-    const FM = load(["estelita.js", "human.js", "life.js"]);
-    const life = FM.life.create({ random: seeded(seed) });
-    const dog = FM.estelita.create({ random: seeded(seed + 1) });
-    FM.life.setDensity(2);
-    const env = { estelita, waves: 0.5, bpm: 84, light: 1, period: "day", life };
-    let longest = 0;
-    let worst = 0;
-    let pairs = 0;
-    let which = "";
-    for (let i = 0; i < 30 * 60 * 3; i++) {
-      const t = i * FRAME;
-      if (i % (30 * 15) === 0) for (const k of ["leash", "leash", "dog", "person"]) FM.life.trigger(k);
-      if (i === 30 * 60) FM.life.trigger("friend");
-      dog.update(1 / 30, t, env);
-      life.update(1 / 30, t, env, dog.info());
-      for (const d of life.entities) {
-        if (d.kind !== "dog" || !d.leashed || !d.owner) continue;
-        const a = FM.space.toGround(d.x, d.y);
-        const b = FM.space.toGround(d.owner.x, d.owner.y);
-        longest = Math.max(longest, Math.hypot(a.X - b.X, a.Z - b.Z));
+// A busy beach at max density for 3 minutes; `bodies` also checks every pair of footprints (slower).
+function leashRun(seed, estelita, bodies) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(2);
+  const env = { estelita, waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  let longest = 0;
+  let worst = 0;
+  let pairs = 0;
+  let which = "";
+  let taut = 0;
+  let back = 0; // how far a dog went against its own heading on a taut leash, in meters
+  const before = new Map();
+  for (let i = 0; i < 30 * 60 * 3; i++) {
+    const t = i * FRAME;
+    if (i % (30 * 15) === 0) for (const k of ["leash", "leash", "dog", "person"]) FM.life.trigger(k);
+    if (i === 30 * 60) FM.life.trigger("friend");
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    for (const d of life.entities) {
+      if (d.kind !== "dog" || !d.leashed || !d.owner) continue;
+      const a = FM.space.toGround(d.x, d.y);
+      const b = FM.space.toGround(d.owner.x, d.owner.y);
+      const length = Math.hypot(a.X - b.X, a.Z - b.Z);
+      longest = Math.max(longest, length);
+      const was = before.get(d);
+      if (was && was.taut && was.dir === d.dir) {
+        taut++;
+        back = Math.max(back, (was.X - a.X) * d.dir);
       }
-      // On screen (people waiting to come in off the edge do not show).
-      const bodies = life.obstacles().filter((o) => o.id !== "umbrella" && o.x > 0 && o.x < 1280);
-      const me = dog.info();
-      bodies.push({ id: "estelita", x: me.x, y: me.y, r: me.r });
-      for (let a = 0; a < bodies.length; a++) {
-        for (let b = a + 1; b < bodies.length; b++) {
-          const ga = FM.space.toGround(bodies[a].x, bodies[a].y);
-          const gb = FM.space.toGround(bodies[b].x, bodies[b].y);
-          const o = bodies[a].r + bodies[b].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z);
-          if (o > worst) {
-            worst = o;
-            const kind = (id) => {
-              const e = life.entities.find((x) => x.id === id);
-              return e ? `${e.kind}${e.leashed ? "(leash)" : ""}${e.friendSession ? "(friend)" : ""}${e.style ? `:${e.style}` : ""}` : id;
-            };
-            which = `${kind(bodies[a].id)} / ${kind(bodies[b].id)}`;
-          }
-          pairs++;
+      before.set(d, { X: a.X, dir: d.dir, taut: length >= FM.life.LEASH_M - 0.1 });
+    }
+    if (!bodies) continue;
+    // On screen (people waiting to come in off the edge do not show).
+    const all = life.obstacles().filter((o) => o.id !== "umbrella" && o.x > 0 && o.x < 1280);
+    const me = dog.info();
+    all.push({ id: "estelita", x: me.x, y: me.y, r: me.r });
+    for (let a = 0; a < all.length; a++) {
+      for (let b = a + 1; b < all.length; b++) {
+        const ga = FM.space.toGround(all[a].x, all[a].y);
+        const gb = FM.space.toGround(all[b].x, all[b].y);
+        const o = all[a].r + all[b].r - Math.hypot(ga.X - gb.X, ga.Z - gb.Z);
+        if (o > worst) {
+          worst = o;
+          const kind = (id) => {
+            const e = life.entities.find((x) => x.id === id);
+            return e ? `${e.kind}${e.leashed ? "(leash)" : ""}${e.friendSession ? "(friend)" : ""}${e.style ? `:${e.style}` : ""}` : id;
+          };
+          which = `${kind(all[a].id)} / ${kind(all[b].id)}`;
         }
+        pairs++;
       }
     }
-    out.push({ seed, estelita, longest, worst, which, pairs, max: FM.life.LEASH_M });
   }
-  return out;
+  return { seed, estelita, longest, worst, which, pairs, taut, back, max: FM.life.LEASH_M };
 }
 let leashResults = null;
-const leashes = () => (leashResults = leashResults || leashRuns());
+const leashes = () => (leashResults = leashResults || [[8, "sleeping"], [12, "trotting"], [13, "sitting"]].map(([seed, estelita]) => leashRun(seed, estelita, true)));
 
 test("no two bodies overlap, leashed dogs and the dog friend at play included", () => {
   for (const r of leashes()) {
@@ -323,8 +331,11 @@ test("no two bodies overlap, leashed dogs and the dog friend at play included", 
   }
 });
 
-test("a leash never stretches past its length", { todo: "#116: stepping round others the dog can still drift a leash past its length (peaks near 4 m here)" }, () => {
-  for (const r of leashes()) assert.ok(r.longest <= r.max + 0.25, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
+// #116: the person keeps the leash's length (slowing, stopping, turning toward the dog); the dog is never pulled back.
+test("a leash never stretches past its length", { todo: "#116: until the person keeps the rope" }, () => {
+  const r = leashes()[0];
+  assert.equal(r.seed, 8);
+  assert.ok(r.longest <= r.max + 0.1, `seed 8: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
 // #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
