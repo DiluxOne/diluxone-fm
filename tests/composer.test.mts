@@ -148,3 +148,70 @@ test("compositions go to the daily usage summary", async () => {
   assert.equal(day.cacheCreationTokens, 1800);
   assert.equal(day.costUsd, 0.004);
 });
+
+// ---- artist profiles shape the composition through style traits only (#149) ---------------------------------
+
+const profiles = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "presets", "artists", "artists.json"), "utf8")).artists;
+const plainWords = (text: string) => ` ${text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
+// The profile's own name, aliases and song keywords that a text names, as whole words without accents or case.
+function namesOwn(profile: any, text: string): string[] {
+  const t = plainWords(text);
+  return [profile.name, ...profile.aliases, ...(profile.songKeywords || [])].filter((x) => plainWords(x).trim() && t.includes(plainWords(x)));
+}
+// Only the values: the keys ("harmony", "production") are the contract's words, not the profile's.
+const values = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(values) : v && typeof v === "object" ? Object.values(v).flatMap(values) : []);
+
+test("styleFor gives every profile's traits for its genre, and never its name, an alias or a song keyword (C1)", async () => {
+  const { loadArtists, styleFor } = await import("../controller/artists.ts");
+  const genres = require("../scene/genres.js");
+  const { artists } = loadArtists();
+  assert.ok(artists.length > 150);
+  for (const a of artists) {
+    const p = profiles.find((x: any) => x.id === a.id);
+    const style = styleFor(a.id, a.genre)!;
+    assert.ok(style, a.id);
+    assert.deepEqual(namesOwn(p, values(style).join(" | ")), [], a.id);
+    const [lo, hi] = genres.get(a.genre).tempo.range;
+    assert.ok(lo <= style.tempo[0] && style.tempo[0] <= style.tempo[1] && style.tempo[1] <= hi, `${a.id} ${style.tempo}`);
+    for (const role of ["lead", "comp"] as const) for (const name of style.instruments[role]) assert.ok(sheet.PALETTES[a.genre][role].includes(name), `${a.id} ${role} ${name}`);
+    for (const key of ["avoid", "sources", "aliases", "songKeywords", "name", "id"]) assert.equal(key in style, false);
+  }
+  const calamaro = styleFor("andres_calamaro", "rock")!;
+  assert.deepEqual(calamaro, {
+    descriptor: "rock rioplatense crudo con piano y armónica",
+    tempo: [76, 104],
+    meter_feel: "4/4 · straight",
+    key_mode: profiles.find((x: any) => x.id === "andres_calamaro").overlay.keyMode,
+    harmony: profiles.find((x: any) => x.id === "andres_calamaro").overlay.harmony,
+    rhythm_section: profiles.find((x: any) => x.id === "andres_calamaro").overlay.rhythmSection,
+    production: profiles.find((x: any) => x.id === "andres_calamaro").overlay.production,
+    instruments: { lead: ["guitar", "piano"], comp: ["piano", "guitar"] },
+  });
+  // The four profiles whose overlay names them lose that phrase and keep the rest.
+  assert.equal(styleFor("piazzolla", "jazz")!.descriptor, "con bandoneón, contrapunto y 3-3-2");
+  assert.equal(styleFor("gloria_estefan", "pop")!.harmony, "Son/pop.");
+  assert.equal(styleFor("gloria_estefan", "pop")!.rhythm_section, "Son.");
+  assert.equal(styleFor("divididos", "rock")!.rhythm_section, "Batería potente (Ricardo / Arnedo); folklore rockero.");
+  assert.equal(styleFor("los_piojos", "rock")!.rhythm_section, "Stone en corcheas o candombe en.");
+  // No profile, or a genre we don't play: no style.
+  assert.equal(styleFor("nobody", "rock"), null);
+  assert.equal(styleFor("andres_calamaro", "polka"), null);
+});
+
+test("the composer's input carries the style's traits and descriptor, never who it is (C1)", async () => {
+  const { styleFor } = await import("../controller/artists.ts");
+  const p = profiles.find((x: any) => x.id === "andres_calamaro");
+  const style = styleFor("andres_calamaro", "rock")!;
+  const input = composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, style);
+  assert.deepEqual(input.style, style);
+  assert.deepEqual(namesOwn(p, JSON.stringify(input)), []);
+  assert.equal("style" in composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, []), false);
+
+  // Through compose: the brain gets the profile's traits by id.
+  const inputs: any[] = [];
+  const composer = createComposer({ brain: async (i: any) => (inputs.push(i), { ok: true, decision: good(i), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  await composer.compose({ genre: "rock", vibe: "night", bpm: 110 }, undefined, { style: "andres_calamaro" });
+  assert.deepEqual(inputs[0].style, style);
+  assert.equal(inputs[0].bpm, 104, "the bpm inside the style's tempo");
+  for (const a of profiles) assert.deepEqual(namesOwn(a, values(composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, styleFor(a.id, "rock")).style).join(" | ")), [], a.id);
+});

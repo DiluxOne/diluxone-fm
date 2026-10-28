@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import { filterMessages } from "../controller/filter.ts";
 import { validateOnScreen } from "../controller/validation.ts";
+import { decide, readAsk, tally, type State } from "../controller/decide.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 
 let next = 0;
@@ -139,4 +140,29 @@ test("policy authors and words are applied by the runner", async () => {
   const report = await runner.runRound();
   assert.equal(report.dropped.length, 2);
   assert.deepEqual(inputs[0].decided.changes.map((c: any) => c.what), ["cumbia"]);
+});
+
+test("decide: a new genre mostly asked as one artist carries that style and lands inside its tempo", () => {
+  const start: State = { round: 1, scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" }, music: { genre: "lofi", vibe: "chill", bpm: 80 }, screen: "", now: 0 };
+  const round = (...texts: string[]) => decide(tally(texts.map((text, i) => readAsk({ author: `@v${i}`, text }).ask)), start);
+
+  const calamaro = round("algo tipo Calamaro");
+  assert.equal(calamaro.style, "andres_calamaro");
+  assert.deepEqual(calamaro.decision.music, { genre: "rock", vibe: "chill", bpm: 82 }, "the vibe's bpm is already inside 76–104");
+  assert.equal("style" in calamaro.decision, false, "never in the decision");
+  // The profile's range (62–76) clamped to rock's (76–110): the typical 82 comes down to 76.
+  const piojos = round("algo tipo Los Piojos");
+  assert.equal(piojos.style, "los_piojos");
+  assert.equal(piojos.decision.music.bpm, 76);
+
+  // More than half of the genre's votes: "rock" ×1 and "tipo Calamaro" ×2 is the style; a mostly plain round is not.
+  assert.equal(round("rock", "algo tipo Calamaro", "tipo calamaro porfa").style, "andres_calamaro");
+  assert.equal(round("rock", "pongan rock", "algo tipo Calamaro").style, undefined);
+  assert.equal(round("pongan rock", "algo tipo Calamaro").style, undefined, "half is not more than half");
+  const plain = round("pongan rock");
+  assert.equal(plain.style, undefined);
+  assert.equal("style" in plain, false);
+  assert.equal(plain.decision.music.bpm, 82);
+  // No genre change, no style.
+  assert.equal(decide(tally([readAsk({ author: "@a", text: "algo tipo Calamaro" }).ask]), { ...start, music: { genre: "rock", vibe: "chill", bpm: 82 } }).style, undefined);
 });

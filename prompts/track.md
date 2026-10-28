@@ -23,6 +23,7 @@ You receive a JSON with:
   - "vibe": what changes in this vibe.
 - "previous": the last tracks (title, key, mode, A progression, grooves, instruments, motif). Do not repeat them: change key, mode or progression, motif and at least one instrument.
 - "title_hint": optional, a title the audience round suggested; you may use or adapt it.
+- "style": optional, the sound the audience asked for, as traits of a style: "descriptor" (a short description, never a title), "tempo" (the range in the engine's beats, inside the genre's), "meter_feel", "key_mode", "harmony", "rhythm_section", "production" and "instruments" (the "lead" and "comp" that fit it, from the palette). Write an original piece in that style from these traits alone: keep "bpm" + "tempo_nudge" inside "style.tempo", take "lead" and "comp" from "style.instruments" when they list any, and let the key, mode, harmony, groove and arrangement follow the traits inside the genre's rules. Never quote or imitate a melody, riff, hook or lyric of anyone.
 
 Write:
 

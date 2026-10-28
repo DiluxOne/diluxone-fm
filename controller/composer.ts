@@ -4,6 +4,7 @@
 // generator (scene/sheet.js) writes the sheet instead: the engine always plays from a sheet.
 import { createRequire } from "node:module";
 import path from "node:path";
+import { styleFor, type Style } from "./artists.ts";
 import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
@@ -18,6 +19,7 @@ const HISTORY_KEPT = 4;
 
 export type MusicContext = { genre: string; vibe: string; bpm: number };
 export type Sheet = Record<string, unknown> & { title: string; genre: string; vibe: string };
+type SheetStyle = Pick<Style, "tempo" | "instruments">;
 export type Composition = {
   sheet: Sheet;
   source: "claude" | "procedural";
@@ -28,7 +30,8 @@ export type Composition = {
 };
 export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise<BrainResult>;
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
-export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean }): Promise<Composition>; history(): unknown[] };
+// `style`: the artist profile (id) the music was asked as; its traits shape the piece, whoever writes it.
+export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean; style?: string }): Promise<Composition>; history(): unknown[] };
 
 // The genre's rules for the composer, from its preset (presets/genres): the composer varies inside them.
 export function genreRules(genre: string, vibe: string) {
@@ -52,7 +55,8 @@ export function genreRules(genre: string, vibe: string) {
   };
 }
 
-export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string) {
+// `style`: an artist profile's traits (controller/artists.ts styleFor), never who it is.
+export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string, style?: Style | null) {
   return {
     genre: context.genre,
     vibe: context.vibe,
@@ -63,6 +67,7 @@ export function composerInput(context: MusicContext, settings: MusicSettings, pr
     rules: genreRules(context.genre, context.vibe),
     previous,
     ...(titleHint ? { title_hint: titleHint } : {}),
+    ...(style ? { style } : {}),
   };
 }
 
@@ -77,33 +82,37 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     if (history.length > HISTORY_KEPT) history.shift();
   }
 
-  function procedural(context: MusicContext, settings: MusicSettings): Sheet {
-    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history });
+  function procedural(context: MusicContext, settings: MusicSettings, style: SheetStyle | null): Sheet {
+    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history, ...(style && { style }) });
   }
 
   return {
     history: () => history.slice(),
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
-      const context = { ...asked, bpm: genres.clampBpm(asked.genre, asked.bpm) }; // reggae never at 94
+      const style = options?.style ? styleFor(options.style, asked.genre) : null;
+      const bpm = genres.clampBpm(asked.genre, asked.bpm); // reggae never at 94
+      const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
+      // What the sheet must keep, whoever writes it: the style's tempo and its lead and comp instruments.
+      const kept: SheetStyle | null = style && { tempo: style.tempo, instruments: style.instruments };
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
       if (settings.composer !== "claude" || capped || options?.claude === false) {
-        const sheet = procedural(context, settings);
+        const sheet = procedural(context, settings, kept);
         remember(sheet);
         return { sheet, source: "procedural", durationMs: 0, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
       }
       calls.push(started);
-      const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint), settings);
+      const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint, style), settings);
       if (result.ok) {
-        const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity });
+        const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { style: kept }) });
         if (sheet) {
           remember(sheet);
           return { sheet, source: "claude", durationMs: result.durationMs, ...(result.usage ? { usage: result.usage } : {}) };
         }
       }
-      const sheet = procedural(context, settings);
+      const sheet = procedural(context, settings, kept);
       remember(sheet);
       const error = result.ok ? "invalid sheet from the composer" : result.error;
       return { sheet, source: "procedural", durationMs: result.durationMs, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
