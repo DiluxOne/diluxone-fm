@@ -338,6 +338,14 @@ test("a leash never stretches past its length", { todo: "#116: until the person 
   assert.ok(r.longest <= r.max + 0.1, `seed 8: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
+// The same busy beach over seeds 1 to 20 (Estelita in turn asleep, trotting and sitting), ropes only.
+let stressResults = null;
+const stress = () => (stressResults = stressResults || Array.from({ length: 20 }, (_, i) => leashRun(i + 1, ["sleeping", "trotting", "sitting"][i % 3], false)));
+
+test("a leash never stretches past its length, over seeds 1 to 20", () => {
+  for (const r of stress()) assert.ok(r.longest <= 1.9, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
+});
+
 // #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
 test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
   for (const estelita of ["chasing_foam", "sleeping"]) {
