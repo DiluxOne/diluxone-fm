@@ -87,7 +87,7 @@
     const frame = el("iframe");
     frame.title = "Vista previa de la escena";
     frame.tabIndex = -1;
-    frame.src = app.sceneUrl() || "about:blank";
+    frame.src = app.sceneUrl("preview") || "about:blank";
     a.append(frame, el("span", "", "Abrir Monitor"));
     box.replaceChildren(head, a);
   }
@@ -1080,7 +1080,7 @@
     }
     // The monitor's scene runs only while the Monitor is on screen.
     const frame = $("monitor-scene");
-    const url = app.sceneUrl();
+    const url = app.sceneUrl("monitor");
     $("monitor-no-scene").hidden = Boolean(url);
     if (page === "monitor" && url && !frame.src) frame.src = url;
     if (page === "monitor") $("monitor-chat").scrollTop = $("monitor-chat").scrollHeight;

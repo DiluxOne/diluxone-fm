@@ -174,12 +174,20 @@
   }
 
   // ---- activity ----------------------------------------------------------------------------------------
+  // A watchdog line's tooltip: the level its scene measured and whether its audio ran ("−84.2 dB · audio andando").
+  function watchdogDetail(a) {
+    const parts = [];
+    if (a.db !== undefined) parts.push(`${a.db === null ? "−∞" : String(a.db).replace("-", "−")} dB`);
+    if (a.running !== undefined) parts.push(a.running ? "audio andando" : "audio parado");
+    return parts.join(" · ");
+  }
   function addActivity(a, quiet) {
     const list = $("lab-activity");
     if (list.firstElementChild && list.firstElementChild.classList.contains("muted")) list.replaceChildren();
     const li = el("li");
     li.append(el("time", "", ui.clockTime(a.at || Date.now())), document.createTextNode(a.text));
-    li.title = a.text;
+    const detail = a.kind === "watchdog" ? watchdogDetail(a) : "";
+    li.title = detail ? `${a.text}\n${detail}` : a.text;
     list.prepend(li);
     while (list.children.length > ACTIVITY_MAX) list.lastElementChild.remove();
     if (!quiet) ui.toast(a.text);
@@ -639,7 +647,7 @@
   // The scene runs only while the Laboratorio is on screen.
   function show(on) {
     const frame = $("lab-scene");
-    if (on && !frame.src) frame.src = app.sceneUrl();
+    if (on && !frame.src) frame.src = app.sceneUrl("lab");
     if (!on && frame.src) frame.removeAttribute("src");
     if (!on) return;
     $("lab-chat").scrollTop = $("lab-chat").scrollHeight;

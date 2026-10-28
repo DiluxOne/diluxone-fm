@@ -187,6 +187,9 @@ test("scene URL: local in development, public origin in production (or none)", a
   assert.equal(dev.app.sceneUrl(), `http://localhost:8081/?ws=${encodeURIComponent("ws://localhost:8082")}`);
   const prod = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "https://fm.example" } });
   assert.equal(prod.app.sceneUrl(), "https://fm.example/");
+  // Where the control center frames it, as a label for the scene's watchdog lines.
+  assert.equal(dev.app.sceneUrl("monitor"), `http://localhost:8081/?ws=${encodeURIComponent("ws://localhost:8082")}&embed=monitor`);
+  assert.equal(prod.app.sceneUrl("preview"), "https://fm.example/?embed=preview");
   const none = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "" } });
   assert.equal(none.app.sceneUrl(), null);
 });
