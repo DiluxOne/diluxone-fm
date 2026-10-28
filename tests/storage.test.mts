@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { Storage, MIGRATIONS, parseRange } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
@@ -258,4 +259,77 @@ test("date ranges: Argentina days, months, defaults and limits", () => {
   assert.throws(() => parseRange({ from: "24/10/2026" }, now), /from/);
   assert.throws(() => parseRange({ month: "2026-13" }, now), /month/);
   assert.throws(() => parseRange({ from: "2020-01-01", to: "2026-10-24" }, now), /range/);
+});
+
+test("C3: tracks recorded from rounds with chat messages and authors keep none of their text, names or handles", async () => {
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { createComposer } = await import("../controller/composer.ts");
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const sheets = (await import("node:module")).createRequire(import.meta.url)("../scene/sheet.js");
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const AUTHORS = ["@ana_k", "@beto.99", "@caro-zz", "@dani_x"];
+  // The composer is Claude, and it slips a handle into the title it writes.
+  const composer = createComposer({
+    settings: () => MUSIC_DEFAULTS,
+    brain: async (input: any) => ({ ok: true as const, durationMs: 5, decision: { ...sheets.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 3, seed: 9 }), title: "Cumbia para @beto.99 y Ana" }, usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.002, model: "claude-sonnet-5-5", engine: "api" as const } }),
+  });
+  // The round's brain suggests a title with a viewer's handle too.
+  const brain = async (input: any) => ({
+    ok: true as const,
+    durationMs: 1,
+    decision: { round: input.round, screen: "suena lo que pidieron", chat_reply: null, track_title: "Para @ana_k la playa", resolved: [] },
+  });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, storage });
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 25));
+  };
+  try {
+    await until(() => storage.tracks({}).total === 1);
+    const other = ["cumbia", "reggae"].find((g) => g !== controller.music().genre && g !== controller.runner.music.genre)!;
+    const TEXTS = [`pongan ${other} para la playa de Pinamar`, `${other} che, saludos al tío Rulo`, `un ${other} por favor desde Lanús`, "una de la Gilda para mi vieja"];
+    AUTHORS.forEach((a, i) => chat.post(a, TEXTS[i]));
+    controller.runNow();
+    await until(() => storage.tracks({}).total === 2);
+    assert.equal(storage.tracks({}).total, 2);
+    const rows = storage.db.prepare("SELECT * FROM tracks").all() as Record<string, unknown>[];
+    const recorded = rows.find((r) => r.round === 1)!;
+    assert.ok(recorded, "the round's track is on record");
+    assert.equal(recorded.genre, other);
+    assert.equal(recorded.source, "claude", "the composer's own title went through");
+    assert.match(String(recorded.title), /^Cumbia para y Ana$/);
+    const all = JSON.stringify(rows).toLowerCase();
+    for (const a of AUTHORS) {
+      assert.ok(!all.includes(a.toLowerCase()), `handle ${a}`);
+      assert.ok(!all.includes(a.slice(1).toLowerCase()), `name ${a.slice(1)}`);
+    }
+    for (const t of TEXTS) assert.ok(!all.includes(t.toLowerCase()), `text «${t}»`);
+    for (const word of ["pinamar", "rulo", "lanús", "vieja"]) assert.ok(!all.includes(word), word);
+    assert.ok(!/@[\p{L}\p{N}_]/u.test(all), "no @handle anywhere");
+    // What it keeps instead: the counts per value, the enum values and numbers.
+    assert.deepEqual(JSON.parse(String(recorded.votes)).genre[other], 3);
+  } finally {
+    controller.close();
+  }
+});
+
+test("C3: recordTrack keeps only known keys and values whatever it is handed", () => {
+  const s = Storage.open(":memory:");
+  const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+  const sheet = sheets.generate({ genre: "bossa", vibe: "chill", bpm: 80, minutes: 3, seed: 2 });
+  s.recordTrack({
+    at: Date.now(), number: 3, title: "Hola @troll", genre: "bossa", vibe: "chill", bpm: 80, profile: "@troll dice hola", source: "claude", engine: "chat-bot", model: "x",
+    brief: { genre: "bossa", vibe: "chill", bpm: 80, title_hint: "para @troll", messages: [{ author: "@troll", text: "secreto" }], previous: ["@troll"] } as any,
+    round: 4, votes: { genre: { bossa: 2, "@troll": 9 }, vibe: { chill: 1, secreto: 3 }, authors: { "@troll": 1 } } as any, costUsd: 0.01,
+    sheet: { ...sheet, title: "Bossa de @troll" },
+  });
+  const row = s.db.prepare("SELECT * FROM tracks").get() as Record<string, unknown>;
+  const all = JSON.stringify(row);
+  assert.ok(!all.includes("troll") && !all.includes("secreto"), all);
+  assert.equal(row.profile, null);
+  assert.equal(row.engine, null);
+  assert.deepEqual(JSON.parse(String(row.votes)), { genre: { bossa: 2 }, vibe: { chill: 1 } });
+  assert.deepEqual(JSON.parse(String(row.brief)), { genre: "bossa", vibe: "chill", bpm: 80, title_hint: "para" });
+  assert.equal(row.title, "Hola");
 });

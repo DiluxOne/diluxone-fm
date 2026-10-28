@@ -502,11 +502,12 @@ export class Storage {
 
   recordTrack(t: TrackInput): number {
     if (!catalog.GENRES.includes(t.genre) || !catalog.VIBES.includes(t.vibe)) throw new RangeError("genre and vibe: one of the catalog's");
+    const title = stripHandles(String(t.title || "")).slice(0, TITLE_MAX) || "—";
     return this.#tracks.insert({
       at: t.at,
       day: argentinaDate(t.at),
       number: Math.max(0, Math.round(num(t.number))),
-      title: stripHandles(String(t.title || "")).slice(0, TITLE_MAX) || "—",
+      title,
       genre: t.genre,
       vibe: t.vibe,
       bpm: Math.round(num(t.bpm)),
@@ -518,7 +519,7 @@ export class Storage {
       round: Number.isInteger(t.round) ? (t.round as number) : null,
       votes: json(cleanVotes(t.votes)),
       costUsd: num(t.costUsd),
-      sheet: json(t.sheet),
+      sheet: json({ ...t.sheet, title: stripHandles(String(t.sheet?.title || "")) || title }),
     });
   }
 
