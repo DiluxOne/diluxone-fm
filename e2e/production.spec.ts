@@ -161,7 +161,8 @@ test("three brain failures hand over to the autopilot, a good round takes it bac
   test.skip(REAL_BRAIN, "needs the fake brain to fail on purpose");
   stack.brain.set("fail");
   for (let i = 0; i < 3; i++) {
-    await stack.chat([{ author: `@tester${i}`, text: "más olas" }]);
+    // Only what the classifier could not read goes to Claude.
+    await stack.chat([{ author: `@tester${i}`, text: "ponele algo que me haga acordar al verano" }]);
     const report = await stack.round();
     expect(report.errors).toEqual(["fake brain failure"]);
   }
@@ -169,7 +170,10 @@ test("three brain failures hand over to the autopilot, a good round takes it bac
   expect((await stack.config()).brain).toBeTruthy();
 
   stack.brain.set("ok");
-  await stack.chat([{ author: "@tester9", text: "que duerma estelita" }]);
+  await stack.chat([
+    { author: "@tester9", text: "que duerma estelita" },
+    { author: "@tester8", text: "hermosa la radio, gracias!" },
+  ]);
   const back = await stack.round();
   expect(back.errors ?? []).toEqual([]);
   await expect(stage()).toHaveAttribute("data-mode", "normal");
@@ -179,11 +183,11 @@ test("three brain failures hand over to the autopilot, a good round takes it bac
 test("a usage limit hands over to the autopilot at once", async () => {
   test.skip(REAL_BRAIN, "needs the fake brain");
   stack.brain.set("usage-limit");
-  await stack.chat([{ author: "@a", text: "más olas" }]);
+  await stack.chat([{ author: "@a", text: "ponele algo que me haga acordar al verano" }]);
   await stack.round();
   await expect(stage()).toHaveAttribute("data-mode", "autopilot");
   stack.brain.set("ok");
-  await stack.chat([{ author: "@b", text: "más olas" }]);
+  await stack.chat([{ author: "@b", text: "hermosa la radio, gracias!" }]);
   await stack.round();
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 });

@@ -451,10 +451,16 @@ export class RoundRunner extends EventEmitter {
   // A block starts with its music (decided at the last close, or the hour's for the first one); its vote opens.
   startBlock(music: Music): void {
     // The first block's music is the hour's, not a change the chat made: no hold starts with it.
-    if (this.#blockStarted && (music.genre !== this.music.genre || music.vibe !== this.music.vibe)) this.#musicChangedAt = this.#now();
+    const first = !this.#blockStarted;
+    if (!first && (music.genre !== this.music.genre || music.vibe !== this.music.vibe)) this.#musicChangedAt = this.#now();
     this.music = { ...music };
     this.#voteOpen = true;
     this.#blockStarted = true;
+    // The scene's own autopilot already plays the hour's music: the first block sends no round before a pass.
+    if (first && !this.#passes) {
+      this.emit("vote");
+      return;
+    }
     this.#last = { type: "round", round: Math.max(1, this.#passes), scene: this.scene, music: this.music, screen: this.#last?.screen ?? "" };
     this.#deps.broadcast(this.#last);
     this.emit("vote");
