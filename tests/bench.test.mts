@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { adaptiveInterval, project, requestersPerMinute, runBench, BENCH_PRESETS } from "../controller/bench.ts";
+import { adaptiveInterval, blocksTable, offlineEngines, project, projectBlocks, requestersPerMinute, runBench, BENCH_PRESETS } from "../controller/bench.ts";
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -82,4 +82,71 @@ test("without an API key the api engine is skipped and said so", async () => {
     log: () => {},
   });
   assert.match((r.summary as any).skipped.api, /ANTHROPIC_API_KEY/);
+});
+
+test("C7: blocks and passes per hour: a call only for passes with something unread, one composition per block plus its tracks", () => {
+  const b = projectBlocks({ usdPerCall: 0.002, passMinutes: 5, unreadShare: 0.5, usdPerTrack: 0.003, trackMinutes: 5, blockMinutes: 30 });
+  assert.equal(b.callsPerHour, 6);
+  assert.ok(Math.abs(b.passesUsdPerHour - 0.012) < 1e-12);
+  assert.equal(b.tracksPerHour, 12); // 2 blocks an hour, each its first track and 5 more
+  assert.ok(Math.abs(b.usdPerHour - (0.012 + 0.036)) < 1e-12);
+  assert.ok(Math.abs(b.month24h - b.usdPerHour * 24 * 30) < 1e-9);
+  // a track longer than the block: one composition per block
+  assert.equal(projectBlocks({ usdPerCall: 0, passMinutes: 5, unreadShare: 1, usdPerTrack: 0, trackMinutes: 12, blockMinutes: 10 }).tracksPerHour, 6);
+});
+
+test("C7: the bench reports blocks and passes against rounds per preset, at the pass interval asked", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bench-"));
+  const priced = offlineEngines(0.002, 0.003);
+  const result = await runBench({
+    root, mode: "development", engines: ["api"], tracks: 1, roundsPerPreset: 2, maxUsd: 1, outDir: out, env: { ANTHROPIC_API_KEY: "k" },
+    passMinutes: 10, blockMinutes: 30, offline: true, make: (kind) => priced(kind), log: () => {},
+  });
+  const s = result.summary as any;
+  assert.equal(s.offline, true);
+  assert.equal(s.settings.passMinutes, 10);
+  for (const id of ["quiet", "peak", "viral"]) {
+    const p = s.engines.api.presets[id];
+    assert.equal(p.blocks.passes, 2, id);
+    assert.ok(p.blocks.calls <= p.blocks.passes, id);
+    assert.equal(p.blocks.projection.passMinutes, 10);
+    assert.ok(p.blocks.projection.callsPerHour <= 6, `${id}: at most one call per pass`);
+    assert.ok(Math.abs(p.savedUsdPerHour - (p.projection.usdPerHour - p.blocks.projection.usdPerHour)) < 1e-12);
+    assert.ok(p.blocks.projection.usdPerHour < p.projection.usdPerHour, `${id}: blocks cost less than rounds`);
+  }
+  const md = fs.readFileSync(result.markdown, "utf8");
+  assert.match(md, /Bloques de 30 min y pasadas cada 10 min contra rondas/);
+  assert.match(md, /Medición sin llamadas/);
+  assert.equal(blocksTable(s.engines.api.presets).split("\n").length, 2 + 3);
+});
+
+test("C7: a pass where everything was read makes no call, and the bench counts it so", async () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bench-"));
+  let calls = 0;
+  const traffic = (await import("../simulator/traffic.js")).default as any;
+  const quiet = traffic.PRESETS.find((p: any) => p.id === "quiet");
+  // only music requests the classifier reads: every pass is fully read
+  const original = quiet.config.mix;
+  quiet.config.mix = { music: 1, scene: 0, visits: 0, questions: 0, chatter: 0, spam: 0, injection: 0 };
+  try {
+    const result = await runBench({
+      root, mode: "development", engines: ["api"], tracks: 0, roundsPerPreset: 2, maxUsd: 1, outDir: out, env: { ANTHROPIC_API_KEY: "k" },
+      make: (kind) => async () => (kind === "round" && calls++, { ok: true, decision: { resolved: [], screen: "x", chat_reply: null }, durationMs: 1 }),
+      log: () => {},
+    });
+    const p = (result.summary as any).engines.api.presets.quiet;
+    assert.equal(p.blocks.calls, 0);
+    assert.equal(p.blocks.projection.unreadShare, 0);
+    assert.equal(p.blocks.projection.callsPerHour, 0);
+  } finally {
+    quiet.config.mix = original;
+  }
+});
+
+test("C7: docs/SPEC.md records the blocks against rounds table", () => {
+  const spec = fs.readFileSync(path.join(root, "docs/SPEC.md"), "utf8");
+  const at = spec.indexOf("| Audiencia | Pasadas con algo sin leer |");
+  assert.ok(at > 0, "the bench table is in the spec");
+  const table = spec.slice(at).split("\n\n")[0].split("\n");
+  for (const label of ["Tarde tranquila", "Hora pico", "Viral"]) assert.ok(table.some((l) => l.startsWith(`| ${label} |`)), label);
 });

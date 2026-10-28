@@ -63,7 +63,7 @@ Permanent rules of this repository. Every new instruction from Dilo about how th
 
 ## Context
 
-DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes on changes in 3-minute rounds and Claude decides.
+DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes live: the music changes once per block (30 min by default) and the waves and Estelita every pass (5 min); the count is code and Claude only reads what it could not and writes the texts.
 
 ## Language
 
@@ -78,7 +78,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Do not use `--bare`: it does not read the subscription token.
 - Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
-- Whatever can be computed is code, not Claude: the round is decided by counting (`controller/decide.ts` over the pre-classifier `controller/understand.ts`, artist profiles in `presets/artists/`). Claude only resolves what the classifier couldn't read and writes the texts (`schema/brain.schema.json`). The merged decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied; a bad or late answer from Claude leaves the decision with a template reply.
+- Whatever can be computed is code, not Claude: the vote is decided by counting, live (`controller/block.ts`), (`controller/decide.ts` over the pre-classifier `controller/understand.ts`, artist profiles in `presets/artists/`). Claude only resolves what the classifier couldn't read and writes the texts (`schema/brain.schema.json`). The merged decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied; a bad or late answer from Claude leaves the decision with a template reply.
 - Never name an artist or a song on air (screen, title or reply): `artistNamedIn` and `genres.namesArtist` check every text, and in a round asked as an artist's style `namesProfile` checks that profile's every phrase too; describe the style with the profile's `onAirDescriptor`.
 - Genres live only in `presets/genres/*.json` (schema `presets/genre.schema.json`, research in `docs/music/research/`). After changing a preset run `node scripts/build-genres.js`: it rebuilds `scene/genre-data.js`, the schemas' genre enums and the catalog block of `prompts/round.md`. Artists in the presets only map a request to a genre: never on screen, in a title or played.
 - Artist profiles shape the composition through style traits only: a round whose new genre was mostly asked as one artist passes that profile's id to the composer, and `styleFor` (`controller/artists.ts`) turns it into the descriptor and overlay traits (tempo, meter feel, key and mode, harmony, rhythm section, production, lead and comp instruments), without the name, aliases or song keywords. The composer writes an original piece from them, never quoting a melody, riff, hook or lyric; `scene/sheet.js` keeps Claude's sheet and the generator's inside its tempo and instruments.
@@ -107,12 +107,12 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 ## Chat rules
 
-- One round every 180 s, only if there were valid messages. At most 20 rounds per hour.
-- One vote per author, at most 2 changes per round, `bpm` ±8 and `waves` ±0.3 per round.
-- The bot writes at most 1 message per round and 300 per day (default), only after a round with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
+- The music runs in blocks (`blocks.blockMinutes`, default 30); its vote closes `closeMinutes` (5) before the end, when the next block's music is decided by count and its first track composed. Claude reads the chat once per pass (`passMinutes`, default 5), only when the classifier left something unread, and never with Claude off. Wind, the sky and the time of day are never voted.
+- The vote is counted live in code (`controller/block.ts`) and shown on screen as bars next to what is on air, counts and labels only, never authors. One vote per author per parameter (the latest wins), at most 2 changes per block, `bpm` ±8 per block, and `waves` ±0.3 per pass.
+- The bot writes at most 1 message per pass and 300 per day (default), only after a pass with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
 - Greetings do not vote: they go to the on-screen greetings queue.
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
-- The bot never answers message by message: one reply per round, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
+- The bot never answers message by message: one reply per pass, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
 - The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized requests, so a crowd costs the same as a few viewers.
 - Viewer messages reach the screen only in the categories the control center enables (greetings; kind messages and dedications picked by the brain), and only as the author's own words that passed the filter.
 

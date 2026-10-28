@@ -1,5 +1,7 @@
-// The cost benchmark (development only): real calls through each engine to measure what a composed track and a
-// round cost, then a projection per hour and per month for the audience presets, with the adaptive round interval.
+// The cost benchmark (development only): real calls through each engine to measure what a composed track, a
+// round and a pass cost, then a projection per hour and per month for the audience presets: blocks and passes
+// (a call only when a pass has something unread, one composition per block plus its other tracks) against
+// today's adaptive 3-minute rounds. `--offline` prices the calls at given per-call costs instead of making them.
 // A spend cap stops the run. Results go to FM_DATA_DIR/bench/<time>.json and a readable .md next to it.
 // Run it with `npm run bench:brain` or from Laboratorio → "Medir costos".
 import fs from "node:fs";
@@ -14,6 +16,7 @@ import type { Mode } from "./mode.ts";
 import { MUSIC_DEFAULTS } from "./music-settings.ts";
 import { modelId } from "./pricing.ts";
 import { RoundRunner } from "./round.ts";
+import { DEFAULTS } from "./settings.ts";
 import type { Usage } from "./usage.ts";
 
 const require = createRequire(import.meta.url);
@@ -59,6 +62,40 @@ export function project(p: { usdPerRound: number; intervalSeconds: number; usdPe
   return { intervalSeconds: p.intervalSeconds, roundsPerHour, roundsUsdPerHour, composerUsdPerHour, usdPerHour, month4h: usdPerHour * 4 * 30, month24h: usdPerHour * 24 * 30 };
 }
 
+export type BlockProjection = {
+  passMinutes: number;
+  blockMinutes: number;
+  unreadShare: number; // of the passes, how many had something unread (only those call Claude)
+  callsPerHour: number;
+  passesUsdPerHour: number;
+  tracksPerHour: number;
+  composerUsdPerHour: number;
+  usdPerHour: number;
+  month4h: number;
+  month24h: number;
+};
+
+// Blocks and passes: a pass every passMinutes calls Claude only when something was unread; each block composes its
+// first track at the close and the rest on the trackMinutes timer.
+export function projectBlocks(p: { usdPerCall: number; passMinutes: number; unreadShare: number; usdPerTrack: number; trackMinutes: number; blockMinutes: number }): BlockProjection {
+  const callsPerHour = (60 / p.passMinutes) * p.unreadShare;
+  const passesUsdPerHour = p.usdPerCall * callsPerHour;
+  const tracksPerHour = (60 / p.blockMinutes) * Math.max(1, Math.ceil(p.blockMinutes / p.trackMinutes));
+  const composerUsdPerHour = p.usdPerTrack * tracksPerHour;
+  const usdPerHour = passesUsdPerHour + composerUsdPerHour;
+  return { passMinutes: p.passMinutes, blockMinutes: p.blockMinutes, unreadShare: p.unreadShare, callsPerHour, passesUsdPerHour, tracksPerHour, composerUsdPerHour, usdPerHour, month4h: usdPerHour * 4 * 30, month24h: usdPerHour * 24 * 30 };
+}
+
+// Engines that make no call: each answer costs what was measured before (docs/SPEC.md), so the projection
+// compares how many calls blocks and rounds make. The round answer is a valid one with nothing resolved.
+export function offlineEngines(usdPerCall: number, usdPerTrack: number): (kind: "round" | "track") => Brain {
+  const usage = (costUsd: number) => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd });
+  return (kind) => async () =>
+    kind === "track"
+      ? { ok: false, error: "offline", usageLimit: false, durationMs: 1, usage: usage(usdPerTrack) }
+      : { ok: true, decision: { resolved: [], screen: "Medición sin llamadas", chat_reply: null }, durationMs: 1, usage: usage(usdPerCall) };
+}
+
 export type BenchOptions = {
   root: string;
   mode: Mode;
@@ -66,6 +103,9 @@ export type BenchOptions = {
   tracks: number;
   roundsPerPreset: number;
   maxUsd: number;
+  passMinutes?: number; // default: the settings' blocks.passMinutes
+  blockMinutes?: number; // default: the settings' blocks.blockMinutes
+  offline?: boolean; // the calls were priced, not made (offlineEngines)
   outDir: string;
   engineSettings?: EngineSettings;
   env?: Record<string, string | undefined>;
@@ -100,6 +140,8 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
   const log = options.log || ((line: string) => console.log(line));
   const settings = options.engineSettings || ENGINE_DEFAULTS;
   const music = MUSIC_DEFAULTS;
+  const passMinutes = options.passMinutes ?? DEFAULTS.blocks.passMinutes;
+  const blockMinutes = options.blockMinutes ?? DEFAULTS.blocks.blockMinutes;
   let spent = 0;
   let stoppedByCap = false;
   const capReached = () => {
@@ -174,6 +216,26 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
         log(`${engine} ${preset.id} round ${i + 1}: ${perRound} messages · ${ok ? "ok" : report.skipped || report.errors?.[0]}${report.normalized?.length ? ` (trimmed: ${report.normalized.join(", ")})` : ""} · ${report.brainMs || 0} ms · US$ ${(report.usage?.costUsd || 0).toFixed(5)}`);
       }
       const roundAvg = avg(rounds);
+      const roundsProjection = project({ usdPerRound: roundAvg.usd, intervalSeconds: interval, usdPerTrack: trackAvg.usd, trackMinutes: music.trackMinutes });
+
+      // (c) the same audience in passes: only the passes with something unread call Claude
+      const perPass = Math.min(MESSAGES_MAX, c.mode === "once" ? c.viewers : Math.round(c.perMinute * passMinutes));
+      const passGen = traffic.create(1979);
+      const passRunner = new RoundRunner({ brain, broadcast: () => {}, reply: () => {} });
+      const calls = tally();
+      let passes = 0;
+      for (let i = 0; i < options.roundsPerPreset && !capReached(); i++) {
+        passGen.batch(c, perPass).forEach((m: { author: string; text: string }, k: number) => passRunner.receive({ id: `${preset.id}-p${i}-${k}`, author: m.author, text: m.text } as ChatMessage));
+        const report = await passRunner.runPass();
+        passes++;
+        if (report.brainMs !== undefined) add(calls, !report.errors?.length, report.brainMs, report.usage);
+        spent += report.usage?.costUsd || 0;
+        log(`${engine} ${preset.id} pass ${i + 1}: ${perPass} messages · ${report.brainMs !== undefined ? "Claude called" : "nothing unread, no call"} · US$ ${(report.usage?.costUsd || 0).toFixed(5)}`);
+      }
+      const passAvg = avg(calls);
+      const unreadShare = passes ? calls.calls / passes : 0;
+      // A pass with nothing measured yet (all read) costs like a round when it does call.
+      const blocks = projectBlocks({ usdPerCall: calls.calls ? passAvg.usd : roundAvg.usd, passMinutes, unreadShare, usdPerTrack: trackAvg.usd, trackMinutes: music.trackMinutes, blockMinutes });
       presets[preset.id] = {
         label: preset.label,
         messagesPerRound: perRound,
@@ -183,7 +245,9 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
         avgMs: roundAvg.avgMs,
         avgTokens: roundAvg.avgTokens,
         usdPerRound: roundAvg.usd,
-        projection: project({ usdPerRound: roundAvg.usd, intervalSeconds: interval, usdPerTrack: trackAvg.usd, trackMinutes: music.trackMinutes }),
+        projection: roundsProjection,
+        blocks: { messagesPerPass: perPass, passes, calls: calls.calls, usdPerCall: passAvg.usd, projection: blocks },
+        savedUsdPerHour: roundsProjection.usdPerHour - blocks.usdPerHour,
       };
     }
     engines[engine] = {
@@ -195,7 +259,8 @@ export async function runBench(options: BenchOptions): Promise<{ summary: unknow
 
   const summary = {
     at: new Date().toISOString(),
-    settings: { roundEffort: settings.roundEffort, composerEffort: settings.composerEffort, thinking: settings.thinking, claudeCodeBilling: settings.billing, trackMinutes: music.trackMinutes },
+    settings: { roundEffort: settings.roundEffort, composerEffort: settings.composerEffort, thinking: settings.thinking, claudeCodeBilling: settings.billing, trackMinutes: music.trackMinutes, passMinutes, blockMinutes },
+    offline: Boolean(options.offline),
     maxUsd: options.maxUsd,
     spentUsd: spent,
     stoppedByCap,
@@ -231,12 +296,29 @@ function toMarkdown(s: any): string {
       lines.push(`| ${p.label} | ${p.messagesPerRound} | ${p.ok}/${p.rounds} | ${p.normalized ?? 0} | ${usd(p.usdPerRound)} | ${pr.intervalSeconds} s | ${usd(pr.usdPerHour, 3)} | ${usd(pr.month4h, 2)} | ${usd(pr.month24h, 2)} |`);
     }
   }
+  for (const [engine, e] of Object.entries<any>(s.engines)) {
+    lines.push("", `## Bloques de ${s.settings.blockMinutes} min y pasadas cada ${s.settings.passMinutes} min contra rondas (motor ${engine})`, "");
+    lines.push(blocksTable(e.presets));
+  }
+  if (s.offline) lines.push("", "Medición sin llamadas (`--offline`): cada llamada se cuenta al costo por llamada dado, así que la comparación mide cuántas llamadas hace cada esquema.");
   lines.push("", "\"Recortadas\": rondas en las que el motor api devolvió algo más largo que el contrato (más de 10 grupos, textos largos) y se recortó antes de validar, sin inventar nada (controller/normalize.ts).");
   lines.push("", `Las proyecciones suman las rondas (al intervalo adaptativo de cada audiencia) y el compositor (un tema cada ${s.settings.trackMinutes} min). Con el motor claude-code y la suscripción, los dólares son el equivalente en API que informa Claude Code.`);
   return lines.join("\n") + "\n";
 }
 
-// npm run bench:brain [-- --engines claude-code,api --tracks 10 --rounds 3 --max-usd 2]
+// Blocks against rounds per audience: calls and US$ per hour, with the share of passes that had something unread.
+export function blocksTable(presets: Record<string, any>): string {
+  const lines = ["| Audiencia | Pasadas con algo sin leer | Llamadas por hora (pasadas) | US$ por hora (bloques) | Llamadas por hora (rondas) | US$ por hora (rondas) | Ahorro por hora | Mes 24 h (bloques) | Mes 24 h (rondas) |", "|---|---|---|---|---|---|---|---|---|"];
+  for (const p of Object.values<any>(presets)) {
+    const b = p.blocks.projection;
+    const r = p.projection;
+    lines.push(`| ${p.label} | ${Math.round(b.unreadShare * 100)}% | ${b.callsPerHour.toFixed(1).replace(".", ",")} | ${usd(b.usdPerHour, 3)} | ${r.roundsPerHour} | ${usd(r.usdPerHour, 3)} | ${usd(p.savedUsdPerHour, 3)} | ${usd(b.month24h, 2)} | ${usd(r.month24h, 2)} |`);
+  }
+  return lines.join("\n");
+}
+
+// npm run bench:brain [-- --engines claude-code,api --tracks 10 --rounds 3 --max-usd 2 --pass-minutes 5 --block-minutes 30]
+// --offline [--usd-per-call 0.0021 --usd-per-track 0.0035]: no calls, each priced at those costs.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { loadEnvLocal } = await import("./env-local.ts");
   const { engineDefaults } = await import("./engine-settings.ts");
@@ -247,7 +329,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return i > 0 ? process.argv[i + 1] : fallback;
   };
   const mode: Mode = "development";
+  const offline = process.argv.includes("--offline");
+  const priced = offline ? offlineEngines(Number(arg("usd-per-call", "0.0021")), Number(arg("usd-per-track", "0.0035"))) : null;
   const result = await runBench({
+    passMinutes: Number(arg("pass-minutes", String(DEFAULTS.blocks.passMinutes))),
+    blockMinutes: Number(arg("block-minutes", String(DEFAULTS.blocks.blockMinutes))),
+    ...(priced && { offline: true, make: (kind: "round" | "track") => priced(kind), env: { ...process.env, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || "offline" } }),
     root,
     mode,
     engines: arg("engines", "claude-code,api").split(",") as Engine[],
