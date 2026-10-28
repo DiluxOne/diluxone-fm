@@ -87,3 +87,10 @@ test("C1: every page of both views appears at the three sizes, with its findings
     }
   }
 });
+
+test("C2: every page records the keyboard-only result and the screen reader result", () => {
+  for (const [name, body] of reviewed()) {
+    assert.ok(line(body, "Teclado"), `[${name}] no "Teclado" line, or it is empty`);
+    assert.ok(line(body, "Lector de pantalla"), `[${name}] no "Lector de pantalla" line, or it is empty`);
+  }
+});
