@@ -639,7 +639,7 @@
       p.x += p.dir * kept; // only ever where the body faces
       p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
-      if (pet && leashLength(p, pet) > LEASH_M - 0.3) p.lane = lerp(p.lane, pet.y, 1 - Math.exp(-dt * 2)); // taut: turn toward the dog
+      if (pet && tautSideways(p, pet)) p.lane = lerp(p.lane, pet.y, 1 - Math.exp(-dt * 2)); // turn toward the dog
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is.
       const row = clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM);
@@ -1026,6 +1026,13 @@
       const a = FM.space.toGround(p.x, p.y);
       const b = FM.space.toGround(d.x, d.y);
       return Math.hypot(a.X - b.X, a.Z - b.Z);
+    }
+
+    // Taut, with the dog off to one side in depth more than along the walk.
+    function tautSideways(p, d) {
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      return Math.hypot(a.X - b.X, a.Z - b.Z) > LEASH_M - 0.15 && Math.abs(a.Z - b.Z) > Math.abs(a.X - b.X);
     }
 
     // The speed they choose: slowing with slack still left, by the length they will have after this frame's
