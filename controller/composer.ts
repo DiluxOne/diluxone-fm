@@ -1,5 +1,6 @@
 // Claude as composer: once per track it writes a track sheet (schema/track.schema.json) inside the current
-// genre and vibe, with the creative controls and the last sheets as input so it does not repeat itself.
+// genre and vibe, with the creative controls and the last sheets as input so it does not repeat itself, and what the
+// Listening room's ratings teach for that genre and vibe: the best-rated sheets to lean on, the worst's traits to avoid.
 // When Claude is off, over the hourly cap, slow, failing or writes something unplayable, the procedural
 // generator (scene/sheet.js) writes the sheet instead: the engine always plays from a sheet.
 import { createRequire } from "node:module";
@@ -57,7 +58,11 @@ export function genreRules(genre: string, vibe: string) {
   };
 }
 
-export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string) {
+// What the Listening room's ratings teach for one genre and vibe (controller/storage.ts trackRatings).
+export type Ratings = { references: unknown[]; avoid: unknown[] };
+const NO_RATINGS: Ratings = { references: [], avoid: [] };
+
+export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string, ratings: Ratings = NO_RATINGS) {
   return {
     genre: context.genre,
     vibe: context.vibe,
@@ -67,6 +72,9 @@ export function composerInput(context: MusicContext, settings: MusicSettings, pr
     palette: genres.get(context.genre).instruments,
     rules: genreRules(context.genre, context.vibe),
     previous,
+    // Only when something of this genre and vibe was rated: the best as references, the worst's traits to avoid.
+    ...(ratings.references.length ? { references: ratings.references } : {}),
+    ...(ratings.avoid.length ? { avoid: ratings.avoid } : {}),
     ...(titleHint ? { title_hint: titleHint } : {}),
   };
 }
@@ -77,7 +85,7 @@ export function briefOf(input: ReturnType<typeof composerInput>) {
   return { genre, vibe, bpm, target_bars, controls, ...(title_hint ? { title_hint } : {}) };
 }
 
-export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; engine?: () => string }): Composer {
+export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; engine?: () => string; ratings?: (genre: string, vibe: string) => Ratings }): Composer {
   const now = deps.now || Date.now;
   const history: unknown[] = [];
   let calls: number[] = [];
@@ -88,8 +96,17 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     if (history.length > HISTORY_KEPT) history.shift();
   }
 
-  function procedural(context: MusicContext, settings: MusicSettings): Sheet {
-    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history });
+  // A failure reading the ratings never stops a track: it composes without them.
+  function ratingsFor(context: MusicContext): Ratings {
+    try {
+      return deps.ratings?.(context.genre, context.vibe) || NO_RATINGS;
+    } catch {
+      return NO_RATINGS;
+    }
+  }
+
+  function procedural(context: MusicContext, settings: MusicSettings, ratings: Ratings): Sheet {
+    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history, references: ratings.references, avoid: ratings.avoid });
   }
 
   return {
@@ -100,11 +117,12 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
-      const input = composerInput(context, settings, history.slice(-3), titleHint);
+      const ratings = ratingsFor(context);
+      const input = composerInput(context, settings, history.slice(-3), titleHint, ratings);
       const brief = briefOf(input);
       const generated = { engine: null, model: null, brief };
       if (settings.composer !== "claude" || capped || options?.claude === false) {
-        const sheet = procedural(context, settings);
+        const sheet = procedural(context, settings, ratings);
         remember(sheet);
         return { sheet, source: "procedural", durationMs: 0, ...generated, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
       }
@@ -118,7 +136,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
           return { sheet, source: "claude", durationMs: result.durationMs, engine, model: result.usage?.model || settings.model, brief, ...(result.usage ? { usage: result.usage } : {}) };
         }
       }
-      const sheet = procedural(context, settings);
+      const sheet = procedural(context, settings, ratings);
       remember(sheet);
       const error = result.ok ? "invalid sheet from the composer" : result.error;
       return { sheet, source: "procedural", durationMs: result.durationMs, ...generated, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
@@ -133,11 +151,13 @@ export function claudeComposer(
   settings: () => MusicSettings,
   engine: () => EngineSettings = () => ENGINE_DEFAULTS,
   mode: Mode = "development",
+  ratings?: (genre: string, vibe: string) => Ratings,
 ): Composer {
   const brains = new Map<number, Brain>();
   return createComposer({
     settings,
     engine: () => engine().engine,
+    ratings,
     brain: (input, s) => {
       const timeout = s.composerTimeoutSeconds;
       if (!brains.has(timeout)) {

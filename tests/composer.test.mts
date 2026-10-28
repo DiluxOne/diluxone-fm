@@ -148,3 +148,71 @@ test("compositions go to the daily usage summary", async () => {
   assert.equal(day.cacheCreationTokens, 1800);
   assert.equal(day.costUsd, 0.004);
 });
+
+test("C4: the composer's input carries the best-rated sheets as references and the worst traits as avoid, for that genre and vibe only", async () => {
+  const best = { ...sheet.summary(good({ genre: "cumbia", vibe: "upbeat", bpm: 94 })), bpm: 94 };
+  const worst = { key: "C", mode: "minor", progression: "Cm Fm G7 Cm", grooves: [1], instruments: { comp: "piano", lead: "flute", bass: "synth" } };
+  const asked: string[] = [];
+  const inputs: any[] = [];
+  const composer = createComposer({
+    brain: async (input: any): Promise<BrainResult> => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => MUSIC_DEFAULTS,
+    ratings: (genre: string, vibe: string) => (asked.push(`${genre}/${vibe}`), genre === "cumbia" && vibe === "upbeat" ? { references: [best], avoid: [worst] } : { references: [], avoid: [] }),
+  });
+  await composer.compose(context);
+  assert.deepEqual(inputs[0].references, [best]);
+  assert.deepEqual(inputs[0].avoid, [worst]);
+  await composer.compose({ genre: "cumbia", vibe: "chill", bpm: 94 });
+  assert.equal("references" in inputs[1], false, "nothing rated for cumbia tranqui: the input stays as it was");
+  assert.equal("avoid" in inputs[1], false);
+  assert.deepEqual(asked, ["cumbia/upbeat", "cumbia/chill"]);
+  // The brief kept for the Listening room leaves them out.
+  const r = await composer.compose(context);
+  assert.equal("references" in r.brief, false);
+});
+
+test("C4: the procedural generator gets the same lists", async () => {
+  const ref = { ...sheet.summary(sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed: 5 })), bpm: 94 };
+  const composer = createComposer({
+    brain: async () => ({ ok: false, error: "off", usageLimit: false, durationMs: 1 }),
+    settings: () => ({ ...MUSIC_DEFAULTS, composer: "procedural", creativity: 0 }),
+    ratings: () => ({ references: [ref], avoid: [] }),
+  });
+  for (let i = 0; i < 5; i++) {
+    const r = await composer.compose(context);
+    if (r.sheet.key !== ref.key) continue; // the last tracks' keys stay away
+    assert.equal(r.sheet.mode, ref.mode);
+    return;
+  }
+  assert.fail("no track leaned on the reference");
+});
+
+test("C4: the ratings come from the tracks: up to 3 rated 4 or 5 as references, up to 3 rated 1 or 2 as avoid", async () => {
+  const { Storage } = await import("../controller/storage.ts");
+  const s = Storage.open(":memory:");
+  const add = (genre: string, vibe: string, rating: number | null, seed: number) => {
+    const sh = sheet.generate({ genre, vibe, bpm: 90, minutes: 3, seed });
+    const id = s.recordTrack({ at: 10_000 - seed, number: seed, title: sh.title, genre, vibe, bpm: 90, source: "procedural", sheet: sh });
+    if (rating !== null) s.rateTrack(id, rating);
+    return sh;
+  };
+  const five = add("cumbia", "upbeat", 5, 1);
+  const fourA = add("cumbia", "upbeat", 4, 2);
+  const fourB = add("cumbia", "upbeat", 4, 3);
+  add("cumbia", "upbeat", 4, 4); // older than the other 4s: the fourth best is left out
+  add("cumbia", "upbeat", 3, 5);
+  add("cumbia", "upbeat", null, 6);
+  const one = add("cumbia", "upbeat", 1, 7);
+  const two = add("cumbia", "upbeat", 2, 8);
+  add("bossa", "chill", 5, 9);
+  add("cumbia", "chill", 1, 10);
+  const r = s.trackRatings("cumbia", "upbeat");
+  // The best first, the newest first among equals (a lower seed played later here).
+  assert.deepEqual(r.references, [five, fourA, fourB].map((x) => ({ ...sheet.summary(x), bpm: 90 })));
+  const t = (x: any) => {
+    const { key, mode, progression, grooves, instruments } = sheet.summary(x);
+    return { key, mode, progression, grooves, instruments };
+  };
+  assert.deepEqual(r.avoid, [t(one), t(two)]);
+  assert.deepEqual(s.trackRatings("lofi", "night"), { references: [], avoid: [] });
+});

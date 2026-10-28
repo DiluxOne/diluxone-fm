@@ -22,6 +22,8 @@ You receive a JSON with:
   - "surprises": the feel changes idiomatic here (other surprises are fine too).
   - "vibe": what changes in this vibe.
 - "previous": the last tracks (title, key, mode, A progression, grooves, instruments, motif). Do not repeat them: change key, mode or progression, motif and at least one instrument.
+- "references": optional, up to 3 tracks of this genre and vibe that the radio's listeners rated best (title, key, mode, A progression, grooves, instruments, motif, bpm). Learn from what they share (a color, a groove, an instrument, a kind of progression or motif) and write a new piece in that direction; never copy one, and still do not repeat "previous" or reuse a title.
+- "avoid": optional, the traits of up to 3 tracks of this genre and vibe rated worst (key and mode, A progression, grooves, instruments). Stay away from those combinations.
 - "title_hint": optional, a title the audience round suggested; you may use or adapt it.
 
 Write:

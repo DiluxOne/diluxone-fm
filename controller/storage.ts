@@ -154,6 +154,10 @@ export type TrackRow = {
   style: { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
   rating: number | null; ratedAt: number | null;
 };
+// The composer's references and traits to avoid (controller/composer.ts, scene/sheet.js generate).
+export type Trait = { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
+export type Ratings = { references: (Trait & { title: string; motif: string; bpm: number })[]; avoid: Trait[] };
+const RATED_KEPT = 3;
 const ENGINES = ["claude-code", "api"];
 const PROFILE_ID = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 const VOTE_VALUES: Record<string, string[]> = { genre: catalog.GENRES, vibe: catalog.VIBES, bpm: ["up", "down"] };
@@ -552,6 +556,19 @@ export class Storage {
     if (!row) return null;
     this.#tracks.rate(id as number, rating as number | null, now);
     return { before: row.rating, after: rating as number | null };
+  }
+
+  // What the composer learns for one genre and vibe: up to 3 sheets rated 4 or 5 (the best first) as references,
+  // and the traits of up to 3 rated 1 or 2 (the worst first) to avoid.
+  trackRatings(genre: string, vibe: string): Ratings {
+    const { best, worst } = this.#tracks.rated(genre, vibe, { best: 4, worst: 2, limit: RATED_KEPT });
+    return {
+      references: best.map((r) => ({ ...sheets.summary(JSON.parse(r.sheet)), bpm: r.bpm })),
+      avoid: worst.map((r) => {
+        const { key, mode, progression, grooves, instruments } = sheets.summary(JSON.parse(r.sheet));
+        return { key, mode, progression, grooves, instruments };
+      }),
+    };
   }
 
   // The sheet as it played, for the Listening room's player.

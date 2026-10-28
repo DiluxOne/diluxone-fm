@@ -177,3 +177,59 @@ test("folklore motifs stay on the triplet grid: no note starts on the 4th sixtee
     }
   }
 });
+
+// ---- ratings (the Listening room): references to lean on, traits to avoid ------------------------------------
+
+// Every genre × vibe × a few seeds and creativities, as the generator wrote them before ratings existed.
+const PINNED = "3ee2e22c4510b5f2080d797b2b5e59b9ce0d8154117130d578a659082029d83a";
+function fingerprint(extra) {
+  const out = [];
+  for (const g of catalog.GENRES) for (const v of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) for (const cr of [0, 0.5, 1]) {
+    out.push(sheet.generate({ genre: g, vibe: v, bpm: 84, minutes: 4, seed, settings: { creativity: cr }, history: [], ...extra }));
+  }
+  return require("node:crypto").createHash("sha256").update(JSON.stringify(out)).digest("hex");
+}
+const traits = (s) => {
+  const { key, mode, progression, grooves, instruments } = sheet.summary(s);
+  return { key, mode, progression, grooves, instruments };
+};
+
+test("C4: without ratings the generator writes exactly what it wrote before", () => {
+  assert.equal(fingerprint({}), PINNED);
+  assert.equal(fingerprint({ references: [], avoid: [] }), PINNED);
+});
+
+test("C4: the generator avoids the worst-rated traits: key and mode, the A progression, the grooves", () => {
+  for (const genre of ["bossa", "cumbia", "jazz"]) {
+    for (let seed = 1; seed <= 25; seed++) {
+      const ctx = { ...base, genre, seed, settings: { creativity: 0.5 } };
+      const worst = traits(sheet.generate(ctx));
+      const next = sheet.generate({ ...ctx, avoid: [worst] });
+      const t = traits(next);
+      assert.notEqual(`${t.key} ${t.mode}`, `${worst.key} ${worst.mode}`, `${genre} ${seed} key and mode`);
+      assert.notEqual(t.progression, worst.progression, `${genre} ${seed} progression`);
+      const grooveA = next.sections.find((s) => s.name === "A").groove;
+      if (sheet.GROOVES[genre] > worst.grooves.length) assert.ok(!worst.grooves.includes(grooveA), `${genre} ${seed} groove ${grooveA} of ${worst.grooves}`);
+      assert.equal(checkSchema(next), true);
+    }
+  }
+});
+
+test("C4: the generator leans to the best-rated references, more so with less creativity", () => {
+  const ref = { ...traits(sheet.generate({ ...base, seed: 77 })), bpm: 84 };
+  const leaning = (creativity) => {
+    let n = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = sheet.generate({ ...base, seed, settings: { creativity }, references: [ref] });
+      if (s.key === ref.key && s.mode === ref.mode && s.sections.find((x) => x.name === "A").groove === ref.grooves[0]) n++;
+    }
+    return n;
+  };
+  const low = leaning(0);
+  const high = leaning(1);
+  assert.equal(low, 40, "with no creativity every track takes the reference's key, mode and groove");
+  assert.ok(high < low / 2, `creative tracks wander off it (${high} of 40)`);
+  // A reference's key the last tracks used stays away, as ever.
+  const s = sheet.generate({ ...base, seed: 3, settings: { creativity: 0 }, references: [ref], history: [{ key: ref.key }] });
+  assert.notEqual(s.key, ref.key);
+});

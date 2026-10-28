@@ -186,10 +186,25 @@
     const anyOf = (list) => list[Math.floor(rnd() * list.length)];
     let mode = anyOf(preset.harmony.byVibe[vibe]);
     if (rnd() < settings.creativity * 0.6) mode = anyOf(preset.harmony.colors[vibe]);
+    // The Listening room's ratings (none: not one more random draw, so a seed writes what it always wrote). A
+    // best-rated reference lends its key, mode and groove, more often the less creative the track; the worst-rated
+    // key and mode, A progression and grooves stay away.
+    const references = context.references || [];
+    const worst = context.avoid || [];
+    const ref = references.length ? references[Math.floor(rnd() * references.length)] : null;
+    const lean = Boolean(ref) && rnd() >= settings.creativity * 0.8;
+    if (lean) {
+      if (KEYS.includes(ref.key) && !recentKeys.has(ref.key)) key = ref.key;
+      if ([...preset.harmony.byVibe[vibe], ...preset.harmony.colors[vibe]].includes(ref.mode)) mode = ref.mode;
+    }
+    const worstKeys = new Set(worst.map((w) => `${w.key} ${w.mode}`));
+    for (let i = 0; i < 12 && worstKeys.has(`${key} ${mode}`); i++) key = KEYS[(KEYS.indexOf(key) + 5) % 12];
     const keyPc = KEYS.indexOf(key);
     const avoid = new Set(history.slice(-2).map((h) => (h.degrees || []).join()));
 
-    const progA = progression(preset, keyPc, mode, settings, rnd, avoid);
+    let progA = progression(preset, keyPc, mode, settings, rnd, avoid);
+    const worstProgressions = new Set(worst.map((w) => w.progression));
+    for (let i = 0; i < 4 && worstProgressions.has(progA.names.join(" ")); i++) progA = progression(preset, keyPc, mode, settings, rnd, new Set([...avoid, progA.degrees.join()]));
     let progB = progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), ...avoid]));
     // The bridge leans to the subdominant area.
     const progC = progression(preset, (keyPc + 5) % 12, mode === "minor" ? "minor" : "major", { ...settings, complexity: Math.min(1, settings.complexity + 0.2) }, rnd, null);
@@ -197,8 +212,19 @@
 
     const grooves = preset.grooves.length;
     const pickGroove = () => Math.floor(rnd() * grooves);
-    const grooveA = pickGroove();
-    const grooveB = rnd() < settings.creativity ? pickGroove() : grooveA;
+    let grooveA = pickGroove();
+    let grooveB = rnd() < settings.creativity ? pickGroove() : grooveA;
+    const sameGroove = grooveB === grooveA;
+    if (lean && Array.isArray(ref.grooves) && Number.isInteger(ref.grooves[0]) && ref.grooves[0] >= 0) grooveA = ref.grooves[0] % grooves;
+    const worstGrooves = new Set(worst.flatMap((w) => (Array.isArray(w.grooves) ? w.grooves : [])));
+    // The next groove that is not among the worst; when every one is, it stays.
+    const away = (g) => {
+      let next = g;
+      for (let i = 0; i < grooves && worstGrooves.has(next); i++) next = (next + 1) % grooves;
+      return worstGrooves.has(next) ? g : next;
+    };
+    grooveA = away(grooveA);
+    grooveB = sameGroove ? grooveA : away(grooveB);
 
     // Form sized to the track length.
     let names = FORMS[Math.floor(rnd() * FORMS.length)].slice();
