@@ -150,8 +150,32 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .bubble.cta.in { opacity: 0.85; }
 .bubble.cta.out { opacity: 0; }
 
+/* The live vote (scene/vote.js): small bars in the bottom-left corner, above the strip, while there are votes. */
+.vote {
+  position: absolute;
+  left: var(--safe);
+  bottom: 96px;
+  width: 250px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(10, 20, 24, 0.5);
+  font-size: 13px;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.vote.on { opacity: 0.9; }
+.vote-row + .vote-row { margin-top: 5px; }
+.vote-head { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; }
+.vote-air { font-weight: 500; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vote-value { display: grid; grid-template-columns: 90px 1fr 28px; align-items: center; gap: 6px; }
+.vote-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vote-bar { display: block; height: 6px; border-radius: 3px; background: var(--sea); transition: width 0.6s ease; }
+.vote-count { text-align: right; font-variant-numeric: tabular-nums; }
+.vote-foot { margin-top: 5px; font-size: 11px; opacity: 0.7; }
+
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
-.strip.dodge, .greetings.dodge { opacity: 0; }
+.strip.dodge, .greetings.dodge, .vote.dodge { opacity: 0; }
 
 /* Dev mute toggle (see main.js): never on air. */
 .mute {

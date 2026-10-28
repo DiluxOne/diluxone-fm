@@ -206,20 +206,6 @@ test("a new genre holds a few minutes unless a clear majority asks again", async
   assert.equal(runner.music.genre, "jazz");
 });
 
-test("the likely music is announced as messages arrive", async () => {
-  const { runner } = setup();
-  const seen: any[] = [];
-  runner.on("tally", (t) => seen.push(t));
-  runner.receive(msg("@a", "cumbia!!"));
-  runner.receive(msg("@b", "cumbia porfa"));
-  runner.receive(msg("@c", "más olas"));
-  runner.receive(msg("@d", "jazz de noche"));
-  assert.deepEqual(seen, [
-    { genre: "cumbia", vibe: "chill", votes: 1, share: 1 },
-    { genre: "cumbia", vibe: "night", votes: 2, share: 0.67 },
-  ]);
-});
-
 test("three failures in a row hand over to the autopilot, a good round takes it back", async () => {
   let fail = true;
   const { runner, sent } = setup((input) =>

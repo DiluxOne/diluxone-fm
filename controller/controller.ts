@@ -16,6 +16,7 @@ import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } f
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import { Pace, hourlyCap, type PaceState } from "./pace.ts";
+import { BLOCK_DEFAULTS, blockTimes, throttle, type BlockTimes } from "./block.ts";
 import type { Storage } from "./storage.ts";
 import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
@@ -173,6 +174,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let lastRoundAt = clock.now();
   let slowdownOn = "";
   let weatherOverride: Weather | null = null;
+  // The block on air: when it ends and when its vote closes (controller/block.ts).
+  let block: BlockTimes = blockTimes(clock.now(), BLOCK_DEFAULTS);
+  // The live vote goes to the scene at most once a second, counts only.
+  const voteOut = throttle(() => socket.broadcast(runner.vote(block)), clock);
 
   const socket = await startSceneSocket(
     options.wsPort,
@@ -187,6 +192,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       const reading = weatherOverride || weather?.last();
       if (reading) send(reading);
       send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - clock.now()) / 1000)) });
+      send(runner.vote(block));
     },
     // Development only: what happens on the beach ("activity") and who controls what ("scene").
     (report) => {
@@ -258,6 +264,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.visit("done", v.done ?? 0, Date.now());
       options.usage?.visit("dropped", v.dropped ?? 0, Date.now());
       events.emit("visits", v.line);
+    });
+    fresh.on("vote", () => {
+      if (fresh === runner) voteOut.poke();
     });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
@@ -534,6 +543,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     close() {
       closed = true;
       clock.clearTimeout(timer);
+      voteOut.cancel();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
       clearInterval(pruneTimer);

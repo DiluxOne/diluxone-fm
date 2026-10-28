@@ -35,6 +35,7 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
+  const vote = FM.vote.create(document);
   const sfx = FM.sfx.create();
   // The storm's thunder, a couple of seconds after each flash (scene/sky-weather.js).
   FM.weather.onThunder((e) => sfx.thunder(e.strength));
@@ -200,6 +201,8 @@
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
       mirror({ visit: `${m.kind}:${m.name}` });
+    } else if (m.type === "vote") {
+      vote.render(m);
     } else if (m.type === "next_round") {
       overlay.nextRound(Date.now() + m.seconds * 1000);
     } else if (m.type === "dev") {
@@ -431,7 +434,9 @@
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;
-      overlay.update(now, guards());
+      const guarded = guards();
+      overlay.update(now, guarded);
+      vote.update(guarded);
     }
 
     if (t - lastSea > 100) {
