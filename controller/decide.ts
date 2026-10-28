@@ -11,7 +11,8 @@ import weatherModel from "../scene/weather-model.js";
 import type { Request } from "./audience.ts";
 import type { Interaction } from "./validation.ts";
 import { fromName } from "./names.ts";
-import { understand, type Understanding } from "./understand.ts";
+import { styleFor } from "./artists.ts";
+import { artistById, understand, type Understanding } from "./understand.ts";
 import { BPM_STEP_MAX, WAVES_STEP_MAX, type Decision, type Group, type Music, type Scene } from "./validation.ts";
 
 export const CLEAR_CONFIDENCE = 0.8; // below it, an item goes to the brain to be resolved
@@ -38,17 +39,19 @@ const LABELS: Record<Field, Record<string, string>> = {
 export const label = (field: Field, value: string) => LABELS[field][value] || value;
 
 // What one author asks for, read by the classifier (or resolved by the brain).
-export type Ask = { author: string; text: string; values: Partial<Record<Field, string>>; visit?: Understanding["visit"] };
+// `artist`: the profile (id) the request named ("algo tipo Calamaro"); only the composer reads its style.
+export type Ask = { author: string; text: string; values: Partial<Record<Field, string>>; visit?: Understanding["visit"]; artist?: string };
 
 export function readAsk(m: { author: string; text: string }): { ask: Ask; u: Understanding } {
   const u = understand(m.text);
   const values: Partial<Record<Field, string>> = {};
   for (const [k, v] of Object.entries(u.music || {})) values[`music.${k}` as Field] = String(v);
   for (const [k, v] of Object.entries(u.scene || {})) values[`scene.${k}` as Field] = String(v);
-  return { ask: { author: m.author, text: m.text, values, ...(u.visit && { visit: u.visit }) }, u };
+  return { ask: { author: m.author, text: m.text, values, ...(u.visit && { visit: u.visit }), ...(u.artist && { artist: u.artist }) }, u };
 }
 
-export type Count = { value: string; votes: number; text: string; authors: string[] }; // a few of them, for the reply
+// `artists`: of a genre's votes, how many named each artist profile (id → votes).
+export type Count = { value: string; votes: number; text: string; authors: string[]; artists?: Record<string, number> }; // a few authors, for the reply
 export type Tally = Partial<Record<Field, Count[]>>;
 
 export function tally(asks: Ask[]): Tally {
@@ -56,11 +59,12 @@ export function tally(asks: Ask[]): Tally {
   for (const a of asks) {
     for (const [field, value] of Object.entries(a.values) as [Field, string][]) {
       const list = (out[field] ||= []);
-      const c = list.find((x) => x.value === value);
+      let c = list.find((x) => x.value === value);
       if (c) {
         c.votes++;
         if (c.authors.length < 3) c.authors.push(a.author);
-      } else list.push({ value, votes: 1, text: a.text.slice(0, 60), authors: [a.author] });
+      } else list.push((c = { value, votes: 1, text: a.text.slice(0, 60), authors: [a.author] }));
+      if (field === "music.genre" && a.artist) (c.artists ||= {})[a.artist] = (c.artists[a.artist] || 0) + 1;
     }
   }
   for (const list of Object.values(out)) list!.sort((a, b) => b.votes - a.votes);
@@ -73,7 +77,22 @@ export type Change = { field: Field; from: string | number; to: string | number;
 export type RealTime = { asked: string; votes: number };
 // Asked to take her out while it rains: she stays dry under the umbrella, and the reply says why.
 export type Sheltered = { asked: string; votes: number };
-export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[] };
+// `style`: the artist profile (id) the new genre was asked as, for the composer only: never in the decision.
+export type Outcome = { decision: Decision; changes: Change[]; ties: Tie[]; held: Held[]; realTime: RealTime[]; sheltered: Sheltered[]; style?: string };
+
+// The profile that accounts for more than half of the votes for the winning genre, if one does and it plays as
+// that genre.
+function styleOf(c: Count, genre: string): string | undefined {
+  const [best] = Object.entries(c.artists || {}).sort((a, b) => b[1] - a[1]);
+  return best && best[1] > c.votes / 2 && artistById(best[0])?.genre === genre && styleFor(best[0], genre) ? best[0] : undefined;
+}
+
+// The bpm inside the style's tempo range, which is inside the genre's (the genre's bound nearest to the profile's
+// range when the two don't overlap).
+export function inStyle(bpm: number, style: string | undefined, genre: string): number {
+  const range = style ? styleFor(style, genre)?.tempo : null;
+  return range ? Math.max(range[0], Math.min(range[1], bpm)) : bpm;
+}
 
 // What takes her out from under the umbrella.
 const OUTDOOR = ["trotting", "chasing_foam", "watching_sea", "playing_with_friend"];
@@ -153,6 +172,10 @@ export function decide(t: Tally, s: State): Outcome {
     const to = field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)];
     if (to !== from) changes.push({ field, from, to, value: w.value, votes: w.votes, authors: w.authors });
   }
+  // A new genre asked as an artist's style lands inside that style's tempo.
+  const genreWon = changes.some((c) => c.field === "music.genre") ? applied.find((w) => winnerField.get(w) === "music.genre") : undefined;
+  const style = genreWon && styleOf(genreWon, music.genre);
+  if (style) music.bpm = inStyle(music.bpm, style, music.genre);
   // Real time and real weather, whatever was asked: a storm brings big waves even if nobody asked.
   scene.time_of_day = "auto";
   scene.waves = weatherModel.clampWaves(scene.waves, s.weather ?? null);
@@ -160,7 +183,7 @@ export function decide(t: Tally, s: State): Outcome {
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.includes(c) }));
-  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered };
+  return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
 }
 
 // The visits the classifier read, one per author: kind, the name they gave (or their handle) and their look.

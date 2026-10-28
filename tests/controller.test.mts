@@ -199,6 +199,45 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
   }
 });
 
+test("a round asked as an artist's style gives the composer that profile's traits, never who it is (C1)", async () => {
+  const { createComposer } = await import("../controller/composer.ts");
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const { styleFor } = await import("../controller/artists.ts");
+  const fs = await import("node:fs");
+  const profile = JSON.parse(fs.readFileSync(new URL("../presets/artists/artists.json", import.meta.url), "utf8")).artists.find((a: any) => a.id === "andres_calamaro");
+  const plain = (text: string) => ` ${text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const chat = new SimulatedChat();
+  const inputs: any[] = [];
+  const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
+  const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena rock", chat_reply: null } });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  try {
+    await settle();
+    assert.equal(inputs.length, 0, "nobody in the chat yet: the generator wrote the first track");
+    chat.post("@a", "algo tipo Calamaro");
+    controller.runNow();
+    await settle();
+    await settle();
+    assert.equal(controller.music().genre, "rock");
+    const input = inputs.at(-1);
+    assert.ok(input, "Claude composed the track for the round");
+    assert.equal(input.genre, "rock");
+    assert.deepEqual(input.style, styleFor("andres_calamaro", "rock"));
+    assert.equal(input.style.descriptor, profile.onAirDescriptor);
+    for (const key of ["meter_feel", "key_mode", "harmony", "rhythm_section", "production", "tempo", "instruments"]) assert.ok(input.style[key], key);
+    assert.ok(input.bpm >= input.style.tempo[0] && input.bpm <= input.style.tempo[1]);
+    const text = plain(JSON.stringify(input));
+    for (const phrase of [profile.name, ...profile.aliases, ...profile.songKeywords]) assert.equal(text.includes(plain(phrase)), false, phrase);
+
+    // The style holds for the next track of the same music.
+    controller.composeNow();
+    await settle();
+    assert.deepEqual(inputs.at(-1).style, input.style);
+  } finally {
+    controller.close();
+  }
+});
+
 test("control center settings apply live: Claude off, overrides, round length and the usage meter", async () => {
   const chat = new SimulatedChat();
   const calls: any[] = [];

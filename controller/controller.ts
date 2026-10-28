@@ -226,7 +226,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
         blockedWords: current.moderation.blockedWords,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
-      ...(options.composer ? { onMusic: (change: { titleHint?: string }) => void (manualMusic || newTrack(change.titleHint)) } : {}),
+      // The style an artist request asked for holds for every track until the music changes without one.
+      ...(options.composer
+        ? {
+            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string }) => {
+              style = change.style ? { id: change.style, genre: change.music.genre, vibe: change.music.vibe } : null;
+              void (manualMusic || newTrack(change.titleHint));
+            },
+          }
+        : {}),
     });
     fresh.on("report", (report: RoundReport) => {
       if (fresh !== runner) return; // a round that was running when the stream was reset
@@ -269,6 +277,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
   let manualMusic: { genre: string; vibe: string; bpm: number } | null = null;
+  // The artist profile (id) the rounds' current music was asked as; only for that genre and vibe.
+  let style: { id: string; genre: string; vibe: string } | null = null;
   // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
   // for the hour before the first round, while Claude is off and on autopilot.
   const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
@@ -296,7 +306,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     events.emit("composing", { music, claude: claude && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
     try {
-      composition = await options.composer.compose(music, titleHint, { claude });
+      const styled = style && !manualMusic && style.genre === music.genre && style.vibe === music.vibe ? style.id : null;
+      composition = await options.composer.compose(music, titleHint, { claude, ...(styled && { style: styled }) });
     } finally {
       composing = false;
     }
@@ -475,6 +486,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     setManualMusic(change) {
       devOnly("setManualMusic");
       const before = currentMusic();
+      style = null;
       if ("auto" in change && change.auto) {
         manualMusic = null;
         socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
@@ -507,6 +519,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     reset() {
       devOnly("reset");
       manualMusic = null;
+      style = null;
       runner = createRunner();
       socket.broadcast({ type: "dev", command: "reset" } as unknown as SceneMessage);
       for (const message of runner.snapshot()) socket.broadcast(message);

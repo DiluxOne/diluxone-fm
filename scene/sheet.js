@@ -75,6 +75,21 @@
     return KEYS[((pc % 12) + 12) % 12] + suffix;
   }
 
+  // An artist's style (controller/artists.ts styleFor) narrows a role to its instruments the palette has, in the
+  // style's order; with none of them, the whole palette. It never widens the palette.
+  function allowed(palette, role, style) {
+    const wanted = style && style.instruments && Array.isArray(style.instruments[role]) ? style.instruments[role] : [];
+    const both = wanted.filter((name) => palette[role].includes(name));
+    return both.length ? both : palette[role];
+  }
+
+  // The nudge that keeps bpm + nudge inside the style's tempo (or moves it toward it, 4 at most).
+  function styleNudge(nudge, style, bpm) {
+    const range = style && Array.isArray(style.tempo) ? style.tempo : null;
+    if (!range || !Number.isFinite(bpm) || !(range[0] <= range[1])) return nudge;
+    return clamp(clamp(nudge, range[0] - bpm, range[1] - bpm), -4, 4);
+  }
+
   // A sheet plays only over the music it was written for: a sheet never changes the genre or the vibe.
   function fits(sheet, music) {
     return Boolean(sheet && music) && sheet.genre === music.genre && sheet.vibe === music.vibe;
@@ -171,6 +186,7 @@
     return "Estelita en la orilla";
   }
 
+  // `context.style` (optional): an artist's style; its tempo and lead and comp instruments bound the sheet.
   function generate(context) {
     const { genre, vibe, bpm, minutes } = context;
     const preset = genres.get(genre);
@@ -267,7 +283,7 @@
 
     const palette = preset.instruments;
     const pick = (list) => (rnd() < 0.45 + (1 - settings.creativity) * 0.35 ? list[0] : list[Math.floor(rnd() * list.length)]);
-    const tempo = clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4);
+    const tempo = styleNudge(clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4), context.style, bpm);
 
     return {
       title: makeTitle(vibe, rnd, history),
@@ -276,7 +292,7 @@
       key,
       mode,
       tempo_nudge: tempo === 0 ? 0 : tempo,
-      instruments: { comp: pick(palette.comp), lead: pick(palette.lead), bass: pick(palette.bass) },
+      instruments: { comp: pick(allowed(palette, "comp", context.style)), lead: pick(allowed(palette, "lead", context.style)), bass: pick(palette.bass) },
       motif: makeMotif(preset, settings, rnd),
       sections,
       surprises,
@@ -299,7 +315,8 @@
 
   // Normalizes a sheet from the controller or from Claude; null when it cannot be played. Its instruments and
   // mode stay inside the genre's preset (another mode only with creativity above 0.7); a title that names a
-  // real artist is never played.
+  // real artist is never played. With `context.style` and `context.bpm`, its lead and comp come from the style's
+  // instruments and bpm + tempo_nudge stays inside the style's tempo.
   function validate(raw, context) {
     if (!isObject(raw)) return null;
     if (!catalog.GENRES.includes(raw.genre) || !catalog.VIBES.includes(raw.vibe)) return null;
@@ -311,7 +328,11 @@
     const mode = preset.harmony.modes.includes(raw.mode) || (context && context.creativity > 0.7) ? raw.mode : preset.harmony.modes[0];
     const palette = preset.instruments;
     const ins = isObject(raw.instruments) ? raw.instruments : {};
-    const role = (r) => (palette[r].includes(ins[r]) ? ins[r] : palette[r][0]);
+    const style = context && context.style;
+    const role = (r) => {
+      const list = allowed(palette, r, style);
+      return list.includes(ins[r]) ? ins[r] : list[0];
+    };
 
     if (!Array.isArray(raw.motif) || raw.motif.length < 3) return null;
     const motif = [];
@@ -341,7 +362,7 @@
       .filter((x) => isObject(x) && Number.isInteger(x.bar) && x.bar >= 0 && x.bar < total && SURPRISES.includes(x.kind))
       .slice(0, 6)
       .map((x) => ({ bar: x.bar, kind: x.kind }));
-    const nudge = Number.isInteger(raw.tempo_nudge) ? clamp(raw.tempo_nudge, -4, 4) : 0;
+    const nudge = styleNudge(Number.isInteger(raw.tempo_nudge) ? clamp(raw.tempo_nudge, -4, 4) : 0, style, context && context.bpm);
 
     return {
       title: raw.title.trim().slice(0, 48),

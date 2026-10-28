@@ -6,7 +6,7 @@
 import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
-import { artistNamedIn } from "./artists.ts";
+import { artistNamedIn, namesProfile } from "./artists.ts";
 import { LINK, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
@@ -24,7 +24,8 @@ export type Decision = {
   interactions?: Interaction[];
 };
 
-export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[] };
+// `style`: the artist profile (id) the round's new music was asked as; its texts never name it, by any word.
+export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[]; style?: string };
 // withheld: fields taken out of an otherwise good decision (a chat reply that named an artist).
 export type Validation = { ok: true; decision: Decision; withheld?: string[] } | { ok: false; errors: string[] };
 
@@ -109,7 +110,8 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
 
   // A reply that names an artist or one of their songs is withheld; the changes still go on air.
   const withheld: string[] = [];
-  if (decision.chat_reply && (genres.namesArtist(decision.chat_reply) || artistNamedIn(decision.chat_reply))) {
+  const namesStyle = (text: string) => (context.style && namesProfile(context.style, text) ? context.style : null);
+  if (decision.chat_reply && (genres.namesArtist(decision.chat_reply) || artistNamedIn(decision.chat_reply) || namesStyle(decision.chat_reply))) {
     decision.chat_reply = null;
     withheld.push("chat_reply");
   }
@@ -124,7 +126,7 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     if (!text) continue;
     if (LINK.test(text)) errors.push(`${field}: contains a link`);
     // Artists only map a request to a genre: the radio never names them on screen or in a title.
-    const artist = genres.namesArtist(text) || artistNamedIn(text);
+    const artist = genres.namesArtist(text) || artistNamedIn(text) || namesStyle(text);
     if (artist) errors.push(`${field}: names ${artist}`);
     if (field !== "chat_reply" && promotes(text)) errors.push(`${field}: promotes the channel or asks to subscribe, like or follow`);
     for (const mention of text.match(MENTION) || []) {
