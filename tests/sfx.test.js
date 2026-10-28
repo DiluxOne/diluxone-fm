@@ -72,3 +72,13 @@ test("a thunder: louder with a stronger flash, never over the bus under the musi
   t.mock.timers.tick(7000);
   for (const type of ["Noise", "AmplitudeEnvelope", "Filter", "Gain"]) assert.ok(of(type).every((n) => n.disposed), type);
 });
+
+test("no thunder before the audio runs, or without Tone, and nothing throws", () => {
+  const saved = root.Tone;
+  root.Tone = undefined;
+  assert.doesNotThrow(() => FM.sfx.create().thunder(0.8));
+  const stub = withTone({ contextState: "suspended" });
+  assert.doesNotThrow(() => FM.sfx.create().thunder(0.8));
+  assert.equal(stub.nodes.filter((n) => n.type !== "Destination").length, 0);
+  root.Tone = saved;
+});
