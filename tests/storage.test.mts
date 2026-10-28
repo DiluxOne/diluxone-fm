@@ -83,6 +83,13 @@ test("a round is kept as numbers and labels: never chat text, never authors", ()
   }
 });
 
+test("a round error that names a handle is stored without it (C3)", () => {
+  const s = Storage.open(":memory:");
+  const id = s.recordRound(report({ errors: ["screen names an artist for @mar_azul", "chat_reply quotes @Vale.99 verbatim"] }));
+  assert.deepEqual(s.round(id)!.errors, ["screen names an artist for", "chat_reply quotes verbatim"]);
+  assert.ok(!JSON.stringify(s.db.prepare("SELECT errors FROM rounds").all()).includes("@"));
+});
+
 test("rounds by Argentina day, newest first, paged; skipped rounds too", () => {
   const s = Storage.open(":memory:");
   s.recordRound(report({ at: ar("2026-10-23T23:59:00"), round: 1 }));

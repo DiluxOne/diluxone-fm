@@ -214,7 +214,7 @@ export class Storage {
       filteredBy: json(filteredBy),
       groups: json(groups),
       decision: decision ? json(decision) : null,
-      errors: json(r.errors || []),
+      errors: json((r.errors || []).map(stripHandles)),
       brainMs: r.brainMs ?? null,
       inputTokens: num(u?.inputTokens),
       outputTokens: num(u?.outputTokens),

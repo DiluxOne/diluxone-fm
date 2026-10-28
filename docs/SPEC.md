@@ -340,7 +340,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 
 | Table | One row per | Keeps |
 |---|---|---|
-| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors, brain ms, tokens and cost. **No YouTube user data: never chat text, never authors, never the bot's reply or what Claude received.** |
+| `rounds` | round (also skipped ones) | time, Argentina day, round number, skipped reason, mode, messages/valid/greetings/filtered and filtered by reason, request labels with votes (lowercase, @handles and names removed), decision summary (scene, music, screen line and track title without @handles), validation errors (without @handles), brain ms, tokens and cost. **No YouTube user data: never chat text, never authors, never the bot's reply or what Claude received.** |
 | `daily_stats` | Argentina day | the daily summary (`controller/usage.ts`), as JSON: counts only |
 | `security_events` | event | time, type, severity, the author's handle, an excerpt of the offending text (200 characters at most). The only place with YouTube user data |
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
