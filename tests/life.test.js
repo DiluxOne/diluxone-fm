@@ -322,6 +322,36 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #117: two walkers head-on in the lane never mirror each other: each keeps to its right (dir 1 toward the camera,
+// dir -1 toward the sea), and both get past, or one turns back within 10 s.
+test("two walkers head-on keep to their own side and get past each other", () => {
+  let passings = 0;
+  for (const seed of [51, 52, 53]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    const Z0 = 9.4; // the middle of the lane band
+    const a = place(-2.5, Z0, 1);
+    const b = place(2.5, Z0, -1);
+    let t = 0;
+    let crossed = false;
+    let sides = null; // their depth when abreast
+    for (; t < 10000 && !crossed && a.dir === 1 && b.dir === -1; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      const ga = FM.space.toGround(a.x, a.y);
+      const gb = FM.space.toGround(b.x, b.y);
+      if (!sides && ga.X >= gb.X) sides = [ga.Z - Z0, gb.Z - Z0];
+      crossed = ga.X - gb.X > 1;
+    }
+    const turned = a.dir === -1 || b.dir === 1;
+    assert.ok(crossed || turned, `seed ${seed}: neither got past nor turned back in 10 s`);
+    if (crossed) {
+      passings++;
+      assert.ok(sides[0] < -0.1, `seed ${seed}: dir 1 stepped toward the camera (${sides[0].toFixed(2)} m)`);
+      assert.ok(sides[1] > 0.1, `seed ${seed}: dir -1 stepped toward the sea (${sides[1].toFixed(2)} m)`);
+    }
+  }
+  assert.equal(passings, 3, "on an open lane they all get past each other");
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
