@@ -593,3 +593,18 @@ test("blocks: new block and close lengths apply from the next block, and a new p
     w.controller.close();
   }
 });
+
+test("blocks: with Claude off the scene runs on its own, so nothing is composed or sent for the block's vote (C5)", async () => {
+  const w = await blockWorld(PORTS[6], async (music) => ({ sheet: sheetFor(music, `t ${music.genre}`), source: "procedural", durationMs: 0 }));
+  try {
+    const { chat, clock, calls, controller, scene } = w;
+    controller.store.update({ brain: { enabled: false } });
+    for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+    await clock.advance(30 * MIN);
+    assert.ok(!calls.some((c) => c.music.genre === "jazz"));
+    assert.ok(!scene.messages.some((m) => m.type === "track_sheet" && m.sheet.genre === "jazz"));
+    assert.equal(controller.block().number, 2);
+  } finally {
+    w.controller.close();
+  }
+});

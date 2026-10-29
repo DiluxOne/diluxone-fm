@@ -33,8 +33,9 @@ export class BlockTally {
   #votes = new Map<Field, Map<string, Vote>>();
   #order = 0;
 
-  // A reading (or a resolution) of one author. True when the count changed.
-  add(ask: Ask): boolean {
+  // A reading (or a resolution) of one author. True when the count changed. `at`: the vote's place in the order
+  // (a resolution takes the pass's mark, so it goes with the pass; see reset).
+  add(ask: Ask, at?: number): boolean {
     let changed = false;
     const author = ask.author.toLowerCase();
     for (const [field, value] of Object.entries(ask.values) as [Field, string][]) {
@@ -42,7 +43,7 @@ export class BlockTally {
       const votes = this.#votes.get(field) || this.#votes.set(field, new Map()).get(field)!;
       const before = votes.get(author);
       if (before?.value === value) continue;
-      votes.set(author, { value, at: ++this.#order, author: ask.author, text: ask.text, ...(field === "music.genre" && ask.artist && { artist: ask.artist }) });
+      votes.set(author, { value, at: at ?? ++this.#order, author: ask.author, text: ask.text, ...(field === "music.genre" && ask.artist && { artist: ask.artist }) });
       changed = true;
     }
     return changed;
@@ -74,8 +75,19 @@ export class BlockTally {
     return new Set(fields.flatMap((f) => [...(this.#votes.get(f)?.keys() || [])])).size;
   }
 
-  reset(group: FieldGroup): void {
-    for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) this.#votes.delete(field);
+  // Where the order stands: votes after it came in later.
+  mark(): number {
+    return this.#order;
+  }
+
+  // Starts a group over; with `upTo`, only the votes up to that mark go (later ones wait for the next pass).
+  reset(group: FieldGroup, upTo = Infinity): void {
+    for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) {
+      const votes = this.#votes.get(field);
+      if (!votes) continue;
+      for (const [author, v] of votes) if (v.at <= upTo) votes.delete(author);
+      if (!votes.size) this.#votes.delete(field);
+    }
   }
 }
 
@@ -128,6 +140,12 @@ export function passReply(o: Outcome, visits: { names: string[]; tier: string },
   if (!lead) return base;
   if (!base) return lead;
   return `${base} ${lead}`.length <= 200 ? `${base} ${lead}` : base;
+}
+
+// The screen line when a block's new music goes on air.
+export function blockScreen(music: Music): string {
+  const genre = valueLabel("music.genre", music.genre);
+  return `Arranca un bloque de ${genre} ${label("music.vibe", music.vibe)}`.slice(0, SCREEN_LINE_MAX);
 }
 
 // ---- what the scene shows --------------------------------------------------------------------------------

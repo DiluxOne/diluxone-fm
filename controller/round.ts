@@ -9,7 +9,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
-import { BlockTally, blockVote, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
+import { BlockTally, blockScreen, blockVote, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -197,11 +197,6 @@ export class RoundRunner extends EventEmitter {
   setTrack(title: string): { number: number; title: string } {
     this.track = { number: this.track.number + 1, title };
     return this.track;
-  }
-
-  // Dev center: change the hourly cap while running.
-  setMaxPerHour(n: number): void {
-    this.#deps.maxPerHour = n;
   }
 
   get mode(): Mode {
@@ -436,23 +431,27 @@ export class RoundRunner extends EventEmitter {
   async runPass(): Promise<RoundReport> {
     if (this.#running) return this.#report({ kind: "pass", accepted: [], dropped: [], greetings: [], skipped: "running" });
     this.#running = true;
+    // The votes up to now are this pass's; those that arrive while it waits for the brain are the next one's.
+    const mark = this.tally.mark();
     try {
-      return await this.#pass();
+      return await this.#pass(mark);
     } finally {
       this.#running = false;
       // The waves' and Estelita's bars start over each pass.
-      this.tally.reset("scene");
+      this.tally.reset("scene", mark);
       this.emit("vote");
     }
   }
 
-  async #pass(): Promise<RoundReport> {
+  async #pass(mark: number): Promise<RoundReport> {
     const now = this.#now();
     const policy = this.#policy();
     const intake = this.#intake(now, policy);
     const { accepted, requests } = intake;
     const base = { kind: "pass" as const, ...intake.base };
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
+    // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
+    if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
     if (this.mode === "autopilot") this.scene = autopilotState(now).scene;
     const pass = ++this.#round;
@@ -492,8 +491,8 @@ export class RoundRunner extends EventEmitter {
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
     };
 
-    // Nothing unread and no question: no call; the code writes the summary and the reply. Claude off: no call either.
-    const result: BrainResult | null = policy.brainOn && toBrain.length ? await this.#ask(input) : null;
+    // Nothing unread and no question: no call; the code writes the summary and the reply.
+    const result: BrainResult | null = toBrain.length ? await this.#ask(input) : null;
     const spent = { round: pass, input, decideMs, ...(result && { brainMs: result.durationMs }), ...(result?.usage && { usage: result.usage }), ...(result?.ok && result.normalized && { normalized: result.normalized }) };
     const errors: string[] = [];
     let texts: Pick<Decision, "screen" | "chat_reply" | "on_screen"> | null = null;
@@ -505,7 +504,7 @@ export class RoundRunner extends EventEmitter {
       const brain = result.decision as BrainAnswer;
       brainResolved = brain.resolved || [];
       // What the brain read joins the live count: one vote per author of each item, as if the classifier had read it.
-      if (brainResolved.length && this.#addResolved(items, accepted, brainResolved)) {
+      if (brainResolved.length && this.#addResolved(items, accepted, brainResolved, mark)) {
         outcome = decide(counted(), start, "scene");
         this.emit("vote");
       }
@@ -530,11 +529,6 @@ export class RoundRunner extends EventEmitter {
     const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
     if (replyDropped) decision.chat_reply = template.chat_reply;
     if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
-    // Claude off: the count still applies, quietly (no reply, no viewer message on screen).
-    if (!policy.brainOn) {
-      decision.chat_reply = null;
-      delete decision.on_screen;
-    }
     this.#apply(decision);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
@@ -550,7 +544,6 @@ export class RoundRunner extends EventEmitter {
     return this.#report({
       ...base,
       ...spent,
-      ...(!policy.brainOn && { skipped: "brain-off" as const }),
       decision,
       decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: Boolean(result) },
       ...(check.withheld && { withheld: check.withheld }),
@@ -573,10 +566,11 @@ export class RoundRunner extends EventEmitter {
   closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[] } {
     const now = this.#now();
     const weather = this.#deps.weather ? this.#deps.weather() : null;
-    const start: State = { round: this.#round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
+    const round = Math.max(1, this.#round); // a block can close before its first pass
+    const start: State = { round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
     const outcome = decide(this.tally.counts("music"), start, "music");
-    const context: ValidationContext = { round: this.#round, scene: this.scene, music: this.music, authors: [], ...(outcome.style && { style: outcome.style }) };
-    const check = validateDecision({ ...outcome.decision, screen: start.screen, chat_reply: null }, context);
+    const context: ValidationContext = { round, scene: this.scene, music: this.music, authors: [], ...(outcome.style && { style: outcome.style }) };
+    const check = validateDecision({ ...outcome.decision, screen: blockScreen(outcome.decision.music), chat_reply: null }, context);
     const music = check.ok ? { ...check.decision.music } : { ...this.music };
     if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
     const style = check.ok ? outcome.style : undefined;
@@ -594,14 +588,14 @@ export class RoundRunner extends EventEmitter {
     const previous = this.music;
     this.music = next.music;
     if (previous.genre !== next.music.genre || previous.vibe !== next.music.vibe) this.#musicChangedAt = this.#now();
-    this.#last = { type: "round", round: this.#round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "" };
+    this.#last = { type: "round", round: Math.max(1, this.#round), scene: this.scene, music: this.music, screen: blockScreen(this.music) };
     this.#deps.broadcast(this.#last);
     this.emit("vote");
     return { music: this.music, previous, ...(next.style && { style: next.style }) };
   }
 
   // The brain's resolutions into the live count, for every author of each resolved item. True when it changed.
-  #addResolved(items: (Request & { id: number })[], accepted: ChatMessage[], resolutions: NonNullable<BrainAnswer["resolved"]>): boolean {
+  #addResolved(items: (Request & { id: number })[], accepted: ChatMessage[], resolutions: NonNullable<BrainAnswer["resolved"]>, mark: number): boolean {
     let changed = false;
     const seen = new Set<number>();
     for (const r of resolutions) {
@@ -610,7 +604,7 @@ export class RoundRunner extends EventEmitter {
       seen.add(r.id);
       const values = resolvedValues(r);
       if (!Object.keys(values).length) continue;
-      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, text: m.text, values }) || changed;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, text: m.text, values }, mark) || changed;
     }
     return changed;
   }

@@ -1,6 +1,6 @@
 # DiluxOne FM
 
-24/7 generative YouTube live stream from a beach in Mar de Ajó. The scene and the music are generated in real time with code, Estelita is the star, and the chat votes on changes in rounds that Claude decides.
+24/7 generative YouTube live stream from a beach in Mar de Ajó. The scene and the music are generated in real time with code, Estelita is the star, and the chat votes live: the music changes per block by count, and Claude reads what the counting could not.
 
 - Permanent repo rules: [`AGENTS.md`](AGENTS.md)
 - Technical specification: [`docs/SPEC.md`](docs/SPEC.md)

@@ -349,15 +349,17 @@ test("pass: at most one reply a pass, and none past the daily cap", async () => 
   assert.equal(out.length, 2); // the daily cap
 });
 
-test("pass: with Claude off the count still applies, quietly", async () => {
-  const { runner, inputs, replies } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
+test("pass: with Claude off there is no call and no reply, and the scene runs on its own", async () => {
+  const { runner, inputs, replies, sent } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
   runner.receive(msg("@a", "que duerma"));
   runner.receive(msg("@b", "me encanta ver el mar desde acá"));
   const report = await runner.runPass();
   assert.equal(report.skipped, "brain-off");
   assert.equal(inputs.length, 0);
   assert.equal(replies.length, 0);
-  assert.equal(runner.scene.estelita, "sleeping");
+  assert.equal(sent.filter((m) => m.type === "round").length, 0);
+  // The bars still start over each pass.
+  assert.deepEqual(runner.tally.counts("scene"), {});
 });
 
 // ---- C4: waves and Estelita apply at a pass, the music only when the block ends --------------------------------
@@ -421,4 +423,27 @@ test("block: a tie keeps the music, and a block with no music votes keeps it too
   assert.deepEqual(runner.closeBlock().music, music);
   assert.equal(runner.startBlock(), null);
   assert.deepEqual(runner.music, music);
+});
+
+test("pass: scene votes that arrive while the brain thinks wait for the next pass instead of being lost", async () => {
+  let release: () => void = () => {};
+  const { runner } = setup(() => new Promise((r) => (release = () => r({ ok: true, durationMs: 5, decision: { resolved: [], screen: "Piden olas", chat_reply: null } }))));
+  runner.receive(msg("@a", "me encanta ver el mar desde acá"));
+  const pass = runner.runPass();
+  await new Promise((r) => setImmediate(r));
+  runner.receive(msg("@late", "que duerma")); // while the pass waits
+  release();
+  await pass;
+  assert.deepEqual(runner.tally.counts("scene")["scene.estelita"]!.map((c) => [c.value, c.votes]), [["sleeping", 1]]);
+  await runner.runPass();
+  assert.equal(runner.scene.estelita, "sleeping");
+  assert.deepEqual(runner.tally.counts("scene"), {});
+});
+
+test("block: the new music's line goes on screen when the block starts", () => {
+  const { runner, sent } = setup();
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "pongan jazz"));
+  runner.closeBlock();
+  runner.startBlock();
+  assert.match(String(sent.filter((m) => m.type === "round").at(-1)!.screen), /^Arranca un bloque de jazz /);
 });

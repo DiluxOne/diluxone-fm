@@ -364,7 +364,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const id = ++preparing;
     events.emit("block", { ...blockInfo(), next: next.music });
     scheduleBlock();
-    if (!options.composer || manualMusic || musicKey(next.music) === musicKey(next.previous)) return;
+    // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
+    if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
     const music = { ...next.music };
     events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
     void options.composer
@@ -382,7 +383,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const ready = prepared;
     prepared = null;
     preparing++;
-    if (started && options.composer && !manualMusic) {
+    if (started && options.composer && !manualMusic && runner.status === "normal") {
       style = started.style ? { id: started.style, genre: started.music.genre, vibe: started.music.vibe } : null;
       if (ready && ready.key === musicKey(started.music)) publish(ready.composition, started.music);
       else void options.composer.compose(started.music, undefined, { claude: false }).then((c) => !closed && publish(c, started.music));
