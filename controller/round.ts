@@ -179,6 +179,7 @@ export class RoundRunner extends EventEmitter {
   #musicChangedAt: number | undefined;
   // The live count: the block's music votes and the pass's scene votes (controller/block.ts).
   readonly tally = new BlockTally();
+  #next: { music: Music; style?: string } | null = null; // what the closed vote chose for the next block
 
   constructor(deps: RoundDeps) {
     super();
@@ -563,6 +564,39 @@ export class RoundRunner extends EventEmitter {
       interactions: visits.kept,
       visits: { tier, requesters: visitors, planned },
     });
+  }
+
+  // The block's vote closes: the next block's music, by count with today's rules (ties, the hold rule, bpm ±8).
+  // The music's bars start over: votes from now on are for the block after. The music on air does not change
+  // until startBlock(), so the composer can write the next block's first track meanwhile.
+  closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[] } {
+    const now = this.#now();
+    const weather = this.#deps.weather ? this.#deps.weather() : null;
+    const start: State = { round: this.#round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather, ...(this.#musicChangedAt !== undefined && { lastMusicChangeAt: this.#musicChangedAt }) };
+    const outcome = decide(this.tally.counts("music"), start, "music");
+    const context: ValidationContext = { round: this.#round, scene: this.scene, music: this.music, authors: [], ...(outcome.style && { style: outcome.style }) };
+    const check = validateDecision({ ...outcome.decision, screen: start.screen, chat_reply: null }, context);
+    const music = check.ok ? { ...check.decision.music } : { ...this.music };
+    if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
+    const style = check.ok ? outcome.style : undefined;
+    this.#next = { music, ...(style && { style }) };
+    this.tally.reset("music");
+    this.emit("vote");
+    return { music, previous: this.music, ...(style && { style }), changes: check.ok ? outcome.changes : [] };
+  }
+
+  // The block boundary: the music its vote chose goes on air. Null when it stays the same.
+  startBlock(): { music: Music; previous: Music; style?: string } | null {
+    const next = this.#next;
+    this.#next = null;
+    if (!next || JSON.stringify(next.music) === JSON.stringify(this.music)) return null;
+    const previous = this.music;
+    this.music = next.music;
+    if (previous.genre !== next.music.genre || previous.vibe !== next.music.vibe) this.#musicChangedAt = this.#now();
+    this.#last = { type: "round", round: this.#round, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "" };
+    this.#deps.broadcast(this.#last);
+    this.emit("vote");
+    return { music: this.music, previous, ...(next.style && { style: next.style }) };
   }
 
   // The brain's resolutions into the live count, for every author of each resolved item. True when it changed.

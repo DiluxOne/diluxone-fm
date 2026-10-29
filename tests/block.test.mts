@@ -359,3 +359,66 @@ test("pass: with Claude off the count still applies, quietly", async () => {
   assert.equal(replies.length, 0);
   assert.equal(runner.scene.estelita, "sleeping");
 });
+
+// ---- C4: waves and Estelita apply at a pass, the music only when the block ends --------------------------------
+
+test("pass: the waves move at most 0.3 and Estelita follows the count, while genre, vibe and bpm stay", async () => {
+  const { runner, sent } = setup();
+  const music = { ...runner.music };
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "más olas"));
+  for (const a of ["@d", "@e"]) runner.receive(msg(a, "que duerma"));
+  for (const a of ["@f", "@g", "@h", "@i"]) runner.receive(msg(a, "cumbia más rápido"));
+  await runner.runPass();
+  assert.equal(runner.scene.waves, 0.8);
+  assert.equal(runner.scene.estelita, "sleeping");
+  assert.deepEqual(runner.music, music);
+  assert.deepEqual(sent.filter((m) => m.type === "round").at(-1)!.music, music);
+  // The music's votes stay for the block; the scene's start over.
+  assert.equal(runner.tally.counts("music")["music.genre"]![0].votes, 4);
+  assert.deepEqual(runner.tally.counts("scene"), {});
+
+  // The block's vote closes: the music is decided but does not play yet.
+  const next = runner.closeBlock();
+  assert.equal(next.music.genre, "cumbia");
+  assert.deepEqual(runner.music, music);
+  assert.deepEqual(runner.tally.counts("music"), {});
+  // At the boundary it goes on air.
+  const started = runner.startBlock();
+  assert.equal(started!.music.genre, "cumbia");
+  assert.equal(runner.music.genre, "cumbia");
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.music.genre, "cumbia");
+  assert.equal(runner.startBlock(), null); // once
+});
+
+test("pass: the waves stay within what the real weather allows", async () => {
+  const calm = { type: "weather" as const, temperature: 20, description: "despejado", code: 0, wind: { speed: 2, direction: 90 } };
+  const { runner } = setup(undefined, { weather: () => calm });
+  for (let i = 0; i < 3; i++) {
+    for (const a of ["@a", "@b", "@c"]) runner.receive(msg(`${a}${i}`, "más olas"));
+    await runner.runPass();
+  }
+  const { default: weatherModel } = await import("../scene/weather-model.js");
+  assert.ok(runner.scene.waves <= weatherModel.clampWaves(1, calm), `${runner.scene.waves} within the calm sea`);
+  assert.ok(runner.scene.waves < 1);
+});
+
+test("pass: in the rain Estelita stays under the umbrella however many ask", async () => {
+  const rain = { type: "weather" as const, temperature: 14, description: "lluvia", code: 63, precipitation: { rain: 3, showers: 0, snow: 0 }, wind: { speed: 10, direction: 90 } };
+  const { runner, replies } = setup(undefined, { weather: () => rain });
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "que corra"));
+  await runner.runPass();
+  assert.notEqual(runner.scene.estelita, "chasing_foam");
+  assert.match(replies[0], /sombrilla/);
+});
+
+test("block: a tie keeps the music, and a block with no music votes keeps it too", () => {
+  const { runner } = setup();
+  const music = { ...runner.music };
+  runner.receive(msg("@a", "cumbia"));
+  runner.receive(msg("@b", "jazz"));
+  assert.deepEqual(runner.closeBlock().music, music);
+  assert.equal(runner.startBlock(), null);
+  assert.deepEqual(runner.closeBlock().music, music);
+  assert.equal(runner.startBlock(), null);
+  assert.deepEqual(runner.music, music);
+});
