@@ -516,11 +516,13 @@ export class RoundRunner extends EventEmitter {
     const visitNames = [...picks, ...resolved].map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally) };
-    let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
+    // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
+    const passDecision = { ...outcome.decision, music: this.music };
+    let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
     if (!check.ok && texts) {
       errors.push(...check.errors);
       rejected = true;
-      check = validateDecision({ ...outcome.decision, ...template }, context);
+      check = validateDecision({ ...passDecision, ...template }, context);
     }
     if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, [...errors, ...check.errors], false);
     const decision = check.decision;

@@ -440,6 +440,23 @@ test("pass: scene votes that arrive while the brain thinks wait for the next pas
   assert.deepEqual(runner.tally.counts("scene"), {});
 });
 
+test("pass: a block that starts while the pass waits for the brain keeps its new music", async () => {
+  let release: () => void = () => {};
+  const music: any[] = [];
+  const { runner, sent } = setup(() => new Promise((r) => (release = () => r({ ok: true, durationMs: 5, decision: { resolved: [], screen: "Piden olas", chat_reply: null } }))), { onMusic: (m: any) => music.push(m) });
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "pongan jazz"));
+  runner.receive(msg("@c", "me encanta ver el mar desde acá"));
+  runner.closeBlock();
+  const pass = runner.runPass();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(runner.startBlock()!.music.genre, "jazz"); // the block timer does not wait for the pass
+  release();
+  await pass;
+  assert.equal(runner.music.genre, "jazz");
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.music.genre, "jazz");
+  assert.ok(music.every((m) => m.music.genre === "jazz"), "no track for the old music");
+});
+
 test("block: the new music's line goes on screen when the block starts", () => {
   const { runner, sent } = setup();
   for (const a of ["@a", "@b"]) runner.receive(msg(a, "pongan jazz"));
