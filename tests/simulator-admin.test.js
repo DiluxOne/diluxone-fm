@@ -8,7 +8,8 @@ const today = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 1
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
-  rounds: { roundSeconds: 60, minSeconds: 30, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 5 },
+  rounds: { repliesPerDay: 5 },
+  blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
   moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"] },
   retention: { roundsDays: 30, securityDays: 30, auditDays: 90 },
@@ -65,17 +66,14 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
   assert.equal(p.$("windows").children.length, 1);
 });
 
-test("Claude: round pace controls send the numbers, 'auto' sends null", async () => {
+test("Claude: the block, pass and close controls save through the settings route (C6)", async () => {
   const p = await open({ routes: { "POST /api/settings": ok() } });
   const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
-  const check = (id, v) => { p.$(id).checked = v; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
-  assert.deepEqual(change("round-seconds", "120"), { rounds: { roundSeconds: 120 } });
-  assert.deepEqual(change("min-seconds", "30"), { rounds: { minSeconds: 30 } });
-  assert.deepEqual(check("rounds-adaptive", false), { rounds: { adaptive: false } });
-  assert.deepEqual(check("rounds-early", false), { rounds: { earlyRound: false } });
-  option(p, "max-per-hour", "40");
-  assert.deepEqual(change("max-per-hour", "40"), { rounds: { maxPerHour: 40 } });
-  assert.deepEqual(change("max-per-hour", "auto"), { rounds: { maxPerHour: null } });
+  assert.deepEqual(change("block-minutes", "45"), { blocks: { blockMinutes: 45 } });
+  assert.deepEqual(change("pass-minutes", "2"), { blocks: { passMinutes: 2 } });
+  assert.deepEqual(change("close-minutes", "10"), { blocks: { closeMinutes: 10 } });
+  // The old round controls are gone.
+  for (const id of ["round-seconds", "min-seconds", "rounds-adaptive", "rounds-early", "max-per-hour"]) assert.equal(p.$(id), null, id);
   option(p, "replies-per-day", "9");
   assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
 });
@@ -86,16 +84,21 @@ test("Claude: the settings event redraws the switch, the windows, the rounds and
   s.brain.enabled = false;
   s.brain.override = { on: false, until: 1 };
   s.brain.schedule.windows = [{ days: [0], from: "08:00", to: "24:00" }];
-  s.rounds = { roundSeconds: 45, minSeconds: 15, adaptive: false, earlyRound: false, maxPerHour: 12, repliesPerDay: 3 };
+  s.rounds = { repliesPerDay: 3 };
+  s.blocks = { blockMinutes: 15, passMinutes: 7, closeMinutes: 3 };
   p.app.state.settings = s;
   p.handlers.settings();
   assert.equal(p.$("brain-enabled").getAttribute("aria-checked"), "false");
   assert.match(p.$("brain-enabled").textContent, /Claude apagado/);
   assert.equal(p.$("override-clear").disabled, false);
-  assert.equal(p.$("round-seconds").value, "45");
-  assert.equal(p.$("rounds-adaptive").checked, false);
-  assert.equal(p.$("max-per-hour").value, "12");
-  assert.match(p.text("max-per-hour-note"), /A mano/);
+  assert.equal(p.$("block-minutes").value, "15");
+  assert.equal(p.$("pass-minutes").value, "7"); // a value the list did not have is added
+  assert.equal(p.$("close-minutes").value, "3");
+  // A pass never less often than a block; the vote closes before the block ends.
+  assert.equal([...p.$("pass-minutes").options].find((o) => o.value === "30").disabled, true);
+  assert.equal([...p.$("close-minutes").options].find((o) => o.value === "5").disabled, false);
+  assert.match(p.text("blocks-note"), /La música cambia cada 15 minutos/);
+  assert.equal(p.$("replies-per-day").value, "3");
   assert.equal(p.$("windows").querySelector("input[type=time]").value, "08:00");
   p.handlers.brain();
   assert.match(p.text("brain-now"), /Ahora: Claude prendido/);
@@ -377,9 +380,9 @@ test("Configuración: production, no storage info, and live state updates", asyn
   await p.show("configuracion");
   assert.match(p.text("config-general"), /Producción/);
   assert.match(p.text("config-storage"), /Estado/);
-  p.app.state.settings.rounds.roundSeconds = 99;
+  p.app.state.settings.blocks.blockMinutes = 90;
   p.handlers.state();
-  assert.match(p.text("config-general"), /99 s/);
+  assert.match(p.text("config-general"), /90 min · una pasada cada 5 min/);
 });
 
 test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and sets backlog states", async () => {

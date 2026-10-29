@@ -102,43 +102,42 @@
             </div>
           </div>
           <div class="card">
-            <h2>Rondas</h2>
+            <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>
             <div class="form-row">
               <div class="field">
-                <label for="round-seconds">Una ronda cada (normal)</label>
-                <select id="round-seconds" class="select">
-                  <option value="30">30 segundos</option>
-                  <option value="60">1 minuto</option>
-                  <option value="120">2 minutos</option>
-                  <option value="180">3 minutos (al aire)</option>
-                  <option value="300">5 minutos</option>
-                  <option value="600">10 minutos</option>
+                <label for="block-minutes">Un bloque de música dura</label>
+                <select id="block-minutes" class="select">
+                  <option value="10">10 minutos</option>
+                  <option value="15">15 minutos</option>
+                  <option value="20">20 minutos</option>
+                  <option value="30">30 minutos (al aire)</option>
+                  <option value="45">45 minutos</option>
+                  <option value="60">1 hora</option>
+                  <option value="90">1 hora y media</option>
+                  <option value="120">2 horas</option>
                 </select>
               </div>
               <div class="field">
-                <label for="min-seconds">Lo más seguido</label>
-                <select id="min-seconds" class="select">
-                  <option value="30">30 segundos</option>
-                  <option value="45">45 segundos</option>
-                  <option value="60">1 minuto (al aire)</option>
-                  <option value="90">1 minuto y medio</option>
-                  <option value="120">2 minutos</option>
+                <label for="pass-minutes">Una pasada de Claude cada</label>
+                <select id="pass-minutes" class="select">
+                  <option value="1">1 minuto</option>
+                  <option value="2">2 minutos</option>
+                  <option value="3">3 minutos</option>
+                  <option value="5">5 minutos (al aire)</option>
+                  <option value="10">10 minutos</option>
+                  <option value="15">15 minutos</option>
+                  <option value="30">30 minutos</option>
                 </select>
               </div>
-            </div>
-            <label class="check"><input id="rounds-adaptive" type="checkbox"> <span><b>Adaptar al tráfico</b><br><span class="muted">Con mucha gente pidiendo, las rondas se acercan hasta "lo más seguido"; con poca, vuelven a lo normal.</span></span></label>
-            <label class="check"><input id="rounds-early" type="checkbox"> <span><b>Ronda anticipada ante avalanchas</b><br><span class="muted">Si de golpe piden 20 personas o más en 30 segundos, la ronda se adelanta (nunca antes de "lo más seguido").</span></span></label>
-            <div class="form-row">
               <div class="field">
-                <label for="max-per-hour">Tope por hora</label>
-                <select id="max-per-hour" class="select">
-                  <option value="auto">Automático</option>
-                  <option value="6">6</option>
-                  <option value="12">12</option>
-                  <option value="20">20</option>
-                  <option value="60">60</option>
-                  <option value="120">120</option>
+                <label for="close-minutes">La votación cierra antes del final</label>
+                <select id="close-minutes" class="select">
+                  <option value="1">1 minuto</option>
+                  <option value="2">2 minutos</option>
+                  <option value="3">3 minutos</option>
+                  <option value="5">5 minutos (al aire)</option>
+                  <option value="10">10 minutos</option>
                 </select>
               </div>
               <div class="field">
@@ -146,7 +145,7 @@
                 <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
               </div>
             </div>
-            <p id="max-per-hour-note" class="muted"></p>
+            <p id="blocks-note" class="muted"></p>
           </div>
           <div class="card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>

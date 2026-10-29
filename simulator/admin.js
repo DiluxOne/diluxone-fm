@@ -207,7 +207,7 @@
       draftWindows = s.brain.schedule.windows.map((w) => ({ ...w, days: [...w.days] }));
       renderWindows();
     }
-    renderRounds(s.rounds);
+    renderBlocks(s.blocks);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
@@ -243,20 +243,15 @@
     const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
   }
-  // Rondas: the normal interval, the shortest one, adapting to the traffic, early rounds and the hourly cap
-  // (null: automatic, 3600 / the shortest interval).
-  function renderRounds(r) {
-    selectValue("round-seconds", r.roundSeconds);
-    if (r.minSeconds !== undefined) selectValue("min-seconds", r.minSeconds);
-    // The shortest interval can never be longer than the normal one.
-    for (const o of $("min-seconds").options) o.disabled = Number(o.value) > r.roundSeconds;
-    $("rounds-adaptive").checked = r.adaptive !== false;
-    $("rounds-early").checked = r.earlyRound !== false;
-    if (r.maxPerHour === null) $("max-per-hour").value = "auto";
-    else selectValue("max-per-hour", r.maxPerHour);
-    const auto = Math.floor(3600 / (r.minSeconds || r.roundSeconds));
-    $("max-per-hour-note").textContent =
-      r.maxPerHour === null ? `Automático: hasta ${n(auto)} rondas por hora (una cada "lo más seguido").` : "A mano: pasado el tope, las rondas se saltean hasta la hora siguiente.";
+  // Bloques y pasadas: how long a block of music lasts, how often Claude speaks and when the vote closes. A pass
+  // never comes less often than a block, and the vote closes before the block ends.
+  function renderBlocks(b) {
+    selectValue("block-minutes", b.blockMinutes);
+    selectValue("pass-minutes", b.passMinutes);
+    selectValue("close-minutes", b.closeMinutes);
+    for (const o of $("pass-minutes").options) o.disabled = Number(o.value) > b.blockMinutes;
+    for (const o of $("close-minutes").options) o.disabled = Number(o.value) >= b.blockMinutes;
+    $("blocks-note").textContent = `La música cambia cada ${n(b.blockMinutes)} minutos con lo que más votó el chat; la votación cierra ${n(b.closeMinutes)} minutos antes para componer el primer tema. Las olas y Estelita cambian en cada pasada, y Claude lee solo lo que no se entendió. Un bloque nuevo usa estos valores desde el próximo; la pasada, desde la próxima.`;
     renderPace();
   }
   function renderPace() {
@@ -302,11 +297,9 @@
       const res = await api.settings({ brain: { schedule: { enabled: $("schedule-enabled").checked, windows: draftWindows } } });
       if (res && res.settings) ui.toast("Horario guardado");
     });
-    $("round-seconds").addEventListener("change", (e) => api.settings({ rounds: { roundSeconds: Number(e.target.value) } }));
-    $("min-seconds").addEventListener("change", (e) => api.settings({ rounds: { minSeconds: Number(e.target.value) } }));
-    $("rounds-adaptive").addEventListener("change", (e) => api.settings({ rounds: { adaptive: e.target.checked } }));
-    $("rounds-early").addEventListener("change", (e) => api.settings({ rounds: { earlyRound: e.target.checked } }));
-    $("max-per-hour").addEventListener("change", (e) => api.settings({ rounds: { maxPerHour: e.target.value === "auto" ? null : Number(e.target.value) } }));
+    for (const [id, key] of [["block-minutes", "blockMinutes"], ["pass-minutes", "passMinutes"], ["close-minutes", "closeMinutes"]]) {
+      $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
+    }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
     setupAccount();
   }
@@ -963,7 +956,7 @@
       ["Puerto de la escena", c.scenePort],
       ["Puerto del WebSocket", c.wsPort],
       ["Zona horaria", "Argentina (UTC−3)"],
-      ["Ronda cada (normal)", `${st.rounds.roundSeconds} s`],
+      ["Bloque de música", `${st.blocks.blockMinutes} min · una pasada cada ${st.blocks.passMinutes} min`],
     ]) kv.append(el("dt", "", k), el("dd", "", String(v)));
     for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
       if (document.activeElement !== $(id)) $(id).value = st.retention[key];

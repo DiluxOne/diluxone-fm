@@ -569,3 +569,27 @@ test("blocks: passes run every passMinutes and tell the scene when the next one 
     w.controller.close();
   }
 });
+
+test("blocks: new block and close lengths apply from the next block, and a new pass interval from the next pass (C6)", async () => {
+  const w = await blockWorld(PORTS[5], async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
+  try {
+    const { clock, controller, scene } = w;
+    const first = controller.block();
+    controller.store.update({ blocks: { blockMinutes: 60, closeMinutes: 10, passMinutes: 2 } });
+    await settle();
+    assert.equal(controller.block().endsAt, first.endsAt, "the block on air keeps its length");
+    assert.equal(controller.block().blockMinutes, 60);
+    assert.equal(controller.nextAt(), first.startedAt + 2 * MIN, "the next pass comes 2 min after the last");
+    assert.equal(scene.messages.filter((m) => m.type === "next_pass").at(-1).seconds, 120);
+    await clock.advance(30 * MIN);
+    const next = controller.block();
+    assert.equal(next.number, 2);
+    assert.equal(next.endsAt - next.startedAt, 60 * MIN);
+    assert.equal(next.endsAt - next.closesAt, 10 * MIN);
+    // An invalid change is refused and nothing moves.
+    assert.throws(() => controller.configure({ closeMinutes: 60 }), /closeMinutes/);
+    assert.equal(controller.block().closeMinutes, 10);
+  } finally {
+    w.controller.close();
+  }
+});

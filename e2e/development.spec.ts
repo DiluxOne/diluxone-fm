@@ -88,13 +88,16 @@ test("a visit by hand plays on the beach", async () => {
 });
 
 test("a fresh stream clears the chat, the rounds and the scene's round line, and keeps the settings", async () => {
-  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 } });
+  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 }, blocks: { blockMinutes: 90, closeMinutes: 10 } });
   const res = await stack.post("/api/reset");
   expect(res.status).toBe(200);
   const hello = await stack.hello();
   expect(hello.history).toEqual([]);
   expect(hello.reports).toEqual([]);
   expect(hello.settings.rounds.repliesPerDay).toBe(123);
+  // The block settings saved in Administración survive the fresh stream, and its first block uses them (C6).
+  expect(hello.settings.blocks).toEqual({ blockMinutes: 90, passMinutes: 30, closeMinutes: 10 });
+  expect(hello.block.endsAt - hello.block.startedAt).toBe(90 * 60_000);
   await expect(stage()).toHaveAttribute("data-round", "");
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 
