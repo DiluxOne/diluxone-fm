@@ -81,7 +81,7 @@ const chat =
     : new PendingYouTubeChat();
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
-const composer = claudeComposer(ROOT, musicSettings, () => engine, mode);
+const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
 const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and

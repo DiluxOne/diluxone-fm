@@ -152,6 +152,7 @@ export type TrackRow = {
 };
 export type TrackPage = { page: number; pageSize: number; total: number; items: TrackRow[] };
 export const RATINGS = [1, 2, 3, 4, 5] as const;
+export type RatedSheets = { best: { sheet: any; bpm: number }[]; worst: { sheet: any; bpm: number }[] };
 const TITLE_MAX = 80;
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,59}$/;
 // The vote's values a track keeps: only the catalog's, so no chat text can come in as a key.
@@ -555,12 +556,11 @@ export class Storage {
     return r ? { id, old: r.old, rating: rating as number | null } : null;
   }
 
-  // The best-rated (4 or 5) and the worst-rated (1 or 2) sheets of a genre and vibe, `limit` of each.
-  ratedSheets(genre: string, vibe: string, limit = 3): { best: Record<string, unknown>[]; worst: Record<string, unknown>[] } {
-    return {
-      best: this.#tracks.rated(genre, vibe, { min: 4, limit }).map((s) => JSON.parse(s)),
-      worst: this.#tracks.rated(genre, vibe, { max: 2, limit }).map((s) => JSON.parse(s)),
-    };
+  // The best-rated (4 or 5) and the worst-rated (1 or 2) sheets of a genre and vibe with their bpm, `limit` of
+  // each, for the composer (controller/composer.ts ratedInput).
+  ratedSheets(genre: string, vibe: string, limit = 3): RatedSheets {
+    const read = (rows: { sheet: string; bpm: number }[]) => rows.map((r) => ({ sheet: JSON.parse(r.sheet), bpm: r.bpm }));
+    return { best: read(this.#tracks.rated(genre, vibe, { min: 4, limit })), worst: read(this.#tracks.rated(genre, vibe, { max: 2, limit })) };
   }
 
   // ---- retention, size and backups -------------------------------------------------------------------

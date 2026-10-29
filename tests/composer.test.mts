@@ -263,3 +263,81 @@ test("a sheet title with a word of the style's artist is never played: the gener
   // Without that style, "flaca" is an everyday word.
   assert.equal((await composer.compose({ genre: "rock", vibe: "night", bpm: 90 })).source, "claude");
 });
+
+// ---- the ratings (the Listening room): references and avoid (C4) -----------------------------------------------
+
+import { Storage } from "../controller/storage.ts";
+
+test("C4: the composer's input carries the best-rated sheets as references and the worst-rated traits as avoid, for that genre and vibe only", async () => {
+  const storage = Storage.open(":memory:");
+  const at = Date.parse("2026-10-25T10:00:00-03:00");
+  const keep = (genre: string, vibe: string, seed: number, rating: number | null, bpm = 94) => {
+    const id = storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: sheet.generate({ genre, vibe, bpm, minutes: 3, seed }), bpm, source: "claude" });
+    if (rating !== null) storage.rateTrack(id, rating, at);
+    return sheet.generate({ genre, vibe, bpm, minutes: 3, seed });
+  };
+  const five = keep("cumbia", "upbeat", 1, 5, 96);
+  const four = keep("cumbia", "upbeat", 2, 4);
+  keep("cumbia", "upbeat", 3, 3); // in between: neither
+  const fourToo = keep("cumbia", "upbeat", 4, 4);
+  keep("cumbia", "upbeat", 5, 4); // a fourth good one: only 3 go
+  const one = keep("cumbia", "upbeat", 6, 1);
+  const two = keep("cumbia", "upbeat", 7, 2);
+  keep("cumbia", "upbeat", 8, null);
+  keep("cumbia", "chill", 9, 5); // another vibe
+  keep("rock", "upbeat", 10, 1); // another genre
+
+  const inputs: any[] = [];
+  const composer = createComposer({
+    settings: () => MUSIC_DEFAULTS,
+    ratings: (genre, vibe) => storage.ratedSheets(genre, vibe),
+    brain: async (input: any): Promise<BrainResult> => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5, usage }),
+  });
+  await composer.compose(context);
+  const input = inputs[0];
+  // Best first (5, then the newest 4s), at most 3, each its summary plus bpm.
+  assert.deepEqual(input.references, [{ ...sheet.summary(five), bpm: 96 }, { ...sheet.summary(keep("cumbia", "upbeat", 5, null)), bpm: 94 }, { ...sheet.summary(fourToo), bpm: 94 }]);
+  assert.ok(!input.references.some((r: any) => r.title === sheet.summary(four).title), "only 3 references");
+  // Worst first: their key and mode, progression, grooves and instruments.
+  const traits = (s: any) => {
+    const x = sheet.summary(s);
+    return { key_mode: `${x.key} ${x.mode}`, progression: x.progression, grooves: x.grooves, instruments: x.instruments };
+  };
+  assert.deepEqual(input.avoid, [traits(one), traits(two)]);
+  // Another genre or vibe learns nothing from these.
+  await composer.compose({ genre: "jazz", vibe: "night", bpm: 80 });
+  assert.equal(inputs[1].references, undefined);
+  assert.equal(inputs[1].avoid, undefined);
+  await composer.compose({ genre: "cumbia", vibe: "chill", bpm: 94 });
+  assert.equal(inputs[2].references.length, 1);
+  assert.equal(inputs[2].avoid, undefined);
+  // The brief the Listening room keeps has none of it.
+  const kept = await composer.compose(context);
+  assert.equal(kept.brief!.references, undefined);
+  assert.equal(kept.brief!.avoid, undefined);
+});
+
+test("C4: the generator gets the same lists when it writes the sheet, and a failing record changes nothing", async () => {
+  const worst = sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed: 3 });
+  const rated = { best: [], worst: [{ sheet: worst, bpm: 94 }] };
+  const composer = createComposer({ settings: () => ({ ...MUSIC_DEFAULTS, composer: "procedural" }), ratings: () => rated, brain: async () => assert.fail("not called") });
+  const s = sheet.summary(worst);
+  for (let i = 0; i < 20; i++) {
+    const c = await composer.compose(context);
+    assert.equal(c.source, "procedural");
+    assert.notEqual(`${c.sheet.key} ${c.sheet.mode}`, `${s.key} ${s.mode}`);
+    assert.notEqual(sheet.summary(c.sheet).progression, s.progression);
+  }
+  const inputs: any[] = [];
+  const failing = createComposer({ settings: () => MUSIC_DEFAULTS, ratings: () => { throw new Error("database is locked"); }, brain: async (input: any): Promise<BrainResult> => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5, usage }) });
+  const c = await failing.compose(context);
+  assert.equal(c.source, "claude");
+  assert.equal(inputs[0].references, undefined);
+  assert.equal(inputs[0].avoid, undefined);
+});
+
+test("C4: the track prompt explains references and avoid", () => {
+  const prompt = fs.readFileSync(path.join(import.meta.dirname, "..", "prompts", "track.md"), "utf8");
+  assert.match(prompt, /"references"/);
+  assert.match(prompt, /"avoid"/);
+});

@@ -321,12 +321,11 @@ export class TracksRepo {
     })();
   }
   // The sheets of a genre and vibe rated at least `min` (best first) or at most `max` (worst first), newest on a tie.
-  rated(genre: string, vibe: string, o: { min?: number; max?: number; limit: number }): string[] {
+  rated(genre: string, vibe: string, o: { min?: number; max?: number; limit: number }): { sheet: string; bpm: number }[] {
     const best = o.min !== undefined;
-    const rows = this.#db
-      .prepare(`SELECT sheet FROM tracks WHERE genre = ? AND vibe = ? AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
-      .all(genre, vibe, best ? o.min : o.max, o.limit) as { sheet: string }[];
-    return rows.map((r) => r.sheet);
+    return this.#db
+      .prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ? AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
+      .all(genre, vibe, best ? o.min : o.max, o.limit) as { sheet: string; bpm: number }[];
   }
   deleteBefore(ms: number): number {
     return this.#db.prepare("DELETE FROM tracks WHERE played_at < ?").run(ms).changes;

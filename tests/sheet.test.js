@@ -216,3 +216,72 @@ test("generate with a style stays in its tempo and its instruments over many see
   // Without a style, the same seed writes the same sheet as ever.
   assert.deepEqual(sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100, style: undefined }), sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100 }));
 });
+
+// ---- the ratings (the Listening room): references to lean to, traits to avoid (C4) ------------------------------
+
+test("C4: with no ratings the generator writes today's sheets exactly (pinned), and empty lists change nothing", () => {
+  const crypto = require("node:crypto");
+  const all = [];
+  for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
+  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "b534a6edde415688132ff30872a173956044790a9fc7b83744c095cf9210d243");
+  for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
+});
+
+const traits = (s) => {
+  const x = sheet.summary(s);
+  return { key_mode: `${x.key} ${x.mode}`, progression: x.progression, grooves: x.grooves, instruments: x.instruments };
+};
+
+test("C4: the generator stays away from the worst-rated key and mode, progression and grooves", () => {
+  const worst = [1, 2, 3].map((seed) => sheet.generate({ ...base, seed }));
+  const avoid = worst.map(traits);
+  const badKeys = new Set(avoid.map((a) => a.key_mode));
+  const badProgressions = new Set(avoid.map((a) => a.progression));
+  let hitsBefore = 0;
+  for (let seed = 1; seed <= 60; seed++) {
+    const before = traits(sheet.generate({ ...base, seed }));
+    if (badKeys.has(before.key_mode) || badProgressions.has(before.progression)) hitsBefore++;
+    const s = sheet.generate({ ...base, seed, avoid });
+    const t = traits(s);
+    assert.ok(!badKeys.has(t.key_mode), `seed ${seed}: ${t.key_mode} was rated badly`);
+    assert.ok(!badProgressions.has(t.progression), `seed ${seed}: ${t.progression} was rated badly`);
+    assert.ok(sheet.validate(s, { genre: "bossa", vibe: "chill" }), "still a playable sheet");
+  }
+  assert.ok(hitsBefore > 0, "without the ratings some sheets would repeat them");
+  // A groove rated badly is skipped while others are left; when every groove was, the genre's grooves stay.
+  const one = [{ key_mode: "x", progression: "x", grooves: [0], instruments: {} }];
+  for (let seed = 1; seed <= 30; seed++) assert.notEqual(sheet.generate({ ...base, seed, avoid: one }).sections.find((x) => x.name === "A").groove, 0);
+  const all = [{ grooves: Array.from({ length: sheet.GROOVES.bossa }, (_, i) => i) }];
+  for (let seed = 1; seed <= 10; seed++) assert.ok(sheet.validate(sheet.generate({ ...base, seed, avoid: all }), { genre: "bossa", vibe: "chill" }));
+});
+
+test("C4: the generator leans to the best-rated key, mode and groove, more the lower the creativity", () => {
+  const ref = sheet.generate({ ...base, seed: 7 });
+  const reference = { ...sheet.summary(ref), bpm: 84 };
+  const leaning = (creativity) => {
+    let n = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = sheet.generate({ ...base, seed, settings: { creativity }, references: [reference] });
+      const a = s.sections.find((x) => x.name === "A");
+      if (s.key === ref.key && s.mode === ref.mode && a.groove === reference.grooves[0]) n++;
+    }
+    return n;
+  };
+  const without = (() => {
+    let n = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const s = sheet.generate({ ...base, seed, settings: { creativity: 0 } });
+      if (s.key === ref.key && s.mode === ref.mode) n++;
+    }
+    return n;
+  })();
+  assert.equal(leaning(0), 60, "at creativity 0 every sheet takes the reference's key, mode and groove");
+  assert.ok(leaning(1) < leaning(0) && leaning(1) > without, `creativity 1 leans less (${leaning(1)}), but still more than without (${without})`);
+  // A reference never repeats the key that just played, and a mode the genre lacks for the vibe is not taken.
+  const s = sheet.generate({ ...base, seed: 3, settings: { creativity: 0 }, references: [reference], history: [{ key: ref.key }] });
+  assert.notEqual(s.key, ref.key);
+  const odd = sheet.generate({ ...base, seed: 3, settings: { creativity: 0 }, references: [{ ...reference, mode: "locrian" }] });
+  assert.notEqual(odd.mode, "locrian");
+  // A broken reference is ignored.
+  assert.deepEqual(sheet.generate({ ...base, seed: 3, references: [null, { key: "H" }] }), sheet.generate({ ...base, seed: 3 }));
+});
