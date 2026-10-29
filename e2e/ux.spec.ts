@@ -152,6 +152,23 @@ for (const mode of ["production", "development"] as Mode[]) {
         await context.close();
       });
     }
+
+    // The Listening room plays a track in the control page itself, with the scene's engine, only after a click.
+    test("Sala de escucha: the tracks that played, and one plays in the page", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      const main = page.getByRole("main");
+      await expect(main.getByRole("heading", { name: "Sala de escucha" })).toBeVisible();
+      const table = main.getByRole("table", { name: "Temas que sonaron" });
+      await expect(table.getByRole("row").nth(1)).toBeVisible();
+      await expect(table.getByRole("row").nth(1)).toContainText(/bpm/);
+      expect(await page.evaluate(() => "Tone" in window), "no audio engine before a click").toBe(false);
+      await table.getByRole("button", { name: /^Escuchar "/ }).first().click();
+      await expect(table.getByText("Sonando").first()).toBeVisible({ timeout: 20_000 });
+      expect(await page.evaluate(() => (window as any).Tone.getContext().state)).toBe("running");
+      await table.getByRole("button", { name: /^Detener "/ }).first().click();
+      await expect(table.getByRole("button", { name: /^Detener "/ })).toHaveCount(0);
+      expect(await page.evaluate(() => (window as any).Tone.getContext().rawContext.state)).toBe("suspended");
+    });
   });
 }
 

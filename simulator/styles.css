@@ -256,6 +256,8 @@ table.data td { overflow-wrap: normal; word-break: normal; hyphens: manual; }
 table.data td.n, table.data th.n { text-align: right; font-variant-numeric: tabular-nums; }
 table.data td.n { white-space: nowrap; }
 table.data td.nowrap { white-space: nowrap; }
+/* A cell with a few lines (the Sala de escucha): the main one and small notes under it. */
+.stack { display: grid; gap: 2px; }
 table.data td.clip { max-width: 420px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data th:first-child { border-top-left-radius: var(--r2); }

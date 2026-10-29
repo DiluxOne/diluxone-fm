@@ -27,7 +27,13 @@ export type Composition = {
   usage?: Usage;
   error?: string;
   usageLimit?: boolean; // Claude's usage limit (a security event)
+  // What the composer was asked (its input without the previous sheets: genre, vibe, bpm, bars, controls and the
+  // title hint), and the engine and model that wrote the sheet (none for the generator), for the Listening room.
+  brief: Brief;
+  engine?: string;
+  model?: string;
 };
+export type Brief = { genre: string; vibe: string; bpm: number; target_bars: number; controls: Record<string, number>; title_hint?: string };
 export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise<BrainResult>;
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
 // `style`: the artist profile (id) the music was asked as; its traits shape the piece, whoever writes it.
@@ -95,28 +101,31 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
       // What the sheet must keep, whoever writes it: the style's tempo and its lead and comp instruments.
       const kept: SheetStyle | null = style && { tempo: style.tempo, instruments: style.instruments };
+      const input = composerInput(context, settings, history.slice(-3), titleHint, style);
+      const brief: Brief = { genre: input.genre, vibe: input.vibe, bpm: input.bpm, target_bars: input.target_bars, controls: input.controls, ...(input.title_hint && { title_hint: input.title_hint }) };
       const started = now();
       calls = calls.filter((t) => started - t < 3600_000);
       const capped = calls.length >= settings.maxCompositionsPerHour;
       if (settings.composer !== "claude" || capped || options?.claude === false) {
         const sheet = procedural(context, settings, kept);
         remember(sheet);
-        return { sheet, source: "procedural", durationMs: 0, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
+        return { sheet, source: "procedural", durationMs: 0, brief, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
       }
       calls.push(started);
-      const result = await deps.brain(composerInput(context, settings, history.slice(-3), titleHint, style), settings);
+      const result = await deps.brain(input, settings);
       if (result.ok) {
         const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { style: kept }) });
         // A title with any word of the style's artist (a one-word song title too) is never played.
         if (sheet && !(style && options?.style && namesProfile(options.style, sheet.title))) {
           remember(sheet);
-          return { sheet, source: "claude", durationMs: result.durationMs, ...(result.usage ? { usage: result.usage } : {}) };
+          const made = { ...(result.usage?.engine && { engine: result.usage.engine }), model: result.usage?.model || settings.model };
+          return { sheet, source: "claude", durationMs: result.durationMs, brief, ...made, ...(result.usage ? { usage: result.usage } : {}) };
         }
       }
       const sheet = procedural(context, settings, kept);
       remember(sheet);
       const error = result.ok ? "invalid sheet from the composer" : result.error;
-      return { sheet, source: "procedural", durationMs: result.durationMs, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
+      return { sheet, source: "procedural", durationMs: result.durationMs, brief, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
     },
   };
 }

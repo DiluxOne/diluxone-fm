@@ -11,7 +11,7 @@ import type { Composer, Composition } from "./composer.ts";
 import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
-import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
+import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent, type Votes } from "./round.ts";
 import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
@@ -49,6 +49,9 @@ export type ControllerOptions = {
   clock?: Clock;
   log?: (line: string) => void;
 };
+
+// The round behind a track: its number and the vote's counts per value.
+type TrackOrigin = { round: number; votes: Votes };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
 const REAL_CLOCK: Clock = {
@@ -229,9 +232,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // The style an artist request asked for holds for every track until the music changes without one.
       ...(options.composer
         ? {
-            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string }) => {
+            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string; round: number; votes: Votes }) => {
               style = change.style ? { id: change.style, genre: change.music.genre, vibe: change.music.vibe } : null;
-              void (manualMusic || newTrack(change.titleHint));
+              void (manualMusic || newTrack(change.titleHint, false, { round: change.round, votes: change.votes }));
             },
           }
         : {}),
@@ -272,7 +275,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let composing = false;
   // Closed: a composition still in flight neither plays nor schedules the next one.
   let closed = false;
-  let again: { hint?: string; asked?: boolean } | null = null;
+  let again: { hint?: string; asked?: boolean; origin?: TrackOrigin } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
@@ -290,10 +293,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
 
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
-  async function newTrack(titleHint?: string, asked = false) {
+  // `origin`: the round that changed the music, and its vote (the timer's and the autopilot's tracks have none).
+  async function newTrack(titleHint?: string, asked = false, origin?: TrackOrigin) {
     if (!options.composer || closed) return;
     if (composing) {
-      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
+      again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked), origin: origin ?? again?.origin };
       return;
     }
     composing = true;
@@ -305,8 +309,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const claude = brain.on && audience;
     events.emit("composing", { music, claude: claude && s.composer === "claude", at: Date.now() });
     let composition: Composition | null = null;
+    const styled = style && !manualMusic && style.genre === music.genre && style.vibe === music.vibe ? style.id : null;
     try {
-      const styled = style && !manualMusic && style.genre === music.genre && style.vibe === music.vibe ? style.id : null;
       composition = await options.composer.compose(music, titleHint, { claude, ...(styled && { style: styled }) });
     } finally {
       composing = false;
@@ -323,6 +327,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
       recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
       if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
+      recordTrack(track.number, music, composition, styled, origin);
       if (options.usage) events.emit("usage", options.usage.today());
       events.emit("composition", { ...composition, number: track.number, at: Date.now() });
     }
@@ -330,7 +335,22 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (again) {
       const next = again;
       again = null;
-      void newTrack(next.hint, next.asked);
+      void newTrack(next.hint, next.asked, next.origin);
+    }
+  }
+
+  // Into the Listening room. A record that fails never stops the track: it is logged by kind only.
+  function recordTrack(number: number, music: { bpm: number }, c: Composition, profile: string | null, origin?: TrackOrigin) {
+    if (!options.storage) return;
+    try {
+      const claudeWrote = c.source === "claude";
+      options.storage.recordTrack({
+        at: Date.now(), number, sheet: c.sheet, bpm: c.brief?.bpm ?? music.bpm, profile, source: c.source,
+        engine: claudeWrote ? c.engine || engine().engine : null, model: claudeWrote ? c.model || musicSettings().model : null,
+        brief: c.brief, round: origin?.round ?? null, votes: origin?.votes ?? null, costUsd: c.usage?.costUsd ?? 0,
+      });
+    } catch (err) {
+      log(JSON.stringify({ trackRecordError: (err as Error).name }));
     }
   }
   const weather =
@@ -367,7 +387,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (!storage || dailyOn === today) return;
     dailyOn = today;
     const removed = storage.prune({ ...current.retention, reviewDays: current.review.days });
-    if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
+    if (removed.rounds + removed.security + removed.audit + removed.daily + removed.tracks + removed.labels) log(JSON.stringify({ pruned: removed }));
     storage.checkSize(current.storage.warnMb);
     if (storage.file === ":memory:") return;
     storage

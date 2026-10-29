@@ -279,6 +279,50 @@ export class BacklogRepo {
   }
 }
 
+export type TrackInsert = {
+  playedAt: number; day: string; number: number; title: string; genre: string; vibe: string; bpm: number; profile: string | null;
+  source: "claude" | "procedural"; engine: string | null; model: string | null; brief: string; round: number | null; votes: string; costUsd: number; sheet: string;
+};
+
+export class TracksRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(t: TrackInsert): number {
+    return Number(
+      this.#db
+        .prepare(
+          `INSERT INTO tracks (played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, votes, cost_usd, sheet)
+           VALUES (@playedAt, @day, @number, @title, @genre, @vibe, @bpm, @profile, @source, @engine, @model, @brief, @round, @votes, @costUsd, @sheet)`,
+        )
+        .run(t).lastInsertRowid,
+    );
+  }
+  count(): number {
+    return (this.#db.prepare("SELECT COUNT(*) AS n FROM tracks").get() as { n: number }).n;
+  }
+  list(s: Slice): any[] {
+    return this.#db.prepare("SELECT * FROM tracks ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?").all(s.limit, s.offset);
+  }
+  get(id: number): any {
+    return this.#db.prepare("SELECT * FROM tracks WHERE id = ?").get(id);
+  }
+  rate(id: number, rating: number | null, at: number): boolean {
+    return this.#db.prepare("UPDATE tracks SET rating = ?, rated_at = ? WHERE id = ?").run(rating, rating === null ? null : at, id).changes > 0;
+  }
+  // The best-rated (4 and 5, best and newest first) and the worst-rated (1 and 2, worst and newest first) sheets of
+  // a genre and vibe.
+  rated(genre: string, vibe: string, limit: number): { best: string[]; worst: string[] } {
+    const pick = (where: string, order: string) =>
+      (this.#db.prepare(`SELECT sheet FROM tracks WHERE genre = ? AND vibe = ? AND ${where} ORDER BY ${order}, rated_at DESC, id DESC LIMIT ?`).all(genre, vibe, limit) as { sheet: string }[]).map((r) => r.sheet);
+    return { best: pick("rating >= 4", "rating DESC"), worst: pick("rating <= 2", "rating ASC") };
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM tracks WHERE played_at < ?").run(ms).changes;
+  }
+}
+
 export type ReviewRow = { id: number; at: number; text: string; understood: Record<string, unknown>; expected: Record<string, unknown>; note: string | null };
 
 export class ReviewsRepo {

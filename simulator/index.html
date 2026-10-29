@@ -35,6 +35,7 @@
       <div class="sep" role="separator"></div>
       <a href="#/seguridad" data-page="seguridad">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
       <a href="#/registros" data-page="registros">Registros</a>
+      <a href="#/escucha" data-page="escucha">Sala de escucha</a>
       <a href="#/resumen" data-page="resumen">Resumen</a>
       <a href="#/costos" data-page="costos" class="sub">Costos</a>
       <div class="sep" role="separator"></div>
@@ -343,6 +344,18 @@
         </form>
         <div id="rounds-note" class="muted"></div>
         <div id="rounds-table"></div>
+      </section>
+
+      <!-- Sala de escucha -->
+      <section class="page" data-page="escucha" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Sala de escucha</h1>
+            <p class="lead">Cada tema que sonó, lo más nuevo primero, con cómo se hizo. Escuchalo de nuevo acá mismo (no cambia lo que suena al aire).</p>
+          </div>
+        </div>
+        <div id="listen-note" class="muted"></div>
+        <div id="listen-table"></div>
       </section>
 
       <!-- Resumen -->
@@ -709,6 +722,7 @@
   <script src="api.js"></script>
   <script src="admin.js"></script>
   <script src="screen-messages.js"></script>
+  <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="app.js"></script>
   <script src="music-controls.js"></script>

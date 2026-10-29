@@ -21,6 +21,12 @@
    * @typedef {{ from: string, to: string, days: CostDay[], month_to_date_usd: number, projected_month_usd: number,
    *   budgets: { daily_usd: number, monthly_usd: number, stop_brain_at_budget: boolean },
    *   billing: "subscription" | "api" }} Costs
+   * @typedef {{ id: number, at: number, time: string, number: number, title: string, genre: string, vibe: string,
+   *   bpm: number, profile: string | null, source: "claude" | "procedural", engine: string | null, model: string | null,
+   *   brief: { genre: string, vibe: string, bpm: number, target_bars: number, controls: Record<string, number>, title_hint?: string },
+   *   round: number | null, votes: { genre: Record<string, number>, vibe: Record<string, number> }, costUsd: number,
+   *   style: { key: string, mode: string, progression: string, grooves: number[], instruments: Record<string, string> },
+   *   rating: number | null, ratedAt: number | null }} Track
    * @typedef {{ billing: "subscription" | "api", engine: "claude-code" | "api", allowed: ("api" | "subscription")[],
    *   credentials: { subscription: { present: boolean, name: string }, api: { present: boolean, name: string } } }} Account
    */
@@ -88,6 +94,10 @@
     backlog: () => get("/api/backlog"),
     promote: (kind, name) => post("/api/uncovered/promote", { kind, name }),
     setBacklogStatus: (id, status) => post("/api/backlog/status", { id, status }),
+    /** @returns {Promise<Page>} items: Track[], every track that played, newest first */
+    tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
+    /** @returns {Promise<object>} the track's sheet (schema/track.schema.json), for the player */
+    trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
     /** @returns {Promise<{ items: ReviewCase[] }>} "Lo entendió mal" */
     reviews: () => get("/api/review"),
     reviewsJsonl: () => "/api/review.jsonl",

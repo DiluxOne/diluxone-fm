@@ -1,10 +1,11 @@
 // The read-only records API for the backoffice (shapes in docs/SPEC.md 4.6): security events, rounds, per-day
-// stats and the admin audit log, filtered by Argentina days or months, with CSV for audits.
+// stats, the admin audit log and the Listening room's tracks, filtered by Argentina days or months, with CSV for audits.
 import type http from "node:http";
 import { EVENT_TYPES, toCsv } from "./security.ts";
 import type { Storage } from "./storage.ts";
 
 const ROUND_DETAIL = /^\/api\/rounds\/(\d{1,12})$/;
+const TRACK_SHEET = /^\/api\/tracks\/(\d{1,12})\/sheet$/;
 const BOM = "﻿"; // makes spreadsheets read the accents right
 
 const params = (url: URL) => Object.fromEntries(url.searchParams) as Record<string, string>;
@@ -62,6 +63,10 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
       case "/api/backlog":
         json(200, { items: storage.backlog() });
         return true;
+      // The Listening room: every track that played, newest first, paged.
+      case "/api/tracks":
+        json(200, storage.tracks(q));
+        return true;
       // "Lo entendió mal" cases, and the same as lines for tests/understanding/cases.jsonl.
       case "/api/review":
         json(200, { items: storage.reviews() });
@@ -70,6 +75,13 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
         res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="diluxone-fm-casos-revisados.jsonl"', "cache-control": "no-store" });
         res.end(storage.reviewsJsonl() + "\n");
         return true;
+    }
+    if (path.startsWith("/api/tracks/")) {
+      const match = TRACK_SHEET.exec(path);
+      const sheet = match ? storage.trackSheet(Number(match[1])) : null;
+      if (sheet) json(200, sheet);
+      else json(404, { error: "no such track" });
+      return true;
     }
     const detail = ROUND_DETAIL.exec(path);
     if (detail || path.startsWith("/api/rounds/")) {

@@ -62,9 +62,21 @@ const USAGE_PUSH_MS = 60_000;
 // beyond the extension), so nothing else in the repo can be reached.
 const PAGE_DIR = "simulator";
 const ASSET = /^\/([a-z][a-z0-9-]*\.(js|css))$/;
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".ogg": "audio/ogg" };
+// The Listening room plays a track with the scene's own music engine: these scene files, read-only, by an explicit
+// list (never a folder or a path from the request). The samples are the ones scene/samples/INVENTORY.json lists,
+// at /samples/<file>, where the engine looks for them (FM.instruments.create(Tone, "samples/")).
+const SCENE_SCRIPTS = ["genre-data.js", "genres.js", "catalog.js", "sheet.js", "instruments.js", "multisample.js", "music.js"];
+export const SCENE_FILES: ReadonlyMap<string, string> = new Map([
+  ["/scene/Tone.js", "scene/vendor/Tone.js"],
+  ...SCENE_SCRIPTS.map((f) => [`/scene/${f}`, `scene/${f}`] as [string, string]),
+  ["/samples/samples.js", "scene/samples/samples.js"],
+  ...(JSON.parse(fs.readFileSync(path.join(ROOT, "scene/samples/INVENTORY.json"), "utf8")).files as { file: string }[]).map((f) => [`/samples/${f.file}`, `scene/samples/${f.file}`] as [string, string]),
+]);
 function staticFile(pathname: string): string | null {
   if (pathname === "/") return path.join(ROOT, PAGE_DIR, "index.html");
+  const scene = SCENE_FILES.get(pathname);
+  if (scene) return path.join(ROOT, scene);
   const match = ASSET.exec(pathname);
   if (!match) return null;
   const file = path.join(ROOT, PAGE_DIR, match[1]);

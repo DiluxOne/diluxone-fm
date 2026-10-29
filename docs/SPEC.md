@@ -310,6 +310,7 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
   - **Registros:** the round history with date and outcome filters, pagination, and a drawer with the grouped requests, the filtered counts and what Claude decided (what Claude received and the bot's reply are never kept: they carry chat text and names).
+  - **Sala de escucha** (`#/escucha`): every track that played, newest first, paginated: the date, the title and its style (the sheet's summary: key, mode, progression, grooves, instruments), genre, vibe and bpm, the artist-style profile it used as an internal key (never on air), who wrote it (Claude with its engine and model, or the generator), the brief the composer got, the round that produced it with its vote as counts per value (or "Automático" for the timer and the autopilot) and its cost. Each row has a player: the page loads the scene's own music engine at the first click (the browser starts audio only after one) and plays the stored sheet through `scene/sheet.js` `validate` on a local Tone context, without touching what is on air.
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
   - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
@@ -319,7 +320,7 @@ Tables keep readable widths, wrap between words (never mid-word), right-align nu
 
 **Data:** Seguridad, Registros, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
 
-`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); for the Sala de escucha's player, a fixed list of scene files is served read-only (`SCENE_FILES` in `controller/control-server.ts`: `/scene/Tone.js` from `scene/vendor/`, `/scene/<file>.js` for `genre-data`, `genres`, `catalog`, `sheet`, `instruments`, `multisample` and `music`, `/samples/samples.js` and every file `scene/samples/INVENTORY.json` lists at `/samples/<file>`); nothing else in the repo is reachable.
 
 The Laboratorio, in detail:
 
@@ -346,6 +347,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `admin_audit` | admin action | time, actor (the Cloudflare Access email), action, target, IP, details |
 | `uncovered_requests` | Argentina day × kind × name | requests for an artist, song or style we don't have (named by the brain, `uncovered` in the round report): kind, name, what played instead, count, first/last time and up to 2 example texts without @handles. **No authors.** Deleted after 30 days (chat-derived) |
 | `understanding_reviews` | case an admin marked "Lo entendió mal" | the message text (@handles stripped, 200 characters at most), what the pre-classifier and the brain read, what it should have been (the golden dataset's `expect`, known values only) and a note. **No author.** Only while `settings.review.enabled` (off by default) and pruned after `review.days` (1–30) |
+| `tracks` | track that played | played-at time, track number, title, genre, vibe, bpm, the artist-style profile id (or null), source (`claude` or `procedural`), engine and model (null for the generator), the brief (the composer's input without `previous` and `references`: genre, vibe, bpm, target bars, controls, title hint without @handles), the round number that produced it (null for the timer and the autopilot), the vote as counts per value (`{ genre: { cumbia: 4 }, vibe: { upbeat: 3 } }`, known values only), cost, the validated sheet, and the rating (1 to 5, or null) with when it was rated. **No chat text, authors or handles.** Kept like the rounds (`roundsDays`) |
 | `catalog_backlog` | name × kind | what an admin promoted from the uncovered requests: the name, its kind, the total count at promotion and a status (`pendiente`, `investigando`, `agregado`). Kept: generic knowledge, no user data |
 
 **Retention** (setting `retention`): `roundsDays` 365 (7–3650), `auditDays` 365 (7–3650), and `securityDays` **30 by default and at most** (1–30): security events hold YouTube users' handles and text, and YouTube's API data rules allow keeping them for 30 days at most. Rounds, stats and the audit keep no YouTube user data.
@@ -418,6 +420,13 @@ GET /api/audit?from&to|month&actor&action&page&pageSize
 → { from, to, page, pageSize, total, items: [{ id, at, time, actor, action, target, ip, details }] }
 
 GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | null }
+
+GET /api/tracks?page&pageSize   (newest first; pageSize capped like the other records)
+→ { page, pageSize, total, items: Track[] }
+  Track = { id, at, time, number, title, genre, vibe, bpm, profile, source, engine, model,
+            brief: { genre, vibe, bpm, target_bars, controls, title_hint? }, round, votes: { genre: {}, vibe: {} }, costUsd,
+            style: { key, mode, progression, grooves, instruments }, rating, ratedAt }
+GET /api/tracks/:id/sheet → the sheet as it played (404 if missing)
 ```
 
 ### 4.7 Admin security (`controller/admin-guard.ts`, `controller/access.ts`)

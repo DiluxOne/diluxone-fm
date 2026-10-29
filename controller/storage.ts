@@ -5,6 +5,7 @@
 // (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
 // This file holds the rules; the SQL is in controller/store/*.
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
@@ -12,8 +13,12 @@ import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, typ
 import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
-import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
+import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
 import { argentinaDate, emptyDay, requestLabel, type DayStats } from "./usage.ts";
+
+const require = createRequire(import.meta.url);
+const catalog = require("../scene/catalog.js");
+const sheets = require("../scene/sheet.js");
 
 export { MIGRATIONS } from "./store/db.ts";
 export { parseRange } from "./dates.ts";
@@ -122,6 +127,47 @@ const SKIPPED: Record<string, string> = {
   running: "la ronda anterior seguía en curso",
 };
 
+// A track that played, as the controller reports it (controller/controller.ts newTrack). `votes`: the round's
+// counts per value of genre and vibe; `brief`: the composer's input without the previous sheets or references.
+export type TrackRecord = {
+  at: number;
+  number: number;
+  sheet: { title: string; genre: string; vibe: string } & Record<string, unknown>;
+  bpm: number;
+  profile?: string | null;
+  source: "claude" | "procedural";
+  engine?: string | null;
+  model?: string | null;
+  brief?: Record<string, unknown>;
+  round?: number | null;
+  votes?: { genre?: Record<string, number>; vibe?: Record<string, number> } | null;
+  costUsd?: number;
+};
+// A track as the Listening room reads it: `style` is the sheet's musical summary (key, mode, progression,
+// grooves, instruments).
+export type TrackRow = {
+  id: number; at: number; time: string; number: number; title: string; genre: string; vibe: string; bpm: number; profile: string | null;
+  source: "claude" | "procedural"; engine: string | null; model: string | null; brief: Record<string, unknown>; round: number | null;
+  votes: { genre: Record<string, number>; vibe: Record<string, number> }; costUsd: number;
+  style: { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
+  rating: number | null; ratedAt: number | null;
+};
+// What the brief may keep of the composer's input: the decision's numbers and the settings, never chat text.
+const BRIEF_KEYS = ["genre", "vibe", "bpm", "target_bars", "controls", "title_hint"];
+const PROFILE = /^[a-z0-9][a-z0-9_-]{0,59}$/;
+function cleanVotes(v: TrackRecord["votes"]): TrackRow["votes"] {
+  const counts = (o: unknown, allowed: string[]) =>
+    Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, n]) => allowed.includes(k) && Number.isFinite(n) && (n as number) > 0).map(([k, n]) => [k, Math.round(n as number)]));
+  return { genre: counts(v?.genre, catalog.GENRES), vibe: counts(v?.vibe, catalog.VIBES) };
+}
+function cleanBrief(b: TrackRecord["brief"]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of BRIEF_KEYS) if (b && b[k] !== undefined) out[k] = b[k];
+  if (typeof out.title_hint === "string") out.title_hint = stripHandles(out.title_hint).slice(0, 80);
+  else delete out.title_hint;
+  return out;
+}
+
 export type AuditEntry = { at?: number; actor: string; action: string; target?: string; ip?: string; details?: Record<string, unknown> };
 export type AuditRow = { id: number; at: number; time: string; actor: string; action: string; target: string | null; ip: string | null; details: Record<string, unknown> };
 export type Backup = { file: string; at: number; bytes: number };
@@ -155,6 +201,7 @@ export class Storage {
   #uncovered: UncoveredRepo;
   #backlog: BacklogRepo;
   #reviews: ReviewsRepo;
+  #tracks: TracksRepo;
   #lastBackup: Backup | null = null;
 
   private constructor(file: string, db: Db) {
@@ -168,6 +215,7 @@ export class Storage {
     this.#uncovered = new UncoveredRepo(db);
     this.#backlog = new BacklogRepo(db);
     this.#reviews = new ReviewsRepo(db);
+    this.#tracks = new TracksRepo(db);
   }
 
   static open(file: string): Storage {
@@ -433,12 +481,64 @@ export class Storage {
       .join("\n");
   }
 
+  // ---- tracks: the Listening room -----------------------------------------------------------------------
+
+  // A track that played: its sheet, how it was made and the vote that led to it (counts per value only).
+  recordTrack(t: TrackRecord): number {
+    const { genre, vibe } = t.sheet;
+    if (!catalog.GENRES.includes(genre) || !catalog.VIBES.includes(vibe)) throw new RangeError("track: unknown genre or vibe");
+    return this.#tracks.insert({
+      playedAt: t.at,
+      day: argentinaDate(t.at),
+      number: Math.max(0, Math.round(num(t.number))),
+      title: stripHandles(String(t.sheet.title)).slice(0, 80),
+      genre,
+      vibe,
+      bpm: Math.round(num(t.bpm)),
+      profile: t.profile && PROFILE.test(t.profile) ? t.profile : null,
+      source: t.source === "claude" ? "claude" : "procedural",
+      engine: t.engine ? String(t.engine).slice(0, 40) : null,
+      model: t.model ? String(t.model).slice(0, 80) : null,
+      brief: json(cleanBrief(t.brief)),
+      round: Number.isInteger(t.round) ? (t.round as number) : null,
+      votes: json(cleanVotes(t.votes)),
+      costUsd: num(t.costUsd),
+      sheet: json({ ...t.sheet, title: stripHandles(String(t.sheet.title)).slice(0, 80) }),
+    });
+  }
+
+  #trackRow(r: any): TrackRow {
+    const { key, mode, progression, grooves, instruments } = sheets.summary(parse(r.sheet));
+    return {
+      id: r.id, at: r.played_at, time: argentinaTime(r.played_at), number: r.number, title: r.title, genre: r.genre, vibe: r.vibe, bpm: r.bpm, profile: r.profile,
+      source: r.source, engine: r.engine, model: r.model, brief: parse(r.brief), round: r.round, votes: parse(r.votes), costUsd: r.cost_usd,
+      style: { key, mode, progression, grooves, instruments }, rating: r.rating, ratedAt: r.rated_at,
+    };
+  }
+
+  // Every track that played, newest first, paged.
+  tracks(q: { page?: string | number; pageSize?: string | number }): { page: number; pageSize: number; total: number; items: TrackRow[] } {
+    const { page, pageSize, offset } = paging(q as PageQuery);
+    return { page, pageSize, total: this.#tracks.count(), items: this.#tracks.list({ limit: pageSize, offset }).map((r) => this.#trackRow(r)) };
+  }
+
+  track(id: number): TrackRow | null {
+    const row = this.#tracks.get(id);
+    return row ? this.#trackRow(row) : null;
+  }
+
+  // The sheet as it played, for the Listening room's player.
+  trackSheet(id: number): Record<string, unknown> | null {
+    const row = this.#tracks.get(id);
+    return row ? parse(row.sheet) : null;
+  }
+
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from
   // rounds and daily summaries older than CHAT_DERIVED_DAYS (their counts and costs stay), gives the space back,
   // and returns how many rows went (and how many lost their labels).
-  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; labels: number } {
+  prune(retention: Retention, now = Date.now()): { rounds: number; security: number; audit: number; daily: number; uncovered: number; reviews: number; tracks: number; labels: number } {
     const cutoff = (days: number) => dayStart(argentinaDate(now)) - days * DAY_MS;
     const removed = {
       rounds: this.#rounds.deleteBefore(cutoff(retention.roundsDays)) + this.#calls.deleteBefore(cutoff(retention.roundsDays)),
@@ -447,6 +547,8 @@ export class Storage {
       daily: this.#daily.deleteBefore(argentinaDate(cutoff(retention.roundsDays) + 3_600_000)),
       uncovered: this.#uncovered.deleteBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
       reviews: this.#reviews.deleteBefore(cutoff(Math.min(retention.reviewDays ?? CHAT_DERIVED_DAYS, CHAT_DERIVED_DAYS))),
+      // Tracks hold no YouTube data: they are kept like the call records.
+      tracks: this.#tracks.deleteBefore(cutoff(retention.roundsDays)),
       labels:
         this.#rounds.clearLabelsBefore(cutoff(CHAT_DERIVED_DAYS)) +
         this.#daily.clearRequestsBefore(argentinaDate(cutoff(CHAT_DERIVED_DAYS) + 3_600_000)),
