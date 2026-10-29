@@ -142,6 +142,7 @@ export type TrackRecord = {
   round?: number | null;
   votes?: { genre?: Record<string, number>; vibe?: Record<string, number> } | null;
   costUsd?: number;
+  authors?: string[]; // the round's authors: their names are scrubbed from the titles, and never kept
 };
 // A track as the Listening room reads it: `style` is the sheet's musical summary (key, mode, progression,
 // grooves, instruments).
@@ -160,10 +161,21 @@ function cleanVotes(v: TrackRecord["votes"]): TrackRow["votes"] {
     Object.fromEntries(Object.entries(o && typeof o === "object" ? o : {}).filter(([k, n]) => allowed.includes(k) && Number.isFinite(n) && (n as number) > 0).map(([k, n]) => [k, Math.round(n as number)]));
   return { genre: counts(v?.genre, catalog.GENRES), vibe: counts(v?.vibe, catalog.VIBES) };
 }
-function cleanBrief(b: TrackRecord["brief"]): Record<string, unknown> {
+// A title without @handles and without any of the round's authors' names (as whole words).
+function scrub(text: string, authors: string[] = []): string {
+  let out = stripHandles(text);
+  for (const a of authors) {
+    const name = a.replace(/^@/, "").trim();
+    if (name.length < 2) continue;
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, "giu"), "$1");
+  }
+  return out.replace(/\s+/g, " ").trim().slice(0, 80);
+}
+function cleanBrief(b: TrackRecord["brief"], authors?: string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of BRIEF_KEYS) if (b && b[k] !== undefined) out[k] = b[k];
-  if (typeof out.title_hint === "string") out.title_hint = stripHandles(out.title_hint).slice(0, 80);
+  if (typeof out.title_hint === "string" && scrub(out.title_hint, authors)) out.title_hint = scrub(out.title_hint, authors);
   else delete out.title_hint;
   return out;
 }
@@ -487,11 +499,12 @@ export class Storage {
   recordTrack(t: TrackRecord): number {
     const { genre, vibe } = t.sheet;
     if (!catalog.GENRES.includes(genre) || !catalog.VIBES.includes(vibe)) throw new RangeError("track: unknown genre or vibe");
+    const title = scrub(String(t.sheet.title), t.authors) || "Sin título";
     return this.#tracks.insert({
       playedAt: t.at,
       day: argentinaDate(t.at),
       number: Math.max(0, Math.round(num(t.number))),
-      title: stripHandles(String(t.sheet.title)).slice(0, 80),
+      title,
       genre,
       vibe,
       bpm: Math.round(num(t.bpm)),
@@ -499,11 +512,11 @@ export class Storage {
       source: t.source === "claude" ? "claude" : "procedural",
       engine: t.engine ? String(t.engine).slice(0, 40) : null,
       model: t.model ? String(t.model).slice(0, 80) : null,
-      brief: json(cleanBrief(t.brief)),
+      brief: json(cleanBrief(t.brief, t.authors)),
       round: Number.isInteger(t.round) ? (t.round as number) : null,
       votes: json(cleanVotes(t.votes)),
       costUsd: num(t.costUsd),
-      sheet: json({ ...t.sheet, title: stripHandles(String(t.sheet.title)).slice(0, 80) }),
+      sheet: json({ ...t.sheet, title }),
     });
   }
 

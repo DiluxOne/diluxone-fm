@@ -50,8 +50,8 @@ export type ControllerOptions = {
   log?: (line: string) => void;
 };
 
-// The round behind a track: its number and the vote's counts per value.
-type TrackOrigin = { round: number; votes: Votes };
+// The round behind a track: its number and the vote's counts per value (and its authors, only to scrub their names).
+type TrackOrigin = { round: number; votes: Votes; authors: string[] };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
 const REAL_CLOCK: Clock = {
@@ -232,9 +232,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // The style an artist request asked for holds for every track until the music changes without one.
       ...(options.composer
         ? {
-            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string; round: number; votes: Votes }) => {
+            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string; round: number; votes: Votes; authors: string[] }) => {
               style = change.style ? { id: change.style, genre: change.music.genre, vibe: change.music.vibe } : null;
-              void (manualMusic || newTrack(change.titleHint, false, { round: change.round, votes: change.votes }));
+              void (manualMusic || newTrack(change.titleHint, false, { round: change.round, votes: change.votes, authors: change.authors }));
             },
           }
         : {}),
@@ -347,7 +347,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.storage.recordTrack({
         at: Date.now(), number, sheet: c.sheet, bpm: c.brief?.bpm ?? music.bpm, profile, source: c.source,
         engine: claudeWrote ? c.engine || engine().engine : null, model: claudeWrote ? c.model || musicSettings().model : null,
-        brief: c.brief, round: origin?.round ?? null, votes: origin?.votes ?? null, costUsd: c.usage?.costUsd ?? 0,
+        brief: c.brief, round: origin?.round ?? null, votes: origin?.votes ?? null, costUsd: c.usage?.costUsd ?? 0, authors: origin?.authors,
       });
     } catch (err) {
       log(JSON.stringify({ trackRecordError: (err as Error).name }));

@@ -119,8 +119,9 @@ export type RoundDeps = {
   // When a composer owns the tracks: called when a round changes the genre or the vibe, with the brain's
   // suggested title as a hint. Without it the runner announces the brain's track_title itself.
   // `style`: the artist profile (id) the new music was asked as, for the composer only.
-  // `round` and `votes` (counts per genre and vibe value, nothing else of the chat) go to the Listening room.
-  onMusic?: (change: { music: Music; previous: Music; titleHint?: string; style?: string; round: number; votes: Votes }) => void;
+  // `round` and `votes` (counts per genre and vibe value) go to the Listening room; `authors` only lets it scrub a
+  // viewer's name out of a title before the track is recorded, and is never kept.
+  onMusic?: (change: { music: Music; previous: Music; titleHint?: string; style?: string; round: number; votes: Votes; authors: string[] }) => void;
   policy?: () => RoundPolicy;
   // Each item sent to the brain carries the pre-classifier's reading (default on; the eval turns it off to compare).
   hints?: boolean;
@@ -357,7 +358,7 @@ export class RoundRunner extends EventEmitter {
 
     // Clear requests go on air now; what the classifier couldn't read waits for the brain (or its timeout).
     const waits = toBrain.some((m) => (m.confidence ?? 0) < CLEAR_CONFIDENCE);
-    if (!waits) this.#apply(outcome.decision, outcome.style, votesOf(counts));
+    if (!waits) this.#apply(outcome.decision, outcome.style, votesOf(counts), accepted);
     const result = await this.#ask(input);
     const spent = { round, input, brainMs: result.durationMs, decideMs, ...(result.usage && { usage: result.usage }), ...(result.ok && result.normalized && { normalized: result.normalized }) };
     const errors: string[] = [];
@@ -400,7 +401,7 @@ export class RoundRunner extends EventEmitter {
     if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
     // Waiting, or the brain read something that changes what already went on air ("bossita para la tarde").
     const changed = JSON.stringify([decision.scene, decision.music]) !== JSON.stringify([this.scene, this.music]);
-    if (waits || changed) this.#apply(decision, outcome.style, votesOf(counts));
+    if (waits || changed) this.#apply(decision, outcome.style, votesOf(counts), accepted);
     else if (decision.screen !== this.#last?.screen && this.#last) {
       this.#last = { ...this.#last, screen: decision.screen };
       this.#deps.broadcast(this.#last);
@@ -506,7 +507,7 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).
-  #apply(decision: Decision, style: string | undefined, votes: Votes): void {
+  #apply(decision: Decision, style: string | undefined, votes: Votes, accepted: ChatMessage[]): void {
     const previous = this.music;
     this.scene = decision.scene;
     this.music = decision.music;
@@ -515,7 +516,7 @@ export class RoundRunner extends EventEmitter {
     this.#deps.broadcast(this.#last);
     if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
       this.#musicChangedAt = this.#now();
-      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...(style && { style }), round: decision.round, votes });
+      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...(style && { style }), round: decision.round, votes, authors: accepted.map((m) => m.author) });
     }
   }
 

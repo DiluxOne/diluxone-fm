@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { Storage, MIGRATIONS, parseRange } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
@@ -258,4 +259,80 @@ test("date ranges: Argentina days, months, defaults and limits", () => {
   assert.throws(() => parseRange({ from: "24/10/2026" }, now), /from/);
   assert.throws(() => parseRange({ month: "2026-13" }, now), /month/);
   assert.throws(() => parseRange({ from: "2020-01-01", to: "2026-10-24" }, now), /range/);
+});
+
+// Every column of every track row, as text.
+const trackColumns = (s: Storage) => (s.db.prepare("SELECT * FROM tracks").all() as Record<string, unknown>[]).map((r) => Object.values(r).map((v) => String(v ?? "")).join(" | "));
+
+test("a track keeps no chat text, author or handle in any column, whatever the round and the titles carried (C3)", () => {
+  const s = Storage.open(":memory:");
+  const r = report();
+  const authors = [...r.accepted, ...r.dropped.map((d) => d.message), ...r.greetings].map((m) => m.author);
+  const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+  const sheet = { ...sheets.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed: 9 }), title: "Cumbia de @mar_azul y Vale" };
+  s.recordTrack({
+    at: r.at, number: 4, sheet, bpm: 94, profile: "Pedro <script>", source: "claude", engine: "api", model: "claude-haiku-4-5",
+    brief: { genre: "cumbia", vibe: "upbeat", bpm: 94, target_bars: 117, controls: { creativity: 0.5 }, title_hint: "Para @vale y mar_azul", previous: [{ title: "x" }], messages: r.accepted, rules: { a: 1 } } as any,
+    round: 3,
+    votes: { genre: { cumbia: 2, "@vale": 1, "cumbia!! le gusta a @vale": 3 }, vibe: { upbeat: 1, "mar_azul": 2 }, authors: ["@vale"] } as any,
+    costUsd: 0.002, authors,
+  });
+  const [row] = trackColumns(s);
+  for (const m of [...r.accepted, ...r.dropped.map((d) => d.message), ...r.greetings]) {
+    assert.equal(row.toLowerCase().includes(m.text.toLowerCase()), false, `text: ${m.text}`);
+    assert.equal(row.toLowerCase().includes(m.author.toLowerCase()), false, `author: ${m.author}`);
+    assert.equal(row.toLowerCase().includes(m.author.slice(1).toLowerCase()), false, `name: ${m.author}`);
+  }
+  assert.doesNotMatch(row, /@/);
+  const t = s.tracks({}).items[0];
+  assert.equal(t.title, "Cumbia de y");
+  assert.equal(t.profile, null, "only a profile id");
+  assert.deepEqual(t.votes, { genre: { cumbia: 2 }, vibe: { upbeat: 1 } }, "counts per known value only");
+  assert.deepEqual(Object.keys(t.brief).sort(), ["bpm", "controls", "genre", "target_bars", "title_hint", "vibe"]);
+  assert.equal(t.brief.title_hint, "Para y");
+  assert.equal(s.trackSheet(t.id)!.title, "Cumbia de y");
+  s.close();
+});
+
+test("tracks the controller records after rounds with chat messages hold none of their text, authors or handles (C3)", async () => {
+  const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { createComposer } = await import("../controller/composer.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  const s = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const messages = [
+    { author: "@mar_azul", text: "pongan cumbia porfa desde Pinamar" },
+    { author: "@vale_rios", text: "cumbia!! saludos a la tía Marta" },
+    { author: "@tincho", text: "cumbia arriba que se baila" },
+    { author: "@spam_bot", text: "ganá plata en bit.ly/abc" },
+  ];
+  // Claude names the track after the people who asked for it; the round's title hint does too.
+  const composer = createComposer({
+    brain: async (input: any) => ({ ok: true as const, durationMs: 5, decision: { ...sheets.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 4, seed: 2 }), title: "Cumbia de mar_azul y Vale_Rios" } }),
+    settings: () => MUSIC_DEFAULTS,
+  });
+  const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena cumbia", chat_reply: "¡Va cumbia, @mar_azul!", track_title: "Cumbia para @mar_azul" } });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, storage: s, musicSettings: () => MUSIC_DEFAULTS });
+  const settle = () => new Promise((r) => setTimeout(r, 80));
+  try {
+    await settle();
+    for (const m of messages) chat.post(m.author, m.text);
+    controller.runNow();
+    await settle();
+    await settle();
+    const rows = trackColumns(s);
+    assert.ok(rows.length >= 2, "the first track and the round's");
+    assert.equal(s.tracks({}).items[0].round, 1);
+    for (const row of rows) {
+      for (const m of messages) {
+        assert.equal(row.toLowerCase().includes(m.text.toLowerCase()), false, `text: ${m.text}`);
+        assert.equal(row.toLowerCase().includes(m.author.slice(1).toLowerCase()), false, `author: ${m.author}`);
+      }
+      assert.doesNotMatch(row, /@/);
+    }
+  } finally {
+    controller.close();
+  }
 });
