@@ -9,7 +9,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
-import { BlockTally, blockScreen, blockVote, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
+import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -123,7 +123,8 @@ export type RoundDeps = {
   // When a composer owns the tracks: called when a round changes the genre or the vibe, with the brain's
   // suggested title as a hint. Without it the runner announces the brain's track_title itself.
   // `style`: the artist profile (id) the new music was asked as, for the composer only.
-  onMusic?: (change: { music: Music; previous: Music; titleHint?: string; style?: string }) => void;
+  // `round` and `votes` (counts per value only): what produced it, for the Listening room.
+  onMusic?: (change: { music: Music; previous: Music; titleHint?: string; style?: string; round?: number; votes?: Record<string, Record<string, number>> }) => void;
   policy?: () => RoundPolicy;
   // Each item sent to the brain carries the pre-classifier's reading (default on; the eval turns it off to compare).
   hints?: boolean;
@@ -565,7 +566,7 @@ export class RoundRunner extends EventEmitter {
   // The block's vote closes: the next block's music, by count with today's rules (ties, the hold rule, bpm ±8).
   // The music's bars start over: votes from now on are for the block after. The music on air does not change
   // until startBlock(), so the composer can write the next block's first track meanwhile.
-  closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[] } {
+  closeBlock(): { music: Music; previous: Music; style?: string; changes: Change[]; votes: Record<string, Record<string, number>> } {
     const now = this.#now();
     const weather = this.#deps.weather ? this.#deps.weather() : null;
     const round = Math.max(1, this.#round); // a block can close before its first pass
@@ -577,9 +578,10 @@ export class RoundRunner extends EventEmitter {
     if (check.ok) music.bpm = inStyle(music.bpm, outcome.style, music.genre);
     const style = check.ok ? outcome.style : undefined;
     this.#next = { music, ...(style && { style }) };
+    const votes = musicVotes(this.tally);
     this.tally.reset("music");
     this.emit("vote");
-    return { music, previous: this.music, ...(style && { style }), changes: check.ok ? outcome.changes : [] };
+    return { music, previous: this.music, ...(style && { style }), changes: check.ok ? outcome.changes : [], votes };
   }
 
   // The block boundary: the music its vote chose goes on air. Null when it stays the same.
@@ -687,7 +689,7 @@ export class RoundRunner extends EventEmitter {
     this.#deps.broadcast(this.#last);
     if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
       this.#musicChangedAt = this.#now();
-      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...(style && { style }) });
+      this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...(style && { style }), round: decision.round, votes: musicVotes(this.tally) });
     }
   }
 

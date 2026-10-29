@@ -704,7 +704,10 @@
     };
   }
 
-  function create() {
+  // `options.samples`: where scene/samples/ is served ("samples/" next to the scene; the control page's Listening
+  // room loads it from elsewhere).
+  function create(options) {
+    const samplesUrl = (options && options.samples) || "samples/";
     let graph = null;
     let music = { genre: "bossa", vibe: "chill", bpm: 84 };
     let engine = null;
@@ -749,7 +752,7 @@
       const foamFilter = new Tone.Filter(1800, "bandpass").connect(foamGain);
       new Tone.Noise("pink").connect(foamFilter).start();
 
-      const bank = FM.instruments.create(Tone, "samples/");
+      const bank = FM.instruments.create(Tone, samplesUrl);
       bank.load();
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;

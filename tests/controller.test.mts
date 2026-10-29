@@ -519,10 +519,12 @@ test("blocks: the vote closes 5 min before the end, the next track is composed t
     assert.equal(b.endsAt - b.startedAt, 30 * MIN);
     assert.ok(after.some((m) => m.type === "block" && m.endsAt === b.endsAt));
     // Votes after the close count for the block after: the next close decides them.
+    // (Counted from here: the first track's music is the autopilot's for the hour, reggae at some of them.)
+    const mark = calls.length;
     chat.post("@d", "pongan reggae");
     chat.post("@e", "reggae");
     await clock.advance(25 * MIN);
-    assert.equal(calls.filter((c) => c.music.genre === "reggae").length, 1);
+    assert.equal(calls.slice(mark).filter((c) => c.music.genre === "reggae").length, 1);
   } finally {
     w.controller.close();
   }

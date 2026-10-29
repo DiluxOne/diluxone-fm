@@ -114,6 +114,32 @@ export const MIGRATIONS: string[] = [
      note TEXT
    );
    CREATE INDEX reviews_at ON understanding_reviews (at);`,
+  // 5: the Listening room (Sala de escucha): every track that played, with how it was made, its sheet and the
+  // admin's rating. No user data: the vote is counts per value, the brief is the composer's input without chat text.
+  `CREATE TABLE tracks (
+     id INTEGER PRIMARY KEY,
+     played_at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     number INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     genre TEXT NOT NULL,
+     vibe TEXT NOT NULL,
+     bpm INTEGER NOT NULL,
+     profile TEXT,
+     source TEXT NOT NULL CHECK (source IN ('claude', 'procedural')),
+     engine TEXT,
+     model TEXT,
+     brief TEXT NOT NULL DEFAULT '{}',
+     round INTEGER,
+     block INTEGER,
+     votes TEXT NOT NULL DEFAULT '{}',
+     cost_usd REAL NOT NULL DEFAULT 0,
+     sheet TEXT NOT NULL,
+     rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+     rated_at INTEGER
+   );
+   CREATE INDEX tracks_played_at ON tracks (played_at);
+   CREATE INDEX tracks_rated ON tracks (genre, vibe, rating);`,
 ];
 
 export function openDatabase(file: string): Db {
