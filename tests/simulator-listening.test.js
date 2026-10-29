@@ -41,7 +41,7 @@ test("the Sala de escucha lists the tracks with their metadata, newest first as 
   await settle();
   assert.equal(p.sent("GET", "/api/tracks").length, 1);
   const heads = [...p.$("listen-table").querySelectorAll("thead th")].map((th) => th.textContent);
-  assert.deepEqual(heads, ["Fecha y hora", "Tema", "Música", "Origen", "Compuso", "Pedido al compositor", "Costo", "Escuchar", "Calificación"]);
+  assert.deepEqual(heads, ["Fecha y hora", "Tema", "Música", "Origen", "Compuso", "Pedido al compositor", "Costo", "Escuchar y calificar"]);
   const [first, second] = cells(p);
   assert.match(first[1], /Cumbia del muelle/);
   assert.match(first[1], /A minor · Am Dm E7 Am/);
