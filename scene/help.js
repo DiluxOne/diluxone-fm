@@ -1,6 +1,5 @@
 // The short tips the overlay's strip shows now and then: one example in quotes of something to write in
-// the chat. Categories take turns, so two tips in a row are never the same. The music is voted for the next
-// block (controller/block.ts); the waves and Estelita change at each pass.
+// the chat. Categories take turns, so two tips in a row are never the same.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
   const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
@@ -11,7 +10,7 @@
   for (let k = 0; k < catalog.GENRES.length * catalog.VIBES.length; k++) {
     const genre = catalog.GENRE_LABELS[catalog.GENRES[k % catalog.GENRES.length]];
     const vibe = catalog.VIBE_LABELS[catalog.VIBES[Math.floor(k / catalog.GENRES.length) % catalog.VIBES.length]];
-    music.push(`Votá la música que viene: «${k % 2 ? `${genre} ${vibe}` : genre}»`);
+    music.push(`Pedí en el chat: «${k % 2 ? `${genre} ${vibe}` : genre}»`);
   }
   const CATEGORIES = [
     music,

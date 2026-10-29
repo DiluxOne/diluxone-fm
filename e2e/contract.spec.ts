@@ -227,9 +227,7 @@ test.describe("Chat requests", () => {
     await dev({ command: "scene", waves: 0.3 });
     await expect.poll(async () => (await target()).waves, POLL).toBe(0.3);
     await stack.chat([{ author, text }]);
-    const report = await stack.round();
-    await stack.endBlock(); // the music changes only when a block ends
-    return report;
+    return stack.round();
   };
 
   const CASES: [string, string, () => Promise<unknown>][] = [

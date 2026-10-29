@@ -161,7 +161,6 @@ test("tips are short, one example in quotes, about real things to ask for", () =
   }
   assert.ok(seen.size > 12, "tips vary");
   assert.ok([...seen].some((t) => labels.some((l) => t.includes(l))), "some tips are about music");
-  assert.ok([...seen].some((t) => t.startsWith("Votá la música que viene")), "music is voted for the next block");
   assert.ok([...seen].some((t) => t.includes("Estelita")), "some tips are about Estelita");
   assert.ok([...seen].some((t) => t.includes("saludos")), "some tips invite greetings");
   assert.ok([...seen].some((t) => t.includes("?")), "some tips suggest a question");

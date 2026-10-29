@@ -119,10 +119,10 @@
   function renderStatus() {
     const s = app.state;
     const parts = [];
-    if (s.lastReport && s.lastReport.round) parts.push(`Pasada ${s.lastReport.round}`);
-    parts.push(s.running ? "Claude está decidiendo…" : `próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`);
+    if (s.lastReport && s.lastReport.round) parts.push(`Ronda ${s.lastReport.round}`);
+    parts.push(s.running ? "Claude está decidiendo…" : `próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`);
     $("lab-status").textContent = parts.join(" · ");
-    $("lab-pace").textContent = app.blockLine(s.block);
+    $("lab-pace").textContent = app.paceLine(s.pace);
     const badges = $("lab-badges");
     badges.replaceChildren();
     const b = s.brain;
@@ -150,11 +150,7 @@
   function setupStatusbar() {
     $("round-now").addEventListener("click", () => {
       api.post("/api/round-now");
-      ui.toast("Pasada pedida: cuenta los votos y Claude lee lo que no se entendió");
-    });
-    $("block-now").addEventListener("click", () => {
-      api.post("/api/block-now");
-      ui.toast("Fin de bloque: suena la música que ganó la votación");
+      ui.toast("Ronda pedida: Claude decide con lo que haya en el chat");
     });
     $("brain-down").addEventListener("click", () => api.post("/api/brain-down", { down: !app.state.brainDown }));
     // "Empezar transmisión nueva" asks once more before wiping everything.
@@ -687,7 +683,7 @@
       renderVisits();
       renderScene();
     });
-    for (const evt of ["report", "brain", "settings", "tick", "block"]) app.on(evt, () => app.isLab() && renderStatus());
+    for (const evt of ["report", "brain", "settings", "tick", "pace"]) app.on(evt, () => app.isLab() && renderStatus());
     app.on("reset", reset);
   }
 

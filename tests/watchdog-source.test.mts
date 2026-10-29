@@ -36,7 +36,7 @@ async function connectScene(source: { id: string; embed: string }, audio: { runn
 
 test("C1: with two scenes connected, the watchdog event names the one that went quiet and the feed line says where", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORT, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   try {
     const heard: any[] = [];
     controller.on("activity", (a: any) => heard.push(a));

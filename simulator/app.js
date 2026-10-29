@@ -12,7 +12,7 @@
   const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
 
   const listeners = {};
-  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, block: null, reports: [] };
+  const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, pace: null, reports: [] };
   let route = null;
 
   const app = {
@@ -33,11 +33,10 @@
       const host = location.hostname;
       return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}${where && `&${where}`}`;
     },
-    // The block on air (controller/block.ts): "Bloque 3 · la música cambia en 12:30 · la votación cierra en 7:30".
-    blockLine(b, now = Date.now()) {
-      if (!b) return "";
-      const vote = b.closed ? "votación cerrada" : `la votación cierra en ${ui.countdown(b.closesAt - now)}`;
-      return `Bloque ${b.number} · la música cambia en ${ui.countdown(b.endsAt - now)} · ${vote} · una pasada cada ${b.passMinutes} min`;
+    // The live round pace (controller/pace.ts): "cada 60 s · 38 personas pidiendo por minuto".
+    paceLine(p) {
+      if (!p) return "";
+      return p.reason || `cada ${p.seconds} s`;
     },
     brainLine(b) {
       if (!b) return "…";
@@ -50,7 +49,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "pace", "screenMessageDefaults"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
@@ -127,7 +126,7 @@
       state.reports = data.reports.slice(-REPORTS_KEPT);
       app.emit("history", data.history);
       if (state.dev) app.emit("activityHistory", data.activity);
-      for (const evt of ["settings", "brain", "usage", "state", "scene", "visits", "block"]) app.emit(evt);
+      for (const evt of ["settings", "brain", "usage", "state", "scene", "visits", "pace"]) app.emit(evt);
     });
     on("chat", (m) => app.emit("chat", m));
     on("report", (r) => {
@@ -142,9 +141,9 @@
     on("next", (d) => {
       state.running = false;
       state.nextAt = d.at;
-      if (d.block) {
-        state.block = d.block;
-        app.emit("block");
+      if (d.pace) {
+        state.pace = d.pace;
+        app.emit("pace");
       }
       app.emit("tick");
     });

@@ -11,17 +11,15 @@
     const el = {
       clock: $("clock"), weather: $("weather"), weatherLine: $("weather-line"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
-      greetings: $("greetings"), vote: $("vote"),
+      greetings: $("greetings"),
     };
-    // The live vote panel (scene/vote.js), when the page has one.
-    const vote = el.vote && FM.vote ? FM.vote.create(doc, el.vote) : null;
     const start = Date.now();
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
     const greetings = FM.ticker.createGreetings({ start });
     const bubbles = new Map(); // key → node on screen
     let music = null;
-    let blockEndsAt = null; // when the block's music changes (controller/block.ts)
+    let nextRoundAt = null;
     let shownKind = null;
 
     function setText(node, text) {
@@ -45,8 +43,8 @@
       const current = strip.current(now);
       if (current) {
         setText(el.stripText, current.text);
-        const left = blockEndsAt ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
-        setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+        const left = nextRoundAt ? Math.max(0, Math.round((nextRoundAt - now) / 1000)) : null;
+        setText(el.stripExtra, left === null ? "" : `próxima ronda en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
         if (current.kind !== shownKind) {
           el.strip.classList.remove("round", "track", "tip", "nap");
           el.strip.classList.add(current.kind);
@@ -126,11 +124,8 @@
         if (items.length) greetings.feed(items, Date.now());
         else greetings.clear();
       },
-      block(endsAt) {
-        blockEndsAt = endsAt;
-      },
-      vote(m) {
-        if (vote) vote.render(m);
+      nextRound(at) {
+        nextRoundAt = at;
       },
       weather(w) {
         setText(el.weather, `${w.temperature} °C · ${w.description}`);
@@ -153,10 +148,6 @@
         const covers = (node) => guards.some((g) => FM.ticker.overlaps(box(node), g));
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
-        if (vote) {
-          vote.tick(now);
-          el.vote.classList.toggle("dodge", vote.visible() && covers(el.vote));
-        }
       },
     };
   }

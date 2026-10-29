@@ -73,15 +73,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   });
   // Claude composes even with a quiet chat here (the cost guard has its own test).
   const musicSettings = () => ({ ...MUSIC_DEFAULTS, claudeOnlyWithChat: false });
-  // The block timers run on a clock the test moves (the rest is real time).
-  let now = Date.now();
-  const timers: { at: number; fn: () => void }[] = [];
-  const clock = { now: () => now, setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }) && timers.at(-1), clearTimeout: (t: any) => timers.includes(t) && timers.splice(timers.indexOf(t), 1) };
-  const advance = (ms: number) => {
-    now += ms;
-    for (const t of timers.filter((t) => t.at <= now).sort((a, b) => a.at - b.at)) if (timers.includes(t)) (timers.splice(timers.indexOf(t), 1), t.fn());
-  };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development", composer: spying, musicSettings, clock });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[0], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", composer: spying, musicSettings });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const reports: any[] = [];
@@ -116,23 +108,21 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.ok(await until(() => reloaded.playing?.genre === "reggae", PATIENCE), "a reloaded scene plays the reggae sheet");
     reloaded.close();
 
-    // A block that wins cumbia does not move the music a mano, nor compose for it.
+    // A round that wins cumbia does not move the music a mano, nor compose for it.
     const before = asked.length;
     chat.post("@a", "cumbia!");
-    chat.post("@b", "cumbia!");
-    advance(25 * 60_000); // the vote closes
-    advance(5 * 60_000); // the block ends
-    assert.ok(await until(() => controller.runner.music.genre === "cumbia", PATIENCE), "the block ended");
-    await settle(50);
+    const roundsBefore = reports.length;
+    controller.runNow();
+    assert.ok(await until(() => reports.length > roundsBefore, PATIENCE), "the round ran");
     assert.equal(asked.length, before);
     controller.composeNow();
     assert.ok(await until(() => asked.length > before, PATIENCE));
     assert.equal(asked.at(-1).genre, "reggae");
 
-    // Back to automatic: the block's cumbia, composed and played.
+    // Back to automatic: the round's cumbia, composed and played.
     controller.setManualMusic({ auto: true });
     assert.equal(controller.music().manual, false);
-    assert.ok(await until(() => scene.playing?.genre === "cumbia", PATIENCE), "back to the block's cumbia");
+    assert.ok(await until(() => scene.playing?.genre === "cumbia", PATIENCE), "back to the round's cumbia");
     assert.equal(scene.messages.filter((m) => m.type === "dev").at(-1).auto, true);
   } finally {
     scene.close();
@@ -142,7 +132,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
 
 test("a sheet that does not fit what plays is dropped, and the controller hears it", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
   const results: any[] = [];
   controller.on("track_result", (r: any) => results.push(r));
   const ws = new WebSocket(`ws://127.0.0.1:${PORTS[1]}`);
@@ -160,7 +150,7 @@ test("a sheet that does not fit what plays is dropped, and the controller hears 
 
 test("setManualMusic is development only", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {} });
   try {
     assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
   } finally {
@@ -175,7 +165,7 @@ test("cost guard: Claude composes only after a chat message in the last minutes,
     history: () => [],
     compose: async (ctx: any, _hint?: string, o?: { claude?: boolean }) => (claude.push(Boolean(o?.claude)), { sheet: sheets.generate({ ...ctx, minutes: 4, seed: claude.length }), source: "procedural" as const, durationMs: 0 }),
   };
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
   try {
     assert.ok(await until(() => claude.length === 1, PATIENCE));
     assert.equal(claude[0], false, "nobody in the chat: the generator writes it");

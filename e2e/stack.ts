@@ -17,9 +17,8 @@ export type BrainMode = "ok" | "fail" | "usage-limit";
 const DEFAULT_SETTINGS = {
   version: 1,
   brain: { enabled: true, schedule: { enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] }, override: null },
-  // Passes only when a test asks for one (POST /api/round-now): the timers are as far away as they go.
-  rounds: { repliesPerDay: 300 },
-  blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
+  // Rounds only when a test asks for one (POST /api/round-now): the timer is an hour away.
+  rounds: { roundSeconds: 3600, maxPerHour: 720, repliesPerDay: 300 },
   onScreen: { greetings: true, kind: true, dedications: false },
   moderation: { blockedAuthors: [], blockedWords: [] },
 };
@@ -103,7 +102,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       FM_YOUTUBE_GRPC_INSECURE: "1",
     });
   } else {
-    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), FM_PASS_MINUTES: "30", FM_SIM_RATE_PER_MINUTE: "100000" });
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), ROUND_SECONDS: "3600", FM_SIM_RATE_PER_MINUTE: "100000" });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
@@ -151,12 +150,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       return JSON.parse(data.slice(6));
     },
 
-    // Ends the block now (development only): the music the vote chose goes on air.
-    async endBlock(): Promise<void> {
-      await stack.post("/api/block-now");
-    },
-
-    // Runs a pass now and returns its report.
+    // Runs a round now and returns its report.
     async round(): Promise<any> {
       const before = (await stack.hello()).reports.length;
       await stack.post("/api/round-now");

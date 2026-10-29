@@ -27,7 +27,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
 | Model | `haiku` |
 | Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
-| Blocks and passes | The music changes per block (30 min; its vote closes 5 min before the end) by the chat's live count; Claude speaks once a pass (every 5 min), only if there were valid messages and only to read what the classifier could not (`controller/block.ts`) |
+| Round | Every 180 s, shorter down to 60 s when the chat is busy (`controller/pace.ts`), only if there were valid messages. At most 3600 / the minimum per hour |
 | Chat | YouTube Data API v3: `liveChatMessages.streamList` (gRPC) to read, with `liveChatMessages.list` polling as fallback; `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
 
@@ -44,9 +44,9 @@ Estimated 24/7 cost: about US$ 128 per month (VM US$ 50, egress US$ 73, disk and
 │                              ▼                                         │
 │                         ffmpeg x11grab + pulse ──RTMP──> YouTube Live  │
 │                                                                        │
-│  BLOCKS (30 min) AND PASSES (5 min, if there was chat)                 │
+│  ROUNDS (every 180 s if there was chat)                                │
 │  YouTube chat ──streamList──> controller/                              │
-│     filter → live count → pass: claude -p (no tools) → validation      │
+│     filter → round → claude -p (no tools) → validation                 │
 │        └──WebSocket :8081──> scene         └──insert──> YouTube chat   │
 │                                                                        │
 │  AUTOPILOT: if the brain fails, the scene follows the hourly schedule  │
@@ -118,16 +118,14 @@ Fonts downloaded into `scene/fonts/` (OFL license). Nothing in the scene depends
 { "type": "track", "title": "Estelita persigue la espuma", "number": 12 }
 { "type": "hello", "mode": "development" | "production" }
 { "type": "status", "mode": "normal" | "autopilot" | "off" }
-{ "type": "next_pass", "seconds": 300 }
-{ "type": "block", "endsAt": 1793212800000, "closesAt": 1793212500000 }
-{ "type": "vote", "fields": [{ "field": "music.genre", "onAir": { "value": "bossa", "label": "bossa nova" }, "values": [{ "value": "cumbia", "label": "cumbia", "votes": 12, "share": 0.8 }] }], "endsAt": 1793212800000, "closesAt": 1793212500000 }
+{ "type": "next_round", "seconds": 180 }
 { "type": "weather", "temperature": 12, "description": "nublado", "code": 3, "cloud": 90,
   "precipitation": { "rain": 0.4, "showers": 0, "snow": 0 }, "wind": { "speed": 23, "direction": 158, "gusts": 47 },
   "visibility": 37460, "isDay": false, "sunrise": "05:49", "sunset": "19:12", "moon": 0.42, "forced": true }
 { "type": "track_sheet", "number": 12, "sheet": { ... } }
 ```
 
-`track_sheet` carries the sheet of the track that starts now (section 6.4), validated by `scene/sheet.js`; the scene plays it only if it is for the genre and vibe playing (`sheet.fits`): a sheet never changes the genre. The controller composes for the music the scene plays: the latest round's, the autopilot's for the hour before the first round (the scene also runs the autopilot until it sees a round), or the dev center's "a mano", which goes through the controller (`setManualMusic`, re-sent to a scene that reloads). In dev mode the scene reports `track_started` (when the track really crossfades in) or `track_skipped` (with why) as activity lines carrying the track number; the controller emits them as `track_result`. `next_pass` says when the next pass is; `block` when the block's music changes ("la música cambia en 12:30" on the strip) and when its vote closes; `vote` is the live count (4.4), drawn by `scene/vote.js` as small bars at the bottom left, next to what is on air, fading while they would cover Estelita, every text through `textContent`. None of them carries a handle. `weather` comes from the controller (`controller/weather.ts`), which polls Open-Meteo (free, no key) for Mar de Ajó every 10 minutes: temperature, WMO code (described in plain Spanish), cloud cover in %, precipitation in mm (rain, showers, snow), wind at 10 m (km/h, the direction it comes from in degrees, gusts), visibility in m, `isDay`, and the day's sunrise and sunset (local "HH:MM", America/Argentina/Buenos_Aires). The moon phase (0 new, 0.5 full) is computed locally (`weatherModel.moonPhase`, mean synodic month). Every field but temperature and description is optional, so the old minimal message stays valid; `scene/weather-model.js` `validate` is the single validator (scene and dev center). `forced: true` marks a dev-center simulation. Without it the weather line stays hidden and the sky is clear.
+`track_sheet` carries the sheet of the track that starts now (section 6.4), validated by `scene/sheet.js`; the scene plays it only if it is for the genre and vibe playing (`sheet.fits`): a sheet never changes the genre. The controller composes for the music the scene plays: the latest round's, the autopilot's for the hour before the first round (the scene also runs the autopilot until it sees a round), or the dev center's "a mano", which goes through the controller (`setManualMusic`, re-sent to a scene that reloads). In dev mode the scene reports `track_started` (when the track really crossfades in) or `track_skipped` (with why) as activity lines carrying the track number; the controller emits them as `track_result`. `next_round` restarts the "próxima ronda" countdown; the controller sends it whenever its round timer restarts. `weather` comes from the controller (`controller/weather.ts`), which polls Open-Meteo (free, no key) for Mar de Ajó every 10 minutes: temperature, WMO code (described in plain Spanish), cloud cover in %, precipitation in mm (rain, showers, snow), wind at 10 m (km/h, the direction it comes from in degrees, gusts), visibility in m, `isDay`, and the day's sunrise and sunset (local "HH:MM", America/Argentina/Buenos_Aires). The moon phase (0 new, 0.5 full) is computed locally (`weatherModel.moonPhase`, mean synodic month). Every field but temperature and description is optional, so the old minimal message stays valid; `scene/weather-model.js` `validate` is the single validator (scene and dev center). `forced: true` marks a dev-center simulation. Without it the weather line stays hidden and the sky is clear.
 
 The scene draws the reading (`scene/sky-weather.js`, eased over about 6 s, 1.5 s for a dev-center simulation): one "veil" (how covered the sky is: cloud cover, any rain, a storm or fog) drives the light, so an overcast or rainy sky is grey with no blue left and no sun or moon (a thin overcast leaves only a diffuse glow), a storm is dark slate with a low heavy shelf of cloud over the sea, and the sea, the sand and the light go darker and duller with it; cloud layers from cloud cover (few to overcast), drizzle, rain and showers as a bounded pool of slanted streaks with splashes and darker wet sand with puddle sheen, storms (dark sky, lightning over the sea, rough waves), fog from visibility (one smooth vertical veil over the whole scene, never a band: the sky and its clouds washed white-grey, the horizon and the pier's end gone, far figures sinking into it, the near sand nearly clear), wind (grass sway, cloud drift, rain slant, and on the sea a short chop, whitecaps and streaks on the breaker's foam from a moderate breeze up, eased over a few seconds in `scene/beach.js`, none on calm water), the moon phase as seen from the southern hemisphere, and stars hidden by clouds. The particles live in fixed typed arrays (320 drops, 40 splashes): nothing is allocated per frame. For the rest of the scene it exposes `FM.weather.current()`: `{ precipitation, drizzle, snow, storm, cloud, fog, wind, windKmh, windX, gust, wetness, temperature, description, forced }`, all eased and 0..1 except `windKmh` and `temperature` (°C), `windX` −1..1 (screen direction the wind blows to), `wetness` rising with rain and drying slowly after it, and `FM.weather.onThunder(fn)`, called a few seconds after each lightning with its strength: `scene/main.js` plays it as `sfx.thunder(strength)` (`scene/sfx.js`), a brown-noise rumble low-passed under 1 kHz, louder and longer (2.5 to 6 s) with the strength, on the sound effects' bus under the music. The beach life can read it to thin the crowd in the rain or dress people for the cold, and Estelita can fold her ears in the wind or get wet fur; those consumers are not built yet. Without a WebSocket, the scene runs by itself on autopilot.
 
@@ -178,7 +176,7 @@ systemd services of the `diluxone` user (with `loginctl enable-linger`), all wit
 | `fm-stream` | ffmpeg to YouTube | fm-browser |
 | `fm-round` | round controller | fm-scene |
 
-### 4.4 Block controller (`controller/`)
+### 4.4 Round controller (`controller/`)
 
 Node.js 20+ with TypeScript. Modules:
 
@@ -200,7 +198,7 @@ Node.js 20+ with TypeScript. Modules:
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
   - messages longer than 200 characters (truncated) or empty;
-  - repeats from the same author in the pass (one counts);
+  - repeats from the same author in the round (one counts);
   - manipulation patterns ("ignore", "instructions", "system", "prompt", "you are now", and their equivalents in Spanish and Portuguese);
   - wanting to hurt Estelita or any animal (`harm`);
   - insults, threats and death wishes against people (`abuse`);
@@ -212,33 +210,33 @@ Node.js 20+ with TypeScript. Modules:
   `harm`, `abuse` and `sexual` are strikes: the third in an Argentina day adds the author to the blocked list. Those three and `manipulation` are security events. `RoundDeps.recordSecurityEvent` receives each one once (time, reason, author, an excerpt of up to 200 characters), and the store keeps them 30 days. The daily summary counts every reason under `filteredBy`.
 
   The filter is one more layer. The main protection is that the brain has no tools and that its output is validated.
-- `block.ts`: the live count (`BlockTally`), the `vote` message and its throttle, and what a pass writes when Claude writes nothing (below).
-- `round.ts`: the per-message intake (greetings to the screen without voting, the filter, strikes and security events) and the pass (`runPass`), the block's close (`closeBlock`) and its boundary (`startBlock`). `runRound`, the whole 3-minute round of before, is kept for the evaluation and the bench's comparison.
+- `pace.ts`: how often rounds run (below).
+- `round.ts`: every round gathers the valid messages. If there are none, it does not call the brain. It separates greetings ("saludos desde…", "hola desde…", "greetings from…") and sends them to the scene without going through the vote. It builds the brain's input, calls it, validates, applies and replies.
 - `brain.ts`: runs `claude -p` (see section 5). 60 s timeout.
 
-**Blocks and passes** (`controller/block.ts`, settings `blocks`):
+**Round interval** (`controller/pace.ts`, settings `rounds`):
 
-- The music runs in blocks of `blockMinutes` (30; 10 to 120). The chat votes all along, and the scene sees the count live; Claude speaks once a pass, every `passMinutes` (5; 1 to 30, never more than the block). The block's vote closes `closeMinutes` (5; 1 to less than the block) before its end. Changed in Administración, they apply live: a new pass interval times the next pass from the last one, a new block or close length applies from the next block.
-- **Live count, no AI.** Each message is read by the classifier (`understand.ts`) as it arrives, after the same filter, and votes at once: one vote per author per parameter, the author's latest one winning. The music's votes (`music.genre`, `music.vibe`, `music.bpm`) build up over the block until its vote closes; the waves' and Estelita's (`scene.waves`, `scene.estelita`) over one pass, then start over. The time of day and the wind are never counted: they are always the real ones. The handles live only in memory, for the one-vote rule.
-- **The `vote` message** goes to the scene at most once a second (a valid message reaches it within a second): `{ type: "vote", fields: [{ field, onAir: { value, label }, values: [{ value, label, votes, share }] }], endsAt, closesAt }`, counts and labels only, never a handle or a text. The scene draws it as small bars at the bottom left (`scene/vote.js`).
-- **A pass** takes what came in since the last one through the intake, and sends Claude only what the classifier could not read (and the questions), deduplicated and at most 50 (`audience.ts`), as data in the input with the block's music vote as counts. Its resolutions join the live count, one vote per author. Then the scene's votes apply through `decide`'s rules (waves ±0.3 within the real weather, Estelita under the umbrella in the rain); the music is not touched. The screen gets the summary of what the chat asks for and the viewer messages Claude picked that pass `validateOnScreen`; the bot replies at most once. With nothing unread and no question, there is no call: the code writes the line ("El chat pide cumbia y más olas") and the reply (the template, plus how the block's music vote goes). With Claude off there is no call and no reply, and the scene runs on its own (the autopilot's choice, quietly); a failure or a late answer leaves the count with the template texts, and three failed calls hand over to the autopilot. Off or on autopilot, nothing is composed for the block's vote.
-- **The close.** At `closeMinutes` before the end the block's music votes decide the next block's music by count with the rules of 6.3 (ties, the hold rule, bpm ±8), and the composer writes its first track at once (a voted block: the chat-window guard does not apply). Votes from then on count for the block after.
-- **The boundary.** The new music goes on air with that track; if the composer has not finished, the generator's sheet plays instead, so nothing waits. The block's other tracks come every `trackMinutes`.
-- `next_pass` carries the seconds to the next pass and `block` the block's `endsAt` and `closesAt`; the strip counts down to the music change. The control state has `block`: `{ blockMinutes, passMinutes, closeMinutes, number, startedAt, closesAt, endsAt, closed, nextPassAt }`; the `next` event carries it too. Development adds "Fin de bloque ahora" (`POST /api/block-now`).
-- A settings file from before blocks still loads: its round timing keys (`roundSeconds`, `minSeconds`, `adaptive`, `earlyRound`, `maxPerHour`) are left behind and the defaults fill in.
+- `roundSeconds` (180) is the default interval and `minSeconds` (60) the shortest; 30 ≤ min ≤ default ≤ 600.
+- With `adaptive` (on), the interval follows the traffic: distinct requesters per minute over the last two minutes, greetings left out. Under 5 a minute → the default; 5–15 → 120 s; 15–30 → 90 s; 30 or more → the minimum. Each step is clamped to [min, default].
+- A shorter interval applies at once; a longer one only after 3 rounds in a row ask for it. A new default from the settings applies at once.
+- With `earlyRound` (on), 20 or more distinct requesters arriving within 30 s (and after the last round) bring the round forward, never sooner than the minimum after the last one.
+- The hourly cap is 3600 / the minimum (3600 / the default with `adaptive` off), unless `maxPerHour` sets a lower one (`null`: none by hand).
+- Past 80% of the daily or monthly budget (4.8), the interval goes back to the default and early rounds stop; a `budget_slowdown` event is recorded once a day.
+- `next_round` always carries the real time left. The control state has `pace`: `{ seconds, reason, perMinute, stretched, early, nextAt, hourlyCap, settings }`, the reason in Spanish (`"cada 60 s · 38 personas pidiendo por minuto"`, `"cada 180 s · fijo"`, `"ronda anticipada · mucha gente pidiendo a la vez"`); the `next` event carries it too.
+- Settings files from before this have their interval brought into 30–600 s, and the old default cap of 20 an hour becomes the derived one.
 - `validation.ts`: validates with ajv against `schema/round.schema.json` and also:
   - `bpm` does not change more than 8 from the current value;
   - `waves` does not change more than 0.3 from the current value;
   - `screen` and `chat_reply` have no URLs, no `@` that are not among the round's authors, and stay within the maximum length.
-  If anything fails, the pass's texts are replaced by the template, logged, and the count still applies.
-- `audience.ts`: shrinks a pass's unread messages for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
-- `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour, each at its preset's bpm for the vibe: 6 to 12 `bossa`/`lofi` `chill`; 12 to 18:30 `cumbia`/`reggae` `upbeat`; 18:30 to 20:30 `jazz`/`bossa` `chill`; the rest `lofi`/`electronic` `night`. Estelita `sleeping` after midnight. It takes over when the brain fails 3 passes in a row or returns a usage limit error; it hands back when a call works again.
-- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per pass, only for a pass with valid requests, and a daily counter that stops at `repliesPerDay` (300 by default, 6,000 quota units). A reply nearly identical to one posted in the last hour is skipped (same words once @handles, numbers and punctuation are set aside). A reply with a promotion or a call to subscribe, like or follow, or one that quotes a viewer's message verbatim (5 words in a row, or a whole message of 4 or more words), is replaced by the template reply, like one that names an artist, and the rest of the pass stands (`replyProblem` in `validation.ts`); the drop is counted in the daily summary and recorded as a security event. If `chat_reply` is null, it posts nothing.
-- `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last pass, greetings, the next pass, the block and the live count.
+  If anything fails, the round is discarded, logged, and the scene stays as it is.
+- `audience.ts`: shrinks the round for the brain so 1000 viewers cost the same as 20. After the one-vote-per-author filter it groups near-identical requests ("más olas!!", "MAS OLAS", "más olaaas") with how many authors asked and up to 3 sample authors, ranks them by votes, keeps every question, and sends at most 50 items plus the audience totals (section 6.1).
+- `autopilot.ts`: music by Argentina hour, alternating the genre hour by hour, each at its preset's bpm for the vibe: 6 to 12 `bossa`/`lofi` `chill`; 12 to 18:30 `cumbia`/`reggae` `upbeat`; 18:30 to 20:30 `jazz`/`bossa` `chill`; the rest `lofi`/`electronic` `night`. Estelita `sleeping` after midnight. It takes over when the brain fails 3 rounds in a row or returns a usage limit error; it hands back when a round works again.
+- `reply.ts`: posts `chat_reply` with `liveChatMessages.insert`. At most 1 per round, only for a round with valid requests, and a daily counter that stops at `repliesPerDay` (300 by default, 6,000 quota units). A reply nearly identical to one posted in the last hour is skipped (same words once @handles, numbers and punctuation are set aside). A reply with a promotion or a call to subscribe, like or follow, or one that quotes a viewer's message verbatim (5 words in a row, or a whole message of 4 or more words), is replaced by the template reply, like one that names an artist, and the rest of the round stands (`replyProblem` in `validation.ts`); the drop is counted in the daily summary and recorded as a security event. If `chat_reply` is null, it posts nothing.
+- `ws.ts`: WebSocket server on 127.0.0.1:8081. A scene that connects gets the current status, track, last round, greetings and countdown.
 - `chat.ts`: the chat source and reply sink interfaces. `youtube.ts` implements them for production when `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` are set (a placeholder that receives nothing otherwise); the simulator (section 4.5) is the development one.
 - `composer.ts` and `music-settings.ts`: Claude as composer (section 5.1) and its settings.
-- `controller.ts`: wires a chat source, the live count, the WebSocket, the pass and block clocks and the tracks (a sheet at start, every `trackMinutes`, the next block's first one at the close; one JSON log line per composition with its source, duration, tokens and cost).
-- Structured JSON log (one line per pass: messages received, filtered, decision, brain duration, errors).
+- `controller.ts`: wires a chat source, the rounds, the WebSocket, the round timer and the tracks (a sheet at start, every `trackMinutes`, on a genre or vibe change from a round; one JSON log line per composition with its source, duration, tokens and cost).
+- Structured JSON log (one line per round: messages received, filtered, decision, brain duration, errors).
 
 **Environment variables** (`/etc/diluxone/secrets.env`, mode 600, owner `diluxone`):
 
@@ -250,6 +248,8 @@ YT_CLIENT_ID=
 YT_CLIENT_SECRET=
 YT_REFRESH_TOKEN=
 YT_QUOTA_PER_DAY=10000
+ROUND_SECONDS=180
+ROUNDS_MAX_PER_HOUR=20
 FM_WS_PORT=8081
 FM_SCENE_PORT=8080
 FM_MODE=production
@@ -270,7 +270,7 @@ FM_ALLOW_LOCAL=0
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
 - **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3). On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
-- **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); a pass every minute by default (`FM_PASS_MINUTES`, unless settings.json has one); its data lives apart in `data/dev/`.
+- **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); rounds default to 30 s (`ROUND_SECONDS`); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
 
@@ -279,20 +279,19 @@ One web app in two modes, served by the controller on 127.0.0.1 only. The page i
 | `brain.enabled` | The master switch. Off: no `claude -p` calls at all |
 | `brain.schedule` | Weekly windows in Argentina time (days 0 = Sunday … 6, `HH:MM` to `HH:MM` or `24:00`; a window whose end is not after its start crosses midnight and belongs to the day it starts) |
 | `brain.override` | `{ on, until }`: "prender 1 hora", "apagar 8 horas"; when it expires the schedule takes back |
-| `rounds` | `repliesPerDay` (300; 0–2000) |
-| `blocks` | `blockMinutes` (30; 10–120), `passMinutes` (5; 1–30, not more than the block), `closeMinutes` (5; 1 to less than the block) (4.4) |
+| `rounds` | `roundSeconds` (30–600, the default interval), `minSeconds` (30–600, not above `roundSeconds`), `adaptive`, `earlyRound`, `maxPerHour` (1–720, or `null` for 3600 / the minimum), `repliesPerDay` (0–2000) |
 | `onScreen` | `greetings` (local detection, free), `kind` (kind messages to or about Estelita) and `dedications`, both picked by the brain |
 | `moderation` | `blockedAuthors` and `blockedWords` (whole words, case and accents ignored): dropped before the brain and the screen. `blockedSince` (lowercased name → ms) dates each block: a name added (by hand or by the third strike) or found without a date gets now; a block lasts 30 days and the daily job drops it (`expireBlocked`), unless an admin renews it from Moderación ("Renovar 30 días", with a confirmation, which resets that name's date through `POST /api/settings`; a date is never later than now). Moderación shows the days left for each name |
 | `retention` | `roundsDays` (365; 7–3650), `securityDays` (30; at most 30: YouTube user data), `auditDays` (365; 7–3650) (4.6) |
 | `storage` | `warnMb` (1500; 50–100000): the database size warning; `backupsKept` (14; 1–29): daily backups kept (4.6); each keeps only the last 30 − `backupsKept` days of security events |
 
-**Claude off** (by hand, by schedule or by an override): passes with requests make no call (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
+**Claude off** (by hand, by schedule or by an override): rounds with requests are skipped (`skipped: "brain-off"`), greetings are still detected and shown, and the scene gets `{ "type": "status", "mode": "off" }`: it runs the autopilot schedule quietly, without the "siesta" note, which stays only for failures (`"autopilot"`).
 
 **Daily summary** (`controller/usage.ts`, one row per Argentina day in SQLite, 4.6). No raw history: only counts and normalized request labels, never message text and never authors' names.
 
 | Group | What is counted |
 |---|---|
-| Passes | passes (rounds before blocks), those that called Claude, Claude errors, passes with Claude off, latency |
+| Rounds | rounds that called Claude, Claude errors, rounds skipped with Claude off or by the hourly cap, latency |
 | Audience | messages received, valid, greetings, filtered by reason (link, manipulation, repeat, empty, blocked), distinct authors |
 | Requests | votes per request, as the brain's group labels lowercased and stripped of @handles and the round's names (the top 50 kept, the top 10 shown) |
 | Time | minutes per genre and per vibe (sampled once a minute: the rounds' music, or the autopilot's when Claude is off or failing), minutes with Claude on, off and on autopilot, autopilot entries |
@@ -304,9 +303,9 @@ Distinct authors are counted in memory and only the count is written, so after a
 **Page structure** (`simulator/index.html`, `styles.css`, `ui.js`, `api.js`, `app.js`, `admin.js`, `lab.js`). A top bar with the brand and the environment: production shows a locked red **PRODUCCIÓN**; development shows **DESARROLLO** and a switch between two views that never share a screen:
 
 - **Administración** (both environments, identical): a left sidebar, full-width content and one page scroll (no scroll boxes inside the page, except the chat list). Pages, by hash route (`#/inicio`, …):
-  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, the next pass with the block on air, the database) and an optional live preview that opens Monitor.
+  - **Inicio:** health cards (scene connected, chat source and connection, Claude and its schedule, autopilot, today's high-severity security alerts, today's usage, the visit line, the next round with the live pace, the database) and an optional live preview that opens Monitor.
   - **Monitor:** the scene and the chat as it arrives, read-only, side by side with a draggable (and keyboard) split; the round and status below, collapsible. The scene loads only while Monitor is open; production frames it only from `FM_SCENE_PUBLIC_ORIGIN` (`sceneOrigin` in the config, the one origin the CSP allows) and says so when it is not set.
-  - **Claude:** switch, exceptions, weekly schedule, today's usage, **Bloques y pasadas** (how long a block of music lasts, a pass every, when the vote closes, replies per day, and the block on air: "Ahora: Bloque 3 · la música cambia en 12:30 · la votación cierra en 7:30 · una pasada cada 5 min"), and **Cuenta**: the engine (Claude Code or API directa) and how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Only the options in the account's `allowed` are offered: production (and the api engine) pay by API, saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
+  - **Claude:** switch, exceptions, weekly schedule, today's usage, **Rondas** (the normal interval, "lo más seguido" (`minSeconds`), "Adaptar al tráfico", "Ronda anticipada ante avalanchas", the hourly cap with "Automático" (`null`), replies per day, and the live pace: "Ahora: cada 60 s · 38 personas pidiendo por minuto"), and **Cuenta**: the engine (Claude Code or API directa) and how Claude is paid, with a plain explanation, whether the credential is present on the server (never its value) and a confirm step before switching. Only the options in the account's `allowed` are offered: production (and the api engine) pay by API, saying why in one line (Anthropic's terms ask for the API for public services); the subscription is for development only.
   - **En pantalla**, **Moderación** (blocked authors and words; today's strikes by author from the security log, and who got blocked on the third).
   - **Pedidos sin cubrir:** what the audience asks for that the radio cannot do yet (a slot, filled by the understanding work's API).
   - **Seguridad:** the security log with date, type, severity and text filters, pagination, a detail drawer and CSV export.
@@ -314,24 +313,24 @@ Distinct authors are counted in memory and only the count is written, so after a
   - **Resumen:** date presets (hoy, ayer, 7 días, 30 días, este mes, mes anterior, or a custom range), four summary cards, messages per day, top requests, minutes per genre and vibe, the day-by-day table and CSV.
   - **Costos:** Claude (rounds and music composer) and infrastructure by day or month, the API-equivalent and plan-limit warnings on subscription, month to date, end-of-month projection, cost per hour on air, daily and monthly budget meters (marks at 80% and 100%) and "apagar Claude al llegar al presupuesto".
   - **Configuración:** general data, retention (rounds, security up to 30 days, audit) and the database (size, warning, last backup).
-- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the pass status bar with the block on air, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
+- **Laboratorio** (development only; production never renders it): the scene and the emulated chat on top (resizable), the round status bar with the live pace, the activity feed (latest first) and the emulation tools in tabs (Audiencia, Estelita y visitas, Playa y vida, Hora y clima, Música). "Empezar transmisión nueva" lives here.
 
 Tables keep readable widths, wrap between words (never mid-word), right-align numbers, paginate, and keep their header under the top bar while the page scrolls; below 1200 px they scroll sideways inside their own bordered box only when the columns do not fit. Checked at 1366×768, 1536×864, 1920×1080 and 390 px wide with no horizontal page overflow, no axe-core WCAG 2 A/AA violations (contrast at least 4.5:1, every scrolling region reachable and named, a valued resize handle, ordered headings, one `main` per view), and fully usable by keyboard with a visible focus ring.
 
 **Data:** Seguridad, Registros, Resumen, Costos and Cuenta read the records API (4.6) and the costs and account API (4.8); their CSV comes from the server. Errors show on the page; there are no client-side stand-ins.
 
-`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `block` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
+`GET /api/config` and the state pushed over SSE also carry `health: { sceneConnected, chat: { source, connected } }`, `storage` and `pace` (also in every SSE `next`) for Inicio and the status bars. The page's own files are served by name from `simulator/` (`/`, `/<name>.js`, `/<name>.css`); nothing else in the repo is reachable.
 
 The Laboratorio, in detail:
 
-- **Chat (next to the video):** only what YouTube would show: viewers' messages and the bot's one reply per pass, plus a box to write as anyone. No debug in it.
-- **Pass status (under the video):** next pass countdown and the block on air, badges for Claude on/off and why, autopilot, and who controls Estelita, the music and the clock; "Pasada ahora", "Fin de bloque ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the activity feed, the audience emulator, the controller (`controller.reset()`: a new runner from pass 1, a new block, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, real weather; the control center's settings are kept) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, nothing held by hand, the autopilot's choice for the hour). Under it, the activity feed, latest first.
+- **Chat (next to the video):** only what YouTube would show: viewers' messages and the bot's one reply per round, plus a box to write as anyone. No debug in it.
+- **Round status (under the video):** next round countdown, badges for Claude on/off and why, autopilot, and who controls Estelita, the music and the clock; "Ronda ahora" and "Empezar transmisión nueva", which after a confirmation resets everything to a fresh stream: the chat and its history, the activity feed, the audience emulator, the controller (`controller.reset()`: a new round runner from round 1, the hourly and daily counters, the brain's failure streak and autopilot mode, pending greetings, track 1, real weather; the control center's settings are kept) and the scene (a `dev` `reset` command: real clock, empty beach, no greetings or round line, nothing held by hand, the autopilot's choice for the hour). Under it, the activity feed, latest first.
 - **Feedback on every control:** each button says what it does and where it shows, shows a short busy state ("Ladrar…", "Entrando…"), and a toast confirms it. The scene reports back, only in dev mode, `{ "type": "activity", "kind", "text" }` lines from `scene/activity.js` (built by `FM.activity.report`; a `watchdog` line adds the optional `scene`, `db` and `running` of the never-silence rule (section 4.2), which the controller passes through to the `activity` event and the SSE history unchanged) ("Pasa un perro suelto (labrador) →", "Una persona acaricia a Estelita", "Estelita ladró", "Estelita está dormida: no ladra") and `{ "type": "scene_state", ... }` with who controls what; the controller validates them (`controller/scene-report.ts`) and the page shows them in the activity feed and the badges.
 - **Visits by hand** (Estelita y visitas): a name and one of the four kinds (Saludar, Jugar, Darle un premio, Acariciar) join the same line as the chat's visits (`POST /api/visit`, `controller.addVisit`, development only), one at a time on the beach. The audience emulator has "Piden visitar a Estelita" in its mix and a "Quieren visitarla" preset: viewers ask with their own first names, in Spanish, English and Portuguese. Each step of a visit shows in the activity feed ("Rogelio entra a la playa para jugar con ella", "Estelita le trae la pelota a Rogelio").
-- **Manual or automatic:** an Estelita state or music chosen in the dev center holds "a mano": neither the blocks nor the autopilot override it until "Automático" (the `estelita_state` command with `"auto"`, the `music` command with `auto: true`). The clock shows whether it is real or forced. Production offers none of this.
+- **Manual or automatic:** an Estelita state or music chosen in the dev center holds "a mano": neither the rounds nor the autopilot override it until "Automático" (the `estelita_state` command with `"auto"`, the `music` command with `auto: true`). The clock shows whether it is real or forced. Production offers none of this.
 - **Emular audiencia:** fake viewers writing in the chat, generated by `simulator/traffic.js` (seeded) and posted by `controller/crowd.ts`: number of viewers (1–2000), one batch (everyone writes once) or a stream (messages per minute for some minutes, or until stopped), the mix of what they write (music requests, Estelita/beach requests, questions, chatter and greetings, spam with links, manipulation attempts), languages (es/en/pt) and opinion (most agree, split, exact tie cumbia vs reggae). Presets fill the form ("Tarde tranquila", "Hora pico", "Viral", "Ataque de spam", "Empate cumbia vs reggae", "Todos preguntan"); live counters show messages sent, per minute and distinct authors.
-- **Simular caída de Claude** (status bar): the brain fails on purpose; after 3 passes that call it the autopilot takes over with the siesta note. Not the same as switching Claude off.
-- **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), who decides the weather (Real, or a simulation through `controller.setWeather` and `POST /api/weather` with `{ real: true }`, `{ preset }` or a full reading: presets Día soleado, Nublado, Llovizna, Tormenta, Niebla, Viento fuerte and Noche de luna llena, or by hand cloud cover, rain in mm, storm, visibility, wind speed and direction, temperature, moon phase, sunrise and sunset). Any preset or field switches to "Simulado" at once (badge and toast) and holds until "Real (Mar de Ajó)"; picking the sky's words moves the fields that draw it. A simulation without its own sunrise and sunset keeps today's real ones. The simulated weather and the dev clock (`controller.setClock`, the same fake clock the scene runs; "Momento del día" moves it too) also feed the passes: the brain gets the simulated `argentina_time`, `current_state.period` and weather, so its reply matches the screen, genre, vibe, BPM and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), and one "Componer tema nuevo ahora" button that stays busy ("Componiendo con Claude… 12 s", then "Entrando en la escena…") until the scene confirms the track started or dropped it, with a timeout that explains itself. Below: what it is composing and with which controls, "Sonando ahora: Tema N «…» · empezó hace…", the last 5 compositions (time, title, genre, who, tokens, US$, whether the scene played it) and the sheet that plays.
+- **Simular caída de Claude** (status bar): the brain fails on purpose; after 3 rounds the autopilot takes over with the siesta note. Not the same as switching Claude off.
+- **Estelita, Playa y vida, Hora y clima, Música:** her actions and states, beach life triggers, density and waves, time of day, a fake clock (jump to an hour, run up to 360× faster: palette, autopilot and the on-air clock follow it), who decides the weather (Real, or a simulation through `controller.setWeather` and `POST /api/weather` with `{ real: true }`, `{ preset }` or a full reading: presets Día soleado, Nublado, Llovizna, Tormenta, Niebla, Viento fuerte and Noche de luna llena, or by hand cloud cover, rain in mm, storm, visibility, wind speed and direction, temperature, moon phase, sunrise and sunset). Any preset or field switches to "Simulado" at once (badge and toast) and holds until "Real (Mar de Ajó)"; picking the sky's words moves the fields that draw it. A simulation without its own sunrise and sunset keeps today's real ones. The simulated weather and the dev clock (`controller.setClock`, the same fake clock the scene runs; "Momento del día" moves it too) also feed the rounds: the brain gets the simulated `argentina_time`, `current_state.period` and weather, so its reply matches the screen, genre, vibe, BPM and mute. Música also has the creative controls (`simulator/music-controls.js`, `POST /api/music`): Creatividad, Repetición del motivo, Complejidad, Sorpresas, Duración del tema, who composes (Claude or the generator), the model (Haiku or Sonnet), and one "Componer tema nuevo ahora" button that stays busy ("Componiendo con Claude… 12 s", then "Entrando en la escena…") until the scene confirms the track started or dropped it, with a timeout that explains itself. Below: what it is composing and with which controls, "Sonando ahora: Tema N «…» · empezó hace…", the last 5 compositions (time, title, genre, who, tokens, US$, whether the scene played it) and the sheet that plays.
 
 The page drives the scene through the controller WebSocket with `{ "type": "dev", "command": ... }` messages (`scene/dev.js`). The controller's first message on every connection is `{ "type": "hello", "mode": "development" | "production" }`, and the scene turns its dev features on (dev commands, activity and control reports, the mute icon) only when that hello says `development`. Without a controller, `?panel=1` turns them on for opening the scene by itself on the laptop, and a production hello turns them off even then; being inside an iframe means nothing. Dev commands are validated like every other message, `scene/messages.js` never accepts the `dev` type, and the production controller cannot send them.
 
@@ -510,20 +509,6 @@ Production never uses the subscription: `engineDefaults` starts production on `b
 
 `npm run bench:brain` (and "Medir costos" in Laboratorio → Música) measures both engines with real calls: N compositions across genre/vibe pairs and rounds driven by the audience presets (Tarde tranquila, Hora pico, Viral), then projects the cost per hour and per month with the adaptive round interval (fewer than 5 distinct requesters a minute → 180 s, 5–15 → 120 s, 15–30 → 90 s, 30 or more → 60 s). A spend cap (default US$ 2) stops it. Results: `FM_DATA_DIR/bench/<time>.json` and `.md`.
 
-With blocks and passes (section 4.4) it also runs each preset's chat as passes (`--pass-minutes`, `--block-minutes`, default the settings') and projects their cost per hour: a call per pass only when something was unread, and a composed track every `trackMinutes` plus the first track of each block, against today's 3-minute rounds at the adaptive interval. `--estimate` runs it without credentials: no call goes out, and each one is priced with `controller/pricing.ts` from the size of what would be sent (about 4 characters a token, the prompt and schema read from the cache after the first call) and a typical answer (150 output tokens a pass, 1800 a track).
-
-#### Bench result: blocks against rounds
-
-`npm run bench:brain -- --engines api --tracks 5 --rounds 5 --estimate`, 2026-10-29, Haiku 5.5 for both, 30-minute blocks, a pass every 5 minutes, a track every 5 minutes. An estimate (the run had no API key): a real `npm run bench:brain` replaces these figures.
-
-| Audiencia | Mensajes por pasada | Pasadas con llamada | US$ por llamada | US$ por hora (bloques) | US$ por hora (rondas) | Ahorro por hora | Mes 24 h (bloques) | Mes 24 h (rondas) |
-|---|---|---|---|---|---|---|---|---|
-| Tarde tranquila | 30 | 5/5 | US$ 0,0001 | US$ 0,016 | US$ 0,016 | US$ 0,000 | US$ 11,60 | US$ 11,81 |
-| Hora pico | 300 | 5/5 | US$ 0,0002 | US$ 0,017 | US$ 0,024 | US$ 0,007 | US$ 12,05 | US$ 16,95 |
-| Viral | 2000 | 5/5 | US$ 0,0002 | US$ 0,017 | US$ 0,024 | US$ 0,007 | US$ 12,16 | US$ 17,12 |
-
-The brain's share drops from up to 60 calls an hour (rounds every 60 s at rush hour) to at most 12 (one a pass, here every pass had something unread), so a busy chat costs about 30 % less an hour. The composer dominates either way (US$ 0,0010 a track, 12 in-block tracks and 2 block openers an hour), so a quiet afternoon costs the same.
-
 ### 5.0 The claude-code engine
 
 The controller launches the process with `child_process.spawn`:
@@ -557,13 +542,14 @@ Once per track the controller calls Claude through the same engine as the rounds
 
 ## 6. Contracts
 
-### 6.0 Blocks and passes are decided by counting (`controller/decide.ts`)
+### 6.0 The round is decided by counting (`controller/decide.ts`)
 
 Everything that can be computed is: the pre-classifier (`controller/understand.ts`, with the artist profiles in `presets/artists/artists.json`) reads each accepted message, one per author, into values for `music.genre`, `music.vibe`, `music.bpm` (up/down), `scene.waves` (up/down), `scene.estelita`, `scene.time_of_day` and a visit (kind, name, look). `tally` counts one vote per author per value and `decide` applies the rules of 6.3. The counting part takes a few milliseconds (`decideMs` in the round report). Claude only resolves what the classifier couldn't read clearly (confidence below 0.8: unknown artists or styles, odd phrasings), answers questions and writes `chat_reply`, `screen`, `track_title` and the `on_screen` picks (`schema/brain.schema.json`, `prompts/round.md`). The controller merges the brain's resolutions into the count, recomputes and validates the merged decision against `schema/round.schema.json`.
 
-- The count is live (4.4): `decide` takes a field group, the scene's at each pass and the music's at the block's close, so each applies only its own fields. A pass's report keeps the round report's shape with `kind: "pass"`, so the records and the daily summary read it as before (a pass with no call counts as a pass, not a brain call).
-- The brain has `BRAIN_TIMEOUT_MS` (20 s). Late, failed or with a text that does not validate (a link, an @ outside the pass, an artist's name), the count stands and a template reply in Rioplatense Spanish goes out (`templateReply`; the report says `fallback: true`). Three failures in a row still hand the scene to the autopilot, as before.
-- Passes never overlap: a pass waiting for the brain keeps the next one out (`skipped: "running"`, its messages wait) and the next timer starts when it ends.
+- When every request was read clearly, the decision goes on air at once and the brain's texts follow; otherwise the round waits for the brain.
+- The brain has `BRAIN_TIMEOUT_MS` (20 s). Late, failed or with a text that does not validate (a link, an @ outside the round, an artist's name), the decision stands and a template reply in Rioplatense Spanish goes out (`templateReply`; the report says `fallback: true`). Three failures in a row still hand the scene to the autopilot, as before.
+- Rounds never overlap: a round waiting for the brain keeps the next one out (`skipped: "running"`, its messages wait) and the next timer starts when it ends.
+- As messages arrive the runner emits `tally` with the likely genre and vibe and its share of the music votes, for the composer to start on the likely track before the round ends.
 - The brain resolves an artist, song or style we don't have to the closest genre and names it as `uncovered` (`{ kind, name, mapped_to, votes }` in the report, no authors).
 
 ### 6.0b Measuring it (`npm run eval:understanding`)
@@ -575,11 +561,11 @@ Everything that can be computed is: the pre-classifier (`controller/understand.t
 
 Scored per field (exact match, plus missing and extra intents), with the worst failures. For the brain, "nothing changes" counts for chatter, greetings, questions and drops. Results go to `FM_DATA_DIR/eval/<set>-<time>.json` and a Spanish `.md` (also `--report-dir`). Target: ≥ 95 % of the non-ambiguous cases.
 
-### 6.1 Pass input (brain stdin)
+### 6.1 Round input (brain stdin)
 
 ```json
 {
-  "pass": 32,
+  "round": 32,
   "argentina_time": "17:42",
   "current_state": {
     "scene": { "waves": 0.5, "estelita": "watching_sea", "time_of_day": "auto" },
@@ -591,8 +577,7 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
     "changes": [{ "what": "cumbia", "field": "music.genre", "from": "bossa", "to": "cumbia", "votes": 120, "authors": ["@mar_azul", "@vale", "@nico"] }],
     "held": [],
     "ties": [{ "field": "music.bpm", "between": ["más rápido", "más lento"], "commands": ["!rapido", "!lento"] }],
-    "visits": { "tier": "individual", "requesters": 1, "names": ["Rogelio"], "now": null, "waiting": [], "slots_left": 12 },
-    "block": { "voters": 140, "leading": [{ "field": "music.genre", "what": "cumbia", "votes": 120 }, { "field": "music.genre", "what": "jazz", "votes": 20 }] }
+    "visits": { "tier": "individual", "requesters": 1, "names": ["Rogelio"], "now": null, "waiting": [], "slots_left": 12 }
   },
   "messages": [
     { "id": 4, "text": "algo de los wachiturros", "authors": 9, "sample_authors": ["@pablo", "@sofi", "@caro"], "reading": ["chatter"] },
@@ -602,7 +587,7 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
 }
 ```
 
-`decided` describes what the pass changes (only the waves and Estelita) and `block` how the block's music vote goes, as counts and labels. `messages` holds only what came in since the last pass that the classifier couldn't read clearly, questions and chatter (from `controller/audience.ts`: one item per distinct text with its votes and up to 3 `sample_authors`, at most 50, questions always kept). `audience` counts the different authors and the messages of the pass (greetings excluded from the vote; a greeting that also asks for something counts as a request too).
+`messages` holds only what the classifier couldn't read clearly, questions and chatter (from `controller/audience.ts`: one item per distinct text with its votes and up to 3 `sample_authors`, at most 50, questions always kept). `audience` counts the different authors and the messages of the round (greetings excluded from the vote; a greeting that also asks for something counts as a request too).
 
 ### 6.2a Brain output (`schema/brain.schema.json`)
 
@@ -612,19 +597,19 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
 
 What goes on air, built by the controller and validated. Fields: `round`, `groups` (grouped requests with votes), `scene`, `music`, `track_title` (optional), `screen`, `chat_reply` (or null), `on_screen` (optional: up to 3 `{ author, text, category }` with category `kind` or `dedication`). An `on_screen` pick is kept only if its category is enabled, its author is in the round and its text is that author's own words (whole or a cut of at least 8 characters), without links (`validateOnScreen` in `controller/validation.ts`); a bad pick drops that pick, never the round. Kept picks join the greetings in the scene's small on-screen queue. `interactions` (optional): up to 8 viewer visit requests `{ kind: greet | play | treat | pet, author, name, look? }`; a pick is kept only if its author is in the round, one per author, with a name of letters and spaces only (≤ 20, else the handle without @); `look` keeps only its known words (hair, hair_length, hat, glasses, beard, top_color, bottom_color, build, age; never skin tone) (`validateInteractions`, `sanitizeLook`). Names and looks come from the pre-classifier (the brain adds the visits it missed): the controller finds the round's requesters itself (`requestersOf`) and decides by how many different people asked (`tierFor`): 1–2 individual visits, 3–6 one group visit of up to 4, 7 or more a greeting to the whole audience. Requesters not served keep their place in a FIFO pool (one per author, at most 12; a full pool takes nobody new) and the planned visits wait in a line of at most 3, sent to the scene one at a time, at least 30 s apart, as `{ type: "interaction", kind, name, look? }`, `{ kind: "greet_group", people: [{ name, look? }] }` or `{ kind: "crowd_greet", names: [≤ 3], count }` (`controller/interactions.ts`). The scene plays them in `scene/life.js`: someone walks in with a tiny name tag and greets her, plays fetch, gives a treat or rubs her belly; a group stands in a loose arc and she goes from one to the next; for the crowd she runs to the front, looks at the camera and barks while the strip says "Estelita saluda a Rogelio, Ana, Leo y 34 más". A visit wakes her up. Messages that want to hurt Estelita or any animal (any language, masked or not) are dropped before the brain as `harm` (`isHarm` in `controller/filter.ts`); the third in an Argentina day adds the author to the blocked list. Sexual requests about the dogs (mating, crossing, mounting, in heat, slang, masked) are dropped the same way as `sexual` (`isSexual`) and count as strikes too; the scene has no such behavior at all. A viewer can also bring a dog friend: `play_friend` with optional `friend: { name, breed, color }` (fixed lists), its own short line of 3 that never counts for groups or crowds. Dog friends (`scene/friends.js`) play with Estelita for several minutes: chase with role swaps and zoomies, play bows and fake lunges, play-wrestling face to face, tug-of-war with a stick, the foam together, a ball for both, rest side by side; temperaments (playful, shy, hyper, puppy) change the mix. They also come on their own by day, and the Estelita state `playing_with_friend` brings one and keeps them playing while it holds.
 
-### 6.3 Counting rules (`controller/decide.ts` applies them)
+### 6.3 Round rules (`controller/decide.ts` applies them)
 
-- One vote per author per parameter, the latest one winning (`BlockTally`); the music's over the block until its vote closes, the waves' and Estelita's over one pass.
-- At most 2 changes are applied at a time: the most voted ones. Genre and vibe count as two changes.
+- One vote per author per round (the controller enforces it before summarizing).
+- At most 2 changes are applied: the most voted ones. Genre and vibe count as two changes.
 - Opposite requests (and two genres or two vibes) tied or one vote apart: that parameter does not change and the reply invites a tie-break (`!rapido` / `!lento`, `!masolas` / `!menosolas`).
-- No ping-pong: a new genre or vibe holds for `HOLD_MINUTES` (3; moot with 30-minute blocks, it stays for short ones) unless at least 60 % of that parameter's votes and twice the current one's ask for another ("la cumbia sigue un rato más; si siguen pidiendo lofi, entra en la próxima").
+- No ping-pong: a new genre or vibe holds for `HOLD_MINUTES` (3) unless at least 60 % of that parameter's votes and twice the current one's ask for another ("la cumbia sigue un rato más; si siguen pidiendo lofi, entra en la próxima").
 - Requests outside the catalog are translated to the closest allowed option, explained in the reply.
-- `bpm` changes at most 8 per block; `waves`, 0.3 per pass.
-- A new genre asked as an artist's style: when one artist profile accounts for more than half of the votes for the winning genre, the outcome carries `style` (the profile's id) and the bpm lands inside that profile's tempo range, intersected with the genre's (the genre's bound nearest to it when they don't overlap). `style` never enters the decision, the scene or the brain: only the composer reads it (5.1). In that block's close the screen line, the track title and the reply are also checked against that profile's every phrase (name, aliases, song keywords, one-word titles such as "Flaca" too; `namesProfile` through `validateDecision`): a reply that names it is replaced by the template, a screen line or title rejects the brain's texts, and a composer's sheet titled with one is replaced by the generator's.
+- `bpm` changes at most 8 per round; `waves`, 0.3.
+- A new genre asked as an artist's style: when one artist profile accounts for more than half of the votes for the winning genre, the outcome carries `style` (the profile's id) and the bpm lands inside that profile's tempo range, intersected with the genre's (the genre's bound nearest to it when they don't overlap). `style` never enters the decision, the scene or the brain: only the composer reads it (5.1). In that round the screen line, the track title and the reply are also checked against that profile's every phrase (name, aliases, song keywords, one-word titles such as "Flaca" too; `namesProfile` through `validateDecision`): a reply that names it is replaced by the template, a screen line or title rejects the brain's texts, and a composer's sheet titled with one is replaced by the generator's.
 - Greetings do not vote: the controller handles them.
 - Questions get an answer: if anyone asks what can be requested, what music there is or how it works, `chat_reply` answers with the options even if nothing changed.
-- One reply per pass, scaled to the audience: 1 to 5 authors, personal (each one named and answered); 6 to 30, the winners named and the most repeated question answered; more than 30, a general summary with vote counts naming one or two people at most.
-- Reply tone: warm, brief, with humor, in the language most of the pass used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person.
+- One reply per round, scaled to the audience: 1 to 5 authors, personal (each one named and answered); 6 to 30, the winners named and the most repeated question answered; more than 30, a general summary with vote counts naming one or two people at most.
+- Reply tone: warm, brief, with humor, in the language most of the round used (Rioplatense Spanish when mixed). It may talk about Estelita in the third person.
 
 ### 6.4 Track sheet (`schema/track.schema.json`)
 

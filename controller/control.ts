@@ -79,10 +79,11 @@ const chat =
         replyReserve: () => settings.get().rounds.repliesPerDay,
       })
     : new PendingYouTubeChat();
+const rounds = settings.get().rounds;
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode);
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
 // FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.

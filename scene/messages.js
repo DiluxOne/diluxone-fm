@@ -12,9 +12,6 @@
   const INTERACTIONS = ["greet", "play", "treat", "pet"];
   const GROUP_MAX = 4;
   const CROWD_NAMES = 3;
-  const VOTE_FIELDS = ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"];
-  const VOTE_VALUES_MAX = 5;
-  const VOTE_LABEL_MAX = 40;
   const FRIEND_BREEDS = ["lab", "chocolate", "golden", "shepherd", "street", "white", "terrier", "dachshund"];
   const FRIEND_COLORS = ["black", "brown", "chocolate", "golden", "cream", "white", "grey"];
   const COLORS = ["red", "orange", "yellow", "green", "blue", "light_blue", "purple", "pink", "white", "black", "grey", "brown"];
@@ -142,31 +139,9 @@
       }
       return null;
     },
-    // The chat's live count (controller/block.ts): counts and labels only.
-    vote(m) {
-      if (!Array.isArray(m.fields) || m.fields.length > VOTE_FIELDS.length) return null;
-      if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt)) return null;
-      const label = (v) => typeof v === "string" && v.length > 0 && v.length <= VOTE_LABEL_MAX;
-      const fields = [];
-      for (const f of m.fields) {
-        if (!isObject(f) || !VOTE_FIELDS.includes(f.field) || !isObject(f.onAir) || !label(f.onAir.label) || !Array.isArray(f.values) || f.values.length > VOTE_VALUES_MAX) return null;
-        const values = [];
-        for (const v of f.values) {
-          if (!isObject(v) || !label(v.label) || !isInt(v.votes, 1, 1_000_000) || !(typeof v.share === "number" && v.share >= 0 && v.share <= 1)) return null;
-          values.push({ value: String(v.value), label: v.label, votes: v.votes, share: v.share });
-        }
-        fields.push({ field: f.field, onAir: { value: String(f.onAir.value), label: f.onAir.label }, values });
-      }
-      return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt };
-    },
-    // When Claude speaks next (a pass), and when the block's music changes.
-    next_pass(m) {
+    next_round(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
-      return { type: "next_pass", seconds: m.seconds };
-    },
-    block(m) {
-      if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt) || m.closesAt > m.endsAt) return null;
-      return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
+      return { type: "next_round", seconds: m.seconds };
     },
   };
 

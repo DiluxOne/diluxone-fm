@@ -44,8 +44,8 @@ const wsPort = Number(env.FM_WS_PORT || 8181);
 const simPort = Number(env.FM_SIM_PORT || 8182);
 // Development keeps its own settings and stats, apart from the production-like ones in data/.
 const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data", "dev");
-// The pass interval in development (minutes), unless settings.json already has one.
-const passMinutes = Number(env.FM_PASS_MINUTES || 1);
+const roundSeconds = Number(env.ROUND_SECONDS || 30);
+const maxPerHour = Number(env.ROUNDS_MAX_PER_HOUR || 20);
 
 // The scene, served exactly as on the VM.
 const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], {
@@ -54,7 +54,7 @@ const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")
 });
 
 // How Claude is reached (claude-code or api engine, model, effort, billing), changed live from Laboratorio.
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { blocks: { passMinutes } }, log: console.log });
+const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: { rounds: { roundSeconds, maxPerHour } }, log: console.log });
 // The choice made by hand survives a restart (settings.json); until then the environment picks.
 let engine: EngineSettings = settings.get().engine ?? engineDefaults(env, mode);
 // The real brain, with a switch to make it fail on purpose and watch the autopilot take over.
@@ -80,7 +80,7 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
+const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds, maxPerHour, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;
@@ -125,11 +125,6 @@ const control = startControlServer({
         json(200, chat.post(author.startsWith("@") ? author : `@${author}`, text));
         return true;
       }
-
-      case "POST /api/block-now":
-        controller.endBlockNow();
-        json(200, { ok: true });
-        return true;
 
       case "POST /api/brain-down": {
         const body = await readBody();
@@ -219,8 +214,6 @@ const control = startControlServer({
           tracks: Number(body.tracks) || 3,
           roundsPerPreset: Number(body.rounds) || 2,
           maxUsd: Number(body.maxUsd) || 1,
-          passMinutes: settings.get().blocks.passMinutes,
-          blockMinutes: settings.get().blocks.blockMinutes,
           engineSettings: engine,
           outDir: path.join(dataDir, "bench"),
         };

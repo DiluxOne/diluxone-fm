@@ -8,8 +8,7 @@ const today = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 1
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
-  rounds: { repliesPerDay: 5 },
-  blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
+  rounds: { roundSeconds: 60, minSeconds: 30, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
   moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"] },
   retention: { roundsDays: 30, securityDays: 30, auditDays: 90 },
@@ -25,12 +24,12 @@ async function open({ routes = {}, state = {} } = {}) {
   const app = {
     state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
       usage: { today: { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 } },
-      health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, block: { number: 2, passMinutes: 5 },
+      health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, pace: { seconds: 60 },
       storage: { bytes: 2e6, warnMb: 100, over: false, lastBackup: { at: 1e9, bytes: 1e6 } },
       reports: [], running: false, nextAt: Date.now() + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
     sceneUrl: (embed) => `http://localhost:8081/${embed ? `?embed=${embed}` : ""}`,
-    blockLine: (x) => (x ? `Bloque ${x.number} · una pasada cada ${x.passMinutes} min` : ""),
+    paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
     brainLine: (b) => (b ? (b.on ? "Claude prendido" : "Claude apagado") : "…"),
   };
   p.window.FMAdmin.init(app);
@@ -66,14 +65,17 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
   assert.equal(p.$("windows").children.length, 1);
 });
 
-test("Claude: the block, pass and close controls save through the settings route (C6)", async () => {
+test("Claude: round pace controls send the numbers, 'auto' sends null", async () => {
   const p = await open({ routes: { "POST /api/settings": ok() } });
   const change = (id, value) => { p.$(id).value = value; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
-  assert.deepEqual(change("block-minutes", "45"), { blocks: { blockMinutes: 45 } });
-  assert.deepEqual(change("pass-minutes", "2"), { blocks: { passMinutes: 2 } });
-  assert.deepEqual(change("close-minutes", "10"), { blocks: { closeMinutes: 10 } });
-  // The old round controls are gone.
-  for (const id of ["round-seconds", "min-seconds", "rounds-adaptive", "rounds-early", "max-per-hour"]) assert.equal(p.$(id), null, id);
+  const check = (id, v) => { p.$(id).checked = v; p.fire(p.$(id), "change"); return lastBody(p, "/api/settings"); };
+  assert.deepEqual(change("round-seconds", "120"), { rounds: { roundSeconds: 120 } });
+  assert.deepEqual(change("min-seconds", "30"), { rounds: { minSeconds: 30 } });
+  assert.deepEqual(check("rounds-adaptive", false), { rounds: { adaptive: false } });
+  assert.deepEqual(check("rounds-early", false), { rounds: { earlyRound: false } });
+  option(p, "max-per-hour", "40");
+  assert.deepEqual(change("max-per-hour", "40"), { rounds: { maxPerHour: 40 } });
+  assert.deepEqual(change("max-per-hour", "auto"), { rounds: { maxPerHour: null } });
   option(p, "replies-per-day", "9");
   assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
 });
@@ -84,26 +86,21 @@ test("Claude: the settings event redraws the switch, the windows, the rounds and
   s.brain.enabled = false;
   s.brain.override = { on: false, until: 1 };
   s.brain.schedule.windows = [{ days: [0], from: "08:00", to: "24:00" }];
-  s.rounds = { repliesPerDay: 3 };
-  s.blocks = { blockMinutes: 15, passMinutes: 7, closeMinutes: 3 };
+  s.rounds = { roundSeconds: 45, minSeconds: 15, adaptive: false, earlyRound: false, maxPerHour: 12, repliesPerDay: 3 };
   p.app.state.settings = s;
   p.handlers.settings();
   assert.equal(p.$("brain-enabled").getAttribute("aria-checked"), "false");
   assert.match(p.$("brain-enabled").textContent, /Claude apagado/);
   assert.equal(p.$("override-clear").disabled, false);
-  assert.equal(p.$("block-minutes").value, "15");
-  assert.equal(p.$("pass-minutes").value, "7"); // a value the list did not have is added
-  assert.equal(p.$("close-minutes").value, "3");
-  // A pass never less often than a block; the vote closes before the block ends.
-  assert.equal([...p.$("pass-minutes").options].find((o) => o.value === "30").disabled, true);
-  assert.equal([...p.$("close-minutes").options].find((o) => o.value === "5").disabled, false);
-  assert.match(p.text("blocks-note"), /La música cambia cada 15 minutos/);
-  assert.equal(p.$("replies-per-day").value, "3");
+  assert.equal(p.$("round-seconds").value, "45");
+  assert.equal(p.$("rounds-adaptive").checked, false);
+  assert.equal(p.$("max-per-hour").value, "12");
+  assert.match(p.text("max-per-hour-note"), /A mano/);
   assert.equal(p.$("windows").querySelector("input[type=time]").value, "08:00");
   p.handlers.brain();
   assert.match(p.text("brain-now"), /Ahora: Claude prendido/);
-  p.handlers.block();
-  assert.match(p.text("pace-now"), /una pasada cada 5 min/);
+  p.handlers.pace();
+  assert.match(p.text("pace-now"), /cada 60 s/);
 });
 
 test("Claude: editing a window's days and times changes the draft that is saved", async () => {
@@ -380,9 +377,9 @@ test("Configuración: production, no storage info, and live state updates", asyn
   await p.show("configuracion");
   assert.match(p.text("config-general"), /Producción/);
   assert.match(p.text("config-storage"), /Estado/);
-  p.app.state.settings.blocks.blockMinutes = 90;
+  p.app.state.settings.rounds.roundSeconds = 99;
   p.handlers.state();
-  assert.match(p.text("config-general"), /90 min · una pasada cada 5 min/);
+  assert.match(p.text("config-general"), /99 s/);
 });
 
 test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and sets backlog states", async () => {
@@ -523,7 +520,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
   await p.show("inicio");
   const cards = p.text("home-cards");
-  for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima pasada", "Última: pasada 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
+  for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima ronda", "Última: ronda 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
   assert.match(p.text("home-updated"), /Actualizado/);
   assert.match(p.text("home-preview"), /Una miniatura/);
   p.click(p.$("home-preview").querySelector("button"));
@@ -541,7 +538,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   p.handlers.tick();
   assert.doesNotMatch(p.text("home-cards"), /Decidiendo…/);
   p.app.state.health = null;
-  for (const e of ["usage", "state", "settings", "brain", "block"]) p.handlers[e]();
+  for (const e of ["usage", "state", "settings", "brain", "pace"]) p.handlers[e]();
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
@@ -560,7 +557,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.match(p.text("monitor-round"), /3 \/ 2 \/ 1/);
   p.handlers.report();
   p.handlers.tick();
-  assert.match(p.text("monitor-status"), /próxima pasada en/);
+  assert.match(p.text("monitor-status"), /próxima ronda en/);
   p.handlers.history([{ id: 5, author: "@ana", text: "a" }, { id: 6, author: "@bo", text: "b" }]);
   assert.equal(p.$("monitor-chat").children.length, 2);
   for (let i = 10; i < 420; i++) p.handlers.chat({ id: i, author: "@x", text: "m" });

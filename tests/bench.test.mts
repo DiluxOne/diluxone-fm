@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { adaptiveInterval, project, projectBlocks, requestersPerMinute, runBench, BENCH_PRESETS } from "../controller/bench.ts";
+import { adaptiveInterval, project, requestersPerMinute, runBench, BENCH_PRESETS } from "../controller/bench.ts";
 
 const root = path.join(import.meta.dirname, "..");
 
@@ -82,74 +82,4 @@ test("without an API key the api engine is skipped and said so", async () => {
     log: () => {},
   });
   assert.match((r.summary as any).skipped.api, /ANTHROPIC_API_KEY/);
-});
-
-test("blocks projection: a call per pass only when something was unread, a track every trackMinutes plus one per block (C7)", () => {
-  const p = projectBlocks({ usdPerCall: 0.002, callShare: 0.5, passMinutes: 5, blockMinutes: 30, usdPerTrack: 0.01, trackMinutes: 5 });
-  assert.equal(p.passesPerHour, 12);
-  assert.equal(p.callsPerHour, 6);
-  assert.ok(Math.abs(p.passesUsdPerHour - 0.012) < 1e-12);
-  assert.ok(Math.abs(p.composerUsdPerHour - 0.01 * 14) < 1e-12); // 12 in-block tracks and 2 block openers
-  assert.ok(Math.abs(p.usdPerHour - (0.012 + 0.14)) < 1e-12);
-  assert.ok(Math.abs(p.month24h - p.usdPerHour * 24 * 30) < 1e-9);
-  // Nothing unread: no pass calls at all.
-  assert.equal(projectBlocks({ usdPerCall: 0.002, callShare: 0, passMinutes: 5, blockMinutes: 30, usdPerTrack: 0, trackMinutes: 5 }).usdPerHour, 0);
-});
-
-test("a benchmark run reports blocks and passes against rounds per preset, at the pass interval asked for (C7)", async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bench-"));
-  const usage = (cost: number) => ({ inputTokens: 1000, outputTokens: 500, cacheReadTokens: 2000, cacheCreationTokens: 0, costUsd: cost });
-  const inputs: any[] = [];
-  const result = await runBench({
-    root, mode: "development", engines: ["api"], tracks: 1, roundsPerPreset: 2, passMinutes: 10, blockMinutes: 60, maxUsd: 1, outDir: out,
-    env: { ANTHROPIC_API_KEY: "k" },
-    make: (kind) => async (input: any) => {
-      if (kind === "round") inputs.push(input);
-      return kind === "track"
-        ? { ok: false, error: "fake composer", usageLimit: false, durationMs: 5, usage: usage(0.003) }
-        : { ok: true, decision: { resolved: [], screen: "El chat pide cumbia", chat_reply: null }, durationMs: 7, usage: usage(0.001) };
-    },
-    log: () => {},
-  });
-  const s = result.summary as any;
-  assert.equal(s.settings.passMinutes, 10);
-  assert.equal(s.settings.blockMinutes, 60);
-  for (const id of ["quiet", "peak", "viral"]) {
-    const p = s.engines.api.presets[id];
-    assert.ok(p.blocks, `${id} has the blocks projection`);
-    assert.equal(p.blocks.passMinutes, 10);
-    assert.equal(p.blocks.passesPerHour, 6);
-    assert.ok(p.passes.passes > 0);
-    assert.ok(p.passes.calls <= p.passes.passes);
-    assert.ok(Math.abs(p.savedUsdPerHour - (p.projection.usdPerHour - p.blocks.usdPerHour)) < 1e-12);
-  }
-  // A pass's input names the pass, never a round.
-  assert.ok(inputs.some((i) => i.pass !== undefined && i.round === undefined));
-  // Today's rounds still at their adaptive interval, for the comparison.
-  assert.equal(s.engines.api.presets.peak.projection.intervalSeconds, 60);
-  const md = fs.readFileSync(result.markdown, "utf8");
-  assert.match(md, /## Bloques y pasadas contra rondas: motor api/);
-  assert.match(md, /Un bloque de 60 min, una pasada cada 10 min/);
-  assert.match(md, /\| Audiencia \| Mensajes por pasada \| Pasadas con llamada \|/);
-});
-
-test("docs/SPEC.md records the blocks-against-rounds bench result (C7)", () => {
-  const spec = fs.readFileSync(path.join(root, "docs/SPEC.md"), "utf8");
-  const at = spec.indexOf("Bench result: blocks against rounds");
-  assert.ok(at > 0, "the recorded result's heading");
-  const table = spec.slice(at, at + 3000);
-  assert.match(table, /\| Audiencia \| Mensajes por pasada \| Pasadas con llamada \| US\$ por llamada \| US\$ por hora \(bloques\) \| US\$ por hora \(rondas\) \|/);
-  for (const label of BENCH_PRESETS.map((p) => p.label)) assert.ok(table.includes(`| ${label} |`), label);
-});
-
-test("--estimate: no call goes out, each one is priced from its size, and the report says it is an estimate (C7)", async () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "bench-"));
-  const r = await runBench({ root, mode: "development", engines: ["api"], tracks: 1, roundsPerPreset: 1, maxUsd: 1, outDir: out, env: {}, estimate: true, log: () => {} });
-  const s = r.summary as any;
-  assert.equal(s.estimate, true);
-  assert.deepEqual(s.skipped, {}); // no key needed
-  assert.equal(s.engines.api.tracks.valid, 1);
-  assert.ok(s.engines.api.tracks.usdPerTrack > 0);
-  assert.ok(s.engines.api.presets.peak.passes.usdPerCall > 0);
-  assert.match(fs.readFileSync(r.markdown, "utf8"), /Estimación sin llamadas reales/);
 });

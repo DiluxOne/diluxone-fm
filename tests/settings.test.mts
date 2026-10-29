@@ -19,6 +19,8 @@ test("rejects bad values with a reason", () => {
     const r = validateSettings(mergeSettings(DEFAULTS, patch as any));
     assert.equal(r.ok, false, JSON.stringify(patch));
   };
+  bad({ rounds: { roundSeconds: 1 } });
+  bad({ rounds: { maxPerHour: 0 } });
   bad({ rounds: { repliesPerDay: -1 } });
   bad({ brain: { schedule: { windows: [{ days: [7], from: "10:00", to: "12:00" }] } } });
   bad({ brain: { schedule: { windows: [{ days: [], from: "10:00", to: "12:00" }] } } });
@@ -30,9 +32,9 @@ test("rejects bad values with a reason", () => {
 });
 
 test("a patch only changes what it names", () => {
-  const next = mergeSettings(DEFAULTS, { blocks: { passMinutes: 3 }, onScreen: { dedications: true } } as any);
-  assert.equal(next.blocks.passMinutes, 3);
-  assert.equal(next.blocks.blockMinutes, DEFAULTS.blocks.blockMinutes);
+  const next = mergeSettings(DEFAULTS, { rounds: { maxPerHour: 60 }, onScreen: { dedications: true } } as any);
+  assert.equal(next.rounds.maxPerHour, 60);
+  assert.equal(next.rounds.roundSeconds, DEFAULTS.rounds.roundSeconds);
   assert.equal(next.onScreen.dedications, true);
   assert.equal(next.onScreen.greetings, DEFAULTS.onScreen.greetings);
   assert.deepEqual(next.brain, DEFAULTS.brain);
@@ -90,22 +92,22 @@ test("the store saves to its file, validates and announces changes", () => {
   const file = path.join(dir, "settings.json");
   const store = new SettingsStore({ file });
   const seen: number[] = [];
-  store.on("change", (s) => seen.push(s.blocks.blockMinutes));
-  store.update({ blocks: { blockMinutes: 45 } });
-  assert.deepEqual(seen, [45]);
-  assert.throws(() => store.update({ blocks: { blockMinutes: 5 } }));
-  assert.equal(store.get().blocks.blockMinutes, 45);
-  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).blocks.blockMinutes, 45);
+  store.on("change", (s) => seen.push(s.rounds.maxPerHour));
+  store.update({ rounds: { maxPerHour: 30 } });
+  assert.deepEqual(seen, [30]);
+  assert.throws(() => store.update({ rounds: { maxPerHour: 0 } }));
+  assert.equal(store.get().rounds.maxPerHour, 30);
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).rounds.maxPerHour, 30);
 
   // A new store reads it back; a broken file falls back to the defaults instead of crashing.
-  assert.equal(new SettingsStore({ file }).get().blocks.blockMinutes, 45);
+  assert.equal(new SettingsStore({ file }).get().rounds.maxPerHour, 30);
   fs.writeFileSync(file, "{ not json");
   assert.deepEqual(new SettingsStore({ file }).get(), DEFAULTS);
 });
 
 test("a store without a file lives in memory, with its own defaults", () => {
-  const store = new SettingsStore({ defaults: { blocks: { passMinutes: 1 } } });
-  assert.equal(store.get().blocks.passMinutes, 1);
+  const store = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
+  assert.equal(store.get().rounds.roundSeconds, 30);
   store.update({ brain: { enabled: false } });
   assert.equal(store.get().brain.enabled, false);
 });
@@ -178,52 +180,4 @@ test("settings saved with more than 29 backups kept load with 29, the rest as sa
   const loaded = new SettingsStore({ file }).get();
   assert.deepEqual(loaded.storage, { warnMb: 900, backupsKept: 29 });
   assert.equal(loaded.rounds.repliesPerDay, 7);
-});
-
-test("blocks: 30-minute blocks, a pass every 5 and the vote closing 5 before the end by default (C6)", () => {
-  assert.deepEqual(DEFAULTS.blocks, { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 });
-});
-
-test("blocks: ranges and the cross-field checks, each with a reason (C6)", () => {
-  const errors = (blocks: Record<string, unknown>) => {
-    const r = validateSettings(mergeSettings(DEFAULTS, { blocks } as any));
-    return r.ok ? [] : r.errors;
-  };
-  for (const blocks of [{ blockMinutes: 10 }, { blockMinutes: 120 }, { passMinutes: 1 }, { passMinutes: 30 }, { closeMinutes: 1 }, { blockMinutes: 60, closeMinutes: 59 }, { blockMinutes: 10, passMinutes: 10, closeMinutes: 9 }]) {
-    assert.deepEqual(errors(blocks), [], JSON.stringify(blocks));
-  }
-  assert.match(errors({ blockMinutes: 9 }).join(), /blocks\.blockMinutes: whole minutes from 10 to 120/);
-  assert.match(errors({ blockMinutes: 121 }).join(), /blocks\.blockMinutes/);
-  assert.match(errors({ blockMinutes: 30.5 }).join(), /blocks\.blockMinutes/);
-  assert.match(errors({ passMinutes: 0 }).join(), /blocks\.passMinutes: whole minutes from 1 to 30/);
-  assert.match(errors({ passMinutes: 31 }).join(), /blocks\.passMinutes/);
-  assert.match(errors({ closeMinutes: 0 }).join(), /blocks\.closeMinutes/);
-  assert.match(errors({ passMinutes: "5" }).join(), /blocks\.passMinutes/);
-  // A pass never less often than a block; the vote closes before the block ends.
-  assert.deepEqual(errors({ blockMinutes: 15, passMinutes: 20 }), ["blocks.passMinutes: not more than blocks.blockMinutes"]);
-  assert.deepEqual(errors({ blockMinutes: 15, closeMinutes: 15 }), ["blocks.closeMinutes: less than blocks.blockMinutes"]);
-  assert.deepEqual(errors({ blockMinutes: 15, closeMinutes: 20 }), ["blocks.closeMinutes: less than blocks.blockMinutes"]);
-  // The store refuses them whole: nothing changes.
-  const store = new SettingsStore();
-  assert.throws(() => store.update({ blocks: { blockMinutes: 15, closeMinutes: 20 } }), /closeMinutes/);
-  assert.deepEqual(store.get().blocks, DEFAULTS.blocks);
-});
-
-test("blocks: a settings file from before blocks still loads; its round timing keys are dropped (C6)", () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-old-")), "settings.json");
-  const old = { ...DEFAULTS, rounds: { roundSeconds: 120, minSeconds: 60, adaptive: true, earlyRound: false, maxPerHour: 20, repliesPerDay: 150 }, unknown: { x: 1 } } as any;
-  delete old.blocks;
-  fs.writeFileSync(file, JSON.stringify(old));
-  const store = new SettingsStore({ file });
-  const loaded = store.get();
-  assert.deepEqual(loaded.rounds, { repliesPerDay: 150 });
-  assert.deepEqual(loaded.blocks, DEFAULTS.blocks);
-  assert.equal((loaded as any).unknown, undefined);
-  // The next save writes the new shape.
-  store.update({ blocks: { passMinutes: 2 } });
-  const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(saved.rounds, { repliesPerDay: 150 });
-  assert.deepEqual(saved.blocks, { blockMinutes: 30, passMinutes: 2, closeMinutes: 5 });
-  // A patch with retired keys only keeps what is known.
-  assert.deepEqual(mergeSettings(DEFAULTS, { rounds: { roundSeconds: 60, repliesPerDay: 9 }, blocks: { passMinutes: 3, extra: 1 } } as any).blocks, { blockMinutes: 30, passMinutes: 3, closeMinutes: 5 });
 });
