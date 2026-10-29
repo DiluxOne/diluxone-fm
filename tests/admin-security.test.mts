@@ -75,7 +75,7 @@ async function production(o: { allowLocal?: boolean; rate?: number } = {}) {
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production", storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: certsFetch().fetch, now: () => NOW });
   const guard = createAdminGuard({
     mode: "production", verifier, storage, allowLocal: o.allowLocal ?? false, publicOrigin: "https://fm.example.com",
@@ -114,14 +114,16 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.equal(ok.status, 200);
 
     const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
-    const changed = await p.request("POST", "/api/settings", json, JSON.stringify({ rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: ["@troll"], blockedWords: ["feo"] } }));
+    const changed = await p.request("POST", "/api/settings", json, JSON.stringify({ blocks: { blockMinutes: 45 }, moderation: { blockedAuthors: ["@troll"], blockedWords: ["feo"] } }));
     assert.equal(changed.status, 200);
+    // The block settings apply and come back in the state (C6).
+    assert.equal(JSON.parse(changed.body).settings.blocks.blockMinutes, 45);
     const audit = p.storage.auditPage({}, NOW).items;
     const settings = audit.find((a) => a.action === "settings.update")!;
     assert.equal(settings.actor, "pablo@example.com");
     assert.equal(settings.ip, "203.0.113.5");
     // A block change is kept as counts, never the handles (C2); blocked words are no user data and stay.
-    assert.deepEqual(settings.details.changed, { rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: { added: 1, removed: 0, total: 1 }, blockedWords: ["feo"] } });
+    assert.deepEqual(settings.details.changed, { blocks: { blockMinutes: 45 }, moderation: { blockedAuthors: { added: 1, removed: 0, total: 1 }, blockedWords: ["feo"] } });
     assert.ok(audit.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
     const types = p.storage.security.page({}, NOW).items.map((e) => e.type);
     for (const t of ["admin_login", "admin_settings", "admin_block_added"]) assert.ok(types.includes(t), t);
@@ -149,7 +151,7 @@ test("production: no Access token, no entry; a valid one gets in and its email s
 test("CSRF: a state change from another origin, or not as JSON, is refused", async () => {
   const p = await production();
   try {
-    const body = JSON.stringify({ rounds: { roundSeconds: 90 } });
+    const body = JSON.stringify({ blocks: { passMinutes: 3 } });
     const evil = await p.request("POST", "/api/settings", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, body);
     assert.equal(evil.status, 403);
     const crossSite = await p.request("POST", "/api/settings", { ...p.jwt, "content-type": "application/json", "sec-fetch-site": "cross-site" }, body);

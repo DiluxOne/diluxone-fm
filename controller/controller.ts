@@ -1,7 +1,8 @@
-// The round controller: reads a chat source, runs a round every ROUND_SECONDS, keeps the scene up to
-// date through the WebSocket and writes one JSON log line per round. The control center's settings
-// (controller/settings.ts) apply live: Claude on/off and its schedule, round length and caps, what goes
-// on screen and moderation; every brain call is added to the usage meter (controller/usage.ts).
+// The block controller: reads a chat source, counts the chat's vote live, runs a pass every passMinutes and changes
+// the music only when a block ends (controller/block.ts), keeps the scene up to date through the WebSocket and
+// writes one JSON log line per pass. The control center's settings (controller/settings.ts) apply live: Claude
+// on/off and its schedule, the block, pass and close lengths, what goes on screen and moderation; every brain call
+// is added to the usage meter (controller/usage.ts).
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { autopilotState } from "./autopilot.ts";
@@ -12,10 +13,10 @@ import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
-import { RANGES, SettingsStore, brainStatus, expireBlocked, type BrainStatus, type Settings } from "./settings.ts";
+import { SettingsStore, brainStatus, expireBlocked, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
-import { Pace, hourlyCap, type PaceState } from "./pace.ts";
+import { Throttle } from "./block.ts";
 import type { Storage } from "./storage.ts";
 import { recordSecurityEvent } from "./store/events.ts";
 import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
@@ -30,8 +31,7 @@ export type ControllerOptions = {
   sink: ChatSink;
   brain: Brain;
   wsPort: number;
-  roundSeconds: number; // defaults for a store created here; a given store wins
-  maxPerHour: number | null;
+  blocks?: Partial<BlockSettings>; // defaults for a store created here; a given store wins
   settings?: SettingsStore;
   usage?: UsageLog;
   storage?: Storage; // rounds, security events, pruning and backups (controller/storage.ts)
@@ -57,16 +57,16 @@ const REAL_CLOCK: Clock = {
   clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-export type RoundSettings = { roundSeconds: number; maxPerHour: number | null };
-// The round interval right now and why (controller/pace.ts), for the control center.
-export type PaceInfo = PaceState & { early: boolean; nextAt: number; hourlyCap: number; settings: Pick<Settings["rounds"], "roundSeconds" | "minSeconds" | "adaptive" | "earlyRound" | "maxPerHour"> };
+export type BlockSettings = Settings["blocks"];
+// The block on air and the next pass, for the control center.
+export type BlockInfo = BlockSettings & { number: number; startedAt: number; closesAt: number; endsAt: number; closed: boolean; nextPassAt: number };
 
 export type Controller = EventEmitter & {
   runner: RoundRunner;
   store: SettingsStore;
-  nextAt(): number;
-  pace(): PaceInfo;
-  runNow(): void;
+  nextAt(): number; // the next pass
+  block(): BlockInfo;
+  runNow(): void; // a pass now
   brainStatus(): BrainStatus;
   sceneClients(): number;
   mode: Mode;
@@ -78,6 +78,8 @@ export type Controller = EventEmitter & {
   setWeather(weather: Partial<Omit<Weather, "type">> & { temperature: number; description: string } | null): void;
   // The dev center's clock ("Reloj de la radio"): the rounds read the same hour the scene shows. Development only.
   setClock(next: { hour: number | null; speed: number } | null): void;
+  // Development only: the block ends now (its vote closes first when still open), as if its time had come.
+  endBlockNow(): void;
   // A new track now (dev center), optionally with a title hint.
   composeNow(titleHint?: string): void;
   // The music the next track is composed for: "a mano" from the dev center, or the rounds and the autopilot.
@@ -85,16 +87,14 @@ export type Controller = EventEmitter & {
   // Development only: the dev center holds the music "a mano" (or gives it back with auto). The controller
   // keeps it, composes for it and tells the scene, so the sheet and the scene always agree.
   setManualMusic(change: { auto: true } | { genre?: string; vibe?: string; bpm?: number }): void;
-  configure(settings: Partial<RoundSettings>): void;
-  settings(): RoundSettings;
+  configure(settings: Partial<BlockSettings>): void;
+  settings(): BlockSettings;
   // A fresh stream: new round runner (round 1, no history, normal mode), new daily reply counter, real
   // weather, and a reset command for the scene. The control center's settings are kept. Development only.
   reset(): void;
   close(): void;
 };
 
-export const ROUND_SECONDS_RANGE = [...RANGES.roundSeconds];
-export const MAX_PER_HOUR_RANGE = [...RANGES.maxPerHour];
 const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
@@ -132,17 +132,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const devOnly = (what: string) => {
     if (mode !== "development") throw new Error(`${what} is development only; this controller runs in production`);
   };
-  const store = options.settings || new SettingsStore({ defaults: { rounds: { roundSeconds: options.roundSeconds, maxPerHour: options.maxPerHour } } });
+  const store = options.settings || new SettingsStore({ defaults: { ...(options.blocks && { blocks: options.blocks }) } });
   let current: Settings = store.get();
   let brain: BrainStatus = brainStatus(current, Date.now());
   // Claude off until this time because the monthly budget was spent (settings.budget.stopAtMonthly).
   let budgetStopUntil = 0;
   const budget = options.storage ? new BudgetWatch(options.storage) : null;
   const engine = options.engine || (() => ENGINE_DEFAULTS);
-  // Past 80% of a budget: rounds go back to the default interval.
-  let budgetTight = false;
   const clock = options.clock ?? REAL_CLOCK;
-  let pace = new Pace();
 
   // Every Claude call (rounds and the composer) is kept for the costs, then the budget is checked.
   function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }) {
@@ -159,7 +156,6 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   function checkBudget() {
     const r = budget!.check(current, Date.now());
-    budgetTight = r.tight;
     if (r.stopUntil && r.stopUntil !== budgetStopUntil) {
       budgetStopUntil = r.stopUntil;
       checkBrain();
@@ -167,12 +163,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   let nextAt = 0;
   let timer: unknown;
-  let paceState: PaceState = { seconds: current.rounds.roundSeconds, reason: "", perMinute: 0, stretched: false };
-  let early = false;
   let running = false;
-  let lastRoundAt = clock.now();
-  let slowdownOn = "";
+  let lastPassAt = clock.now();
   let weatherOverride: Weather | null = null;
+  // The block on air: its music holds until endsAt, and its vote for the next one closes at closesAt.
+  let block = blockFrom(clock.now(), 1);
+  let blockTimer: unknown;
+  function blockFrom(at: number, number: number) {
+    const b = current.blocks;
+    return { number, startedAt: at, endsAt: at + b.blockMinutes * MINUTE_MS, closesAt: at + (b.blockMinutes - b.closeMinutes) * MINUTE_MS, closed: false };
+  }
+  // The live count goes to the scene at most once a second (controller/block.ts).
+  const votes = new Throttle(clock, () => socket.broadcast(runner.vote(block)));
 
   const socket = await startSceneSocket(
     options.wsPort,
@@ -186,7 +188,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (sheetMessage) send(sheetMessage);
       const reading = weatherOverride || weather?.last();
       if (reading) send(reading);
-      send({ type: "next_round", seconds: Math.max(1, Math.round((nextAt - clock.now()) / 1000)) });
+      send({ type: "next_pass", seconds: Math.max(1, Math.round((nextAt - clock.now()) / 1000)) });
+      send({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
+      send(runner.vote(block));
     },
     // Development only: what happens on the beach ("activity") and who controls what ("scene").
     (report) => {
@@ -205,7 +209,6 @@ export async function startController(options: ControllerOptions): Promise<Contr
       reply: createReplyLimiter(options.sink, () => current.rounds.repliesPerDay, Date.now, (day) =>
         options.storage?.security.record({ type: "reply_cap", details: { day, cap: current.rounds.repliesPerDay } }),
       ),
-      maxPerHour: hourlyCap(current.rounds),
       // The sky and the hour are real; the waves stay within what the (real or simulated) weather allows.
       weather: () => weatherOverride || weather?.last() || null,
       // Three messages wanting to hurt Estelita in a day: blocked, visible in the control center.
@@ -258,6 +261,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       options.usage?.visit("done", v.done ?? 0, Date.now());
       options.usage?.visit("dropped", v.dropped ?? 0, Date.now());
       events.emit("visits", v.line);
+    });
+    fresh.on("vote", () => {
+      if (fresh === runner) votes.poke();
     });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
@@ -314,18 +320,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = currentMusic();
     if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
     if (closed) return;
-    if (composition && !again) {
-      const track = runner.setTrack(composition.sheet.title);
-      sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
-      socket.broadcast({ type: "track", ...track });
-      socket.broadcast(sheetMessage);
-      log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
-      options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
-      recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
-      if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
-      if (options.usage) events.emit("usage", options.usage.today());
-      events.emit("composition", { ...composition, number: track.number, at: Date.now() });
-    }
+    if (composition && !again) publish(composition, music);
     scheduleTrack();
     if (again) {
       const next = again;
@@ -333,6 +328,78 @@ export async function startController(options: ControllerOptions): Promise<Contr
       void newTrack(next.hint, next.asked);
     }
   }
+  // A sheet goes on air: the track's number and title, then the sheet, and the call into the costs.
+  function publish(composition: Composition, music: { genre: string; vibe: string }) {
+    const track = runner.setTrack(composition.sheet.title);
+    sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
+    socket.broadcast({ type: "track", ...track });
+    socket.broadcast(sheetMessage);
+    log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
+    options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
+    recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
+    if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
+    if (options.usage) events.emit("usage", options.usage.today());
+    events.emit("composition", { ...composition, number: track.number, at: Date.now() });
+  }
+
+  // ---- blocks: the vote closes, the next block's first track is composed, and it starts at the boundary -------
+  // The next block's first track, composed when the vote closed (null until it is ready).
+  let prepared: { key: string; composition: Composition } | null = null;
+  let preparing = 0; // which close the composition in flight belongs to
+  const musicKey = (m: { genre: string; vibe: string; bpm: number }) => `${m.genre}|${m.vibe}|${m.bpm}`;
+
+  function scheduleBlock() {
+    clock.clearTimeout(blockTimer);
+    if (closed) return;
+    const at = block.closed ? block.endsAt : block.closesAt;
+    blockTimer = clock.setTimeout(() => (block.closed ? endBlock() : closeVote()), Math.max(0, at - clock.now()));
+  }
+
+  // closeMinutes before the end: the next block's music by count, and its first track composed at once. A block
+  // was voted, so someone is there: the composer's chat-window guard does not apply to this track.
+  function closeVote() {
+    block.closed = true;
+    const next = runner.closeBlock();
+    prepared = null;
+    const id = ++preparing;
+    events.emit("block", { ...blockInfo(), next: next.music });
+    scheduleBlock();
+    // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
+    if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
+    const music = { ...next.music };
+    events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
+    void options.composer
+      .compose(music, undefined, { claude: brain.on, ...(next.style && { style: next.style }) })
+      .then((composition) => {
+        if (id === preparing && !closed) prepared = { key: musicKey(music), composition };
+      })
+      .catch(() => {});
+  }
+
+  // The boundary: the voted music goes on air with the track composed for it, or (when the composer has not
+  // finished) the generator's sheet, so nothing waits. Then the next block starts.
+  function endBlock() {
+    const started = runner.startBlock();
+    const ready = prepared;
+    prepared = null;
+    preparing++;
+    if (started && options.composer && !manualMusic && runner.status === "normal") {
+      style = started.style ? { id: started.style, genre: started.music.genre, vibe: started.music.vibe } : null;
+      if (ready && ready.key === musicKey(started.music)) publish(ready.composition, started.music);
+      else void options.composer.compose(started.music, undefined, { claude: false }).then((c) => !closed && publish(c, started.music));
+      scheduleTrack();
+    }
+    block = blockFrom(block.endsAt, block.number + 1);
+    socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
+    votes.poke();
+    events.emit("block", blockInfo());
+    scheduleBlock();
+  }
+
+  function blockInfo(): BlockInfo {
+    return { ...current.blocks, number: block.number, startedAt: block.startedAt, closesAt: block.closesAt, endsAt: block.endsAt, closed: block.closed, nextPassAt: nextAt };
+  }
+
   const weather =
     options.weather === false
       ? null
@@ -345,8 +412,6 @@ export async function startController(options: ControllerOptions): Promise<Contr
   options.chat.start((message) => {
     lastChatAt = Date.now();
     runner.receive(message);
-    pace.seen(message, clock.now());
-    bringForward();
   });
 
   // Claude on or off right now: by hand, by an override, or by the schedule.
@@ -399,69 +464,42 @@ export async function startController(options: ControllerOptions): Promise<Contr
   store.on("change", (next: Settings) => {
     const before = current;
     current = next;
-    if (hourlyCap(next.rounds) !== hourlyCap(before.rounds)) runner.setMaxPerHour(hourlyCap(next.rounds));
-    const { maxPerHour: _a, repliesPerDay: _b, ...timing } = next.rounds;
-    const { maxPerHour: _c, repliesPerDay: _d, ...timingBefore } = before.rounds;
-    if (JSON.stringify(timing) !== JSON.stringify(timingBefore) && !running) schedule();
+    // A new pass interval times the next pass from the last one; a new block or close length applies from the
+    // next block.
+    if (next.blocks.passMinutes !== before.blocks.passMinutes && !running) schedulePass(Math.max(clock.now(), lastPassAt + next.blocks.passMinutes * MINUTE_MS));
+    if (JSON.stringify(next.blocks) !== JSON.stringify(before.blocks)) events.emit("block", blockInfo());
     checkBrain();
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
     events.emit("settings", next);
   });
 
-  // The next round, at the interval the chat asks for (controller/pace.ts).
-  function schedule() {
-    const now = clock.now();
-    paceState = pace.next(current.rounds, now, { budgetTight });
-    early = false;
-    if (paceState.stretched && slowdownOn !== argentinaDate(now)) {
-      slowdownOn = argentinaDate(now);
-      recordSecurityEvent({ type: "budget_slowdown", details: { seconds: paceState.seconds, perMinute: paceState.perMinute } });
-    }
-    startTimer(now + paceState.seconds * 1000);
-  }
-
-  function startTimer(at: number) {
+  // The next pass, passMinutes after this one.
+  function schedulePass(at = clock.now() + current.blocks.passMinutes * MINUTE_MS) {
     clock.clearTimeout(timer);
     const now = clock.now();
     nextAt = at;
-    socket.broadcast({ type: "next_round", seconds: Math.max(1, Math.round((at - now) / 1000)) });
+    socket.broadcast({ type: "next_pass", seconds: Math.max(1, Math.round((at - now) / 1000)) });
     events.emit("next", nextAt);
-    events.emit("pace", paceInfo());
     timer = clock.setTimeout(() => void tick(), Math.max(0, at - now));
-  }
-
-  function paceInfo(): PaceInfo {
-    const { roundSeconds, minSeconds, adaptive, earlyRound, maxPerHour } = current.rounds;
-    return { ...paceState, early, nextAt, hourlyCap: hourlyCap(current.rounds), settings: { roundSeconds, minSeconds, adaptive, earlyRound, maxPerHour } };
-  }
-
-  // A sudden crowd brings the round forward, never sooner than the minimum after the last one.
-  function bringForward() {
-    if (running) return;
-    const at = pace.earlyAt(current.rounds, lastRoundAt, clock.now(), { budgetTight });
-    if (at === null || at > nextAt - 1000) return; // not worth it for less than a second
-    early = true;
-    paceState = { ...paceState, reason: "ronda anticipada · mucha gente pidiendo a la vez" };
-    if (at <= clock.now()) void tick();
-    else startTimer(at);
   }
 
   async function tick() {
     if (running) return;
     clock.clearTimeout(timer);
     running = true;
-    lastRoundAt = clock.now();
+    lastPassAt = clock.now();
     events.emit("running");
     try {
-      await runner.runRound();
+      await runner.runPass();
     } finally {
       running = false;
-      schedule();
+      schedulePass();
     }
   }
 
   if (budget) checkBudget();
-  schedule();
+  schedulePass();
+  scheduleBlock();
   checkBrain();
   function useRealWeather() {
     weatherOverride = null;
@@ -474,7 +512,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     store,
     mode,
     nextAt: () => nextAt,
-    pace: paceInfo,
+    block: blockInfo,
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
     sceneClients: () => socket.clients(),
@@ -486,6 +524,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
     sendToScene(message) {
       devOnly("sendToScene");
       socket.broadcast(message as SceneMessage);
+    },
+    endBlockNow() {
+      devOnly("endBlockNow");
+      clock.clearTimeout(blockTimer);
+      if (!block.closed) closeVote();
+      block.endsAt = clock.now();
+      endBlock();
     },
     composeNow(titleHint) {
       void newTrack(titleHint, true);
@@ -521,9 +566,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
     },
     configure(next) {
-      store.update({ rounds: next });
+      store.update({ blocks: next });
     },
-    settings: () => ({ roundSeconds: current.rounds.roundSeconds, maxPerHour: current.rounds.maxPerHour }),
+    settings: () => ({ ...current.blocks }),
     reset() {
       devOnly("reset");
       manualMusic = null;
@@ -534,14 +579,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
       runner.refreshStatus();
       useRealWeather();
       sceneClock.setFake(null);
-      pace = new Pace();
-      lastRoundAt = clock.now();
-      schedule();
+      lastPassAt = clock.now();
+      prepared = null;
+      preparing++;
+      block = blockFrom(clock.now(), 1);
+      socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
+      socket.broadcast(runner.vote(block));
+      schedulePass();
+      scheduleBlock();
       void newTrack();
     },
     close() {
       closed = true;
       clock.clearTimeout(timer);
+      clock.clearTimeout(blockTimer);
+      votes.stop();
       clearTimeout(trackTimer);
       clearInterval(brainTimer);
       clearInterval(pruneTimer);

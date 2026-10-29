@@ -7,7 +7,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(5);
+const PORTS = await freePorts(8);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -30,16 +30,16 @@ function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
 const settle = () => new Promise((r) => setTimeout(r, 80));
 // The countdown the scene gets is the seconds left until the next round: on a loaded machine a second may
 // already have passed when it is computed.
-const countdown = (messages: any[]) => messages.filter((m) => m.type === "next_round").at(-1);
+const countdown = (messages: any[]) => messages.filter((m) => m.type === "next_pass").at(-1);
 function assertFullCountdown(messages: any[], seconds: number) {
   const last = countdown(messages);
-  assert.equal(last?.type, "next_round");
+  assert.equal(last?.type, "next_pass");
   assert.ok(last.seconds <= seconds && last.seconds >= seconds - 2, `a full countdown of ${seconds} s, got ${last.seconds}`);
 }
 
-test("dev controls: weather override, round settings and messages to the scene", async () => {
+test("dev controls: weather override, block settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development" });
   try {
     const scene = await listen(PORTS[0]);
     await settle();
@@ -56,15 +56,14 @@ test("dev controls: weather override, round settings and messages to the scene",
     assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado", forced: true });
 
     const before = controller.nextAt();
-    controller.configure({ roundSeconds: 60, maxPerHour: 60 });
+    controller.configure({ passMinutes: 1 });
     await settle();
-    assert.equal(controller.settings().roundSeconds, 60);
-    assert.equal(controller.settings().maxPerHour, 60);
-    assert.ok(controller.nextAt() > before);
+    assert.equal(controller.settings().passMinutes, 1);
+    assert.ok(controller.nextAt() < before);
     assertFullCountdown(scene.messages, 60);
 
-    assert.throws(() => controller.configure({ roundSeconds: 1 }));
-    assert.throws(() => controller.configure({ maxPerHour: 0 }));
+    assert.throws(() => controller.configure({ passMinutes: 0 }));
+    assert.throws(() => controller.configure({ closeMinutes: 30 }));
     scene.close();
     late.close();
   } finally {
@@ -93,7 +92,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
             chat_reply: "Ganaron las olas.",
           },
         };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[1], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development" });
   try {
     const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
 
@@ -101,7 +100,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     chat.post("@a", "más olas");
     chat.post("@b", "saludos desde Córdoba");
     await controller.runner.runRound();
-    controller.configure({ roundSeconds: 120, maxPerHour: 60 });
+    controller.configure({ passMinutes: 2 });
     controller.setWeather({ temperature: 30, description: "despejado" });
     fail = true;
     for (let i = 0; i < 3; i++) {
@@ -118,7 +117,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
 
     assert.deepEqual(controller.runner.snapshot(), initial.snapshot);
     // The control center's settings are configuration, not stream state: a new stream keeps them.
-    assert.deepEqual(controller.settings(), { roundSeconds: 120, maxPerHour: 60 });
+    assert.deepEqual(controller.settings(), { blockMinutes: 30, passMinutes: 2, closeMinutes: 5 });
     assert.deepEqual(controller.runner.scene, initial.scene);
     assert.deepEqual(controller.runner.music, initial.music);
     assert.equal(controller.runner.mode, "normal");
@@ -141,7 +140,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
   }
 });
 
-test("tracks: the composer writes a sheet at start, on a genre change, and on request", async () => {
+test("tracks: the composer writes a sheet at start, for a block's new genre, and on request", async () => {
   const { createComposer } = await import("../controller/composer.ts");
   const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
   const chat = new SimulatedChat();
@@ -161,7 +160,8 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
       chat_reply: null,
     },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS });
+  const clock = fakeClock(Date.now());
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
     assert.equal(asked.length, 1, "a sheet for the first track");
@@ -175,12 +175,11 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
     assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
 
     chat.post("@a", "pongan cumbia");
-    controller.runNow();
-    await settle();
+    await clock.advance(30 * 60_000); // the block ends with cumbia voted
     await settle();
     assert.equal(asked.length, 2);
     assert.equal(asked[1].genre, "cumbia");
-    // "pongan cumbia" is read clearly: it goes on air before Claude writes a title, so the composer names it
+    // The composer names the track itself
     assert.equal(asked[1].hint, undefined);
     const sheets = scene.messages.filter((m) => m.type === "track_sheet");
     assert.equal(sheets.at(-1).sheet.genre, "cumbia");
@@ -199,7 +198,7 @@ test("tracks: the composer writes a sheet at start, on a genre change, and on re
   }
 });
 
-test("a round asked as an artist's style gives the composer that profile's traits, never who it is (C1)", async () => {
+test("a block voted as an artist's style gives the composer that profile's traits, never who it is (C1)", async () => {
   const { createComposer } = await import("../controller/composer.ts");
   const { MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
   const { styleFor } = await import("../controller/artists.ts");
@@ -210,17 +209,17 @@ test("a round asked as an artist's style gives the composer that profile's trait
   const inputs: any[] = [];
   const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
   const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena rock", chat_reply: null } });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS });
+  const clock = fakeClock(Date.now());
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
     assert.equal(inputs.length, 0, "nobody in the chat yet: the generator wrote the first track");
     chat.post("@a", "algo tipo Calamaro");
-    controller.runNow();
-    await settle();
+    await clock.advance(30 * 60_000);
     await settle();
     assert.equal(controller.music().genre, "rock");
     const input = inputs.at(-1);
-    assert.ok(input, "Claude composed the track for the round");
+    assert.ok(input, "Claude composed the track for the block");
     assert.equal(input.genre, "rock");
     assert.deepEqual(input.style, styleFor("andres_calamaro", "rock"));
     assert.equal(input.style.descriptor, profile.onAirDescriptor);
@@ -238,7 +237,7 @@ test("a round asked as an artist's style gives the composer that profile's trait
   }
 });
 
-test("control center settings apply live: Claude off, overrides, round length and the usage meter", async () => {
+test("control center settings apply live: Claude off, overrides, pass interval and the usage meter", async () => {
   const chat = new SimulatedChat();
   const calls: any[] = [];
   const decide = async (input: any) => {
@@ -252,7 +251,7 @@ test("control center settings apply live: Claude off, overrides, round length an
   };
   const settings = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, usage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], weather: false, log: () => {}, settings, usage });
   try {
     const scene = await listen(PORTS[2]);
     await settle();
@@ -283,11 +282,11 @@ test("control center settings apply live: Claude off, overrides, round length an
     assert.equal(today.skippedOff, 1);
     assert.equal(today.outputTokens, 300);
 
-    // The round length from the settings restarts the countdown.
-    settings.update({ rounds: { roundSeconds: 90 } });
+    // The pass interval from the settings restarts the countdown.
+    settings.update({ blocks: { passMinutes: 3 } });
     await settle();
-    assert.equal(controller.settings().roundSeconds, 90);
-    assertFullCountdown(scene.messages, 90);
+    assert.equal(controller.settings().passMinutes, 3);
+    assertFullCountdown(scene.messages, 180);
     scene.close();
   } finally {
     controller.close();
@@ -297,7 +296,7 @@ test("control center settings apply live: Claude off, overrides, round length an
 test("a visit by hand joins the line, plays on the beach and is counted in the summary", async () => {
   const chat = new SimulatedChat();
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", usage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], weather: false, log: () => {}, mode: "development", usage });
   try {
     const scene = await listen(PORTS[3]);
     await settle();
@@ -335,7 +334,7 @@ test("every round goes to storage with its security events; the reply cap and pr
     decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: "hola" },
   });
   const settings = new SettingsStore({ defaults: { rounds: { repliesPerDay: 1 } } });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, settings, storage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, settings, storage });
   try {
     await settle();
     // Pruned at start.
@@ -365,7 +364,7 @@ test("the daily job drops the authors blocked more than 30 days ago and not rene
   settings.update({ moderation: { blockedSince: { "@renovado": now } } }); // "Renovar 30 días"
   const chat = new SimulatedChat();
   const lines: string[] = [];
-  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: (l) => lines.push(l), settings, storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: (l) => lines.push(l), settings, storage });
   try {
     await settle();
     assert.deepEqual(settings.get().moderation.blockedAuthors, ["@renovado"]);
@@ -394,7 +393,7 @@ test("the controller's log lines carry no chat text, authors, names or the bot's
       chat_reply: "Gracias Rulo, subimos las olas.",
     },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], roundSeconds: 30, maxPerHour: 20, weather: false, log: (l) => lines.push(l), mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], weather: false, log: (l) => lines.push(l), mode: "development" });
   try {
     chat.post("@rulo_playa", "más olas porfa, para la abuela Marta");
     chat.post("@sabrina.mdq", "hola desde Córdoba");
@@ -437,4 +436,175 @@ test("without YouTube the reply is not sent and its text is not logged (C3)", ()
   new PendingYouTubeChat((l) => lines.push(l)).send("Gracias Rulo, subimos las olas.");
   assert.equal(lines.length, 1);
   assert.ok(!lines[0].includes("Rulo"));
+});
+
+// A clock the test moves by hand: the pass and block timers run on it.
+function fakeClock(start: number) {
+  let now = start;
+  let id = 0;
+  const timers: { at: number; fn: () => void; id: number }[] = [];
+  return {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
+    clearTimeout: (h: unknown) => {
+      const i = timers.findIndex((t) => t.id === h);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    async advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = t.at;
+        t.fn();
+        await new Promise((r) => setImmediate(r));
+      }
+      now = end;
+      await new Promise((r) => setTimeout(r, 30));
+    },
+  };
+}
+const MIN = 60_000;
+const sheetFor = (music: { genre: string; vibe: string }, title: string) => ({ title, genre: music.genre, vibe: music.vibe });
+
+async function blockWorld(port: number, compose: (music: any, options: any) => Promise<any>) {
+  const chat = new SimulatedChat();
+  const clock = fakeClock(Date.now());
+  const calls: { music: any; options: any }[] = [];
+  const composer = {
+    compose: (music: any, _hint: unknown, options: any) => {
+      calls.push({ music: { ...music }, options });
+      return compose(music, options);
+    },
+    history: () => [],
+  };
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, weather: false, log: () => {}, clock, composer });
+  const scene = await listen(port);
+  await settle();
+  return { chat, clock, calls, controller, scene };
+}
+
+test("blocks: the vote closes 5 min before the end, the next track is composed then and starts at the boundary with no gap (C5)", async () => {
+  const w = await blockWorld(PORTS[5], async (music, options) => ({ sheet: sheetFor(music, `${options.claude === false ? "gen" : "claude"} ${music.genre}`), source: options.claude === false ? "procedural" : "claude", durationMs: 1 }));
+  try {
+    const { chat, clock, calls, controller, scene } = w;
+    const before = controller.runner.music.genre;
+    for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+    await clock.advance(25 * MIN - 1000);
+    assert.equal(controller.runner.music.genre, before, "the music holds while the block plays");
+    assert.ok(!calls.some((c) => c.music.genre === "jazz"));
+    assert.equal(controller.block().closed, false);
+
+    await clock.advance(1000); // the vote closes
+    assert.equal(controller.block().closed, true);
+    const ahead = calls.filter((c) => c.music.genre === "jazz");
+    assert.equal(ahead.length, 1, "the next block's first track is composed at the close");
+    assert.equal(ahead[0].options.claude, true); // a voted block: no chat-window guard
+    assert.equal(controller.runner.music.genre, before);
+    assert.ok(!scene.messages.some((m) => m.type === "track_sheet" && m.sheet.genre === "jazz"));
+
+    const at = scene.messages.length;
+    await clock.advance(5 * MIN); // the boundary
+    const after = scene.messages.slice(at);
+    const round = after.findIndex((m) => m.type === "round" && m.music.genre === "jazz");
+    const sheet = after.findIndex((m) => m.type === "track_sheet" && m.sheet.title === "claude jazz");
+    assert.ok(round >= 0 && sheet > round, "the new music and its ready sheet go out together");
+    assert.equal(calls.filter((c) => c.music.genre === "jazz").length, 1, "nothing composed at the boundary: it was ready");
+    assert.equal(controller.runner.music.genre, "jazz");
+    // The next block started at the boundary.
+    const b = controller.block();
+    assert.equal(b.number, 2);
+    assert.equal(b.endsAt - b.startedAt, 30 * MIN);
+    assert.ok(after.some((m) => m.type === "block" && m.endsAt === b.endsAt));
+    // Votes after the close count for the block after: the next close decides them.
+    chat.post("@d", "pongan reggae");
+    chat.post("@e", "reggae");
+    await clock.advance(25 * MIN);
+    assert.equal(calls.filter((c) => c.music.genre === "reggae").length, 1);
+  } finally {
+    w.controller.close();
+  }
+});
+
+test("blocks: a composer still busy at the boundary gives way to the generator's sheet, and its late sheet is dropped (C5)", async () => {
+  let finish: (v: any) => void = () => {};
+  const w = await blockWorld(PORTS[6], (music, options) =>
+    options.claude === false || music.genre !== "jazz"
+      ? Promise.resolve({ sheet: sheetFor(music, `gen ${music.genre}`), source: "procedural", durationMs: 0 })
+      : new Promise((r) => (finish = () => r({ sheet: sheetFor(music, "late jazz"), source: "claude", durationMs: 600_000 }))),
+  );
+  try {
+    const { chat, clock, controller, scene } = w;
+    for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+    await clock.advance(30 * MIN);
+    assert.equal(controller.runner.music.genre, "jazz");
+    const sheets = scene.messages.filter((m) => m.type === "track_sheet" && m.sheet.genre === "jazz");
+    assert.deepEqual(sheets.map((m) => m.sheet.title), ["gen jazz"]);
+    finish(null);
+    await settle();
+    assert.ok(!scene.messages.some((m) => m.type === "track_sheet" && m.sheet.title === "late jazz"));
+  } finally {
+    w.controller.close();
+  }
+});
+
+test("blocks: passes run every passMinutes and tell the scene when the next one is (C5)", async () => {
+  const w = await blockWorld(PORTS[7], async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
+  try {
+    const { chat, clock, controller, scene } = w;
+    const reports: any[] = [];
+    controller.on("report", (r) => reports.push(r));
+    chat.post("@a", "más olas");
+    await clock.advance(5 * MIN);
+    assert.equal(reports.length, 1);
+    assert.equal(reports[0].kind, "pass");
+    assert.equal(controller.runner.scene.waves, 0.8);
+    assert.equal(scene.messages.filter((m) => m.type === "next_pass").at(-1).seconds, 300);
+    assert.equal(controller.nextAt(), clock.now() + 5 * MIN);
+    // Production has no "end the block now".
+    assert.throws(() => controller.endBlockNow(), /development only/);
+  } finally {
+    w.controller.close();
+  }
+});
+
+test("blocks: new block and close lengths apply from the next block, and a new pass interval from the next pass (C6)", async () => {
+  const w = await blockWorld(PORTS[5], async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
+  try {
+    const { clock, controller, scene } = w;
+    const first = controller.block();
+    controller.store.update({ blocks: { blockMinutes: 60, closeMinutes: 10, passMinutes: 2 } });
+    await settle();
+    assert.equal(controller.block().endsAt, first.endsAt, "the block on air keeps its length");
+    assert.equal(controller.block().blockMinutes, 60);
+    assert.equal(controller.nextAt(), first.startedAt + 2 * MIN, "the next pass comes 2 min after the last");
+    assert.equal(scene.messages.filter((m) => m.type === "next_pass").at(-1).seconds, 120);
+    await clock.advance(30 * MIN);
+    const next = controller.block();
+    assert.equal(next.number, 2);
+    assert.equal(next.endsAt - next.startedAt, 60 * MIN);
+    assert.equal(next.endsAt - next.closesAt, 10 * MIN);
+    // An invalid change is refused and nothing moves.
+    assert.throws(() => controller.configure({ closeMinutes: 60 }), /closeMinutes/);
+    assert.equal(controller.block().closeMinutes, 10);
+  } finally {
+    w.controller.close();
+  }
+});
+
+test("blocks: with Claude off the scene runs on its own, so nothing is composed or sent for the block's vote (C5)", async () => {
+  const w = await blockWorld(PORTS[6], async (music) => ({ sheet: sheetFor(music, `t ${music.genre}`), source: "procedural", durationMs: 0 }));
+  try {
+    const { chat, clock, calls, controller, scene } = w;
+    controller.store.update({ brain: { enabled: false } });
+    for (const a of ["@a", "@b", "@c"]) chat.post(a, "pongan jazz");
+    await clock.advance(30 * MIN);
+    assert.ok(!calls.some((c) => c.music.genre === "jazz"));
+    assert.ok(!scene.messages.some((m) => m.type === "track_sheet" && m.sheet.genre === "jazz"));
+    assert.equal(controller.block().number, 2);
+  } finally {
+    w.controller.close();
+  }
 });

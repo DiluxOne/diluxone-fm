@@ -25,16 +25,16 @@ const sceneState = (over = {}) => ({
 
 async function open({ routes = {}, state = {} } = {}) {
   const p = openSimulator({ scripts: ["ui.js", "api.js", "traffic.js", "lab.js"], routes: {
-    "POST /api/dev": { ok: true }, "POST /api/messages": { ok: true }, "POST /api/round-now": { ok: true }, "POST /api/brain-down": { ok: true }, "POST /api/reset": { ok: true },
+    "POST /api/dev": { ok: true }, "POST /api/messages": { ok: true }, "POST /api/round-now": { ok: true }, "POST /api/block-now": { ok: true }, "POST /api/brain-down": { ok: true }, "POST /api/reset": { ok: true },
     "POST /api/weather": { ok: true }, "POST /api/visit": (u, i, body) => ({ visit: { kind: body.kind, name: body.name }, line: { waiting: [] } }), ...routes } });
   const handlers = {};
   let labOn = true;
   const app = {
-    state: { config: CONFIG, brain: { on: true }, pace: { seconds: 60 }, running: false, nextAt: Date.now() + 30_000, lastReport: null, sceneState: sceneState(), weather: null, ...state },
+    state: { config: CONFIG, brain: { on: true }, block: { number: 2, passMinutes: 5 }, running: false, nextAt: Date.now() + 30_000, lastReport: null, sceneState: sceneState(), weather: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
     isLab: () => labOn,
     sceneUrl: (embed) => `http://localhost:8081/?embed=${embed}`,
-    paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
+    blockLine: (x) => (x ? `Bloque ${x.number} · una pasada cada ${x.passMinutes} min` : ""),
     brainLine: (b) => (b && b.on ? "Claude prendido" : "Claude apagado"),
   };
   p.window.FMLab.init(app);
@@ -294,6 +294,8 @@ test("Barra de estado: round now, Claude down, and the two-step reset", async ()
   const p = await open();
   p.click(p.$("round-now"));
   assert.equal(p.sent("POST", "/api/round-now").length, 1);
+  p.click(p.$("block-now"));
+  assert.equal(p.sent("POST", "/api/block-now").length, 1);
   p.click(p.$("brain-down"));
   assert.deepEqual(p.sent("POST", "/api/brain-down")[0].body, { down: true });
   p.app.state.brainDown = true;
@@ -318,12 +320,12 @@ test("Barra de estado: round, countdown, pace, brain and autopilot badges follow
   const p = await open({ state: { lastReport: { round: 12, mode: "autopilot" }, brain: { on: false }, sceneState: sceneState({ mode: undefined }) } });
   p.handlers.report();
   const status = p.text("lab-status");
-  assert.match(status, /Ronda 12 · próxima ronda en/);
-  assert.equal(p.text("lab-pace"), "cada 60 s");
+  assert.match(status, /Pasada 12 · próxima pasada en/);
+  assert.equal(p.text("lab-pace"), "Bloque 2 · una pasada cada 5 min");
   assert.match(p.text("lab-badges"), /Claude apagado/);
   assert.match(p.text("lab-badges"), /Autopiloto: Estelita de siesta/);
   p.app.state.running = true;
-  p.handlers.pace();
+  p.handlers.block();
   assert.match(p.text("lab-status"), /Claude está decidiendo…/);
   p.setLab(false);
   p.app.state.running = false;
@@ -400,5 +402,5 @@ test("Escena: shown only while the Laboratorio is on screen", async () => {
   lab.show(false);
   p.app.state.sceneState = null;
   p.handlers.scene(); // without a scene snapshot only the bar is drawn
-  assert.match(p.text("lab-status"), /próxima ronda/);
+  assert.match(p.text("lab-status"), /próxima pasada/);
 });

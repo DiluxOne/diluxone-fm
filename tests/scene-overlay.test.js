@@ -18,14 +18,14 @@ function overlayWorld() {
   return { overlay: ctx.FM.overlay.create(doc), doc, timers, frames, FM: ctx.FM };
 }
 
-test("overlay: a round line shows on the strip with the countdown to the next round, and goes away when cleared", () => {
+test("overlay: a pass line shows on the strip with the countdown to the music change, and goes away when cleared", () => {
   const { overlay, doc } = overlayWorld();
   const now = Date.now();
-  overlay.nextRound(now + 125_000);
+  overlay.block(now + 125_000);
   overlay.round("Ronda 7 · ganaron las olas");
   overlay.update(now + 1, []);
   assert.equal(doc.nodes["strip-text"].textContent, "Ronda 7 · ganaron las olas");
-  assert.match(doc.nodes["strip-extra"].textContent, /^próxima ronda en 2:0\d$/);
+  assert.match(doc.nodes["strip-extra"].textContent, /^la música cambia en 2:0\d$/);
   assert.ok(doc.nodes.strip.classList.contains("on"));
   assert.ok(doc.nodes.strip.classList.contains("round"));
   overlay.screen("");

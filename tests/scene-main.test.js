@@ -42,7 +42,7 @@ test("at start it fits the stage, plays its own track, follows the autopilot and
   assert.equal(mainSandbox({ search: "?ws=ws://example.test:9" }).link.url, "ws://example.test:9");
 });
 
-test("a round applies its scene and music, shows its line and the countdown", () => {
+test("a round applies its scene and music and shows its line", () => {
   const s = mainSandbox();
   s.link.onConnection(true);
   s.clear();
@@ -54,7 +54,6 @@ test("a round applies its scene and music, shows its line and the countdown", ()
   assert.equal(s.stage.bpm, "96");
   assert.deepEqual(plain(s.named("music.set")), [[ROUND.music]]);
   assert.deepEqual(s.named("overlay.round"), [["Ganó la cumbia"]]);
-  assert.deepEqual(s.named("overlay.nextRound"), [[s.time.now + s.FM.catalog.ROUND_SECONDS * 1000]]);
   // A new genre plays at once: without the controller's composer, a track of our own.
   assert.equal(s.stage.track, "3");
   assert.equal(s.named("music.playSheet").length, 1);
@@ -108,7 +107,9 @@ test("greetings, strip messages, weather, interactions and the countdown go wher
   const items = [{ author: "@ana", text: "hola" }];
   s.link.onMessage({ type: "greetings", items });
   s.link.onMessage({ type: "messages", items: [{ id: "ai", text: "x" }] });
-  s.link.onMessage({ type: "next_round", seconds: 30 });
+  s.link.onMessage({ type: "next_pass", seconds: 30 });
+  s.link.onMessage({ type: "block", endsAt: s.time.now + 600_000, closesAt: s.time.now + 300_000 });
+  assert.equal(s.stage.nextPass, "30");
   const weather = { type: "weather", description: "nublado" };
   s.link.onMessage(weather);
   assert.equal(s.stage.weather, "nublado");
@@ -119,7 +120,7 @@ test("greetings, strip messages, weather, interactions and the countdown go wher
   assert.equal(s.stage.visit, "greet:Ana");
   assert.deepEqual(s.named("overlay.greetings"), [[items]]);
   assert.deepEqual(s.named("overlay.messages"), [[[{ id: "ai", text: "x" }]]]);
-  assert.deepEqual(s.named("overlay.nextRound"), [[s.time.now + 30000]]);
+  assert.deepEqual(s.named("overlay.block"), [[s.time.now + 600_000]]);
   assert.equal(s.named("overlay.weather").length, 2);
   assert.equal(s.named("skyWeather.set").length, 2);
   assert.deepEqual(s.named("life.interaction"), [[{ type: "interaction", kind: "greet", name: "Ana" }]]);

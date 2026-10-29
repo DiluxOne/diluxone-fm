@@ -1,0 +1,72 @@
+// The chat's vote, live (controller/block.ts): a small panel at the bottom left, above the strip, with a row per
+// parameter that has votes. Each row says what is on air now and has one bar per value asked for, with how many
+// people asked. Counts and labels only, never a handle; every text goes in with textContent. It shows while there
+// are votes, and the overlay fades it out while it would cover Estelita (scene/overlay.js).
+(function (root) {
+  const FM = (root.FM = root.FM || {});
+  const FIELD_LABELS = { "music.genre": "Música", "music.vibe": "Onda", "music.bpm": "Ritmo", "scene.waves": "Olas", "scene.estelita": "Estelita" };
+
+  function create(doc, node) {
+    let closesAt = 0;
+    let endsAt = 0;
+    let head = null;
+
+    function el(tag, className, text) {
+      const n = doc.createElement(tag);
+      if (className) n.className = className;
+      if (text !== undefined) n.textContent = text;
+      return n;
+    }
+    function clock(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+    function headline(now) {
+      if (now < closesAt) return `Votación · la música cambia en ${clock(endsAt - now)}`;
+      return `Votación cerrada · la música cambia en ${clock(endsAt - now)}`;
+    }
+
+    return {
+      // A `vote` message, already validated (scene/messages.js).
+      render(m) {
+        closesAt = m.closesAt;
+        endsAt = m.endsAt;
+        const rows = m.fields.filter((f) => f.values.length);
+        node.replaceChildren();
+        if (!rows.length) {
+          node.classList.remove("on");
+          head = null;
+          return;
+        }
+        head = el("div", "vote-head", headline(Date.now()));
+        node.append(head);
+        for (const f of rows) {
+          const row = el("div", "vote-row");
+          const title = el("div", "vote-title");
+          title.append(el("span", "vote-field", FIELD_LABELS[f.field] || f.field), el("span", "vote-now", `ahora: ${f.onAir.label}`));
+          row.append(title);
+          for (const v of f.values) {
+            const bar = el("div", "vote-bar");
+            const fill = el("i", "vote-fill");
+            fill.style.width = `${Math.round(v.share * 100)}%`;
+            bar.append(fill, el("span", "vote-label", v.label), el("b", "vote-count", String(v.votes)));
+            row.append(bar);
+          }
+          node.append(row);
+        }
+        node.classList.add("on");
+      },
+      tick(now) {
+        if (head) {
+          const text = headline(now);
+          if (head.textContent !== text) head.textContent = text;
+        }
+      },
+      visible() {
+        return node.classList.contains("on");
+      },
+    };
+  }
+
+  FM.vote = { create, FIELD_LABELS };
+})(typeof self !== "undefined" ? self : this);

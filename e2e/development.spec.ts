@@ -70,12 +70,13 @@ test("a round with chat messages leaves no chat text, author or reply in the con
 test("brain down by hand: three failures hand over to the autopilot and back", async () => {
   await stack.post("/api/brain-down", { down: true });
   for (let i = 0; i < 3; i++) {
-    await stack.chat([{ author: `@t${i}`, text: "más olas" }]);
+    // Something the classifier cannot read, so the pass calls Claude.
+    await stack.chat([{ author: `@t${i}`, text: "me encanta ver el mar desde acá" }]);
     expect((await stack.round()).errors).toEqual(["simulated failure"]);
   }
   await expect(stage()).toHaveAttribute("data-mode", "autopilot");
   await stack.post("/api/brain-down", { down: false });
-  await stack.chat([{ author: "@t9", text: "que duerma estelita" }]);
+  await stack.chat([{ author: "@t9", text: "que duerma estelita" }, { author: "@t8", text: "¿qué puedo pedir?" }]);
   await stack.round();
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 });
@@ -87,13 +88,16 @@ test("a visit by hand plays on the beach", async () => {
 });
 
 test("a fresh stream clears the chat, the rounds and the scene's round line, and keeps the settings", async () => {
-  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 } });
+  await stack.post("/api/settings", { rounds: { repliesPerDay: 123 }, blocks: { blockMinutes: 90, closeMinutes: 10 } });
   const res = await stack.post("/api/reset");
   expect(res.status).toBe(200);
   const hello = await stack.hello();
   expect(hello.history).toEqual([]);
   expect(hello.reports).toEqual([]);
   expect(hello.settings.rounds.repliesPerDay).toBe(123);
+  // The block settings saved in Administración survive the fresh stream, and its first block uses them (C6).
+  expect(hello.settings.blocks).toEqual({ blockMinutes: 90, passMinutes: 30, closeMinutes: 10 });
+  expect(hello.block.endsAt - hello.block.startedAt).toBe(90 * 60_000);
   await expect(stage()).toHaveAttribute("data-round", "");
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 
@@ -102,11 +106,13 @@ test("a fresh stream clears the chat, the rounds and the scene's round line, and
   expect((await stack.round()).round).toBe(1);
 });
 
-test("Laboratorio's round-now button runs a round", async () => {
+test("Laboratorio's pass-now and block-now buttons run a pass and end the block", async () => {
   await stack.chat([{ author: "@boton", text: "pongan cumbia" }]);
   const before = (await stack.hello()).reports.length;
-  await page.getByRole("button", { name: "Ronda ahora" }).click();
+  await page.getByRole("button", { name: "Pasada ahora" }).click();
   await until(async () => (await stack.hello()).reports.length > before, 20_000);
+  // The music waits for the block's end.
+  await page.getByRole("button", { name: "Fin de bloque ahora" }).click();
   if (!REAL_BRAIN) await expect(stage()).toHaveAttribute("data-genre", "cumbia");
 });
 
@@ -146,7 +152,9 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     await expect(stage()).toHaveAttribute("data-weather", preset.description, { timeout: 2_000 });
     await expect(stage()).toHaveAttribute("data-weather-forced", "true");
     if (typeof preset.hour === "number") continue; // a night preset: nothing to sample against the noon sun
-    // A simulation eases in over a second or two; the palette fade of the clock change is long done.
+    // A simulation eases in over a second or two; the palette fade of the clock change is long done. The scene
+    // goes back into view first: clicking a preset can scroll it off, and Chromium stops painting an unseen frame.
+    await page.locator("#lab-scene").scrollIntoViewIfNeeded();
     await page.waitForTimeout(4_000);
     const [sun, sky] = await pixels([SUN, SKY]);
     if (id === "dia_soleado") {
