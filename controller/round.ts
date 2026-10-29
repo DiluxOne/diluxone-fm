@@ -8,8 +8,8 @@ import weatherModel from "../scene/weather-model.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
-import { summarize, type Request } from "./audience.ts";
-import { BlockTally, voteMessage, type VoteMessage } from "./block.ts";
+import { groupKey, summarize, type Request } from "./audience.ts";
+import { BlockTally, blockVote, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -72,6 +72,7 @@ export type SceneMessage =
 
 export type RoundReport = {
   at: number;
+  kind?: "pass"; // a pass of a block (controller/block.ts); without it, a whole round
   round?: number;
   skipped?: "no-requests" | "hourly-cap" | "brain-off" | "running";
   accepted: ChatMessage[];
@@ -267,26 +268,8 @@ export class RoundRunner extends EventEmitter {
 
   async #run(): Promise<RoundReport> {
     const now = this.#now();
-    const batch = this.#queue.splice(0);
     const policy = this.#policy();
-    const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
-
-    // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
-    // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
-    const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = filterMessages(greeting, blocked, policy.blockedWords);
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
-    const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
-    const struck = this.#strike(dropped, now);
-    for (const d of dropped) {
-      if (!SECURITY_REASONS.has(d.reason)) continue;
-      this.#deps.recordSecurityEvent?.({ at: now, reason: d.reason, author: d.message.author, excerpt: d.message.text.slice(0, SECURITY_EXCERPT_MAX) });
-    }
-    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
-    if (greetingsShown) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
-
+    const { base, accepted, requests } = this.#intake(now, policy);
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
@@ -420,6 +403,181 @@ export class RoundRunner extends EventEmitter {
       interactions: visits.kept,
       visits: { tier, requesters: visitors, planned },
     });
+  }
+
+  // What came in since the last round or pass: greetings to the screen, the filter, strikes and security events.
+  #intake(now: number, policy: RoundPolicy) {
+    const batch = this.#queue.splice(0);
+    const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
+
+    // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
+    // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
+    const greeting = batch.filter((m) => isGreeting(m.text));
+    const greet = filterMessages(greeting, blocked, policy.blockedWords);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
+    const accepted = requests.accepted;
+    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    const struck = this.#strike(dropped, now);
+    for (const d of dropped) {
+      if (!SECURITY_REASONS.has(d.reason)) continue;
+      this.#deps.recordSecurityEvent?.({ at: now, reason: d.reason, author: d.message.author, excerpt: d.message.text.slice(0, SECURITY_EXCERPT_MAX) });
+    }
+    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (greetingsShown) this.#showOnScreen(greet.accepted);
+    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
+    return { base, accepted, requests };
+  }
+
+  // A pass (every few minutes, controller/block.ts): the brain resolves only what the classifier could not read
+  // since the last one, the waves' and Estelita's votes apply, the screen gets its summary and the bot replies once.
+  // The music is not touched: it changes only when a block ends.
+  async runPass(): Promise<RoundReport> {
+    if (this.#running) return this.#report({ kind: "pass", accepted: [], dropped: [], greetings: [], skipped: "running" });
+    this.#running = true;
+    try {
+      return await this.#pass();
+    } finally {
+      this.#running = false;
+      // The waves' and Estelita's bars start over each pass.
+      this.tally.reset("scene");
+      this.emit("vote");
+    }
+  }
+
+  async #pass(): Promise<RoundReport> {
+    const now = this.#now();
+    const policy = this.#policy();
+    const intake = this.#intake(now, policy);
+    const { accepted, requests } = intake;
+    const base = { kind: "pass" as const, ...intake.base };
+    if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
+
+    if (this.mode === "autopilot") this.scene = autopilotState(now).scene;
+    const pass = ++this.#round;
+    const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
+    const started = performance.now();
+    const asks = accepted.map((m) => readAsk(m).ask);
+    const summary = summarize(accepted, this.#deps.hints !== false);
+    const items = summary.messages.map((m, id) => ({ id, ...m }));
+    const toBrain = unclear(items);
+    const asksQuestion = items.some((m) => m.reading?.includes("question"));
+    const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };
+    // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
+    // always the real one: only the reply says so).
+    const realTime = tally(asks)["scene.time_of_day"];
+    const counted = () => ({ ...this.tally.counts("scene"), ...(realTime && { "scene.time_of_day": realTime }) });
+    let outcome = decide(counted(), start, "scene");
+    const picks = visitsOf(asks);
+    const decideMs = Math.round((performance.now() - started) * 10) / 10;
+    const requesters = requestersOf(accepted);
+    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
+    const tier = tierFor(visitors);
+    const input = {
+      pass,
+      argentina_time: clock.hhmm(clock.now(now)),
+      current_state: {
+        scene: this.scene,
+        music: this.music,
+        current_track: this.track.title,
+        real_time: true,
+        period: weatherModel.periodAt(clock.argentinaHour(clock.now(now)), weatherNow),
+        ...(weatherNow && { weather: { description: weatherNow.description, temperature: weatherNow.temperature } }),
+      },
+      audience: { ...summary.audience, messages: accepted.length + requests.dropped.length },
+      decided: { ...describe(outcome, { tier, requesters: visitors, names: picks.map((p) => p.name), ...this.visits() }), block: blockVote(this.tally) },
+      // Only what the classifier could not read since the last pass (and the questions), deduplicated, at most 50.
+      messages: toBrain.map(({ id, text, authors, sample_authors, reading }) => ({ id, text, authors, sample_authors, ...(reading && { reading }) })),
+      on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
+    };
+
+    // Nothing unread and no question: no call; the code writes the summary and the reply. Claude off: no call either.
+    const result: BrainResult | null = policy.brainOn && toBrain.length ? await this.#ask(input) : null;
+    const spent = { round: pass, input, decideMs, ...(result && { brainMs: result.durationMs }), ...(result?.usage && { usage: result.usage }), ...(result?.ok && result.normalized && { normalized: result.normalized }) };
+    const errors: string[] = [];
+    let texts: Pick<Decision, "screen" | "chat_reply" | "on_screen"> | null = null;
+    let resolved: Interaction[] = [];
+    let uncovered: Uncovered[] = [];
+    let brainResolved: BrainAnswer["resolved"] = [];
+    let rejected = false;
+    if (result?.ok) {
+      const brain = result.decision as BrainAnswer;
+      brainResolved = brain.resolved || [];
+      // What the brain read joins the live count: one vote per author of each item, as if the classifier had read it.
+      if (brainResolved.length && this.#addResolved(items, accepted, brainResolved)) {
+        outcome = decide(counted(), start, "scene");
+        this.emit("vote");
+      }
+      resolved = visitsResolved(items, brainResolved);
+      uncovered = uncoveredOf(items, brainResolved);
+      texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.on_screen && { on_screen: brain.on_screen }) };
+    } else if (result) errors.push(result.error);
+
+    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally) };
+    let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
+    if (!check.ok && texts) {
+      errors.push(...check.errors);
+      rejected = true;
+      check = validateDecision({ ...outcome.decision, ...template }, context);
+    }
+    if (!check.ok) return this.#fail({ ...base, ...spent, rejected: true }, [...errors, ...check.errors], false);
+    const decision = check.decision;
+    const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
+    if (withheldReply) decision.chat_reply = template.chat_reply;
+    const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
+    if (replyDropped) decision.chat_reply = template.chat_reply;
+    if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
+    // Claude off: the count still applies, quietly (no reply, no viewer message on screen).
+    if (!policy.brainOn) {
+      decision.chat_reply = null;
+      delete decision.on_screen;
+    }
+    this.#apply(decision);
+    const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
+    if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
+    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
+    const planned = this.#visits.plan(requesters, tier, visits.kept);
+    if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
+    this.playInteraction();
+    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    if (result?.ok && !rejected) this.#health.success();
+    else if (result) this.#health.failure(!result.ok && result.usageLimit);
+    this.refreshStatus();
+
+    return this.#report({
+      ...base,
+      ...spent,
+      ...(!policy.brainOn && { skipped: "brain-off" as const }),
+      decision,
+      decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: Boolean(result) },
+      ...(check.withheld && { withheld: check.withheld }),
+      ...(errors.length && { errors }),
+      ...(rejected && { rejected }),
+      ...(result && !result.ok && result.usageLimit && { usageLimit: true }),
+      ...(result && (!texts || rejected || withheldReply || replyDropped) ? { fallback: true } : {}),
+      ...(replyDropped && { replyDropped, normalized: [...(spent.normalized || []), `chat_reply dropped (${replyDropped})`] }),
+      ...(uncovered.length && { uncovered }),
+      readings: readingsOf(accepted, items, brainResolved),
+      shown: onScreen.kept,
+      interactions: visits.kept,
+      visits: { tier, requesters: visitors, planned },
+    });
+  }
+
+  // The brain's resolutions into the live count, for every author of each resolved item. True when it changed.
+  #addResolved(items: (Request & { id: number })[], accepted: ChatMessage[], resolutions: NonNullable<BrainAnswer["resolved"]>): boolean {
+    let changed = false;
+    const seen = new Set<number>();
+    for (const r of resolutions) {
+      const item = items.find((i) => i.id === r.id);
+      if (!item || seen.has(r.id)) continue;
+      seen.add(r.id);
+      const values = resolvedValues(r);
+      if (!Object.keys(values).length) continue;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, text: m.text, values }) || changed;
+    }
+    return changed;
   }
 
   // The brain, with a time limit: past it the round goes on with the template reply.

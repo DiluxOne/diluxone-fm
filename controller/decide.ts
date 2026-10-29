@@ -111,7 +111,9 @@ const current = (field: Field, s: State): string => {
   return String((s[group] as Record<string, unknown>)[key]);
 };
 
-export function decide(t: Tally, s: State): Outcome {
+// `group`: only the music's fields (a block's close) or only the scene's (a pass); all of them when left out.
+export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
+  const fields = group ? FIELDS.filter((f) => f.startsWith(`${group}.`)) : FIELDS;
   const ties: Tie[] = [];
   const held: Held[] = [];
   const realTime: RealTime[] = [];
@@ -120,7 +122,7 @@ export function decide(t: Tally, s: State): Outcome {
   const winners: Count[] = [];
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
-  for (const field of FIELDS) {
+  for (const field of fields) {
     const list = t[field];
     if (!list?.length) continue;
     const [first, second] = list;
@@ -179,7 +181,7 @@ export function decide(t: Tally, s: State): Outcome {
   // Real time and real weather, whatever was asked: a storm brings big waves even if nobody asked.
   scene.time_of_day = "auto";
   scene.waves = weatherModel.clampWaves(scene.waves, s.weather ?? null);
-  const groups: Group[] = FIELDS.flatMap((field) => (t[field] || []).map((c) => ({ field, c })))
+  const groups: Group[] = fields.flatMap((field) => (t[field] || []).map((c) => ({ field, c })))
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
     .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.includes(c) }));
@@ -207,11 +209,11 @@ export function unclear(items: Request[]): Request[] {
 // ---- what the brain adds (schema/brain.schema.json) ----------------------------------------------------
 
 export type Item = Request & { id: number };
-type Resolution = { id: number; genre?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
+export type Resolution = { id: number; genre?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
 export type BrainAnswer = { resolved?: Resolution[]; screen: string; chat_reply: string | null; track_title?: string; on_screen?: Decision["on_screen"] };
 export type Uncovered = { kind: string; name: string; mapped_to: string | null; votes: number; example: string };
 
-const RESOLVED_FIELDS: [keyof Resolution, Field][] = [["genre", "music.genre"], ["vibe", "music.vibe"], ["bpm", "music.bpm"], ["waves", "scene.waves"], ["estelita", "scene.estelita"], ["time_of_day", "scene.time_of_day"]];
+export const RESOLVED_FIELDS: [keyof Resolution, Field][] = [["genre", "music.genre"], ["vibe", "music.vibe"], ["bpm", "music.bpm"], ["waves", "scene.waves"], ["estelita", "scene.estelita"], ["time_of_day", "scene.time_of_day"]];
 
 // The count with the brain's resolutions added: each resolved item brings the votes of everyone who sent it.
 // Only items that were sent to it count, and only once.

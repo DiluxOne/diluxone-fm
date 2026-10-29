@@ -6,7 +6,7 @@
 // The scene shows the count as it goes (a throttled `vote` message: counts and labels only, never authors).
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
-import { label, type Ask, type Count, type Field, type Tally } from "./decide.ts";
+import { label, RESOLVED_FIELDS, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
 import type { Music, Scene } from "./validation.ts";
 
 export const MUSIC_FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm"];
@@ -77,6 +77,57 @@ export class BlockTally {
   reset(group: FieldGroup): void {
     for (const field of group === "music" ? MUSIC_FIELDS : SCENE_FIELDS) this.#votes.delete(field);
   }
+}
+
+// ---- what a pass adds --------------------------------------------------------------------------------------
+
+// The values of a brain resolution the live count takes (never the time of day: it is always the real one).
+export function resolvedValues(r: Resolution): Partial<Record<Field, string>> {
+  const out: Partial<Record<Field, string>> = {};
+  for (const [key, field] of RESOLVED_FIELDS) if (typeof r[key] === "string" && field !== "scene.time_of_day") out[field] = r[key] as string;
+  return out;
+}
+
+const LEADERS_KEPT = 3;
+// The block's music vote so far, as the brain reads it (labels and counts only).
+export function blockVote(t: BlockTally) {
+  const counts = t.counts("music");
+  return {
+    voters: t.voters("music"),
+    leading: MUSIC_FIELDS.flatMap((field) => (counts[field] || []).slice(0, LEADERS_KEPT).map((c) => ({ field, what: valueLabel(field, c.value), votes: c.votes }))),
+  };
+}
+
+// The most asked value of each parameter, the most voted first.
+function leaders(t: BlockTally): { field: Field; label: string; votes: number }[] {
+  const counts = t.counts();
+  return VOTE_FIELDS.flatMap((field) => {
+    const [first] = counts[field] || [];
+    return first ? [{ field, label: valueLabel(field, first.value), votes: first.votes }] : [];
+  }).sort((a, b) => b.votes - a.votes);
+}
+
+export const SCREEN_LINE_MAX = 60;
+// The pass's line on screen when the brain writes none: what the chat is asking for.
+export function passScreen(t: BlockTally, o: Outcome): string {
+  const asked = leaders(t).map((l) => l.label);
+  for (const c of o.changes) if (!asked.includes(label(c.field, c.value))) asked.push(label(c.field, c.value));
+  for (let n = Math.min(3, asked.length); n > 0; n--) {
+    const list = asked.slice(0, n);
+    const line = `El chat pide ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
+    if (line.length <= SCREEN_LINE_MAX) return line;
+  }
+  return "";
+}
+
+// The pass's reply when the brain writes none: today's template, and how the block's music vote goes.
+export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally): string | null {
+  const base = templateReply(o, visits, audience, asked);
+  const [genre] = t.counts("music")["music.genre"] || [];
+  const lead = genre ? `La música se vota por bloque: va ganando ${valueLabel("music.genre", genre.value)}.` : "";
+  if (!lead) return base;
+  if (!base) return lead;
+  return `${base} ${lead}`.length <= 200 ? `${base} ${lead}` : base;
 }
 
 // ---- what the scene shows --------------------------------------------------------------------------------

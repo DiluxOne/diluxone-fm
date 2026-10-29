@@ -160,9 +160,12 @@ export class UsageLog {
     if (report.skipped === "hourly-cap") day.skippedCap++;
     if (report.round !== undefined && !report.skipped) {
       day.rounds++;
-      day.brainCalls++;
-      if (report.errors?.length) day.brainErrors++;
-      day.brainMs += num(report.brainMs);
+      // A pass with nothing unread makes no call (controller/block.ts).
+      if (report.brainMs !== undefined) {
+        day.brainCalls++;
+        if (report.errors?.length) day.brainErrors++;
+        day.brainMs += num(report.brainMs);
+      }
     }
     const names = [...(report.interactions || []).map((i) => i.name), ...report.accepted.map((m) => m.author)];
     for (const g of report.decision?.groups || []) {

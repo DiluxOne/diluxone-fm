@@ -16,6 +16,9 @@ export type Summary = { audience: { authors: number; messages: number }; message
 const QUESTION = /^(que|como|cual|cuales|cuando|donde|quien|por que|what|how|which|when|where|who|why|qual|quais|onde|quando)\b/;
 
 // "más olas!!", "MAS OLAS" and "más olaaas" share a key.
+export function groupKey(text: string): string {
+  return key(text) || text;
+}
 function key(text: string): string {
   return normalize(text)
     .replace(/[^\p{L}\p{N}\s]/gu, " ")

@@ -195,3 +195,97 @@ test("controller: a valid message reaches the scene as a `vote` within a second,
     controller.close();
   }
 });
+
+// ---- C2: a pass sends the brain only what the classifier could not read ----------------------------------
+
+test("pass: only the unread messages since the last pass reach the brain, deduplicated, and the clear ones are counted", async () => {
+  const { runner, inputs } = setup();
+  runner.receive(msg("@a", "pongan cumbia"));
+  runner.receive(msg("@b", "algo para mirar el atardecer con mate"));
+  runner.receive(msg("@c", "algo para mirar el atardecer con mate!!"));
+  const first = await runner.runPass();
+  assert.equal(first.kind, "pass");
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].pass, 1);
+  assert.equal(inputs[0].round, undefined);
+  assert.deepEqual(inputs[0].messages.map((m: any) => [m.text, m.authors]), [["algo para mirar el atardecer con mate", 2]]);
+  // The block's music vote goes as counts and labels.
+  assert.deepEqual(inputs[0].decided.block, { voters: 1, leading: [{ field: "music.genre", what: "cumbia", votes: 1 }] });
+
+  // The next pass sees only what came in after the first.
+  runner.receive(msg("@d", "me encanta ver el mar desde acá"));
+  await runner.runPass();
+  assert.equal(inputs.length, 2);
+  assert.deepEqual(inputs[1].messages.map((m: any) => m.text), ["me encanta ver el mar desde acá"]);
+  assert.equal(inputs[1].pass, 2);
+});
+
+test("pass: at most 50 items reach the brain however many unread messages came in", async () => {
+  const { runner, inputs } = setup();
+  for (let i = 0; i < 120; i++) runner.receive(msg(`@v${i}`, `mensaje raro numero ${i} sobre la playa`));
+  await runner.runPass();
+  assert.ok(inputs[0].messages.length <= 50);
+  assert.ok(inputs[0].messages.length > 0);
+});
+
+test("pass: nothing unread and no question means no brain call; nothing valid means no reply at all", async () => {
+  const { runner, inputs, replies, sent } = setup();
+  runner.receive(msg("@a", "más olas"));
+  runner.receive(msg("@b", "cumbia"));
+  const report = await runner.runPass();
+  assert.equal(inputs.length, 0);
+  assert.equal(report.brainMs, undefined);
+  assert.equal(report.skipped, undefined);
+  // The code writes the summary and the reply.
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "El chat pide cumbia y más olas");
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /La música se vota por bloque: va ganando cumbia/i);
+  runner.receive(msg("@x", "www.spam.com"));
+  const quiet = await runner.runPass();
+  assert.equal(quiet.skipped, "no-requests");
+  assert.equal(replies.length, 1);
+  assert.equal(inputs.length, 0);
+});
+
+test("pass: the brain's resolutions join the live count, one vote per author", async () => {
+  const { runner, inputs } = setup((input) => ({
+    ok: true,
+    durationMs: 5,
+    decision: { resolved: input.messages.map((m: any) => ({ id: m.id, genre: "jazz", estelita: "sleeping" })), screen: "Piden jazz", chat_reply: null },
+  }));
+  runner.receive(msg("@a", "algo para mirar el atardecer con mate"));
+  runner.receive(msg("@b", "algo para mirar el atardecer con mate"));
+  runner.receive(msg("@c", "cumbia"));
+  await runner.runPass();
+  assert.equal(inputs.length, 1);
+  const genre = runner.tally.counts("music")["music.genre"]!;
+  assert.deepEqual(genre.map((c) => [c.value, c.votes]), [["jazz", 2], ["cumbia", 1]]);
+  // Estelita's votes applied at the pass (and the scene's bars start over).
+  assert.equal(runner.scene.estelita, "sleeping");
+  assert.deepEqual(runner.tally.counts("scene"), {});
+});
+
+test("pass: a brain resolution with an unknown id or an hour of the day adds nothing", async () => {
+  const { runner } = setup((input) => ({
+    ok: true,
+    durationMs: 5,
+    decision: { resolved: [{ id: 99, genre: "jazz" }, { id: input.messages[0].id, time_of_day: "night" }, { id: input.messages[0].id, genre: "rock" }], screen: "Piden la noche", chat_reply: null },
+  }));
+  runner.receive(msg("@a", "algo para mirar el atardecer con mate"));
+  await runner.runPass();
+  assert.deepEqual(runner.tally.counts("music"), {});
+});
+
+test("pass: the daily summary counts a pass without a call as a pass, not a brain call", async () => {
+  const { UsageLog } = await import("../controller/usage.ts");
+  const usage = new UsageLog({ now: () => Date.parse("2026-10-24T20:00:00Z") });
+  const { runner } = setup();
+  runner.on("report", (r) => usage.record(r));
+  runner.receive(msg("@a", "más olas"));
+  await runner.runPass();
+  runner.receive(msg("@b", "me encanta ver el mar desde acá"));
+  await runner.runPass();
+  const day = usage.today();
+  assert.equal(day.rounds, 2);
+  assert.equal(day.brainCalls, 1);
+});
