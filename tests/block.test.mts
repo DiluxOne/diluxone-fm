@@ -289,3 +289,73 @@ test("pass: the daily summary counts a pass without a call as a pass, not a brai
   assert.equal(day.rounds, 2);
   assert.equal(day.brainCalls, 1);
 });
+
+// ---- C3: the pass's summary, the viewers' messages on screen and one reply ------------------------------------
+
+const KIND = "qué lindo día para estar en la playa con Estelita";
+test("pass: the screen gets the brain's summary and only the filtered, enabled-category viewer messages", async () => {
+  const { runner, sent, replies } = setup(() => ({
+    ok: true,
+    durationMs: 5,
+    decision: {
+      resolved: [],
+      screen: "El chat pide calma y olas",
+      chat_reply: "¡Gracias por pasar!",
+      on_screen: [
+        { author: "@ana", text: KIND, category: "kind" }, // her own words, an enabled category
+        { author: "@ana", text: "para mi vieja que cumple años", category: "dedication" }, // dedications are off
+        { author: "@spam", text: "pasen por la playa", category: "kind" }, // filtered before the pass: not in it
+      ],
+    },
+  }), { policy: () => ({ brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
+  runner.receive(msg("@ana", KIND));
+  runner.receive(msg("@beto", "me encanta ver el mar desde acá"));
+  runner.receive(msg("@spam", "pasen por la playa www.algo.com"));
+  const report = await runner.runPass();
+  assert.equal(report.errors, undefined, String(report.errors));
+  const round = sent.filter((m) => m.type === "round").at(-1)!;
+  assert.equal(round.screen, "El chat pide calma y olas");
+  assert.deepEqual(report.shown, [{ author: "@ana", text: KIND, category: "kind" }]);
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1)!.items, [{ author: "@ana", text: KIND }]);
+  assert.deepEqual(replies, ["¡Gracias por pasar!"]);
+});
+
+test("pass: a summary that fails validation falls back to the code's line, and the bot still writes once", async () => {
+  const { runner, sent, replies } = setup(() => ({ ok: true, durationMs: 5, decision: { resolved: [], screen: "x".repeat(200), chat_reply: "Mirá https://spam.com" } }));
+  runner.receive(msg("@a", "más olas"));
+  runner.receive(msg("@b", "me encanta ver el mar desde acá"));
+  const report = await runner.runPass();
+  assert.equal(report.fallback, true);
+  assert.equal(sent.filter((m) => m.type === "round").at(-1)!.screen, "El chat pide más olas");
+  assert.equal(replies.length, 1);
+  assert.ok(!replies[0].includes("http"));
+});
+
+test("pass: at most one reply a pass, and none past the daily cap", async () => {
+  const { createReplyLimiter } = await import("../controller/reply.ts");
+  const out: string[] = [];
+  const sink = { send: async (text: string) => void out.push(text) } as any;
+  let clock = Date.parse("2026-10-24T20:00:00Z");
+  const limited = createReplyLimiter(sink, () => 2, () => clock);
+  const replies = ["¡Qué lindo verlos por acá!", "Estelita mira el mar con ustedes.", "Sigue la tarde en Mar de Ajó.", "Gracias por la compañía."];
+  const { runner } = setup((input) => ({ ok: true, durationMs: 5, decision: { resolved: [], screen: "Piden cumbia", chat_reply: replies[input.pass - 1] } }), { reply: limited, now: () => clock });
+  for (let pass = 0; pass < 4; pass++) {
+    for (let i = 0; i < 5; i++) runner.receive(msg(`@p${pass}_${i}`, i % 2 ? "cumbia" : "me encanta ver el mar desde acá"));
+    const before = out.length;
+    await runner.runPass();
+    assert.ok(out.length - before <= 1, "one reply a pass at most");
+    clock += 5 * 60_000;
+  }
+  assert.equal(out.length, 2); // the daily cap
+});
+
+test("pass: with Claude off the count still applies, quietly", async () => {
+  const { runner, inputs, replies } = setup(undefined, { policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }) });
+  runner.receive(msg("@a", "que duerma"));
+  runner.receive(msg("@b", "me encanta ver el mar desde acá"));
+  const report = await runner.runPass();
+  assert.equal(report.skipped, "brain-off");
+  assert.equal(inputs.length, 0);
+  assert.equal(replies.length, 0);
+  assert.equal(runner.scene.estelita, "sleeping");
+});
