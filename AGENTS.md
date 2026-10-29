@@ -125,6 +125,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Settings live in a JSON file outside the repo, are validated on every change and apply live, without a restart. A new stream keeps them. In development the engine chosen by hand (engine, billing, models) is kept there too (`engine`); production ignores it and stays fixed by the environment.
 - The daily summary keeps only counts and normalized request labels (rounds, audience, filters, requests, minutes per genre and vibe, Claude on/off/autopilot, visits, what went on screen, tokens): never message text, never authors' names. A test checks the written file.
 - In development every control gives visible feedback (what it does, a busy state, the scene's activity), and Estelita's state or the music chosen by hand hold until "Automático".
+- Administración > Sala de escucha lists every track that played, with how it was made, and rates it 1 to 5 (audited). Its player runs inside the control page with the scene's own music engine, served read-only through an explicit allow-list of scene files (`SCENE_FILES` in `controller/control-server.ts`, never a folder), and starts only on a click; it never changes what is on air. The composer and the procedural generator lean on the best-rated sheets of the genre and vibe and avoid the worst-rated traits.
 - The control server listens on `127.0.0.1` only; remote access goes through Cloudflare Tunnel + Access, checked in the server's `authorize` hook.
 
 ## Security

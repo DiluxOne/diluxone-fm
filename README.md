@@ -37,7 +37,7 @@ npm run dev            # development: open http://localhost:8182 (npm run simula
 npm run control        # production-like: open http://localhost:8083, as it will run on the VM
 ```
 
-Both open on **Administración**: a sidebar with Inicio (health at a glance), Monitor (the stream and the chat side by side), Claude (on/off, schedule, rounds, usage and the account it is paid with), En pantalla, Moderación, Seguridad (security log), Registros (every round, with what Claude received and decided), Resumen (stats over any date range) and Costos (Claude and infrastructure, budgets). With Claude off nothing is spent: the radio runs on its own and greetings still show. Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
+Both open on **Administración**: a sidebar with Inicio (health at a glance), Monitor (the stream and the chat side by side), Claude (on/off, schedule, rounds, usage and the account it is paid with), En pantalla, Moderación, Seguridad (security log), Registros (every round, with what Claude received and decided), Sala de escucha (every track that played: listen to it again and rate it 1 to 5, and the composer learns from the ratings), Resumen (stats over any date range) and Costos (Claude and infrastructure, budgets). With Claude off nothing is spent: the radio runs on its own and greetings still show. Settings are saved in `data/settings.json` (`data/dev/` for development; `FM_DATA_DIR` on the VM) and apply at once.
 
 The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARROLLO** in yellow with a switch to the **Laboratorio**, where all the emulation lives and never mixes with Administración:
 
