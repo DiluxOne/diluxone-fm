@@ -1,0 +1,197 @@
+// Blocks and passes (controller/block.ts, docs/SPEC.md 4.4): the live count, the pass and the block's close.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BlockTally, Throttle, voteMessage, VOTE_FIELDS } from "../controller/block.ts";
+import { readAsk } from "../controller/decide.ts";
+import { RoundRunner } from "../controller/round.ts";
+import type { BrainResult } from "../controller/brain.ts";
+import type { ChatMessage } from "../controller/chat.ts";
+
+type Sent = { type: string; [key: string]: unknown };
+let next = 0;
+const msg = (author: string, text: string): ChatMessage => ({ id: String(++next), author, text, at: 0 });
+const ask = (author: string, text: string) => readAsk({ author, text }).ask;
+const BLOCK = { endsAt: 1_800_000, closesAt: 1_500_000 };
+const ON_AIR = { music: { genre: "bossa", vibe: "chill", bpm: 84 }, scene: { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" as const } };
+
+function fakeTimers(start = 0) {
+  let now = start;
+  const timers: { at: number; fn: () => void; id: number }[] = [];
+  let id = 0;
+  return {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
+    clearTimeout: (h: unknown) => {
+      const i = timers.findIndex((t) => t.id === h);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        timers.sort((a, b) => a.at - b.at);
+        const t = timers[0];
+        if (!t || t.at > end) break;
+        timers.shift();
+        now = t.at;
+        t.fn();
+      }
+      now = end;
+    },
+  };
+}
+
+export function setup(brainImpl?: (input: any) => BrainResult | Promise<BrainResult>, extra: Record<string, unknown> = {}) {
+  const sent: Sent[] = [];
+  const replies: string[] = [];
+  const inputs: any[] = [];
+  let clock = Date.parse("2026-10-24T20:00:00Z");
+  const runner = new RoundRunner({
+    brain: async (input) => {
+      inputs.push(input);
+      return brainImpl ? brainImpl(input) : { ok: true, decision: { resolved: [], screen: "Piden olas", chat_reply: "¡Va!" }, durationMs: 5 };
+    },
+    broadcast: (m) => sent.push(m as Sent),
+    reply: (text) => {
+      replies.push(text);
+    },
+    now: () => clock,
+    ...extra,
+  });
+  return { runner, sent, replies, inputs, advance: (ms: number) => (clock += ms) };
+}
+
+// ---- C1: the live count -------------------------------------------------------------------------------
+
+test("tally: one vote per author per parameter, the latest one winning", () => {
+  const t = new BlockTally();
+  assert.ok(t.add(ask("@a", "cumbia")));
+  assert.ok(t.add(ask("@b", "cumbia")));
+  assert.ok(t.add(ask("@a", "jazz"))); // @a changes their mind
+  assert.ok(!t.add(ask("@A", "jazz"))); // the same author, the same value: nothing changes
+  assert.ok(t.add(ask("@a", "más olas"))); // another parameter is another vote
+  const counts = t.counts();
+  assert.deepEqual(counts["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 1], ["jazz", 1]]);
+  assert.deepEqual(counts["scene.waves"]!.map((c) => [c.value, c.votes]), [["up", 1]]);
+  assert.equal(t.voters(), 2);
+  assert.equal(t.voters("scene"), 1);
+});
+
+test("tally: the time of day and unknown values are never counted; music and scene reset apart", () => {
+  const t = new BlockTally();
+  assert.ok(!t.add({ author: "@a", text: "de noche", values: { "scene.time_of_day": "night" } }));
+  assert.ok(!t.add({ author: "@a", text: "x", values: { "music.genre": "polka" } }));
+  t.add(ask("@a", "cumbia"));
+  t.add(ask("@b", "que duerma"));
+  assert.deepEqual(Object.keys(t.counts("music")), ["music.genre"]);
+  assert.deepEqual(Object.keys(t.counts("scene")), ["scene.estelita"]);
+  t.reset("scene");
+  assert.deepEqual(Object.keys(t.counts()), ["music.genre"]);
+  t.reset("music");
+  assert.deepEqual(t.counts(), {});
+});
+
+test("tally: a genre asked as an artist keeps that artist's votes for the composer's style", () => {
+  const t = new BlockTally();
+  t.add({ author: "@a", text: "algo tipo x", values: { "music.genre": "rock" }, artist: "calamaro" });
+  t.add({ author: "@b", text: "rock", values: { "music.genre": "rock" } });
+  assert.deepEqual(t.counts()["music.genre"]![0].artists, { calamaro: 1 });
+});
+
+test("vote message: every parameter but the time of day, next to what is on air, with counts and no authors", () => {
+  const t = new BlockTally();
+  t.add(ask("@ana", "cumbia"));
+  t.add(ask("@beto", "cumbia"));
+  t.add(ask("@caro", "jazz"));
+  t.add(ask("@caro", "que duerma"));
+  const m = voteMessage(t, ON_AIR, BLOCK);
+  assert.equal(m.type, "vote");
+  assert.deepEqual(m.fields.map((f) => f.field), VOTE_FIELDS);
+  assert.ok(!m.fields.some((f) => String(f.field).includes("time_of_day") || String(f.field).includes("wind")));
+  const genre = m.fields.find((f) => f.field === "music.genre")!;
+  assert.deepEqual(genre.onAir.value, "bossa");
+  assert.deepEqual(genre.values.map((v) => [v.value, v.votes, v.share]), [["cumbia", 2, 0.67], ["jazz", 1, 0.33]]);
+  assert.ok(genre.values.every((v) => v.label.length > 0));
+  assert.equal(m.fields.find((f) => f.field === "scene.estelita")!.onAir.label, "mirando el mar");
+  assert.equal(m.fields.find((f) => f.field === "music.bpm")!.onAir.label, "84 bpm");
+  assert.equal(m.endsAt, BLOCK.endsAt);
+  assert.equal(m.closesAt, BLOCK.closesAt);
+  const json = JSON.stringify(m);
+  for (const author of ["ana", "beto", "caro"]) assert.ok(!json.includes(author), `no author in ${json}`);
+});
+
+test("throttle: at once, then at most one a second, and nothing after stop", () => {
+  const timers = fakeTimers(10_000);
+  let sent = 0;
+  const th = new Throttle(timers, () => sent++);
+  th.poke();
+  assert.equal(sent, 1);
+  th.poke();
+  th.poke();
+  assert.equal(sent, 1);
+  timers.advance(999);
+  assert.equal(sent, 1);
+  timers.advance(1);
+  assert.equal(sent, 2); // the pokes in between go out once, within a second
+  timers.advance(5000);
+  th.poke();
+  assert.equal(sent, 3);
+  th.poke();
+  th.stop();
+  timers.advance(2000);
+  assert.equal(sent, 3);
+});
+
+test("runner: each valid message counts as it arrives and announces the vote; greetings and filtered ones don't", () => {
+  const { runner } = setup();
+  let votes = 0;
+  runner.on("vote", () => votes++);
+  runner.receive(msg("@a", "cumbia!!"));
+  runner.receive(msg("@b", "saludos desde Córdoba!"));
+  runner.receive(msg("@c", "cumbia www.spam.com"));
+  runner.receive(msg("@d", "más olas"));
+  runner.receive(msg("@a", "cumbia porfa")); // the same vote again
+  assert.equal(votes, 2);
+  const m = runner.vote(BLOCK);
+  assert.deepEqual(m.fields.find((f) => f.field === "music.genre")!.values.map((v) => [v.value, v.votes]), [["cumbia", 1]]);
+  assert.deepEqual(m.fields.find((f) => f.field === "scene.waves")!.values.map((v) => [v.value, v.votes]), [["up", 1]]);
+});
+
+test("runner: blocked authors and blocked words never vote", () => {
+  const { runner } = setup(undefined, { policy: () => ({ brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: ["@troll"], blockedWords: ["feo"] }) });
+  runner.receive(msg("@troll", "cumbia"));
+  runner.receive(msg("@x", "cumbia feo"));
+  assert.deepEqual(runner.tally.counts(), {});
+});
+
+test("controller: a valid message reaches the scene as a `vote` within a second, without its author", async () => {
+  const { WebSocket } = await import("ws");
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { freePorts } = await import("./helpers/free-ports.mjs");
+  const [port] = await freePorts(1);
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, roundSeconds: 3600, maxPerHour: 20, weather: false, log: () => {} });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  try {
+    const messages: any[] = [];
+    ws.on("message", (data) => messages.push(JSON.parse(String(data))));
+    await new Promise((r) => ws.on("open", r));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(messages.some((m) => m.type === "vote"), "a fresh scene gets the count");
+    const before = messages.length;
+    const at = Date.now();
+    chat.post("@mar_azul", "pongan cumbia");
+    chat.post("@lean", "cumbia!");
+    for (let i = 0; i < 40 && !messages.slice(before).some((m) => m.type === "vote"); i++) await new Promise((r) => setTimeout(r, 25));
+    const vote = messages.slice(before).find((m) => m.type === "vote");
+    assert.ok(vote && Date.now() - at < 1000, "the vote went out within a second");
+    for (let i = 0; i < 60 && messages.filter((m) => m.type === "vote").at(-1).fields[0].values[0]?.votes !== 2; i++) await new Promise((r) => setTimeout(r, 25));
+    const last = messages.filter((m) => m.type === "vote").at(-1);
+    assert.deepEqual(last.fields.find((f: any) => f.field === "music.genre").values.map((v: any) => [v.value, v.votes]), [["cumbia", 2]]);
+    assert.ok(!JSON.stringify(messages.filter((m) => m.type === "vote")).match(/mar_azul|lean/));
+  } finally {
+    ws.terminate();
+    controller.close();
+  }
+});

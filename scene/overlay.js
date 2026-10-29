@@ -11,8 +11,10 @@
     const el = {
       clock: $("clock"), weather: $("weather"), weatherLine: $("weather-line"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
-      greetings: $("greetings"),
+      greetings: $("greetings"), vote: $("vote"),
     };
+    // The live vote panel (scene/vote.js), when the page has one.
+    const vote = el.vote && FM.vote ? FM.vote.create(doc, el.vote) : null;
     const start = Date.now();
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
@@ -127,6 +129,9 @@
       nextRound(at) {
         nextRoundAt = at;
       },
+      vote(m) {
+        if (vote) vote.render(m);
+      },
       weather(w) {
         setText(el.weather, `${w.temperature} °C · ${w.description}`);
         el.weatherLine.hidden = false;
@@ -148,6 +153,10 @@
         const covers = (node) => guards.some((g) => FM.ticker.overlaps(box(node), g));
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
+        if (vote) {
+          vote.tick(now);
+          el.vote.classList.toggle("dodge", vote.visible() && covers(el.vote));
+        }
       },
     };
   }

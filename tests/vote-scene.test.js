@@ -1,0 +1,95 @@
+// The chat's live vote on screen (scene/vote.js, scene/overlay.js, scene/messages.js): bars per parameter next to
+// what is on air, painted with textContent, and out of Estelita's way.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { loadBrowser } = require("./helpers/browser-module.js");
+const { fakeDocument } = require("./helpers/fake-dom.js");
+const messages = require("../scene/messages.js");
+
+const IDS = ["clock", "weather", "weather-line", "strip", "strip-text", "strip-extra", "greetings", "vote"];
+const now = Date.now();
+const VOTE = {
+  type: "vote",
+  endsAt: now + 20 * 60_000,
+  closesAt: now + 15 * 60_000,
+  fields: [
+    { field: "music.genre", onAir: { value: "bossa", label: "bossa nova" }, values: [{ value: "cumbia", label: "cumbia", votes: 3, share: 0.75 }, { value: "jazz", label: "jazz", votes: 1, share: 0.25 }] },
+    { field: "music.vibe", onAir: { value: "chill", label: "tranqui" }, values: [] },
+    { field: "music.bpm", onAir: { value: "84", label: "84 bpm" }, values: [] },
+    { field: "scene.waves", onAir: { value: "0.5", label: "olas 50 %" }, values: [{ value: "up", label: "más olas", votes: 2, share: 1 }] },
+    { field: "scene.estelita", onAir: { value: "watching_sea", label: "mirando el mar" }, values: [] },
+  ],
+};
+
+function world() {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "vote.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const doc = fakeDocument(IDS);
+  return { overlay: ctx.FM.overlay.create(doc), doc };
+}
+const texts = (node) => [node.textContent, ...node.children.flatMap((c) => (c.children ? texts(c) : [c.text]))].filter(Boolean);
+
+test("vote panel: a row per voted parameter with what is on air and one bar per value, as text", () => {
+  const { overlay, doc } = world();
+  overlay.vote(messages.validate(VOTE));
+  const node = doc.nodes.vote;
+  assert.ok(node.classList.contains("on"));
+  const [head, ...rows] = node.children;
+  assert.match(head.textContent, /^Votación · la música cambia en (20:00|19:59)$/);
+  assert.equal(rows.length, 2); // genre and waves; nobody voted the rest
+  const [genre, waves] = rows;
+  assert.deepEqual(texts(genre.children[0]), ["Música", "ahora: bossa nova"]);
+  const bars = genre.children.slice(1);
+  assert.deepEqual(bars.map((b) => texts(b)), [["cumbia", "3"], ["jazz", "1"]]);
+  assert.equal(bars[0].children[0].style.width, "75%");
+  assert.deepEqual(texts(waves.children[0]), ["Olas", "ahora: olas 50 %"]);
+  // Nothing is ever parsed as HTML.
+  assert.ok(!fs.readFileSync(path.join(__dirname, "..", "scene", "vote.js"), "utf8").includes("innerHTML"));
+});
+
+test("vote panel: the headline counts down and says when the vote closed; no votes hides it", () => {
+  const { overlay, doc } = world();
+  overlay.vote(messages.validate(VOTE));
+  overlay.update(now + 16 * 60_000, []);
+  assert.match(doc.nodes.vote.children[0].textContent, /^Votación cerrada · la música cambia en 4:0\d$/);
+  overlay.vote(messages.validate({ ...VOTE, fields: VOTE.fields.map((f) => ({ ...f, values: [] })) }));
+  assert.ok(!doc.nodes.vote.classList.contains("on"));
+  assert.equal(doc.nodes.vote.children.length, 0);
+});
+
+test("vote panel: it fades out while it would cover Estelita", () => {
+  const { overlay, doc } = world();
+  overlay.vote(messages.validate(VOTE));
+  Object.assign(doc.nodes.vote, { offsetLeft: 40, offsetTop: 400, offsetWidth: 300, offsetHeight: 200 });
+  overlay.update(now, [{ x: 100, y: 450, w: 80, h: 60 }]);
+  assert.ok(doc.nodes.vote.classList.contains("dodge"));
+  overlay.update(now, [{ x: 900, y: 450, w: 80, h: 60 }]);
+  assert.ok(!doc.nodes.vote.classList.contains("dodge"));
+});
+
+test("vote message: only known parameters, labels and counts get through; anything else is dropped whole", () => {
+  assert.equal(messages.validate(VOTE).fields.length, 5);
+  const bad = (change) => messages.validate({ ...VOTE, ...change });
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], field: "scene.time_of_day" }] }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], field: "scene.wind" }] }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], values: [{ value: "x", label: "x".repeat(41), votes: 1, share: 1 }] }] }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], values: [{ value: "x", label: "x", votes: 0, share: 1 }] }] }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], values: [{ value: "x", label: "x", votes: 1, share: 2 }] }] }), null);
+  assert.equal(bad({ fields: "x" }), null);
+  assert.equal(bad({ endsAt: "soon" }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], onAir: null }] }), null);
+  assert.equal(bad({ fields: [{ ...VOTE.fields[0], values: [null] }] }), null);
+  // Extra keys (an author smuggled in) do not survive.
+  const kept = messages.validate({ ...VOTE, fields: [{ ...VOTE.fields[0], authors: ["@a"], values: [{ ...VOTE.fields[0].values[0], author: "@a" }] }] });
+  assert.ok(!JSON.stringify(kept).includes("@a"));
+});
+
+test("the scene page has the vote panel and loads its script before the overlay", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  assert.match(html, /<div id="vote" class="vote"><\/div>/);
+  assert.ok(html.indexOf('src="vote.js"') < html.indexOf('src="overlay.js"'));
+});

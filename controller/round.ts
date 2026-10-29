@@ -9,6 +9,7 @@ import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
 import type { ChatMessage } from "./chat.ts";
 import { summarize, type Request } from "./audience.ts";
+import { BlockTally, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
@@ -63,6 +64,7 @@ export type SceneMessage =
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
   | { type: "next_round"; seconds: number }
+  | VoteMessage
   | { type: "track_sheet"; number: number; sheet: unknown }
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
@@ -174,9 +176,8 @@ export class RoundRunner extends EventEmitter {
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
   #musicChangedAt: number | undefined;
-  // What each author asks for so far this round, and the likely music (the composer can start early).
-  #early = new Map<string, Record<string, string>>();
-  #likely = "";
+  // The live count: the block's music votes and the pass's scene votes (controller/block.ts).
+  readonly tally = new BlockTally();
 
   constructor(deps: RoundDeps) {
     super();
@@ -224,29 +225,22 @@ export class RoundRunner extends EventEmitter {
 
   receive(message: ChatMessage): void {
     this.#queue.push(message);
-    this.#earlyTally(message);
+    this.#liveVote(message);
   }
 
-  // As messages arrive: the genre and vibe most asked for so far, with its share of the music votes. Emitted
-  // as "tally" when it changes, for the composer to start on the likely track before the round ends.
-  #earlyTally(message: ChatMessage): void {
-    const u = understand(message.text);
-    if (!u.music?.genre && !u.music?.vibe) return;
-    this.#early.set(message.author.toLowerCase(), { ...this.#early.get(message.author.toLowerCase()), ...(u.music.genre && { genre: u.music.genre }), ...(u.music.vibe && { vibe: u.music.vibe }) });
-    const top = (key: "genre" | "vibe") => {
-      const votes = new Map<string, number>();
-      for (const a of this.#early.values()) if (a[key]) votes.set(a[key], (votes.get(a[key]) || 0) + 1);
-      const [best] = [...votes].sort((a, b) => b[1] - a[1]);
-      const all = [...votes.values()].reduce((n, v) => n + v, 0);
-      return best ? { value: best[0], votes: best[1], share: Math.round((100 * best[1]) / all) / 100 } : null;
-    };
-    const genre = top("genre");
-    const vibe = top("vibe");
-    const likely = { genre: genre?.value ?? this.music.genre, vibe: vibe?.value ?? this.music.vibe, votes: genre?.votes ?? vibe?.votes ?? 0, share: genre?.share ?? vibe?.share ?? 0 };
-    const key = `${likely.genre}|${likely.vibe}`;
-    if (key === this.#likely) return;
-    this.#likely = key;
-    this.emit("tally", likely);
+  // The live count (controller/block.ts): a valid message that asks for something votes at once, one vote per
+  // author per parameter. Emitted as "vote" when the count changes, for the scene's bars.
+  #liveVote(message: ChatMessage): void {
+    if (isGreeting(message.text) && !asksSomething(message.text)) return;
+    const policy = this.#policy();
+    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords);
+    if (!accepted.length) return;
+    if (this.tally.add(readAsk(accepted[0]).ask)) this.emit("vote");
+  }
+
+  // The count per parameter next to what is on air, for the scene (counts and labels only).
+  vote(block: { endsAt: number; closesAt: number }): VoteMessage {
+    return voteMessage(this.tally, { music: this.music, scene: this.scene }, block);
   }
 
   // What a scene that just connected needs to show the current state.
@@ -303,8 +297,6 @@ export class RoundRunner extends EventEmitter {
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
-    this.#early.clear();
-    this.#likely = "";
 
     // The decision, by counting (controller/decide.ts).
     const started = performance.now();
