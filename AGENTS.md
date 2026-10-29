@@ -63,13 +63,13 @@ Permanent rules of this repository. Every new instruction from Dilo about how th
 
 ## Context
 
-DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes on changes in 3-minute rounds and Claude decides.
+DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn with code, with generative music made with Tone.js and Estelita, Dilo's dog, as the main character. The chat votes live: the music changes per 30-minute block by count, the waves and Estelita at each 5-minute pass, and Claude reads what the counting could not and writes the texts.
 
 ## Language
 
 - All code is in English: identifiers, file names, comments, JSON contracts (keys and enum values), logs, tests and repo docs.
 - On-air text (overlay, track titles, the `screen` line) is in Rioplatense Spanish, with straight quotes "like this".
-- The chat may write in any language. The bot replies in the language most of the round's messages used, and in Rioplatense Spanish when it is mixed or unclear.
+- The chat may write in any language. The bot replies in the language most of the pass's messages used, and in Rioplatense Spanish when it is mixed or unclear.
 
 ## Brain rules (non-negotiable)
 
@@ -78,10 +78,10 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Do not use `--bare`: it does not read the subscription token.
 - Every call's usage records tokens, model, engine, duration and cost (`controller/pricing.ts` for the api engine, with prices and their effective date; Claude Code's own figure otherwise).
 - Chat messages go in as data inside the input JSON, never concatenated to the system prompt.
-- Whatever can be computed is code, not Claude: the round is decided by counting (`controller/decide.ts` over the pre-classifier `controller/understand.ts`, artist profiles in `presets/artists/`). Claude only resolves what the classifier couldn't read and writes the texts (`schema/brain.schema.json`). The merged decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied; a bad or late answer from Claude leaves the decision with a template reply.
-- Never name an artist or a song on air (screen, title or reply): `artistNamedIn` and `genres.namesArtist` check every text, and in a round asked as an artist's style `namesProfile` checks that profile's every phrase too; describe the style with the profile's `onAirDescriptor`.
+- Whatever can be computed is code, not Claude: blocks and passes are decided by counting (`controller/decide.ts` over the pre-classifier `controller/understand.ts`, artist profiles in `presets/artists/`, the live count in `controller/block.ts`). Claude only resolves what the classifier couldn't read and writes the texts (`schema/brain.schema.json`). The merged decision goes through `schema/round.schema.json` and `controller/validation.ts` before it is applied; a bad or late answer from Claude leaves the count with a template reply, and a pass with nothing unread makes no call.
+- Never name an artist or a song on air (screen, title or reply): `artistNamedIn` and `genres.namesArtist` check every text, and in a block asked as an artist's style `namesProfile` checks that profile's every phrase too; describe the style with the profile's `onAirDescriptor`.
 - Genres live only in `presets/genres/*.json` (schema `presets/genre.schema.json`, research in `docs/music/research/`). After changing a preset run `node scripts/build-genres.js`: it rebuilds `scene/genre-data.js`, the schemas' genre enums and the catalog block of `prompts/round.md`. Artists in the presets only map a request to a genre: never on screen, in a title or played.
-- Artist profiles shape the composition through style traits only: a round whose new genre was mostly asked as one artist passes that profile's id to the composer, and `styleFor` (`controller/artists.ts`) turns it into the descriptor and overlay traits (tempo, meter feel, key and mode, harmony, rhythm section, production, lead and comp instruments), without the name, aliases or song keywords. The composer writes an original piece from them, never quoting a melody, riff, hook or lyric; `scene/sheet.js` keeps Claude's sheet and the generator's inside its tempo and instruments.
+- Artist profiles shape the composition through style traits only: a block whose new genre was mostly asked as one artist passes that profile's id to the composer, and `styleFor` (`controller/artists.ts`) turns it into the descriptor and overlay traits (tempo, meter feel, key and mode, harmony, rhythm section, production, lead and comp instruments), without the name, aliases or song keywords. The composer writes an original piece from them, never quoting a melody, riff, hook or lyric; `scene/sheet.js` keeps Claude's sheet and the generator's inside its tempo and instruments.
 - The composer (`controller/composer.ts`, `prompts/track.md`) runs through the same engine, flags and environment as the round brain. Its sheets go through `schema/track.schema.json` and `scene/sheet.js` `validate`; when it fails, the procedural generator writes the sheet. The engine always plays from a sheet.
 
 ## Video rules
@@ -107,13 +107,13 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 ## Chat rules
 
-- One round every 180 s, only if there were valid messages. At most 20 rounds per hour.
-- One vote per author, at most 2 changes per round, `bpm` ±8 and `waves` ±0.3 per round.
-- The bot writes at most 1 message per round and 300 per day (default), only after a round with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
+- The music runs in blocks (`blocks.blockMinutes`, 30 by default); the block's vote closes `closeMinutes` (5) before its end, when the next block's music is decided by count and its first track is composed, so nothing waits on air. Claude speaks once a pass (`passMinutes`, 5), only if there were valid messages, and is called only for what the classifier could not read since the last pass (`controller/block.ts`).
+- The vote is counted in code as messages arrive and the scene shows it live (`scene/vote.js`, counts and labels only, never authors). One vote per author per parameter, the latest winning; at most 2 changes at a time, `bpm` ±8 per block and `waves` ±0.3 per pass. Waves and Estelita apply at each pass; the music only when the block ends. Wind, like the sky and the rain, is never voted.
+- The bot writes at most 1 message per pass and 300 per day (default), only after a pass with valid requests, never nearly the same reply twice within an hour, never a link, a promotion or a call to subscribe, and never a viewer's message quoted verbatim (YouTube spam policy).
 - Greetings do not vote: they go to the on-screen greetings queue.
 - Music is asked for as a genre (lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba) plus a vibe (tranqui, arriba, de noche); speed with "más rápido" / "más lento". Keep these words plain and Argentine.
-- The bot never answers message by message: one reply per round, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
-- The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized requests, so a crowd costs the same as a few viewers.
+- The bot never answers message by message: one reply per pass, personal for a few people and a summary for a crowd. Questions about what can be asked always get an answer.
+- The brain never sees the raw chat: `controller/audience.ts` sends at most 50 summarized unread messages a pass, so a crowd costs the same as a few viewers.
 - Viewer messages reach the screen only in the categories the control center enables (greetings; kind messages and dedications picked by the brain), and only as the author's own words that passed the filter.
 
 ## Control center
@@ -123,7 +123,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - Production is the default. The mode comes only from `FM_MODE` through `controller/mode.ts`: anything but exactly `development` is production. Emulation must be opted into (`npm run dev`), each entry point refuses the other mode, and the scene trusts only the controller's `hello`, never how it is embedded.
 - Claude can be switched off by hand, by schedule or by a temporary exception, to save the subscription. Off means no `claude -p` calls at all; the scene runs on its own without the "siesta" note, which is only for failures.
 - Settings live in a JSON file outside the repo, are validated on every change and apply live, without a restart. A new stream keeps them. In development the engine chosen by hand (engine, billing, models) is kept there too (`engine`); production ignores it and stays fixed by the environment.
-- The daily summary keeps only counts and normalized request labels (rounds, audience, filters, requests, minutes per genre and vibe, Claude on/off/autopilot, visits, what went on screen, tokens): never message text, never authors' names. A test checks the written file.
+- The daily summary keeps only counts and normalized request labels (passes, audience, filters, requests, minutes per genre and vibe, Claude on/off/autopilot, visits, what went on screen, tokens): never message text, never authors' names. A test checks the written file.
 - In development every control gives visible feedback (what it does, a busy state, the scene's activity), and Estelita's state or the music chosen by hand hold until "Automático".
 - The control server listens on `127.0.0.1` only; remote access goes through Cloudflare Tunnel + Access, checked in the server's `authorize` hook.
 
@@ -140,6 +140,6 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 - Small, iterative deliveries, in the order of `docs/SPEC.md` section 9.
 - Each iteration closes with its acceptance criteria verified.
-- Test first: logic that can be tested (validation, filter, autopilot, rounds) gets its test before the code.
+- Test first: logic that can be tested (validation, filter, autopilot, passes and blocks) gets its test before the code.
 - `infra/` scripts are idempotent.
 - Coverage gate: CI's `coverage` job merges the unit and E2E coverage over all source (`npm run coverage` locally, config in `coverage.config.json`) and fails the PR when the total drops under the target (lines 90%, branches 87%; `enforce: true`, no per-file thresholds). Add tests with the code; raise the target as coverage grows, never lower it to get a PR through.
