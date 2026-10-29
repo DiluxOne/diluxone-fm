@@ -155,3 +155,35 @@ test("C1: a script of the engine that does not load is reported, and the next cl
   await settle();
   assert.equal(p.window.FMListening.isPlaying(), 7);
 });
+
+test("C2: a rating button posts the rating and the list reloads; pressing the chosen one again clears it", async () => {
+  let rating = null;
+  const p = open({
+    "GET /api/tracks": () => ({ items: [track({ rating })], total: 1, page: 1, pageSize: 25 }),
+    "POST /api/tracks/rate": (_url, _init, body) => ((rating = body.rating), { id: body.id, old: null, rating: body.rating }),
+  });
+  p.window.FMListening.load(1);
+  await settle();
+  const group = row(p, 0).querySelector(".rating");
+  assert.equal(group.getAttribute("role"), "group");
+  assert.equal(group.getAttribute("aria-label"), 'Puntaje de "Mate en la orilla"');
+  p.click(group.querySelector('[data-rating="4"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/tracks/rate").map((c) => c.body), [{ id: 7, rating: 4 }]);
+  assert.equal(p.sent("GET", "/api/tracks").length, 2);
+  assert.equal(row(p, 0).querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "true");
+  p.click(row(p, 0).querySelector('[data-rating="4"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/tracks/rate")[1].body, { id: 7, rating: null });
+  assert.equal(row(p, 0).querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+});
+
+test("C2: a refused rating changes nothing on the page", async () => {
+  const p = open({ "POST /api/tracks/rate": { status: 400, body: { error: "rating: an integer from 1 to 5, or null" } } });
+  p.window.FMListening.load(1);
+  await settle();
+  p.click(row(p, 0).querySelector('[data-rating="5"]'));
+  await settle();
+  assert.equal(p.sent("GET", "/api/tracks").length, 1, "no reload");
+  assert.equal(row(p, 0).querySelector('[data-rating="5"]').getAttribute("aria-pressed"), "false");
+});

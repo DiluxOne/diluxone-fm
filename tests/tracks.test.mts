@@ -2,20 +2,26 @@
 // was made; the sheet for the player; and the controller writing each track it puts on air.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { createRequire } from "node:module";
+import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
+import { startControlServer } from "../controller/control-server.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { handleRecords } from "../controller/records-api.ts";
 import { Storage } from "../controller/storage.ts";
+import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
 const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
 
-const PORTS = await freePorts(2);
+const PORTS = await freePorts(3);
 const MIN = 60_000;
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const T0 = ar("2026-10-25T10:00:00");
@@ -205,4 +211,61 @@ test("C1: a track that cannot be kept still plays (the failure is logged by kind
   } finally {
     controller.close();
   }
+});
+
+// The control server as the page reaches it: the admin guard in front, the records on a file.
+async function control(storage: Storage) {
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, mode: "development", storage });
+  const guard = createAdminGuard({ mode: "development", storage });
+  const server = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: PORTS[2], controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => server.server.once("listening", r));
+  const base = `http://127.0.0.1:${(server.server.address() as any).port}`;
+  const rate = async (body: unknown) => {
+    const res = await fetch(`${base}/api/tracks/rate`, { method: "POST", headers: { "content-type": "application/json", origin: base }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+  return { rate, close: () => (server.close(), controller.close()) };
+}
+
+test("C2: a rating is kept across a reload and a restart, the change is audited with who made it, and bad ratings are refused", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-tracks-"));
+  const file = path.join(dir, "diluxone.db");
+  let storage = Storage.open(file);
+  const id = storage.recordTrack(track(0));
+  const other = storage.recordTrack(track(1));
+  const app = await control(storage);
+  try {
+    assert.deepEqual((await app.rate({ id, rating: 4 })).body, { id, old: null, rating: 4 });
+    assert.deepEqual((await app.rate({ id, rating: 2 })).body, { id, old: 4, rating: 2 });
+    // Refused: out of range, not an integer, a string, missing, an unknown or a malformed id.
+    for (const body of [{ id, rating: 0 }, { id, rating: 6 }, { id, rating: 3.5 }, { id, rating: "5" }, { id }]) assert.equal((await app.rate(body)).status, 400, JSON.stringify(body));
+    assert.equal((await app.rate({ id: 999, rating: 3 })).status, 404);
+    assert.equal((await app.rate({ id: "1", rating: 3 })).status, 404);
+    assert.equal((await app.rate({ id: other, rating: 5 })).status, 200);
+    assert.deepEqual((await app.rate({ id: other, rating: null })).body, { id: other, old: 5, rating: null });
+  } finally {
+    app.close();
+  }
+  // The page reloads: the list says so.
+  assert.equal(storage.tracks({}).items.find((t) => t.id === id)!.rating, 2);
+  // Every accepted change is in the audit, with the actor, the track and the old and new rating; refusals are not.
+  const audit = storage.auditPage({ action: "track.rate" }).items.reverse();
+  assert.deepEqual(audit.map((a) => [a.actor, a.target, a.details]), [
+    ["dev-local", `track ${id}`, { id, old: null, rating: 4 }],
+    ["dev-local", `track ${id}`, { id, old: 4, rating: 2 }],
+    ["dev-local", `track ${other}`, { id: other, old: null, rating: 5 }],
+    ["dev-local", `track ${other}`, { id: other, old: 5, rating: null }],
+  ]);
+  // The stream restarts: the database file is opened again.
+  storage.close();
+  storage = Storage.open(file);
+  const after = storage.tracks({}).items;
+  assert.equal(after.find((t) => t.id === id)!.rating, 2);
+  assert.ok(after.find((t) => t.id === id)!.ratedAt);
+  assert.equal(after.find((t) => t.id === other)!.rating, null);
+  assert.equal(after.find((t) => t.id === other)!.ratedAt, null);
+  storage.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });

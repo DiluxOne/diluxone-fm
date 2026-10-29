@@ -127,7 +127,10 @@ const ACTIONS: Record<string, string> = {
   "POST /api/backlog/status": "backlog.status",
   "POST /api/review": "review.add",
   "POST /api/review/delete": "review.delete",
+  "POST /api/tracks/rate": "track.rate",
 };
+// Audited by their own handler, with what changed.
+const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate"]);
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -219,7 +222,7 @@ export function startControlServer(o: ControlServerOptions) {
     const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data));
     const route = `${req.method} ${url.pathname}`;
     // Every change that went through is audited with who made it (settings with what changed, below).
-    if (req.method !== "GET" && route !== "POST /api/settings" && !COSTS_ROUTES.has(route)) {
+    if (req.method !== "GET" && !AUDITED_WITH_DETAILS.has(route) && !COSTS_ROUTES.has(route)) {
       res.once("finish", () => {
         if (res.statusCode < 400) o.guard?.audit(who, ACTIONS[route] || route);
       });
@@ -318,6 +321,20 @@ export function startControlServer(o: ControlServerOptions) {
         if (!o.storage) break;
         const { id } = await body();
         return o.storage.deleteReview(Number(id)) ? json(200, { items: o.storage.reviews() }) : json(404, { error: "no such case" });
+      }
+      // Sala de escucha: a track's rating, 1 to 5 or null to clear it, audited with the old and the new one.
+      case "POST /api/tracks/rate": {
+        if (!o.storage) break;
+        const { id, rating } = await body();
+        let rated;
+        try {
+          rated = o.storage.rateTrack(Number.isInteger(id) ? id : NaN, rating === undefined ? undefined : rating);
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+        if (!rated) return json(404, { error: "no such track" });
+        o.guard?.audit(who, ACTIONS[route], { target: `track ${rated.id}`, details: { id: rated.id, old: rated.old, rating: rated.rating } });
+        return json(200, rated);
       }
       case "POST /api/backlog/status": {
         if (!o.storage) break;
