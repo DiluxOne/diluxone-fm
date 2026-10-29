@@ -152,7 +152,9 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
     await expect(stage()).toHaveAttribute("data-weather", preset.description, { timeout: 2_000 });
     await expect(stage()).toHaveAttribute("data-weather-forced", "true");
     if (typeof preset.hour === "number") continue; // a night preset: nothing to sample against the noon sun
-    // A simulation eases in over a second or two; the palette fade of the clock change is long done.
+    // A simulation eases in over a second or two; the palette fade of the clock change is long done. The scene
+    // goes back into view first: clicking a preset can scroll it off, and Chromium stops painting an unseen frame.
+    await page.locator("#lab-scene").scrollIntoViewIfNeeded();
     await page.waitForTimeout(4_000);
     const [sun, sky] = await pixels([SUN, SKY]);
     if (id === "dia_soleado") {
