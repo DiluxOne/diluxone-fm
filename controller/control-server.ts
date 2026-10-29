@@ -20,7 +20,7 @@ import { ENGINE_DEFAULTS } from "./engine-settings.ts";
 import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
-import { RANGES } from "./settings.ts";
+import { RANGES, type Settings, type SettingsPatch } from "./settings.ts";
 import { screenMessageDefaults } from "./screen-messages.ts";
 import type { Storage } from "./storage.ts";
 import type { UsageLog } from "./usage.ts";
@@ -94,6 +94,21 @@ function listChanges(before: string[], after: string[]) {
   const was = new Set(before.map((v) => v.toLowerCase()));
   const now = new Set(after.map((v) => v.toLowerCase()));
   return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
+}
+
+// What the audit keeps of a settings change: blocked authors are handles (30 days at most, YouTube API data
+// rules), so their changes go as counts, never names. Blocked words are no user data and stay as they are.
+function auditedPatch(patch: SettingsPatch, before: Settings, after: Settings): unknown {
+  const m = patch?.moderation;
+  if (!m || (m.blockedAuthors === undefined && m.blockedSince === undefined)) return patch;
+  const { blockedAuthors, blockedSince, ...rest } = m;
+  const moderation: Record<string, unknown> = { ...rest };
+  if (blockedAuthors !== undefined) {
+    const { added, removed } = listChanges(before.moderation.blockedAuthors, after.moderation.blockedAuthors);
+    moderation.blockedAuthors = { added: added.length, removed: removed.length, total: after.moderation.blockedAuthors.length };
+  }
+  if (blockedSince !== undefined) moderation.blockedSince = { renewed: Object.keys(blockedSince || {}).length };
+  return { ...patch, moderation };
 }
 
 const ACTIONS: Record<string, string> = {
@@ -252,12 +267,14 @@ export function startControlServer(o: ControlServerOptions) {
         } catch (err) {
           return json(400, { error: (err as Error).message });
         }
-        o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: patch } });
+        o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
         o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
         for (const list of ["blockedAuthors", "blockedWords"] as const) {
           const { added, removed } = listChanges(before.moderation[list], after.moderation[list]);
-          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: { list, items: added } });
-          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: { list, items: removed } });
+          // Handles only as a count; words as they are.
+          const what = (items: string[]) => (list === "blockedAuthors" ? { list, count: items.length } : { list, items });
+          if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: what(added) });
+          if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: what(removed) });
         }
         return json(200, state());
       }

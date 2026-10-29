@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
-import { backupTo, maintain, openDatabase, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
+import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
 import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
@@ -27,6 +27,7 @@ const parse = (s: unknown) => (typeof s === "string" ? JSON.parse(s) : s);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 const stripHandles = (text: string) => text.replace(/@[\p{L}\p{N}_.-]+/gu, " ").replace(/\s+/g, " ").trim();
 const MB = 1024 * 1024;
+const SECURITY_MAX_DAYS = 30; // security events hold handles: 30 days at most, backups included
 const UNCOVERED_KINDS = ["artist", "song", "genre", "other"];
 const REVIEW_TEXT_MAX = 200;
 const REVIEWS_SHOWN = 500;
@@ -214,7 +215,7 @@ export class Storage {
       filteredBy: json(filteredBy),
       groups: json(groups),
       decision: decision ? json(decision) : null,
-      errors: json(r.errors || []),
+      errors: json((r.errors || []).map(stripHandles)),
       brainMs: r.brainMs ?? null,
       inputTokens: num(u?.inputTokens),
       outputTokens: num(u?.outputTokens),
@@ -465,15 +466,28 @@ export class Storage {
     return { bytes, warnMb, over };
   }
 
-  // An online copy to dir/diluxone-YYYY-MM-DD-HHMMSS.db (Argentina time), keeping the newest `keep`. `upload`
-  // is the hook for the off-site copy (Azure Blob, iteration 2).
+  // An online copy to dir/diluxone-YYYY-MM-DD-HHMMSS.db (Argentina time), keeping the newest `keep`, none from
+  // `keep` or more days ago. Security events hold handles (30 days at most, YouTube API data rules): the copy
+  // keeps only the last 30 − keep days of them, so none is older than 30 days while the copy exists. `upload`
+  // is the hook for the off-site copy (Azure Blob, iteration 2); it gets the pruned copy.
   async backup(o: { dir: string; keep: number; at?: number; upload?: (file: string) => Promise<void> }): Promise<Backup> {
     const at = o.at ?? Date.now();
     const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");
     const file = path.join(o.dir, `diluxone-${stamp}.db`);
-    await backupTo(this.db, file);
+    // Pruned under a temporary name first: a failure never leaves an unpruned copy among the backups.
+    const tmp = `${file}.tmp`;
+    try {
+      await backupTo(this.db, tmp);
+      pruneBackupCopy(tmp, at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS);
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true, recursive: true });
+      throw err;
+    }
     const backups = fs.readdirSync(o.dir).filter((f) => /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/.test(f)).sort();
+    const expired = `diluxone-${argentinaDate(at - o.keep * DAY_MS)}-999999`; // by Argentina day: the daily job's hour varies
     for (const old of backups.slice(0, Math.max(0, backups.length - o.keep))) fs.rmSync(path.join(o.dir, old));
+    for (const old of backups.slice(Math.max(0, backups.length - o.keep))) if (old < expired) fs.rmSync(path.join(o.dir, old));
     this.#lastBackup = { file, at, bytes: fs.statSync(file).size };
     await o.upload?.(file);
     return this.#lastBackup;

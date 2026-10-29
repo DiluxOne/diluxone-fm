@@ -114,19 +114,30 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.equal(ok.status, 200);
 
     const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
-    const changed = await p.request("POST", "/api/settings", json, JSON.stringify({ rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: ["@troll"] } }));
+    const changed = await p.request("POST", "/api/settings", json, JSON.stringify({ rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: ["@troll"], blockedWords: ["feo"] } }));
     assert.equal(changed.status, 200);
     const audit = p.storage.auditPage({}, NOW).items;
     const settings = audit.find((a) => a.action === "settings.update")!;
     assert.equal(settings.actor, "pablo@example.com");
     assert.equal(settings.ip, "203.0.113.5");
-    assert.deepEqual(settings.details.changed, { rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: ["@troll"] } });
+    // A block change is kept as counts, never the handles (C2); blocked words are no user data and stay.
+    assert.deepEqual(settings.details.changed, { rounds: { roundSeconds: 120 }, moderation: { blockedAuthors: { added: 1, removed: 0, total: 1 }, blockedWords: ["feo"] } });
     assert.ok(audit.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
     const types = p.storage.security.page({}, NOW).items.map((e) => e.type);
     for (const t of ["admin_login", "admin_settings", "admin_block_added"]) assert.ok(types.includes(t), t);
 
+    const added = p.storage.security.page({ type: "admin_block_added" }, NOW).items;
+    assert.deepEqual(added.map((e) => e.details).sort((x, y) => x.list.localeCompare(y.list)), [{ list: "blockedAuthors", count: 1 }, { list: "blockedWords", items: ["feo"] }]);
+
+    // "Renovar 30 días" and the removal: counts again.
+    await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedSince: { "@troll": NOW } } }));
     await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedAuthors: [] } }));
-    assert.ok(p.storage.security.page({ type: "admin_block_removed" }, NOW).total === 1);
+    const removed = p.storage.security.page({ type: "admin_block_removed" }, NOW).items;
+    assert.deepEqual(removed.map((e) => e.details), [{ list: "blockedAuthors", count: 1 }]);
+    const changes = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
+    assert.deepEqual(changes.slice(0, 2), [{ blockedAuthors: { added: 0, removed: 1, total: 0 } }, { blockedSince: { renewed: 1 } }]);
+    const everything = JSON.stringify([p.storage.auditPage({}, NOW).items, p.storage.security.page({}, NOW).items]);
+    assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle");
 
     await p.request("POST", "/api/round-now", json, "{}");
     assert.ok(p.storage.auditPage({ action: "round.now" }, NOW).total === 1);

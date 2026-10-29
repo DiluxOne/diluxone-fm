@@ -12,7 +12,7 @@ import { MUSIC_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Mode } from "./mode.ts";
 import { createReplyLimiter } from "./reply.ts";
 import { RoundRunner, type RoundReport, type SceneMessage, type SecurityEvent } from "./round.ts";
-import { RANGES, SettingsStore, brainStatus, type BrainStatus, type Settings } from "./settings.ts";
+import { RANGES, SettingsStore, brainStatus, expireBlocked, type BrainStatus, type Settings } from "./settings.ts";
 import { BudgetWatch } from "./costs.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import { Pace, hourlyCap, type PaceState } from "./pace.ts";
@@ -359,13 +359,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
 
-  // Once per Argentina day (and at start): old records go, the file's size is checked, and a backup is taken.
+  // Once per Argentina day (and at start): expired blocks and old records go, the file's size is checked, and a backup is taken.
   let dailyOn = "";
   function daily() {
     const storage = options.storage;
     const today = argentinaDate(Date.now());
-    if (!storage || dailyOn === today) return;
+    if (dailyOn === today) return;
     dailyOn = today;
+    // Blocked authors are handles: each block lasts 30 days unless an admin renews it.
+    const expired = expireBlocked(current, Date.now());
+    const gone = current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length;
+    if (gone) {
+      store.update({ moderation: { blockedAuthors: expired.moderation.blockedAuthors } });
+      log(JSON.stringify({ blockedExpired: gone }));
+    }
+    if (!storage) return;
     const removed = storage.prune({ ...current.retention, reviewDays: current.review.days });
     if (removed.rounds + removed.security + removed.audit + removed.daily + removed.labels) log(JSON.stringify({ pruned: removed }));
     storage.checkSize(current.storage.warnMb);

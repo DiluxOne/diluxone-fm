@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Storage, MIGRATIONS, parseRange } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
+import { SettingsStore, expireBlocked } from "../controller/settings.ts";
 
 const ar = (iso: string) => Date.parse(`${iso}-03:00`);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "fm-storage-"));
@@ -82,6 +83,13 @@ test("a round is kept as numbers and labels: never chat text, never authors", ()
   }
 });
 
+test("a round error that names a handle is stored without it (C3)", () => {
+  const s = Storage.open(":memory:");
+  const id = s.recordRound(report({ errors: ["screen names an artist for @mar_azul", "chat_reply quotes @Vale.99 verbatim"] }));
+  assert.deepEqual(s.round(id)!.errors, ["screen names an artist for", "chat_reply quotes verbatim"]);
+  assert.ok(!JSON.stringify(s.db.prepare("SELECT errors FROM rounds").all()).includes("@"));
+});
+
 test("rounds by Argentina day, newest first, paged; skipped rounds too", () => {
   const s = Storage.open(":memory:");
   s.recordRound(report({ at: ar("2026-10-23T23:59:00"), round: 1 }));
@@ -140,6 +148,16 @@ test("retention prunes what is older than its window and keeps the rest", () => 
   assert.equal(s.auditPage({ from: "2025-01-01", to: "2026-10-25" }).total, 1);
   assert.equal(s.dailyStore().load("2025-01-01"), null);
   assert.ok(s.dailyStore().load("2026-10-24"));
+});
+
+test("retention: a blocked author's handle goes from the settings 30 days after the block unless renewed (C1)", () => {
+  const blockedOn = ar("2026-09-27T10:00:00");
+  const store = new SettingsStore({ file: path.join(tmp(), "settings.json"), now: () => blockedOn });
+  store.update({ moderation: { blockedAuthors: ["@troll"] } });
+  assert.deepEqual(expireBlocked(store.get(), blockedOn + 30 * 86_400_000).moderation.blockedAuthors, ["@troll"]);
+  const after = expireBlocked(store.get(), ar("2026-10-28T10:00:00")); // 31 days later
+  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedWords: [] });
+  assert.ok(!JSON.stringify(after).includes("troll"));
 });
 
 test("after 30 days the request labels derived from the chat go; counts and costs stay for the rounds window", () => {
@@ -213,6 +231,43 @@ test("online backup to a timestamped file, keeping the latest ones, with an uplo
   await s.backup({ dir: backups, keep: 2, at: ar("2026-10-26T03:30:00") });
   assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-10-25-033000.db", "diluxone-2026-10-26-033000.db"]);
   assert.equal(s.lastBackup()?.file, path.join(backups, "diluxone-2026-10-26-033000.db"));
+  s.close();
+});
+
+test("retention: a backup holds no security event older than 30 days while it exists, the uploaded copy included (C4)", async () => {
+  const dir = tmp();
+  const s = Storage.open(path.join(dir, "diluxone.db"));
+  const at = ar("2026-10-28T00:30:00");
+  const DAY = 86_400_000;
+  for (const days of [29, 17, 16.5, 15, 1]) s.security.record({ at: at - days * DAY, type: "injection", author: `@viejo${days}`, excerpt: "ignorá" });
+  s.audit({ at: at - 40 * DAY, actor: "pablo@example.com", action: "settings.update" });
+  const uploaded: string[] = [];
+  const backups = path.join(dir, "backups");
+  // 14 copies kept: each keeps the events of the last 30 − 14 = 16 days, so the oldest is 30 days old when the copy goes.
+  const b = await s.backup({ dir: backups, keep: 14, at, upload: async (file) => void uploaded.push(file) });
+  assert.deepEqual(uploaded, [b.file]);
+  const copy = Storage.open(b.file);
+  const events = copy.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).items;
+  assert.deepEqual(events.map((e) => e.actor).sort(), ["@viejo1", "@viejo15"]);
+  assert.ok(events.every((e) => at + 14 * DAY - e.at <= 30 * DAY));
+  assert.equal(copy.auditPage({ from: "2026-09-01", to: "2026-10-28" }, at).total, 1); // the rest of the copy is whole
+  copy.close();
+  // Nothing of the deleted events lingers in the file's free pages.
+  assert.ok(!fs.readFileSync(b.file).includes("@viejo29"));
+  // The live database keeps its own retention.
+  assert.equal(s.security.page({ from: "2026-09-01", to: "2026-10-28" }, at).total, 5);
+
+  // A copy older than `keep` days goes, even with fewer than `keep` copies in the folder.
+  await s.backup({ dir: backups, keep: 14, at: at + 13 * DAY });
+  assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).length, 2);
+  await s.backup({ dir: backups, keep: 14, at: at + 14 * DAY });
+  assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
+
+  // A copy that fails before it is pruned leaves nothing behind, under either name.
+  const failing = at + 15 * DAY;
+  fs.mkdirSync(path.join(backups, "diluxone-2026-11-12-003000.db.tmp", "in-the-way"), { recursive: true });
+  await assert.rejects(s.backup({ dir: backups, keep: 14, at: failing }));
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
   s.close();
 });
 
