@@ -555,3 +555,38 @@ test("Monitor: without a scene to show the page says so; unknown pages are harml
   await p.show("mensajes");
   await p.show("nada");
 });
+
+test("Sala de escucha: a page of Administración, there in production, with nothing of the Laboratorio (C5)", async () => {
+  const track = {
+    id: 1, at: 1e12, number: 2, title: "La espuma de noche", genre: "cumbia", vibe: "chill", bpm: 90, profile: null, source: "procedural", engine: null, model: null,
+    brief: { genre: "cumbia", vibe: "chill", bpm: 90, target_bars: 100, controls: { creativity: 0.5 } }, round: null, votes: { genre: {}, vibe: {} }, costUsd: 0,
+    style: { key: "A", mode: "minor", progression: "Am Dm", grooves: [0], instruments: { comp: "guitar", lead: "accordion", bass: "electric" } }, rating: 3, ratedAt: 1e12,
+  };
+  const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, settings: settings(), brain: { on: true }, usage: { today: {}, days: [], top: [] }, pace: { seconds: 60 }, health: { sceneConnected: false, chat: { source: "youtube", connected: false } }, storage: null, screenMessageDefaults: { items: [] }, sceneOrigin: null };
+  const p = openSimulator({
+    scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js", "listening.js"],
+    hash: "#/escucha",
+    routes: { "GET /api/config": config, "GET /api/tracks": { page: 1, pageSize: 25, total: 1, items: [track] }, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, "GET /api/account": {} },
+  });
+  p.window.requestAnimationFrame = (fn) => fn();
+  p.load("app.js");
+  await settle();
+  const link = p.document.querySelector('#sidebar a[href="#/escucha"]');
+  assert.equal(link.textContent, "Sala de escucha");
+  assert.equal(link.getAttribute("aria-current"), "page");
+  assert.ok(p.$("admin").contains(p.document.querySelector('section[data-page="escucha"]')), "under Administración");
+  assert.equal(p.document.querySelector('section[data-page="escucha"]').hidden, false);
+  assert.equal(p.document.title, "Sala de escucha · DiluxOne FM (producción)");
+  assert.equal(p.$("lab"), null, "no Laboratorio in production");
+  assert.equal(p.$("view-switch").hidden, true);
+  assert.equal(p.sent("GET", "/api/tracks").length, 1);
+  const page = p.document.querySelector('section[data-page="escucha"]');
+  assert.match(page.textContent, /La espuma de noche/);
+  assert.equal(page.querySelector('button[data-track="1"]').textContent, "Escuchar");
+  assert.equal(page.querySelector('[role="group"] button[aria-pressed="true"]').textContent, "3");
+  // Only the player and the ratings: no emulation, scene or dev controls on the page.
+  const buttons = [...page.querySelectorAll("button")].map((b) => b.textContent);
+  assert.deepEqual(buttons, ["Escuchar", "1", "2", "3", "4", "5"]);
+  assert.equal(page.querySelector("iframe"), null);
+  assert.equal(p.calls.some((c) => c.url.startsWith("/api/dev") || c.url.startsWith("/api/sim")), false);
+});

@@ -197,3 +197,42 @@ test("emergency local access: only with FM_ALLOW_LOCAL, only straight from loopb
     open.close();
   }
 });
+
+test("production: the Sala de escucha's routes and player files go through the guard; a rating needs CSRF and is audited (C5)", async () => {
+  const { createRequire } = await import("node:module");
+  const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+  const p = await production();
+  try {
+    const id = p.storage.recordTrack({ at: NOW, number: 2, sheet: sheets.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed: 1 }), bpm: 94, source: "procedural" });
+    const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
+    const forged = { ...stranger, "cf-access-jwt-assertion": sign({ aud: ["someone-else"] }) };
+    const reads = ["/api/tracks", `/api/tracks/${id}/sheet`, "/scene/music.js", "/scene/Tone.js", "/samples/samples.js"];
+    for (const path of reads) {
+      assert.equal((await p.request("GET", path, stranger)).status, 403, `${path} without a token`);
+      assert.equal((await p.request("GET", path, forged)).status, 403, `${path} with a forged token`);
+      const ok = await p.request("GET", path, p.jwt);
+      assert.equal(ok.status, 200, path);
+      assert.match(String(ok.headers["content-security-policy"]), /default-src 'self'/, `${path} carries the security headers`);
+    }
+    assert.equal(JSON.parse((await p.request("GET", "/api/tracks", p.jwt)).body).items[0].id, id);
+
+    const rate = (headers: Record<string, string>, rating: unknown = 5) => p.request("POST", "/api/tracks/rate", headers, JSON.stringify({ id, rating }));
+    const json = { ...p.jwt, "content-type": "application/json" };
+    assert.equal((await rate({ ...stranger, "content-type": "application/json", origin: "https://fm.example.com" })).status, 403, "no token");
+    assert.equal((await rate({ ...json, origin: "https://evil.example" })).status, 403, "another origin");
+    assert.equal((await rate({ ...json, "sec-fetch-site": "cross-site" })).status, 403, "cross-site");
+    assert.equal((await rate({ ...p.jwt, "content-type": "application/x-www-form-urlencoded", origin: "https://fm.example.com" })).status, 415, "not JSON");
+    assert.equal(p.storage.track(id)!.rating, null, "nothing refused got through");
+    assert.equal(p.storage.auditPage({ action: "track.rate" }, NOW).total, 0);
+
+    assert.equal((await rate({ ...json, origin: "https://fm.example.com" }, 4)).status, 200);
+    const [audit] = p.storage.auditPage({ action: "track.rate" }, NOW).items;
+    assert.equal(audit.actor, "pablo@example.com");
+    assert.equal(audit.ip, "203.0.113.5");
+    assert.deepEqual(audit.details, { id, old: null, rating: 4 });
+    assert.equal(p.storage.track(id)!.rating, 4);
+    assert.ok(p.storage.security.page({ type: "csrf_blocked" }, NOW).total >= 2);
+  } finally {
+    p.close();
+  }
+});
