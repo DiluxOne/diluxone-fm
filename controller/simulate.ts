@@ -76,7 +76,8 @@ const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.
 let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
-const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode);
+// The Sala de escucha's ratings: the best-rated sheets of the genre and vibe as references, the worst to avoid.
+const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (genre, vibe) => storage.trackRatings(genre, vibe));
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];

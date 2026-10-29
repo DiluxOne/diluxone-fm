@@ -216,3 +216,64 @@ test("generate with a style stays in its tempo and its instruments over many see
   // Without a style, the same seed writes the same sheet as ever.
   assert.deepEqual(sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100, style: undefined }), sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100 }));
 });
+
+// The Sala de escucha's ratings: the generator leans to the best-rated sheets and keeps off the worst's traits.
+const genres = require("../scene/genres.js");
+const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
+const ctxFor = (genre, vibe, seed, creativity) => ({ genre, vibe, bpm: genres.get(genre).vibes[vibe].bpm, minutes: 4, seed, settings: { creativity } });
+
+test("with no ratings the generator writes exactly the same sheet for a seed (C4)", () => {
+  for (const genre of genres.ORDER) for (const seed of [1, 2, 3, 17]) {
+    const ctx = ctxFor(genre, "upbeat", seed, 0.55);
+    assert.deepEqual(sheet.generate({ ...ctx, references: [], avoid: [] }), sheet.generate(ctx));
+  }
+});
+
+test("the generator never repeats the worst-rated key and mode, A progression or grooves (C4)", () => {
+  let progressions = 0;
+  for (const genre of ["cumbia", "bossa", "jazz", "chacarera"]) {
+    for (const seed of SEEDS) {
+      const ctx = ctxFor(genre, "chill", seed, 0.55);
+      const plain = sheet.generate(ctx);
+      const was = sheet.summary(plain);
+      const grooveA = plain.sections.find((s) => s.name === "A").groove;
+      const keyed = sheet.generate({ ...ctx, avoid: [{ key: was.key, mode: was.mode }] });
+      assert.notEqual(`${keyed.key} ${keyed.mode}`, `${was.key} ${was.mode}`, `${genre} ${seed}: key and mode`);
+      const grooved = sheet.generate({ ...ctx, avoid: [{ grooves: [grooveA] }] });
+      assert.ok(grooved.sections.filter((s) => s.name === "A" || s.name === "B" || s.name === "C").every((s) => s.groove !== grooveA || sheet.GROOVES[genre] === 1), `${genre} ${seed}: grooves`);
+      const progressed = sheet.generate({ ...ctx, avoid: [{ progression: was.progression }] });
+      if (sheet.summary(progressed).progression === was.progression) progressions++;
+      for (const out of [keyed, grooved, progressed]) {
+        assert.ok(checkSchema(out), `${genre} ${seed}: schema`);
+        assert.ok(sheet.validate(out, { genre, vibe: "chill" }), `${genre} ${seed}: playable`);
+      }
+    }
+  }
+  // A genre with few progressions for a mode may come back to it after its retries: rarely.
+  assert.ok(progressions <= 0.05 * 4 * SEEDS.length, `the avoided A progression came back ${progressions} times`);
+});
+
+test("the generator leans to the best-rated sheets: always at creativity 0, not at 1, sometimes in between (C4)", () => {
+  const ref = (genre, vibe) => {
+    const s = sheet.generate(ctxFor(genre, vibe, 999, 0.5));
+    return { ...sheet.summary(s), bpm: 90 };
+  };
+  for (const genre of ["cumbia", "lofi", "rock"]) {
+    const reference = ref(genre, "night");
+    const leans = (creativity) =>
+      SEEDS.filter((seed) => {
+        const out = sheet.generate({ ...ctxFor(genre, "night", seed, creativity), references: [reference] });
+        return out.key === reference.key && out.mode === reference.mode && out.sections.find((s) => s.name === "A").groove === reference.grooves[0];
+      }).length;
+    assert.equal(leans(0), SEEDS.length, `${genre}: creativity 0`);
+    assert.ok(leans(1) <= 2, `${genre}: creativity 1 leans only by chance (${leans(1)})`);
+    const some = leans(0.55);
+    assert.ok(some > 5 && some < SEEDS.length - 5, `${genre}: creativity 0.55 leans ${some} of ${SEEDS.length}`);
+  }
+  // A reference's key is still kept away from the last tracks, and an avoided key and mode wins over it.
+  const reference = ref("cumbia", "chill");
+  const out = sheet.generate({ ...ctxFor("cumbia", "chill", 3, 0), references: [reference], history: [{ key: reference.key }] });
+  assert.notEqual(out.key, reference.key);
+  const avoided = sheet.generate({ ...ctxFor("cumbia", "chill", 3, 0), references: [reference], avoid: [{ key: reference.key, mode: reference.mode }] });
+  assert.notEqual(`${avoided.key} ${avoided.mode}`, `${reference.key} ${reference.mode}`);
+});

@@ -263,3 +263,65 @@ test("a sheet title with a word of the style's artist is never played: the gener
   // Without that style, "flaca" is an everyday word.
   assert.equal((await composer.compose({ genre: "rock", vibe: "night", bpm: 90 })).source, "claude");
 });
+
+test("the composer's input carries the best-rated sheets as references and the worst-rated traits to avoid, for that genre and vibe only (C4)", async () => {
+  const { Storage } = await import("../controller/storage.ts");
+  const storage = Storage.open(":memory:");
+  const record = (genre: string, vibe: string, seed: number, rating: number | null, at = seed) => {
+    const id = storage.recordTrack({ at: 1_700_000_000_000 + at * 60_000, number: seed, sheet: sheet.generate({ genre, vibe, bpm: 94, minutes: 4, seed }), bpm: 90 + seed % 5, source: "procedural" });
+    if (rating !== null) storage.rateTrack(id, rating, 1_700_000_000_000 + at * 60_000);
+    return sheet.summary(sheet.generate({ genre, vibe, bpm: 94, minutes: 4, seed }));
+  };
+  const best5 = record("cumbia", "upbeat", 1, 5);
+  const best4a = record("cumbia", "upbeat", 2, 4);
+  const best4b = record("cumbia", "upbeat", 3, 4, 10);
+  record("cumbia", "upbeat", 4, 4, 0); // the oldest 4: a fourth reference is one too many
+  record("cumbia", "upbeat", 5, 3); // neither
+  record("cumbia", "upbeat", 6, null); // not rated
+  const worst1 = record("cumbia", "upbeat", 7, 1);
+  const worst2 = record("cumbia", "upbeat", 8, 2);
+  record("cumbia", "chill", 9, 5); // another vibe
+  record("lofi", "upbeat", 10, 1); // another genre
+  const inputs: any[] = [];
+  const composer = createComposer({
+    brain: async (input: any) => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => MUSIC_DEFAULTS,
+    ratings: (genre, vibe) => storage.trackRatings(genre, vibe),
+  });
+  await composer.compose({ genre: "cumbia", vibe: "upbeat", bpm: 94 });
+  const input = inputs[0];
+  assert.deepEqual(input.references.map((r: any) => r.title), [best5.title, best4b.title, best4a.title], "best first, then the newest");
+  assert.deepEqual(input.references[0], { ...best5, bpm: 91 });
+  const traits = (s: any) => ({ key: s.key, mode: s.mode, progression: s.progression, grooves: s.grooves, instruments: s.instruments });
+  assert.deepEqual(input.avoid, [traits(worst1), traits(worst2)]);
+  // The brief the Sala de escucha shows leaves them out.
+  const r = await composer.compose({ genre: "cumbia", vibe: "upbeat", bpm: 94 });
+  assert.equal("references" in r.brief || "avoid" in r.brief, false);
+  // Another genre: only its own (none rated well), and no field at all without ratings.
+  await composer.compose({ genre: "lofi", vibe: "upbeat", bpm: 80 });
+  assert.equal(inputs.at(-1).references, undefined);
+  assert.equal(inputs.at(-1).avoid.length, 1);
+  await composer.compose({ genre: "jazz", vibe: "night", bpm: 80 });
+  assert.equal("references" in inputs.at(-1) || "avoid" in inputs.at(-1), false);
+  storage.close();
+});
+
+test("the generator gets the same references and traits to avoid when it writes the track (C4)", async () => {
+  const references = [{ ...sheet.summary(sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed: 77 })), bpm: 94 }];
+  const avoid = [{ key: "C", mode: "minor", progression: "Am Dm E7 Am", grooves: [3], instruments: { comp: "x", lead: "y", bass: "z" } }];
+  const seen: any[] = [];
+  const generate = sheet.generate;
+  sheet.generate = (ctx: any) => (seen.push(ctx), generate(ctx));
+  try {
+    const composer = createComposer({ brain: async () => ({ ok: false, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS, ratings: () => ({ references, avoid }) });
+    await composer.compose(context);
+    assert.deepEqual(seen.at(-1).references, references);
+    assert.deepEqual(seen.at(-1).avoid, avoid);
+    // Ratings that fail never stop the track.
+    const broken = createComposer({ brain: async () => ({ ok: false, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS, ratings: () => { throw new Error("db"); } });
+    assert.equal((await broken.compose(context)).source, "procedural");
+    assert.equal(seen.at(-1).references, undefined);
+  } finally {
+    sheet.generate = generate;
+  }
+});

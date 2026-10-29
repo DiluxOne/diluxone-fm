@@ -22,6 +22,8 @@ You receive a JSON with:
   - "surprises": the feel changes idiomatic here (other surprises are fine too).
   - "vibe": what changes in this vibe.
 - "previous": the last tracks (title, key, mode, A progression, grooves, instruments, motif). Do not repeat them: change key, mode or progression, motif and at least one instrument.
+- "references": optional, up to 3 of this radio's own tracks of this genre and vibe that the admin rated best (title, key, mode, A progression, grooves, instruments, motif, bpm). Lean toward what made them work (their key and mode, harmonic color, grooves and instruments), but write a new piece: never copy a reference's title or motif.
+- "avoid": optional, the traits of up to 3 tracks of this genre and vibe the admin rated worst ("key" with "mode", "progression", "grooves", "instruments"). Do not use those key and mode pairs or that A progression, and stay away from those grooves and that combination of instruments when the rules leave another choice.
 - "title_hint": optional, a title the audience round suggested; you may use or adapt it.
 - "style": optional, the sound the audience asked for, as traits of a style: "descriptor" (a short description, never a title), "tempo" (the range in the engine's beats, inside the genre's), "meter_feel", "key_mode", "harmony", "rhythm_section", "production" and "instruments" (the "lead" and "comp" that fit it, from the palette). Write an original piece in that style from these traits alone: keep "bpm" + "tempo_nudge" inside "style.tempo", take "lead" and "comp" from "style.instruments" when they list any, and let the key, mode, harmony, groove and arrangement follow the traits inside the genre's rules. Never quote or imitate a melody, riff, hook or lyric of anyone.
 

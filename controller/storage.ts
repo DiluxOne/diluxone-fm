@@ -153,6 +153,10 @@ export type TrackRow = {
   style: { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
   rating: number | null; ratedAt: number | null;
 };
+// The composer's references and traits to avoid, from the ratings (controller/composer.ts).
+export const RATED_KEPT = 3;
+export type Avoided = { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
+export type Ratings = { references: (Avoided & { title: string; motif: string; bpm: number })[]; avoid: Avoided[] };
 // What the brief may keep of the composer's input: the decision's numbers and the settings, never chat text.
 const BRIEF_KEYS = ["genre", "vibe", "bpm", "target_bars", "controls", "title_hint"];
 const PROFILE = /^[a-z0-9][a-z0-9_-]{0,59}$/;
@@ -544,6 +548,20 @@ export class Storage {
   trackSheet(id: number): Record<string, unknown> | null {
     const row = this.#tracks.get(id);
     return row ? parse(row.sheet) : null;
+  }
+
+  // What the composer learns from the ratings of a genre and vibe: up to RATED_KEPT best-rated sheets (4 and 5) as
+  // references (their summary and bpm) and the traits of up to RATED_KEPT worst-rated (1 and 2) to avoid.
+  trackRatings(genre: string, vibe: string): Ratings {
+    const { best, worst } = this.#tracks.rated(genre, vibe, RATED_KEPT);
+    const summary = (r: { sheet: string }) => sheets.summary(parse(r.sheet));
+    return {
+      references: best.map((r) => ({ ...summary(r), bpm: r.bpm })),
+      avoid: worst.map((r) => {
+        const { key, mode, progression, grooves, instruments } = summary(r);
+        return { key, mode, progression, grooves, instruments };
+      }),
+    };
   }
 
   // An admin's rating of a track: an integer 1 to 5, or null to clear it. Returns the rating it had and the new

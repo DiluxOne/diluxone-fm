@@ -82,7 +82,8 @@ const chat =
 const rounds = settings.get().rounds;
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
-const composer = claudeComposer(ROOT, musicSettings, () => engine, mode);
+// The Sala de escucha's ratings: the best-rated sheets of the genre and vibe as references, the worst to avoid.
+const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.trackRatings(genre, vibe));
 const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: rounds.roundSeconds, maxPerHour: rounds.maxPerHour, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and

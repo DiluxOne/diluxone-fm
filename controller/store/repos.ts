@@ -313,9 +313,9 @@ export class TracksRepo {
   }
   // The best-rated (4 and 5, best and newest first) and the worst-rated (1 and 2, worst and newest first) sheets of
   // a genre and vibe.
-  rated(genre: string, vibe: string, limit: number): { best: string[]; worst: string[] } {
+  rated(genre: string, vibe: string, limit: number): { best: { sheet: string; bpm: number }[]; worst: { sheet: string; bpm: number }[] } {
     const pick = (where: string, order: string) =>
-      (this.#db.prepare(`SELECT sheet FROM tracks WHERE genre = ? AND vibe = ? AND ${where} ORDER BY ${order}, rated_at DESC, id DESC LIMIT ?`).all(genre, vibe, limit) as { sheet: string }[]).map((r) => r.sheet);
+      this.#db.prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ? AND ${where} ORDER BY ${order}, rated_at DESC, id DESC LIMIT ?`).all(genre, vibe, limit) as { sheet: string; bpm: number }[];
     return { best: pick("rating >= 4", "rating DESC"), worst: pick("rating <= 2", "rating ASC") };
   }
   deleteBefore(ms: number): number {
