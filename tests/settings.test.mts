@@ -138,6 +138,19 @@ test("expireBlocked: an author blocked more than 30 days ago goes; a newer or re
   assert.deepEqual(expireBlocked(next, now), next);
 });
 
+test("blocked names like Object.prototype members get their own date and save", () => {
+  const t = ar("2026-10-28T10:00");
+  const store = new SettingsStore({ now: () => t });
+  store.update({ moderation: { blockedAuthors: ["Constructor", "__proto__", "toString"] } });
+  const since = store.get().moderation.blockedSince;
+  assert.deepEqual(Object.keys(since).sort(), ["__proto__", "constructor", "tostring"]);
+  for (const key of Object.keys(since)) assert.equal(since[key], t);
+  // The daily expiry reads those dates, not Object.prototype.
+  const later = t + 31 * DAY;
+  assert.deepEqual(expireBlocked(store.get(), t + DAY).moderation.blockedAuthors, ["Constructor", "__proto__", "toString"]);
+  assert.deepEqual(expireBlocked(store.get(), later).moderation.blockedAuthors, []);
+});
+
 test("blocked authors get a date: now when added or found without one, dropped when removed, never in the future", () => {
   let t = ar("2026-10-28T10:00");
   const store = new SettingsStore({ now: () => t });

@@ -262,6 +262,12 @@ test("retention: a backup holds no security event older than 30 days while it ex
   assert.equal(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).length, 2);
   await s.backup({ dir: backups, keep: 14, at: at + 14 * DAY });
   assert.deepEqual(fs.readdirSync(backups).filter((f) => f.endsWith(".db")).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
+
+  // A copy that fails before it is pruned leaves nothing behind, under either name.
+  const failing = at + 15 * DAY;
+  fs.mkdirSync(path.join(backups, "diluxone-2026-11-12-003000.db.tmp", "in-the-way"), { recursive: true });
+  await assert.rejects(s.backup({ dir: backups, keep: 14, at: failing }));
+  assert.deepEqual(fs.readdirSync(backups).sort(), ["diluxone-2026-11-10-003000.db", "diluxone-2026-11-11-003000.db"]);
   s.close();
 });
 

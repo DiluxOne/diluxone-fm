@@ -474,8 +474,16 @@ export class Storage {
     const at = o.at ?? Date.now();
     const stamp = argentinaTime(at).replace(" ", "-").replace(/:/g, "");
     const file = path.join(o.dir, `diluxone-${stamp}.db`);
-    await backupTo(this.db, file);
-    pruneBackupCopy(file, at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS);
+    // Pruned under a temporary name first: a failure never leaves an unpruned copy among the backups.
+    const tmp = `${file}.tmp`;
+    try {
+      await backupTo(this.db, tmp);
+      pruneBackupCopy(tmp, at - Math.max(0, SECURITY_MAX_DAYS - o.keep) * DAY_MS);
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true, recursive: true });
+      throw err;
+    }
     const backups = fs.readdirSync(o.dir).filter((f) => /^diluxone-\d{4}-\d{2}-\d{2}-\d{6}\.db$/.test(f)).sort();
     const expired = `diluxone-${argentinaDate(at - o.keep * DAY_MS)}-999999`; // by Argentina day: the daily job's hour varies
     for (const old of backups.slice(0, Math.max(0, backups.length - o.keep))) fs.rmSync(path.join(o.dir, old));

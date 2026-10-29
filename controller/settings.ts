@@ -221,13 +221,14 @@ const DAY_MS = 86_400_000;
 export function stampBlocked(settings: Settings, now: number): Settings {
   const out = clone(settings);
   const before = settings.moderation.blockedSince || {};
-  out.moderation.blockedSince = {};
-  for (const name of out.moderation.blockedAuthors) {
+  // Own keys only, and written as own keys: a name like "constructor" or "__proto__" is a name, not Object.prototype.
+  const dates = out.moderation.blockedAuthors.map((name): [string, number] => {
     const key = name.toLowerCase();
-    const at = before[key];
+    const at = Object.hasOwn(before, key) ? before[key] : undefined;
     // Anything but a number is left for validateSettings to reject.
-    out.moderation.blockedSince[key] = at === undefined ? now : typeof at === "number" ? Math.min(at, now) : at;
-  }
+    return [key, at === undefined ? now : typeof at === "number" ? Math.min(at, now) : at];
+  });
+  out.moderation.blockedSince = Object.fromEntries(dates);
   return out;
 }
 
