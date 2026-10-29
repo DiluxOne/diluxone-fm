@@ -210,3 +210,82 @@ test("emergency local access: only with FM_ALLOW_LOCAL, only straight from loopb
     open.close();
   }
 });
+
+// ---- the Sala de escucha in production (C5) --------------------------------------------------------------------
+
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { SCENE_FILES } from "../controller/control-server.ts";
+
+const sheets = createRequire(import.meta.url)("../scene/sheet.js");
+
+test("C5: production: the Listening room's routes and the scene files it plays with refuse without a valid Access JWT", async () => {
+  const p = await production();
+  try {
+    const id = p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
+    const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
+    const forged = { ...stranger, "cf-access-jwt-assertion": `${sign({}).slice(0, -4)}AAAA` };
+    const json = { "content-type": "application/json", origin: "https://fm.example.com" };
+    for (const headers of [stranger, forged]) {
+      assert.equal((await p.request("GET", "/api/tracks", headers)).status, 403);
+      assert.equal((await p.request("GET", `/api/tracks/${id}/sheet`, headers)).status, 403);
+      assert.equal((await p.request("GET", "/scene/music.js", headers)).status, 403);
+      assert.equal((await p.request("GET", "/scene/samples/piano/C3.ogg", headers)).status, 403);
+      assert.equal((await p.request("POST", "/api/tracks/rate", { ...headers, ...json }, JSON.stringify({ id, rating: 5 }))).status, 403);
+    }
+    assert.equal(p.storage.tracks({}).items[0].rating, null, "nothing rated");
+
+    // With a valid token: the list, the sheet and the engine's files, and nothing else of the scene.
+    const list = await p.request("GET", "/api/tracks", p.jwt);
+    assert.equal(list.status, 200);
+    assert.equal(JSON.parse(list.body).items[0].id, id);
+    assert.equal((await p.request("GET", `/api/tracks/${id}/sheet`, p.jwt)).status, 200);
+    const engine = await p.request("GET", "/scene/music.js", p.jwt);
+    assert.equal(engine.status, 200);
+    assert.match(String(engine.headers["content-type"]), /javascript/);
+    assert.match(String(engine.headers["content-security-policy"]), /script-src 'self'/);
+    const sample = await p.request("GET", "/scene/samples/piano/C3.ogg", p.jwt);
+    assert.equal(sample.status, 200);
+    assert.equal(sample.headers["content-type"], "audio/ogg");
+    for (const path of ["/scene/main.js", "/scene/index.html", "/scene/samples/", "/scene/samples/INVENTORY.json", "/scene/../package.json", "/scene/%2e%2e/package.json", "/scene/vendor/", "/scene/samples/piano/../../main.js"]) {
+      assert.equal((await p.request("GET", path, p.jwt)).status, 404, path);
+    }
+    // The allow-list is the engine and the samples of the inventory, all inside scene/.
+    assert.ok([...SCENE_FILES.keys()].every((k) => k.startsWith("/scene/") && !k.includes("..")));
+    assert.ok([...SCENE_FILES.keys()].every((k) => /^\/scene\/(samples\/[a-z]+(\/[A-Za-z0-9_-]+)+\.ogg|samples\/samples\.js|vendor\/Tone\.js|[a-z-]+\.js)$/.test(k)), "no folder, no other file");
+    // Exactly the inventory's samples, each an existing file.
+    const inventory = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "scene", "samples", "INVENTORY.json"), "utf8")).files.length;
+    assert.equal([...SCENE_FILES.keys()].filter((k) => k.endsWith(".ogg")).length, inventory);
+    assert.ok([...SCENE_FILES.values()].every((f) => fs.existsSync(f)));
+  } finally {
+    p.close();
+  }
+});
+
+test("C5: production: the rate POST needs our own origin and JSON, and is audited with the Access email", async () => {
+  const p = await production();
+  try {
+    const id = p.storage.recordTrack({ at: NOW, number: 1, sheet: sheets.generate({ genre: "bossa", vibe: "chill", bpm: 84, minutes: 3, seed: 1 }), bpm: 84, source: "procedural" });
+    const body = JSON.stringify({ id, rating: 5 });
+    const cross = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, body);
+    assert.equal(cross.status, 403);
+    const site = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", "sec-fetch-site": "cross-site" }, body);
+    assert.equal(site.status, 403);
+    const form = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/x-www-form-urlencoded", origin: "https://fm.example.com" }, `id=${id}&rating=5`);
+    assert.ok(form.status >= 400);
+    assert.equal(p.storage.tracks({}).items[0].rating, null);
+    assert.ok(p.storage.security.page({ type: "csrf_blocked" }, NOW).items.length >= 1);
+
+    const ok = await p.request("POST", "/api/tracks/rate", { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" }, body);
+    assert.equal(ok.status, 200);
+    assert.equal(p.storage.tracks({}).items[0].rating, 5);
+    const rated = p.storage.auditPage({ action: "track.rate" }, NOW).items;
+    assert.equal(rated.length, 1);
+    assert.equal(rated[0].actor, "pablo@example.com");
+    assert.equal(rated[0].ip, "203.0.113.5");
+    assert.deepEqual(rated[0].details, { id, old: null, rating: 5 });
+  } finally {
+    p.close();
+  }
+});
