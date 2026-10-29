@@ -1079,6 +1079,7 @@
     mensajes: () => window.FMScreenMessages && window.FMScreenMessages.load(),
     moderacion: loadStrikes,
     pedidos: renderPedidos,
+    escucha: () => window.FMListening && window.FMListening.load(1),
     seguridad: () => loadSecurity(securityPage),
     registros: () => loadRounds(roundsPage),
     resumen: () => (setupStats.started ? loadStats(setupStats.picker.get()) : ((setupStats.started = true), setupStats.picker.init())),
@@ -1108,6 +1109,8 @@
     if (page === "monitor" && url && !frame.src) frame.src = url;
     if (page === "monitor") $("monitor-chat").scrollTop = $("monitor-chat").scrollHeight;
     if (page !== "monitor" && frame.src) frame.removeAttribute("src");
+    // The Listening room's player stops when its page is left.
+    if (page !== "escucha" && window.FMListening && window.FMListening.isPlaying()) window.FMListening.stop();
     if (page !== "inicio" && previewOn) {
       previewOn = false;
       renderPreview();
@@ -1121,6 +1124,7 @@
     setupClaude();
     setupScreenAndModeration();
     window.FMScreenMessages.init(app);
+    if (window.FMListening) window.FMListening.init(app);
     setupPedidos();
     setupSecurity();
     setupRounds();

@@ -232,9 +232,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // The style an artist request asked for holds for every track until the music changes without one.
       ...(options.composer
         ? {
-            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string }) => {
+            onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string; round?: number; votes?: Votes }) => {
               style = change.style ? { id: change.style, genre: change.music.genre, vibe: change.music.vibe } : null;
-              void (manualMusic || newTrack(change.titleHint));
+              if (manualMusic) return; // held by hand: no new track, nothing for the next one to claim
+              produced = { round: change.round ?? null, votes: change.votes || {} };
+              void newTrack(change.titleHint);
             },
           }
         : {}),
@@ -281,6 +283,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let again: { hint?: string; asked?: boolean } | null = null;
   const musicSettings = options.musicSettings || (() => MUSIC_DEFAULTS);
 
+  // What produced the next track, for the Listening room: the round that changed the music, or the block's vote
+  // (counts per value only). Timer tracks have neither.
+  type Votes = Record<string, Record<string, number>>;
+  type Origin = { round?: number | null; votes?: Votes; profile?: string | null; block?: number };
+  let produced: { round: number | null; votes: Votes } | null = null;
+
   // Dev center only: the music held "a mano"; null means the rounds and the autopilot decide.
   let manualMusic: { genre: string; vibe: string; bpm: number } | null = null;
   // The artist profile (id) the rounds' current music was asked as; only for that genre and vibe.
@@ -320,7 +328,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = currentMusic();
     if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
     if (closed) return;
-    if (composition && !again) publish(composition, music);
+    if (composition && !again) {
+      const origin = produced;
+      produced = null;
+      publish(composition, music, { ...origin, profile: style && !manualMusic && style.genre === music.genre && style.vibe === music.vibe ? style.id : null });
+    }
     scheduleTrack();
     if (again) {
       const next = again;
@@ -329,8 +341,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
   }
   // A sheet goes on air: the track's number and title, then the sheet, and the call into the costs.
-  function publish(composition: Composition, music: { genre: string; vibe: string }) {
+  function publish(composition: Composition, music: { genre: string; vibe: string; bpm: number }, origin: Origin = {}) {
     const track = runner.setTrack(composition.sheet.title);
+    keepTrack(composition, music, track.number, origin);
     sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(sheetMessage);
@@ -342,9 +355,25 @@ export async function startController(options: ControllerOptions): Promise<Contr
     events.emit("composition", { ...composition, number: track.number, at: Date.now() });
   }
 
+  // Into the Listening room's records. A failure here never stops the track: it is logged by kind only.
+  function keepTrack(composition: Composition, music: { bpm: number }, number: number, origin: Origin) {
+    if (!options.storage) return;
+    try {
+      const claude = composition.source === "claude";
+      options.storage.recordTrack({
+        at: Date.now(), number, sheet: composition.sheet, bpm: typeof composition.brief?.bpm === "number" ? composition.brief.bpm : music.bpm,
+        source: composition.source, profile: origin.profile ?? null, engine: composition.usage?.engine || engine().engine, model: claude ? composition.model ?? null : null,
+        brief: composition.brief ?? null, round: origin.round ?? null, block: origin.block ?? block.number, votes: origin.votes ?? {}, costUsd: composition.usage?.costUsd ?? 0,
+      });
+    } catch (err) {
+      log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
+    }
+  }
+
   // ---- blocks: the vote closes, the next block's first track is composed, and it starts at the boundary -------
   // The next block's first track, composed when the vote closed (null until it is ready).
   let prepared: { key: string; composition: Composition } | null = null;
+  let voted: Origin | null = null; // what the closed vote was, for the track that starts the next block
   let preparing = 0; // which close the composition in flight belongs to
   const musicKey = (m: { genre: string; vibe: string; bpm: number }) => `${m.genre}|${m.vibe}|${m.bpm}`;
 
@@ -361,6 +390,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     block.closed = true;
     const next = runner.closeBlock();
     prepared = null;
+    voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     const id = ++preparing;
     events.emit("block", { ...blockInfo(), next: next.music });
     scheduleBlock();
@@ -381,12 +411,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function endBlock() {
     const started = runner.startBlock();
     const ready = prepared;
+    produced = null;
     prepared = null;
     preparing++;
     if (started && options.composer && !manualMusic && runner.status === "normal") {
       style = started.style ? { id: started.style, genre: started.music.genre, vibe: started.music.vibe } : null;
-      if (ready && ready.key === musicKey(started.music)) publish(ready.composition, started.music);
-      else void options.composer.compose(started.music, undefined, { claude: false }).then((c) => !closed && publish(c, started.music));
+      const origin = voted || {};
+      voted = null;
+      if (ready && ready.key === musicKey(started.music)) publish(ready.composition, started.music, origin);
+      else void options.composer.compose(started.music, undefined, { claude: false }).then((c) => !closed && publish(c, started.music, origin));
       scheduleTrack();
     }
     block = blockFrom(block.endsAt, block.number + 1);

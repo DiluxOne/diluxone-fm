@@ -152,6 +152,26 @@ for (const mode of ["production", "development"] as Mode[]) {
         await context.close();
       });
     }
+
+    // The Listening room plays a track in the page itself, with the scene's engine served from /scene/, and
+    // only after the click (the browser starts audio on a gesture).
+    test("Sala de escucha opens, lists what played and plays a track in the page", async ({ page }) => {
+      await expect.poll(async () => (await stack.get("/api/tracks")).data.total, { timeout: 30_000 }).toBeGreaterThan(0);
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      await expect(page.getByRole("heading", { name: "Sala de escucha", level: 1 })).toBeVisible();
+      const table = page.getByRole("region", { name: "Temas que sonaron" });
+      await expect(table.getByRole("row")).not.toHaveCount(1);
+      expect(await page.evaluate(() => typeof (window as any).Tone)).toBe("undefined");
+      const play = table.getByRole("button", { name: /^Escuchar/ }).first();
+      await play.click();
+      await expect(play).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+      await expect(page.getByText(/^Sonando: /)).toBeVisible();
+      expect(await page.evaluate(() => (window as any).Tone.getContext().state)).toBe("running");
+      expect(await page.evaluate(() => (window as any).Tone.getTransport().state)).toBe("started");
+      await page.getByRole("button", { name: "■ Detener" }).first().click();
+      await expect(play).toHaveAttribute("aria-pressed", "false");
+      expect(await page.evaluate(() => (window as any).Tone.getTransport().state)).toBe("stopped");
+    });
   });
 }
 

@@ -187,6 +187,9 @@
   }
 
   // `context.style` (optional): an artist's style; its tempo and lead and comp instruments bound the sheet.
+  // `context.references` and `context.avoid` (optional, controller/composer.ts ratedInput): the best-rated sheets of
+  // this genre and vibe to lean to (their key, mode and groove, more the lower the creativity), and the traits of the
+  // worst-rated to stay away from (key and mode, progression, grooves). Without them, the same seed gives the same sheet.
   function generate(context) {
     const { genre, vibe, bpm, minutes } = context;
     const preset = genres.get(genre);
@@ -202,18 +205,35 @@
     const anyOf = (list) => list[Math.floor(rnd() * list.length)];
     let mode = anyOf(preset.harmony.byVibe[vibe]);
     if (rnd() < settings.creativity * 0.6) mode = anyOf(preset.harmony.colors[vibe]);
+    // The ratings: a best-rated track's key (unless it just played), mode (if the genre has it for the vibe) and groove.
+    const references = (context.references || []).filter((r) => r && KEYS.includes(r.key));
+    const lean = references.length && rnd() < 1 - settings.creativity * 0.7 ? references[Math.floor(rnd() * references.length)] : null;
+    if (lean && !recentKeys.has(lean.key)) key = lean.key;
+    if (lean && [...preset.harmony.byVibe[vibe], ...preset.harmony.colors[vibe]].includes(lean.mode)) mode = lean.mode;
+    const worst = (context.avoid || []).filter(Boolean);
+    const badKeyModes = new Set(worst.map((a) => a.key_mode));
+    for (let i = 0; i < 12 && badKeyModes.has(`${key} ${mode}`); i++) key = KEYS[(KEYS.indexOf(key) + 5) % 12];
+    const badProgressions = new Set(worst.map((a) => a.progression).filter(Boolean));
     const keyPc = KEYS.indexOf(key);
     const avoid = new Set(history.slice(-2).map((h) => (h.degrees || []).join()));
 
-    const progA = progression(preset, keyPc, mode, settings, rnd, avoid);
+    let progA = progression(preset, keyPc, mode, settings, rnd, avoid);
+    for (let i = 0; i < 6 && badProgressions.has(progA.names.join(" ")); i++) progA = progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), ...avoid]));
     let progB = progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), ...avoid]));
     // The bridge leans to the subdominant area.
     const progC = progression(preset, (keyPc + 5) % 12, mode === "minor" ? "minor" : "major", { ...settings, complexity: Math.min(1, settings.complexity + 0.2) }, rnd, null);
     if (progB.names.join() === progA.names.join()) progB = { ...progB, names: [...progB.names.slice(1), progB.names[0]] };
 
     const grooves = preset.grooves.length;
-    const pickGroove = () => Math.floor(rnd() * grooves);
-    const grooveA = pickGroove();
+    // The worst-rated grooves are skipped, unless they are all there is.
+    const badGrooves = new Set(worst.flatMap((a) => (Array.isArray(a.grooves) ? a.grooves : [])).filter((g) => Number.isInteger(g) && g >= 0 && g < grooves));
+    const fine = (g) => {
+      for (let i = 0; i < grooves && badGrooves.size < grooves && badGrooves.has(g); i++) g = (g + 1) % grooves;
+      return g;
+    };
+    const pickGroove = () => fine(Math.floor(rnd() * grooves));
+    const leanGroove = lean && Array.isArray(lean.grooves) ? lean.grooves.find((g) => Number.isInteger(g) && g >= 0 && g < grooves && !badGrooves.has(g)) : undefined;
+    const grooveA = leanGroove !== undefined ? leanGroove : pickGroove();
     const grooveB = rnd() < settings.creativity ? pickGroove() : grooveA;
 
     // Form sized to the track length.

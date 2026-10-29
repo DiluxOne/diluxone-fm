@@ -66,7 +66,7 @@ function reviewed() {
 }
 
 test("the page list comes from the control center itself", () => {
-  assert.deepEqual(adminPages(), ["Inicio", "Monitor", "Claude", "En pantalla", "Mensajes en pantalla", "Moderación", "Pedidos sin cubrir", "Seguridad", "Registros", "Resumen", "Costos", "Configuración"]);
+  assert.deepEqual(adminPages(), ["Inicio", "Monitor", "Claude", "En pantalla", "Mensajes en pantalla", "Moderación", "Pedidos sin cubrir", "Sala de escucha", "Seguridad", "Registros", "Resumen", "Costos", "Configuración"]);
   assert.deepEqual(labTabs(), ["Audiencia", "Estelita y visitas", "Playa y vida", "Hora y clima", "Música"]);
 });
 

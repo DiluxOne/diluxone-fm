@@ -32,6 +32,7 @@
       <a href="#/mensajes" data-page="mensajes">Mensajes en pantalla</a>
       <a href="#/moderacion" data-page="moderacion">Moderación</a>
       <a href="#/pedidos" data-page="pedidos">Pedidos sin cubrir</a>
+      <a href="#/escucha" data-page="escucha">Sala de escucha</a>
       <div class="sep" role="separator"></div>
       <a href="#/seguridad" data-page="seguridad">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
       <a href="#/registros" data-page="registros">Registros</a>
@@ -283,6 +284,20 @@
         <div id="pedidos-body" class="card"></div>
         <h2>Backlog del catálogo</h2>
         <div id="backlog-body" class="card"></div>
+      </section>
+
+      <!-- Sala de escucha: every track that played, its player and its rating (simulator/listening.js) -->
+      <section class="page" data-page="escucha" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Sala de escucha</h1>
+            <p class="lead">Cada tema que sonó, con cómo se hizo. Escuchalo acá (no cambia lo que suena en vivo) y ponele de 1 a 5: el compositor toma los mejor puntuados de cada género y onda como referencia y evita lo de los peores.</p>
+          </div>
+          <button id="listening-stop" class="btn" type="button">■ Detener</button>
+        </div>
+        <p id="listening-now" class="muted" aria-live="polite"></p>
+        <div id="listening-note" class="muted"></div>
+        <div id="listening-table"></div>
       </section>
 
       <!-- Seguridad -->
@@ -711,6 +726,7 @@
   <script src="api.js"></script>
   <script src="admin.js"></script>
   <script src="screen-messages.js"></script>
+  <script src="listening.js"></script>
   <script src="lab.js"></script>
   <script src="app.js"></script>
   <script src="music-controls.js"></script>

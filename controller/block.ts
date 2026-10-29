@@ -91,6 +91,14 @@ export class BlockTally {
   }
 }
 
+// The music's vote as counts per value only ({ genre: { cumbia: 4 }, bpm: { up: 2 } }), never authors or text: what
+// the Listening room keeps of the vote that chose a track's music.
+export function musicVotes(t: BlockTally): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const [field, counts] of Object.entries(t.counts("music"))) out[field.replace("music.", "")] = Object.fromEntries((counts || []).map((c) => [c.value, c.votes]));
+  return out;
+}
+
 // ---- what a pass adds --------------------------------------------------------------------------------------
 
 // The values of a brain resolution the live count takes (never the time of day: it is always the real one).

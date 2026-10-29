@@ -279,7 +279,60 @@ export class BacklogRepo {
   }
 }
 
-export type ReviewRow = { id: number; at: number; text: string; understood: Record<string, unknown>; expected: Record<string, unknown>; note: string | null };
+export type TrackInsert = {
+  playedAt: number; day: string; number: number; title: string; genre: string; vibe: string; bpm: number; profile: string | null;
+  source: "claude" | "procedural"; engine: string | null; model: string | null; brief: string; round: number | null; block: number | null;
+  votes: string; costUsd: number; sheet: string;
+};
+
+export class TracksRepo {
+  #db: Db;
+  constructor(db: Db) {
+    this.#db = db;
+  }
+  insert(t: TrackInsert): number {
+    return Number(
+      this.#db
+        .prepare(
+          `INSERT INTO tracks (played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, block, votes, cost_usd, sheet)
+           VALUES (@playedAt, @day, @number, @title, @genre, @vibe, @bpm, @profile, @source, @engine, @model, @brief, @round, @block, @votes, @costUsd, @sheet)`,
+        )
+        .run(t).lastInsertRowid,
+    );
+  }
+  count(): number {
+    return (this.#db.prepare("SELECT COUNT(*) AS n FROM tracks").get() as { n: number }).n;
+  }
+  // Newest first.
+  list(s: Slice): any[] {
+    return this.#db.prepare("SELECT * FROM tracks ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?").all(s.limit, s.offset);
+  }
+  sheet(id: number): string | null {
+    const row = this.#db.prepare("SELECT sheet FROM tracks WHERE id = ?").get(id) as { sheet: string } | undefined;
+    return row ? row.sheet : null;
+  }
+  // The new rating (null clears it); the old one, or undefined when there is no such track.
+  rate(id: number, rating: number | null, at: number): { old: number | null } | undefined {
+    return this.#db.transaction(() => {
+      const row = this.#db.prepare("SELECT rating FROM tracks WHERE id = ?").get(id) as { rating: number | null } | undefined;
+      if (!row) return undefined;
+      this.#db.prepare("UPDATE tracks SET rating = ?, rated_at = ? WHERE id = ?").run(rating, rating === null ? null : at, id);
+      return { old: row.rating };
+    })();
+  }
+  // The sheets of a genre and vibe rated at least `min` (best first) or at most `max` (worst first), newest on a tie.
+  rated(genre: string, vibe: string, o: { min?: number; max?: number; limit: number }): { sheet: string; bpm: number }[] {
+    const best = o.min !== undefined;
+    return this.#db
+      .prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ? AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
+      .all(genre, vibe, best ? o.min : o.max, o.limit) as { sheet: string; bpm: number }[];
+  }
+  deleteBefore(ms: number): number {
+    return this.#db.prepare("DELETE FROM tracks WHERE played_at < ?").run(ms).changes;
+  }
+}
+
+export type ReviewRow ={ id: number; at: number; text: string; understood: Record<string, unknown>; expected: Record<string, unknown>; note: string | null };
 
 export class ReviewsRepo {
   #db: Db;
