@@ -533,6 +533,17 @@ export class Storage {
     return row ? parse(row.sheet) : null;
   }
 
+  // An admin's rating of a track: an integer 1 to 5, or null to clear it. Returns the rating it had and the new
+  // one (for the audit), or null when there is no such track.
+  rateTrack(id: number, rating: unknown, now = Date.now()): { id: number; old: number | null; rating: number | null } | null {
+    if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5)) throw new RangeError("rating: an integer from 1 to 5, or null");
+    if (!Number.isInteger(id) || id < 1) throw new RangeError("id: a track id");
+    const row = this.#tracks.get(id);
+    if (!row) return null;
+    this.#tracks.rate(id, rating as number | null, now);
+    return { id, old: row.rating, rating: rating as number | null };
+  }
+
   // ---- retention, size and backups -------------------------------------------------------------------
 
   // Deletes what is older than each window (whole Argentina days), strips the chat-derived request labels from

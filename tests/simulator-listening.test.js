@@ -41,7 +41,7 @@ test("the Sala de escucha lists the tracks with their metadata, newest first as 
   await settle();
   assert.equal(p.sent("GET", "/api/tracks").length, 1);
   const heads = [...p.$("listen-table").querySelectorAll("thead th")].map((th) => th.textContent);
-  assert.deepEqual(heads, ["Fecha y hora", "Tema", "Música", "Origen", "Compuso", "Pedido al compositor", "Costo", "Escuchar"]);
+  assert.deepEqual(heads, ["Fecha y hora", "Tema", "Música", "Origen", "Compuso", "Pedido al compositor", "Costo", "Escuchar", "Calificación"]);
   const [first, second] = cells(p);
   assert.match(first[1], /Cumbia del muelle/);
   assert.match(first[1], /A minor · Am Dm E7 Am/);
@@ -144,4 +144,40 @@ test("without the engine on the page, the first click loads the scene's scripts 
   q.click(q.$("listen-table").querySelector("button[data-track='7']"));
   await settle();
   assert.equal(q.document.head.querySelectorAll("script").length, 2);
+});
+
+test("the five rating buttons save the rating, show it pressed, and pressing it again clears it (C2)", async () => {
+  const p = open({ items: [row({ rating: 2 })] });
+  const saved = [];
+  p.window.fetch = ((original) => async (url, init = {}) => {
+    if (url === "/api/tracks/rate") {
+      const body = JSON.parse(init.body);
+      saved.push(body);
+      if (body.rating === 4) return { ok: false, status: 400, json: async () => ({ error: "rating: an integer from 1 to 5, or null" }) };
+      return { ok: true, status: 200, json: async () => row({ rating: body.rating }) };
+    }
+    return original(url, init);
+  })(p.window.fetch);
+  await p.window.FMListening.load(1);
+  await settle();
+  const group = p.$("listen-table").querySelector('[role="group"]');
+  assert.equal(group.getAttribute("aria-label"), 'Calificación de "Cumbia del muelle"');
+  const buttons = () => [...group.querySelectorAll("button")];
+  assert.deepEqual(buttons().map((b) => b.textContent), ["1", "2", "3", "4", "5"]);
+  assert.deepEqual(buttons().map((b) => b.getAttribute("aria-pressed")), ["false", "true", "false", "false", "false"]);
+  p.click(buttons()[4]);
+  await settle();
+  assert.deepEqual(saved.at(-1), { id: 7, rating: 5 });
+  assert.deepEqual(buttons().map((b) => b.getAttribute("aria-pressed")), ["false", "false", "false", "false", "true"]);
+  assert.match(p.$("toasts").textContent, /"Cumbia del muelle": 5 de 5/);
+  p.click(buttons()[4]);
+  await settle();
+  assert.deepEqual(saved.at(-1), { id: 7, rating: null });
+  assert.deepEqual(buttons().map((b) => b.getAttribute("aria-pressed")), ["false", "false", "false", "false", "false"]);
+  assert.match(p.$("toasts").textContent, /Sin calificación/);
+  // Refused by the server: nothing changes on the page, and the toast says why.
+  p.click(buttons()[3]);
+  await settle();
+  assert.deepEqual(buttons().map((b) => b.getAttribute("aria-pressed")), ["false", "false", "false", "false", "false"]);
+  assert.match(p.$("toasts").textContent, /No se pudo: rating/);
 });

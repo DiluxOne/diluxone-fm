@@ -227,3 +227,65 @@ test("the player's scene files are served read-only by an explicit list, and not
     controller.close();
   }
 });
+
+test("a rating is kept across a reopened database, and only 1 to 5 or null is taken (C2)", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-tracks-")), "diluxone.db");
+  const a = Storage.open(file);
+  const id = a.recordTrack(track());
+  assert.deepEqual(a.rateTrack(id, 4, ar("2026-10-24T22:00:00")), { id, old: null, rating: 4 });
+  assert.deepEqual(a.rateTrack(id, 2, ar("2026-10-24T22:05:00")), { id, old: 4, rating: 2 });
+  for (const bad of [0, 6, 2.5, "3", undefined, true, {}]) assert.throws(() => a.rateTrack(id, bad), RangeError, String(bad));
+  assert.throws(() => a.rateTrack(0, 3), RangeError);
+  assert.equal(a.rateTrack(999, 3), null);
+  a.close();
+  // The stream restarts: the rating is still there.
+  const b = Storage.open(file);
+  assert.equal(b.track(id)!.rating, 2);
+  assert.equal(b.track(id)!.ratedAt, ar("2026-10-24T22:05:00"));
+  assert.deepEqual(b.rateTrack(id, null, ar("2026-10-24T22:10:00")), { id, old: 2, rating: null });
+  assert.equal(b.track(id)!.ratedAt, null);
+  b.close();
+});
+
+test("POST /api/tracks/rate saves the rating and audits who made it with the old and new rating (C2)", async () => {
+  const { startControlServer } = await import("../controller/control-server.ts");
+  const { createAdminGuard } = await import("../controller/admin-guard.ts");
+  const { UsageLog } = await import("../controller/usage.ts");
+  const storage = Storage.open(":memory:");
+  const id = storage.recordTrack(track());
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "x", usageLimit: false, durationMs: 0 }), wsPort: 0, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "development", storage });
+  const guard = createAdminGuard({ mode: "development", storage, now: () => ar("2026-10-24T22:00:00") });
+  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => control.server.once("listening", r));
+  const base = `http://127.0.0.1:${(control.server.address() as { port: number }).port}`;
+  const rate = (body: unknown) => fetch(`${base}/api/tracks/rate`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const audits = () => storage.auditPage({ from: "2026-10-24", to: "2026-10-24" }).items.filter((a) => a.action === "track.rate");
+  try {
+    const first = await rate({ id, rating: 5 });
+    assert.equal(first.status, 200);
+    assert.equal((await first.json()).rating, 5);
+    await rate({ id, rating: 3 });
+    const [last, before] = audits();
+    assert.equal(last.actor, "dev-local");
+    assert.equal(last.target, String(id));
+    assert.deepEqual(last.details, { id, old: 5, rating: 3 });
+    assert.deepEqual(before.details, { id, old: null, rating: 5 });
+    // The page reloads: the list says 3.
+    assert.equal((await (await fetch(`${base}/api/tracks`)).json()).items[0].rating, 3);
+    for (const bad of [{ id, rating: 0 }, { id, rating: 6 }, { id, rating: 4.5 }, { id, rating: "4" }, { id }, { id: "1", rating: 4 }, { rating: 4 }]) {
+      assert.equal((await rate(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal((await rate({ id: 999, rating: 4 })).status, 404);
+    assert.equal(audits().length, 2, "a refused rating is not audited");
+    assert.equal(storage.track(id)!.rating, 3);
+    assert.equal((await rate({ id, rating: null })).status, 200);
+    assert.deepEqual(audits()[0].details, { id, old: 3, rating: null });
+  } finally {
+    control.close();
+    controller.close();
+  }
+});

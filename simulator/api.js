@@ -98,6 +98,8 @@
     tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
     /** @returns {Promise<object>} the track's sheet (schema/track.schema.json), for the player */
     trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
+    /** @returns {Promise<Track>} rating: an integer 1 to 5, or null to clear it */
+    rateTrack: (id, rating) => post("/api/tracks/rate", { id, rating }),
     /** @returns {Promise<{ items: ReviewCase[] }>} "Lo entendió mal" */
     reviews: () => get("/api/review"),
     reviewsJsonl: () => "/api/review.jsonl",

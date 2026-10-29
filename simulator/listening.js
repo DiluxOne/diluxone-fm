@@ -1,6 +1,7 @@
 // Administración, Sala de escucha: every track that played, newest first, paged, each with how it was made (style,
 // genre, vibe, bpm, the artist-style profile as an internal key, engine and model, the composer's brief, the round
-// and its vote counts, the cost) and a player. The player is the scene's own music engine, loaded only at the
+// and its vote counts, the cost), a player and a rating from 1 to 5 (the composer leans on the best-rated sheets of
+// a genre and vibe and avoids what the worst-rated did). The player is the scene's own music engine, loaded only at the
 // first click (the browser starts audio only after one) from the fixed list of scene files the control server
 // serves, playing the stored sheet through the same validation as the radio. Text goes in with textContent only.
 (function () {
@@ -126,6 +127,34 @@
     return box;
   }
 
+  // Five buttons, the chosen one pressed; pressing it again clears the rating. Saved (and audited) by the server.
+  function rating(r) {
+    const group = el("div", "btn-row");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", `Calificación de "${r.title}"`);
+    const show = () => {
+      for (const b of group.querySelectorAll("button")) {
+        const on = Number(b.dataset.rating) === r.rating;
+        b.setAttribute("aria-pressed", String(on));
+        b.title = on ? "Tocá de nuevo para quitarla" : `Calificar con ${b.dataset.rating}`;
+      }
+    };
+    for (let n = 1; n <= 5; n++) {
+      const b = button(String(n), async () => {
+        const value = r.rating === n ? null : n;
+        const saved = await api.rateTrack(r.id, value);
+        if (saved.error) return; // the client already said why
+        r.rating = saved.rating;
+        show();
+        ui.toast(value === null ? `Sin calificación: "${r.title}"` : `"${r.title}": ${value} de 5`);
+      }, { className: "btn sm" });
+      b.dataset.rating = String(n);
+      group.append(b);
+    }
+    show();
+    return group;
+  }
+
   async function load(at = page) {
     page = at;
     let data;
@@ -147,6 +176,7 @@
         { label: "Pedido al compositor", value: brief, width: "180px" },
         { label: "Costo", value: (r) => ui.usd(r.costUsd, 4), num: true, nowrap: true },
         { label: "Escuchar", value: player },
+        { label: "Calificación", value: rating, nowrap: true },
       ],
       rows: data.items,
       empty: "Todavía no sonó ningún tema.",
