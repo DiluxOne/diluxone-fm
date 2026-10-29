@@ -234,8 +234,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
         ? {
             onMusic: (change: { music: { genre: string; vibe: string }; titleHint?: string; style?: string; round?: number; votes?: Votes }) => {
               style = change.style ? { id: change.style, genre: change.music.genre, vibe: change.music.vibe } : null;
+              if (manualMusic) return; // held by hand: no new track, nothing for the next one to claim
               produced = { round: change.round ?? null, votes: change.votes || {} };
-              void (manualMusic || newTrack(change.titleHint));
+              void newTrack(change.titleHint);
             },
           }
         : {}),
