@@ -509,6 +509,20 @@ Production never uses the subscription: `engineDefaults` starts production on `b
 
 `npm run bench:brain` (and "Medir costos" in Laboratorio → Música) measures both engines with real calls: N compositions across genre/vibe pairs and rounds driven by the audience presets (Tarde tranquila, Hora pico, Viral), then projects the cost per hour and per month with the adaptive round interval (fewer than 5 distinct requesters a minute → 180 s, 5–15 → 120 s, 15–30 → 90 s, 30 or more → 60 s). A spend cap (default US$ 2) stops it. Results: `FM_DATA_DIR/bench/<time>.json` and `.md`.
 
+With blocks and passes (section 4.4) it also runs each preset's chat as passes (`--pass-minutes`, `--block-minutes`, default the settings') and projects their cost per hour: a call per pass only when something was unread, and a composed track every `trackMinutes` plus the first track of each block, against today's 3-minute rounds at the adaptive interval. `--estimate` runs it without credentials: no call goes out, and each one is priced with `controller/pricing.ts` from the size of what would be sent (about 4 characters a token, the prompt and schema read from the cache after the first call) and a typical answer (150 output tokens a pass, 1800 a track).
+
+#### Bench result: blocks against rounds
+
+`npm run bench:brain -- --engines api --tracks 5 --rounds 5 --estimate`, 2026-10-29, Haiku 5.5 for both, 30-minute blocks, a pass every 5 minutes, a track every 5 minutes. An estimate (the run had no API key): a real `npm run bench:brain` replaces these figures.
+
+| Audiencia | Mensajes por pasada | Pasadas con llamada | US$ por llamada | US$ por hora (bloques) | US$ por hora (rondas) | Ahorro por hora | Mes 24 h (bloques) | Mes 24 h (rondas) |
+|---|---|---|---|---|---|---|---|---|
+| Tarde tranquila | 30 | 5/5 | US$ 0,0001 | US$ 0,016 | US$ 0,016 | US$ 0,000 | US$ 11,60 | US$ 11,81 |
+| Hora pico | 300 | 5/5 | US$ 0,0002 | US$ 0,017 | US$ 0,024 | US$ 0,007 | US$ 12,05 | US$ 16,95 |
+| Viral | 2000 | 5/5 | US$ 0,0002 | US$ 0,017 | US$ 0,024 | US$ 0,007 | US$ 12,16 | US$ 17,12 |
+
+The brain's share drops from up to 60 calls an hour (rounds every 60 s at rush hour) to at most 12 (one a pass, here every pass had something unread), so a busy chat costs about 30 % less an hour. The composer dominates either way (US$ 0,0010 a track, 12 in-block tracks and 2 block openers an hour), so a quiet afternoon costs the same.
+
 ### 5.0 The claude-code engine
 
 The controller launches the process with `child_process.spawn`:

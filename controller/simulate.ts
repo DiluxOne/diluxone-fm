@@ -219,6 +219,8 @@ const control = startControlServer({
           tracks: Number(body.tracks) || 3,
           roundsPerPreset: Number(body.rounds) || 2,
           maxUsd: Number(body.maxUsd) || 1,
+          passMinutes: settings.get().blocks.passMinutes,
+          blockMinutes: settings.get().blocks.blockMinutes,
           engineSettings: engine,
           outDir: path.join(dataDir, "bench"),
         };
