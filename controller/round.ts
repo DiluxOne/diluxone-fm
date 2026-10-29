@@ -63,7 +63,8 @@ export type SceneMessage =
   | { type: "messages"; items: ScreenMessage[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
-  | { type: "next_round"; seconds: number }
+  | { type: "next_pass"; seconds: number }
+  | { type: "block"; endsAt: number; closesAt: number }
   | VoteMessage
   | { type: "track_sheet"; number: number; sheet: unknown }
   | WeatherMessage

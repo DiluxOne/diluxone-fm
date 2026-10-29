@@ -58,7 +58,7 @@
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
-    cards.push(healthCard("Próxima ronda", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.paceLine(s.pace), s.lastReport && s.lastReport.round ? `Última: ronda ${s.lastReport.round}.` : "Todavía no hubo rondas."].filter(Boolean).join(" · "), "", "#/registros"));
+    cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     const db = s.storage;
     if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
 
@@ -126,7 +126,7 @@
   }
   function renderMonitorInfo() {
     const s = app.state;
-    $("monitor-status").textContent = s.running ? "· Claude está decidiendo…" : `· próxima ronda en ${ui.countdown(s.nextAt - Date.now())}`;
+    $("monitor-status").textContent = s.running ? "· Claude está decidiendo…" : `· próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`;
     const r = s.lastReport;
     const box = $("monitor-round");
     if (!r) {
@@ -260,7 +260,7 @@
     renderPace();
   }
   function renderPace() {
-    $("pace-now").textContent = app.state.pace ? `Ahora: ${app.paceLine(app.state.pace)}` : "";
+    $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
   }
   function renderUsageToday() {
     const t = app.state.usage && app.state.usage.today;
@@ -1164,14 +1164,14 @@
       if (current === "inicio") renderHome();
       if (current === "configuracion") renderConfig();
     });
-    app.on("pace", () => {
+    app.on("block", () => {
       renderPace();
       if (current === "inicio") renderHome();
     });
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
       if (current === "inicio") {
-        const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima ronda");
+        const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima pasada");
         if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());
       }
     });

@@ -18,6 +18,9 @@ export type Settings = {
   // roundSeconds is the default interval; with adaptive on, a busy chat shortens it down to minSeconds
   // (controller/pace.ts). maxPerHour null: the cap is 3600 / the shortest interval.
   rounds: { roundSeconds: number; minSeconds: number; adaptive: boolean; earlyRound: boolean; maxPerHour: number | null; repliesPerDay: number };
+  // The music runs in blocks of blockMinutes; the chat's vote for the next one closes closeMinutes before the end,
+  // and Claude speaks once a pass, every passMinutes (controller/block.ts).
+  blocks: { blockMinutes: number; passMinutes: number; closeMinutes: number };
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
   // The messages rotating in the bottom strip (controller/screen-messages.ts): the AI disclosure, the tips, the nap note, custom ones.
   screenMessages: ScreenMessages;
@@ -45,6 +48,7 @@ export type Settings = {
 export type SettingsPatch = {
   brain?: Partial<Omit<Settings["brain"], "schedule">> & { schedule?: Partial<Settings["brain"]["schedule"]> };
   rounds?: Partial<Settings["rounds"]>;
+  blocks?: Partial<Settings["blocks"]>;
   onScreen?: Partial<Settings["onScreen"]>;
   screenMessages?: ScreenMessages;
   moderation?: Partial<Settings["moderation"]>;
@@ -62,6 +66,7 @@ export const RANGES = {
   maxPerHour: [1, 720],
   repliesPerDay: [0, 2000],
 } as const;
+export const BLOCK_RANGES = { blockMinutes: [10, 120], passMinutes: [1, 30], closeMinutes: [1, 119] } as const;
 // Days. Security events hold YouTube users' handles and text: 30 days at most (YouTube API data rules); rounds,
 // stats and the audit hold no YouTube user data.
 export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
@@ -82,6 +87,7 @@ export const DEFAULTS: Settings = Object.freeze({
     override: null,
   },
   rounds: { roundSeconds: 180, minSeconds: 60, adaptive: true, earlyRound: true, maxPerHour: null, repliesPerDay: 300 },
+  blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
   moderation: { blockedAuthors: [], blockedSince: {}, blockedWords: [] },
@@ -95,6 +101,8 @@ export const DEFAULTS: Settings = Object.freeze({
 }) as Settings;
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+// Only the known keys of a section (an old file's retired keys are left behind).
+const pick = <T extends object>(v: T, keys: string[]): Partial<T> => Object.fromEntries(Object.entries(v || {}).filter(([k]) => keys.includes(k))) as Partial<T>;
 
 // Applies a partial change: each section merges key by key; arrays and the override are replaced whole.
 export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settings {
@@ -106,6 +114,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     if (schedule) Object.assign(out.brain.schedule, schedule);
   }
   if (p.rounds) Object.assign(out.rounds, p.rounds);
+  if (p.blocks) Object.assign(out.blocks, pick(p.blocks, Object.keys(BLOCK_RANGES)));
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
   if (p.moderation) {
@@ -165,6 +174,14 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
     errors.push("rounds.minSeconds: not more than rounds.roundSeconds");
   }
   for (const key of ["adaptive", "earlyRound"]) if (!isBool(r[key])) errors.push(`rounds.${key}: true or false`);
+  const blocks = s.blocks || {};
+  for (const key of Object.keys(BLOCK_RANGES) as (keyof typeof BLOCK_RANGES)[]) {
+    if (!isInt(blocks[key], BLOCK_RANGES[key])) errors.push(`blocks.${key}: whole minutes from ${BLOCK_RANGES[key][0]} to ${BLOCK_RANGES[key][1]}`);
+  }
+  if (isInt(blocks.blockMinutes, BLOCK_RANGES.blockMinutes)) {
+    if (isInt(blocks.passMinutes, BLOCK_RANGES.passMinutes) && blocks.passMinutes > blocks.blockMinutes) errors.push("blocks.passMinutes: not more than blocks.blockMinutes");
+    if (isInt(blocks.closeMinutes, BLOCK_RANGES.closeMinutes) && blocks.closeMinutes >= blocks.blockMinutes) errors.push("blocks.closeMinutes: less than blocks.blockMinutes");
+  }
   const screen = s.onScreen || {};
   for (const key of ["greetings", "kind", "dedications"]) if (!isBool(screen[key])) errors.push(`onScreen.${key}: true or false`);
   errors.push(...validateScreenMessages(s.screenMessages));

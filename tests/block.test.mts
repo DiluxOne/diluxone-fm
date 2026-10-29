@@ -171,7 +171,7 @@ test("controller: a valid message reaches the scene as a `vote` within a second,
   const [port] = await freePorts(1);
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, roundSeconds: 3600, maxPerHour: 20, weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {} });
   const ws = new WebSocket(`ws://127.0.0.1:${port}`);
   try {
     const messages: any[] = [];

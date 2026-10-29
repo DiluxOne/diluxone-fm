@@ -24,12 +24,12 @@ async function open({ routes = {}, state = {} } = {}) {
   const app = {
     state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
       usage: { today: { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 } },
-      health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, pace: { seconds: 60 },
+      health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, block: { number: 2, passMinutes: 5 },
       storage: { bytes: 2e6, warnMb: 100, over: false, lastBackup: { at: 1e9, bytes: 1e6 } },
       reports: [], running: false, nextAt: Date.now() + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
     sceneUrl: (embed) => `http://localhost:8081/${embed ? `?embed=${embed}` : ""}`,
-    paceLine: (x) => (x ? `cada ${x.seconds} s` : ""),
+    blockLine: (x) => (x ? `Bloque ${x.number} · una pasada cada ${x.passMinutes} min` : ""),
     brainLine: (b) => (b ? (b.on ? "Claude prendido" : "Claude apagado") : "…"),
   };
   p.window.FMAdmin.init(app);
@@ -99,8 +99,8 @@ test("Claude: the settings event redraws the switch, the windows, the rounds and
   assert.equal(p.$("windows").querySelector("input[type=time]").value, "08:00");
   p.handlers.brain();
   assert.match(p.text("brain-now"), /Ahora: Claude prendido/);
-  p.handlers.pace();
-  assert.match(p.text("pace-now"), /cada 60 s/);
+  p.handlers.block();
+  assert.match(p.text("pace-now"), /una pasada cada 5 min/);
 });
 
 test("Claude: editing a window's days and times changes the draft that is saved", async () => {
@@ -520,7 +520,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
   await p.show("inicio");
   const cards = p.text("home-cards");
-  for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima ronda", "Última: ronda 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
+  for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima pasada", "Última: pasada 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
   assert.match(p.text("home-updated"), /Actualizado/);
   assert.match(p.text("home-preview"), /Una miniatura/);
   p.click(p.$("home-preview").querySelector("button"));
@@ -538,7 +538,7 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   p.handlers.tick();
   assert.doesNotMatch(p.text("home-cards"), /Decidiendo…/);
   p.app.state.health = null;
-  for (const e of ["usage", "state", "settings", "brain", "pace"]) p.handlers[e]();
+  for (const e of ["usage", "state", "settings", "brain", "block"]) p.handlers[e]();
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
@@ -557,7 +557,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.match(p.text("monitor-round"), /3 \/ 2 \/ 1/);
   p.handlers.report();
   p.handlers.tick();
-  assert.match(p.text("monitor-status"), /próxima ronda en/);
+  assert.match(p.text("monitor-status"), /próxima pasada en/);
   p.handlers.history([{ id: 5, author: "@ana", text: "a" }, { id: 6, author: "@bo", text: "b" }]);
   assert.equal(p.$("monitor-chat").children.length, 2);
   for (let i = 10; i < 420; i++) p.handlers.chat({ id: i, author: "@x", text: "m" });

@@ -75,7 +75,7 @@ async function production(o: { allowLocal?: boolean; rate?: number } = {}) {
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort, roundSeconds: 30, maxPerHour: 20, weather: false, log: () => {}, mode: "production", storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: certsFetch().fetch, now: () => NOW });
   const guard = createAdminGuard({
     mode: "production", verifier, storage, allowLocal: o.allowLocal ?? false, publicOrigin: "https://fm.example.com",

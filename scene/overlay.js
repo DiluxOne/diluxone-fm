@@ -21,7 +21,7 @@
     const greetings = FM.ticker.createGreetings({ start });
     const bubbles = new Map(); // key → node on screen
     let music = null;
-    let nextRoundAt = null;
+    let blockEndsAt = null; // when the block's music changes (controller/block.ts)
     let shownKind = null;
 
     function setText(node, text) {
@@ -45,8 +45,8 @@
       const current = strip.current(now);
       if (current) {
         setText(el.stripText, current.text);
-        const left = nextRoundAt ? Math.max(0, Math.round((nextRoundAt - now) / 1000)) : null;
-        setText(el.stripExtra, left === null ? "" : `próxima ronda en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+        const left = blockEndsAt ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
+        setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
         if (current.kind !== shownKind) {
           el.strip.classList.remove("round", "track", "tip", "nap");
           el.strip.classList.add(current.kind);
@@ -126,8 +126,8 @@
         if (items.length) greetings.feed(items, Date.now());
         else greetings.clear();
       },
-      nextRound(at) {
-        nextRoundAt = at;
+      block(endsAt) {
+        blockEndsAt = endsAt;
       },
       vote(m) {
         if (vote) vote.render(m);

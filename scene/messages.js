@@ -159,9 +159,14 @@
       }
       return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt };
     },
-    next_round(m) {
+    // When Claude speaks next (a pass), and when the block's music changes.
+    next_pass(m) {
       if (!isInt(m.seconds, 1, 3600)) return null;
-      return { type: "next_round", seconds: m.seconds };
+      return { type: "next_pass", seconds: m.seconds };
+    },
+    block(m) {
+      if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt) || m.closesAt > m.endsAt) return null;
+      return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
     },
   };
 

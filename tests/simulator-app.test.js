@@ -4,7 +4,7 @@ const same = require("node:assert").deepEqual; // what the page parses has the p
 const { openSimulator, settle } = require("./helpers/simulator-page");
 
 const SETTINGS = { brain: { schedule: { enabled: false } } };
-const CONFIG = { mode: "development", scenePort: 8081, wsPort: 8082, usage: { today: { costUsd: 1 } }, settings: SETTINGS, brain: { on: true }, pace: { seconds: 60 }, next: 0 };
+const CONFIG = { mode: "development", scenePort: 8081, wsPort: 8082, usage: { today: { costUsd: 1 } }, settings: SETTINGS, brain: { on: true }, block: { number: 1, passMinutes: 5 }, next: 0 };
 
 // The two views are other files; the shell is tested against stand-ins that note what it asks of them.
 async function open({ config = CONFIG, hash = "" } = {}) {
@@ -100,7 +100,7 @@ test("narrow screens: the menu button opens the sidebar, Escape closes it, and n
 test("hello: the first event loads the state and replays history, then every area is told", async () => {
   const p = await open();
   const emitted = [];
-  for (const evt of ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "pace"]) p.app.on(evt, (d) => emitted.push([evt, d]));
+  for (const evt of ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "block"]) p.app.on(evt, (d) => emitted.push([evt, d]));
   p.events.emit("hello", hello({ visits: { now: null }, crowd: { on: false }, health: { sceneConnected: true }, sceneState: { mode: "normal" }, weatherOverride: "rain", brainDown: true }));
   assert.equal(p.app.state.nextAt, 1234);
   same(p.app.state.lastReport, { id: 2 });
@@ -108,7 +108,7 @@ test("hello: the first event loads the state and replays history, then every are
   assert.equal(p.app.state.brainDown, true);
   assert.equal(p.app.state.weather, "rain");
   assert.equal(p.app.state.sceneState.mode, "normal");
-  same(emitted.map(([evt]) => evt), ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "pace"]);
+  same(emitted.map(([evt]) => evt), ["history", "activityHistory", "settings", "brain", "usage", "state", "scene", "visits", "block"]);
   same(emitted[0][1], ["h"]);
   same(emitted[1][1], ["a"]);
   p.events.emit("hello", hello({ reports: [] }));
@@ -132,15 +132,15 @@ test("hello keeps only the latest 30 rounds and live reports append to that wind
 test("live events update the shared state and notify listeners", async () => {
   const p = await open();
   const emitted = [];
-  for (const evt of ["chat", "tick", "pace", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity", "reset"]) p.app.on(evt, (d) => emitted.push(evt));
+  for (const evt of ["chat", "tick", "block", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity", "reset"]) p.app.on(evt, (d) => emitted.push(evt));
   const e = p.events;
   e.emit("chat", { text: "hola" });
   e.emit("running");
   assert.equal(p.app.state.running, true);
-  e.emit("next", { at: 999, pace: { seconds: 30 } });
+  e.emit("next", { at: 999, block: { number: 3 } });
   assert.equal(p.app.state.running, false);
   assert.equal(p.app.state.nextAt, 999);
-  same(p.app.state.pace, { seconds: 30 });
+  same(p.app.state.block, { number: 3 });
   e.emit("next", { at: 1000 });
   assert.equal(p.app.state.nextAt, 1000);
   e.emit("settings", { settings: { s: 1 }, brain: { on: false } });
@@ -156,7 +156,7 @@ test("live events update the shared state and notify listeners", async () => {
   e.emit("crowd", { running: true });
   same(p.app.state.crowd, { running: true });
   e.emit("activity", { text: "x" });
-  same(emitted, ["chat", "tick", "pace", "tick", "tick", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity"]);
+  same(emitted, ["chat", "tick", "block", "tick", "tick", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity"]);
 });
 
 test("reset (development): clears the round and the scene, takes the new state and says so", async () => {
@@ -201,11 +201,12 @@ test("scene URL: local in development, public origin in production (or none)", a
   assert.equal(none.app.sceneUrl(), null);
 });
 
-test("the pace and Claude status lines", async () => {
+test("the block and Claude status lines", async () => {
   const { app } = await open();
-  assert.equal(app.paceLine(null), "");
-  assert.equal(app.paceLine({ seconds: 45 }), "cada 45 s");
-  assert.equal(app.paceLine({ seconds: 45, reason: "38 personas pidiendo por minuto" }), "38 personas pidiendo por minuto");
+  assert.equal(app.blockLine(null), "");
+  const now = 1_000_000;
+  assert.equal(app.blockLine({ number: 3, endsAt: now + 750_000, closesAt: now + 450_000, closed: false, passMinutes: 5 }, now), "Bloque 3 · la música cambia en 12:30 · la votación cierra en 7:30 · una pasada cada 5 min");
+  assert.equal(app.blockLine({ number: 3, endsAt: now + 60_000, closesAt: now - 1, closed: true, passMinutes: 5 }, now), "Bloque 3 · la música cambia en 1:00 · votación cerrada · una pasada cada 5 min");
   assert.equal(app.brainLine(null), "…");
   assert.equal(app.brainLine({ reason: "manual" }), "Claude apagado (a mano)");
   assert.equal(app.brainLine({ on: true }), "Claude prendido");

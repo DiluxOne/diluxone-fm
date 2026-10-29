@@ -70,12 +70,13 @@ test("a round with chat messages leaves no chat text, author or reply in the con
 test("brain down by hand: three failures hand over to the autopilot and back", async () => {
   await stack.post("/api/brain-down", { down: true });
   for (let i = 0; i < 3; i++) {
-    await stack.chat([{ author: `@t${i}`, text: "más olas" }]);
+    // Something the classifier cannot read, so the pass calls Claude.
+    await stack.chat([{ author: `@t${i}`, text: "me encanta ver el mar desde acá" }]);
     expect((await stack.round()).errors).toEqual(["simulated failure"]);
   }
   await expect(stage()).toHaveAttribute("data-mode", "autopilot");
   await stack.post("/api/brain-down", { down: false });
-  await stack.chat([{ author: "@t9", text: "que duerma estelita" }]);
+  await stack.chat([{ author: "@t9", text: "que duerma estelita" }, { author: "@t8", text: "¿qué puedo pedir?" }]);
   await stack.round();
   await expect(stage()).toHaveAttribute("data-mode", "normal");
 });
@@ -102,11 +103,13 @@ test("a fresh stream clears the chat, the rounds and the scene's round line, and
   expect((await stack.round()).round).toBe(1);
 });
 
-test("Laboratorio's round-now button runs a round", async () => {
+test("Laboratorio's pass-now and block-now buttons run a pass and end the block", async () => {
   await stack.chat([{ author: "@boton", text: "pongan cumbia" }]);
   const before = (await stack.hello()).reports.length;
-  await page.getByRole("button", { name: "Ronda ahora" }).click();
+  await page.getByRole("button", { name: "Pasada ahora" }).click();
   await until(async () => (await stack.hello()).reports.length > before, 20_000);
+  // The music waits for the block's end.
+  await page.getByRole("button", { name: "Fin de bloque ahora" }).click();
   if (!REAL_BRAIN) await expect(stage()).toHaveAttribute("data-genre", "cumbia");
 });
 

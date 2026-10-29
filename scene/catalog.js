@@ -20,6 +20,5 @@
     BPM_MAX: 110,
     SCREEN_MAX: 60,
     TITLE_MAX: 48,
-    ROUND_SECONDS: 180,
   };
 });
