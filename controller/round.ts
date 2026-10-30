@@ -22,6 +22,7 @@ import {
   validateDecision,
   replyProblem,
   type ReplyProblem,
+  screenTextProblem,
   validateInteractions,
   validateOnScreen,
   type Decision,
@@ -411,9 +412,16 @@ export class RoundRunner extends EventEmitter {
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
     const greet = filterMessages(greeting, blocked, policy.blockedWords);
+    // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
+    const offScreen: Dropped[] = [];
+    greet.accepted = greet.accepted.filter((message) => {
+      const problem = screenTextProblem(message.text);
+      if (problem) offScreen.push({ message, reason: problem.startsWith("names ") ? "screen" : "link" });
+      return !problem;
+    });
     const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
     const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    const dropped = [...greet.dropped, ...offScreen, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
     const struck = this.#strike(dropped, now);
     for (const d of dropped) {
       if (!SECURITY_REASONS.has(d.reason)) continue;

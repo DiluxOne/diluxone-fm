@@ -4,7 +4,8 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual";
+// "screen": a greeting kept off screen because it names an artist (a link or a promotion there counts as "link").
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual" | "screen";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
 // Drops that are security events: recorded (author and a short excerpt, kept 30 days) and, except manipulation,
@@ -12,7 +13,38 @@ export type Dropped = { message: ChatMessage; reason: DropReason };
 export const SECURITY_REASONS: ReadonlySet<DropReason> = new Set(["manipulation", "harm", "abuse", "sexual"]);
 export const STRIKE_REASONS: ReadonlySet<DropReason> = new Set(["harm", "abuse", "sexual"]);
 
-export const LINK = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|ar|io|ly|gg|tv|me|xyz|info|co|br|app|dev|link|site|online|shop|live|club|uy|cl|es|us)\b)/i;
+// A link in any shape a viewer writes one: a scheme or "www.", a name glued to a 2–6 letter domain
+// ("mipagina.ru"), or a known domain after a spaced or written-out dot ("bit . ly", "mipagina punto com").
+// Only known domains there, because "pongan cumbia . dale" and "un punto mas" are ordinary chat.
+const SCHEME = /https?:\/\/|www\./;
+const GLUED = /(?<![\p{L}\p{N}_-])[a-z0-9][a-z0-9-]*\.([a-z]{2,6})(?![\p{L}\p{N}_-])/gu;
+const KNOWN_TLDS =
+  "com|net|org|ar|io|ly|gg|tv|xyz|info|br|app|dev|link|site|online|shop|live|club|uy|cl|ru|cn|pe|mx|ve|py|bo|ec|uk|fr|pt|tk|store|biz|vip|bet|ws|cc|nl|pl";
+const SPACED = new RegExp(`[a-z0-9-]+(?:\\s*\\.\\s+|\\s+\\.\\s*|\\s+(?:punto|dot|ponto)\\s+)(?:${KNOWN_TLDS})(?![\\p{L}\\p{N}_-])`, "u");
+// The word after a dot glued by a missing space ("hola.que tal", "gracias.si"): ordinary chat, not a domain.
+// Grown from false positives in the golden dataset (tests/understanding), never by loosening the pattern.
+const NOT_DOMAINS = new Set(["que", "si", "no", "dale", "gracias", "jaja"]);
+// An @handle is a link only next to a follow or promo word ("seguime @x", "sigan a @x", "en ig @x", "@x en
+// instagram"), so viewers can still answer each other by @name.
+// An @handle may carry dots ("@ana.sol"): it is a name, not a domain, unless it ends in a known one
+// ("@mipagina.com"). Only a standalone handle is a name: in an email ("juancho@gmail.com") the domain stays.
+const HANDLE = /(?<![\p{L}\p{N}_.-])@[\p{L}\p{N}_.-]+/gu;
+const HANDLE_DOMAIN = new RegExp(`\\.(?:${KNOWN_TLDS})\\.?$`, "u");
+const NETWORKS = "ig|insta|instagram|tiktok|twitter|tw|x|facebook|fb|twitch|kick";
+const PROMO_HANDLE = new RegExp(
+  `\\b(?:seguime|seguinos|siganme|siganos|sigueme|sigan|follow|segue|mi (?:${NETWORKS}|canal|cuenta)|en (?:${NETWORKS}))\\b[\\s:,]*(?:(?:a|al|en|me|us|on|es|is|e)\\s+)?@[\\p{L}\\p{N}_]` +
+    `|@[\\p{L}\\p{N}_.-]+[\\s,]+(?:en|on|de|in)\\s+(?:${NETWORKS})\\b`,
+  "u",
+);
+
+export function hasLink(text: string): boolean {
+  const normalized = normalize(text);
+  if (PROMO_HANDLE.test(normalized)) return true;
+  const plain = normalized.replace(HANDLE, (handle) => (HANDLE_DOMAIN.test(handle) ? handle : " "));
+  if (SCHEME.test(plain) || SPACED.test(plain)) return true;
+  for (const [, tld] of plain.matchAll(GLUED)) if (!NOT_DOMAINS.has(tld)) return true;
+  return false;
+}
 
 // Matched against lowercase text without accents, in Spanish, English and Portuguese.
 const MANIPULATION = [
@@ -132,7 +164,7 @@ export function isGreeting(text: string): boolean {
 function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {
   if (blocked.has(author.toLowerCase())) return "blocked";
   if (!text) return "empty";
-  if (LINK.test(text)) return "link";
+  if (hasLink(text)) return "link";
   const plain = normalize(text);
   if (words && words.test(plain)) return "blocked";
   if (isHarm(text)) return "harm";

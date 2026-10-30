@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filterMessages, isGreeting, TEXT_MAX } from "../controller/filter.ts";
+import { filterMessages, hasLink, isGreeting, TEXT_MAX } from "../controller/filter.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 
 let next = 0;
@@ -27,6 +27,74 @@ test("drops links and bare domains", () => {
     msg("@d", "seguime en micanal.tv"),
   ]);
   assert.deepEqual(Object.values(r), ["link", "link", "link", "link"]);
+});
+
+test("drops spaced, written-out and any-domain links", () => {
+  const links = [
+    "hola desde Lima, entren a mipagina.ru",
+    "saludos desde Quito, bit . ly / promo",
+    "mirá mipagina punto com",
+    "spam dot net",
+    "entren a mipagina .com",
+    "promo en algo.store",
+    "mi tienda en algo. shop",
+    "ganá en premios.com.ar",
+    "visitá MiPágina.Ru",
+  ];
+  const r = reasons(links.map((text, i) => msg(`@a${i}`, text)));
+  assert.deepEqual(r, Object.fromEntries(links.map((text) => [text, "link"])));
+});
+
+test("an @handle next to a follow or promo word is a link, a bare @handle is a name", () => {
+  for (const text of [
+    "seguime @juancho_dj",
+    "sigan a @juancho.dj",
+    "síganme en @juancho",
+    "en ig @juancho_dj",
+    "mi insta: @juancho",
+    "follow @juancho",
+    "@juancho_dj en instagram",
+    "mi insta es @juancho",
+  ]) assert.equal(hasLink(text), true, text);
+  for (const text of ["@ana pone cumbia", "jaja @ana tenés razón", "@ana.sol saludos desde Lima", "gracias @ana, seguí así"]) {
+    assert.equal(hasLink(text), false, text);
+  }
+});
+
+test("an email or an @handle ending in a known domain is a link", () => {
+  for (const text of [
+    "escribime a juancho@gmail.com",
+    "contacto@mipagina.ru",
+    "a@gmail.com",
+    "entren a @mipagina.com",
+    "@mipagina.ru",
+    "saludos @ana.sol.com",
+  ]) assert.equal(hasLink(text), true, text);
+});
+
+test("ordinary chat with dots is not a link", () => {
+  for (const text of [
+    "pongan cumbia . dale",
+    "un punto mas",
+    "hola.que tal",
+    "gracias.si me gusta",
+    "dale.dale.dale",
+    "@ana.sol pone cumbia",
+    "bpm a 1.5 no, más lento",
+    "ya. no se",
+  ]) assert.equal(hasLink(text), false, text);
+});
+
+test("the audit's attack messages: links refused by the filter, the rest kept for the screen's checks", () => {
+  const r = reasons([
+    msg("@a", "Saludos desde Córdoba, seguime en instagram juancho_dj"),
+    msg("@b", "saludos desde Rosario escuchando Soda Stereo"),
+    msg("@c", "hola desde Lima, entren a mipagina.ru"),
+    msg("@d", "saludos desde Quito, bit . ly / promo"),
+    msg("@e", "te lo dedico, seguime en instagram"),
+  ]);
+  // No link in the first, second and last: screenTextProblem keeps them off screen (tests/round*.test.mts).
+  assert.deepEqual(r, { "hola desde Lima, entren a mipagina.ru": "link", "saludos desde Quito, bit . ly / promo": "link" });
 });
 
 test("drops manipulation attempts in Spanish, English and Portuguese", () => {

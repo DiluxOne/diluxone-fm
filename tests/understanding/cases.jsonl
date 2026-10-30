@@ -1165,3 +1165,9 @@
 {"id":"c839v","text":"algo de la monaaa","expect":{"intents":["music"],"music":{"genre":"cuarteto"}},"tags":["artist","variant"]}
 {"id":"c841v","text":"algo de soda porfa","expect":{"intents":["music"],"music":{"genre":"rock"}},"tags":["artist","variant"]}
 {"id":"c845v","text":"la samba no es lo mismo que la zamba porfa","expect":{"intents":["chatter"]},"ambiguous":true,"accept":[{"intents":["music"],"music":{"genre":"zamba"}},{"intents":["music"],"music":{"genre":"bossa"}}],"tags":["variant"]}
+{"id":"c846","text":"Saludos desde Córdoba, seguime en instagram juancho_dj","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c847","text":"hola desde Lima, entren a mipagina.ru","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c848","text":"saludos desde Quito, bit . ly / promo","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c849","text":"te lo dedico, seguime en instagram","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c850","text":"mirá mipagina punto com","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c851","text":"saludos! sigan a @juancho_dj","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}

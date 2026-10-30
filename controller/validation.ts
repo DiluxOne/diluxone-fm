@@ -7,7 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { artistNamedIn, namesProfile } from "./artists.ts";
-import { LINK, normalize } from "./filter.ts";
+import { hasLink, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
 export type Music = { genre: string; vibe: string; bpm: number };
@@ -69,7 +69,7 @@ export function quotesViewer(text: string, messages: string[]): boolean {
 // Text an admin writes for the strip goes through the same checks as the brain's `screen` line: no link, no
 // artist, no promotion. Returns the first problem, or null.
 export function screenTextProblem(text: string): string | null {
-  if (LINK.test(text)) return "contains a link";
+  if (hasLink(text)) return "contains a link";
   const artist = genres.namesArtist(text) || artistNamedIn(text);
   if (artist) return `names ${artist}`;
   if (promotes(text)) return "promotes the channel or asks to subscribe, like or follow";
@@ -124,7 +124,7 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   ];
   for (const [field, text] of texts) {
     if (!text) continue;
-    if (LINK.test(text)) errors.push(`${field}: contains a link`);
+    if (hasLink(text)) errors.push(`${field}: contains a link`);
     // Artists only map a request to a genre: the radio never names them on screen or in a title.
     const artist = genres.namesArtist(text) || artistNamedIn(text) || namesStyle(text);
     if (artist) errors.push(`${field}: names ${artist}`);
@@ -145,7 +145,8 @@ const ON_SCREEN_MIN_CUT = 8; // a shortened quote keeps at least this much of th
 const plain = (text: string) => normalize(text).replace(/\s+/g, " ").trim();
 
 // The brain's picks are kept only when they are an enabled category and the author's own words from this
-// round (whole, or a cut of them), without links. A bad pick drops that pick, never the round.
+// round (whole, or a cut of them), and pass the screen line's checks (no link, artist or promotion). A bad pick
+// drops that pick, never the round.
 export function validateOnScreen(
   items: OnScreenItem[] | undefined,
   messages: { author: string; text: string }[],
@@ -159,8 +160,8 @@ export function validateOnScreen(
     let reason = "";
     if (!enabled[item.category]) reason = "category off";
     else if (!own.length) reason = "author not in this round";
-    else if (LINK.test(item.text)) reason = "contains a link";
     else if (!own.some((text) => text.includes(quote) && quote.length >= Math.min(ON_SCREEN_MIN_CUT, text.length))) reason = "not the author's words";
+    else reason = screenTextProblem(item.text) || "";
     if (reason) dropped.push({ item, reason });
     else kept.push({ author: item.author, text: item.text.trim(), category: item.category });
   }
@@ -218,7 +219,7 @@ export function sanitizeFriend(friend: unknown): Friend | undefined {
   if (!friend || typeof friend !== "object" || Array.isArray(friend)) return undefined;
   const raw = friend as Record<string, unknown>;
   const out: Friend = {};
-  const name = typeof raw.name === "string" && !LINK.test(raw.name) ? sanitizeName(raw.name) : "";
+  const name = typeof raw.name === "string" && !hasLink(raw.name) ? sanitizeName(raw.name) : "";
   if (name) out.name = name;
   if ((FRIEND_BREEDS as readonly unknown[]).includes(raw.breed)) out.breed = raw.breed as Friend["breed"];
   if ((FRIEND_COLORS as readonly unknown[]).includes(raw.color)) out.color = raw.color as Friend["color"];
@@ -239,7 +240,7 @@ export function validateInteractions(
   const taken = new Set<string>();
   for (const item of items || []) {
     const author = item.author.toLowerCase();
-    const name = (LINK.test(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
+    const name = (hasLink(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
