@@ -37,6 +37,9 @@ function assertFullCountdown(messages: any[], seconds: number) {
   assert.ok(last.seconds <= seconds && last.seconds >= seconds - 2, `a full countdown of ${seconds} s, got ${last.seconds}`);
 }
 
+// 2026-10-20 15:00 UTC, 12:00 in Argentina: a start for the clocks of the tests that depend on the hour.
+const NOON = Date.UTC(2026, 9, 20, 15, 0);
+
 test("dev controls: weather override, block settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development" });
@@ -160,7 +163,7 @@ test("tracks: the composer writes a sheet at start, for a block's new genre, and
       chat_reply: null,
     },
   });
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(NOON); // a fixed hour: the autopilot's choice does not change under the test
   const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
@@ -171,7 +174,7 @@ test("tracks: the composer writes a sheet at start, for a block's new genre, and
     assert.ok(first, "a scene that connects gets the current sheet");
     // Before any round the scene plays the autopilot's choice for the hour, so that is what gets composed.
     const { autopilotState } = await import("../controller/autopilot.ts");
-    assert.equal(first.sheet.genre, autopilotState(Date.now()).music.genre);
+    assert.equal(first.sheet.genre, autopilotState(NOON).music.genre);
     assert.deepEqual(scene.messages.find((m) => m.type === "track"), { type: "track", title: first.sheet.title, number: first.number });
 
     chat.post("@a", "pongan cumbia");
@@ -209,7 +212,7 @@ test("a block voted as an artist's style gives the composer that profile's trait
   const inputs: any[] = [];
   const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
   const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena rock", chat_reply: null } });
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(NOON);
   const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
@@ -438,7 +441,7 @@ test("without YouTube the reply is not sent and its text is not logged (C3)", ()
   assert.ok(!lines[0].includes("Rulo"));
 });
 
-// A clock the test moves by hand: the pass and block timers run on it.
+// A clock the test moves by hand: the pass and block timers, and the autopilot's hour, run on it.
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
@@ -471,7 +474,7 @@ const sheetFor = (music: { genre: string; vibe: string }, title: string) => ({ t
 
 async function blockWorld(port: number, compose: (music: any, options: any) => Promise<any>) {
   const chat = new SimulatedChat();
-  const clock = fakeClock(Date.now());
+  const clock = fakeClock(NOON);
   const calls: { music: any; options: any }[] = [];
   const composer = {
     compose: (music: any, _hint: unknown, options: any) => {

@@ -7,8 +7,8 @@ const SETTINGS = { brain: { schedule: { enabled: false } } };
 const CONFIG = { mode: "development", scenePort: 8081, wsPort: 8082, usage: { today: { costUsd: 1 } }, settings: SETTINGS, brain: { on: true }, block: { number: 1, passMinutes: 5 }, next: 0 };
 
 // The two views are other files; the shell is tested against stand-ins that note what it asks of them.
-async function open({ config = CONFIG, hash = "" } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js"], hash, routes: { "GET /api/config": config } });
+async function open({ config = CONFIG, hash = "", now } = {}) {
+  const p = openSimulator({ scripts: ["ui.js", "api.js"], hash, now, routes: { "GET /api/config": config } });
   const log = [];
   p.window.FMAdmin = { init: (app) => log.push(["admin.init", app]), show: (page) => log.push(["admin.show", page]) };
   p.window.FMLab = { init: (app) => log.push(["lab.init", app]), show: (on) => log.push(["lab.show", on]) };
@@ -202,7 +202,8 @@ test("scene URL: local in development, public origin in production (or none)", a
 });
 
 test("the block and Claude status lines", async () => {
-  const { app } = await open();
+  // A fixed clock: 2026-10-20 15:00 UTC is Tuesday 12:00 in Argentina, so the label does not depend on the hour.
+  const { app, window } = await open({ now: Date.UTC(2026, 9, 20, 15, 0) });
   assert.equal(app.blockLine(null), "");
   const now = 1_000_000;
   assert.equal(app.blockLine({ number: 3, endsAt: now + 750_000, closesAt: now + 450_000, closed: false, passMinutes: 5 }, now), "Bloque 3 · la música cambia en 12:30 · la votación cierra en 7:30 · una pasada cada 5 min");
@@ -212,5 +213,6 @@ test("the block and Claude status lines", async () => {
   assert.equal(app.brainLine({ on: true }), "Claude prendido");
   assert.equal(app.brainLine({ reason: "override", on: true }), "Claude prendido (excepción)");
   assert.equal(app.brainLine({ reason: "schedule", on: false }), "Claude apagado (horario)");
-  assert.match(app.brainLine({ reason: "schedule", on: true, until: Date.now() + 60_000 }), /^Claude prendido \(horario\) hasta las \d\d:\d\d$/);
+  assert.equal(app.brainLine({ reason: "schedule", on: true, until: window.Date.now() + 60_000 }), "Claude prendido (horario) hasta las 12:01");
+  assert.equal(app.brainLine({ reason: "override", on: false, until: window.Date.now() + 86_400_000 }), "Claude apagado (excepción) hasta el miércoles a las 12:00");
 });
