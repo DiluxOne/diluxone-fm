@@ -54,10 +54,22 @@ test("an @handle next to a follow or promo word is a link, a bare @handle is a n
     "mi insta: @juancho",
     "follow @juancho",
     "@juancho_dj en instagram",
+    "mi insta es @juancho",
   ]) assert.equal(hasLink(text), true, text);
   for (const text of ["@ana pone cumbia", "jaja @ana tenés razón", "@ana.sol saludos desde Lima", "gracias @ana, seguí así"]) {
     assert.equal(hasLink(text), false, text);
   }
+});
+
+test("an email or an @handle ending in a known domain is a link", () => {
+  for (const text of [
+    "escribime a juancho@gmail.com",
+    "contacto@mipagina.ru",
+    "a@gmail.com",
+    "entren a @mipagina.com",
+    "@mipagina.ru",
+    "saludos @ana.sol.com",
+  ]) assert.equal(hasLink(text), true, text);
 });
 
 test("ordinary chat with dots is not a link", () => {

@@ -23,13 +23,16 @@ const KNOWN_TLDS =
 const SPACED = new RegExp(`[a-z0-9-]+(?:\\s*\\.\\s+|\\s+\\.\\s*|\\s+(?:punto|dot|ponto)\\s+)(?:${KNOWN_TLDS})(?![\\p{L}\\p{N}_-])`, "u");
 // The word after a dot glued by a missing space ("hola.que tal", "gracias.si"): ordinary chat, not a domain.
 // Grown from false positives in the golden dataset (tests/understanding), never by loosening the pattern.
-// An @handle may carry dots ("@ana.sol"): it is a name, not a domain.
 const NOT_DOMAINS = new Set(["que", "si", "no", "dale", "gracias", "jaja"]);
 // An @handle is a link only next to a follow or promo word ("seguime @x", "sigan a @x", "en ig @x", "@x en
 // instagram"), so viewers can still answer each other by @name.
+// An @handle may carry dots ("@ana.sol"): it is a name, not a domain, unless it ends in a known one
+// ("@mipagina.com"). Only a standalone handle is a name: in an email ("juancho@gmail.com") the domain stays.
+const HANDLE = /(?<![\p{L}\p{N}_.-])@[\p{L}\p{N}_.-]+/gu;
+const HANDLE_DOMAIN = new RegExp(`\\.(?:${KNOWN_TLDS})\\.?$`, "u");
 const NETWORKS = "ig|insta|instagram|tiktok|twitter|tw|x|facebook|fb|twitch|kick";
 const PROMO_HANDLE = new RegExp(
-  `\\b(?:seguime|seguinos|siganme|siganos|sigueme|sigan|follow|segue|mi (?:${NETWORKS}|canal|cuenta)|en (?:${NETWORKS}))\\b[\\s:,]*(?:(?:a|al|en|me|us|on)\\s+)?@[\\p{L}\\p{N}_]` +
+  `\\b(?:seguime|seguinos|siganme|siganos|sigueme|sigan|follow|segue|mi (?:${NETWORKS}|canal|cuenta)|en (?:${NETWORKS}))\\b[\\s:,]*(?:(?:a|al|en|me|us|on|es|is|e)\\s+)?@[\\p{L}\\p{N}_]` +
     `|@[\\p{L}\\p{N}_.-]+[\\s,]+(?:en|on|de|in)\\s+(?:${NETWORKS})\\b`,
   "u",
 );
@@ -37,7 +40,7 @@ const PROMO_HANDLE = new RegExp(
 export function hasLink(text: string): boolean {
   const normalized = normalize(text);
   if (PROMO_HANDLE.test(normalized)) return true;
-  const plain = normalized.replace(/@[\p{L}\p{N}_.-]+/gu, " ");
+  const plain = normalized.replace(HANDLE, (handle) => (HANDLE_DOMAIN.test(handle) ? handle : " "));
   if (SCHEME.test(plain) || SPACED.test(plain)) return true;
   for (const [, tld] of plain.matchAll(GLUED)) if (!NOT_DOMAINS.has(tld)) return true;
   return false;
