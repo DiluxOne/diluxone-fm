@@ -483,6 +483,13 @@ test("a leash never stretches past 1.9 m, seeds 1 to 20 at max density", () => {
   for (const r of stress()) assert.ok(r.longest <= 1.9, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
+test("a taut leash never moves its dog back against its heading", () => {
+  const runs = [...leashes(), ...stress()];
+  assert.ok(runs.reduce((n, r) => n + r.taut, 0) > 1000, "no taut leash to check");
+  // A micrometer allows for the rounding of a row change (screen to ground and back).
+  for (const r of runs) assert.ok(r.back <= 1e-6, `seed ${r.seed}: a taut leash moved its dog ${r.back.toExponential(2)} m back`);
+});
+
 // #140: any rain and she goes under the umbrella, dry, and stays there; the beach empties; visits wait.
 test("rain: she takes shelter under the umbrella (asleep there at night), visits wait, the beach empties", () => {
   for (const estelita of ["chasing_foam", "sleeping"]) {
