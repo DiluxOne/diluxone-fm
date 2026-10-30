@@ -157,7 +157,7 @@ export class UsageLog {
     day.greetingsShown += report.greetingsShown ?? 0;
     day.shownOnScreen += report.shown?.length ?? 0;
     if (report.skipped === "brain-off") day.skippedOff++;
-    if (report.skipped === "hourly-cap") day.skippedCap++;
+    if (report.skipped === "hourly-cap" || report.capped) day.skippedCap++; // a capped pass runs, without Claude
     if (report.round !== undefined && !report.skipped) {
       day.rounds++;
       // A pass with nothing unread makes no call (controller/block.ts).

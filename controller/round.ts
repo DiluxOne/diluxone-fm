@@ -76,6 +76,7 @@ export type RoundReport = {
   kind?: "pass"; // a pass of a block (controller/block.ts); without it, a whole round
   round?: number;
   skipped?: "no-requests" | "hourly-cap" | "brain-off" | "running";
+  capped?: boolean; // a pass past ROUNDS_PER_HOUR: it ran without Claude (the count and the template reply)
   accepted: ChatMessage[];
   dropped: Dropped[];
   greetings: ChatMessage[];
@@ -271,9 +272,7 @@ export class RoundRunner extends EventEmitter {
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
-    this.#roundsAt = this.#roundsAt.filter((t) => now - t < 3600_000);
-    if (this.#roundsAt.length >= (this.#deps.maxPerHour ?? ROUNDS_PER_HOUR)) return this.#report({ ...base, skipped: "hourly-cap" });
-    this.#roundsAt.push(now);
+    if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
     if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
     const round = ++this.#round;
@@ -426,6 +425,14 @@ export class RoundRunner extends EventEmitter {
     return { base, accepted, requests };
   }
 
+  // At most ROUNDS_PER_HOUR (or deps.maxPerHour) Claude rounds in any sliding hour; one under it counts as taken.
+  #overCap(now: number): boolean {
+    this.#roundsAt = this.#roundsAt.filter((t) => now - t < 3600_000);
+    if (this.#roundsAt.length >= (this.#deps.maxPerHour ?? ROUNDS_PER_HOUR)) return true;
+    this.#roundsAt.push(now);
+    return false;
+  }
+
   // A pass (every few minutes, controller/block.ts): the brain resolves only what the classifier could not read
   // since the last one, the waves' and Estelita's votes apply, the screen gets its summary and the bot replies once.
   // The music is not touched: it changes only when a block ends.
@@ -492,8 +499,10 @@ export class RoundRunner extends EventEmitter {
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
     };
 
-    // Nothing unread and no question: no call; the code writes the summary and the reply.
-    const result: BrainResult | null = toBrain.length ? await this.#ask(input) : null;
+    // Nothing unread and no question: no call; the code writes the summary and the reply. Past the hourly cap the
+    // same: the pass runs on the count and the template reply, whatever the chat's size or the pass interval.
+    const capped = toBrain.length > 0 && this.#overCap(now);
+    const result: BrainResult | null = toBrain.length && !capped ? await this.#ask(input) : null;
     const spent = { round: pass, input, decideMs, ...(result && { brainMs: result.durationMs }), ...(result?.usage && { usage: result.usage }), ...(result?.ok && result.normalized && { normalized: result.normalized }) };
     const errors: string[] = [];
     let texts: Pick<Decision, "screen" | "chat_reply" | "on_screen"> | null = null;
@@ -554,6 +563,7 @@ export class RoundRunner extends EventEmitter {
       ...(rejected && { rejected }),
       ...(result && !result.ok && result.usageLimit && { usageLimit: true }),
       ...(result && (!texts || rejected || withheldReply || replyDropped) ? { fallback: true } : {}),
+      ...(capped && { capped }),
       ...(replyDropped && { replyDropped, normalized: [...(spent.normalized || []), `chat_reply dropped (${replyDropped})`] }),
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),

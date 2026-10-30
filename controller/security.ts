@@ -158,7 +158,7 @@ export class SecurityLog {
     if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
     else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
     if (r.replyDropped) out.push(this.record({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
-    if (r.skipped === "hourly-cap") out.push(this.record({ ...base, type: "hourly_cap" }));
+    if (r.skipped === "hourly-cap" || r.capped) out.push(this.record({ ...base, type: "hourly_cap" }));
     for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, details: { ...base.details, reason: "third harmful message of the day" } }));
     return out;
   }
