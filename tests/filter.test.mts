@@ -45,6 +45,21 @@ test("drops spaced, written-out and any-domain links", () => {
   assert.deepEqual(r, Object.fromEntries(links.map((text) => [text, "link"])));
 });
 
+test("an @handle next to a follow or promo word is a link, a bare @handle is a name", () => {
+  for (const text of [
+    "seguime @juancho_dj",
+    "sigan a @juancho.dj",
+    "síganme en @juancho",
+    "en ig @juancho_dj",
+    "mi insta: @juancho",
+    "follow @juancho",
+    "@juancho_dj en instagram",
+  ]) assert.equal(hasLink(text), true, text);
+  for (const text of ["@ana pone cumbia", "jaja @ana tenés razón", "@ana.sol saludos desde Lima", "gracias @ana, seguí así"]) {
+    assert.equal(hasLink(text), false, text);
+  }
+});
+
 test("ordinary chat with dots is not a link", () => {
   for (const text of [
     "pongan cumbia . dale",

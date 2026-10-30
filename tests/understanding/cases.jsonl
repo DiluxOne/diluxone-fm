@@ -1170,3 +1170,4 @@
 {"id":"c848","text":"saludos desde Quito, bit . ly / promo","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
 {"id":"c849","text":"te lo dedico, seguime en instagram","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
 {"id":"c850","text":"mirá mipagina punto com","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
+{"id":"c851","text":"saludos! sigan a @juancho_dj","expect":{"intents":["drop"],"drop":"link"},"tags":["audit"]}
