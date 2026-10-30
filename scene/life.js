@@ -503,12 +503,12 @@
       const bodies = [];
       for (const e of entities) {
         if (e.kind !== "person" && e.kind !== "dog") continue;
-        if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3 });
+        if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3, dog: dogOf(e) });
         else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
         else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
       }
       const u = umbrella();
-      if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0 }); // it never moves; whoever touches it steps away
+      if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0, fixed: true }); // it never moves; whoever touches it steps away
       const we = dogInfo.asleep ? 0.4 : 1.4;
       bodies.push({ estelita: true, x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita, wx: we, wz: we });
       const move = (body, g, mx, mz) => {
@@ -523,12 +523,25 @@
         body.y = to[1];
       };
       for (let pass = 0; pass < 5; pass++) {
+        // A push in depth may have stretched a leash: the person steps toward their dog's row (the dog stays).
+        // At the end of a taut leash they cannot step aside this pass: whoever is in the way does (the umbrella
+        // never moves, so from it they still step away).
+        for (const body of bodies) {
+          body.dz = body.wz;
+          if (!body.dog) continue;
+          setRow(body.e, leashRow(body.e, body.dog, body.e.y));
+          body.x = body.e.x;
+          body.y = body.e.y;
+          if (ropeOf(body.e, body.dog) > LEASH_M - 0.05) body.dz = 0;
+        }
         for (let i = 0; i < bodies.length; i++) {
           for (let j = i + 1; j < bodies.length; j++) {
             const a = bodies[i];
             const b = bodies[j];
             const ga = FM.space.toGround(a.x, a.y);
             const gb = FM.space.toGround(b.x, b.y);
+            const az = b.fixed ? a.wz : a.dz;
+            const bz = a.fixed ? b.wz : b.dz;
             let nx = gb.X - ga.X;
             let nz = gb.Z - ga.Z;
             const d = Math.hypot(nx, nz) || 1e-6;
@@ -537,17 +550,17 @@
             nx /= d;
             nz /= d;
             // Push b along +n and a along −n, each by its weights, so that together they open the gap.
-            let denom = (a.wx + b.wx) * nx * nx + (a.wz + b.wz) * nz * nz;
-            if (denom < 1e-4) {
-              // Only depth can move (two people in line): step aside in depth.
+            let denom = (a.wx + b.wx) * nx * nx + (az + bz) * nz * nz;
+            if (denom < 1e-4 || ((a.fixed || b.fixed) && !a.wx && !b.wx)) {
+              // Only depth can move (two people in line, someone against the pole): step aside in depth.
               nz = nz >= 0 ? 1 : -1;
               nx = 0;
-              denom = a.wz + b.wz;
+              denom = az + bz;
               if (denom === 0) continue;
             }
-            const k = Math.min(overlap / denom, 1.5 / Math.max(0.1, a.wz + b.wz + a.wx + b.wx));
-            move(a, ga, -k * a.wx * nx, -k * a.wz * nz);
-            move(b, gb, k * b.wx * nx, k * b.wz * nz);
+            const k = Math.min(overlap / denom, 1.5 / Math.max(0.1, az + bz + a.wx + b.wx));
+            move(a, ga, -k * a.wx * nx, -k * az * nz);
+            move(b, gb, k * b.wx * nx, k * bz * nz);
           }
         }
       }
@@ -750,15 +763,18 @@
       const omega = steer(p, p.face !== null ? p.face : travel, 2.4, dt);
       const aligned = Math.max(0, Math.min(1, (Math.cos(p.heading - travel) - 0.6) / 0.4)); // walks only once facing its way
       speed *= aligned * aligned;
-      speed = leashed(p, speed);
+      const dog = dogOf(p);
+      speed = leashed(p, dog, speed, dt * s);
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
-      p.x += p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
+      const step = p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
+      p.x = leashX(p, dog, p.x + step);
       p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
+      if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is.
-      setRow(p, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM));
+      setRow(p, leashRow(p, dog, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM)));
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -1132,14 +1148,51 @@
 
     // A leash is a rope of LEASH_M, and it is the person who keeps it so: walking on, they slow down as it
     // tightens and stop when it is taut with the dog behind them (stopped to sniff, or stopped short of someone),
-    // until it catches up. The dog is never pulled backward.
-    function leashed(p, speed) {
-      const d = entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p);
-      if (!d || speed <= 0) return speed;
+    // until it catches up. The dog is never pulled backward: the rope's limit only ever holds the person.
+    function dogOf(p) {
+      return entities.find((e) => e.kind === "dog" && e.leashed && e.owner === p) || null;
+    }
+
+    function ropeOf(p, d) {
       const a = FM.space.toGround(p.x, p.y);
       const b = FM.space.toGround(d.x, d.y);
+      return Math.hypot(a.X - b.X, a.Z - b.Z);
+    }
+
+    // The speed they aim for, judged by where this frame's step at their pace (vx·reach px) would take them: they
+    // start slowing with slack left and aim at 0 short of the length, so the lag in vx still ends within it.
+    function leashed(p, d, speed, reach) {
+      if (!d || speed <= 0) return speed;
+      const a = FM.space.toGround(p.x + p.dir * p.vx * reach, p.y);
+      const b = FM.space.toGround(d.x, d.y);
       if ((b.X - a.X) * p.dir > 0.3) return speed; // the dog is ahead: walking on only slackens the leash
-      return speed * clamp((LEASH_M - 0.15 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.3 * LEASH_M), 0, 1);
+      return speed * clamp((LEASH_M - 0.3 - Math.hypot(a.X - b.X, a.Z - b.Z)) / (0.35 * LEASH_M), 0, 1);
+    }
+
+    // The end of the rope along the beach: a step to x that would take them past LEASH_M from the dog stops
+    // there (and the legs stop with it). A leash already longer (a push) is never made longer.
+    function leashX(p, d, x) {
+      if (!d || x === p.x) return x;
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      const to = FM.space.toGround(x, p.y);
+      const reach = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - (a.Z - b.Z) ** 2));
+      const limit = Math.max(reach, Math.abs(a.X - b.X));
+      if (Math.abs(to.X - b.X) <= limit) return x;
+      p.vx = 0;
+      return FM.space.fromGround(b.X + Math.sign(to.X - b.X) * limit, a.Z)[0];
+    }
+
+    // The same limit in depth: a new row y that would take them past LEASH_M from the dog is cut short at the
+    // rope's end, and a row already too far is brought back toward the dog's.
+    function leashRow(p, d, y) {
+      if (!d) return y;
+      const b = FM.space.toGround(d.x, d.y);
+      const to = FM.space.toGround(p.x, y);
+      const X = FM.space.toGround(p.x, p.y).X;
+      const reach = Math.sqrt(Math.max(0, LEASH_M * LEASH_M - (X - b.X) ** 2));
+      if (Math.abs(to.Z - b.Z) <= reach) return y;
+      return FM.space.fromGround(X, Math.max(1, b.Z + Math.sign(to.Z - b.Z) * reach))[1];
     }
 
     // Where Estelita sits to be petted: close in front of the person, within reach of a hand (sitting or lying
