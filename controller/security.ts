@@ -45,6 +45,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   budget_monthly_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del mes" },
   budget_monthly_100: { severity: "high", label: "Claude llegó al presupuesto del mes" },
   budget_stop: { severity: "high", label: "Claude se apagó por el presupuesto del mes" },
+  budget_daily_stop: { severity: "high", label: "Claude se apagó por el presupuesto del día" },
   budget_slowdown: { severity: "info", label: "Rondas más espaciadas por el presupuesto" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
@@ -157,7 +158,7 @@ export class SecurityLog {
     if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
     else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
     if (r.replyDropped) out.push(this.record({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
-    if (r.skipped === "hourly-cap") out.push(this.record({ ...base, type: "hourly_cap" }));
+    if (r.skipped === "hourly-cap" || r.capped) out.push(this.record({ ...base, type: "hourly_cap" }));
     for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, details: { ...base.details, reason: "third harmful message of the day" } }));
     return out;
   }

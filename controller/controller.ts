@@ -135,7 +135,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const store = options.settings || new SettingsStore({ defaults: { ...(options.blocks && { blocks: options.blocks }) } });
   let current: Settings = store.get();
   let brain: BrainStatus = brainStatus(current, Date.now());
-  // Claude off until this time because the monthly budget was spent (settings.budget.stopAtMonthly).
+  // Claude off until this time because the daily or the monthly budget was spent (settings.budget.stopAtMonthly).
   let budgetStopUntil = 0;
   const budget = options.storage ? new BudgetWatch(options.storage) : null;
   const engine = options.engine || (() => ENGINE_DEFAULTS);

@@ -76,11 +76,12 @@ test("brain output rejected by validation, caps and the plan's limit", () => {
   const s = Storage.open(":memory:");
   s.security.fromReport(round({ errors: ["bpm: changes more than 8", "chat_reply: has a link"], rejected: true, decision: undefined }));
   s.security.fromReport(round({ round: undefined, skipped: "hourly-cap" }));
+  s.security.fromReport(round({ kind: "pass", capped: true })); // a pass past the cap ran without Claude
   s.security.fromReport(round({ errors: ["usage limit reached"], usageLimit: true }));
   s.security.fromReport(round({ errors: ["timeout after 60000 ms"] })); // a plain failure is not a security event
   const items = s.security.page({ from: "2026-10-24", to: "2026-10-24" }).items;
   const types = items.map((e) => e.type).sort();
-  assert.deepEqual(types, ["brain_rejected", "hourly_cap", "usage_limit"]);
+  assert.deepEqual(types, ["brain_rejected", "hourly_cap", "hourly_cap", "usage_limit"]);
   const rejected = items.find((e) => e.type === "brain_rejected")!;
   assert.deepEqual(rejected.details, { round: 4, errors: ["bpm: changes more than 8", "chat_reply: has a link"] });
   assert.equal(rejected.severity, "warn");

@@ -265,6 +265,50 @@ test("caps the rounds per hour", async () => {
   assert.equal(inputs.length, 3);
 });
 
+test("C3: with the default runner a busy chat and a pass every minute run at most 20 brain calls an hour, the rest capped", async () => {
+  const { UsageLog } = await import("../controller/usage.ts");
+  const start = Date.parse("2026-10-24T20:00:00Z");
+  let clock = start;
+  const inputs: any[] = [];
+  const replies: string[] = [];
+  // No maxPerHour: the default (ROUNDS_PER_HOUR).
+  const runner = new RoundRunner({
+    brain: async (input) => (inputs.push(input), { ok: true, decision: answerFor(input, { chat_reply: `Gracias por estar, son ${input.pass}.` }), durationMs: 5 }),
+    broadcast: () => {},
+    reply: (text) => void replies.push(text),
+    now: () => clock,
+  });
+  const usage = new UsageLog({ now: () => clock });
+  const reports: any[] = [];
+  runner.on("report", (r) => (reports.push(r), usage.record(r)));
+  const kinds = ["más olas", "me encanta ver el mar desde acá", "¿qué se puede pedir?", "que duerma Estelita"];
+  for (let minute = 0; minute < 60; minute++) {
+    // 32 different people every minute, some of whom the classifier cannot read.
+    for (let i = 0; i < 32; i++) runner.receive(msg(`@viewer${minute}_${i}`, kinds[i % kinds.length]));
+    await runner.runPass();
+    clock += 60_000;
+  }
+  assert.equal(reports.length, 60);
+  assert.equal(inputs.length, 20);
+  const capped = reports.filter((r) => r.capped);
+  assert.equal(capped.length, 40);
+  // A capped pass still runs without Claude: the count applies and the bot gives the template reply.
+  for (const r of capped) {
+    assert.equal(r.skipped, undefined);
+    assert.equal(r.brainMs, undefined);
+    assert.ok(r.decision);
+  }
+  assert.equal(replies.length, 60);
+  assert.equal(usage.today().skippedCap, 40);
+  assert.equal(usage.today().brainCalls, 20);
+  // The window slides: an hour after the first call, Claude is asked again.
+  clock = start + 61 * 60_000;
+  runner.receive(msg("@later", "me encanta ver el mar desde acá"));
+  const later = await runner.runPass();
+  assert.equal(later.capped, undefined);
+  assert.equal(inputs.length, 21);
+});
+
 test("the snapshot brings a new scene up to date", async () => {
   const { runner } = setup();
   runner.receive(msg("@mar_azul", "más olas!!"));
