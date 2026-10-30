@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createAdminGuard } from "../controller/admin-guard.ts";
@@ -32,7 +32,7 @@ test("month-to-date and the projection to the end of the month", () => {
 });
 
 test("settings: budget (30 USD a month by default) and infra validated", () => {
-  assert.deepEqual(DEFAULTS.budget, { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: false });
+  assert.deepEqual(DEFAULTS.budget, { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: true });
   const ok = (patch: object) => validateSettings(mergeSettings(DEFAULTS, patch as any)).ok;
   assert.equal(ok({ budget: { dailyUsd: 2, monthlyUsd: 50, stopAtMonthly: true } }), true);
   assert.equal(ok({ budget: { monthlyUsd: -5 } }), false);
@@ -74,7 +74,7 @@ test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, i
   assert.equal(d10.total_usd, Math.round((0.6 + d10.infra_usd) * 1e4) / 1e4);
   assert.ok(c.month_to_date_usd > 0);
   assert.ok(c.projected_month_usd > c.month_to_date_usd);
-  assert.deepEqual(c.budgets, { daily_usd: 0, monthly_usd: 30, stop_brain_at_budget: false });
+  assert.deepEqual(c.budgets, { daily_usd: 0, monthly_usd: 30, stop_brain_at_budget: true });
   assert.equal(c.billing, "api");
   // Entered monthly figures win over the estimate, spread over the month's days.
   const entered = mergeSettings(settings, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
@@ -131,6 +131,50 @@ test("the controller keeps every call with its engine and billing, and the stop 
     assert.equal(controller.brainStatus().on, false);
   } finally {
     controller.close();
+  }
+});
+
+// A controller on the default settings whose brain costs `costUsd` a call, on a mocked Date (no other timer).
+async function onDefaults(costUsd: number, nowMs: number) {
+  mock.timers.enable({ apis: ["Date"], now: nowMs });
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, model: "test-model", engine: "api" as const };
+  const calls: unknown[] = [];
+  const brain = async (input: any) => {
+    calls.push(input);
+    return { ok: true as const, durationMs: 3, usage, decision: { round: input.round, groups: [], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: null } };
+  };
+  const settings = new SettingsStore({});
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, settings, storage, engine: () => engineDefaults({}, "production") });
+  const close = () => {
+    controller.close();
+    mock.timers.reset();
+  };
+  return { storage, chat, calls, settings, controller, close };
+}
+
+test("C1: on the default settings the month's spend reaching the monthly budget stops Claude until the next month; the radio keeps going", async () => {
+  const t = await onDefaults(30, ar("2026-10-20T12:00:00"));
+  try {
+    assert.equal(t.settings.get().budget.stopAtMonthly, true);
+    assert.equal(t.controller.brainStatus().on, true);
+    t.chat.post("@a", "más olas");
+    await t.controller.runner.runRound(); // US$ 30 of 30
+    assert.equal(t.calls.length, 1);
+    assert.deepEqual(t.controller.brainStatus(), { on: false, reason: "budget", until: ar("2026-11-01T00:00:00") });
+    assert.equal(t.storage.security.page({ from: "2026-10-01", to: "2026-10-31", type: "budget_stop" }, Date.now()).total, 1);
+    // A later pass makes no call and still runs on its own.
+    mock.timers.setTime(ar("2026-10-25T12:00:00"));
+    t.chat.post("@b", "más olas");
+    t.chat.post("@c", "qué lindo todo esto, che, ¿se puede pedir algo raro?");
+    const pass = await t.controller.runner.runPass();
+    assert.equal(pass.skipped, "brain-off");
+    assert.equal(pass.accepted.length, 2);
+    assert.equal(t.calls.length, 1);
+    assert.equal(t.controller.brainStatus().reason, "budget");
+  } finally {
+    t.close();
   }
 });
 
