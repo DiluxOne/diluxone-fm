@@ -45,6 +45,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   budget_monthly_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del mes" },
   budget_monthly_100: { severity: "high", label: "Claude llegó al presupuesto del mes" },
   budget_stop: { severity: "high", label: "Claude se apagó por el presupuesto del mes" },
+  budget_daily_stop: { severity: "high", label: "Claude se apagó por el presupuesto del día" },
   budget_slowdown: { severity: "info", label: "Rondas más espaciadas por el presupuesto" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },

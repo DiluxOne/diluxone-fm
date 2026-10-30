@@ -32,7 +32,7 @@ test("month-to-date and the projection to the end of the month", () => {
 });
 
 test("settings: budget (30 USD a month by default) and infra validated", () => {
-  assert.deepEqual(DEFAULTS.budget, { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: true });
+  assert.deepEqual(DEFAULTS.budget, { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true });
   const ok = (patch: object) => validateSettings(mergeSettings(DEFAULTS, patch as any)).ok;
   assert.equal(ok({ budget: { dailyUsd: 2, monthlyUsd: 50, stopAtMonthly: true } }), true);
   assert.equal(ok({ budget: { monthlyUsd: -5 } }), false);
@@ -74,7 +74,7 @@ test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, i
   assert.equal(d10.total_usd, Math.round((0.6 + d10.infra_usd) * 1e4) / 1e4);
   assert.ok(c.month_to_date_usd > 0);
   assert.ok(c.projected_month_usd > c.month_to_date_usd);
-  assert.deepEqual(c.budgets, { daily_usd: 0, monthly_usd: 30, stop_brain_at_budget: true });
+  assert.deepEqual(c.budgets, { daily_usd: 2, monthly_usd: 30, stop_brain_at_budget: true });
   assert.equal(c.billing, "api");
   // Entered monthly figures win over the estimate, spread over the month's days.
   const entered = mergeSettings(settings, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
@@ -82,7 +82,7 @@ test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, i
   assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source], [3.2, "entered"]);
 });
 
-test("budget alerts at 80% and 100%, once per day or month; optional stop at the monthly budget", () => {
+test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {
   const { s, call } = storageWithCalls();
   // A model without a price: the recorded cost counts.
   const spend = (iso: string, usd: number) => call(iso, { model: "test-model", costUsd: usd });
@@ -95,8 +95,13 @@ test("budget alerts at 80% and 100%, once per day or month; optional stop at the
   assert.deepEqual(tight.events, ["budget_daily_80"]);
   assert.equal(tight.tight, true); // rounds go back to the default interval
   assert.deepEqual(watch.check(settings, ar("2026-10-10T11:00:02")).events, []); // once
-  spend("2026-10-10T12:00:00", 0.5); // 2.2: daily 100%, monthly 2.2 of 3 (73%)
-  assert.deepEqual(watch.check(settings, ar("2026-10-10T12:00:01")).events, ["budget_daily_100"]);
+  spend("2026-10-10T12:00:00", 0.5); // 2.2: daily 100% and the day's stop, monthly 2.2 of 3 (73%)
+  const daily = watch.check(settings, ar("2026-10-10T12:00:01"));
+  assert.deepEqual(daily.events, ["budget_daily_100", "budget_daily_stop"]);
+  assert.equal(daily.stopUntil, ar("2026-10-11T00:00:00"));
+  assert.equal(watch.check(settings, ar("2026-10-10T12:00:02")).stopUntil, ar("2026-10-11T00:00:00")); // the event once
+  // Without the stop flag, the alerts only.
+  assert.equal(new BudgetWatch(s).check(mergeSettings(settings, { budget: { stopAtMonthly: false } } as any), ar("2026-10-10T12:00:03")).stopUntil, null);
   spend("2026-10-11T12:00:00", 1); // monthly 3.2: 80% and 100%, and the stop
   const r = watch.check(settings, ar("2026-10-11T12:00:01"));
   assert.deepEqual(r.events, ["budget_monthly_80", "budget_monthly_100", "budget_stop"]);
@@ -173,6 +178,38 @@ test("C1: on the default settings the month's spend reaching the monthly budget 
     assert.equal(pass.accepted.length, 2);
     assert.equal(t.calls.length, 1);
     assert.equal(t.controller.brainStatus().reason, "budget");
+  } finally {
+    t.close();
+  }
+});
+
+test("C2: on the default settings the day's spend reaching the daily budget turns Claude off for the rest of the day", async () => {
+  // The watch: US$ 2 by default, a stop until the next Argentina midnight and its event once that day.
+  const { s, call } = storageWithCalls();
+  const watch = new BudgetWatch(s);
+  call("2026-10-10T10:00:00", { model: "test-model", costUsd: 1.5 });
+  assert.equal(watch.check(DEFAULTS, ar("2026-10-10T10:00:01")).stopUntil, null);
+  call("2026-10-10T18:00:00", { model: "test-model", costUsd: 0.5 });
+  const r = watch.check(DEFAULTS, ar("2026-10-10T18:00:01"));
+  assert.equal(r.stopUntil, ar("2026-10-11T00:00:00"));
+  assert.deepEqual(r.events, ["budget_daily_80", "budget_daily_100", "budget_daily_stop"]);
+  assert.equal(s.security.page({ from: "2026-10-10", to: "2026-10-10", type: "budget_daily_stop" }, ar("2026-10-10T19:00:00")).total, 1);
+  // When both are spent, the later stop (the month's) wins.
+  call("2026-10-10T19:00:00", { model: "test-model", costUsd: 28 });
+  assert.equal(watch.check(DEFAULTS, ar("2026-10-10T19:00:01")).stopUntil, ar("2026-11-01T00:00:00"));
+
+  // Through the controller: Claude off with reason budget, and back on its own the next day.
+  const t = await onDefaults(2, ar("2026-10-20T21:00:00"));
+  try {
+    t.chat.post("@a", "más olas");
+    await t.controller.runner.runRound(); // US$ 2 of 2 today, 2 of 30 this month
+    assert.deepEqual(t.controller.brainStatus(), { on: false, reason: "budget", until: ar("2026-10-21T00:00:00") });
+    t.chat.post("@b", "más olas");
+    assert.equal((await t.controller.runner.runPass()).skipped, "brain-off");
+    assert.equal(t.calls.length, 1);
+    mock.timers.setTime(ar("2026-10-21T00:00:01"));
+    t.settings.update({ onScreen: { greetings: true } }); // any change looks at Claude's status again, as the schedule's timer does
+    assert.deepEqual(t.controller.brainStatus(), { on: true, reason: "always" });
   } finally {
     t.close();
   }

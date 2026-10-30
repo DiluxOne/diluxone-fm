@@ -33,7 +33,7 @@ export type Settings = {
   review: { enabled: boolean; days: number };
   // The SQLite file: a warning (event + shown on the home tab) over warnMb, and how many daily backups to keep.
   storage: { warnMb: number; backupsKept: number };
-  // Claude's budget in USD (0 = none): alerts at 80% and 100%, and Claude off at the monthly one (on by default).
+  // Claude's budget in USD (0 = none): alerts at 80% and 100%, and Claude off at either one (`stopAtMonthly`, the one stop flag, on by default).
   budget: { dailyUsd: number; monthlyUsd: number; stopAtMonthly: boolean };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
@@ -88,7 +88,7 @@ export const DEFAULTS: Settings = Object.freeze({
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
-  budget: { dailyUsd: 0, monthlyUsd: 30, stopAtMonthly: true },
+  budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,

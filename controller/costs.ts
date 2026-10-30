@@ -140,8 +140,9 @@ export function computeCosts(storage: Storage, settings: Settings, billing: Bill
   };
 }
 
-// After every call: alerts at 80% and 100% of the daily and monthly budgets (once per day or month), and, when
-// asked, Claude off until the next month once the monthly budget is spent (the autopilot keeps the radio going).
+// After every call: alerts at 80% and 100% of the daily and monthly budgets (once per day or month), and, with the
+// stop flag (on by default), Claude off until the next Argentina day once the daily budget is spent and until the
+// next month once the monthly one is; when both are, the later wins (the autopilot keeps the radio going).
 // Tight: past 80% of either budget, when rounds go back to the default interval (controller/pace.ts).
 export class BudgetWatch {
   #storage: Storage;
@@ -167,14 +168,20 @@ export class BudgetWatch {
     };
 
     let tight = false;
+    let stopUntil: number | null = null;
     if (b.dailyUsd > 0) {
       const spent = round4(billable(dayStart(today)));
       tight ||= spent >= b.dailyUsd * 0.8;
       const day = { from: today, to: today };
       if (spent >= b.dailyUsd * 0.8) once("budget_daily_80", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
-      if (spent >= b.dailyUsd) once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+      if (spent >= b.dailyUsd) {
+        once("budget_daily_100", day, { spentUsd: spent, budgetUsd: b.dailyUsd });
+        if (b.stopAtMonthly) {
+          stopUntil = dayStart(today) + DAY_MS;
+          once("budget_daily_stop", day, { spentUsd: spent, budgetUsd: b.dailyUsd, until: stopUntil });
+        }
+      }
     }
-    let stopUntil: number | null = null;
     if (b.monthlyUsd > 0) {
       const spent = round4(billable(monthStart(month)));
       tight ||= spent >= b.monthlyUsd * 0.8;
@@ -183,7 +190,7 @@ export class BudgetWatch {
       if (spent >= b.monthlyUsd) {
         once("budget_monthly_100", period, { spentUsd: spent, budgetUsd: b.monthlyUsd });
         if (b.stopAtMonthly) {
-          stopUntil = monthStart(month) + daysIn(month) * DAY_MS;
+          stopUntil = monthStart(month) + daysIn(month) * DAY_MS; // never before the day's stop: the later wins
           once("budget_stop", period, { spentUsd: spent, budgetUsd: b.monthlyUsd, until: stopUntil });
         }
       }
