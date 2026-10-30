@@ -34,11 +34,12 @@ function makeFetch(routes, calls) {
   };
 }
 
-function manualClock(window) {
+// `at` fixes the epoch the page's clock starts at (a test that reads the hour or the day); the default is the real time.
+function manualClock(window, at) {
   let now = 0;
   let seq = 0;
   const timers = new Map();
-  const start = window.Date.now();
+  const start = at ?? window.Date.now();
   window.Date.now = () => start + now; // Date.now follows the manual clock too
   window.setTimeout = (fn, ms = 0) => { timers.set(++seq, { fn, at: now + ms, every: null }); return seq; };
   window.setInterval = (fn, ms = 0) => { timers.set(++seq, { fn, at: now + ms, every: Math.max(1, ms) }); return seq; };
@@ -61,9 +62,9 @@ function manualClock(window) {
 }
 
 /**
- * @param {{ routes?: object, scripts?: string[], hash?: string, clock?: boolean, loadScripts?: boolean }} options
+ * @param {{ routes?: object, scripts?: string[], hash?: string, clock?: boolean, loadScripts?: boolean, now?: number }} options
  */
-function openSimulator({ routes = {}, scripts = [], hash = "", clock = true } = {}) {
+function openSimulator({ routes = {}, scripts = [], hash = "", clock = true, now } = {}) {
   const html = fs.readFileSync(path.join(DIR, "index.html"), "utf8").replace(/<script\b[^>]*><\/script>/g, "");
   const dom = new JSDOM(html, { runScripts: "outside-only", pretendToBeVisual: true, url: `http://localhost/${hash}` });
   const { window } = dom;
@@ -73,7 +74,7 @@ function openSimulator({ routes = {}, scripts = [], hash = "", clock = true } = 
   window.EventSource = FakeEventSource;
   window.scrollTo = () => {};
   window.confirm = () => true;
-  const timers = clock ? manualClock(window) : null;
+  const timers = clock ? manualClock(window, now) : null;
   const context = dom.getInternalVMContext();
   const load = (file) => vm.runInContext(fs.readFileSync(path.join(DIR, file), "utf8"), context, { filename: path.join(DIR, file) });
   for (const file of scripts) load(file);
