@@ -92,6 +92,40 @@ test("the brain hears which categories it may pick, and its picks reach the scre
   assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@ana", text: "Estelita sos la más linda" }]);
 });
 
+test("a pick with a promotion, a link or an artist is dropped; the rest of the round applies", async () => {
+  const { runner, sent } = setup({}, () => ({
+    on_screen: [
+      { author: "@ana", text: "Estelita sos la más linda", category: "kind" },
+      { author: "@luis", text: "te lo dedico, seguime en instagram", category: "dedication" },
+      { author: "@rosa", text: "para mi vieja que escucha Soda Stereo", category: "dedication" },
+    ],
+  }));
+  runner.receive(msg("@ana", "Estelita sos la más linda"));
+  runner.receive(msg("@luis", "te lo dedico, seguime en instagram"));
+  runner.receive(msg("@rosa", "para mi vieja que escucha Soda Stereo"));
+  runner.receive(msg("@x", "más olas"));
+  const report = await runner.runRound();
+  assert.deepEqual(report.shown, [{ author: "@ana", text: "Estelita sos la más linda", category: "kind" }]);
+  assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@ana", text: "Estelita sos la más linda" }]);
+  assert.equal(report.decision?.screen, "Ronda 1");
+  assert.equal(report.rejected, undefined);
+  assert.equal(report.fallback, undefined);
+});
+
+test("validateOnScreen gives the screen line's reason for a promotion, a link or an artist", () => {
+  const texts = ["te lo dedico, seguime en instagram", "para vos, entren a mipagina.com", "para mi vieja que escucha Soda Stereo"];
+  const r = validateOnScreen(
+    texts.map((text) => ({ author: "@ana", text, category: "dedication" as const })),
+    texts.map((text) => ({ author: "@ana", text })),
+    { kind: true, dedication: true },
+  );
+  assert.equal(r.kept.length, 0);
+  assert.deepEqual(
+    r.dropped.map((d) => d.reason),
+    ["promotes the channel or asks to subscribe, like or follow", "contains a link", "names Soda Stereo"],
+  );
+});
+
 test("no categories for the brain: it is told so", async () => {
   const { runner, inputs } = setup({ onScreen: { greetings: true, kind: false, dedications: false } });
   runner.receive(msg("@x", "más olas"));

@@ -145,7 +145,8 @@ const ON_SCREEN_MIN_CUT = 8; // a shortened quote keeps at least this much of th
 const plain = (text: string) => normalize(text).replace(/\s+/g, " ").trim();
 
 // The brain's picks are kept only when they are an enabled category and the author's own words from this
-// round (whole, or a cut of them), without links. A bad pick drops that pick, never the round.
+// round (whole, or a cut of them), and pass the screen line's checks (no link, artist or promotion). A bad pick
+// drops that pick, never the round.
 export function validateOnScreen(
   items: OnScreenItem[] | undefined,
   messages: { author: string; text: string }[],
@@ -159,8 +160,8 @@ export function validateOnScreen(
     let reason = "";
     if (!enabled[item.category]) reason = "category off";
     else if (!own.length) reason = "author not in this round";
-    else if (LINK.test(item.text)) reason = "contains a link";
     else if (!own.some((text) => text.includes(quote) && quote.length >= Math.min(ON_SCREEN_MIN_CUT, text.length))) reason = "not the author's words";
+    else reason = screenTextProblem(item.text) || "";
     if (reason) dropped.push({ item, reason });
     else kept.push({ author: item.author, text: item.text.trim(), category: item.category });
   }
