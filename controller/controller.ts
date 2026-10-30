@@ -294,8 +294,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The artist profile (id) the rounds' current music was asked as; only for that genre and vibe.
   let style: { id: string; genre: string; vibe: string } | null = null;
   // The music the scene is playing: "a mano" in the dev center; else the latest round's, or the autopilot's choice
-  // for the hour before the first round, while Claude is off and on autopilot.
-  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(Date.now()).music);
+  // for the hour (on the controller's clock) before the first round, while Claude is off and on autopilot.
+  const decidedMusic = () => (runner.status === "normal" && runner.decided ? runner.music : autopilotState(clock.now()).music);
   const currentMusic = () => manualMusic || decidedMusic();
 
   function scheduleTrack() {

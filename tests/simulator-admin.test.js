@@ -4,7 +4,10 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { openSimulator, settle } = require("./helpers/simulator-page");
 
-const today = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+// The page's clock starts at a fixed instant (2026-10-20 15:00 UTC, 12:00 in Argentina), and "today" is that day,
+// so the pages' dates and ranges do not depend on when the tests run.
+const NOW = Date.UTC(2026, 9, 20, 15, 0);
+const today = () => new Date(NOW - 3 * 3600_000).toISOString().slice(0, 10);
 const catalog = { genres: ["cumbia", "rock"], genreLabels: { cumbia: "Cumbia", rock: "Rock" }, vibeLabels: { chill: "Tranqui" } };
 const settings = () => ({
   brain: { enabled: true, override: null, schedule: { enabled: true, windows: [{ days: [1, 2], from: "10:00", to: "18:00" }] } },
@@ -20,14 +23,14 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   const handlers = {};
   const app = {
     state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
       usage: { today: { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 } },
       health: { sceneConnected: true, chat: { source: "simulated", connected: true } }, visits: { now: { kind: "greet_group" }, waiting: [1] }, block: { number: 2, passMinutes: 5 },
       storage: { bytes: 2e6, warnMb: 100, over: false, lastBackup: { at: 1e9, bytes: 1e6 } },
-      reports: [], running: false, nextAt: Date.now() + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
+      reports: [], running: false, nextAt: NOW + 30_000, lastReport: null, screenMessageDefaults: { items: [] }, sceneState: null, ...state },
     on: (name, fn) => (handlers[name] = fn),
     sceneUrl: (embed) => `http://localhost:8081/${embed ? `?embed=${embed}` : ""}`,
     blockLine: (x) => (x ? `Bloque ${x.number} · una pasada cada ${x.passMinutes} min` : ""),
@@ -51,8 +54,7 @@ test("Claude: the switch, the exceptions and the schedule each save through /api
     p.click(p.document.querySelector(`[data-override="${sel}"][data-hours="${hours}"]`));
     const o = lastBody(p, "/api/settings").brain.override;
     assert.equal(o.on, on);
-    // The page's clock is its own and a busy runner can take seconds here: a minute is far below an hour.
-    assert.ok(Math.abs(o.until - (Date.now() + hours * 3600_000)) < 60_000);
+    assert.equal(o.until, p.window.Date.now() + hours * 3600_000); // on the page's clock
   }
   p.click(p.$("override-clear"));
   assert.deepEqual(lastBody(p, "/api/settings"), { brain: { override: null } });
@@ -589,11 +591,12 @@ test("Monitor: without a scene to show the page says so; unknown pages are harml
 // ---- Sala de escucha (C5) --------------------------------------------------------------------------------------
 
 test("C5: Sala de escucha is an Administración page, there in production, with nothing of the Laboratorio", async () => {
-  const tracks = { items: [{ id: 1, at: Date.now(), time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
+  const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
     scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js"],
     hash: "#/escucha",
+    now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },
   });
   p.window.requestAnimationFrame = (fn) => fn();

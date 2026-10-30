@@ -104,11 +104,14 @@ test("a revoked refresh token is an auth error, retried slowly", async () => {
 
 test("quota exceeded pauses until the reset and says so", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
-  const { chat } = await connect(fake);
+  // A clock that runs from noon in Los Angeles (2026-10-24 19:00 UTC), so the reset is hours away at any real hour.
+  const started = Date.now();
+  const now = () => Date.parse("2026-10-24T19:00:00Z") + Date.now() - started;
+  const { chat } = await connect(fake, { now });
   fake.fail("quota");
   await until(() => chat.status().state === "quota-exhausted");
   const status = chat.status();
-  assert.ok(status.nextPollAt && status.nextPollAt > Date.now() + 60_000, "waits for the Pacific midnight reset");
+  assert.ok(status.nextPollAt && status.nextPollAt > now() + 60_000, "waits for the Pacific midnight reset");
   chat.stop();
   await fake.close();
 });
