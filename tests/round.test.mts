@@ -55,6 +55,31 @@ test("greetings go to the scene and never to the brain", async () => {
   assert.deepEqual(inputs[0].audience, { authors: 1, messages: 1 });
 });
 
+test("a greeting with an artist, a link or a promotion stays off screen; the other greetings go on", async () => {
+  const { runner, sent } = setup();
+  runner.receive(msg("@juancho", "Saludos desde Córdoba, seguime en instagram juancho_dj"));
+  runner.receive(msg("@rosarino", "saludos desde Rosario escuchando Soda Stereo"));
+  runner.receive(msg("@limeño", "hola desde Lima, entren a mipagina.com"));
+  runner.receive(msg("@lean", "saludos desde Mar del Plata!"));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  const report = await runner.runRound();
+  assert.deepEqual((sent.find((m) => m.type === "greetings") as any).items, [{ author: "@lean", text: "saludos desde Mar del Plata!" }]);
+  assert.equal(report.greetingsShown, 1);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@lean"]);
+  const reasons = Object.fromEntries(report.dropped.map((d) => [d.message.author, d.reason]));
+  assert.deepEqual(reasons, { "@juancho": "link", "@rosarino": "screen", "@limeño": "link" });
+  // the round still runs on the vote
+  assert.ok(report.decision);
+});
+
+test("a greeting kept off screen that also asks for something still votes", async () => {
+  const { runner, sent } = setup();
+  runner.receive(msg("@rosarino", "saludos desde Rosario escuchando Soda Stereo, pongan cumbia"));
+  const report = await runner.runRound();
+  assert.ok(!sent.some((m) => m.type === "greetings"));
+  assert.equal(report.decision?.music.genre, "cumbia");
+});
+
 test("a greeting that also asks for something counts as a request", async () => {
   const { runner, sent } = setup();
   runner.receive(msg("@lean", "saludos desde Córdoba! pongan cumbia"));

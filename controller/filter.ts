@@ -4,7 +4,8 @@ import type { ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual";
+// "screen": a greeting kept off screen because it names an artist (a link or a promotion there counts as "link").
+export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual" | "screen";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
 // Drops that are security events: recorded (author and a short excerpt, kept 30 days) and, except manipulation,
