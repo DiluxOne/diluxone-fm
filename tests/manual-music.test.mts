@@ -22,11 +22,11 @@ const PATIENCE = 10_000;
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // A scene: follows the controller's music, "a mano" included, and plays only the sheets that fit it.
-function fakeScene(port: number): Promise<{ playing: any; started: any[]; messages: any[]; close: () => void }> {
+function fakeScene(port: number, at: number): Promise<{ playing: any; started: any[]; messages: any[]; close: () => void }> {
   return new Promise((resolve) => {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     const scene = { playing: null as any, started: [] as any[], messages: [] as any[], close: () => ws.close() };
-    let music = autopilotState(Date.now()).music;
+    let music = autopilotState(at).music;
     let manual: any = null;
     const report = (kind: string, track: number, text: string) => ws.send(JSON.stringify({ type: "activity", kind, track, text }));
     ws.on("message", (data) => {
@@ -73,8 +73,9 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   });
   // Claude composes even with a quiet chat here (the cost guard has its own test).
   const musicSettings = () => ({ ...MUSIC_DEFAULTS, claudeOnlyWithChat: false });
-  // The block timers run on a clock the test moves (the rest is real time).
-  let now = Date.now();
+  // The block timers and the autopilot's hour run on a clock the test moves, from a fixed noon in Argentina
+  // (2026-10-20 15:00 UTC); the rest is real time.
+  let now = Date.UTC(2026, 9, 20, 15, 0);
   const timers: { at: number; fn: () => void }[] = [];
   const clock = { now: () => now, setTimeout: (fn: () => void, ms: number) => timers.push({ at: now + ms, fn }) && timers.at(-1), clearTimeout: (t: any) => timers.includes(t) && timers.splice(timers.indexOf(t), 1) };
   const advance = (ms: number) => {
@@ -86,7 +87,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
   controller.on("track_result", (r: any) => results.push(r));
   const reports: any[] = [];
   controller.on("report", (r: any) => reports.push(r));
-  const scene = await fakeScene(PORTS[0]);
+  const scene = await fakeScene(PORTS[0], now);
   const reggaeSheet = () => scene.messages.find((m) => m.type === "track_sheet" && m.sheet.genre === "reggae" && m.sheet.vibe === "night");
   try {
     // The first track (the autopilot's) is in before anything else happens: nothing of it can race what follows.
@@ -112,7 +113,7 @@ test("music a mano: reggae de noche is composed, sent and played as reggae de no
     assert.deepEqual(result, { number, started: true, text: `Empezó el tema ${number}`, at: result.at });
 
     // A scene that reloads gets the music a mano before the sheet, so it plays it too.
-    const reloaded = await fakeScene(PORTS[0]);
+    const reloaded = await fakeScene(PORTS[0], now);
     assert.ok(await until(() => reloaded.playing?.genre === "reggae", PATIENCE), "a reloaded scene plays the reggae sheet");
     reloaded.close();
 

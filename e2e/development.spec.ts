@@ -140,8 +140,13 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
   await page.getByRole("tab", { name: "Hora y clima" }).click();
   const presets = (await stack.config()).weatherPresets as Record<string, { label: string; description: string; hour?: number }>;
   const who = page.locator('[data-who="weather"]');
+  // Night first, painted, so the step to noon is always the night→day fade, whatever the real hour.
+  const times = page.locator("#times");
+  await times.getByRole("button", { name: "Noche", exact: true }).click();
+  await page.locator("#lab-scene").scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1_000);
   // Noon, so the sun is up where the presets can hide it (560, 96 in the scene).
-  await page.locator("#times").getByRole("button", { name: "Día", exact: true }).click();
+  await times.getByRole("button", { name: "Día", exact: true }).click();
   await page.waitForTimeout(13_000); // the palette fades into the new hour over 12 s
   const SUN: [number, number] = [560, 96];
   const SKY: [number, number] = [200, 60];

@@ -254,12 +254,15 @@
       if (m.waves !== undefined) s.waves = m.waves;
       if (m.time_of_day !== undefined) s.time_of_day = m.time_of_day;
       apply({ scene: scene(s) });
+      if (m.time_of_day !== undefined) palette(periodNow(), Date.now());
     } else if (m.command === "clock") {
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
       state.lastAutopilot = "";
       overlay.tick(Date.now());
       runAutopilot();
+      // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while.
+      palette(periodNow(), Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
     } else if (m.command === "music") {
       if (m.auto) {
