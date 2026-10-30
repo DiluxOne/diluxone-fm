@@ -3,8 +3,8 @@ const assert = require("node:assert/strict");
 const loose = require("node:assert").deepEqual; // values built inside the page have the page's prototypes
 const { openSimulator } = require("./helpers/simulator-page");
 
-function page() {
-  const p = openSimulator({ scripts: ["ui.js"] });
+function page({ now } = {}) {
+  const p = openSimulator({ scripts: ["ui.js"], now });
   p.window.requestAnimationFrame = (fn) => fn();
   return { ...p, ui: p.window.FMUI };
 }
@@ -38,14 +38,19 @@ test("formats: numbers, money, durations and clock labels read the way the panel
 });
 
 test("dates: Argentina days, ranges and the 'until' label", () => {
-  const { ui } = page();
+  // A fixed clock: 2026-10-20 15:00 UTC is Tuesday 12:00 in Argentina, so the labels do not depend on the hour.
+  const { ui, window } = page({ now: Date.UTC(2026, 9, 20, 15, 0) });
   assert.equal(ui.ymd(Date.UTC(2026, 9, 21, 2, 0)), "2026-10-20"); // 23:00 in Argentina is still the 20th
   assert.equal(ui.addDays("2026-02-27", 2), "2026-03-01");
   loose(ui.daysBetween("2026-10-30", "2026-11-02"), ["2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02"]);
   assert.equal(ui.daysBetween("2020-01-01", "2026-01-01").length, 400);
-  assert.match(ui.today(), /^\d{4}-\d{2}-\d{2}$/);
-  assert.match(ui.untilLabel(Date.now() + 60_000), /^hasta las \d\d:\d\d$/);
-  assert.match(ui.untilLabel(Date.now() + 3 * 86_400_000), /^hasta el \S+ a las \d\d:\d\d$/);
+  assert.equal(ui.today(), "2026-10-20");
+  assert.equal(ui.untilLabel(window.Date.now() + 60_000), "hasta las 12:01");
+  assert.equal(ui.untilLabel(window.Date.now() + 3 * 86_400_000), "hasta el viernes a las 12:00");
+  // At 23:59 in Argentina, a minute on is the next day, and the label names it.
+  const late = page({ now: Date.UTC(2026, 9, 21, 2, 59) });
+  assert.equal(late.ui.today(), "2026-10-20");
+  assert.equal(late.ui.untilLabel(late.window.Date.now() + 60_000), "hasta el miércoles a las 00:00");
 });
 
 test("rangePicker: each preset fills the inputs and reports the range; typing a range is the custom one", () => {
