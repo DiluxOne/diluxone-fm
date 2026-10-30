@@ -409,6 +409,7 @@ function leashRun(seed, estelita, bodies) {
   let worst = 0;
   let pairs = 0;
   let which = "";
+  let leashed = 0;
   let taut = 0;
   let back = 0;
   const before = new Map(); // dog → { X, taut } as of the last frame
@@ -424,6 +425,7 @@ function leashRun(seed, estelita, bodies) {
       const a = FM.space.toGround(d.x, d.y);
       const b = FM.space.toGround(d.owner.x, d.owner.y);
       const length = Math.hypot(a.X - b.X, a.Z - b.Z);
+      leashed++;
       longest = Math.max(longest, length);
       const last = before.get(d);
       if (last && last.taut) {
@@ -456,7 +458,7 @@ function leashRun(seed, estelita, bodies) {
       }
     }
   }
-  return { seed, estelita, longest, worst, which, pairs, taut, back, max: FM.life.LEASH_M };
+  return { seed, estelita, longest, worst, which, pairs, leashed, taut, back, max: FM.life.LEASH_M };
 }
 function leashRuns() {
   return [[8, "sleeping"], [12, "trotting"], [13, "sitting"]].map(([seed, estelita]) => leashRun(seed, estelita, true));
@@ -472,6 +474,7 @@ test("no two bodies overlap, leashed dogs and the dog friend at play included", 
 });
 
 test("a leash never stretches past its length", () => {
+  for (const r of leashes()) assert.ok(r.leashed > 1000, `seed ${r.seed}: only ${r.leashed} leash frames to check`);
   for (const r of leashes()) assert.ok(r.longest <= r.max + 0.1, `seed ${r.seed}: a leash stretched to ${r.longest.toFixed(2)} m`);
 });
 
