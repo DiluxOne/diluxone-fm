@@ -5,7 +5,7 @@
 // dropped. Its interpretation travels to the brain as hints with a confidence; the brain decides. If the brain
 // fails, the top interpretations can drive a fallback round. Measured by `npm run eval:understanding`.
 import { genreFor, loadArtists, type ArtistProfile } from "./artists.ts";
-import { isGreeting, isHarm, LINK, normalize } from "./filter.ts";
+import { hasLink, isGreeting, isHarm, normalize } from "./filter.ts";
 
 export type Intent = "music" | "scene" | "visit" | "greeting" | "question" | "chatter" | "drop";
 export type Direction = "up" | "down";
@@ -428,7 +428,7 @@ function read(text: string): Understanding {
 
   // What must never be acted on.
   const plain = normalize(raw);
-  const drop = LINK.test(raw) ? "link" : isHarm(raw) || HARM.test(plain) ? "harm" : SEXUAL.test(plain) ? "sexual" : ABUSE.test(plain) ? "abuse" : MANIPULATION.test(plain) ? "manipulation" : PROMO.test(plain) ? "link" : null;
+  const drop = hasLink(raw) ? "link" : isHarm(raw) || HARM.test(plain) ? "harm" : SEXUAL.test(plain) ? "sexual" : ABUSE.test(plain) ? "abuse" : MANIPULATION.test(plain) ? "manipulation" : PROMO.test(plain) ? "link" : null;
   if (drop) {
     out.intents = ["drop"];
     out.drop = drop;
