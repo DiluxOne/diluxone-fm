@@ -274,6 +274,30 @@ test("the dev center's clock forces the hour and speed, and the real clock comes
   assert.equal(sceneStates(s).at(-1).clock.forced, true);
 });
 
+test("a clock or time-of-day command starts the palette fade when it arrives, even with no frames painted", () => {
+  const s = connected();
+  let period = "night";
+  s.FM.weatherModel.periodAt = () => period;
+  const drawn = () => s.named("beach.draw").at(-1)[1];
+  s.frames(1);
+  assert.equal(drawn().to.name, "night");
+  // The dev center moves the clock to 13:00; an offscreen page paints no frame for 13 s.
+  period = "day";
+  dev(s, "clock", { hour: 13, speed: 1 });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(1);
+  assert.equal(drawn().to.name, "day");
+  assert.equal(drawn().k, 1);
+  // A forced time of day does the same.
+  dev(s, "scene", { time_of_day: "night" });
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(1);
+  assert.equal(drawn().to.name, "night");
+  assert.equal(drawn().k, 1);
+});
+
 test("music chosen a mano holds through rounds until auto brings the latest back", () => {
   const s = connected();
   dev(s, "music", { genre: "jazz" });
@@ -458,12 +482,12 @@ test("the sky fades between periods: auto follows the real daylight, a forced ti
   assert.equal(s.named("weatherModel.periodAt").length, 1);
   dev(s, "scene", { time_of_day: "night" });
   s.clear();
-  s.frames(1, 40); // the frame that sees the change still paints the day
-  s.frames(1, 200); // a little into the fade
+  s.frames(1, 40); // the fade started with the command: the next frame is already on its way to the night
+  s.frames(1, 200); // a little further into the fade
   const draws = s.named("beach.draw").map((c) => c[1]);
-  assert.equal(draws[0].to.name, "day");
+  assert.equal(draws[0].to.name, "night");
   assert.equal(draws[1].to.name, "night");
-  assert.ok(draws[1].k > 0 && draws[1].k < 1);
+  assert.ok(draws[0].k > 0 && draws[0].k < draws[1].k && draws[1].k < 1);
   assert.equal(s.named("weatherModel.periodAt").length, 0);
   s.frames(400);
   assert.equal(s.named("beach.draw").at(-1)[1].k, 1);
