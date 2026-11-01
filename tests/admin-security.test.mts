@@ -5,7 +5,7 @@ import http from "node:http";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
-import { startControlServer } from "../controller/control-server.ts";
+import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
@@ -138,8 +138,14 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.deepEqual(removed.map((e) => e.details), [{ list: "blockedAuthors", count: 1 }]);
     const changes = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
     assert.deepEqual(changes.slice(0, 2), [{ blockedAuthors: { added: 0, removed: 1, total: 0 } }, { blockedSince: { renewed: 1 } }]);
+    // A channel block is audited the same way: counts, never the id.
+    await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannels: ["UCtroll0000000000000000"] } }));
+    await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannelsSince: { UCtroll0000000000000000: NOW } } }));
+    const channelChanges = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
+    assert.deepEqual(channelChanges.slice(0, 2), [{ blockedChannelsSince: { renewed: 1 } }, { blockedChannels: { added: 1, removed: 0, total: 1 } }]);
+    assert.deepEqual(p.storage.security.page({ type: "admin_block_added" }, NOW).items[0].details, { list: "blockedChannels", count: 1 });
     const everything = JSON.stringify([p.storage.auditPage({}, NOW).items, p.storage.security.page({}, NOW).items]);
-    assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle");
+    assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle or the channel");
 
     await p.request("POST", "/api/round-now", json, "{}");
     assert.ok(p.storage.auditPage({ action: "round.now" }, NOW).total === 1);
@@ -395,6 +401,19 @@ test("C5: production: the rate POST needs our own origin and JSON, and is audite
   } finally {
     p.close();
   }
+});
+
+test("the control center's chat marks the bot's lines by channel, never by name (C4)", () => {
+  const chat = new SimulatedChat();
+  const replies: any[] = [];
+  chat.on("reply", (m) => replies.push(m));
+  chat.send("¡Va cumbia!");
+  assert.equal(markBot(replies[0], chat.botChannel).bot, true);
+  const viewer = chat.post("DiluxOne FM (IA)", "hola");
+  assert.notEqual(viewer.channel, chat.botChannel);
+  assert.equal(markBot(viewer, chat.botChannel).bot, undefined);
+  assert.equal(markBot(chat.post("@bot", "hola"), chat.botChannel).bot, undefined, "an emulated viewer called bot is a viewer");
+  assert.equal(markBot(replies[0], "").bot, undefined, "no channel known: nobody is the bot");
 });
 
 // ---- development: only our own Host (F-07) --------------------------------------------------------------------

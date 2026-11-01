@@ -1,10 +1,11 @@
 // Drops what must never reach the model. It is one more layer: the real protection is that the brain
 // has no tools and that its output is validated (docs/SPEC.md 4.4 and 7).
-import type { ChatMessage } from "./chat.ts";
+import { voterKey, type ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-// "screen": a greeting kept off screen because it names an artist (a link or a promotion there counts as "link").
+// "screen": a greeting kept off screen because it names an artist or its author is named like the radio (a link or a
+// promotion there counts as "link").
 export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual" | "screen";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
@@ -186,8 +187,8 @@ export function isGreeting(text: string): boolean {
   return (GREETING.test(plain) || PLAIN_GREETING.test(plain)) && !WISH.test(plain);
 }
 
-function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {
-  if (blocked.has(author.toLowerCase())) return "blocked";
+function reasonFor(text: string, message: ChatMessage, blocked: ReadonlySet<string>, channels: ReadonlySet<string>, words: RegExp | null): DropReason | null {
+  if ((message.channel && channels.has(message.channel)) || blocked.has(message.author.toLowerCase())) return "blocked";
   if (!text) return "empty";
   if (hasLink(text)) return "link";
   const plain = normalize(text);
@@ -209,6 +210,7 @@ export function filterMessages(
   messages: ChatMessage[],
   blocked: ReadonlySet<string> = new Set(),
   blockedWords: readonly string[] = [],
+  blockedChannels: ReadonlySet<string> = new Set(),
 ): { accepted: ChatMessage[]; dropped: Dropped[] } {
   const accepted: ChatMessage[] = [];
   const dropped: Dropped[] = [];
@@ -218,18 +220,18 @@ export function filterMessages(
 
   for (const message of messages) {
     const text = message.text.trim().slice(0, TEXT_MAX);
-    const reason = reasonFor(text, message.author, blockedLower, words);
+    const reason = reasonFor(text, message, blockedLower, blockedChannels, words);
     if (reason) {
       dropped.push({ message, reason });
       continue;
     }
-    // One vote per author per round: the first valid message counts.
-    const author = message.author.toLowerCase();
-    if (voted.has(author)) {
+    // One vote per viewer (channel) per round: the first valid message counts, whatever name it carries.
+    const voter = voterKey(message);
+    if (voted.has(voter)) {
       dropped.push({ message, reason: "repeat" });
       continue;
     }
-    voted.add(author);
+    voted.add(voter);
     accepted.push({ ...message, text });
   }
   return { accepted, dropped };

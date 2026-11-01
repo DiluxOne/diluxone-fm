@@ -162,7 +162,7 @@ test("retention: a blocked author's handle goes from the settings 30 days after 
   store.update({ moderation: { blockedAuthors: ["@troll"] } });
   assert.deepEqual(expireBlocked(store.get(), blockedOn + 30 * 86_400_000).moderation.blockedAuthors, ["@troll"]);
   const after = expireBlocked(store.get(), ar("2026-10-28T10:00:00")); // 31 days later
-  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedWords: [] });
+  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [] });
   assert.ok(!JSON.stringify(after).includes("troll"));
 });
 
@@ -400,4 +400,48 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
   // The page reads the same: nothing there either.
   const page = JSON.stringify(storage.tracks({ pageSize: 500 }));
   for (const bit of forbidden) assert.ok(!page.toLowerCase().includes(bit.toLowerCase()), `the Listening room shows "${bit}"`);
+});
+
+// ---- channel ids (C5) ---------------------------------------------------------------------------------------------
+
+test("C5: after a round the channel ids are kept only in security events, and go with them", async () => {
+  const dir = tmp();
+  const storage = Storage.open(":memory:");
+  const usage = new UsageLog({ dir });
+  const chat = new SimulatedChat();
+  const brain = async (input: any) => ({
+    ok: true as const,
+    durationMs: 3,
+    usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.001 },
+    decision: { round: input.round, groups: [{ request: "cumbia", votes: 2, applied: true }], scene: input.current_state.scene, music: input.current_state.music, screen: "ok", chat_reply: "¡Va cumbia!" },
+  });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, storage, usage });
+  const channels = ["UCmarAzul00000000000000a", "UCvale000000000000000000b", "UCspam000000000000000000c", "UCtroll00000000000000000d"];
+  try {
+    chat.post("@mar_azul", "pongan cumbia", channels[0]);
+    chat.post("@Vale", "cumbia porfa", channels[1]);
+    chat.post("@Vale nuevo", "saludos desde Córdoba", channels[1]);
+    chat.post("@spam", "ganá en bit.ly/x", channels[2]);
+    for (let i = 0; i < 3; i++) chat.post(`@troll${i}`, "quiero pegarle a Estelita", channels[3]);
+    await controller.runner.runRound();
+    await new Promise((r) => setTimeout(r, 30));
+  } finally {
+    controller.close();
+  }
+  const tables = (storage.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) => t.name);
+  assert.ok(tables.includes("rounds") && tables.includes("security_events"));
+  for (const table of tables.filter((t) => t !== "security_events")) {
+    const rows = JSON.stringify(storage.db.prepare(`SELECT * FROM "${table}"`).all());
+    for (const id of channels) assert.ok(!rows.includes(id), `${table} holds a channel id`);
+  }
+  // The daily summary on disk: counts only.
+  const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+  for (const id of channels) assert.ok(!files.includes(id), "the daily summary holds a channel id");
+  // In security events the channel stands next to the handle, and is pruned with the row.
+  const events = storage.security.page({}).items;
+  assert.equal(events.find((e) => e.type === "spam_link")?.channel, channels[2]);
+  assert.equal(events.find((e) => e.type === "auto_block")?.channel, channels[3]);
+  assert.ok(events.filter((e) => e.type === "harm").every((e) => e.channel === channels[3]));
+  storage.prune({ roundsDays: 365, securityDays: 1, auditDays: 365, reviewDays: 30 }, Date.now() + 2 * 86_400_000);
+  assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE channel IS NOT NULL").get() as { n: number }).n, 0);
 });

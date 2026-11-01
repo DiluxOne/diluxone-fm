@@ -2,6 +2,7 @@
 // Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
 // text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
 // filters them by day, month, type, severity and text, and exports them as CSV.
+import { voterKey } from "./chat.ts";
 import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Range } from "./dates.ts";
 import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate } from "./usage.ts";
@@ -56,6 +57,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
 
 export const EXCERPT_MAX = 200;
 const AUTHOR_MAX = 60;
+const CHANNEL_MAX = 64;
 const CSV_MAX_ROWS = 50_000;
 // One author with this many messages in a single round is flooding the chat.
 export const FLOOD_PER_ROUND = 6;
@@ -65,6 +67,7 @@ export type SecurityInput = {
   severity?: Severity;
   at?: number;
   author?: string;
+  channel?: string; // the author's stable id, only for Moderación's "Bloquear canal"; kept with the row, never elsewhere
   excerpt?: string;
   details?: Record<string, unknown>;
 };
@@ -78,6 +81,7 @@ export type SecurityEvent = {
   label: string;
   severity: Severity;
   actor: string | null;
+  channel: string | null;
   message: string;
   excerpt: string | null;
   details: Record<string, unknown>;
@@ -85,7 +89,7 @@ export type SecurityEvent = {
 export type SecurityQuery = PageQuery & { type?: string; severity?: string; minSeverity?: string; q?: string };
 
 // What a round report brings, as far as security cares.
-type Message = { author: string; text: string };
+type Message = { author: string; channel?: string; text: string };
 export type SecurityReport = {
   at: number;
   round?: number;
@@ -125,44 +129,47 @@ export class SecurityLog {
     const severity = e.severity && SEVERITIES.includes(e.severity) ? e.severity : type.severity;
     const at = e.at ?? Date.now();
     const author = e.author ? e.author.slice(0, AUTHOR_MAX) : null;
+    const channel = e.channel ? e.channel.slice(0, CHANNEL_MAX) : null;
     const excerpt = e.excerpt ? e.excerpt.slice(0, EXCERPT_MAX) : null;
     const details = e.details || {};
-    const id = this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, excerpt, details: JSON.stringify(details) });
-    return this.#event({ id, at, type: e.type, severity, author, excerpt, details });
+    const id = this.#repo.insert({ at, day: argentinaDate(at), type: e.type, severity, author, channel, excerpt, details: JSON.stringify(details) });
+    return this.#event({ id, at, type: e.type, severity, author, channel, excerpt, details });
   }
 
   // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
-  fromReport(r: SecurityReport, context: { blockedAuthors?: string[] } = {}): SecurityEvent[] {
+  fromReport(r: SecurityReport, context: { blockedAuthors?: string[]; blockedChannels?: string[] } = {}): SecurityEvent[] {
     const out: SecurityEvent[] = [];
     const base = { at: r.at, details: r.round !== undefined ? { round: r.round } : {} };
     const blocked = new Set((context.blockedAuthors || []).map((a) => a.toLowerCase()));
+    const channels = new Set(context.blockedChannels || []);
+    const isBlocked = (m: Message) => (m.channel !== undefined && channels.has(m.channel)) || blocked.has(m.author.toLowerCase());
     for (const d of r.dropped) {
       const type =
         d.reason === "manipulation" ? "injection"
         : d.reason === "link" ? "spam_link"
-        : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
+        : d.reason === "blocked" ? (isBlocked(d.message) ? "blocked_author" : "blocked_word")
         : d.reason === "harm" ? "harm"
         : d.reason === "abuse" ? "abuse"
         : d.reason === "sexual" ? "sexual"
         : null;
-      if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
+      if (type) out.push(this.record({ ...base, type, author: d.message.author, channel: d.message.channel, excerpt: d.message.text }));
     }
 
-    const byAuthor = new Map<string, Message[]>();
+    const byAuthor = new Map<string, Message[]>(); // by viewer (channel): a flood under several names is one
     for (const m of [...r.accepted, ...r.dropped.map((d) => d.message), ...r.greetings]) {
-      const key = m.author.toLowerCase();
+      const key = voterKey(m);
       byAuthor.set(key, [...(byAuthor.get(key) || []), m]);
     }
     for (const messages of byAuthor.values()) {
       if (messages.length < FLOOD_PER_ROUND) continue;
-      out.push(this.record({ ...base, type: "flood", author: messages[0].author, excerpt: messages[0].text, details: { ...base.details, messages: messages.length } }));
+      out.push(this.record({ ...base, type: "flood", author: messages[0].author, channel: messages[0].channel, excerpt: messages[0].text, details: { ...base.details, messages: messages.length } }));
     }
 
     if (r.usageLimit) out.push(this.record({ ...base, type: "usage_limit", details: { ...base.details, error: (r.errors || []).join("; ").slice(0, 300) } }));
     else if (r.rejected && r.errors?.length) out.push(this.record({ ...base, type: "brain_rejected", details: { ...base.details, errors: r.errors } }));
     if (r.replyDropped) out.push(this.record({ ...base, type: "reply_dropped", details: { ...base.details, reason: r.replyDropped } }));
     if (r.skipped === "hourly-cap" || r.capped) out.push(this.record({ ...base, type: "hourly_cap" }));
-    for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, details: { ...base.details, reason: "third harmful message of the day" } }));
+    for (const author of r.struck || []) out.push(this.record({ ...base, type: "auto_block", author, channel: r.dropped.find((d) => d.message.author === author)?.message.channel, details: { ...base.details, reason: "third harmful message of the day" } }));
     return out;
   }
 
@@ -179,9 +186,9 @@ export class SecurityLog {
     return { range, filter: { ...range, types: list(q.type), severities, text: q.q ? q.q.slice(0, 100) : null } };
   }
 
-  #event(r: { id: number; at: number; type: string; severity: Severity; author: string | null; excerpt: string | null; details: Record<string, unknown> }): SecurityEvent {
+  #event(r: { id: number; at: number; type: string; severity: Severity; author: string | null; channel?: string | null; excerpt: string | null; details: Record<string, unknown> }): SecurityEvent {
     const label = EVENT_TYPES[r.type]?.label ?? r.type;
-    return { id: r.id, at: r.at, time: argentinaTime(r.at), type: r.type, label, severity: r.severity, actor: r.author, message: r.excerpt ?? label, excerpt: r.excerpt, details: r.details };
+    return { id: r.id, at: r.at, time: argentinaTime(r.at), type: r.type, label, severity: r.severity, actor: r.author, channel: r.channel ?? null, message: r.excerpt ?? label, excerpt: r.excerpt, details: r.details };
   }
 
   #row(r: any): SecurityEvent {

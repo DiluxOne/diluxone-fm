@@ -140,6 +140,9 @@ export const MIGRATIONS: string[] = [
    );
    CREATE INDEX tracks_played_at ON tracks (played_at);
    CREATE INDEX tracks_rated ON tracks (genre, vibe, rating);`,
+  // 6: the author's channel id (YouTube's authorDetails.channelId) next to the handle, so Moderación can block the
+  // viewer and not the name. Like the handle it lives only here, and goes with the row (30 days at most).
+  `ALTER TABLE security_events ADD COLUMN channel TEXT;`,
 ];
 
 export function openDatabase(file: string): Db {

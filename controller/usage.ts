@@ -6,6 +6,7 @@
 // someone who writes again may be counted twice.
 import fs from "node:fs";
 import path from "node:path";
+import { voterKey } from "./chat.ts";
 
 export type Usage = {
   inputTokens: number;
@@ -66,7 +67,7 @@ export type DayStats = {
 };
 
 // What the round runner reports, as far as the summary cares.
-type Message = { author: string; text: string };
+type Message = { author: string; channel?: string; text: string };
 export type UsageReport = {
   at: number;
   replyDropped?: string;
@@ -270,7 +271,7 @@ export class UsageLog {
     let seen = this.#seen.get(day.date);
     if (!seen) this.#seen.set(day.date, (seen = new Set()));
     for (const m of messages) {
-      const who = m.author.toLowerCase();
+      const who = voterKey(m); // in memory only: the summary keeps the count
       if (seen.has(who)) continue;
       seen.add(who);
       day.authors++;

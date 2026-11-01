@@ -1,7 +1,7 @@
 // Shrinks a round's chat to what the brain needs, so 1000 viewers cost the same as 20: near-identical
 // requests are grouped with how many authors asked, the most asked go first, questions are never lost,
 // and at most BRAIN_ITEMS_MAX items reach the model (docs/SPEC.md 6.1).
-import type { ChatMessage } from "./chat.ts";
+import { voterKey, type ChatMessage } from "./chat.ts";
 import { normalize } from "./filter.ts";
 import { hintFor } from "./understand.ts";
 
@@ -49,7 +49,7 @@ export function summarize(messages: ChatMessage[], hints = true): Summary {
   const rest = ranked.filter((g) => !g.question).slice(0, BRAIN_ITEMS_MAX - questions.length);
   const picked = new Set([...questions, ...rest]);
   return {
-    audience: { authors: new Set(messages.map((m) => m.author.toLowerCase())).size, messages: messages.length },
+    audience: { authors: new Set(messages.map(voterKey)).size, messages: messages.length },
     messages: ranked
       .filter((g) => picked.has(g))
       .map(({ text, authors, sample_authors }) => ({ text, authors, sample_authors, ...(hints ? hintFor(text) : {}) })),

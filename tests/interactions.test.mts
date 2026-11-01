@@ -76,6 +76,15 @@ test("visit requests are recognized in Spanish, English and Portuguese, and are 
   assert.deepEqual(r.map((x) => [x.author, x.kind, x.name]), [["@a", "greet", "a"], ["@c", "treat", "c"]]);
 });
 
+test("requesters are told apart by channel: one per channel, two for two channels with one name", () => {
+  const r = requestersOf([
+    { author: "@ana", channel: "UC-1", text: "quiero saludar a Estelita" },
+    { author: "@ana", channel: "UC-2", text: "quiero saludar a Estelita" },
+    { author: "@ana nueva", channel: "UC-1", text: "le doy un premio" },
+  ]);
+  assert.deepEqual(r.map((x) => [x.channel, x.kind]), [["UC-1", "greet"], ["UC-2", "greet"]]);
+});
+
 test("the tier follows the number of different requesters", () => {
   assert.deepEqual([0, 1, 2, 3, 6, 7, 40].map(tierFor), ["none", "individual", "individual", "group", "group", "crowd", "crowd"]);
 });

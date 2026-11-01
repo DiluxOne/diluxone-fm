@@ -8,7 +8,8 @@ import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { artistNamedIn, namesProfile } from "./artists.ts";
-import { hasLink, isAbuse, isHarm, isSexual, normalize } from "./filter.ts";
+import { BOT_NAME, voterKey } from "./chat.ts";
+import { hasLink, isAbuse, isHarm, isSexual, normalize, unmask } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
 export type Music = { genre: string; vibe: string; bpm: number };
@@ -69,6 +70,16 @@ export function quotesViewer(text: string, messages: string[]): boolean {
     for (let i = 0; i + QUOTE_WINDOW <= w.length; i++) if (said.includes(` ${w.slice(i, i + QUOTE_WINDOW).join(" ")} `)) return true;
   }
   return false;
+}
+
+// A viewer named like the radio ("DiluxOne FM (IA)", "D1lux0ne", "Moderador", "@admin") would read on screen as the
+// radio itself speaking. The name is folded (accents, case, the handle's @, leetspeak, spaces and punctuation) and
+// refused when it holds any of these.
+const fold = (name: string) => unmask(name.replace(/^@+/, "")).replace(/[^\p{L}\p{N}]/gu, "");
+const BOT_LIKE = ["diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
+export function impersonatesBot(name: string): boolean {
+  const folded = fold(name);
+  return BOT_LIKE.some((word) => folded.includes(word));
 }
 
 // Text an admin writes for the strip goes through the same checks as the brain's `screen` line: no link, no
@@ -190,6 +201,7 @@ export function validateOnScreen(
     if (!enabled[item.category]) reason = "category off";
     else if (!own.length) reason = "author not in this round";
     else if (!own.some((text) => text.includes(quote) && quote.length >= Math.min(ON_SCREEN_MIN_CUT, text.length))) reason = "not the author's words";
+    else if (impersonatesBot(item.author)) reason = "author named like the radio";
     else reason = screenTextProblem(item.text) || "";
     if (reason) dropped.push({ item, reason });
     else kept.push({ author: item.author, text: item.text.trim(), category: item.category });
@@ -221,7 +233,8 @@ export const LOOK_ENUMS = {
   gender: ["female", "male"], // from the name ("soy Sofía") or what they said ("una señora"); the scene draws it
 } as const;
 export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
-export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look; friend?: Friend };
+// `channel`: the requester's stable id when known (one visit per viewer); `author` is only the handle shown and matched.
+export type Interaction = { kind: InteractionKind; author: string; channel?: string; name: string; look?: Look; friend?: Friend };
 export const INTERACTIONS_PER_ROUND = 8;
 export const NAME_MAX = 20;
 
@@ -277,24 +290,26 @@ export function validateInteractions(
   };
   for (const item of items || []) {
     const author = item.author.toLowerCase();
+    const viewer = voterKey(item);
     const handle = item.author.replace(/^@/, "");
     const name = usable(item.name, "interactions.name") || (offenseOf(handle) ? "" : sanitizeName(handle));
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
-    else if (taken.has(author)) reason = "one per author";
+    else if (taken.has(viewer)) reason = "one per author";
     else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
     else if (!name) reason = "no usable name";
+    else if (impersonatesBot(name)) reason = "named like the radio";
     if (reason) dropped.push({ item, reason });
     else {
-      taken.add(author);
+      taken.add(viewer);
       const look = sanitizeLook(item.look);
       let friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
       if (friend?.name && !usable(item.friend!.name!, "interactions.friend.name")) {
         const { name: _, ...rest } = friend;
         friend = Object.keys(rest).length ? rest : undefined;
       }
-      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }), ...(friend && { friend }) });
+      kept.push({ kind: item.kind, author: item.author, ...(item.channel && { channel: item.channel }), name, ...(look && { look }), ...(friend && { friend }) });
     }
   }
   return { kept, dropped, offensive };

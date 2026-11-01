@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { offenseOf, validateDecision } from "../controller/validation.ts";
+import { impersonatesBot, offenseOf, validateDecision, validateInteractions } from "../controller/validation.ts";
+import { requestersOf } from "../controller/interactions.ts";
 import { blockScreen } from "../controller/block.ts";
 import { decide, readAsk, tally, templateReply } from "../controller/decide.ts";
 import { loadCases, startState } from "../controller/eval-understanding.ts";
@@ -94,6 +95,21 @@ test("a real artist never goes on screen or in a title; the chat reply may answe
   assert.equal(validateDecision({ ...decision(), screen: "Suena Gilda en la playa" }, context).ok, false);
   assert.equal(validateDecision({ ...decision(), track_title: "Como Soda Stereo" }, context).ok, false);
   assert.equal(validateDecision({ ...decision(), chat_reply: "No pasamos temas de Gilda, pero va una cumbia nuestra" }, context).ok, true);
+});
+
+test("impersonatesBot: names that are, or look like, the radio's; accents, case, @, leetspeak and punctuation folded (C4)", () => {
+  for (const name of ["DiluxOne FM (IA)", "@diluxone", "D1lux0ne fm", "dilux one", "D.i.l.u.x.O.n.e", "Moderador", "@MODERADÓR", "the moderator", "Admin", "@4dmin_oficial", "DiluxOne FM IA"]) {
+    assert.equal(impersonatesBot(name), true, name);
+  }
+  for (const name of ["@ana", "Lucía", "Dilo", "moderna", "@mar_azul", "Radio Fan"]) assert.equal(impersonatesBot(name), false, name);
+});
+
+test("a visitor named like the radio is never painted with that name (C4)", () => {
+  const picks = validateInteractions([{ kind: "greet", author: "@ana", name: "Moderador" }, { kind: "pet", author: "@luis", name: "Luis" }], ["@ana", "@luis"]);
+  assert.deepEqual(picks.kept.map((k) => k.name), ["Luis"]);
+  assert.deepEqual(picks.dropped.map((d) => d.reason), ["named like the radio"]);
+  const [requester] = requestersOf([{ author: "@DiluxOne_FM", text: "quiero saludar a Estelita" }]);
+  assert.equal(requester.name, "Alguien");
 });
 
 test("C1: an insult, a threat, harm or sexual content on screen or in a title rejects the decision", () => {
