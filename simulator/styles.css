@@ -263,8 +263,11 @@ table.data th:last-child { border-top-right-radius: var(--r2); }
 @media (min-width: 1200px) { .table-wrap { overflow: visible; } }
 @media (max-width: 1199px) { table.data th { top: 0; } }
 table.data tbody tr.clickable { cursor: pointer; }
-table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:focus-visible td { background: var(--surface-2); }
-table.data tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
+table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:has(.row-open:focus-visible) td { background: var(--surface-2); }
+table.data tbody tr:has(.row-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--warn); }
+/* The row's "Ver detalle" button looks like the cell's text; its focus shows on the whole row. */
+.row-open { all: unset; cursor: pointer; }
+.row-open:focus-visible { box-shadow: none; }
 .empty { padding: var(--s6); text-align: center; color: var(--text-3); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; color: var(--text-3); font-size: var(--fs-sm); }
 .pager .btn { color: var(--text); }
@@ -299,6 +302,7 @@ table.data tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
 }
 .drawer header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--line); }
 .drawer .drawer-body { padding: var(--s5); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s4); }
+.drawer .drawer-body > * { flex-shrink: 0; } /* a scrolling block (the JSON) keeps its full height; the body scrolls */
 pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid var(--line); border-radius: var(--r1); font-size: var(--fs-sm); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
 
 .toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: flex; flex-direction: column; z-index: 50; pointer-events: none; }
