@@ -239,6 +239,14 @@ test("the third strike blocks the channel, not the name it wrote with", async ()
   assert.deepEqual(report.struck, ["@tres"]);
 });
 
+test("a visit keys on the channel inside the round, but the report's interactions never carry it", async () => {
+  const { runner } = setup();
+  runner.receive({ ...msg("@ana_cba", "quiero jugar con Estelita, soy Ana"), channel: "UCana00000000000000000000" });
+  const report = await runner.runRound();
+  assert.deepEqual(report.interactions?.map((i) => [i.author, i.name]), [["@ana_cba", "Ana"]]);
+  assert.equal(JSON.stringify(report.interactions).includes("UCana"), false);
+});
+
 test("decide: a new genre mostly asked as one artist carries that style and lands inside its tempo", () => {
   const start: State = { round: 1, scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" }, music: { genre: "lofi", vibe: "chill", bpm: 80 }, screen: "", now: 0 };
   const round = (...texts: string[]) => decide(tally(texts.map((text, i) => readAsk({ author: `@v${i}`, text }).ask)), start);

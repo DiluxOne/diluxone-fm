@@ -44,7 +44,6 @@ const READINGS_MAX = 100;
 
 export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
 
-// Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
 // The brain names visitors by handle only: each takes the channel of the round's first message with that handle.
 function withChannels<T extends { author: string; channel?: string }>(list: T[], accepted: ChatMessage[]): T[] {
   return list.map((x) => {
@@ -53,6 +52,12 @@ function withChannels<T extends { author: string; channel?: string }>(list: T[],
   });
 }
 
+// What the report keeps of a visit: the channel only keys the planner, and never leaves the round.
+function withoutChannel({ channel: _, ...visit }: Interaction): Interaction {
+  return visit;
+}
+
+// Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
 function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[], resolved: NonNullable<BrainAnswer["resolved"]>): Reading[] {
   return accepted.slice(0, READINGS_MAX).map((m) => {
     const u = understand(m.text);
@@ -409,7 +414,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept,
+      interactions: visits.kept.map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
@@ -591,7 +596,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept,
+      interactions: visits.kept.map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
