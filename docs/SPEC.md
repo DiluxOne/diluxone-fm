@@ -370,6 +370,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `abuse` / `sexual` | high | the wider chat filter: insults and threats against people; sexual content (each one is a strike) |
 | `insult` / `threat` | warn / high | for a finer filter later, through `recordSecurityEvent` |
 | `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
+| `manipulation` | high | Claude wrote an insult, a threat, harm or sexual content (a screen or title rejected, a reply withheld, a visit or friend name replaced by the handle): one per answer, the first offending text as the excerpt (at most 200 characters), no author, `details.fields` and `details.kinds` |
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap (a round skipped, or a pass run without Claude); the bot's daily reply cap (once per day) |
 | `usage_limit` | warn | the Claude plan's usage limit |
 | `db_size` | warn | the database passed `storage.warnMb` (once per day) |

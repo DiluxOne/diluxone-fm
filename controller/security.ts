@@ -28,6 +28,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the brain and the caps
   brain_rejected: { severity: "warn", label: "Respuesta de Claude rechazada por la validación" },
   reply_dropped: { severity: "warn", label: "Respuesta del bot descartada (promoción o cita textual)" },
+  manipulation: { severity: "high", label: "Texto de Claude rechazado (insulto, amenaza o contenido sexual)" },
   hourly_cap: { severity: "info", label: "Tope de rondas por hora" },
   reply_cap: { severity: "info", label: "Tope diario de respuestas del bot" },
   usage_limit: { severity: "warn", label: "Límite de uso de Claude" },
