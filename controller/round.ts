@@ -13,7 +13,7 @@ import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, 
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
-import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
+import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
 import {
@@ -228,8 +228,10 @@ export class RoundRunner extends EventEmitter {
   }
 
   // The queue keeps the last QUEUE_MAX messages: with Claude off or the hourly cap reached rounds are skipped while
-  // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow").
-  receive(message: ChatMessage): void {
+  // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow"). Each text is
+  // cut to TEXT_MAX first, so the live vote (understand), the queue and the round never hold a longer one.
+  receive(incoming: ChatMessage): void {
+    const message = { ...incoming, text: incoming.text.slice(0, TEXT_MAX) };
     this.#queue.push(message);
     if (this.#queue.length > QUEUE_MAX) {
       this.#queue.shift();

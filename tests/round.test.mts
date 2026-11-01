@@ -463,3 +463,18 @@ test("a queue past QUEUE_MAX keeps the latest messages and counts the rest as ov
   const after = await runner.runRound();
   assert.equal(after.overflow, undefined);
 });
+
+test("a 5,000-character message is cut to 200 before understand reads it", async () => {
+  const { runner } = setup();
+  // A greeting whose ask sits past the 200th character: understand (asksSomething) never sees the ask, so it is
+  // only a greeting, not a request too.
+  const long = "saludos desde Córdoba! " + "la ".repeat(100) + "pongan cumbia ".repeat(336);
+  assert.ok(long.length >= 5_000);
+  runner.receive(msg("@largo", long));
+  assert.deepEqual(runner.tally.counts("music"), {});
+  const report = await runner.runRound();
+  assert.equal(report.skipped, "no-requests");
+  assert.deepEqual(report.accepted, []);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@largo"]);
+  for (const m of [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]) assert.ok(m.text.length <= 200);
+});
