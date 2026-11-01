@@ -1,4 +1,6 @@
 // Copies the browser libraries into scene/vendor/: the scene never depends on the internet (AGENTS.md).
+// Each copy gets a `<file>.sha256` next to it (sha256sum format), which tests/vendor.test.js checks.
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -10,6 +12,9 @@ const files = [
 ];
 
 for (const [from, to] of files) {
-  fs.copyFileSync(path.join(root, from), path.join(root, to));
+  const target = path.join(root, to);
+  fs.copyFileSync(path.join(root, from), target);
+  const hex = crypto.createHash("sha256").update(fs.readFileSync(target)).digest("hex");
+  fs.writeFileSync(`${target}.sha256`, `${hex}  ${path.basename(target)}\n`);
   console.log(`${from} -> ${to}`);
 }
