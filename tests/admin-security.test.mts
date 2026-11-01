@@ -148,6 +148,37 @@ test("production: no Access token, no entry; a valid one gets in and its email s
   }
 });
 
+test("C3: production: a request with an invalid Access token gets 403 and is recorded, as one with none", async () => {
+  const p = await production();
+  try {
+    const { privateKey: other } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+    const good = sign({});
+    const invalid: [string, string, RegExp][] = [
+      ["198.51.100.21", `${good.slice(0, -4)}AAAA`, /signature/],
+      ["198.51.100.22", sign({}, {}, other), /signature/],
+      ["198.51.100.23", sign({ aud: ["someone-else"] }), /aud/],
+      ["198.51.100.24", sign({ exp: NOW / 1000 - 120 }), /exp/],
+      ["198.51.100.25", "not.a.jwt", /malformed|signature/],
+    ];
+    for (const [ip, token] of invalid) {
+      const r = await p.request("GET", "/api/config", { "cf-access-jwt-assertion": token, "cf-connecting-ip": ip, "cf-ray": "x" });
+      assert.equal(r.status, 403, ip);
+      assert.doesNotMatch(r.body, /settings/);
+    }
+    const events = p.storage.security.page({ type: "auth_failure" }, NOW).items;
+    for (const [ip, , reason] of invalid) {
+      const e = events.find((x) => x.details.ip === ip);
+      assert.ok(e, `no auth_failure for ${ip}`);
+      assert.match(e.details.reason, reason);
+      assert.equal(e.details.path, "/api/config");
+    }
+    // Nothing got in: no login was audited.
+    assert.ok(!p.storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+  } finally {
+    p.close();
+  }
+});
+
 test("CSRF: a state change from another origin, or not as JSON, is refused", async () => {
   const p = await production();
   try {

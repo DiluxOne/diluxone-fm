@@ -451,14 +451,10 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
 
 **Setting it up (iteration 2):**
 
-1. In Cloudflare Zero Trust, create a self-hosted Access application for the admin hostname. Give it a policy that allows only Dilo's email (and anyone he adds), a session of, for example, 24 hours, and copy its **AUD tag**. The team domain is `<team>.cloudflareaccess.com`.
-2. On the VM:
-   - run `cloudflared tunnel login`, `cloudflared tunnel create diluxone-fm` and `cloudflared tunnel route dns diluxone-fm <admin hostname>`;
-   - copy `infra/cloudflared/config.yml` to `/etc/cloudflared/config.yml` with the values filled in;
-   - run `cloudflared service install`.
-3. Add to `/etc/diluxone/secrets.env`: `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_PUBLIC_ORIGIN=https://<admin hostname>` and, if the page should show the scene, `FM_SCENE_PUBLIC_ORIGIN`. Restart `fm-control`.
-4. Check:
-   - the hostname asks for the Access login;
+1. On the VM, as root, run `cloudflared tunnel login` once, then `infra/tunnel.sh <admin hostname> <email>...`, which asks for a Cloudflare API token and the account id (`infra/README.md`: the token's scope, adding or removing a person). It is idempotent. It installs `cloudflared` and its service, creates or reuses the `diluxone-fm` tunnel, routes the hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`), creates the self-hosted Access application for the hostname (24 h session) with a single allow policy of exactly those emails, and sets `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` and `FM_PUBLIC_ORIGIN=https://<admin hostname>` in `/etc/diluxone/secrets.env`, restarting `fm-control` when they change.
+2. If the page should show the scene, add `FM_SCENE_PUBLIC_ORIGIN` to `/etc/diluxone/secrets.env` and restart `fm-control`.
+3. Check (`infra/README.md`):
+   - the hostname asks for the Access login; an allowed email gets in after it, and any other email is denied;
    - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
    - a settings change appears in `GET /api/audit` with the email.
 
