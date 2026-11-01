@@ -10,7 +10,7 @@
 import { voterKey } from "./chat.ts";
 import { normalize } from "./filter.ts";
 import { fromName } from "./names.ts";
-import { sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
+import { impersonatesBot, sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
 
 export const GAP_MS = 30_000; // one visit takes 15–35 s on the beach; the next one waits
 export const POOL_MAX = 12;
@@ -77,7 +77,9 @@ export function requestersOf(messages: { author: string; channel?: string; text:
     const key = voterKey(m);
     if (!kind || seen.has(key)) continue;
     seen.add(key);
-    const name = sanitizeName(m.author.replace(/^@/, "")) || "Alguien";
+    // A handle named like the radio still visits, but the scene never paints that name.
+    const handle = sanitizeName(m.author.replace(/^@/, ""));
+    const name = handle && !impersonatesBot(handle) ? handle : "Alguien";
     out.push({ author: m.author, ...(m.channel && { channel: m.channel }), kind, name, look: fromName(name) });
   }
   return out;

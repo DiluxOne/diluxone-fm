@@ -91,7 +91,7 @@
     seen.add(m.id);
     const list = $("lab-chat");
     const li = el("li", m.bot ? "bot" : "");
-    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"
+    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"; `bot` comes from its channel, never the name
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");

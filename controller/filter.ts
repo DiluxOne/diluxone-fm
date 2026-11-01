@@ -4,7 +4,8 @@ import { voterKey, type ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-// "screen": a greeting kept off screen because it names an artist (a link or a promotion there counts as "link").
+// "screen": a greeting kept off screen because it names an artist or its author is named like the radio (a link or a
+// promotion there counts as "link").
 export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual" | "screen";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 

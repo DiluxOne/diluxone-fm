@@ -92,6 +92,27 @@ test("the brain hears which categories it may pick, and its picks reach the scre
   assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@ana", text: "Estelita sos la más linda" }]);
 });
 
+// C4: an author named like the radio never reaches the screen, as a greeting or as a pick; the rest still does.
+test("a greeting or a pick from an author named like the radio never goes on screen", async () => {
+  const { runner, sent } = setup({}, () => ({
+    on_screen: [
+      { author: "@Moderador", text: "Estelita sos la más linda", category: "kind" },
+      { author: "@ana", text: "Estelita sos hermosa", category: "kind" },
+    ],
+  }));
+  runner.receive(msg("DiluxOne FM (IA)", "hola a todos"));
+  runner.receive(msg("@Moderador", "saludos desde Córdoba"));
+  runner.receive(msg("@Moderador", "Estelita sos la más linda"));
+  runner.receive(msg("@ana", "Estelita sos hermosa"));
+  runner.receive(msg("@b", "buenas tardes desde Mendoza"));
+  const report = await runner.runRound();
+  const shown = sent.filter((m) => m.type === "greetings").flatMap((m) => m.items.map((i: any) => i.author));
+  assert.deepEqual([...new Set(shown)], ["@b", "@ana"]);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@b"]);
+  assert.deepEqual(report.dropped.filter((d) => d.reason === "screen").map((d) => d.message.author), ["DiluxOne FM (IA)", "@Moderador"]);
+  assert.deepEqual(report.shown, [{ author: "@ana", text: "Estelita sos hermosa", category: "kind" }]);
+});
+
 test("a pick with a promotion, a link or an artist is dropped; the rest of the round applies", async () => {
   const { runner, sent } = setup({}, () => ({
     on_screen: [

@@ -5,7 +5,7 @@ import http from "node:http";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
-import { startControlServer } from "../controller/control-server.ts";
+import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
@@ -294,4 +294,17 @@ test("C5: production: the rate POST needs our own origin and JSON, and is audite
   } finally {
     p.close();
   }
+});
+
+test("the control center's chat marks the bot's lines by channel, never by name (C4)", () => {
+  const chat = new SimulatedChat();
+  const replies: any[] = [];
+  chat.on("reply", (m) => replies.push(m));
+  chat.send("¡Va cumbia!");
+  assert.equal(markBot(replies[0], chat.botChannel).bot, true);
+  const viewer = chat.post("DiluxOne FM (IA)", "hola");
+  assert.notEqual(viewer.channel, chat.botChannel);
+  assert.equal(markBot(viewer, chat.botChannel).bot, undefined);
+  assert.equal(markBot(chat.post("@bot", "hola"), chat.botChannel).bot, undefined, "an emulated viewer called bot is a viewer");
+  assert.equal(markBot(replies[0], "").bot, undefined, "no channel known: nobody is the bot");
 });

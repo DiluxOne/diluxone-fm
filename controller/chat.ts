@@ -4,6 +4,9 @@ import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
 export const BOT_NAME = "DiluxOne FM (IA)";
+// The simulator's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
+// never gets this one.
+export const SIM_BOT_CHANNEL = "sim:bot";
 
 // `author` is the display name, only for what is shown (replies, the screen): it is neither unique nor fixed.
 // `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the simulator), the
@@ -79,7 +82,10 @@ export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink 
     return message;
   }
 
+  // The emulated radio's own channel: its replies carry it, and the control center tells them apart by it.
+  readonly botChannel = SIM_BOT_CHANNEL;
+
   send(text: string): void {
-    this.emit("reply", { id: `bot-${++this.#next}`, author: BOT_NAME, text, at: Date.now() });
+    this.emit("reply", { id: `bot-${++this.#next}`, author: BOT_NAME, channel: SIM_BOT_CHANNEL, text, at: Date.now() });
   }
 }

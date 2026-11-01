@@ -41,7 +41,7 @@ export type ControlServerOptions = {
   controller: Controller;
   usage: UsageLog;
   storage?: Storage; // the records API: security events, rounds, stats and the audit log
-  chat?: EventEmitter; // "message" and "reply" events, for the chat column
+  chat?: EventEmitter & { botChannel?: string }; // "message" and "reply" events, for the chat column
   chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
@@ -96,6 +96,11 @@ export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Recor
       }
     });
   });
+}
+
+// The control center's chat column marks the bot's lines by channel, never by name.
+export function markBot(m: ChatMessage, botChannel: string | undefined): ChatMessage & { bot?: boolean } {
+  return botChannel && m.channel === botChannel ? { ...m, bot: true } : m;
 }
 
 // What changed in the moderation lists, for the security events.
@@ -179,15 +184,14 @@ export function startControlServer(o: ControlServerOptions) {
     ...(o.extraState?.() || {}),
   });
 
-  o.chat?.on("message", (m: ChatMessage) => {
-    keep(history, m, HISTORY);
-    push("chat", m);
-  });
-  o.chat?.on("reply", (m: ChatMessage) => {
-    const line = { ...m, bot: true };
+  // A line is the bot's only when it comes from the radio's own channel: a viewer named "DiluxOne FM (IA)" is a viewer.
+  const chatLine = (m: ChatMessage) => {
+    const line = markBot(m, o.chat?.botChannel);
     keep(history, line, HISTORY);
     push("chat", line);
-  });
+  };
+  o.chat?.on("message", chatLine);
+  o.chat?.on("reply", chatLine);
   controller.on("report", (r: RoundReport) => {
     keep(reports, r, REPORTS);
     push("report", r);

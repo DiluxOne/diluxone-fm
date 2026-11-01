@@ -22,6 +22,7 @@ import {
   validateDecision,
   replyProblem,
   type ReplyProblem,
+  impersonatesBot,
   screenTextProblem,
   validateInteractions,
   validateOnScreen,
@@ -425,10 +426,13 @@ export class RoundRunner extends EventEmitter {
     const greet = filterMessages(greeting, blocked, policy.blockedWords, channels);
     // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
     const offScreen: Dropped[] = [];
+    // And one from an author named like the radio ("DiluxOne FM (IA)", "Moderador") never goes on screen: it would
+    // read as the radio speaking.
     greet.accepted = greet.accepted.filter((message) => {
-      const problem = screenTextProblem(message.text);
-      if (problem) offScreen.push({ message, reason: problem.startsWith("names ") ? "screen" : "link" });
-      return !problem;
+      const named = impersonatesBot(message.author);
+      const problem = named ? null : screenTextProblem(message.text);
+      if (named || problem) offScreen.push({ message, reason: named || problem!.startsWith("names ") ? "screen" : "link" });
+      return !named && !problem;
     });
     const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
     const accepted = requests.accepted;

@@ -163,6 +163,12 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #onMessage: ((message: ChatMessage) => void) | null = null;
   #token: { value: string; expiresAt: number } | null = null;
   #chat: { id: string; botChannel: string } | null = null;
+
+  // The broadcast's own channel (snippet.channelId): the bot's replies carry it, and the control center tells them
+  // apart by it, never by the name.
+  get botChannel(): string {
+    return this.#chat?.botChannel || "";
+  }
   #pageToken: string | null = null;
   #primed = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -231,7 +237,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     try {
       const item = await this.#api("POST", "/liveChat/messages?part=snippet", COSTS.insert, body, true);
       this.#status.replies++;
-      this.emit("reply", { id: item.id || `yt-reply-${Date.now()}`, author: BOT_NAME, text: message, at: this.#o.now() });
+      this.emit("reply", { id: item.id || `yt-reply-${Date.now()}`, author: BOT_NAME, channel: chat.botChannel, text: message, at: this.#o.now() });
     } catch (err) {
       this.#o.log(`youtube: reply failed: ${(err as Error).message}`);
       if (err instanceof ApiError && err.reason === "quotaExceeded") this.#quotaExhausted();
