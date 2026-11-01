@@ -82,7 +82,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
   fake.inject("@viewer13", "que duerma estelita");
   await until(() => got.length === 13);
   await new Promise((r) => setTimeout(r, 100));
-  assert.ok(!got.some((m) => m.author === "DiluxOne FM"), "its own reply must not come back as a request");
+  assert.ok(!got.some((m) => m.author === "DiluxOne FM (IA)"), "its own reply must not come back as a request");
   chat.stop();
   await fake.close();
 });

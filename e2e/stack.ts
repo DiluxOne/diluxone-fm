@@ -180,7 +180,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       }
     },
     youtube: {
-      posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string }[],
+      posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),

@@ -30,7 +30,7 @@ test.afterEach(async ({}, testInfo) => {
 
 const stage = () => scene.locator("#stage");
 
-test("viewers post on YouTube → a round runs → the scene changes → the bot answers on YouTube", async () => {
+test("viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)", async () => {
   await stack.chat([
     { author: "@mar_azul", text: "más olas!!" },
     { author: "@vale", text: "que estelita persiga la espuma" },
@@ -51,9 +51,13 @@ test("viewers post on YouTube → a round runs → the scene changes → the bot
   await until(async () => (await stack.youtube.posts()).length === 1);
   const [post] = await stack.youtube.posts();
   expect(post.text).toBe(report.decision.chat_reply);
+  // The bot answers once, as the radio's channel, named "DiluxOne FM (IA)".
+  expect(post.author).toBe("DiluxOne FM (IA)");
   // Its own reply comes back in the chat it reads, and must not be counted as a viewer.
   await stack.chat([{ author: "@nico", text: "gracias!" }]);
   expect((await stack.config()).youtube.received).toBe(3);
+  // Still that one reply: a pass answers once.
+  expect(await stack.youtube.posts()).toHaveLength(1);
 });
 
 // The scene server sends a Content-Security-Policy (scripts/serve-scene.js): Tone.js's AudioWorklets, the
