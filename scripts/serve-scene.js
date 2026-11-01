@@ -16,9 +16,25 @@ const TYPES = {
   ".md": "text/plain; charset=utf-8",
 };
 
+// The file a request path names, or null when the path cannot be decoded
+// (a bad escape like %E0%A4%A, or a NUL byte that fs would throw on).
+function fileFor(reqUrl) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(new URL(reqUrl, `http://${HOST}`).pathname);
+  } catch {
+    return null;
+  }
+  if (decoded.includes("\0")) return null;
+  return path.join(ROOT, path.normalize(decoded).replace(/^([/\\])+/, "") || "index.html");
+}
+
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${HOST}`);
-  const file = path.join(ROOT, path.normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, "") || "index.html");
+  const file = fileFor(req.url);
+  if (file === null) {
+    res.writeHead(400).end();
+    return;
+  }
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) {
     res.writeHead(403).end();
     return;
