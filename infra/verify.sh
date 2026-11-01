@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
 #   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
@@ -92,14 +92,30 @@ check_ports() {
   if [[ "$open" == 0 ]]; then ok "ports: only 22 listens outside 127.0.0.1"; fi
 }
 
+# C5: secrets.env is 600 root:root, and diluxone has no sudo.
+check_secrets() {
+  local secrets="$R/etc/diluxone/secrets.env" perms groups
+  perms="$(stat -c '%a %U:%G' "$secrets" 2>/dev/null || echo missing)"
+  if [[ "$perms" == "600 root:root" ]]; then ok "secrets.env: 600 root:root"; else bad "secrets.env: $perms, not 600 root:root"; fi
+  groups="$(id -nG diluxone 2>/dev/null || echo "no such user")"
+  if [[ " $groups " == *" sudo "* || " $groups " == *" admin "* || "$groups" == "no such user" ]]; then
+    bad "diluxone: groups $groups"
+  elif sudo -l -U diluxone 2>&1 | grep -q "is not allowed to run sudo"; then
+    ok "diluxone: no sudo"
+  else
+    bad "diluxone: sudo -l -U diluxone grants something"
+  fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports secrets)
 for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
     ports) check_ports ;;
+    secrets) check_secrets ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports)" >&2
+      echo "verify.sh: unknown check $check (restart, ports, secrets)" >&2
       exit 2
       ;;
   esac

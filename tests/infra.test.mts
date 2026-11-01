@@ -310,3 +310,68 @@ test("verify.sh ports passes loopback and SSH, and fails anything else listening
     assert.match(bad.stdout, /^FAIL: .* listens outside 127\.0\.0\.1$/m, open);
   }
 });
+
+const SECRETS = "etc/diluxone/secrets.env";
+
+test("provision.sh writes secrets.env mode 600, root:root, with every key empty (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const file = path.join(s.root, SECRETS);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(s.state().owners[file], "root:root");
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+  assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
+  assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
+});
+
+test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
+  const s = box(t);
+  const file = path.join(s.root, SECRETS);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "ANTHROPIC_API_KEY=sk-filled-in\n", { mode: 0o644 });
+  s.setState((st: any) => (st.owners[file] = "dilux:dilux"));
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=sk-filled-in\n");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(s.state().owners[file], "root:root");
+  assert.doesNotMatch(r.stdout + r.stderr, /sk-filled-in/);
+});
+
+test("provision.sh never gives diluxone sudo, and takes it out of sudo or admin (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const add = s.calls().find((c) => c.startsWith("useradd "))!;
+  assert.match(add, /--system/);
+  assert.doesNotMatch(add, /-G|--groups|sudo|admin/);
+  assert.ok(!s.calls().some((c) => /^(usermod|adduser|gpasswd -a)|sudoers/.test(c)));
+  assert.deepEqual(s.state().users.diluxone, ["diluxone"]);
+  assert.doesNotMatch(read("infra/provision.sh"), /sudoers|usermod|adduser/);
+  // Someone put it in sudo and admin by hand: the next run takes it out.
+  s.setState((st: any) => (st.users.diluxone = ["diluxone", "sudo", "admin"]));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.state().users.diluxone, ["diluxone"]);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("gpasswd")), ["gpasswd -d diluxone sudo", "gpasswd -d diluxone admin"]);
+  assert.match(r.stdout, /\nchanged: 2\n$/);
+});
+
+test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const good = s.run("verify.sh", ["secrets"]);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /^ok: secrets\.env: 600 root:root$/m);
+  assert.match(good.stdout, /^ok: diluxone: no sudo$/m);
+  const file = path.join(s.root, SECRETS);
+  fs.chmodSync(file, 0o644);
+  s.setState((st: any) => (st.sudo = "User diluxone may run the following commands on vm-fm:\n    (ALL : ALL) ALL"));
+  const bad = s.run("verify.sh", ["secrets"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: secrets\.env: 644 root:root, not 600 root:root$/m);
+  assert.match(bad.stdout, /^FAIL: diluxone: sudo -l -U diluxone grants something$/m);
+  s.setState((st: any) => (st.users.diluxone = ["diluxone", "sudo"]));
+  assert.match(s.run("verify.sh", ["secrets"]).stdout, /^FAIL: diluxone: groups diluxone sudo$/m);
+  assert.equal(s.run("verify.sh", ["nope"]).status, 2);
+});
