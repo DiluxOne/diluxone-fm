@@ -6,6 +6,7 @@ import { test, expect, type Page } from "./fixtures";
 import { ROOT, startStack, type Mode, type Stack } from "./stack";
 
 const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1366, height: 768 };
 const HELPER = "e2e/helpers/records.mts";
 const records = (...args: string[]) => execFileSync(process.execPath, [HELPER, ...args], { cwd: ROOT, encoding: "utf8" });
 
@@ -64,6 +65,17 @@ function tableProblems() {
   return { tables: tables.length, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems };
 }
 
+// Scrolls the page until the open page's first table starts above the top bar, its middle in view, and returns
+// where its header and the top bar's bottom are, and whether the table still reaches below the header.
+function stuckHeader() {
+  const table = document.querySelector("section.page:not([hidden]) table.data")!;
+  const bar = document.querySelector(".topbar")!.getBoundingClientRect().bottom;
+  window.scrollBy(0, table.getBoundingClientRect().top - bar + table.getBoundingClientRect().height / 2);
+  const th = table.querySelector("th")!.getBoundingClientRect();
+  const box = table.getBoundingClientRect();
+  return { th: th.top, bar, scrolledPast: box.top < bar, inView: box.bottom > th.bottom };
+}
+
 for (const mode of ["production", "development"] as Mode[]) {
   test.describe(`tables · ${mode}`, () => {
     let stack: Stack;
@@ -83,6 +95,19 @@ for (const mode of ["production", "development"] as Mode[]) {
         expect.soft(seen.tables, `[${p.name}] tables`).toBeGreaterThan(0);
         expect.soft(seen.sideways, `[${p.name}] the page scrolls sideways`).toBeLessThanOrEqual(0);
         expect.soft(seen.problems, `[${p.name}] cells`).toEqual([]);
+      }
+      await context.close();
+    });
+
+    test("C2: at 1366×768 a long table's header stays stuck under the top bar while the page scrolls", async ({ browser }) => {
+      const context = await browser.newContext({ viewport: LAPTOP });
+      const page = await context.newPage();
+      for (const p of PAGES.filter((x) => x.name === "Registros" || x.name === "Costos")) {
+        await openPage(page, stack.controlUrl, p.hash);
+        const seen = await page.evaluate(stuckHeader);
+        expect(seen.scrolledPast, `[${p.name}] the table starts above the top bar`).toBe(true);
+        expect(seen.inView, `[${p.name}] the table is still in view`).toBe(true);
+        expect(Math.abs(seen.th - seen.bar), `[${p.name}] header at ${seen.th}px, top bar ends at ${seen.bar}px`).toBeLessThanOrEqual(1);
       }
       await context.close();
     });
