@@ -373,7 +373,7 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap (a round skipped, or a pass run without Claude); the bot's daily reply cap (once per day) |
 | `usage_limit` | warn | the Claude plan's usage limit |
 | `db_size` | warn | the database passed `storage.warnMb` (once per day) |
-| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure`, `csrf_blocked` | info … high | the control center (admin security, 4.7) |
+| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `local_door_open`, `auth_failure`, `csrf_blocked`, `host_blocked` | info … high | the control center (admin security, 4.7) |
 
 **Recording from any module.** `recordSecurityEvent({ type, severity?, author?, excerpt?, details?, at? })` from `controller/store/events.ts` is the one hook. The entry points connect it to the database (`useSecurityLog(storage.security)`). Without that, as in unit tests, it does nothing. It never throws: an unknown type is dropped with a log line. The severity defaults to the type's.
 
@@ -437,7 +437,7 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
   - in development, every emulation route, under its own path.
 
   Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the words for `blockedWords`, and only a `count` for `blockedAuthors`).
-- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, the page's own host), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
+- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, `http://` and the checked `Host`, below), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
 - **Headers on every answer, refusals included:**
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
@@ -445,7 +445,7 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
 
   The page has no inline scripts or styles.
 - **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
-- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply.
+- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply. Since there is no login, it answers only to its own addresses: before anything else, a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (the port the server listens on) gets 421 and a `host_blocked` event (`warn`, the Host cut to 100 characters, at most one per Host per minute), so a page that re-binds its DNS name to `127.0.0.1` reaches nothing.
 
 **Setting it up (iteration 2):**
 

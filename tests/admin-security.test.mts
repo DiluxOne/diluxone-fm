@@ -289,3 +289,60 @@ test("C5: production: the rate POST needs our own origin and JSON, and is audite
     p.close();
   }
 });
+
+// ---- development: only our own Host (F-07) --------------------------------------------------------------------
+
+async function development() {
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", storage });
+  const guard = createAdminGuard({ mode: "development", storage, now: () => NOW });
+  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => control.server.once("listening", r));
+  const port = (control.server.address() as { port: number }).port;
+  let passes = 0;
+  controller.runNow = () => void passes++; // the action /api/round-now would run
+  const request = (method: string, path: string, headers: Record<string, string> = {}, body?: string) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port, path, method, headers }, (res) => {
+        let text = "";
+        res.on("data", (d) => (text += d));
+        res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
+      });
+      req.end(body);
+    });
+  return { storage, port, request, passes: () => passes, close: () => (control.close(), controller.close()) };
+}
+
+test("C1: development answers only to its own Host: another one gets 421 and no action runs", async () => {
+  const d = await development();
+  try {
+    const json = { "content-type": "application/json" };
+    const evil = await d.request("POST", "/api/round-now", { ...json, host: "evil.example:8083", origin: "http://evil.example:8083" }, "{}");
+    assert.equal(evil.status, 421);
+    assert.equal((await d.request("GET", "/api/config", { host: "evil.example:8083" })).status, 421);
+    // A rebinding name on our own port is no better.
+    assert.equal((await d.request("GET", "/api/config", { host: `evil.example:${d.port}` })).status, 421);
+    // Our addresses, but on another port, neither.
+    assert.equal((await d.request("GET", "/api/config", { host: `127.0.0.1:${d.port + 1}` })).status, 421);
+    assert.equal(d.passes(), 0, "a round ran");
+    assert.equal(d.storage.auditPage({ action: "round.now" }, NOW).total, 0);
+    const blocked = d.storage.security.page({ type: "host_blocked" }, NOW).items;
+    assert.ok(blocked.length >= 1);
+    assert.ok(blocked.every((e) => String(e.details.host).length <= 100));
+
+    for (const host of [`127.0.0.1:${d.port}`, `localhost:${d.port}`]) {
+      assert.equal((await d.request("GET", "/api/config", { host })).status, 200, host);
+      const ok = await d.request("POST", "/api/settings", { ...json, host, origin: `http://${host}` }, JSON.stringify({ blocks: { passMinutes: 3 } }));
+      assert.equal(ok.status, 200, host);
+    }
+    // The Origin must be the checked Host itself.
+    const other = await d.request("POST", "/api/settings", { ...json, host: `127.0.0.1:${d.port}`, origin: `http://localhost:${d.port}` }, JSON.stringify({ blocks: { passMinutes: 4 } }));
+    assert.equal(other.status, 403);
+    const evilOrigin = await d.request("POST", "/api/settings", { ...json, host: `127.0.0.1:${d.port}`, origin: "http://evil.example:8083" }, JSON.stringify({ blocks: { passMinutes: 4 } }));
+    assert.equal(evilOrigin.status, 403);
+  } finally {
+    d.close();
+  }
+});

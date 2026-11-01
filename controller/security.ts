@@ -39,6 +39,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   local_access: { severity: "warn", label: "Acceso local de emergencia" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
+  host_blocked: { severity: "warn", label: "Pedido rechazado: no vino de una dirección propia (Host)" },
   // from the costs (controller/costs.ts)
   budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
   budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },

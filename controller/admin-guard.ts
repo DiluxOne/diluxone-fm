@@ -2,7 +2,8 @@
 // carry a valid Access JWT (controller/access.ts); the only exception is an emergency door for an SSH tunnel
 // (FM_ALLOW_LOCAL=1, straight from loopback, never through Cloudflare), always audited. On top of that, in both
 // modes: security headers on every answer, a body size limit, a rate limit per person, and CSRF protection for
-// state changes (same origin only, and JSON only). Every change is written to the admin audit with who made it.
+// state changes (same origin only, and JSON only); in development, only our own Host (127.0.0.1 or localhost on
+// our port), against DNS rebinding. Every change is written to the admin audit with who made it.
 import type http from "node:http";
 import type { AccessVerifier } from "./access.ts";
 import type { Mode } from "./mode.ts";
@@ -80,6 +81,14 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     o.storage?.audit({ at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details });
   }
 
+  // Development has no login, so it answers only to its own addresses: a page that re-binds its DNS name to
+  // 127.0.0.1 still sends its own name as Host, and gets nothing (F-07). The port is the one the server listens on.
+  function ownHost(req: http.IncomingMessage): string | null {
+    const host = String(req.headers.host || "");
+    const port = req.socket.localPort;
+    return host === `127.0.0.1:${port}` || host === `localhost:${port}` ? host : null;
+  }
+
   async function identify(req: http.IncomingMessage, res: http.ServerResponse): Promise<AdminIdentity | null> {
     const remote = req.socket.remoteAddress || "";
     const ip = String(req.headers["cf-connecting-ip"] || remote);
@@ -135,7 +144,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   // must be JSON, which a cross-site form cannot send.
   function csrfProblem(req: http.IncomingMessage): string | null {
     const origin = req.headers.origin;
-    const allowed = o.publicOrigin ? [o.publicOrigin] : [`http://${req.headers.host}`, `https://${req.headers.host}`];
+    const allowed = o.publicOrigin ? [o.publicOrigin] : production ? [`http://${req.headers.host}`, `https://${req.headers.host}`] : [`http://${ownHost(req)}`];
     if (typeof origin === "string" && !allowed.includes(origin)) return `origin ${origin.slice(0, 100)}`;
     const site = req.headers["sec-fetch-site"];
     if (typeof site === "string" && site !== "same-origin" && site !== "none") return `sec-fetch-site ${site}`;
@@ -148,6 +157,14 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     audit,
     async check(req, res) {
       headers(res);
+      if (!production && !ownHost(req)) {
+        const host = String(req.headers.host || "").slice(0, 100);
+        if (now() - (lastFailure.get(`host ${host}`) ?? -Infinity) > FAILURE_LOG_MS) {
+          lastFailure.set(`host ${host}`, now());
+          event("host_blocked", { details: { ip: req.socket.remoteAddress || "", host, path: (req.url || "").slice(0, 200) } });
+        }
+        return refuse(res, 421, "misdirected request");
+      }
       const change = CHANGES.has(req.method || "");
       const who = await identify(req, res);
       if (!who) return null;
