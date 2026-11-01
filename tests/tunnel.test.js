@@ -233,3 +233,64 @@ test("tunnel.sh requires Access on the ingress and answers 404 for anything else
   assert.deepEqual(rules, [`  - hostname: ${HOST}`, "  - service: http_status:404"]);
   assert.doesNotMatch(config, /127\.0\.0\.1:808[01]/);
 });
+
+// Every file under the root, with its content, mode and modification time.
+function snapshot(root) {
+  const out = {};
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else {
+        const st = fs.statSync(p);
+        out[path.relative(root, p)] = { text: fs.readFileSync(p, "utf8"), mode: st.mode, mtime: st.mtimeMs };
+      }
+    }
+  };
+  walk(root);
+  return out;
+}
+
+test("tunnel.sh run twice: the second run creates, updates and restarts nothing, leaves the files unchanged and exits 0 (C4)", (t) => {
+  const box = sandbox({ secrets: "ANTHROPIC_API_KEY=sk-keep-me\n" });
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  const args = [HOST, "dilo@example.com", "pablo@example.com"];
+  ok(box.run(args));
+  const before = snapshot(box.root);
+  const state = box.state();
+  box.reset();
+
+  const second = box.run(args);
+  assert.equal(second.status, 0, second.out);
+  assert.deepEqual(box.curl().filter((c) => c.method !== "GET"), [], "an API change on the second run");
+  assert.deepEqual(box.cloudflared().filter((c) => !/ list --output json --name diluxone-fm$/.test(c)), [], "a cloudflared change on the second run");
+  assert.deepEqual(box.systemctl(), [], "a restart on the second run");
+  assert.deepEqual(snapshot(box.root), before);
+  assert.deepEqual(box.state(), state);
+  for (const line of second.out.trim().split("\n")) assert.match(line, /up to date|reused|installed$/, line);
+
+  // The same list in another order or case is the same policy.
+  box.reset();
+  ok(box.run([HOST, "Pablo@example.com", "dilo@example.com"]));
+  assert.deepEqual(box.curl().filter((c) => c.method !== "GET"), []);
+  assert.deepEqual(snapshot(box.root), before);
+});
+
+test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a changed key restarts fm-control (C4)", (t) => {
+  const box = sandbox({ secrets: "ANTHROPIC_API_KEY=sk-keep-me\n" });
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  ok(box.run([HOST, "dilo@example.com"]));
+  const config = box.read("etc/cloudflared/config.yml");
+  const secrets = box.read("etc/diluxone/secrets.env");
+
+  fs.writeFileSync(path.join(box.root, "etc/cloudflared/config.yml"), "tunnel: other\n");
+  fs.writeFileSync(path.join(box.root, "etc/diluxone/secrets.env"), secrets.replace(/^FM_CF_ACCESS_AUD=.*$/m, "FM_CF_ACCESS_AUD=stale"));
+  fs.chmodSync(path.join(box.root, "etc/diluxone/secrets.env"), 0o644);
+  box.reset();
+  ok(box.run([HOST, "dilo@example.com"]));
+  assert.equal(box.read("etc/cloudflared/config.yml"), config);
+  assert.equal(box.read("etc/diluxone/secrets.env"), secrets);
+  assert.equal(box.mode("etc/diluxone/secrets.env"), 0o600);
+  assert.deepEqual(box.systemctl(), ["restart cloudflared", "is-active --quiet fm-control", "restart fm-control"]);
+  assert.ok(box.cloudflared().some((c) => c.endsWith(`route dns diluxone-fm ${HOST}`)));
+});
