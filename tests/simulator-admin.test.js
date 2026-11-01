@@ -265,7 +265,7 @@ const roundsPage = (items) => ({ from: "2026-10-01", to: "2026-10-07", items, to
 
 test("Registros: filters, outcome text for every kind of round, paging and the round's drawer", async () => {
   const items = [round(), round({ round: null, skipped: "no-requests" }), round({ skipped: "hourly-cap" }), round({ skipped: "brain-off" }), round({ errors: ["mal formato"], decision: null, outputTokens: null }), round({ decision: null, summary: "Resumen X" })];
-  const p = await open({ routes: { "GET /api/rounds": roundsPage(items) } });
+  const p = await open({ routes: { "GET /api/rounds": (u) => ({ ...roundsPage(items), page: Number(new URL(u, "http://x").searchParams.get("page") || 1) }) } });
   await p.show("registros");
   const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
   assert.match(rows[1], /Sin pedidos válidos/);
@@ -294,9 +294,14 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   p.click(drawer(p).querySelector("button"));
   p.click(rowsOf(p, "rounds-table")[1]);
   assert.match(drawer(p).textContent, /Ronda salteada/);
-  p.click([...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente"));
+  p.click(drawer(p).querySelector("button"));
+  const next = () => [...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente");
+  next().focus();
+  p.click(next());
   await settle();
   assert.match(p.sent("GET", "/api/rounds").at(-1).url, /page=2/);
+  assert.match(p.text("rounds-table"), /26–50 de 80.*Página 2 de 4/);
+  assert.equal(p.document.activeElement, next(), "focus stays on Siguiente in the new pager (C2)");
 });
 
 test("Registros: a failed read shows the error; a new round refreshes only page one", async () => {
@@ -412,14 +417,14 @@ test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and set
   assert.equal(p.$("pedidos-count").getAttribute("role"), "status");
   assert.equal(p.text("pedidos-count"), "2 resultados");
   assert.match(rows[1].textContent, /weird.*—/);
-  p.click(rows[0].querySelector("button"));
+  p.click(rows[0].querySelector("button.btn"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/uncovered/promote"), { kind: "artist", name: "Soda" });
   assert.match(p.$("toasts").textContent, /«Soda» pasó al backlog/);
-  const done = rowsOf(p, "pedidos-body")[0].querySelector("button");
+  const done = rowsOf(p, "pedidos-body")[0].querySelector("button.btn");
   assert.equal(done.textContent, "En el backlog");
   assert.equal(done.disabled, true);
-  p.click(rowsOf(p, "pedidos-body")[0]); // the drawer
+  p.click(rowsOf(p, "pedidos-body")[0].querySelector(".row-open")); // the drawer, through the row's button
   assert.match(drawer(p).textContent, /poné soda/);
   const sel = p.$("backlog-body").querySelector("select");
   p.click(sel);
@@ -559,6 +564,23 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   p.app.state.health = null;
   for (const e of ["usage", "state", "settings", "brain", "block"]) p.handlers[e]();
   assert.match(p.text("home-cards"), /Sin escena/);
+});
+
+test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
+  const until = NOW + 3600_000;
+  const p = await open({ state: { localDoor: { until } } });
+  await p.show("inicio");
+  const card = [...p.$("home-cards").children].find((c) => c.textContent.includes("Puerta local de emergencia"));
+  assert.ok(card, "no door card");
+  const time = new Date(until).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  assert.match(card.textContent, /Abierta hasta/);
+  assert.ok(card.textContent.includes(`Abierta hasta ${time}`), card.textContent);
+  assert.ok(card.querySelector(".badge.danger"), "the door is not shown as danger");
+  for (const localDoor of [null, { until: NOW - 1000 }]) {
+    const q = await open({ state: { localDoor } });
+    await q.show("inicio");
+    assert.doesNotMatch(q.text("home-cards"), /Puerta local de emergencia/);
+  }
 });
 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {

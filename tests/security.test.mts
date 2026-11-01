@@ -16,9 +16,13 @@ test("every event type has a severity and a Spanish label", () => {
     assert.ok(["info", "warn", "high"].includes(t.severity), type);
     assert.ok(t.label.length > 3, type);
   }
-  for (const type of ["injection", "spam_link", "blocked_author", "blocked_word", "flood", "brain_rejected", "hourly_cap", "reply_cap", "usage_limit", "harm", "auto_block", "abuse", "insult", "threat", "sexual", "admin_login", "admin_settings", "admin_block_added", "admin_block_removed", "auth_failure", "db_size"]) {
+  for (const type of ["injection", "spam_link", "blocked_author", "blocked_word", "flood", "brain_rejected", "manipulation", "hourly_cap", "reply_cap", "usage_limit", "harm", "auto_block", "abuse", "insult", "threat", "sexual", "admin_login", "admin_settings", "admin_block_added", "admin_block_removed", "auth_failure", "db_size"]) {
     assert.ok(EVENT_TYPES[type], `missing ${type}`);
   }
+});
+
+test("C3: Claude's offensive text is a high-severity event with its own label", () => {
+  assert.deepEqual(EVENT_TYPES.manipulation, { severity: "high", label: "Texto de Claude rechazado (insulto, amenaza o contenido sexual)" });
 });
 
 test("a round's filtered messages become security events, with the offending text cut to 200", () => {
