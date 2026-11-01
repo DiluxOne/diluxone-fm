@@ -192,3 +192,44 @@ test("README explains how to run tunnel.sh, add or remove a person, and the manu
   }
   assert.match(readme, /add or remove a person/i);
 });
+
+test("tunnel.sh lets in exactly the given emails: removing one updates the policy, other policies go (C2)", (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  ok(box.run([HOST, "dilo@example.com", "pablo@example.com", "dilo@example.com"]));
+  const include = () => box.state().policies["app-1"].map((p) => ({ decision: p.decision, include: p.include, exclude: p.exclude, require: p.require }));
+  assert.deepEqual(include(), [{ decision: "allow", include: [{ email: { email: "dilo@example.com" } }, { email: { email: "pablo@example.com" } }], exclude: [], require: [] }]);
+
+  box.reset();
+  ok(box.run([HOST, "dilo@example.com"]));
+  const updates = box.curl().filter((c) => c.method !== "GET");
+  assert.deepEqual(updates.map((c) => `${c.method} ${c.path.replace(/pol-\d+/, "pol")}`), ["PUT /access/apps/app-1/policies/pol"]);
+  assert.deepEqual(include(), [{ decision: "allow", include: [{ email: { email: "dilo@example.com" } }], exclude: [], require: [] }]);
+
+  // A policy added by hand in the dashboard (another allow, or anyone) is removed, and a changed one put back.
+  const s = box.state();
+  s.policies["app-1"][0].include.push({ everyone: {} });
+  s.policies["app-1"].push({ id: "pol-extra", decision: "allow", include: [{ email_domain: { domain: "example.com" } }] });
+  fs.writeFileSync(path.join(box.dir, "cf-state.json"), JSON.stringify(s));
+  box.reset();
+  ok(box.run([HOST, "dilo@example.com"]));
+  assert.deepEqual(box.curl().filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path.replace(/pol-\d+/, "pol")}`),
+    ["DELETE /access/apps/app-1/policies/pol-extra", "PUT /access/apps/app-1/policies/pol"]);
+  assert.deepEqual(include(), [{ decision: "allow", include: [{ email: { email: "dilo@example.com" } }], exclude: [], require: [] }]);
+  // A changed list touches neither the tunnel nor the secrets.
+  assert.deepEqual(box.systemctl(), []);
+});
+
+test("tunnel.sh requires Access on the ingress and answers 404 for anything else (C2)", (t) => {
+  const box = sandbox();
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  ok(box.run([HOST, "dilo@example.com"]));
+  const config = box.read("etc/cloudflared/config.yml");
+  const ingress = config.slice(config.indexOf("ingress:"));
+  assert.match(ingress, /originRequest:\n\s+(#.*\n\s+)*access:\n\s+required: true\n\s+teamName: diluxone\n\s+audTag:\n\s+- 3f1a2b/);
+  assert.match(ingress, new RegExp(`audTag:\\n\\s+- ${AUD}\\n`));
+  // Exactly two rules: the hostname, and the catch-all last.
+  const rules = ingress.split("\n").filter((l) => /^ {2}- /.test(l));
+  assert.deepEqual(rules, [`  - hostname: ${HOST}`, "  - service: http_status:404"]);
+  assert.doesNotMatch(config, /127\.0\.0\.1:808[01]/);
+});
