@@ -15,6 +15,7 @@ import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateRe
 import { asksSomething, understand } from "./understand.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
+import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
 import {
   INTERACTION_KINDS,
@@ -29,6 +30,7 @@ import {
   type Interaction,
   type InteractionKind,
   type Music,
+  type Offensive,
   type OnScreenItem,
   type Scene,
   type ValidationContext,
@@ -344,6 +346,7 @@ export class RoundRunner extends EventEmitter {
     if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
+    if (texts) this.#recordOffensive(round, now, check.offensive);
     if (!check.ok && texts) {
       errors.push(...check.errors);
       rejected = true;
@@ -431,6 +434,18 @@ export class RoundRunner extends EventEmitter {
     if (greetingsShown) this.#showOnScreen(greet.accepted);
     const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
     return { base, accepted, requests };
+  }
+
+  // Claude wrote an insult, a threat, harm or sexual content (a jailbreak got through): one `manipulation` event per
+  // answer, with the first offending text as the excerpt and every field it was in. No author: Claude wrote it.
+  #recordOffensive(round: number, now: number, offensive: Offensive[] | undefined) {
+    if (!offensive?.length) return;
+    logSecurityEvent({
+      type: "manipulation",
+      at: now,
+      excerpt: offensive[0].text.slice(0, SECURITY_EXCERPT_MAX),
+      details: { round, fields: offensive.map((o) => o.field), kinds: [...new Set(offensive.map((o) => o.kind))] },
+    });
   }
 
   // At most ROUNDS_PER_HOUR (or deps.maxPerHour) Claude rounds in any sliding hour; one under it counts as taken.
@@ -537,6 +552,7 @@ export class RoundRunner extends EventEmitter {
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
+    if (texts) this.#recordOffensive(pass, now, check.offensive);
     if (!check.ok && texts) {
       errors.push(...check.errors);
       rejected = true;

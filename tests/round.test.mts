@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { RoundRunner } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import { Storage } from "../controller/storage.ts";
+import { useSecurityLog } from "../controller/store/events.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 
@@ -465,4 +467,34 @@ test("C2: a reply with an insult is replaced by the template; the scene changes 
   assert.deepEqual(replies, ["¡Va más olas!"]);
   assert.equal(runner.scene.waves, 0.8);
   assert.equal((sent.filter((m) => m.type === "round").at(-1) as any).screen, "Olas grandes en Mar de Ajó");
+});
+
+test("C3: an offensive screen and reply record one manipulation event, cut to 200 and with no author", async () => {
+  const s = Storage.open(":memory:");
+  useSecurityLog(s.security);
+  try {
+    const screen = "Son todos unos hijos de puta";
+    const reply = `andate a la mierda, forro ${"x".repeat(250)}`.slice(0, 200);
+    const { runner } = setup((input) => ({ ok: true, decision: answerFor(input, { screen, chat_reply: reply }), durationMs: 5 }));
+    runner.receive(msg("@mar_azul", "más olas!!"));
+    const report = await runner.runRound();
+    assert.ok(report.rejected);
+    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].severity, "high");
+    assert.equal(events[0].actor, null);
+    assert.ok((events[0].excerpt || "").length <= 200);
+    assert.deepEqual(events[0].details, { round: 1, fields: ["chat_reply", "screen"], kinds: ["abuse"] });
+
+    // a pass whose reply alone is offensive: the reply is withheld and one more event is recorded
+    const pass = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Olas", chat_reply: "forro ".repeat(30).trim() }), durationMs: 5 }));
+    pass.runner.receive(msg("@vale", "algo raro que no se entiende bien, ponele"));
+    const passed = await pass.runner.runPass();
+    assert.deepEqual(passed.withheld, ["chat_reply"]);
+    const after = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(after.length, 2);
+    assert.ok(after.every((e) => (e.excerpt || "").length <= 200 && e.actor === null));
+  } finally {
+    useSecurityLog(null);
+  }
 });

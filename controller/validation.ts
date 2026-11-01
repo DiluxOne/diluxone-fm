@@ -28,7 +28,11 @@ export type Decision = {
 // `style`: the artist profile (id) the round's new music was asked as; its texts never name it, by any word.
 export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[]; style?: string };
 // withheld: fields taken out of an otherwise good decision (a chat reply that named an artist or was offensive).
-export type Validation = { ok: true; decision: Decision; withheld?: string[] } | { ok: false; errors: string[] };
+// offensive: the brain's texts the chat filter would turn away, rejected or withheld, so the caller can record them.
+export type Offensive = { field: string; kind: Offense; text: string };
+export type Validation =
+  | { ok: true; decision: Decision; withheld?: string[]; offensive?: Offensive[] }
+  | { ok: false; errors: string[]; offensive?: Offensive[] };
 
 export const BPM_STEP_MAX = 8;
 export const WAVES_STEP_MAX = 0.3;
@@ -123,8 +127,11 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   // withheld; the changes still go on air.
   const withheld: string[] = [];
   const namesStyle = (text: string) => (context.style && namesProfile(context.style, text) ? context.style : null);
+  const offensive: Offensive[] = [];
   const reply = decision.chat_reply;
-  if (reply && (offenseOf(reply) || genres.namesArtist(reply) || artistNamedIn(reply) || namesStyle(reply))) {
+  const replyOffense = reply && offenseOf(reply);
+  if (reply && replyOffense) offensive.push({ field: "chat_reply", kind: replyOffense, text: reply });
+  if (reply && (replyOffense || genres.namesArtist(reply) || artistNamedIn(reply) || namesStyle(reply))) {
     decision.chat_reply = null;
     withheld.push("chat_reply");
   }
@@ -144,13 +151,17 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     if (field !== "chat_reply" && promotes(text)) errors.push(`${field}: promotes the channel or asks to subscribe, like or follow`);
     // An insult, a threat, harm or sexual content never goes on air, whatever got Claude to write it.
     const offense = field !== "chat_reply" && offenseOf(text);
-    if (offense) errors.push(`${field}: ${offense}`);
+    if (offense) {
+      errors.push(`${field}: ${offense}`);
+      offensive.push({ field, kind: offense, text });
+    }
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, decision, ...(withheld.length && { withheld }) };
+  const found = offensive.length ? { offensive } : {};
+  return errors.length ? { ok: false, errors, ...found } : { ok: true, decision, ...(withheld.length && { withheld }), ...found };
 }
 
 // ---- what viewers wrote that may go on screen ----------------------------------------------------------
