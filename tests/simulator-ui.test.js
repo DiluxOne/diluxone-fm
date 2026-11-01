@@ -93,6 +93,19 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
   assert.equal(badge.hidden, true);
 });
 
+test("results: the filter count reads in Rioplatense Spanish, with the singular and es-AR numbers", () => {
+  const { ui, document } = page();
+  const line = document.createElement("p");
+  ui.results(line, 1);
+  assert.equal(line.textContent, "1 resultado");
+  ui.results(line, 0);
+  assert.equal(line.textContent, "0 resultados");
+  ui.results(line, 1234);
+  assert.equal(line.textContent, "1.234 resultados");
+  ui.results(line, null);
+  assert.equal(line.textContent, "", "no data clears the line");
+});
+
 test("toast: shows, caps the stack at 4 and leaves after a while", () => {
   const { ui, document, timers } = page();
   const box = document.getElementById("toasts");

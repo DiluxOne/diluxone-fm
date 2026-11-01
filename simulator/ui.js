@@ -126,6 +126,10 @@
     }, 3500);
     while (box.children.length > 4) box.firstElementChild.remove();
   }
+  // The line over a filtered table: how many rows the filter left ("1 resultado", "1.234 resultados"); no data clears it.
+  function results(node, total) {
+    node.textContent = total == null ? "" : `${n(total)} ${Number(total) === 1 ? "resultado" : "resultados"}`;
+  }
   // A button shows it is working for a moment ("Ladrando…"), so a click never feels lost.
   function busy(b, label, ms = 2500) {
     const target = b.querySelector("b") || b;
@@ -324,7 +328,7 @@
 
   window.FMUI = {
     TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
-    untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, busy, action, table, drawer, closeDrawer,
+    untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
     split, tabs, megabytes,
   };
 })();
