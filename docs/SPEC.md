@@ -167,7 +167,7 @@ ffmpeg -f x11grab -framerate 30 -video_size 1280x720 -i :99 \
   -f flv "rtmp://a.rtmp.youtube.com/live2/$YT_STREAM_KEY"
 ```
 
-System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty and masks the key in ffmpeg's messages. `infra/verify.sh` checks the restarts, the ports and the secrets on the VM.
+System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty, masks the key in everything ffmpeg writes and ends with ffmpeg's exit code. `fm-round` runs `controller/control.ts` with `FM_MODE=production` and the `api` engine. `infra/verify.sh` checks the restarts, the ports and the secrets on the VM.
 
 | Service | What it runs | Depends on |
 |---|---|---|
@@ -451,8 +451,8 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
 
 **Setting it up (iteration 2):**
 
-1. On the VM, as root, run `cloudflared tunnel login` once, then `infra/tunnel.sh <admin hostname> <email>...`, which asks for a Cloudflare API token and the account id (`infra/README.md`: the token's scope, adding or removing a person). It is idempotent. It installs `cloudflared` and its service, creates or reuses the `diluxone-fm` tunnel, routes the hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`), creates the self-hosted Access application for the hostname (24 h session) with a single allow policy of exactly those emails, and sets `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` and `FM_PUBLIC_ORIGIN=https://<admin hostname>` in `/etc/diluxone/secrets.env`, restarting `fm-control` when they change.
-2. If the page should show the scene, add `FM_SCENE_PUBLIC_ORIGIN` to `/etc/diluxone/secrets.env` and restart `fm-control`.
+1. On the VM, as root, run `cloudflared tunnel login` once, then `infra/tunnel.sh <admin hostname> <email>...`, which asks for a Cloudflare API token and the account id (`infra/README.md`: the token's scope, adding or removing a person). It is idempotent. It installs `cloudflared` and its service, creates or reuses the `diluxone-fm` tunnel, routes the hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`), creates the self-hosted Access application for the hostname (24 h session) with a single allow policy of exactly those emails, and sets `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` and `FM_PUBLIC_ORIGIN=https://<admin hostname>` in `/etc/diluxone/secrets.env`, restarting `fm-round` when they change.
+2. If the page should show the scene, add `FM_SCENE_PUBLIC_ORIGIN` to `/etc/diluxone/secrets.env` and restart `fm-round`.
 3. Check (`infra/README.md`):
    - the hostname asks for the Access login; an allowed email gets in after it, and any other email is denied;
    - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
@@ -675,6 +675,8 @@ az vm create -g rg-diluxone-fm -n vm-fm \
 Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh`): it installs `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping) and Playwright's Chromium, creates the `diluxone` service user (no sudo, with linger) and an empty `/etc/diluxone/secrets.env` (mode 600, root, never overwritten), clones the repo into `/opt/diluxone/fm` at the ref and installs the services of 4.3. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16). Both scripts are idempotent (a second run ends with `changed: 0`); `infra/README.md` gives the order and what each needs.
 
 The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
+
+Going on air is the runbook in `infra/README.md` ("Going live on YouTube"): the live event on the channel (not made for kids, a persistent stream key, auto-start on and auto-stop off, the AI disclosure and the CC BY attribution in the description), the YouTube secrets in `secrets.env`, starting the services and the checks of the 4-hour test.
 
 ## 9. Delivery plan and acceptance criteria
 

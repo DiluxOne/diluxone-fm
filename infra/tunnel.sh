@@ -232,11 +232,11 @@ secrets() {
   fi
   [[ "$(stat -c %a "$SECRETS")" == 600 ]] || chmod 600 "$SECRETS"
   if (( ${#changed[@]} )); then
-    if systemctl is-active --quiet fm-control; then
-      systemctl restart fm-control
-      echo "fm-control: restarted"
+    if systemctl is-active --quiet fm-round; then
+      systemctl restart fm-round
+      echo "fm-round: restarted"
     else
-      echo "fm-control: not running, it reads the new values when it starts"
+      echo "fm-round: not running, it reads the new values when it starts"
     fi
   fi
 }

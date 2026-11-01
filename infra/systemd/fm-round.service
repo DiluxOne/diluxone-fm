@@ -10,6 +10,7 @@ Wants=network-online.target
 User=diluxone
 WorkingDirectory=/opt/diluxone/fm
 EnvironmentFile=/etc/diluxone/secrets.env
+Environment=FM_MODE=production
 Environment=FM_SPAWN_SCENE=0
 Environment=FM_DATA_DIR=/var/lib/diluxone
 Environment=FM_BRAIN_ENGINE=api

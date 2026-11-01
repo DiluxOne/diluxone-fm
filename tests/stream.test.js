@@ -1,0 +1,66 @@
+// infra/stream.sh, fm-stream's command, run against a stub ffmpeg that records its arguments, echoes a message
+// with the output URL (as the real one does when the connection fails) and exits with the code it is told.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+
+const SCRIPT = path.join(__dirname, "..", "infra", "stream.sh");
+const KEY = "abcd-efgh-ijkl-mnop-qrst";
+
+function run(t, opts = {}) {
+  // An explicit key: undefined runs it with no YT_STREAM_KEY at all.
+  const key = "key" in opts ? opts.key : KEY;
+  const code = opts.code ?? 0;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-stream-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const argsFile = path.join(dir, "args");
+  const stub = path.join(dir, "ffmpeg");
+  fs.writeFileSync(
+    stub,
+    [
+      "#!/usr/bin/env bash",
+      `printf '%s\\n' "$@" > ${JSON.stringify(argsFile)}`,
+      'last="${!#}"',
+      'echo "[flv @ 0x1] Failed to connect to $last: Connection refused" >&2',
+      'echo "progress to $last"',
+      `exit ${code}`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const env = { PATH: process.env.PATH, FFMPEG: stub };
+  if (key !== undefined) env.YT_STREAM_KEY = key;
+  const r = spawnSync("bash", [SCRIPT], { env, encoding: "utf8" });
+  const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").trimEnd().split("\n") : [];
+  return { ...r, args };
+}
+
+// The value that follows a flag.
+const after = (args, flag) => args[args.indexOf(flag) + 1];
+
+test("stream.sh runs SPEC 4.3's ffmpeg: the display at 1280x720 30 fps, the sink, H.264 and AAC to YouTube with the key (C1)", (t) => {
+  const r = run(t);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.args, [
+    "-hide_banner", "-nostats", "-loglevel", "warning",
+    "-f", "x11grab", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
+    "-f", "pulse", "-i", "fm.monitor",
+    "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
+    "-pix_fmt", "yuv420p", "-g", "60",
+    "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+    "-f", "flv", `rtmp://a.rtmp.youtube.com/live2/${KEY}`,
+  ]);
+});
+
+test("stream.sh encodes to null while YT_STREAM_KEY is empty, and says so (C1)", (t) => {
+  for (const key of [undefined, ""]) {
+    const r = run(t, { key });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.args.slice(-3), ["-f", "null", "-"]);
+    assert.ok(!r.args.some((a) => a.startsWith("rtmp://")));
+    assert.match(r.stderr, /YT_STREAM_KEY is empty/);
+  }
+});
