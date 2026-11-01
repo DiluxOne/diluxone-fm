@@ -8,7 +8,7 @@
 
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
   const MODES = { autopilot: "autopiloto", off: "Claude apagado", normal: "normal" };
-  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales", screen: "saludos con artistas" };
+  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales", screen: "saludos con artistas", overflow: "por exceso de mensajes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
@@ -126,6 +126,27 @@
     if (seen.has(m.id)) return;
     seen.add(m.id);
     appendChat($("monitor-chat"), m);
+  }
+  // Monitor's chat is read aloud only when asked: with a crowd a live region never stops talking. The choice is
+  // remembered in this browser; the first visit is off.
+  const CHAT_SPEAK_KEY = "fm.monitorChatSpeak";
+  function setChatSpeak(on, save = true) {
+    $("monitor-chat-speak").setAttribute("aria-pressed", String(on));
+    if (on) $("monitor-chat").setAttribute("aria-live", "polite");
+    else $("monitor-chat").removeAttribute("aria-live");
+    if (!save) return;
+    try {
+      localStorage.setItem(CHAT_SPEAK_KEY, String(on));
+    } catch {
+      // Storage blocked: the choice just won't be remembered.
+    }
+  }
+  function savedChatSpeak() {
+    try {
+      return localStorage.getItem(CHAT_SPEAK_KEY) === "true";
+    } catch {
+      return false;
+    }
   }
   function renderMonitorInfo() {
     const s = app.state;
@@ -1195,6 +1216,8 @@
     const chatInfo = app.state.health && app.state.health.chat;
     $("monitor-chat-source").textContent = chatInfo && chatInfo.source === "simulated" ? "emulado (laboratorio)" : "solo lectura";
 
+    setChatSpeak(savedChatSpeak(), false);
+    $("monitor-chat-speak").addEventListener("click", (e) => setChatSpeak(e.currentTarget.getAttribute("aria-pressed") !== "true"));
     app.on("chat", addChat);
     app.on("history", (lines) => {
       $("monitor-chat").replaceChildren();

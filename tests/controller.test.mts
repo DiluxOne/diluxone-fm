@@ -458,6 +458,12 @@ test("logLine keeps the kinds of visits and filters, never their authors or name
   assert.ok(!JSON.stringify(line).includes("epa"));
 });
 
+test("logLine counts the messages pushed out of a full queue", () => {
+  const line = JSON.parse(logLine({ at: 0, accepted: [], dropped: [], greetings: [], overflow: 500, skipped: "brain-off", mode: "off" } as any));
+  assert.equal(line.overflow, 500);
+  assert.equal(line.received, 500);
+});
+
 test("without YouTube the reply is not sent and its text is not logged (C3)", () => {
   const lines: string[] = [];
   new PendingYouTubeChat((l) => lines.push(l)).send("Gracias Rulo, subimos las olas.");

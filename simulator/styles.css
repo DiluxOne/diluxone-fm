@@ -330,10 +330,13 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 
 /* The scene at 16:9 and the read-only chat. */
 .video { position: relative; aspect-ratio: 16 / 9; width: 100%; background: #000; border-radius: var(--r3); overflow: hidden; border: 1px solid var(--line); }
+/* The box shows the scene frame's focus ring: an iframe never matches :focus-visible (ui.js marks the box), and
+   the box's overflow would clip a ring on the frame. */
+.video:focus-within, .video.frame-focus { box-shadow: var(--focus); }
 .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .video .no-scene { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s5); text-align: center; color: var(--text-2); background: var(--surface); }
 .chat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); min-height: 0; }
-.chat-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-weight: 700; display: flex; justify-content: space-between; gap: var(--s2); }
+.chat-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
 .chat ol { list-style: none; margin: 0; padding: var(--s2) var(--s3); overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .chat li { display: flex; gap: var(--s2); padding: var(--s1); border-radius: var(--r1); align-items: flex-start; }
 .chat li.bot { background: var(--accent-soft); }

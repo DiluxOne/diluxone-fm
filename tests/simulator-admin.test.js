@@ -22,8 +22,9 @@ const settings = () => ({
 const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "normal", errors: [], brainMs: 2500, accepted: [{}, {}], dropped: [{}], greetings: [], decision: { screen: "Hola" }, readings: [], ...over });
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
-async function open({ routes = {}, state = {} } = {}) {
+async function open({ routes = {}, state = {}, stored = {} } = {}) {
   const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
     state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
@@ -652,6 +653,60 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   p.app.state.running = true;
   p.handlers.tick();
   assert.match(p.text("monitor-status"), /decidiendo/);
+});
+
+test("Monitor: with the read-aloud toggle off the chat list is not a live region (C2)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  assert.equal(speak.textContent, "Leer mensajes en voz alta");
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").children.length, 2);
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud toggle turned on makes the chat list polite and shows pressed; off again, it is not (C3)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  p.click(speak);
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  assert.equal(speak.getAttribute("aria-pressed"), "true");
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.reset();
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  p.click(speak);
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud choice is remembered in this browser, off on the first visit", async () => {
+  const first = await open();
+  assert.equal(first.window.localStorage.getItem("fm.monitorChatSpeak"), null);
+  first.click(first.$("monitor-chat-speak"));
+  assert.equal(first.window.localStorage.getItem("fm.monitorChatSpeak"), "true");
+  const back = await open({ stored: { "fm.monitorChatSpeak": "true" } });
+  assert.equal(back.$("monitor-chat-speak").getAttribute("aria-pressed"), "true");
+  assert.equal(back.$("monitor-chat").getAttribute("aria-live"), "polite");
+  back.click(back.$("monitor-chat-speak"));
+  assert.equal(back.window.localStorage.getItem("fm.monitorChatSpeak"), "false");
+  const off = await open({ stored: { "fm.monitorChatSpeak": "false" } });
+  assert.equal(off.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
+  const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
+  p.window.FMAdmin.init(app);
+  assert.equal(p.$("monitor-chat-speak").getAttribute("aria-pressed"), "false");
+  p.click(p.$("monitor-chat-speak"));
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
 });
 
 test("Monitor: without a scene to show the page says so; unknown pages are harmless", async () => {
