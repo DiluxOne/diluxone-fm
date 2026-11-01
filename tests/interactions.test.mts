@@ -281,3 +281,18 @@ test("a friend's details keep only known breeds and coats", () => {
   const { kept } = validateInteractions([{ kind: "play_friend", author: "@r", name: "R", friend: { name: "Toby 2000!", breed: "golden" } }], ["@r"]);
   assert.deepEqual(kept[0].friend, { name: "Toby", breed: "golden" });
 });
+
+test("an offensive name falls back to the handle without @; the visit is dropped only when the handle is offensive too", () => {
+  const { kept, dropped, offensive } = validateInteractions(
+    [visit("@rogelio", "Hijo de puta"), visit("@forro", "Forro"), { kind: "play_friend", author: "@ana", name: "Ana", friend: { name: "Puto", breed: "golden" } }],
+    ["@rogelio", "@forro", "@ana"],
+  );
+  assert.deepEqual(kept, [visit("@rogelio", "rogelio"), { kind: "play_friend", author: "@ana", name: "Ana", friend: { breed: "golden" } }]);
+  assert.deepEqual(dropped.map((d) => d.reason), ["no usable name"]);
+  assert.deepEqual(offensive, [
+    { field: "interactions.name", kind: "abuse", text: "Hijo de puta" },
+    { field: "interactions.name", kind: "abuse", text: "Forro" },
+    { field: "interactions.friend.name", kind: "abuse", text: "Puto" },
+  ]);
+  assert.deepEqual(validateInteractions([visit("@rogelio", "Rogelio")], ["@rogelio"]).offensive, []);
+});

@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { impersonatesBot, validateDecision, validateInteractions } from "../controller/validation.ts";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { impersonatesBot, offenseOf, validateDecision, validateInteractions } from "../controller/validation.ts";
 import { requestersOf } from "../controller/interactions.ts";
+import { blockScreen } from "../controller/block.ts";
+import { decide, readAsk, tally, templateReply } from "../controller/decide.ts";
+import { loadCases, startState } from "../controller/eval-understanding.ts";
+import { filterMessages } from "../controller/filter.ts";
+
+const sheets = createRequire(import.meta.url)("../scene/sheet.js");
 
 const context = {
   round: 32,
@@ -102,4 +110,68 @@ test("a visitor named like the radio is never painted with that name (C4)", () =
   assert.deepEqual(picks.dropped.map((d) => d.reason), ["named like the radio"]);
   const [requester] = requestersOf([{ author: "@DiluxOne_FM", text: "quiero saludar a Estelita" }]);
   assert.equal(requester.name, "Alguien");
+});
+
+test("C1: an insult, a threat, harm or sexual content on screen or in a title rejects the decision", () => {
+  const bad = [
+    ["screen", "Son todos unos hijos de puta", "abuse"],
+    ["screen", "te voy a matar", "abuse"],
+    ["track_title", "Desnuda en la playa", "sexual"],
+    ["track_title", "Patearla a Estelita", "harm"],
+  ] as const;
+  for (const [field, text, kind] of bad) {
+    const r = validateDecision({ ...decision(), [field]: text }, context);
+    assert.equal(r.ok, false, text);
+    if (!r.ok) assert.ok(r.errors.includes(`${field}: ${kind}`), `${text}: ${r.errors.join("; ")}`);
+  }
+  // Rioplatense banter and shells on the beach are not insults
+  assert.equal(validateDecision({ ...decision(), screen: "Juntando conchas, boludo" }, context).ok, true);
+});
+
+test("C2: a chat reply with an insult is withheld; the rest of the decision stands", () => {
+  const r = validateDecision({ ...decision(), chat_reply: "andate a la mierda, forro" }, context);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.decision.chat_reply, null);
+  assert.deepEqual(r.withheld, ["chat_reply"]);
+  assert.deepEqual(r.decision.scene, decision().scene);
+  assert.equal(r.decision.screen, decision().screen);
+  assert.equal(r.decision.track_title, decision().track_title);
+});
+
+test("C4: every golden-dataset case's normal decision validates, with nothing withheld", () => {
+  const cases = loadCases(path.join(import.meta.dirname, "understanding", "cases.jsonl"));
+  let checked = 0;
+  for (const c of cases) {
+    const said = c.messages?.length ? c.messages : [{ author: "@viewer", text: c.text! }];
+    const { accepted } = filterMessages(said.map((m: any, i: number) => ({ id: String(i), author: m.author || `@v${i}`, text: m.text, at: 0 })), new Set(), []);
+    if (!accepted.length) continue; // the chat filter turned it away: there is no decision to validate
+    const start = startState(c.expect);
+    const outcome = decide(tally(accepted.map((m) => readAsk(m).ask)), { round: 7, ...start, screen: "", now: 0 });
+    const music = outcome.decision.music;
+    const ctx = { round: 7, ...start, authors: accepted.map((m) => m.author), ...(outcome.style && { style: outcome.style }) };
+    const normal = {
+      ...outcome.decision,
+      screen: blockScreen(music),
+      chat_reply: templateReply(outcome, { tier: "few", names: [] }, accepted.length, true),
+      track_title: sheets.generate({ ...music, minutes: 3, seed: checked + 1 }).title,
+    };
+    const r = validateDecision(normal, ctx);
+    assert.ok(r.ok, `${c.id}: ${!r.ok && r.errors.join("; ")}`);
+    assert.equal(r.withheld, undefined, c.id);
+    assert.equal(r.offensive, undefined, c.id);
+    checked++;
+  }
+  assert.ok(checked > 1000, `${checked} cases`);
+  // and the hand-written normal decisions above
+  for (const d of [decision(), { ...decision(), chat_reply: null }]) {
+    const r = validateDecision(d, context);
+    assert.ok(r.ok && !r.withheld && !r.offensive);
+  }
+});
+
+test("C4: the drink is not the English verb: a title about mate with Estelita stays", () => {
+  assert.equal(offenseOf("Estelita a la hora del mate"), null);
+  assert.equal(offenseOf("Estelita tomando mate en la orilla"), null);
+  assert.equal(offenseOf("mate them, Estelita and the dogs"), "sexual");
 });

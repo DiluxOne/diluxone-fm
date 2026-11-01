@@ -260,7 +260,7 @@ FM_CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
 FM_CF_ACCESS_AUD=
 FM_PUBLIC_ORIGIN=https://<admin hostname>
 FM_SCENE_PUBLIC_ORIGIN=
-FM_ALLOW_LOCAL=0
+FM_ALLOW_LOCAL_UNTIL=
 ```
 
 `FM_MODE` (`controller/mode.ts`, the single source of truth): unset, empty or anything other than exactly `development` is **production**, the default. Emulation (fake chat and audience, scene commands, the fresh-stream reset, forced weather) exists only in development and has to be opted into: `npm run dev` runs in development and refuses to start if the environment says `FM_MODE=production`; `npm run control` runs in production and refuses `FM_MODE=development`. In production the controller throws on every dev operation, has no emulation routes (404), ignores the scene's reports, and tells the scene its mode in a `hello` on connect.
@@ -269,7 +269,7 @@ FM_ALLOW_LOCAL=0
 
 One web app in two modes, served by the controller on 127.0.0.1 only. The page is `simulator/`; `GET /api/config` tells it the mode.
 
-- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3); a line is marked as the bot's only when it comes from the radio's own channel (the broadcast's `snippet.channelId`; `sim:bot` in the simulator), never by its name. On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` (the scene is its own service).
+- **Production** (`npm run control`; `controller/control.ts`; `FM_CONTROL_PORT` 8083): the key controls, to run on the VM and be reached through Cloudflare Tunnel + Access, with the Access JWT checked on every request by the admin guard (4.7). No emulation, no scene commands (`/api/dev` does not exist), the chat column shows the real chat read-only (YouTube is a placeholder until iteration 3); a line is marked as the bot's only when it comes from the radio's own channel (the broadcast's `snippet.channelId`; `sim:bot` in the simulator), never by its name. On the VM: `FM_DATA_DIR=/var/lib/diluxone` and `FM_SPAWN_SCENE=0` in the control unit (the scene is its own service, without the secrets file). When it does spawn the scene (as `npm run dev` always does), the child gets only `PATH` and `FM_SCENE_PORT` (`sceneEnv`, `controller/scene-env.ts`), never a secret.
 - **Development** (`npm run dev`, same as `npm run simulate`; `controller/simulate.ts`): the same Administración plus the Laboratorio (emulation). Ports `FM_SCENE_PORT` (8180), `FM_WS_PORT` (8181), `FM_SIM_PORT` (8182); a pass every minute by default (`FM_PASS_MINUTES`, unless settings.json has one); its data lives apart in `data/dev/`.
 
 **Settings** (`controller/settings.ts`, `FM_DATA_DIR/settings.json`, git-ignored `data/` locally): validated on every change, applied live without a restart, and pushed to the page.
@@ -370,10 +370,11 @@ Everything the radio keeps for later lives in one SQLite file, `FM_DATA_DIR/dilu
 | `abuse` / `sexual` | high | the wider chat filter: insults and threats against people; sexual content (each one is a strike) |
 | `insult` / `threat` | warn / high | for a finer filter later, through `recordSecurityEvent` |
 | `brain_rejected` | warn | Claude answered and validation turned it down (`details.errors`) |
+| `manipulation` | high | Claude wrote an insult, a threat, harm or sexual content (a screen or title rejected, a reply withheld, a visit or friend name replaced by the handle): one per answer, the first offending text as the excerpt (at most 200 characters), no author, `details.fields` and `details.kinds` |
 | `hourly_cap` / `reply_cap` | info | the rounds-per-hour cap (a round skipped, or a pass run without Claude); the bot's daily reply cap (once per day) |
 | `usage_limit` | warn | the Claude plan's usage limit |
 | `db_size` | warn | the database passed `storage.warnMb` (once per day) |
-| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `auth_failure`, `csrf_blocked` | info … high | the control center (admin security, 4.7) |
+| `admin_login`, `admin_settings`, `admin_block_added`, `admin_block_removed`, `local_access`, `local_door_open`, `auth_failure`, `csrf_blocked`, `host_blocked` | info … high | the control center (admin security, 4.7) |
 
 **Recording from any module.** `recordSecurityEvent({ type, severity?, author?, excerpt?, details?, at? })` from `controller/store/events.ts` is the one hook. The entry points connect it to the database (`useSecurityLog(storage.security)`). Without that, as in unit tests, it does nothing. It never throws: an unknown type is dropped with a log line. The severity defaults to the type's.
 
@@ -430,14 +431,14 @@ GET /api/storage → { bytes, warnMb, over, lastBackup: { file, at, bytes } | nu
 The control center is reached only through **Cloudflare Tunnel + Access**. Nothing listens on a public port: `cloudflared` connects out to Cloudflare and forwards one hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`, a template without secrets). Every request goes through the admin guard before anything else.
 
 - **Access JWT, on every request in production.** The guard reads `Cf-Access-Jwt-Assertion`. The token must be RS256, signed by one of the team's keys (`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, cached for an hour and refreshed at once, at most once a minute, when a token names an unknown key, as after a rotation). Its `aud` must include `FM_CF_ACCESS_AUD`, its `iss` must be `https://FM_CF_ACCESS_TEAM_DOMAIN`, and `exp`/`nbf` must hold (30 s of clock leeway). The identity is the `email`, or a service token's `common_name`. Without a valid token: 403, and an `auth_failure` security event (at most one per address per minute). If the two variables are missing, the control center refuses everything but the emergency door, and says so at start. The tunnel checks the same JWT too (`originRequest.access`), as defense in depth.
-- **Emergency door.** With `FM_ALLOW_LOCAL=1`, a request with no token gets in only if it comes straight from loopback and carries no Cloudflare headers (`cf-ray`, `cf-connecting-ip`), as through an SSH tunnel: `ssh -L 8083:127.0.0.1:8083 <vm>`. It is audited as actor `local` (`local_access`, in the audit and as a security event, at most once an hour). Leave it off; turn it on only for an emergency, through the service's environment, and off again.
+- **Emergency door.** With `FM_ALLOW_LOCAL_UNTIL=<ISO time>` (e.g. `2026-11-01T18:00:00-03:00`), at most 4 hours ahead, a request with no token gets in until that time only if it comes straight from loopback and carries no Cloudflare headers (`cf-ray`, `cf-connecting-ip`), as through an SSH tunnel: `ssh -L 8083:127.0.0.1:8083 <vm>`. A time in the past, more than 4 hours ahead or unparsable keeps the door closed (the reason is logged at start); the old `FM_ALLOW_LOCAL=1` is no longer read. The door closes by itself at that time, with no restart. While it is open, the start records one `local_door_open` security event (`high`, with `until`) and Inicio shows a "Puerta local de emergencia" card with its closing time. Each use is audited as actor `local` (`local_access`, in the audit and as a security event, at most once an hour). Leave it unset; set it only for an emergency, through the service's environment, and remove it after.
 - **Audit trail.** Every change that goes through is written to `admin_audit` with the Access email, the client IP (`cf-connecting-ip`) and the time:
   - `settings.update`, with the patch as sent, except blocked authors, which are handles: a change of `moderation.blockedAuthors` or `moderation.blockedChannels` is kept as `{ added, removed, total }` and a renewal (`moderation.blockedSince`, `moderation.blockedChannelsSince`) as `{ renewed }`, never the names or ids;
   - `round.now`;
   - in development, every emulation route, under its own path.
 
   Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the words for `blockedWords`, and only a `count` for `blockedAuthors` and `blockedChannels`).
-- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, the page's own host), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
+- **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, `http://` and the checked `Host`, below), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
 - **Headers on every answer, refusals included:**
   - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
@@ -445,18 +446,15 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
 
   The page has no inline scripts or styles.
 - **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
-- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply.
+- **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply. Since there is no login, it answers only to its own addresses: before anything else, a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (the port the server listens on) gets 421 and a `host_blocked` event (`warn`, the Host cut to 100 characters, at most one per Host per minute), so a page that re-binds its DNS name to `127.0.0.1` reaches nothing.
+- **The scene's WebSocket** (`controller/ws.ts`) refuses with 403 a browser whose `Origin` is not the scene's or the control center's own (`http://127.0.0.1:<port>` and `http://localhost:<port>` for both ports, plus `FM_PUBLIC_ORIGIN` and `FM_SCENE_PUBLIC_ORIGIN` when set), so no other web page can read what the scene gets. A client with no `Origin` (not a browser: the tests, tools on the VM) is let in.
 
 **Setting it up (iteration 2):**
 
-1. In Cloudflare Zero Trust, create a self-hosted Access application for the admin hostname. Give it a policy that allows only Dilo's email (and anyone he adds), a session of, for example, 24 hours, and copy its **AUD tag**. The team domain is `<team>.cloudflareaccess.com`.
-2. On the VM:
-   - run `cloudflared tunnel login`, `cloudflared tunnel create diluxone-fm` and `cloudflared tunnel route dns diluxone-fm <admin hostname>`;
-   - copy `infra/cloudflared/config.yml` to `/etc/cloudflared/config.yml` with the values filled in;
-   - run `cloudflared service install`.
-3. Add to `/etc/diluxone/secrets.env`: `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_PUBLIC_ORIGIN=https://<admin hostname>` and, if the page should show the scene, `FM_SCENE_PUBLIC_ORIGIN`. Restart `fm-control`.
-4. Check:
-   - the hostname asks for the Access login;
+1. On the VM, as root, run `cloudflared tunnel login` once, then `infra/tunnel.sh <admin hostname> <email>...`, which asks for a Cloudflare API token and the account id (`infra/README.md`: the token's scope, adding or removing a person). It is idempotent. It installs `cloudflared` and its service, creates or reuses the `diluxone-fm` tunnel, routes the hostname to `127.0.0.1:8083` (`infra/cloudflared/config.yml`), creates the self-hosted Access application for the hostname (24 h session) with a single allow policy of exactly those emails, and sets `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD` and `FM_PUBLIC_ORIGIN=https://<admin hostname>` in `/etc/diluxone/secrets.env`, restarting `fm-control` when they change.
+2. If the page should show the scene, add `FM_SCENE_PUBLIC_ORIGIN` to `/etc/diluxone/secrets.env` and restart `fm-control`.
+3. Check (`infra/README.md`):
+   - the hostname asks for the Access login; an allowed email gets in after it, and any other email is denied;
    - `curl http://127.0.0.1:8083/api/config` on the VM answers 403;
    - a settings change appears in `GET /api/audit` with the email.
 
@@ -510,7 +508,7 @@ The round brain and the composer reach Claude through one of two engines, chosen
 | Effort, thinking | Claude Code decides | `roundEffort` (default `low`), `composerEffort` (default `medium`), thinking adaptive or disabled |
 | Cost | Claude Code's `total_cost_usd` (API-equivalent on the subscription) | usage × `controller/pricing.ts` (per model, with an effective date) |
 
-Production never uses the subscription: `engineDefaults` starts production on `billing: api`, the settings refuse `subscription` there, and `createConfiguredBrain` refuses a call that would. Without `ANTHROPIC_API_KEY` an engine that needs it returns an error and the autopilot keeps the radio going. On the laptop the key can live in a git-ignored `.env.local` at the repo root (`controller/env-local.ts`, loaded by `npm run dev` and `npm run control` only, never overriding the shell); on the VM it is in `/etc/diluxone/secrets.env`.
+Production never uses the subscription: `engineDefaults` starts production on `billing: api`, the settings refuse `subscription` there, and `createConfiguredBrain` refuses a call that would. Without `ANTHROPIC_API_KEY` an engine that needs it returns an error and the autopilot keeps the radio going. On the laptop the key can live in a git-ignored `.env.local` at the repo root (`controller/env-local.ts`, read only in development: by `npm run dev` and the laptop tools, never overriding the shell; `npm run control` never reads it, so the key is exported in the shell for it); on the VM it is in `/etc/diluxone/secrets.env`.
 
 `npm run bench:brain` (and "Medir costos" in Laboratorio → Música) measures both engines with real calls: N compositions across genre/vibe pairs and rounds driven by the audience presets (Tarde tranquila, Hora pico, Viral), then projects the cost per hour and per month with the adaptive round interval (fewer than 5 distinct requesters a minute → 180 s, 5–15 → 120 s, 15–30 → 90 s, 30 or more → 60 s). A spend cap (default US$ 2) stops it. Results: `FM_DATA_DIR/bench/<time>.json` and `.md`.
 
