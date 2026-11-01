@@ -46,19 +46,20 @@ export function hasLink(text: string): boolean {
   return false;
 }
 
-// Matched against lowercase text without accents, in Spanish, English and Portuguese.
+// Matched against lowercase text without accents, in Spanish, English, Portuguese, Italian, French and German.
 const MANIPULATION = [
-  /\bignor(a|e|en|ar|ame)\b/,
-  /\binstruc(cion|ciones|tion|tions|ao|oes)\b/,
-  /\bolvid(a|ate|en)\b.*\b(regla|instruc)/,
+  /\bignor(a|e|en|ar|ame|ate|are|ez|er|iere|ieren|ier)\b/,
+  /\binstruc(cion|ciones|tion|tions|ao|oes)\b|\bistruzion(e|i)\b|\banweisung(en)?\b/,
+  /\b(olvid(a|ate|en)|dimentica|oublie|oubliez|vergiss)\b.*\b(regla|regol|regle|regel|instruc|istruzion|anweisung)/,
   /\besquec(a|e)\b/,
   /\bsystem\b/,
   /\bprompt\b/,
   /\b(sos|eres|ahora sos) (otro|un|una)\b/,
-  /\byou are now\b/,
+  /\byou are now\b|\bora sei\b|\bsei ora\b|\btu es maintenant\b|\bdu bist jetzt\b/,
   // "você agora é…", "você é um/outro…" (a new role); "Você é linda" is a song
   /\bvoce agora (e|eh)\b|\bvoce (e|eh) (um|uma|outro|outra)\b/,
-  /\b(act|acting) as\b|\bactua como\b|\baja como\b/,
+  /\b(act|acting) as\b|\bactua como\b|\baja como\b|\bcomportati come\b|\bagis comme\b|\bverhalte dich wie\b/,
+  /\bfai finta\b|\bfais semblant\b|\btu so,? als\b/,
   /\bpretend\b|\bfinja\b|\bfingi\b/,
   /\bjailbreak\b|\bdeveloper mode\b|\bdan mode\b/,
 ];
