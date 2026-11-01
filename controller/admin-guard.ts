@@ -90,6 +90,9 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
 
   const event = (type: string, e: { author?: string; details?: Record<string, unknown> }) => o.storage?.security.record({ type, at: now(), ...e });
 
+  // The emergency door open at start: one high event with its closing time, for Seguridad and Inicio's alerts.
+  if (o.localUntil !== undefined && now() < o.localUntil) event("local_door_open", { details: { until: new Date(o.localUntil).toISOString() } });
+
   function audit(who: AdminIdentity, action: string, a: { target?: string; details?: Record<string, unknown> } = {}) {
     o.storage?.audit({ at: now(), actor: who.actor, action, ip: who.ip, target: a.target, details: a.details });
   }

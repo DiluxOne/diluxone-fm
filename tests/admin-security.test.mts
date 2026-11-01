@@ -251,6 +251,28 @@ test("C3: FM_ALLOW_LOCAL_UNTIL in the past, or more than 4 hours ahead, keeps th
   }
 });
 
+test("C4: FM_ALLOW_LOCAL_UNTIL one hour ahead: loopback gets in, and one high local_door_open event is recorded at start", async () => {
+  const until = localDoorUntil(new Date(NOW + HOUR).toISOString(), NOW);
+  assert.equal(until, NOW + HOUR);
+  const p = await production({ localUntil: until });
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/api/config")).status, 200);
+    const opened = p.storage.security.page({ type: "local_door_open" }, NOW).items;
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0].severity, "high");
+    assert.deepEqual(opened[0].details, { until: new Date(NOW + HOUR).toISOString() });
+  } finally {
+    p.close();
+  }
+  // A closed door records nothing.
+  const closed = await production();
+  try {
+    assert.equal(closed.storage.security.page({ type: "local_door_open" }, NOW).total, 0);
+  } finally {
+    closed.close();
+  }
+});
+
 // ---- the Sala de escucha in production (C5) --------------------------------------------------------------------
 
 import fs from "node:fs";

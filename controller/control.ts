@@ -93,6 +93,7 @@ const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
 if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
 const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
+if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
 if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
 const guard = createAdminGuard({
   mode,
@@ -118,8 +119,8 @@ const control = startControlServer({
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
-  // The chat connection's state and the day's quota, for the status tab.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
+  // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,
 });
 

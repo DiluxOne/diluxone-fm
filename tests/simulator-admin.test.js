@@ -547,6 +547,23 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
+  const until = NOW + 3600_000;
+  const p = await open({ state: { localDoor: { until } } });
+  await p.show("inicio");
+  const card = [...p.$("home-cards").children].find((c) => c.textContent.includes("Puerta local de emergencia"));
+  assert.ok(card, "no door card");
+  const time = new Date(until).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  assert.match(card.textContent, /Abierta hasta/);
+  assert.ok(card.textContent.includes(`Abierta hasta ${time}`), card.textContent);
+  assert.ok(card.querySelector(".badge.danger"), "the door is not shown as danger");
+  for (const localDoor of [null, { until: NOW - 1000 }]) {
+    const q = await open({ state: { localDoor } });
+    await q.show("inicio");
+    assert.doesNotMatch(q.text("home-cards"), /Puerta local de emergencia/);
+  }
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");

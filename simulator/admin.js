@@ -40,6 +40,9 @@
     const box = $("home-cards");
     box.classList.add("health");
     const cards = [];
+    // The emergency door (FM_ALLOW_LOCAL_UNTIL): first, while it is open.
+    const door = s.localDoor;
+    if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Sacá FM_ALLOW_LOCAL_UNTIL cuando termines.", "danger", "#/seguridad"));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
