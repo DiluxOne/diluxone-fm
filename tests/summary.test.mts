@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { UsageLog, requestLabel } from "../controller/usage.ts";
+import { RoundRunner } from "../controller/round.ts";
 
 const AT = Date.parse("2026-10-24T21:00:00-03:00");
 const msg = (author: string, text: string) => ({ id: author + text, author, text, at: AT });
@@ -120,4 +121,28 @@ test("messages pushed out of a full queue count as overflow", () => {
   assert.equal(d.filteredBy.overflow, 500);
   assert.equal(d.filtered, 3 + 500);
   assert.equal(d.messages, 7 + 500);
+});
+
+test("the written day keeps overflow as a count, never the overflowed messages' text or authors", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-summary-"));
+  const log = new UsageLog({ dir });
+  const runner = new RoundRunner({
+    brain: async () => ({ ok: false, errors: ["never called"], durationMs: 0 }) as any,
+    broadcast: () => {},
+    reply: () => {},
+    now: () => AT,
+    policy: () => ({ brainOn: false, onScreen: { greetings: false, kind: false, dedications: false }, blockedAuthors: [], blockedWords: [] }),
+  });
+  for (let i = 0; i < 2_500; i++) runner.receive({ id: String(i), author: `@secreto${i}`, text: `pongan zamba clave${i}`, at: AT });
+  const report = await runner.runRound();
+  assert.equal(report.overflow, 500);
+  log.record(report);
+  const text = fs.readFileSync(path.join(dir, "2026-10-24.json"), "utf8");
+  const day = JSON.parse(text);
+  assert.equal(typeof day.filteredBy.overflow, "number");
+  assert.equal(day.filteredBy.overflow, 500);
+  for (const secret of ["@", "secreto", "clave", "pongan"]) assert.ok(!text.includes(secret), `the stats file must not contain "${secret}"`);
+  // an older day file without the field reads it as 0
+  fs.writeFileSync(path.join(dir, "2026-10-23.json"), JSON.stringify({ date: "2026-10-23", filteredBy: { link: 2 } }));
+  assert.equal(new UsageLog({ dir }).day("2026-10-23").filteredBy.overflow, 0);
 });
