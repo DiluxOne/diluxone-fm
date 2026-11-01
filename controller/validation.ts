@@ -84,9 +84,11 @@ export function screenTextProblem(text: string): string | null {
 // What the chat filter would turn away (controller/filter.ts), in a text the brain wrote: an insult or a threat,
 // sexual content, or wanting to hurt Estelita. Null when there is none.
 export type Offense = "abuse" | "sexual" | "harm";
+// The chat filter reads "mate" next to Estelita as the English verb; on air it is the drink ("la hora del mate").
+const DRINK = /\b(el|del|un|al|con|de|unos|tomar|tomando|cebar|cebando) mate(s)?\b/giu;
 export function offenseOf(text: string): Offense | null {
   if (isAbuse(text)) return "abuse";
-  if (isSexual(text)) return "sexual";
+  if (isSexual(text.replace(DRINK, "$1 yerba"))) return "sexual";
   if (isHarm(text)) return "harm";
   return null;
 }
