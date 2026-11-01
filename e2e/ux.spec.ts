@@ -171,6 +171,19 @@ for (const mode of ["production", "development"] as Mode[]) {
       await expect.poll(ring).toBe("none");
     });
 
+    // F11: the read-aloud toggle adds nothing axe finds, pressed or not (C4; the run above covers it off).
+    test("Monitor: axe finds nothing new with the chat read aloud", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/monitor`);
+      const speak = page.getByRole("button", { name: "Leer mensajes en voz alta" });
+      await speak.click();
+      await expect(speak).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("#monitor-chat")).toHaveAttribute("aria-live", "polite");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const axe = await new AxeBuilder({ page }).include("#monitor-split").exclude("iframe").analyze();
+      const serious = axe.violations.filter((v) => (v.impact === "serious" || v.impact === "critical") && !known.axe.includes(v.id));
+      expect(serious.map((v) => `${v.impact} ${v.id}: ${v.help}`)).toEqual([]);
+    });
+
     // The Listening room plays a track in the page itself, with the scene's engine served from /scene/, and
     // only after the click (the browser starts audio on a gesture).
     test("Sala de escucha opens, lists what played and plays a track in the page", async ({ page }) => {
