@@ -82,7 +82,10 @@ const chat =
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+// The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
+const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
 // FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.

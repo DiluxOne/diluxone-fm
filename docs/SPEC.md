@@ -446,6 +446,7 @@ The control center is reached only through **Cloudflare Tunnel + Access**. Nothi
   The page has no inline scripts or styles.
 - **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
 - **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply. Since there is no login, it answers only to its own addresses: before anything else, a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (the port the server listens on) gets 421 and a `host_blocked` event (`warn`, the Host cut to 100 characters, at most one per Host per minute), so a page that re-binds its DNS name to `127.0.0.1` reaches nothing.
+- **The scene's WebSocket** (`controller/ws.ts`) refuses with 403 a browser whose `Origin` is not the scene's or the control center's own (`http://127.0.0.1:<port>` and `http://localhost:<port>` for both ports, plus `FM_PUBLIC_ORIGIN` and `FM_SCENE_PUBLIC_ORIGIN` when set), so no other web page can read what the scene gets. A client with no `Origin` (not a browser: the tests, tools on the VM) is let in.
 
 **Setting it up (iteration 2):**
 
