@@ -265,7 +265,7 @@ const roundsPage = (items) => ({ from: "2026-10-01", to: "2026-10-07", items, to
 
 test("Registros: filters, outcome text for every kind of round, paging and the round's drawer", async () => {
   const items = [round(), round({ round: null, skipped: "no-requests" }), round({ skipped: "hourly-cap" }), round({ skipped: "brain-off" }), round({ errors: ["mal formato"], decision: null, outputTokens: null }), round({ decision: null, summary: "Resumen X" })];
-  const p = await open({ routes: { "GET /api/rounds": roundsPage(items) } });
+  const p = await open({ routes: { "GET /api/rounds": (u) => ({ ...roundsPage(items), page: Number(new URL(u, "http://x").searchParams.get("page") || 1) }) } });
   await p.show("registros");
   const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
   assert.match(rows[1], /Sin pedidos válidos/);
@@ -294,9 +294,14 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   p.click(drawer(p).querySelector("button"));
   p.click(rowsOf(p, "rounds-table")[1]);
   assert.match(drawer(p).textContent, /Ronda salteada/);
-  p.click([...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente"));
+  p.click(drawer(p).querySelector("button"));
+  const next = () => [...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente");
+  next().focus();
+  p.click(next());
   await settle();
   assert.match(p.sent("GET", "/api/rounds").at(-1).url, /page=2/);
+  assert.match(p.text("rounds-table"), /26–50 de 80.*Página 2 de 4/);
+  assert.equal(p.document.activeElement, next(), "focus stays on Siguiente in the new pager (C2)");
 });
 
 test("Registros: a failed read shows the error; a new round refreshes only page one", async () => {

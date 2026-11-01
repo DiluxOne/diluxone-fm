@@ -1,7 +1,7 @@
 // Keyboard focus in the paged tables of Seguridad and Registros (#272, UX review F2, F3 and F5), with a real
 // keyboard: the detail drawer keeps focus inside it until it closes, and Escape gives it back to the row.
-// The records are seeded through the store's own API (e2e/helpers/records.mts): 120 rounds and 120 security
-// events from today, so both tables have three pages of 50.
+// The records are seeded through the store's own API (e2e/helpers/records.mts): 60 rounds and 60 security
+// events from today, so both tables have three pages of 25 (the control center's page size).
 import { execFileSync } from "node:child_process";
 import { test, expect, type Page } from "./fixtures";
 import { ROOT, startStack, type Stack } from "./stack";
@@ -16,7 +16,7 @@ let stack: Stack;
 
 test.beforeAll(async () => {
   stack = await startStack("production", {}, (dataDir) => {
-    execFileSync(process.execPath, [HELPER, "seed", dataDir, ...Array(120).fill("0")], { cwd: ROOT });
+    execFileSync(process.execPath, [HELPER, "seed", dataDir, ...Array(60).fill("0")], { cwd: ROOT });
   });
 });
 test.afterAll(async () => stack?.stop());
@@ -50,3 +50,16 @@ for (const { name, hash, table } of PAGES) {
     await expect(control).toBeFocused();
   });
 }
+
+test("C2: Registros: Siguiente pressed with the keyboard shows page 2 and keeps focus on it in the pager", async ({ page }) => {
+  await open(page, "#/registros", "#rounds-table");
+  const pager = page.locator("#rounds-table .pager");
+  await expect(pager).toContainText("Página 1 de 3");
+  const next = pager.getByRole("button", { name: "Siguiente" });
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(pager).toContainText("26–50 de 60");
+  await expect(pager).toContainText("Página 2 de 3");
+  await expect(next).toBeFocused();
+  expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".pager")))).toBe(true);
+});

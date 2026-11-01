@@ -243,6 +243,40 @@ test("table pager: range, page count and the buttons call onPage", () => {
   assert.equal(box.querySelector(".pager"), null, "one page: no pager");
 });
 
+test("table pager: after a page change focus goes back to the button pressed, else the first row, else the table (C2)", () => {
+  const { ui, document, click } = page();
+  const box = document.createElement("div");
+  const other = document.createElement("button");
+  document.body.append(box, other);
+  const pages = [];
+  const draw = (p, { rows = ["x", "y"], total = 120 } = {}) =>
+    ui.table(box, { columns: [{ label: "A", value: (r) => r }], rows, page: p, pageSize: 50, total, onPage: (n) => pages.push(n), onRow: () => {} });
+  const pager = (label) => [...box.querySelectorAll(".pager button")].find((b) => b.textContent === label);
+  draw(1);
+  pager("Siguiente").focus();
+  click(pager("Siguiente"));
+  draw(2); // the new page arrives after the fetch: a new pager
+  assert.equal(document.activeElement, pager("Siguiente"), "the same button in the new pager");
+  assert.match(box.querySelector(".pager").textContent, /Página 2 de 3/);
+  // Pressed on the way to the last page, Siguiente ends up disabled: focus goes to the first row's control.
+  click(pager("Siguiente"));
+  draw(3);
+  assert.equal(pager("Siguiente").disabled, true);
+  assert.ok(box.querySelector("tbody tr").contains(document.activeElement), "the first row");
+  click(pager("Anterior"));
+  draw(2);
+  assert.equal(document.activeElement, pager("Anterior"), "Anterior too, while it is enabled");
+  // A page with no rows and no pager left: the table region.
+  click(pager("Anterior"));
+  draw(1, { rows: [], total: 0 });
+  assert.equal(document.activeElement, box.querySelector(".table-wrap"));
+  // A render the pager did not cause (a filter, a refresh) moves no focus.
+  other.focus();
+  draw(1);
+  assert.equal(document.activeElement, other);
+  assert.deepEqual(pages, [2, 3, 2, 1]);
+});
+
 test("drawer: opens as a modal dialog, replaces the previous one, closes by button, backdrop and Escape, and gives focus back", () => {
   const { ui, document, click, window } = page();
   const opener = document.createElement("button");
