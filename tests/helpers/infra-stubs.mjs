@@ -3,7 +3,7 @@
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
-// makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), state(), setState(fn), reset() }.
+// makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -59,6 +59,8 @@ export function makeStubs() {
       const r = spawnSync("bash", [path.join(REPO, "infra", script), ...args], { env: env(opts.env), encoding: "utf8", input: opts.input ?? "" });
       return { status: r.status, stdout: r.stdout, stderr: r.stderr };
     },
+    // What stat answered, "<path> <answer>" per call: the mode a file had before the script set it.
+    stats: () => (fs.existsSync(path.join(dir, "stat.log")) ? fs.readFileSync(path.join(dir, "stat.log"), "utf8").split("\n").filter(Boolean) : []),
     calls: () => (fs.existsSync(callsPath) ? fs.readFileSync(callsPath, "utf8").split("\n").filter(Boolean) : []),
     reset: () => fs.rmSync(callsPath, { force: true }),
     state,
@@ -199,7 +201,9 @@ function stub(name, args) {
         return 1;
       }
       const owner = s.owners[path.resolve(file)] || `${os.userInfo().username}:${os.userInfo().username}`;
-      out(format.replace("%a", (st.mode & 0o7777).toString(8)).replace("%U:%G", owner));
+      const answer = format.replace("%a", (st.mode & 0o7777).toString(8)).replace("%U:%G", owner);
+      fs.appendFileSync(path.join(dir, "stat.log"), `${path.resolve(file)} ${answer}\n`);
+      out(answer);
       return 0;
     }
     case "systemctl": {

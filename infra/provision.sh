@@ -78,7 +78,8 @@ install_file() {
   INSTALLED=0
   if ! cmp -s "$src" "$R$path"; then
     mkdir -p "$(dirname "$R$path")"
-    cat "$src" > "$R$path"
+    # A new file starts at 600, never readable by others before its mode is set.
+    (umask 077 && cat "$src" > "$R$path")
     INSTALLED=1
     changed "$path: written"
   fi

@@ -322,6 +322,8 @@ test("provision.sh writes secrets.env mode 600, root:root, with every key empty 
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
   assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
+  // Written at 600 from the start: never readable by others before its mode is set.
+  assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
 });
 
 test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
