@@ -155,7 +155,7 @@ Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per tr
 
 - `Xvfb :99 -screen 0 1280x720x24`
 - PulseAudio with a null sink `fm`, used as Chromium's default output.
-- Chromium: `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, pointing at `http://127.0.0.1:8080`. If the snap misbehaves under systemd, use Playwright's Chromium.
+- Chromium (Playwright's, at the repo's `@playwright/test` version, with an AppArmor profile for its sandbox): `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, pointing at `http://127.0.0.1:8080`. Not the snap, which misbehaves under systemd.
 - ffmpeg:
 
 ```bash
@@ -167,7 +167,7 @@ ffmpeg -f x11grab -framerate 30 -video_size 1280x720 -i :99 \
   -f flv "rtmp://a.rtmp.youtube.com/live2/$YT_STREAM_KEY"
 ```
 
-systemd services of the `diluxone` user (with `loginctl enable-linger`), all with `Restart=always` and `RestartSec=5`:
+System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty and masks the key in ffmpeg's messages. `infra/verify.sh` checks the restarts, the ports and the secrets on the VM.
 
 | Service | What it runs | Depends on |
 |---|---|---|
@@ -670,7 +670,9 @@ az vm create -g rg-diluxone-fm -n vm-fm \
   --os-disk-size-gb 32 --storage-sku StandardSSD_LRS
 ```
 
-Then: NSG rule for SSH only from Dilo's IP, install `xvfb pulseaudio ffmpeg jq`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping), Chromium, native Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`), the `diluxone` service user, secrets and services. All of this lives in `infra/create-vm.sh` and `infra/provision.sh`, both idempotent.
+`infra/create-vm.sh <dilo-ip>` runs all of this from the laptop, creating only what is missing, and adds the NSG `nsg-fm` (passed to `az vm create` with `--nsg`) with one inbound rule, TCP 22 from Dilo's IP only; run again with a new IP, it moves the rule's source.
+
+Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh`): it installs `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping) and Playwright's Chromium, creates the `diluxone` service user (no sudo, with linger) and an empty `/etc/diluxone/secrets.env` (mode 600, root, never overwritten), clones the repo into `/opt/diluxone/fm` at the ref and installs the services of 4.3. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16). Both scripts are idempotent (a second run ends with `changed: 0`); `infra/README.md` gives the order and what each needs.
 
 The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
 
