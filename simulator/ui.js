@@ -172,9 +172,9 @@
     const refocus = pressed.get(container);
     pressed.delete(container);
     container.replaceChildren();
-    // A named region, reachable by keyboard; it never scrolls sideways (below 1200px its rows stack).
+    // A named region; it never scrolls (below 1200px its rows stack), so it is no Tab stop, but the pager can focus it.
     const wrap = el("div", "table-wrap");
-    wrap.tabIndex = 0;
+    wrap.tabIndex = -1;
     wrap.setAttribute("role", "region");
     wrap.setAttribute("aria-label", caption || "Tabla");
     const t = el("table", "data");

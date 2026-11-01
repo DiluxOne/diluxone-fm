@@ -238,7 +238,7 @@ textarea.input { resize: vertical; min-height: 140px; }
 /* On a desktop the table flows with the page, so its header sticks under the top bar while the page scrolls.
    Below 1200px each row stacks into a block, every cell a line of its column's name (`data-label`) and its value,
    so nothing scrolls sideways; the header stays for screen readers only. */
-.table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
+.table-wrap { width: 100%; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
 table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-md); }
 table.data th, table.data td { padding: var(--s2) var(--s3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 table.data th {
@@ -261,9 +261,7 @@ table.data td.clip { max-width: 420px; white-space: nowrap; overflow: hidden; te
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data th:first-child { border-top-left-radius: var(--r2); }
 table.data th:last-child { border-top-right-radius: var(--r2); }
-@media (min-width: 1200px) { .table-wrap { overflow: visible; } }
 @media (max-width: 1199px) {
-  .table-wrap { overflow: visible; }
   table.data, table.data tbody, table.data tr { display: block; }
   /* The header is for screen readers only; its cells too, or a column's min-width (inline) sticks out of it. */
   table.data thead, table.data th { position: absolute; width: 1px; height: 1px; min-width: 0 !important; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -275,6 +273,7 @@ table.data th:last-child { border-top-right-radius: var(--r2); }
     gap: var(--s3);
     border-bottom: 0;
     padding: var(--s1) var(--s3);
+    /* A last resort: only a word longer than the whole line breaks, rather than push the page sideways. */
     overflow-wrap: break-word;
   }
   table.data td::before {

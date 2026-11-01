@@ -207,6 +207,8 @@ test("table: header, rows with nodes and nulls, clickable rows by mouse and keyb
   ui.table(box, { columns, rows: [{ name: "cumbia", votes: 3 }, { name: "reggae", votes: null }], onRow: (r) => clicked.push(r.name), caption: "Pedidos" });
   assert.equal(box.querySelector("caption").textContent, "Pedidos");
   assert.equal(box.querySelector(".table-wrap").getAttribute("aria-label"), "Pedidos");
+  // It never scrolls, so it is no Tab stop; the pager can still put focus on it.
+  assert.equal(box.querySelector(".table-wrap").tabIndex, -1);
   assert.equal(box.querySelectorAll("th").length, 3);
   assert.equal(box.querySelector("th").style.minWidth, "10em");
   const rows = box.querySelectorAll("tbody tr");
