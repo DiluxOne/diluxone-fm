@@ -5,6 +5,7 @@
 // The records are seeded through the store's own API (e2e/helpers/records.mts): 60 rounds and 60 security
 // events from today, so both tables have three pages of 25 (the control center's page size).
 import { execFileSync } from "node:child_process";
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "./fixtures";
 import { ROOT, startStack, type Stack } from "./stack";
 
@@ -80,5 +81,22 @@ for (const { name, hash, table } of PAGES) {
     // The first one's name is its first cell's text (the date and time).
     const first = await rows.first().locator("td").first().textContent();
     await expect(rowControl(page, table)).toHaveAccessibleName(`Ver detalle: ${first}`);
+  });
+}
+
+// axe-core: no serious or critical issue on either page, with its rows and with a row's drawer open.
+async function axe(page: Page, label: string) {
+  const { violations } = await new AxeBuilder({ page }).exclude("iframe").analyze();
+  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
+  expect(serious, label).toEqual([]);
+}
+
+for (const { name, hash, table } of PAGES) {
+  test(`C4: ${name}: axe finds no serious issue with the rows nor with the drawer open`, async ({ page }) => {
+    await open(page, hash, table);
+    await axe(page, `${name} with rows`);
+    await rowControl(page, table).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await axe(page, `${name} with the drawer open`);
   });
 }
