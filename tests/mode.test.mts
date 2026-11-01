@@ -159,7 +159,7 @@ test("the production control server has none of the emulation routes", async () 
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, mode: "production" });
   // The emergency door lets a test from loopback in, as an SSH tunnel would.
-  const guard = createAdminGuard({ mode: "production", allowLocal: true });
+  const guard = createAdminGuard({ mode: "production", localUntil: Date.now() + 3_600_000 });
   const server = startControlServer({ mode: "production", port: PORTS[3], scenePort: 1, wsPort: PORTS[2], controller, usage: new UsageLog({}), guard });
   await new Promise((r) => server.server.once("listening", r));
   const post = (route: string) =>
@@ -190,7 +190,7 @@ test("the production control server has none of the emulation routes", async () 
 test("the control server serves only the page's own files, and reports health for Inicio", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[4], weather: false, log: () => {}, mode: "production" });
-  const guard = createAdminGuard({ mode: "production", allowLocal: true }); // the emergency door, as an SSH tunnel
+  const guard = createAdminGuard({ mode: "production", localUntil: Date.now() + 3_600_000 }); // the emergency door, as an SSH tunnel
   const server = startControlServer({ mode: "production", port: PORTS[5], scenePort: 1, wsPort: PORTS[4], controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false }, guard });
   await new Promise((r) => server.server.once("listening", r));
   const get = (route: string) =>

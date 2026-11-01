@@ -1,4 +1,4 @@
-// Seeds and reads the radio's SQLite records for the retention spec, through the store's own API
+// Seeds and reads the radio's SQLite records for the retention and table-focus specs, through the store's own API
 // (controller/storage.ts), never raw SQL. Run with Node (type stripping), not inside Playwright:
 //   node e2e/helpers/records.mts seed <dataDir> <daysAgo...>
 //   node e2e/helpers/records.mts inspect <dataDir>    → JSON on stdout

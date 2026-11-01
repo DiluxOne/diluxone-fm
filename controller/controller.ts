@@ -31,6 +31,7 @@ export type ControllerOptions = {
   sink: ChatSink;
   brain: Brain;
   wsPort: number;
+  sceneOrigins?: string[]; // the pages whose browser may open the scene's socket (the scene's, the control center's)
   blocks?: Partial<BlockSettings>; // defaults for a store created here; a given store wins
   settings?: SettingsStore;
   usage?: UsageLog;
@@ -202,6 +203,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         events.emit("track_result", { number: report.track ?? null, started: report.kind === "track_started", text: report.text, at: Date.now() });
       }
     },
+    options.sceneOrigins,
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
