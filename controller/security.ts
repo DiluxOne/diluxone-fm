@@ -28,6 +28,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the brain and the caps
   brain_rejected: { severity: "warn", label: "Respuesta de Claude rechazada por la validación" },
   reply_dropped: { severity: "warn", label: "Respuesta del bot descartada (promoción o cita textual)" },
+  manipulation: { severity: "high", label: "Texto de Claude rechazado (insulto, amenaza o contenido sexual)" },
   hourly_cap: { severity: "info", label: "Tope de rondas por hora" },
   reply_cap: { severity: "info", label: "Tope diario de respuestas del bot" },
   usage_limit: { severity: "warn", label: "Límite de uso de Claude" },
@@ -37,8 +38,10 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   admin_block_added: { severity: "info", label: "Bloqueo agregado" },
   admin_block_removed: { severity: "info", label: "Bloqueo quitado" },
   local_access: { severity: "warn", label: "Acceso local de emergencia" },
+  local_door_open: { severity: "high", label: "Puerta local de emergencia abierta" },
   auth_failure: { severity: "high", label: "Acceso rechazado al panel" },
   csrf_blocked: { severity: "high", label: "Cambio rechazado: no vino del panel (CSRF)" },
+  host_blocked: { severity: "warn", label: "Pedido rechazado: no vino de una dirección propia (Host)" },
   // from the costs (controller/costs.ts)
   budget_daily_80: { severity: "warn", label: "Claude llegó al 80% del presupuesto del día" },
   budget_daily_100: { severity: "high", label: "Claude llegó al presupuesto del día" },

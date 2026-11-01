@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
-import { createAdminGuard } from "./admin-guard.ts";
+import { createAdminGuard, localDoorUntil } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
@@ -83,18 +83,24 @@ const chat =
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+// The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
+const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
-// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.
+// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
 if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
+if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
+if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
 const guard = createAdminGuard({
   mode,
   verifier: team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
   storage,
-  allowLocal: env.FM_ALLOW_LOCAL === "1",
+  localUntil: localUntil ?? undefined,
   publicOrigin: env.FM_PUBLIC_ORIGIN,
   frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
 });
@@ -114,8 +120,8 @@ const control = startControlServer({
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
-  // The chat connection's state and the day's quota, for the status tab.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
+  // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,
 });
 

@@ -22,8 +22,9 @@ const settings = () => ({
 const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "normal", errors: [], brainMs: 2500, accepted: [{}, {}], dropped: [{}], greetings: [], decision: { screen: "Hola" }, readings: [], ...over });
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
-async function open({ routes = {}, state = {} } = {}) {
+async function open({ routes = {}, state = {}, stored = {} } = {}) {
   const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
     state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog }, settings: settings(), brain: { on: true, reason: "schedule" },
@@ -265,7 +266,7 @@ const roundsPage = (items) => ({ from: "2026-10-01", to: "2026-10-07", items, to
 
 test("Registros: filters, outcome text for every kind of round, paging and the round's drawer", async () => {
   const items = [round(), round({ round: null, skipped: "no-requests" }), round({ skipped: "hourly-cap" }), round({ skipped: "brain-off" }), round({ errors: ["mal formato"], decision: null, outputTokens: null }), round({ decision: null, summary: "Resumen X" })];
-  const p = await open({ routes: { "GET /api/rounds": roundsPage(items) } });
+  const p = await open({ routes: { "GET /api/rounds": (u) => ({ ...roundsPage(items), page: Number(new URL(u, "http://x").searchParams.get("page") || 1) }) } });
   await p.show("registros");
   const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
   assert.match(rows[1], /Sin pedidos válidos/);
@@ -294,9 +295,14 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   p.click(drawer(p).querySelector("button"));
   p.click(rowsOf(p, "rounds-table")[1]);
   assert.match(drawer(p).textContent, /Ronda salteada/);
-  p.click([...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente"));
+  p.click(drawer(p).querySelector("button"));
+  const next = () => [...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente");
+  next().focus();
+  p.click(next());
   await settle();
   assert.match(p.sent("GET", "/api/rounds").at(-1).url, /page=2/);
+  assert.match(p.text("rounds-table"), /26–50 de 80.*Página 2 de 4/);
+  assert.equal(p.document.activeElement, next(), "focus stays on Siguiente in the new pager (C2)");
 });
 
 test("Registros: a failed read shows the error; a new round refreshes only page one", async () => {
@@ -412,14 +418,14 @@ test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and set
   assert.equal(p.$("pedidos-count").getAttribute("role"), "status");
   assert.equal(p.text("pedidos-count"), "2 resultados");
   assert.match(rows[1].textContent, /weird.*—/);
-  p.click(rows[0].querySelector("button"));
+  p.click(rows[0].querySelector("button.btn"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/uncovered/promote"), { kind: "artist", name: "Soda" });
   assert.match(p.$("toasts").textContent, /«Soda» pasó al backlog/);
-  const done = rowsOf(p, "pedidos-body")[0].querySelector("button");
+  const done = rowsOf(p, "pedidos-body")[0].querySelector("button.btn");
   assert.equal(done.textContent, "En el backlog");
   assert.equal(done.disabled, true);
-  p.click(rowsOf(p, "pedidos-body")[0]); // the drawer
+  p.click(rowsOf(p, "pedidos-body")[0].querySelector(".row-open")); // the drawer, through the row's button
   assert.match(drawer(p).textContent, /poné soda/);
   const sel = p.$("backlog-body").querySelector("select");
   p.click(sel);
@@ -561,6 +567,23 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
+  const until = NOW + 3600_000;
+  const p = await open({ state: { localDoor: { until } } });
+  await p.show("inicio");
+  const card = [...p.$("home-cards").children].find((c) => c.textContent.includes("Puerta local de emergencia"));
+  assert.ok(card, "no door card");
+  const time = new Date(until).toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  assert.match(card.textContent, /Abierta hasta/);
+  assert.ok(card.textContent.includes(`Abierta hasta ${time}`), card.textContent);
+  assert.ok(card.querySelector(".badge.danger"), "the door is not shown as danger");
+  for (const localDoor of [null, { until: NOW - 1000 }]) {
+    const q = await open({ state: { localDoor } });
+    await q.show("inicio");
+    assert.doesNotMatch(q.text("home-cards"), /Puerta local de emergencia/);
+  }
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
@@ -591,6 +614,60 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   p.app.state.running = true;
   p.handlers.tick();
   assert.match(p.text("monitor-status"), /decidiendo/);
+});
+
+test("Monitor: with the read-aloud toggle off the chat list is not a live region (C2)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  assert.equal(speak.textContent, "Leer mensajes en voz alta");
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").children.length, 2);
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud toggle turned on makes the chat list polite and shows pressed; off again, it is not (C3)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  p.click(speak);
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  assert.equal(speak.getAttribute("aria-pressed"), "true");
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.reset();
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  p.click(speak);
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud choice is remembered in this browser, off on the first visit", async () => {
+  const first = await open();
+  assert.equal(first.window.localStorage.getItem("fm.monitorChatSpeak"), null);
+  first.click(first.$("monitor-chat-speak"));
+  assert.equal(first.window.localStorage.getItem("fm.monitorChatSpeak"), "true");
+  const back = await open({ stored: { "fm.monitorChatSpeak": "true" } });
+  assert.equal(back.$("monitor-chat-speak").getAttribute("aria-pressed"), "true");
+  assert.equal(back.$("monitor-chat").getAttribute("aria-live"), "polite");
+  back.click(back.$("monitor-chat-speak"));
+  assert.equal(back.window.localStorage.getItem("fm.monitorChatSpeak"), "false");
+  const off = await open({ stored: { "fm.monitorChatSpeak": "false" } });
+  assert.equal(off.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
+test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
+  const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
+  p.window.FMAdmin.init(app);
+  assert.equal(p.$("monitor-chat-speak").getAttribute("aria-pressed"), "false");
+  p.click(p.$("monitor-chat-speak"));
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
 });
 
 test("Monitor: without a scene to show the page says so; unknown pages are harmless", async () => {

@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { RoundRunner } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
+import { Storage } from "../controller/storage.ts";
+import { useSecurityLog } from "../controller/store/events.ts";
 
 type Sent = { type: string; [key: string]: unknown };
 
@@ -440,4 +442,84 @@ test("a round asked as an artist's style never names the artist or a song on air
   assert.equal(report.fallback, undefined);
   assert.equal(report.decision?.screen, "Rock crudo en la orilla");
   assert.deepEqual(replies, ["¡Va rock, @a!"]);
+});
+
+test("C1: a screen with an insult is rejected and the round applies the template decision", async () => {
+  const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Son todos unos hijos de puta" }), durationMs: 5 }));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  const report = await runner.runRound();
+  assert.ok(report.rejected);
+  assert.ok(report.fallback);
+  assert.ok(report.errors?.includes("screen: abuse"));
+  assert.equal(runner.scene.waves, 0.8);
+  assert.ok(!sent.some((m) => m.type === "round" && /puta/.test(String(m.screen))));
+  assert.notEqual(report.decision?.screen, "Son todos unos hijos de puta");
+  assert.deepEqual(replies, ["¡Va más olas!"]);
+});
+
+test("C2: a reply with an insult is replaced by the template; the scene changes stand", async () => {
+  const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Olas grandes en Mar de Ajó", chat_reply: "andate a la mierda, forro" }), durationMs: 5 }));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  const report = await runner.runRound();
+  assert.equal(report.rejected, undefined);
+  assert.ok(report.fallback);
+  assert.deepEqual(report.withheld, ["chat_reply"]);
+  assert.deepEqual(replies, ["¡Va más olas!"]);
+  assert.equal(runner.scene.waves, 0.8);
+  assert.equal((sent.filter((m) => m.type === "round").at(-1) as any).screen, "Olas grandes en Mar de Ajó");
+});
+
+test("C3: an offensive screen and reply record one manipulation event, cut to 200 and with no author", async () => {
+  const s = Storage.open(":memory:");
+  useSecurityLog(s.security);
+  try {
+    const screen = "Son todos unos hijos de puta";
+    const reply = `andate a la mierda, forro ${"x".repeat(250)}`.slice(0, 200);
+    const { runner } = setup((input) => ({ ok: true, decision: answerFor(input, { screen, chat_reply: reply }), durationMs: 5 }));
+    runner.receive(msg("@mar_azul", "más olas!!"));
+    const report = await runner.runRound();
+    assert.ok(report.rejected);
+    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].severity, "high");
+    assert.equal(events[0].actor, null);
+    assert.ok((events[0].excerpt || "").length <= 200);
+    assert.deepEqual(events[0].details, { round: 1, fields: ["chat_reply", "screen"], kinds: ["abuse"] });
+
+    // a pass whose reply alone is offensive: the reply is withheld and one more event is recorded
+    const pass = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Olas", chat_reply: "forro ".repeat(30).trim() }), durationMs: 5 }));
+    pass.runner.receive(msg("@vale", "algo raro que no se entiende bien, ponele"));
+    const passed = await pass.runner.runPass();
+    assert.deepEqual(passed.withheld, ["chat_reply"]);
+    const after = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(after.length, 2);
+    assert.ok(after.every((e) => (e.excerpt || "").length <= 200 && e.actor === null));
+  } finally {
+    useSecurityLog(null);
+  }
+});
+
+test("a visit name Claude wrote with an insult falls back to the handle and records one manipulation event", async () => {
+  const s = Storage.open(":memory:");
+  useSecurityLog(s.security);
+  try {
+    const { runner, sent, replies } = setup((input) => ({
+      ok: true,
+      decision: answerFor(input, { resolved: [{ id: input.messages[0].id, visit: "greet", name: "Hijo de puta" }], screen: "Visita en la playa", chat_reply: null }),
+      durationMs: 5,
+    }));
+    runner.receive(msg("@rogelio", "che, la perrita esa, puedo ir yo?"));
+    const report = await runner.runRound();
+    assert.equal(report.rejected, undefined);
+    assert.ok(!JSON.stringify(sent).includes("puta"));
+    assert.deepEqual(report.interactions?.map((i) => i.name), ["rogelio"]);
+    assert.ok(!replies.some((r) => /puta/.test(r)), "the template reply names the handle, not what Claude wrote");
+    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actor, null);
+    assert.equal(events[0].excerpt, "Hijo de puta");
+    assert.deepEqual(events[0].details, { round: 1, fields: ["interactions.name"], kinds: ["abuse"] });
+  } finally {
+    useSecurityLog(null);
+  }
 });
