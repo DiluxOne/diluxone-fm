@@ -59,7 +59,7 @@ test("a day adds up rounds, messages, filters, authors, requests, screen and vis
   assert.equal(d.skippedOff, 1);
   assert.equal(d.messages, 7 + 1 + 1);
   assert.equal(d.valid, 3 + 1 + 1);
-  assert.deepEqual(d.filteredBy, { link: 1, manipulation: 1, repeat: 1, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0, screen: 0 });
+  assert.deepEqual(d.filteredBy, { link: 1, manipulation: 1, repeat: 1, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0, screen: 0, overflow: 0 });
   // @ana wrote in two rounds and @troll was filtered: still one author each.
   assert.equal(d.authors, 7);
   assert.equal(d.greetingsShown, 1);
@@ -111,4 +111,13 @@ test("the top requests kept per day are capped", () => {
   const groups = Array.from({ length: 80 }, (_, i) => ({ request: `pedido número ${String.fromCharCode(97 + (i % 26))}${i}`, votes: 1, applied: false }));
   log.record(round({ decision: { groups } }) as any);
   assert.ok(Object.keys(log.day("2026-10-24").requests).length <= 50);
+});
+
+test("messages pushed out of a full queue count as overflow", () => {
+  const log = new UsageLog({});
+  log.record(round({ round: undefined, skipped: "brain-off", overflow: 500, decision: undefined, usage: undefined, brainMs: undefined }) as any);
+  const d = log.day("2026-10-24");
+  assert.equal(d.filteredBy.overflow, 500);
+  assert.equal(d.filtered, 3 + 500);
+  assert.equal(d.messages, 7 + 500);
 });

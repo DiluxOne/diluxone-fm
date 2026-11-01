@@ -441,3 +441,25 @@ test("a round asked as an artist's style never names the artist or a song on air
   assert.equal(report.decision?.screen, "Rock crudo en la orilla");
   assert.deepEqual(replies, ["¡Va rock, @a!"]);
 });
+
+test("a queue past QUEUE_MAX keeps the latest messages and counts the rest as overflow", async () => {
+  const runner = new RoundRunner({
+    brain: async () => ({ ok: false, errors: ["brain off: never called"], durationMs: 0 }) as BrainResult,
+    broadcast: () => {},
+    reply: () => {},
+    now: () => Date.parse("2026-10-24T20:00:00Z"),
+    policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }),
+  });
+  for (let i = 0; i < 2_500; i++) runner.receive(msg(`@viewer${i}`, i % 2 ? "más olas" : "pongan cumbia"));
+  const report = await runner.runRound();
+  assert.equal(report.skipped, "brain-off");
+  assert.ok(report.accepted.length + report.dropped.length + report.greetings.length <= 2_000);
+  assert.equal(report.overflow, 500);
+  // the oldest were pushed out
+  assert.ok(!report.accepted.some((m) => m.author === "@viewer0"));
+  assert.ok(report.accepted.some((m) => m.author === "@viewer2499"));
+  // the count starts over
+  runner.receive(msg("@late", "más olas"));
+  const after = await runner.runRound();
+  assert.equal(after.overflow, undefined);
+});
