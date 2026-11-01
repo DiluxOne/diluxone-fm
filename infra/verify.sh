@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
 #   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports)
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
@@ -72,13 +72,34 @@ check_restart() {
   done
 }
 
+# C4: nothing listens outside loopback but SSH. ss -tulnH prints "<proto> <state> <recv-q> <send-q> <local> <peer>".
+# The DHCP client's UDP 68 on the VM's interface is a client socket, not a service, and is allowed.
+check_ports() {
+  local proto local_addr rest host port open=0
+  while read -r proto _ _ _ local_addr rest; do
+    [[ -n "$local_addr" ]] || continue
+    port="${local_addr##*:}"
+    host="${local_addr%:*}"
+    host="${host#[}"
+    host="${host%]}"
+    host="${host%%%*}"
+    if [[ "$host" =~ ^127\. || "$host" == ::1 || "$host" == ::ffff:127.* ]]; then continue; fi
+    if [[ "$port" == 22 && "$proto" == tcp ]]; then continue; fi
+    if [[ "$port" == 68 && "$proto" == udp && "$local_addr" == *%* ]]; then continue; fi
+    bad "$proto $local_addr listens outside 127.0.0.1"
+    open=$((open + 1))
+  done < <(ss -tulnH)
+  if [[ "$open" == 0 ]]; then ok "ports: only 22 listens outside 127.0.0.1"; fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports)
 for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
+    ports) check_ports ;;
     *)
-      echo "verify.sh: unknown check $check (restart)" >&2
+      echo "verify.sh: unknown check $check (restart, ports)" >&2
       exit 2
       ;;
   esac

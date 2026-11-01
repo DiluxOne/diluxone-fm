@@ -255,3 +255,58 @@ test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", ()
   assert.match(text, /elapsed <= 10000/);
   assert.equal(spawnSync("bash", ["-n", fileURLToPath(new URL("../infra/verify.sh", import.meta.url))]).status, 0);
 });
+
+const read = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+
+test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio without network modules (C4)", () => {
+  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp$/);
+  const pulse = unitFile("fm-audio").keys.ExecStart[0];
+  assert.match(pulse, / -n /, "no default.pa: only the modules named here");
+  assert.match(pulse, /--disallow-module-loading/, "no module loaded after start");
+  const modules = [...pulse.matchAll(/--load=(module-[a-z-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(modules, ["module-native-protocol-unix", "module-null-sink"]);
+  assert.doesNotMatch(pulse, /tcp|rtp|http|esound|zeroconf|tunnel|native-protocol-tcp/);
+  // The scene server and the controller bind to 127.0.0.1 themselves; the units give them no host.
+  assert.match(unitFile("fm-scene").keys.ExecStart[0], /scripts\/serve-scene\.js$/);
+  assert.match(read("scripts/serve-scene.js"), /const HOST = "127\.0\.0\.1";/);
+  assert.match(unitFile("fm-round").keys.ExecStart[0], /controller\/control\.ts$/);
+  assert.match(read("controller/control.ts"), /const HOST = "127\.0\.0\.1";/);
+  assert.match(read("controller/ws.ts"), /host: "127\.0\.0\.1"/);
+  // Chromium opens no debugging port and loads the scene from loopback.
+  const chromium = unitFile("fm-browser").keys.ExecStart[0];
+  assert.doesNotMatch(chromium, /remote-debugging/);
+  assert.match(chromium, / http:\/\/127\.0\.0\.1:8080$/);
+  for (const unit of UNITS) assert.doesNotMatch(unitFile(unit).text, /0\.0\.0\.0|::\]|HOST=/, unit);
+});
+
+test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
+  const text = read("infra/create-vm.sh");
+  assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);
+  assert.equal([...text.matchAll(/nsg rule create/g)].length, 1);
+  assert.doesNotMatch(text, /vm open-port/);
+});
+
+test("verify.sh ports passes loopback and SSH, and fails anything else listening outside (C4)", (t) => {
+  const s = box(t);
+  const fine = [
+    "tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*",
+    "tcp LISTEN 0 4096 [::]:22 [::]:*",
+    "tcp LISTEN 0 511 127.0.0.1:8080 0.0.0.0:*",
+    "tcp LISTEN 0 511 127.0.0.1:8081 0.0.0.0:*",
+    "tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*",
+    "tcp LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*",
+    "udp UNCONN 0 0 127.0.0.54:53 0.0.0.0:*",
+    "udp UNCONN 0 0 10.0.0.4%eth0:68 0.0.0.0:*",
+    "udp UNCONN 0 0 [::1]:323 [::]:*",
+  ];
+  s.setState((st: any) => (st.ss = fine));
+  const r = s.run("verify.sh", ["ports"]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /^ok: ports: only 22 listens outside 127\.0\.0\.1$/m);
+  for (const open of ["tcp LISTEN 0 511 0.0.0.0:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::]:6000 [::]:*", "udp UNCONN 0 0 0.0.0.0:4713 0.0.0.0:*", "tcp LISTEN 0 511 10.0.0.4:8080 0.0.0.0:*"]) {
+    s.setState((st: any) => (st.ss = [...fine, open]));
+    const bad = s.run("verify.sh", ["ports"]);
+    assert.equal(bad.status, 1, open);
+    assert.match(bad.stdout, /^FAIL: .* listens outside 127\.0\.0\.1$/m, open);
+  }
+});

@@ -74,9 +74,10 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh restart` runs only that check.
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`) runs only that check.
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
+- **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 
 ## tunnel.sh: reaching the control center
 
