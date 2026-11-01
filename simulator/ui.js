@@ -152,7 +152,7 @@
   // for screen readers once the CSS turns its parts into blocks.
   function table(container, { columns, rows, empty = "Nada para mostrar.", onRow, page, pageSize, total, onPage, caption }) {
     container.replaceChildren();
-    // A region that may scroll sideways: reachable and scrollable by keyboard, and named.
+    // A named region, reachable by keyboard; it never scrolls sideways (below 1200px its rows stack).
     const wrap = el("div", "table-wrap");
     wrap.tabIndex = 0;
     wrap.setAttribute("role", "region");
