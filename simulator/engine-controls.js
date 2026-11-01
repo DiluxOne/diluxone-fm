@@ -64,9 +64,9 @@
     field("Tope de gasto de la medición (US$)", maxUsd),
     el("div", { className: "btn-row" }, [run]),
     status,
-    result,
   ]);
-  root.append(el("div", { className: "grid-2" }, [settings, bench]));
+  // The result spans both columns: its 8 columns do not fit in one at 1200px or wider.
+  root.append(el("div", { className: "grid-2" }, [settings, bench]), result);
 
   function renderEngine(state) {
     const e = state.engine;

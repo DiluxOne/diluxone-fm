@@ -86,6 +86,16 @@ for (const mode of ["production", "development"] as Mode[]) {
     });
     test.afterAll(async () => stack?.stop());
 
+    // Laboratorio · Música with a "Medir costos" result, run through the fake claude only: the page's button would
+    // also try the API engine with the stack's fake key.
+    async function measure(page: Page) {
+      await page.goto(`${stack.controlUrl}/#/laboratorio`);
+      await page.getByRole("tab", { name: "Música", exact: true }).click();
+      expect((await stack.post("/api/bench", { engines: ["claude-code"], tracks: 1, rounds: 1, maxUsd: 1 })).status).toBe(202);
+      await expect(page.getByRole("region", { name: "Medir costos" }).locator("tbody tr").first()).toBeVisible({ timeout: 120_000 });
+      await page.waitForTimeout(250);
+    }
+
     test("C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name", async ({ browser }) => {
       test.setTimeout(180_000);
       const context = await browser.newContext({ viewport: PHONE });
@@ -118,13 +128,7 @@ for (const mode of ["production", "development"] as Mode[]) {
         test.setTimeout(180_000);
         const context = await browser.newContext({ viewport: PHONE });
         const page = await context.newPage();
-        await page.goto(`${stack.controlUrl}/#/laboratorio`);
-        await page.getByRole("tab", { name: "Música", exact: true }).click();
-        // Through the fake claude only: the page's button would also try the API engine with the stack's fake key.
-        expect((await stack.post("/api/bench", { engines: ["claude-code"], tracks: 1, rounds: 1, maxUsd: 1 })).status).toBe(202);
-        const result = page.getByRole("region", { name: "Medir costos" });
-        await expect(result.locator("tbody tr").first()).toBeVisible({ timeout: 120_000 });
-        await page.waitForTimeout(250);
+        await measure(page);
         const seen = await page.evaluate(tableProblems, "#bench-result table.data");
         expect(seen.tables).toBe(1);
         expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
@@ -132,5 +136,25 @@ for (const mode of ["production", "development"] as Mode[]) {
         await context.close();
       });
     }
+
+    // For the pull request's "📸 Screenshots": Registros and Costos from production, Laboratorio · Música (with a
+    // "Medir costos" result) from development, each at both sizes; CI uploads them in the playwright-report artifact.
+    test("C4: screenshots of Registros, Costos and Laboratorio · Música at 390×844 and 1366×768", async ({ browser }, testInfo) => {
+      test.setTimeout(240_000);
+      for (const [label, viewport] of [["390×844", PHONE], ["1366×768", LAPTOP]] as const) {
+        const context = await browser.newContext({ viewport });
+        const page = await context.newPage();
+        const shots = mode === "production" ? PAGES.filter((p) => p.name === "Registros" || p.name === "Costos") : [{ name: "Laboratorio · Música", hash: "" }];
+        for (const p of shots) {
+          if (p.hash) await openPage(page, stack.controlUrl, p.hash);
+          else await measure(page);
+          await page.evaluate(() => window.scrollTo(0, 0));
+          expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `[${p.name} ${label}] the page scrolls sideways`).toBeLessThanOrEqual(0);
+          await testInfo.attach(`${p.name} ${label}.png`, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+        }
+        await context.close();
+      }
+      expect(testInfo.attachments.filter((a) => a.name.endsWith(".png"))).toHaveLength(mode === "production" ? 4 : 2);
+    });
   });
 }

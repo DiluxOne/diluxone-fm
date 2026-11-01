@@ -35,6 +35,7 @@
   - At 390×844, after scrolling down each table, the page never scrolls sideways and every cell lies inside the viewport and shows its column's name (`data-label`, painted by `::before`).
   - At 1366×768, with Registros' and Costos' tables scrolled past the top bar, their header stays stuck right under it.
   - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
+  - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
 
 ## The stack
 
