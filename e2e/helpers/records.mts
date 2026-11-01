@@ -1,6 +1,7 @@
 // Seeds and reads the radio's SQLite records for the retention and table-focus specs, through the store's own API
 // (controller/storage.ts), never raw SQL. Run with Node (type stripping), not inside Playwright:
 //   node e2e/helpers/records.mts seed <dataDir> <daysAgo...>
+//   node e2e/helpers/records.mts tables <dataDir> <count>  → requests we don't cover and saved review cases
 //   node e2e/helpers/records.mts inspect <dataDir>    → JSON on stdout
 import path from "node:path";
 import { Storage } from "../../controller/storage.ts";
@@ -28,6 +29,13 @@ if (command === "seed") {
     // That day's summary, with its top requests.
     const day = { ...emptyDay(argentinaDate(at)), rounds: 1, messages: 3, valid: 3, requests: { [`mas olas ${ago}`]: 3 } };
     storage.dailyStore().save(day);
+  }
+} else if (command === "tables") {
+  // Long tables for the layout specs: Pedidos sin cubrir and Configuración's saved cases.
+  for (let i = 0; i < Number(rest[0]); i++) {
+    const at = Date.now() - i * 60_000;
+    storage.recordUncovered({ at, uncovered: [{ kind: i % 2 ? "artist" : "genre", name: `pedido largo número ${i} con varias palabras`, mapped_to: "bossa", votes: i + 1, example: `poné algo ${i}` }] });
+    storage.addReview({ at, text: `un mensaje que la radio entendió mal, el número ${i}, con bastantes palabras`, understood: { intents: ["chatter"] }, expected: { intents: ["music"], music: { genre: "bossa" } } });
   }
 } else if (command === "inspect") {
   const window = { from: argentinaDate(Date.now() - 400 * DAY), to: argentinaDate(Date.now()) };

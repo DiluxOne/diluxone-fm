@@ -207,12 +207,21 @@ test("table: header, rows with nodes and nulls, clickable rows by mouse and keyb
   ui.table(box, { columns, rows: [{ name: "cumbia", votes: 3 }, { name: "reggae", votes: null }], onRow: (r) => clicked.push(r.name), caption: "Pedidos" });
   assert.equal(box.querySelector("caption").textContent, "Pedidos");
   assert.equal(box.querySelector(".table-wrap").getAttribute("aria-label"), "Pedidos");
+  // It never scrolls, so it is no Tab stop; the pager can still put focus on it.
+  assert.equal(box.querySelector(".table-wrap").tabIndex, -1);
   assert.equal(box.querySelectorAll("th").length, 3);
   assert.equal(box.querySelector("th").style.minWidth, "10em");
   const rows = box.querySelectorAll("tbody tr");
   assert.equal(rows[0].children[0].title, "cumbia");
   assert.equal(rows[1].children[1].textContent, "—");
   assert.equal(rows[0].children[2].firstChild.tagName, "B");
+  // Below 1200px each row stacks and every cell shows its column's name (data-label, painted by CSS); the
+  // elements keep their table roles, which a block layout drops in some browsers.
+  for (const row of rows) assert.deepEqual([...row.children].map((td) => td.dataset.label), ["Nombre", "Votos", "Nodo"]);
+  assert.deepEqual(
+    [box.querySelector("table"), box.querySelector("thead"), box.querySelector("tbody"), rows[0], box.querySelector("th"), rows[0].children[0]].map((e) => e.getAttribute("role")),
+    ["table", "rowgroup", "rowgroup", "row", "columnheader", "cell"],
+  );
   click(rows[0]);
   // Each clickable row's one Tab stop is a button in its first cell, named as opening the detail (C3).
   const open = rows[1].querySelector("td:first-child button.row-open");
@@ -231,6 +240,10 @@ test("table: header, rows with nodes and nulls, clickable rows by mouse and keyb
   assert.deepEqual(clicked, ["cumbia", "reggae", "cumbia"]);
   ui.table(box, { columns, rows: [{ name: "x", votes: 1 }] });
   assert.equal(box.querySelector(".row-open"), null, "without onRow, no button");
+
+  // A column without a label (actions) gets an empty one: the cell shows only its value.
+  ui.table(box, { columns: [{ label: "", value: () => "x" }], rows: [1] });
+  assert.equal(box.querySelector("td").dataset.label, "");
 
   ui.table(box, { columns, rows: [], empty: "Nada." });
   assert.equal(box.querySelector(".empty").textContent, "Nada.");
