@@ -1,7 +1,7 @@
 // The control center's door. In production it sits behind Cloudflare Tunnel + Access, and every request must
 // carry a valid Access JWT (controller/access.ts); the only exception is an emergency door for an SSH tunnel
-// (FM_ALLOW_LOCAL=1, straight from loopback, never through Cloudflare), always audited. On top of that, in both
-// modes: security headers on every answer, a body size limit, a rate limit per person, and CSRF protection for
+// (FM_ALLOW_LOCAL_UNTIL, at most 4 hours ahead; straight from loopback, never through Cloudflare), always
+// audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per person, and CSRF protection for
 // state changes (same origin only, and JSON only); in development, only our own Host (127.0.0.1 or localhost on
 // our port), against DNS rebinding. Every change is written to the admin audit with who made it.
 import type http from "node:http";
@@ -22,7 +22,7 @@ export type AdminGuardOptions = {
   mode: Mode;
   verifier?: AccessVerifier; // production; without it only the emergency door can open
   storage?: Storage;
-  allowLocal?: boolean; // FM_ALLOW_LOCAL=1
+  localUntil?: number; // the emergency door is open until then (localDoorUntil of FM_ALLOW_LOCAL_UNTIL)
   publicOrigin?: string; // FM_PUBLIC_ORIGIN, e.g. https://fm.example.com
   frameOrigins?: string[]; // where the scene's iframe comes from
   rateLimit?: { perMinute: number; changesPerMinute: number };
@@ -36,6 +36,19 @@ const MAX_BODY = 64 * 1024;
 const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
 const WINDOW_MS = 60_000;
+export const LOCAL_DOOR_MAX_MS = 4 * 3_600_000; // the emergency door opens for 4 hours at most
+
+// FM_ALLOW_LOCAL_UNTIL (an ISO time) as the emergency door's closing time in ms: only a time in the future and at
+// most 4 hours ahead opens it; anything else (missing, unparsable, past, too far) keeps it closed, and `why`
+// hears the reason when a value was given.
+export function localDoorUntil(value: string | undefined, now: number, why: (reason: string) => void = () => {}): number | null {
+  if (!value) return null;
+  const until = Date.parse(value);
+  if (!Number.isFinite(until)) return why("FM_ALLOW_LOCAL_UNTIL is not an ISO time"), null;
+  if (until <= now) return why("FM_ALLOW_LOCAL_UNTIL is in the past"), null;
+  if (until - now > LOCAL_DOOR_MAX_MS) return why("FM_ALLOW_LOCAL_UNTIL is more than 4 hours ahead"), null;
+  return until;
+}
 
 export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   const now = o.now || Date.now;
@@ -110,7 +123,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
 
     // The emergency door: an SSH tunnel to loopback, with no sign of having come through Cloudflare.
     const throughCloudflare = Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"]);
-    if (o.allowLocal && LOOPBACK.has(remote) && !throughCloudflare) {
+    if (o.localUntil !== undefined && now() < o.localUntil && LOOPBACK.has(remote) && !throughCloudflare) {
       const who = { actor: "local", ip: remote, local: true };
       if (now() - lastLocal > LOCAL_LOG_MS) {
         lastLocal = now();

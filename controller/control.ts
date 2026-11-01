@@ -6,7 +6,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
-import { createAdminGuard } from "./admin-guard.ts";
+import { createAdminGuard, localDoorUntil } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
@@ -88,15 +88,17 @@ for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (ori
 const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
-// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.
+// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
 if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
+if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
 const guard = createAdminGuard({
   mode,
   verifier: team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
   storage,
-  allowLocal: env.FM_ALLOW_LOCAL === "1",
+  localUntil: localUntil ?? undefined,
   publicOrigin: env.FM_PUBLIC_ORIGIN,
   frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
 });

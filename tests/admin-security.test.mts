@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
 import { createAccessVerifier } from "../controller/access.ts";
-import { createAdminGuard } from "../controller/admin-guard.ts";
+import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
@@ -70,7 +70,7 @@ test("a service token's common_name is the identity when there is no email", asy
 });
 
 // A production control server with the guard, a real controller and in-memory storage.
-async function production(o: { allowLocal?: boolean; rate?: number } = {}) {
+async function production(o: { localUntil?: number | null; rate?: number; now?: () => number } = {}) {
   const wsPort = 0; // ephemeral ports: nothing to clash with other test files or the previous server
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
@@ -78,8 +78,8 @@ async function production(o: { allowLocal?: boolean; rate?: number } = {}) {
   const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
   const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: certsFetch().fetch, now: () => NOW });
   const guard = createAdminGuard({
-    mode: "production", verifier, storage, allowLocal: o.allowLocal ?? false, publicOrigin: "https://fm.example.com",
-    rateLimit: { perMinute: o.rate ?? 600, changesPerMinute: o.rate ?? 60 }, now: () => NOW,
+    mode: "production", verifier, storage, localUntil: o.localUntil ?? undefined, publicOrigin: "https://fm.example.com",
+    rateLimit: { perMinute: o.rate ?? 600, changesPerMinute: o.rate ?? 60 }, now: o.now ?? (() => NOW),
   });
   const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), storage, guard });
   await new Promise((r) => control.server.once("listening", r));
@@ -190,14 +190,16 @@ test("security headers on every answer, size limits and a rate limit", async () 
   }
 });
 
-test("emergency local access: only with FM_ALLOW_LOCAL, only straight from loopback, always audited", async () => {
-  const closed = await production({ allowLocal: false });
+const HOUR = 3_600_000;
+
+test("emergency local access: only while the door is open, only straight from loopback, always audited", async () => {
+  const closed = await production();
   try {
     assert.equal((await closed.request("GET", "/api/config")).status, 403);
   } finally {
     closed.close();
   }
-  const open = await production({ allowLocal: true });
+  const open = await production({ localUntil: NOW + HOUR });
   try {
     assert.equal((await open.request("GET", "/api/config")).status, 200);
     // Through the tunnel (Cloudflare headers present) the local door does not apply.
@@ -208,6 +210,44 @@ test("emergency local access: only with FM_ALLOW_LOCAL, only straight from loopb
     assert.equal(open.storage.security.page({ type: "local_access" }, NOW).total, 1);
   } finally {
     open.close();
+  }
+});
+
+test("C3: FM_ALLOW_LOCAL_UNTIL in the past, or more than 4 hours ahead, keeps the door closed", async () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const reasons: string[] = [];
+  const why = (r: string) => reasons.push(r);
+  assert.equal(localDoorUntil(iso(NOW - 60_000), NOW, why), null);
+  assert.equal(localDoorUntil(iso(NOW + 4 * HOUR + 60_000), NOW, why), null);
+  assert.equal(localDoorUntil("mañana", NOW, why), null);
+  assert.equal(localDoorUntil("", NOW, why), null);
+  assert.equal(localDoorUntil(undefined, NOW, why), null);
+  assert.equal(reasons.length, 3, "a value given but refused says why; none says nothing");
+  assert.match(reasons[0], /past/);
+  assert.match(reasons[1], /4 hours/);
+  assert.equal(localDoorUntil(iso(NOW + 4 * HOUR), NOW), NOW + 4 * HOUR);
+  assert.equal(localDoorUntil("2026-10-24T22:00:00-03:00", NOW), NOW + HOUR);
+
+  for (const value of [iso(NOW - 60_000), iso(NOW + 4 * HOUR + 60_000)]) {
+    const p = await production({ localUntil: localDoorUntil(value, NOW) });
+    try {
+      assert.equal((await p.request("GET", "/api/config")).status, 403, value);
+      assert.equal((await p.request("POST", "/api/round-now", { "content-type": "application/json" }, "{}")).status, 403, value);
+      assert.equal(p.storage.auditPage({ action: "round.now" }, NOW).total, 0);
+    } finally {
+      p.close();
+    }
+  }
+
+  // A door open at start closes by itself once the clock passes its time, with no restart.
+  let clock = NOW;
+  const p = await production({ localUntil: NOW + HOUR, now: () => clock });
+  try {
+    assert.equal((await p.request("GET", "/api/config")).status, 200);
+    clock = NOW + HOUR;
+    assert.equal((await p.request("GET", "/api/config")).status, 403);
+  } finally {
+    p.close();
   }
 });
 

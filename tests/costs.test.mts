@@ -221,7 +221,7 @@ async function server(mode: "production" | "development") {
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({});
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode, settings, storage });
-  const guard = createAdminGuard({ mode, storage, allowLocal: true });
+  const guard = createAdminGuard({ mode, storage, localUntil: Date.now() + 3_600_000 });
   const env = { ANTHROPIC_API_KEY: "sk-ant-x" };
   let engine = engineDefaults({}, mode);
   const access = mode === "development" ? { get: () => engine, set: (next: EngineSettings) => (engine = next) } : { get: () => engine };
