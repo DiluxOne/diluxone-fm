@@ -27,7 +27,7 @@ export type Decision = {
 
 // `style`: the artist profile (id) the round's new music was asked as; its texts never name it, by any word.
 export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[]; style?: string };
-// withheld: fields taken out of an otherwise good decision (a chat reply that named an artist).
+// withheld: fields taken out of an otherwise good decision (a chat reply that named an artist or was offensive).
 export type Validation = { ok: true; decision: Decision; withheld?: string[] } | { ok: false; errors: string[] };
 
 export const BPM_STEP_MAX = 8;
@@ -119,10 +119,12 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   const wavesStep = Math.abs(decision.scene.waves - context.scene.waves);
   if (wavesStep > WAVES_STEP_MAX + 1e-9) errors.push(`waves: moved ${wavesStep.toFixed(2)}, at most ${WAVES_STEP_MAX}`);
 
-  // A reply that names an artist or one of their songs is withheld; the changes still go on air.
+  // A reply that names an artist or one of their songs, or has an insult, a threat, harm or sexual content, is
+  // withheld; the changes still go on air.
   const withheld: string[] = [];
   const namesStyle = (text: string) => (context.style && namesProfile(context.style, text) ? context.style : null);
-  if (decision.chat_reply && (genres.namesArtist(decision.chat_reply) || artistNamedIn(decision.chat_reply) || namesStyle(decision.chat_reply))) {
+  const reply = decision.chat_reply;
+  if (reply && (offenseOf(reply) || genres.namesArtist(reply) || artistNamedIn(reply) || namesStyle(reply))) {
     decision.chat_reply = null;
     withheld.push("chat_reply");
   }

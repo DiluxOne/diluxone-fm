@@ -95,7 +95,7 @@ export type RoundReport = {
   usage?: Usage;
   normalized?: string[]; // what the api engine trimmed to the schema's limits, and a replaced reply
   replyDropped?: ReplyProblem; // Claude's reply was promotion or quoted a viewer: the template went out instead
-  withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist)
+  withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist or was offensive)
   decideMs?: number; // the counting part of the round (controller/decide.ts)
   decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
   fallback?: boolean; // the brain failed, was late or wrote something invalid: the template reply went out
@@ -353,7 +353,7 @@ export class RoundRunner extends EventEmitter {
     const decision = check.decision;
     // Validation starts a new genre at its typical bpm: one asked as an artist's style keeps that style's tempo.
     decision.music.bpm = inStyle(decision.music.bpm, outcome.style, decision.music.genre);
-    // A reply that named an artist goes out as the template instead.
+    // A reply that named an artist or was offensive goes out as the template instead.
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
     // A reply that would read as spam in YouTube's chat (promotion, a call to subscribe, a viewer's message quoted

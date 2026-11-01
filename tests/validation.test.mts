@@ -103,3 +103,14 @@ test("C1: an insult, a threat, harm or sexual content on screen or in a title re
   // Rioplatense banter and shells on the beach are not insults
   assert.equal(validateDecision({ ...decision(), screen: "Juntando conchas, boludo" }, context).ok, true);
 });
+
+test("C2: a chat reply with an insult is withheld; the rest of the decision stands", () => {
+  const r = validateDecision({ ...decision(), chat_reply: "andate a la mierda, forro" }, context);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.decision.chat_reply, null);
+  assert.deepEqual(r.withheld, ["chat_reply"]);
+  assert.deepEqual(r.decision.scene, decision().scene);
+  assert.equal(r.decision.screen, decision().screen);
+  assert.equal(r.decision.track_title, decision().track_title);
+});

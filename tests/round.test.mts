@@ -454,3 +454,15 @@ test("C1: a screen with an insult is rejected and the round applies the template
   assert.notEqual(report.decision?.screen, "Son todos unos hijos de puta");
   assert.deepEqual(replies, ["¡Va más olas!"]);
 });
+
+test("C2: a reply with an insult is replaced by the template; the scene changes stand", async () => {
+  const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Olas grandes en Mar de Ajó", chat_reply: "andate a la mierda, forro" }), durationMs: 5 }));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  const report = await runner.runRound();
+  assert.equal(report.rejected, undefined);
+  assert.ok(report.fallback);
+  assert.deepEqual(report.withheld, ["chat_reply"]);
+  assert.deepEqual(replies, ["¡Va más olas!"]);
+  assert.equal(runner.scene.waves, 0.8);
+  assert.equal((sent.filter((m) => m.type === "round").at(-1) as any).screen, "Olas grandes en Mar de Ajó");
+});
