@@ -3417,14 +3417,14 @@
     },
     {
       "file": "vibes/F2.ogg",
-      "sha256": "30dda4774430d0ab441623f5469d25a5ba6f5705c8f7adc3d133f69edbd2702d",
-      "bytes": 3352,
+      "sha256": "5bcf464ee78f536bc9754b7df7ad391a3662adadfc8d485c13c51f9fcf0844ed",
+      "bytes": 30926,
       "license": "CC0-1.0",
       "author": "Versilian Studios (Sam Gossner and contributors)",
       "source": {
         "library": "Versilian Community Sample Library (VCSL)",
-        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_F2_v1_rr1_Main.wav",
-        "sha256": "df5cfcc72af80fac2191300d09922474c4ac25c5cbc43ff387953d607f7c1320"
+        "url": "https://github.com/sgossner/VCSL/blob/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e/Idiophones/Struck%20Idiophones/Vibraphone/Soft%20Mallets/Vibes_soft_F2_v2_rr1_Main.wav",
+        "sha256": "14c3f7a2492f6a87aecd6463611bbbbfe2094383bfa267a2df67f94766e00df5"
       },
       "processing": "trimmed to 3.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
