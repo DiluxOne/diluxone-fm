@@ -373,6 +373,18 @@
     select(all.find((t) => t.id === saved) || all[0]);
   }
 
+  // ---- focus inside a scene frame ---------------------------------------------------------------------------
+  // While focus is in a scene frame's document the frame does not match :focus here (the page only gets a blur),
+  // so its box is marked and styles.css draws the focus ring on it.
+  function markFrameFocus() {
+    const f = document.activeElement;
+    const inFrame = Boolean(f && f.tagName === "IFRAME");
+    for (const box of document.querySelectorAll(".video")) box.classList.toggle("frame-focus", inFrame && box.contains(f));
+  }
+  window.addEventListener("blur", () => setTimeout(markFrameFocus));
+  window.addEventListener("focus", markFrameFocus);
+  document.addEventListener("focusin", markFrameFocus);
+
   window.FMUI = {
     TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
