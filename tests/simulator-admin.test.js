@@ -592,6 +592,23 @@ test("Monitor: with the read-aloud toggle off the chat list is not a live region
   assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
 });
 
+test("Monitor: the read-aloud toggle turned on makes the chat list polite and shows pressed; off again, it is not (C3)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  p.click(speak);
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  assert.equal(speak.getAttribute("aria-pressed"), "true");
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.reset();
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").getAttribute("aria-live"), "polite");
+  p.click(speak);
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
 test("Monitor: without a scene to show the page says so; unknown pages are harmless", async () => {
   const p = await open();
   p.app.sceneUrl = () => null;
