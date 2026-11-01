@@ -75,7 +75,11 @@ check_restart() {
 # C4: nothing listens outside loopback but SSH. ss -tulnH prints "<proto> <state> <recv-q> <send-q> <local> <peer>".
 # The DHCP client's UDP 68 on the VM's interface is a client socket, not a service, and is allowed.
 check_ports() {
-  local proto local_addr rest host port open=0
+  local proto local_addr rest host port open=0 listening
+  if ! listening="$(ss -tulnH)"; then
+    bad "ports: ss -tulnH failed, could not check"
+    return
+  fi
   while read -r proto _ _ _ local_addr rest; do
     [[ -n "$local_addr" ]] || continue
     port="${local_addr##*:}"
@@ -88,7 +92,7 @@ check_ports() {
     if [[ "$port" == 68 && "$proto" == udp && "$local_addr" == *%* ]]; then continue; fi
     bad "$proto $local_addr listens outside 127.0.0.1"
     open=$((open + 1))
-  done < <(ss -tulnH)
+  done <<<"$listening"
   if [[ "$open" == 0 ]]; then ok "ports: only 22 listens outside 127.0.0.1"; fi
 }
 

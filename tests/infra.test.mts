@@ -104,6 +104,19 @@ test("create-vm.sh with a new IP moves the rule's source, and removes any other 
   assert.match(r.stdout, /\nchanged: 2\n$/);
 });
 
+test("create-vm.sh stops when az fails for any reason but not found, and never creates on that error (C1)", (t) => {
+  const s = box(t);
+  const env = sshKey(s);
+  assert.equal(s.run("create-vm.sh", [IP], { env }).status, 0);
+  for (const broken of ["az group show", "az network nsg show", "az network nsg rule show", "az network nsg rule list", "az vm show"]) {
+    s.setState((st: any) => (st.fail = [broken]));
+    s.reset();
+    const r = s.run("create-vm.sh", [IP], { env });
+    assert.notEqual(r.status, 0, broken);
+    assert.deepEqual(azCreates(s.calls()), [], broken);
+  }
+});
+
 test("infra/README.md lists the manual check of the NSG rules (C1)", () => {
   const text = fs.readFileSync(new URL("../infra/README.md", import.meta.url), "utf8");
   assert.match(text, /az network nsg rule list/);
@@ -188,6 +201,62 @@ test("provision.sh redeploys a new commit: checkout, npm ci and a restart of the
   for (const unit of UNITS) assert.ok(calls.includes(`systemctl restart ${unit}`), unit);
   assert.ok(!calls.includes("systemctl daemon-reload"));
   assert.match(r.stdout, /\nchanged: 8\n$/);
+});
+
+test("provision.sh after a redeploy that failed midway still restarts every service on the next run (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  s.setState((st: any) => {
+    st.remote.main = "2222222222222222222222222222222222222222";
+    st.fail = ["systemctl restart fm-browser"];
+  });
+  assert.notEqual(s.run("provision.sh").status, 0);
+  // npm ci went through, so its stamp is at the new commit: the restart must not depend on it.
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!s.calls().some((c) => c.startsWith("npm ci")));
+  for (const unit of UNITS) assert.ok(s.calls().includes(`systemctl restart ${unit}`), unit);
+  s.reset();
+  assert.match(s.run("provision.sh").stdout, /\nchanged: 0\n$/);
+});
+
+test("provision.sh reloads systemd on the next run when the reload after a unit change failed (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  // The VM runs an older fm-round unit, deployed as such; the repo's differs.
+  const old = "[Service]\nExecStart=/bin/old\n";
+  fs.writeFileSync(path.join(s.root, "etc/systemd/system/fm-round.service"), old);
+  const deployed = path.join(s.root, "opt/diluxone/.fm-deployed");
+  const sha = createHash("sha256").update(old).digest("hex");
+  fs.writeFileSync(deployed, fs.readFileSync(deployed, "utf8").replace(/^fm-round .*$/m, `fm-round ${sha}`));
+  s.setState((st: any) => (st.fail = ["systemctl daemon-reload"]));
+  assert.notEqual(s.run("provision.sh").status, 0);
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  assert.ok(calls.includes("systemctl daemon-reload"));
+  assert.deepEqual(calls.filter((c) => c.startsWith("systemctl restart ")), ["systemctl restart fm-round"]);
+});
+
+test("provision.sh takes back a file it could not apply, so the next run applies it (C2)", (t) => {
+  const s = box(t);
+  s.setState((st: any) => (st.fail = ["apparmor_parser", "systemctl restart systemd-journald"]));
+  const failed = s.run("provision.sh");
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /taken back/);
+  assert.ok(!fs.existsSync(path.join(s.root, "etc/systemd/journald.conf.d/diluxone.conf")));
+  s.setState((st: any) => (st.fail = ["apparmor_parser"]));
+  assert.notEqual(s.run("provision.sh").status, 0);
+  assert.ok(!fs.existsSync(path.join(s.root, "etc/apparmor.d/diluxone-chromium")));
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  assert.equal(s.run("provision.sh").status, 0);
+  assert.ok(s.calls().some((c) => c.startsWith("apparmor_parser -r ")));
+  assert.ok(fs.existsSync(path.join(s.root, "etc/apparmor.d/diluxone-chromium")));
 });
 
 test("provision.sh refuses a ref that is not a git ref, and to run without root on the VM (C2)", (t) => {
@@ -309,6 +378,12 @@ test("verify.sh ports passes loopback and SSH, and fails anything else listening
     assert.equal(bad.status, 1, open);
     assert.match(bad.stdout, /^FAIL: .* listens outside 127\.0\.0\.1$/m, open);
   }
+  // ss itself failing is a failed check, never "ok".
+  s.setState((st: any) => ((st.ss = fine), (st.fail = ["ss"])));
+  const broken = s.run("verify.sh", ["ports"]);
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /^FAIL: ports: ss -tulnH failed, could not check$/m);
+  assert.doesNotMatch(broken.stdout, /^ok: ports/m);
 });
 
 const SECRETS = "etc/diluxone/secrets.env";

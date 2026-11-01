@@ -45,7 +45,9 @@ It does only what is missing or different:
 4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
 5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
 6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
-7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed.
+7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit and each unit's checksum) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
+
+A file that must be applied (the journald drop-in, the AppArmor profile) is taken back when applying it fails, so the next run writes and applies it again.
 
 The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
 

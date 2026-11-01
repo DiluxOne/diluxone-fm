@@ -21,9 +21,9 @@ main() {
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+  DEPLOYED=/opt/diluxone/.fm-deployed
   CHANGED=0
-  CODE_MOVED=0
-  CHANGED_UNITS=()
+  WANT=
 
   [[ -n "$R" || "$EUID" -eq 0 ]] || fail "run it as root (sudo bash -s < infra/provision.sh)"
   [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || fail "not a git ref: $REF"
@@ -86,6 +86,17 @@ install_file() {
   fix_perms "$path" "$mode" "$owner"
 }
 
+# Applies a file just written (INSTALLED=1). When that fails the file is taken back, so the next run writes it
+# and applies it again instead of finding it in place and skipping it.
+apply_or_undo() {
+  local path="$1"
+  shift
+  if ! "$@"; then
+    rm -f "$R$path"
+    fail "$* failed: $path taken back, run provision.sh again"
+  fi
+}
+
 # A file's content from a string.
 install_text() {
   local text="$1" tmp
@@ -100,7 +111,7 @@ install_text() {
 journald() {
   install_text $'[Journal]\nMaxRetentionSec=30day\nSystemMaxUse=1G' /etc/systemd/journald.conf.d/diluxone.conf 644 root:root
   if [[ "$INSTALLED" == 1 ]]; then
-    systemctl restart systemd-journald
+    apply_or_undo /etc/systemd/journald.conf.d/diluxone.conf systemctl restart systemd-journald
     echo "journald: restarted"
   fi
 }
@@ -184,8 +195,8 @@ repo() {
     changed "$APP: cloned"
   fi
   git -C "$R$APP" fetch --quiet origin "$REF" </dev/null
-  local want
-  want="$(git -C "$R$APP" rev-parse FETCH_HEAD)"
+  WANT="$(git -C "$R$APP" rev-parse FETCH_HEAD)"
+  local want="$WANT"
   if [[ "$(git -C "$R$APP" rev-parse HEAD)" != "$want" ]]; then
     git -C "$R$APP" checkout --quiet --force --detach "$want" </dev/null
     changed "$APP: at $REF ($want)"
@@ -194,7 +205,6 @@ repo() {
   if [[ "$(cat "$stamp" 2>/dev/null || true)" != "$want" ]]; then
     (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null && npm rebuild better-sqlite3 </dev/null)
     printf '%s\n' "$want" > "$stamp"
-    CODE_MOVED=1
     changed "$APP: npm ci at $want"
   fi
 }
@@ -228,20 +238,40 @@ chromium() {
     '  include if exists <local/diluxone-chromium>' \
     '}')" /etc/apparmor.d/diluxone-chromium 644 root:root
   if [[ "$INSTALLED" == 1 ]]; then
-    apparmor_parser -r "$R/etc/apparmor.d/diluxone-chromium"
+    apply_or_undo /etc/apparmor.d/diluxone-chromium apparmor_parser -r "$R/etc/apparmor.d/diluxone-chromium"
     echo "apparmor: diluxone-chromium loaded"
   fi
 }
 
-# The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
-# when their unit or the code changed.
-units() {
+# The deployed state: the commit and each installed unit's checksum, one "<name> <value>" line each. It is written
+# only after systemd reloaded and every service runs it, so a run that fails in between leaves the old one and the
+# next run reloads and restarts again.
+deployed_state() {
   local unit
+  printf 'commit %s\n' "$WANT"
+  for unit in "${UNITS[@]}"; do
+    printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
+  done
+}
+
+# The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
+# when their unit or the code changed since the last deploy that went through.
+units() {
+  local unit now before
   for unit in "${UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
-    if [[ "$INSTALLED" == 1 ]]; then CHANGED_UNITS+=("$unit"); fi
   done
-  if [[ ${#CHANGED_UNITS[@]} -gt 0 ]]; then
+  now="$(deployed_state)"
+  before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
+  local commit_moved=0 reload=0 moved=()
+  [[ "$(grep '^commit ' <<<"$before" || true)" == "commit $WANT" ]] || commit_moved=1
+  for unit in "${UNITS[@]}"; do
+    if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
+      moved+=("$unit")
+      reload=1
+    fi
+  done
+  if [[ "$reload" == 1 ]]; then
     systemctl daemon-reload
     echo "systemd: reloaded"
   fi
@@ -249,13 +279,16 @@ units() {
     if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
       systemctl enable --now --quiet "$unit"
       changed "$unit: enabled and started"
-    elif [[ "$CODE_MOVED" == 1 || " ${CHANGED_UNITS[*]} " == *" $unit "* ]]; then
+    elif [[ "$commit_moved" == 1 || " ${moved[*]} " == *" $unit "* ]]; then
       systemctl restart "$unit"
       changed "$unit: restarted"
     else
       echo "$unit: running"
     fi
   done
+  if [[ "$now" != "$before" ]]; then
+    (umask 022 && printf '%s\n' "$now" >"$R$DEPLOYED")
+  fi
 }
 
 main "$@"

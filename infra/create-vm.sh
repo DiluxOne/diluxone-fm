@@ -32,8 +32,15 @@ for octet in "${BASH_REMATCH[@]:1}"; do
 done
 [[ -f "$KEY" ]] || fail "no SSH public key at $KEY (set FM_SSH_KEY)"
 
+# Whether a resource exists: only az's "not found" means missing; any other error (login, network, throttling) stops
+# the script, so it never creates or deletes on a guess.
 exists() {
-  az "$@" --output none >/dev/null 2>&1
+  local err
+  if err="$(az "$@" --output none 2>&1 >/dev/null)"; then return 0; fi
+  if [[ "$err" == *NotFound* || "$err" == *"was not found"* || "$err" == *"could not be found"* ]]; then
+    return 1
+  fi
+  fail "az $* failed: $err"
 }
 
 created() {
@@ -67,7 +74,10 @@ else
   created "NSG $NSG"
 fi
 
-source_now="$(az network nsg rule show -g "$RG" --nsg-name "$NSG" -n "$RULE" --query sourceAddressPrefix --output tsv 2>/dev/null || true)"
+source_now=
+if exists network nsg rule show -g "$RG" --nsg-name "$NSG" -n "$RULE"; then
+  source_now="$(az network nsg rule show -g "$RG" --nsg-name "$NSG" -n "$RULE" --query sourceAddressPrefix --output tsv)"
+fi
 if [[ -z "$source_now" ]]; then
   az network nsg rule create -g "$RG" --nsg-name "$NSG" -n "$RULE" \
     --priority 100 --direction Inbound --access Allow --protocol Tcp \
@@ -81,12 +91,14 @@ elif [[ "$source_now" != "$IP" ]]; then
 else
   echo "NSG rule $RULE: TCP 22 from $IP"
 fi
+# Read whole first: a failing list stops the script instead of looking like an NSG with no other rule.
+inbound="$(az network nsg rule list -g "$RG" --nsg-name "$NSG" --query "[?direction=='Inbound'].name" --output tsv)"
 while read -r other; do
   [[ -n "$other" && "$other" != "$RULE" ]] || continue
   az network nsg rule delete -g "$RG" --nsg-name "$NSG" -n "$other" --output none
   echo "NSG rule $other: deleted (only $RULE may let anything in)"
   CHANGED=$((CHANGED + 1))
-done < <(az network nsg rule list -g "$RG" --nsg-name "$NSG" --query "[?direction=='Inbound'].name" --output tsv)
+done <<<"$inbound"
 
 if exists vm show -g "$RG" -n "$VM"; then
   echo "VM $VM: exists"

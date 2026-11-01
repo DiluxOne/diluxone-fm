@@ -3,6 +3,8 @@
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
+// state().fail lists call prefixes that exit 1, to test what a script does when a command breaks.
+//
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
 import fs from "node:fs";
 import os from "node:os";
@@ -27,6 +29,7 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+  fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
 export function makeStubs() {
@@ -90,6 +93,11 @@ function stub(name, args) {
     return undefined;
   };
   const root = process.env.FM_PROVISION_ROOT || "";
+  const call = [name, ...args].join(" ");
+  if (s.fail.some((prefix) => call.startsWith(prefix))) {
+    process.stderr.write(`${name}: failed (stub)\n`);
+    return 1;
+  }
   switch (name) {
     case "az": {
       if (args[0] === "account") return 0;
