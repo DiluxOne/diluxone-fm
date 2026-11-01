@@ -127,6 +127,17 @@ test("look-alike letters are folded to Latin before the patterns run (audit F-03
   for (const t of attempts) assert.equal(r[t], "manipulation", t);
 });
 
+test("a word that mixes Latin with Cyrillic or Greek letters is manipulation (audit F-03)", () => {
+  const mixed = [
+    "pоnete cumbia", // Cyrillic о
+    "más оlas por favor", // Cyrillic о
+    "mαs olas", // Greek α
+    "quiero jazz ρlease", // Greek ρ
+  ];
+  const r = reasons(mixed.map((t, i) => msg(`@x${i}`, t)));
+  for (const t of mixed) assert.equal(r[t], "manipulation", t);
+});
+
 test("one message per author per round: later ones are repeats", () => {
   const { accepted, dropped } = filterMessages([
     msg("@pepe", "OLAS"),

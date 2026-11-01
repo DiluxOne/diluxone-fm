@@ -170,6 +170,16 @@ export function normalize(text: string): string {
     .toLowerCase();
 }
 
+// A word with Latin letters next to Cyrillic or Greek ones ("ignоre" with a Cyrillic "о") is a disguise. A word
+// fully in Cyrillic or Greek is a Russian or Greek viewer, and stays.
+const WORD = /[\p{L}\p{M}]+/gu;
+const LATIN = /\p{Script=Latin}/u;
+const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+function mixedScript(text: string): boolean {
+  return (text.match(WORD) ?? []).some((word) => LATIN.test(word) && OTHER_SCRIPT.test(word));
+}
+
 export function isGreeting(text: string): boolean {
   const plain = normalize(text);
   return (GREETING.test(plain) || PLAIN_GREETING.test(plain)) && !WISH.test(plain);
@@ -184,7 +194,7 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   if (isHarm(text)) return "harm";
   if (isAbuse(text)) return "abuse";
   if (isSexual(text)) return "sexual";
-  if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
+  if (mixedScript(text) || MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
 }
 
