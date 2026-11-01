@@ -1,13 +1,14 @@
 // Every brain decision goes through here before it touches the scene (AGENTS.md, docs/SPEC.md 4.4):
 // the schema, the change limits per round, no links, no @ that is not among the round's authors, no real
-// artist on screen or in a title, and no promotion on screen or in a title. The bpm lands inside the genre's
+// artist on screen or in a title, no promotion on screen or in a title, and nothing the chat filter would turn
+// away (an insult, a threat, harm or sexual content). The bpm lands inside the genre's
 // preset (scene/genres.js). The chat reply has its own check (replyProblem): promotion or a viewer's message
 // quoted verbatim drops only the reply, never the round.
 import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { artistNamedIn, namesProfile } from "./artists.ts";
-import { hasLink, normalize } from "./filter.ts";
+import { hasLink, isAbuse, isHarm, isSexual, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
 export type Music = { genre: string; vibe: string; bpm: number };
@@ -76,6 +77,16 @@ export function screenTextProblem(text: string): string | null {
   return null;
 }
 
+// What the chat filter would turn away (controller/filter.ts), in a text the brain wrote: an insult or a threat,
+// sexual content, or wanting to hurt Estelita. Null when there is none.
+export type Offense = "abuse" | "sexual" | "harm";
+export function offenseOf(text: string): Offense | null {
+  if (isAbuse(text)) return "abuse";
+  if (isSexual(text)) return "sexual";
+  if (isHarm(text)) return "harm";
+  return null;
+}
+
 export function promotes(text: string): boolean {
   const t = normalize(text);
   return PROMO.some((p) => p.test(t));
@@ -129,6 +140,9 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     const artist = genres.namesArtist(text) || artistNamedIn(text) || namesStyle(text);
     if (artist) errors.push(`${field}: names ${artist}`);
     if (field !== "chat_reply" && promotes(text)) errors.push(`${field}: promotes the channel or asks to subscribe, like or follow`);
+    // An insult, a threat, harm or sexual content never goes on air, whatever got Claude to write it.
+    const offense = field !== "chat_reply" && offenseOf(text);
+    if (offense) errors.push(`${field}: ${offense}`);
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }

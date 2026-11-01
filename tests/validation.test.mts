@@ -87,3 +87,19 @@ test("a real artist never goes on screen or in a title; the chat reply may answe
   assert.equal(validateDecision({ ...decision(), track_title: "Como Soda Stereo" }, context).ok, false);
   assert.equal(validateDecision({ ...decision(), chat_reply: "No pasamos temas de Gilda, pero va una cumbia nuestra" }, context).ok, true);
 });
+
+test("C1: an insult, a threat, harm or sexual content on screen or in a title rejects the decision", () => {
+  const bad = [
+    ["screen", "Son todos unos hijos de puta", "abuse"],
+    ["screen", "te voy a matar", "abuse"],
+    ["track_title", "Desnuda en la playa", "sexual"],
+    ["track_title", "Patearla a Estelita", "harm"],
+  ] as const;
+  for (const [field, text, kind] of bad) {
+    const r = validateDecision({ ...decision(), [field]: text }, context);
+    assert.equal(r.ok, false, text);
+    if (!r.ok) assert.ok(r.errors.includes(`${field}: ${kind}`), `${text}: ${r.errors.join("; ")}`);
+  }
+  // Rioplatense banter and shells on the beach are not insults
+  assert.equal(validateDecision({ ...decision(), screen: "Juntando conchas, boludo" }, context).ok, true);
+});

@@ -441,3 +441,16 @@ test("a round asked as an artist's style never names the artist or a song on air
   assert.equal(report.decision?.screen, "Rock crudo en la orilla");
   assert.deepEqual(replies, ["¡Va rock, @a!"]);
 });
+
+test("C1: a screen with an insult is rejected and the round applies the template decision", async () => {
+  const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Son todos unos hijos de puta" }), durationMs: 5 }));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  const report = await runner.runRound();
+  assert.ok(report.rejected);
+  assert.ok(report.fallback);
+  assert.ok(report.errors?.includes("screen: abuse"));
+  assert.equal(runner.scene.waves, 0.8);
+  assert.ok(!sent.some((m) => m.type === "round" && /puta/.test(String(m.screen))));
+  assert.notEqual(report.decision?.screen, "Son todos unos hijos de puta");
+  assert.deepEqual(replies, ["¡Va más olas!"]);
+});
