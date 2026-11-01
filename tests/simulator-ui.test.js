@@ -325,3 +325,22 @@ test("tabs without storage still work", () => {
   ui.tabs(list, "demo");
   assert.equal(panels[0].hidden, false);
 });
+
+test("scene frame focus: the box is marked while the page's focus is in its frame, and unmarked when it leaves", () => {
+  const { window, document, timers } = page();
+  document.body.insertAdjacentHTML("beforeend", '<div class="video" id="v1"><iframe id="f1"></iframe></div><div class="video" id="v2"></div><button id="b">b</button>');
+  const marked = () => [...document.querySelectorAll(".video")].filter((b) => b.classList.contains("frame-focus")).map((b) => b.id);
+  document.getElementById("f1").focus();
+  window.dispatchEvent(new window.Event("blur"));
+  timers.tick(0);
+  assert.deepEqual(marked(), ["v1"]);
+  document.getElementById("b").focus();
+  assert.deepEqual(marked(), []);
+  document.getElementById("f1").focus();
+  window.dispatchEvent(new window.Event("blur"));
+  timers.tick(0);
+  window.dispatchEvent(new window.Event("focus"));
+  document.getElementById("b").focus();
+  window.dispatchEvent(new window.Event("focus"));
+  assert.deepEqual(marked(), []);
+});
