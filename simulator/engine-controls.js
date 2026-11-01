@@ -46,7 +46,7 @@
   const maxUsd = el("input", { type: "number", id: "bench-max", min: 0.1, max: 5, step: 0.1, value: 1 });
   const run = el("button", { type: "button", className: "btn", textContent: "Medir costos" });
   const status = el("p", { className: "muted", id: "bench-status", textContent: "Hace llamadas reales con los dos motores y proyecta el costo por hora y por mes." });
-  const table = el("div", { className: "table-box", id: "bench-result" });
+  const result = el("div", { className: "table-box", id: "bench-result" });
   run.addEventListener("click", () => {
     run.disabled = true;
     status.textContent = "Midiendo… (compone temas y corre rondas reales; puede tardar unos minutos)";
@@ -64,7 +64,7 @@
     field("Tope de gasto de la medición (US$)", maxUsd),
     el("div", { className: "btn-row" }, [run]),
     status,
-    table,
+    result,
   ]);
   root.append(el("div", { className: "grid-2" }, [settings, bench]));
 
@@ -83,15 +83,24 @@
     const s = b.result;
     if (!s) return;
     status.textContent = `Gastado en la medición: ${usd(s.spentUsd)}${s.stoppedByCap ? " (se cortó en el tope)" : ""}.${Object.values(s.skipped || {}).map((w) => ` Omitido: ${w}.`).join("")}`;
-    const head = el("tr", {}, ["Motor", "US$ por tema", "Audiencia", "US$ por ronda", "Cada", "US$ por hora", "Mes 4 h/día", "Mes 24 h"].map((h) => el("th", { textContent: h })));
     const rows = [];
-    for (const [engine, e] of Object.entries(s.engines || {})) {
-      for (const p of Object.values(e.presets || {})) {
-        const pr = p.projection;
-        rows.push(el("tr", {}, [engine, usd(e.tracks.usdPerTrack), p.label, usd(p.usdPerRound), `${pr.intervalSeconds} s`, usd(pr.usdPerHour, 3), usd(pr.month4h, 2), usd(pr.month24h, 2)].map((t) => el("td", { textContent: t }))));
-      }
-    }
-    table.replaceChildren(el("table", {}, [el("thead", {}, [head]), el("tbody", {}, rows)]));
+    for (const [engine, e] of Object.entries(s.engines || {})) for (const p of Object.values(e.presets || {})) rows.push({ engine, e, p, pr: p.projection });
+    // The shared table component: below 1200px each row stacks with its column names, like every other table.
+    window.FMUI.table(result, {
+      caption: "Medir costos",
+      columns: [
+        { label: "Motor", value: (r) => r.engine },
+        { label: "US$ por tema", value: (r) => usd(r.e.tracks.usdPerTrack), num: true },
+        { label: "Audiencia", value: (r) => r.p.label },
+        { label: "US$ por ronda", value: (r) => usd(r.p.usdPerRound), num: true },
+        { label: "Cada", value: (r) => `${r.pr.intervalSeconds} s`, nowrap: true },
+        { label: "US$ por hora", value: (r) => usd(r.pr.usdPerHour, 3), num: true },
+        { label: "Mes 4 h/día", value: (r) => usd(r.pr.month4h, 2), num: true },
+        { label: "Mes 24 h", value: (r) => usd(r.pr.month24h, 2), num: true },
+      ],
+      rows,
+      empty: "La medición no dejó resultados.",
+    });
   }
 
   const render = (state) => {

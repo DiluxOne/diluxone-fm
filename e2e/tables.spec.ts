@@ -10,6 +10,7 @@ const LAPTOP = { width: 1366, height: 768 };
 const HELPER = "e2e/helpers/records.mts";
 const records = (...args: string[]) => execFileSync(process.execPath, [HELPER, ...args], { cwd: ROOT, encoding: "utf8" });
 
+const PAGE_TABLES = "section.page:not([hidden]) table.data";
 const PAGES = [
   { name: "Pedidos sin cubrir", hash: "#/pedidos" },
   { name: "Seguridad", hash: "#/seguridad" },
@@ -38,12 +39,12 @@ async function openPage(page: Page, url: string, hash: string) {
   return section;
 }
 
-// After scrolling each table of the open page to its last row: how far the page scrolls sideways, and every cell
+// After scrolling each table (the open page's, or `selector`'s) to its last row: how far the page scrolls sideways, and every cell
 // that is off the viewport's sides or does not show its column's name.
-function tableProblems() {
+function tableProblems(selector: string) {
   const problems: string[] = [];
   const width = document.documentElement.clientWidth;
-  const tables = [...document.querySelectorAll("section.page:not([hidden]) table.data, #bench-result table.data")].filter((t) => t.getBoundingClientRect().height > 0);
+  const tables = [...document.querySelectorAll(selector)].filter((t) => t.getBoundingClientRect().height > 0);
   for (const table of tables) {
     const name = table.querySelector("caption")?.textContent || "table";
     const rows = table.querySelectorAll("tbody tr");
@@ -91,7 +92,7 @@ for (const mode of ["production", "development"] as Mode[]) {
       const page = await context.newPage();
       for (const p of PAGES) {
         await openPage(page, stack.controlUrl, p.hash);
-        const seen = await page.evaluate(tableProblems);
+        const seen = await page.evaluate(tableProblems, PAGE_TABLES);
         expect.soft(seen.tables, `[${p.name}] tables`).toBeGreaterThan(0);
         expect.soft(seen.sideways, `[${p.name}] the page scrolls sideways`).toBeLessThanOrEqual(0);
         expect.soft(seen.problems, `[${p.name}] cells`).toEqual([]);
@@ -111,5 +112,25 @@ for (const mode of ["production", "development"] as Mode[]) {
       }
       await context.close();
     });
+
+    if (mode === "development") {
+      test("C3: at 390×844 the \"Medir costos\" result does not make Laboratorio · Música scroll sideways", async ({ browser }) => {
+        test.setTimeout(180_000);
+        const context = await browser.newContext({ viewport: PHONE });
+        const page = await context.newPage();
+        await page.goto(`${stack.controlUrl}/#/laboratorio`);
+        await page.getByRole("tab", { name: "Música", exact: true }).click();
+        // Through the fake claude only: the page's button would also try the API engine with the stack's fake key.
+        expect((await stack.post("/api/bench", { engines: ["claude-code"], tracks: 1, rounds: 1, maxUsd: 1 })).status).toBe(202);
+        const result = page.getByRole("region", { name: "Medir costos" });
+        await expect(result.locator("tbody tr").first()).toBeVisible({ timeout: 120_000 });
+        await page.waitForTimeout(250);
+        const seen = await page.evaluate(tableProblems, "#bench-result table.data");
+        expect(seen.tables).toBe(1);
+        expect(seen.sideways, "the page scrolls sideways").toBeLessThanOrEqual(0);
+        expect(seen.problems).toEqual([]);
+        await context.close();
+      });
+    }
   });
 }

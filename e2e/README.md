@@ -34,6 +34,7 @@
 - **Tables** (`tables.spec.ts`): a radio started over seeded records (`helpers/records.mts`), so Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos and Configuración each have a long table, in both modes.
   - At 390×844, after scrolling down each table, the page never scrolls sideways and every cell lies inside the viewport and shows its column's name (`data-label`, painted by `::before`).
   - At 1366×768, with Registros' and Costos' tables scrolled past the top bar, their header stays stuck right under it.
+  - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
 
 ## The stack
 

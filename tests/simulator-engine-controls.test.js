@@ -6,7 +6,7 @@ const ENGINE = { engine: "api", billing: "api", roundModel: "sonnet", roundEffor
 
 async function open(config, posts = {}) {
   const p = openSimulator({
-    scripts: ["engine-controls.js"],
+    scripts: ["ui.js", "engine-controls.js"],
     routes: { "GET /api/config": config, "POST /api/engine": { ok: true }, "POST /api/bench": { ok: true }, ...posts },
   });
   await settle();
@@ -115,7 +115,13 @@ test("the benchmark result is a table per engine and preset with its projections
   assert.equal(status(), "Gastado en la medición: US$ 0,1234 (se cortó en el tope). Omitido: falta la API key.");
   const cells = [...p.$("bench-result").querySelectorAll("tbody td")].map((td) => td.textContent);
   assert.deepEqual(cells, ["claude-code", "US$ 0,0500", "Tranquilo", "US$ 0,0020", "60 s", "US$ 0,120", "US$ 14,40", "US$ 86,40"]);
-  assert.equal(p.$("bench-result").querySelectorAll("th").length, 8);
+  // Drawn by the shared table component, so below 1200px it stacks like every other table (#274).
+  const result = p.$("bench-result");
+  assert.ok(result.querySelector(".table-wrap > table.data"));
+  assert.equal(result.querySelector("caption").textContent, "Medir costos");
+  assert.equal(result.querySelectorAll("th").length, 8);
+  assert.deepEqual([...result.querySelectorAll("tbody td")].map((td) => td.dataset.label), ["Motor", "US$ por tema", "Audiencia", "US$ por ronda", "Cada", "US$ por hora", "Mes 4 h/día", "Mes 24 h"]);
+  assert.deepEqual([...result.querySelectorAll("th")].map((th) => th.className === "n"), [false, true, false, true, false, true, true, true], "money in number columns");
 
   events.emit("state", { bench: { running: false, result: { spentUsd: 0, engines: undefined } } });
   assert.equal(status(), "Gastado en la medición: US$ 0,0000.");
