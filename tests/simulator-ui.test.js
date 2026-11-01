@@ -93,20 +93,64 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
   assert.equal(badge.hidden, true);
 });
 
-test("toast: shows, caps the stack at 4 and leaves after a while", () => {
+test("results: the filter count reads in Rioplatense Spanish, with the singular and es-AR numbers", () => {
+  const { ui, document } = page();
+  const line = document.createElement("p");
+  ui.results(line, 1);
+  assert.equal(line.textContent, "1 resultado");
+  ui.results(line, 0);
+  assert.equal(line.textContent, "0 resultados");
+  ui.results(line, 1234);
+  assert.equal(line.textContent, "1.234 resultados");
+  ui.results(line, null);
+  assert.equal(line.textContent, "", "no data clears the line");
+});
+
+test("toast: an error goes to the alert region, stays past 10 s and leaves with its close button (C2)", () => {
+  const { ui, document, timers, click } = page();
+  const box = document.getElementById("toasts");
+  assert.equal(box.hasAttribute("aria-live"), false, "the stack itself is not a live region");
+  const alert = box.querySelector('[role="alert"]');
+  ui.toast("No se pudo: full", "bad");
+  const t = alert.querySelector(".toast");
+  assert.ok(t.classList.contains("bad") && t.classList.contains("in"));
+  assert.equal(t.textContent, "No se pudo: full", "the close button adds no text");
+  assert.equal(box.querySelector('[role="status"]').children.length, 0);
+  timers.tick(10_000);
+  assert.equal(t.isConnected, true, "still on screen after 10 s");
+  assert.ok(t.classList.contains("in"));
+  const close = t.querySelector("button");
+  assert.equal(close.getAttribute("aria-label"), "Cerrar aviso");
+  click(close);
+  assert.equal(t.isConnected, false);
+  assert.equal(alert.children.length, 0);
+});
+
+test("toast: a confirmation goes to the status region and leaves after 3.5 s; the cap of 4 drops confirmations first (C3)", () => {
   const { ui, document, timers } = page();
   const box = document.getElementById("toasts");
-  ui.toast("hola", "bad");
-  assert.equal(box.children.length, 1);
-  assert.equal(box.firstChild.textContent, "hola");
-  assert.ok(box.firstChild.classList.contains("bad") && box.firstChild.classList.contains("in"));
-  for (let i = 0; i < 6; i++) ui.toast(`t${i}`);
-  assert.equal(box.children.length, 4);
-  assert.equal(box.lastChild.textContent, "t5");
+  const status = box.querySelector('[role="status"]');
+  const alert = box.querySelector('[role="alert"]');
+  ui.toast("Guardado");
+  const t = status.querySelector(".toast");
+  assert.equal(t.textContent, "Guardado");
+  assert.ok(t.classList.contains("in"));
+  assert.equal(t.querySelector("button"), null, "a confirmation has no close button");
+  assert.equal(alert.children.length, 0);
   timers.tick(3500);
-  assert.equal(box.firstChild.classList.contains("in"), false);
+  assert.equal(t.classList.contains("in"), false);
   timers.tick(400);
-  assert.equal(box.children.length, 0);
+  assert.equal(t.isConnected, false);
+  // The cap: the oldest confirmation goes first; an error only when nothing but errors is left.
+  ui.toast("e1", "bad");
+  for (let i = 0; i < 6; i++) ui.toast(`t${i}`);
+  const texts = () => [...box.querySelectorAll(".toast")].map((x) => x.textContent);
+  assert.equal(box.querySelectorAll(".toast").length, 4);
+  assert.deepEqual(texts(), ["t3", "t4", "t5", "e1"]);
+  for (let i = 2; i <= 5; i++) ui.toast(`e${i}`, "bad");
+  assert.deepEqual(texts(), ["e2", "e3", "e4", "e5"]);
+  timers.tick(3900);
+  assert.equal(alert.children.length, 4, "errors never time out");
 });
 
 test("busy: the label changes for a moment and comes back; action keeps the label in <b>", () => {

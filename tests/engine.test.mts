@@ -212,10 +212,10 @@ test(".env.local: loads KEY=VALUE lines without overriding the environment, igno
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "envlocal-"));
   fs.writeFileSync(path.join(dir, ".env.local"), '# comment\nANTHROPIC_API_KEY="sk-ant-test"\nFM_BRAIN_ENGINE=api\nEXISTING=new\n\nBROKEN LINE\n');
   const env: Record<string, string | undefined> = { EXISTING: "old" };
-  const loaded = loadEnvLocal(dir, env);
+  const loaded = loadEnvLocal(dir, env, "development");
   assert.deepEqual(loaded.sort(), ["ANTHROPIC_API_KEY", "FM_BRAIN_ENGINE"]);
   assert.equal(env.ANTHROPIC_API_KEY, "sk-ant-test");
   assert.equal(env.FM_BRAIN_ENGINE, "api");
   assert.equal(env.EXISTING, "old");
-  assert.deepEqual(loadEnvLocal(path.join(dir, "missing"), env), []);
+  assert.deepEqual(loadEnvLocal(path.join(dir, "missing"), env, "development"), []);
 });

@@ -325,7 +325,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const { loadEnvLocal } = await import("./env-local.ts");
   const { engineDefaults } = await import("./engine-settings.ts");
   const root = path.join(import.meta.dirname, "..");
-  loadEnvLocal(root);
+  loadEnvLocal(root, process.env, "development"); // a laptop tool, so .env.local is read
   const arg = (name: string, fallback: string) => {
     const i = process.argv.indexOf(`--${name}`);
     return i > 0 ? process.argv[i + 1] : fallback;

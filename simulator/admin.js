@@ -467,10 +467,12 @@
       data = await api.security({ ...securityParams(), page });
     } catch (err) {
       $("security-note").textContent = errorText(err);
+      ui.results($("security-count"), null);
       return;
     }
     $("security-note").textContent = `Del ${ui.dayLabel(data.from)} al ${ui.dayLabel(data.to)}, lo más nuevo primero. Se guarda 30 días como máximo.`;
     fillTypes(data.types);
+    ui.results($("security-count"), data.total);
     ui.table($("security-table"), {
       caption: "Registro de seguridad",
       columns: [
@@ -675,9 +677,11 @@
       data = await api.rounds({ from: $("rnd-from").value, to: $("rnd-to").value, outcome: $("rnd-outcome").value, q: $("rnd-q").value.trim(), page });
     } catch (err) {
       $("rounds-note").textContent = errorText(err);
+      ui.results($("rounds-count"), null);
       return;
     }
     $("rounds-note").textContent = `Del ${ui.dayLabel(data.from)} al ${ui.dayLabel(data.to)}, lo más nuevo primero.`;
+    ui.results($("rounds-count"), data.total);
     ui.table($("rounds-table"), {
       caption: "Historial de rondas",
       columns: [
@@ -1017,8 +1021,10 @@
     const [data, list] = await Promise.all([api.uncovered(pedidosParams()), api.backlog()]);
     if (!data || !list) {
       $("pedidos-body").replaceChildren(el("p", "muted", "Todavía no hay datos: esta página se completa cuando la radio empiece a anotar lo que piden y no sabe hacer."));
+      ui.results($("pedidos-count"), null);
       return;
     }
+    ui.results($("pedidos-count"), data.items.length);
     const inBacklog = new Set(list.items.map((b) => `${b.kind}|${b.name.toLowerCase()}`));
     ui.table($("pedidos-body"), {
       caption: "Pedidos sin cubrir",
