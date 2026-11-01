@@ -106,20 +106,24 @@ test("results: the filter count reads in Rioplatense Spanish, with the singular 
   assert.equal(line.textContent, "", "no data clears the line");
 });
 
-test("toast: shows, caps the stack at 4 and leaves after a while", () => {
-  const { ui, document, timers } = page();
+test("toast: an error goes to the alert region, stays past 10 s and leaves with its close button (C2)", () => {
+  const { ui, document, timers, click } = page();
   const box = document.getElementById("toasts");
-  ui.toast("hola", "bad");
-  assert.equal(box.children.length, 1);
-  assert.equal(box.firstChild.textContent, "hola");
-  assert.ok(box.firstChild.classList.contains("bad") && box.firstChild.classList.contains("in"));
-  for (let i = 0; i < 6; i++) ui.toast(`t${i}`);
-  assert.equal(box.children.length, 4);
-  assert.equal(box.lastChild.textContent, "t5");
-  timers.tick(3500);
-  assert.equal(box.firstChild.classList.contains("in"), false);
-  timers.tick(400);
-  assert.equal(box.children.length, 0);
+  assert.equal(box.hasAttribute("aria-live"), false, "the stack itself is not a live region");
+  const alert = box.querySelector('[role="alert"]');
+  ui.toast("No se pudo: full", "bad");
+  const t = alert.querySelector(".toast");
+  assert.ok(t.classList.contains("bad") && t.classList.contains("in"));
+  assert.equal(t.textContent, "No se pudo: full", "the close button adds no text");
+  assert.equal(box.querySelector('[role="status"]').children.length, 0);
+  timers.tick(10_000);
+  assert.equal(t.isConnected, true, "still on screen after 10 s");
+  assert.ok(t.classList.contains("in"));
+  const close = t.querySelector("button");
+  assert.equal(close.getAttribute("aria-label"), "Cerrar aviso");
+  click(close);
+  assert.equal(t.isConnected, false);
+  assert.equal(alert.children.length, 0);
 });
 
 test("busy: the label changes for a moment and comes back; action keeps the label in <b>", () => {

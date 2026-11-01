@@ -301,10 +301,17 @@ table.data tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
 .drawer .drawer-body { padding: var(--s5); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s4); }
 pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid var(--line); border-radius: var(--r1); font-size: var(--fs-sm); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
 
-.toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: flex; flex-direction: column; gap: var(--s2); z-index: 50; pointer-events: none; }
+.toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: flex; flex-direction: column; z-index: 50; pointer-events: none; }
 .toast { background: #213431; border: 1px solid var(--accent); padding: var(--s3) var(--s4); border-radius: var(--r2); max-width: 420px; box-shadow: var(--shadow-2); opacity: 0; transform: translateY(6px); transition: opacity 0.2s, transform 0.2s; }
 .toast.in { opacity: 1; transform: none; }
-.toast.bad { border-color: var(--danger); background: #3a2224; }
+.toast.bad { border-color: var(--danger); background: #3a2224; display: flex; align-items: flex-start; gap: var(--s3); }
+/* Two live regions (polite, then assertive) make one stack: the gap shows only between non-empty ones. */
+.toasts > div { display: flex; flex-direction: column; gap: var(--s2); }
+.toasts > div:not(:empty) + div:not(:empty) { margin-top: var(--s2); }
+.toasts .toast { pointer-events: auto; }
+.toast-close { margin-left: auto; flex: none; background: none; border: 0; color: inherit; cursor: pointer; font-size: 1.1em; line-height: 1; padding: 0 var(--s1); border-radius: var(--r1); }
+.toast-close::before { content: "×"; }
+.toast-close:hover { color: var(--danger); }
 
 /* Two panes with a draggable gutter (Monitor and Laboratorio). */
 .split { display: grid; grid-template-columns: minmax(0, var(--left, 68%)) 10px minmax(280px, 1fr); align-items: stretch; min-width: 0; }

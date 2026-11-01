@@ -115,16 +115,26 @@
   }
 
   // ---- feedback --------------------------------------------------------------------------------------------
+  // Confirmations go to the polite region and leave after 3.5 s; an error ("bad") goes to the assertive one and
+  // stays until its close button is pressed. The stack holds at most 4.
   function toast(text, kind) {
     const box = $("toasts");
+    const bad = kind === "bad";
     const t = el("div", `toast ${kind || ""}`, text);
-    box.append(t);
+    if (bad) {
+      const close = button("", () => t.remove(), { className: "toast-close" });
+      close.setAttribute("aria-label", "Cerrar aviso");
+      t.append(close);
+    }
+    $(bad ? "toasts-alert" : "toasts-status").append(t);
     requestAnimationFrame(() => t.classList.add("in"));
-    setTimeout(() => {
-      t.classList.remove("in");
-      setTimeout(() => t.remove(), 400);
-    }, 3500);
-    while (box.children.length > 4) box.firstElementChild.remove();
+    if (!bad)
+      setTimeout(() => {
+        t.classList.remove("in");
+        setTimeout(() => t.remove(), 400);
+      }, 3500);
+    const all = () => box.querySelectorAll(".toast");
+    while (all().length > 4) all()[0].remove();
   }
   // The line over a filtered table: how many rows the filter left ("1 resultado", "1.234 resultados"); no data clears it.
   function results(node, total) {
