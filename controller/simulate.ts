@@ -15,6 +15,7 @@ import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
+import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
@@ -47,9 +48,9 @@ const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data", "dev");
 // The pass interval in development (minutes), unless settings.json already has one.
 const passMinutes = Number(env.FM_PASS_MINUTES || 1);
 
-// The scene, served exactly as on the VM.
+// The scene, served exactly as on the VM, with only PATH and its port (no secret reaches it).
 const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], {
-  env: { ...env, FM_SCENE_PORT: String(scenePort) },
+  env: sceneEnv(env, scenePort),
   stdio: "inherit",
 });
 

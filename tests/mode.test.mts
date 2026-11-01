@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { WebSocket } from "ws";
 import { modeFrom, requireMode } from "../controller/mode.ts";
+import { sceneEnv } from "../controller/scene-env.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
@@ -39,6 +41,40 @@ test("npm run dev refuses to start when the environment says production, and con
   const control = spawnSync(process.execPath, [path.join(ROOT, "controller/control.ts")], { env: { ...process.env, FM_MODE: "development" }, encoding: "utf8", timeout: 15000 });
   assert.notEqual(control.status, 0);
   assert.match(control.stderr, /FM_MODE=development/);
+});
+
+test("the scene server is spawned with PATH and its port only, never a secret", () => {
+  const parent = {
+    PATH: process.env.PATH,
+    HOME: "/home/someone",
+    FM_MODE: "production",
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+    CLAUDE_CODE_OAUTH_TOKEN: "oauth-secret",
+    YT_CLIENT_ID: "id",
+    YT_CLIENT_SECRET: "secret",
+    YT_REFRESH_TOKEN: "refresh",
+  };
+  const env = sceneEnv(parent, 8080);
+  assert.deepEqual(env, { PATH: process.env.PATH, FM_SCENE_PORT: "8080" });
+  assert.deepEqual(sceneEnv({}, 1), { FM_SCENE_PORT: "1" });
+
+  // A real child spawned with it sees none of the secrets.
+  const child = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.keys(process.env)))"], { env, encoding: "utf8", timeout: 15000 });
+  assert.equal(child.status, 0, child.stderr);
+  const keys: string[] = JSON.parse(child.stdout);
+  assert.ok(keys.includes("FM_SCENE_PORT"));
+  for (const key of keys) {
+    assert.ok(!["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"].includes(key) && !key.startsWith("YT_"), key);
+  }
+
+  // Both entry points spawn the scene with sceneEnv, never with a copy of their own environment.
+  for (const file of ["controller/control.ts", "controller/simulate.ts"]) {
+    const source = fs.readFileSync(path.join(ROOT, file), "utf8");
+    const call = /spawn\(process\.execPath, \[path\.join\(ROOT, "scripts\/serve-scene\.js"\)\],\s*\{([^}]*)\}/.exec(source);
+    assert.ok(call, file);
+    assert.match(call[1], /env: sceneEnv\(env, scenePort\)/, file);
+    assert.doesNotMatch(source, /\.\.\.env\b/, file);
+  }
 });
 
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
