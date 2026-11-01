@@ -124,6 +124,12 @@
     seen.add(m.id);
     appendChat($("monitor-chat"), m);
   }
+  // Monitor's chat is read aloud only when asked: with a crowd a live region never stops talking.
+  function setChatSpeak(on) {
+    $("monitor-chat-speak").setAttribute("aria-pressed", String(on));
+    if (on) $("monitor-chat").setAttribute("aria-live", "polite");
+    else $("monitor-chat").removeAttribute("aria-live");
+  }
   function renderMonitorInfo() {
     const s = app.state;
     $("monitor-status").textContent = s.running ? "· Claude está decidiendo…" : `· próxima pasada en ${ui.countdown(s.nextAt - Date.now())}`;
@@ -1134,6 +1140,8 @@
     const chatInfo = app.state.health && app.state.health.chat;
     $("monitor-chat-source").textContent = chatInfo && chatInfo.source === "simulated" ? "emulado (laboratorio)" : "solo lectura";
 
+    setChatSpeak(false);
+    $("monitor-chat-speak").addEventListener("click", (e) => setChatSpeak(e.currentTarget.getAttribute("aria-pressed") !== "true"));
     app.on("chat", addChat);
     app.on("history", (lines) => {
       $("monitor-chat").replaceChildren();

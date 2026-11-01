@@ -579,6 +579,19 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.match(p.text("monitor-status"), /decidiendo/);
 });
 
+test("Monitor: with the read-aloud toggle off the chat list is not a live region (C2)", async () => {
+  const p = await open();
+  await p.show("monitor");
+  const speak = p.$("monitor-chat-speak");
+  assert.equal(speak.textContent, "Leer mensajes en voz alta");
+  assert.equal(speak.getAttribute("aria-pressed"), "false");
+  p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
+  p.handlers.history([{ id: 5, author: "@ana", text: "a" }]);
+  p.handlers.chat({ id: 6, author: "@bo", text: "b" });
+  assert.equal(p.$("monitor-chat").children.length, 2);
+  assert.equal(p.$("monitor-chat").hasAttribute("aria-live"), false);
+});
+
 test("Monitor: without a scene to show the page says so; unknown pages are harmless", async () => {
   const p = await open();
   p.app.sceneUrl = () => null;
