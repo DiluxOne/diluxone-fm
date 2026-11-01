@@ -133,6 +133,8 @@
         t.classList.remove("in");
         setTimeout(() => t.remove(), 400);
       }, 3500);
+    // The status region comes before the alert one, so the oldest confirmation goes first and an error only
+    // when the stack holds nothing but errors.
     const all = () => box.querySelectorAll(".toast");
     while (all().length > 4) all()[0].remove();
   }
