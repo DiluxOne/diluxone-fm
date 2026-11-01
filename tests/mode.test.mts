@@ -94,6 +94,15 @@ test("production never loads .env.local, and the control entry point says produc
   assert.doesNotMatch(source, /"development"\)/);
 });
 
+test("development loads .env.local as before, never over the environment, and the dev entry point says development", () => {
+  const env: Record<string, string | undefined> = { YT_REFRESH_TOKEN: "shell" };
+  assert.deepEqual(loadEnvLocal(envLocalDir(), env, "development"), ["ANTHROPIC_API_KEY"]);
+  assert.equal(env.ANTHROPIC_API_KEY, "sk-ant-local");
+  assert.equal(env.YT_REFRESH_TOKEN, "shell");
+  const source = fs.readFileSync(path.join(ROOT, "controller/simulate.ts"), "utf8");
+  assert.match(source, /loadEnvLocal\(.*, "development"\);/);
+});
+
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 const settle = () => new Promise((r) => setTimeout(r, 80));
 
