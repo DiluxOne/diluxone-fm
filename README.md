@@ -10,7 +10,7 @@
 ## Run the scene on the laptop
 
 ```bash
-npm install
+npm ci --ignore-scripts && npm rebuild better-sqlite3   # no dependency runs its install script but better-sqlite3
 npm run scene          # http://127.0.0.1:8080 (FM_SCENE_PORT to change it)
 ```
 
