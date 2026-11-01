@@ -35,6 +35,12 @@ const report = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+test("a round's overflow is stored as a count with the filtered messages", () => {
+  const s = Storage.open(":memory:");
+  const row = s.round(s.recordRound(report({ overflow: 500 })))!;
+  assert.deepEqual({ messages: row.messages, filtered: row.filteredBy.overflow, total: row.filtered }, { messages: 506, filtered: 500, total: 503 });
+});
+
 test("migrations run once, in order, and a reopened file keeps its data", () => {
   const dir = tmp();
   const file = path.join(dir, "diluxone.db");

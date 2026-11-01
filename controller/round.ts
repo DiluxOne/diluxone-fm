@@ -13,7 +13,7 @@ import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, 
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
-import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
+import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
@@ -38,6 +38,7 @@ import {
 
 export const ROUNDS_PER_HOUR = 20;
 export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
+export const QUEUE_MAX = 2_000; // messages kept between rounds; older ones are counted as "overflow"
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
 export const BRAIN_TIMEOUT_MS = 20_000;
@@ -88,6 +89,7 @@ export type RoundReport = {
   interactions?: Interaction[];
   visits?: { tier: Tier; requesters: number; planned: SceneVisit[] };
   struck?: string[];
+  overflow?: number; // messages pushed out of a full queue (QUEUE_MAX) since the last round or pass: a count only
   input?: unknown;
   decision?: Decision;
   errors?: string[];
@@ -173,6 +175,7 @@ export class RoundRunner extends EventEmitter {
   #now: () => number;
   #health = new BrainHealth();
   #queue: ChatMessage[] = [];
+  #overflow = 0; // messages pushed out of the full queue since the last intake
   #round = 0;
   #roundsAt: number[] = [];
   #pending: string[] = [];
@@ -226,8 +229,17 @@ export class RoundRunner extends EventEmitter {
     this.emit("status", status);
   }
 
-  receive(message: ChatMessage): void {
+  // The queue keeps the last QUEUE_MAX messages: with Claude off or the hourly cap reached rounds are skipped while
+  // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow"). Each text is
+  // trimmed and cut to TEXT_MAX first (as the filter does, so spaces cost none of it), so the live vote (understand),
+  // the queue and the round never hold a longer one.
+  receive(incoming: ChatMessage): void {
+    const message = { ...incoming, text: incoming.text.trim().slice(0, TEXT_MAX) };
     this.#queue.push(message);
+    if (this.#queue.length > QUEUE_MAX) {
+      this.#queue.shift();
+      this.#overflow++;
+    }
     this.#liveVote(message);
   }
 
@@ -411,6 +423,8 @@ export class RoundRunner extends EventEmitter {
   // What came in since the last round or pass: greetings to the screen, the filter, strikes and security events.
   #intake(now: number, policy: RoundPolicy) {
     const batch = this.#queue.splice(0);
+    const overflow = this.#overflow;
+    this.#overflow = 0;
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
 
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
@@ -434,7 +448,7 @@ export class RoundRunner extends EventEmitter {
     }
     const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
     if (greetingsShown) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
+    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }), ...(overflow && { overflow }) };
     return { base, accepted, requests };
   }
 

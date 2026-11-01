@@ -444,6 +444,54 @@ test("a round asked as an artist's style never names the artist or a song on air
   assert.deepEqual(replies, ["¡Va rock, @a!"]);
 });
 
+test("a queue past QUEUE_MAX keeps the latest messages and counts the rest as overflow", async () => {
+  const runner = new RoundRunner({
+    brain: async () => ({ ok: false, errors: ["brain off: never called"], durationMs: 0 }) as BrainResult,
+    broadcast: () => {},
+    reply: () => {},
+    now: () => Date.parse("2026-10-24T20:00:00Z"),
+    policy: () => ({ brainOn: false, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] }),
+  });
+  for (let i = 0; i < 2_500; i++) runner.receive(msg(`@viewer${i}`, i % 2 ? "más olas" : "pongan cumbia"));
+  const report = await runner.runRound();
+  assert.equal(report.skipped, "brain-off");
+  assert.ok(report.accepted.length + report.dropped.length + report.greetings.length <= 2_000);
+  assert.equal(report.overflow, 500);
+  // the oldest were pushed out
+  assert.ok(!report.accepted.some((m) => m.author === "@viewer0"));
+  assert.ok(report.accepted.some((m) => m.author === "@viewer2499"));
+  // the count starts over
+  runner.receive(msg("@late", "más olas"));
+  const after = await runner.runRound();
+  assert.equal(after.overflow, undefined);
+});
+
+test("a 5,000-character message is cut to 200 before understand reads it", async () => {
+  const { runner } = setup();
+  // A greeting whose ask sits past the 200th character: understand (asksSomething) never sees the ask, so it is
+  // only a greeting, not a request too.
+  const long = "saludos desde Córdoba! " + "la ".repeat(100) + "pongan cumbia ".repeat(336);
+  assert.ok(long.length >= 5_000);
+  runner.receive(msg("@largo", long));
+  assert.deepEqual(runner.tally.counts("music"), {});
+  const report = await runner.runRound();
+  assert.equal(report.skipped, "no-requests");
+  assert.deepEqual(report.accepted, []);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@largo"]);
+  for (const m of [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]) assert.ok(m.text.length <= 200);
+});
+
+test("leading whitespace does not cost a message any of its 200 characters", async () => {
+  const { runner } = setup();
+  // An ask that ends right at the 200th character after the spaces are trimmed: cut before the trim, it would be lost.
+  const text = " ".repeat(50) + "x".repeat(186) + " pongan cumbia";
+  assert.equal(text.trim().length, 200);
+  runner.receive(msg("@espacios", text));
+  assert.ok(Object.keys(runner.tally.counts("music")).length > 0);
+  const report = await runner.runRound();
+  assert.equal(report.accepted[0]?.text, text.trim());
+});
+
 test("C1: a screen with an insult is rejected and the round applies the template decision", async () => {
   const { runner, sent, replies } = setup((input) => ({ ok: true, decision: answerFor(input, { screen: "Son todos unos hijos de puta" }), durationMs: 5 }));
   runner.receive(msg("@mar_azul", "más olas!!"));
