@@ -2,6 +2,7 @@
 // Each event has a time, a type, a severity, the author's handle when there is one, an excerpt of the offending
 // text (200 characters at most; only here, never in rounds) and details. The control center's backoffice
 // filters them by day, month, type, severity and text, and exports them as CSV.
+import { voterKey } from "./chat.ts";
 import { argentinaTime, paging, parseRange, type Page, type PageQuery, type Range } from "./dates.ts";
 import type { SecurityFilter, SecurityRepo } from "./store/repos.ts";
 import { argentinaDate } from "./usage.ts";
@@ -82,7 +83,7 @@ export type SecurityEvent = {
 export type SecurityQuery = PageQuery & { type?: string; severity?: string; minSeverity?: string; q?: string };
 
 // What a round report brings, as far as security cares.
-type Message = { author: string; text: string };
+type Message = { author: string; channel?: string; text: string };
 export type SecurityReport = {
   at: number;
   round?: number;
@@ -129,15 +130,17 @@ export class SecurityLog {
   }
 
   // The events a round brings: filtered messages, flooding, a rejected answer, the caps and the plan's limit.
-  fromReport(r: SecurityReport, context: { blockedAuthors?: string[] } = {}): SecurityEvent[] {
+  fromReport(r: SecurityReport, context: { blockedAuthors?: string[]; blockedChannels?: string[] } = {}): SecurityEvent[] {
     const out: SecurityEvent[] = [];
     const base = { at: r.at, details: r.round !== undefined ? { round: r.round } : {} };
     const blocked = new Set((context.blockedAuthors || []).map((a) => a.toLowerCase()));
+    const channels = new Set(context.blockedChannels || []);
+    const isBlocked = (m: Message) => (m.channel !== undefined && channels.has(m.channel)) || blocked.has(m.author.toLowerCase());
     for (const d of r.dropped) {
       const type =
         d.reason === "manipulation" ? "injection"
         : d.reason === "link" ? "spam_link"
-        : d.reason === "blocked" ? (blocked.has(d.message.author.toLowerCase()) ? "blocked_author" : "blocked_word")
+        : d.reason === "blocked" ? (isBlocked(d.message) ? "blocked_author" : "blocked_word")
         : d.reason === "harm" ? "harm"
         : d.reason === "abuse" ? "abuse"
         : d.reason === "sexual" ? "sexual"
@@ -145,9 +148,9 @@ export class SecurityLog {
       if (type) out.push(this.record({ ...base, type, author: d.message.author, excerpt: d.message.text }));
     }
 
-    const byAuthor = new Map<string, Message[]>();
+    const byAuthor = new Map<string, Message[]>(); // by viewer (channel): a flood under several names is one
     for (const m of [...r.accepted, ...r.dropped.map((d) => d.message), ...r.greetings]) {
-      const key = m.author.toLowerCase();
+      const key = voterKey(m);
       byAuthor.set(key, [...(byAuthor.get(key) || []), m]);
     }
     for (const messages of byAuthor.values()) {

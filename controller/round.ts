@@ -118,10 +118,11 @@ export type RoundReport = {
 export type RoundPolicy = {
   brainOn: boolean;
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
-  blockedAuthors: string[];
+  blockedAuthors: string[]; // by display name: the older entries, kept until removed
+  blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
 };
-const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] };
+const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] };
 
 export type RoundDeps = {
   brain: Brain;
@@ -140,8 +141,9 @@ export type RoundDeps = {
   hints?: boolean;
   holdMinutes?: number; // a new genre or vibe holds at least this long (decide.ts HOLD_MINUTES)
   brainTimeoutMs?: number;
-  // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
-  block?: (author: string) => void;
+  // Blocks a viewer in the control center (after STRIKES_TO_BLOCK harmful messages in a day): by `channel` when the
+  // message has one, the display name only for one without.
+  block?: (author: string, channel?: string) => void;
   // Every dropped message that is a security event (SECURITY_REASONS), once: the author and an excerpt of at
   // most SECURITY_EXCERPT_MAX characters. Where it is kept (and pruned after 30 days) is the store's business.
   recordSecurityEvent?: (event: SecurityEvent) => void;
@@ -242,7 +244,7 @@ export class RoundRunner extends EventEmitter {
   #liveVote(message: ChatMessage): void {
     if (isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
-    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords);
+    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
     if (!accepted.length) return;
     if (this.tally.add(readAsk(accepted[0]).ask)) this.emit("vote");
   }
@@ -415,11 +417,12 @@ export class RoundRunner extends EventEmitter {
   #intake(now: number, policy: RoundPolicy) {
     const batch = this.#queue.splice(0);
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
+    const channels = new Set(policy.blockedChannels);
 
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = filterMessages(greeting, blocked, policy.blockedWords);
+    const greet = filterMessages(greeting, blocked, policy.blockedWords, channels);
     // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
     const offScreen: Dropped[] = [];
     greet.accepted = greet.accepted.filter((message) => {
@@ -427,7 +430,7 @@ export class RoundRunner extends EventEmitter {
       if (problem) offScreen.push({ message, reason: problem.startsWith("names ") ? "screen" : "link" });
       return !problem;
     });
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
     const accepted = requests.accepted;
     const dropped = [...greet.dropped, ...offScreen, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
     const struck = this.#strike(dropped, now);
@@ -680,20 +683,20 @@ export class RoundRunner extends EventEmitter {
   }
 
   // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
-  // Argentina day blocks the author.
+  // Argentina day blocks the viewer (their channel, so a new name does not start over).
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
     const blocked: string[] = [];
     for (const d of dropped) {
       if (!STRIKE_REASONS.has(d.reason)) continue;
-      const key = d.message.author.toLowerCase();
+      const key = voterKey(d.message);
       const s = this.#strikes.get(key);
       const count = s && s.day === day ? s.count + 1 : 1;
       this.#strikes.set(key, { day, count });
       if (count === STRIKES_TO_BLOCK) {
         blocked.push(d.message.author);
-        this.#deps.block?.(d.message.author);
+        this.#deps.block?.(d.message.author, d.message.channel || undefined);
       }
     }
     return blocked;

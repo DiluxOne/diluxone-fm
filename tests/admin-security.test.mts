@@ -138,8 +138,14 @@ test("production: no Access token, no entry; a valid one gets in and its email s
     assert.deepEqual(removed.map((e) => e.details), [{ list: "blockedAuthors", count: 1 }]);
     const changes = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
     assert.deepEqual(changes.slice(0, 2), [{ blockedAuthors: { added: 0, removed: 1, total: 0 } }, { blockedSince: { renewed: 1 } }]);
+    // A channel block is audited the same way: counts, never the id.
+    await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannels: ["UCtroll0000000000000000"] } }));
+    await p.request("POST", "/api/settings", json, JSON.stringify({ moderation: { blockedChannelsSince: { UCtroll0000000000000000: NOW } } }));
+    const channelChanges = p.storage.auditPage({ action: "settings.update" }, NOW).items.map((a) => a.details.changed.moderation);
+    assert.deepEqual(channelChanges.slice(0, 2), [{ blockedChannelsSince: { renewed: 1 } }, { blockedChannels: { added: 1, removed: 0, total: 1 } }]);
+    assert.deepEqual(p.storage.security.page({ type: "admin_block_added" }, NOW).items[0].details, { list: "blockedChannels", count: 1 });
     const everything = JSON.stringify([p.storage.auditPage({}, NOW).items, p.storage.security.page({}, NOW).items]);
-    assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle");
+    assert.ok(!everything.toLowerCase().includes("troll"), "the audit or a block event holds the handle or the channel");
 
     await p.request("POST", "/api/round-now", json, "{}");
     assert.ok(p.storage.auditPage({ action: "round.now" }, NOW).total === 1);

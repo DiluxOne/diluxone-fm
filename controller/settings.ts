@@ -25,7 +25,16 @@ export type Settings = {
   screenMessages: ScreenMessages;
   // blockedSince: when each blocked author (lowercased) was blocked or last renewed, in ms. A block lasts
   // BLOCK_DAYS: the daily job drops older ones (expireBlocked), as handles are kept 30 days at most (YouTube API data rules).
-  moderation: { blockedAuthors: string[]; blockedSince: Record<string, number>; blockedWords: string[] };
+  // blockedChannels: the viewers blocked by their stable id (YouTube's channelId), whatever name they write with;
+  // blockedChannelsSince dates them the same way (ids as they are: they are case-sensitive). The names in
+  // blockedAuthors are the older way and keep working until removed; new blocks are only ever added by channel.
+  moderation: {
+    blockedAuthors: string[];
+    blockedSince: Record<string, number>;
+    blockedChannels: string[];
+    blockedChannelsSince: Record<string, number>;
+    blockedWords: string[];
+  };
   // How long the records are kept (controller/storage.ts prunes once a day).
   retention: { roundsDays: number; securityDays: number; auditDays: number };
   // "Lo entendió mal": cases an admin marks in Registros, with the chat text (no author). Opt-in, kept `days` at
@@ -71,6 +80,7 @@ const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
 const WORD_MAX = 60;
 const AUTHOR_MAX = 60;
+const CHANNEL_MAX = 64;
 export const BLOCK_DAYS = 30;
 
 export const DEFAULTS: Settings = Object.freeze({
@@ -84,7 +94,7 @@ export const DEFAULTS: Settings = Object.freeze({
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
   screenMessages: screenMessageDefaults(),
-  moderation: { blockedAuthors: [], blockedSince: {}, blockedWords: [] },
+  moderation: { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [] },
   retention: { roundsDays: 365, securityDays: 30, auditDays: 365 },
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
@@ -112,10 +122,11 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.onScreen) Object.assign(out.onScreen, p.onScreen);
   if (p.screenMessages) out.screenMessages = p.screenMessages; // the list is replaced whole
   if (p.moderation) {
-    // The dates merge name by name, so a renewal sends only the author it renews.
-    const { blockedSince, ...moderation } = p.moderation;
+    // The dates merge name by name (channel by channel), so a renewal sends only the one it renews.
+    const { blockedSince, blockedChannelsSince, ...moderation } = p.moderation;
     Object.assign(out.moderation, moderation);
     if (blockedSince) out.moderation.blockedSince = { ...out.moderation.blockedSince, ...blockedSince };
+    if (blockedChannelsSince) out.moderation.blockedChannelsSince = { ...out.moderation.blockedChannelsSince, ...blockedChannelsSince };
   }
   if (p.retention) Object.assign(out.retention, p.retention);
   if (p.review) Object.assign(out.review, p.review);
@@ -132,6 +143,11 @@ const isInt = (v: unknown, [min, max]: readonly number[]) => Number.isInteger(v)
 const isBool = (v: unknown) => typeof v === "boolean";
 const isWordList = (v: unknown, max: number) =>
   Array.isArray(v) && v.length <= BLOCKED_MAX && v.every((w) => typeof w === "string" && w.trim().length > 0 && w.length <= max);
+// A channel id as YouTube sends it (UC + 22 characters) or the simulator's emulated one: no spaces around, no control characters.
+const isChannel = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= CHANNEL_MAX && v.trim() === v && !/\p{Cc}/u.test(v);
+const isDates = (v: unknown, keyMax: number) =>
+  Boolean(v) && typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length <= BLOCKED_MAX &&
+  Object.entries(v as object).every(([key, at]) => key.length <= keyMax && typeof at === "number" && Number.isFinite(at) && at >= 0);
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONEY_MAX = 100_000;
@@ -176,13 +192,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   errors.push(...validateScreenMessages(s.screenMessages));
   const m = s.moderation || {};
   if (!isWordList(m.blockedAuthors, AUTHOR_MAX)) errors.push(`moderation.blockedAuthors: up to ${BLOCKED_MAX} names`);
-  const since = m.blockedSince;
-  if (
-    !since || typeof since !== "object" || Array.isArray(since) || Object.keys(since).length > BLOCKED_MAX ||
-    !Object.entries(since).every(([name, at]) => name.length <= AUTHOR_MAX && typeof at === "number" && Number.isFinite(at) && at >= 0)
-  ) {
-    errors.push(`moderation.blockedSince: a date in ms for each blocked name`);
-  }
+  if (!isDates(m.blockedSince, AUTHOR_MAX)) errors.push(`moderation.blockedSince: a date in ms for each blocked name`);
+  const channels = m.blockedChannels;
+  if (!Array.isArray(channels) || channels.length > BLOCKED_MAX || !channels.every(isChannel)) errors.push(`moderation.blockedChannels: up to ${BLOCKED_MAX} channel ids`);
+  if (!isDates(m.blockedChannelsSince, CHANNEL_MAX)) errors.push(`moderation.blockedChannelsSince: a date in ms for each blocked channel`);
   if (!isWordList(m.blockedWords, WORD_MAX)) errors.push(`moderation.blockedWords: up to ${BLOCKED_MAX} words of ${WORD_MAX} characters`);
   const keep = s.retention || {};
   for (const key of Object.keys(RETENTION_RANGES) as (keyof typeof RETENTION_RANGES)[]) {
@@ -222,27 +235,35 @@ const DAY_MS = 86_400_000;
 
 // ---- blocked authors expire --------------------------------------------------------------------------
 
-// Every blocked author gets a date: now when it has none (just added, or saved before the dates), never later
-// than now (a renewal cannot block for longer); a name no longer blocked loses its date.
+// Every blocked author (and channel) gets a date: now when it has none (just added, or saved before the dates),
+// never later than now (a renewal cannot block for longer); one no longer blocked loses its date.
+// Own keys only, and written as own keys: a name like "constructor" or "__proto__" is a name, not Object.prototype.
+function stampDates(list: string[], before: Record<string, number>, key: (v: string) => string, now: number): Record<string, number> {
+  const dates = (Array.isArray(list) ? list : []).map((v): [string, number] => {
+    const k = key(v);
+    const at = Object.hasOwn(before, k) ? before[k] : undefined;
+    // Anything but a number is left for validateSettings to reject.
+    return [k, at === undefined ? now : typeof at === "number" ? Math.min(at, now) : at];
+  });
+  return Object.fromEntries(dates);
+}
+const nameKey = (name: string) => name.toLowerCase();
+const channelKey = (id: string) => id;
+
 export function stampBlocked(settings: Settings, now: number): Settings {
   const out = clone(settings);
-  const before = settings.moderation.blockedSince || {};
-  // Own keys only, and written as own keys: a name like "constructor" or "__proto__" is a name, not Object.prototype.
-  const dates = out.moderation.blockedAuthors.map((name): [string, number] => {
-    const key = name.toLowerCase();
-    const at = Object.hasOwn(before, key) ? before[key] : undefined;
-    // Anything but a number is left for validateSettings to reject.
-    return [key, at === undefined ? now : typeof at === "number" ? Math.min(at, now) : at];
-  });
-  out.moderation.blockedSince = Object.fromEntries(dates);
+  const m = out.moderation;
+  m.blockedSince = stampDates(m.blockedAuthors, settings.moderation.blockedSince || {}, nameKey, now);
+  m.blockedChannelsSince = stampDates(m.blockedChannels, settings.moderation.blockedChannelsSince || {}, channelKey, now);
   return out;
 }
 
-// The daily job: drops every author blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
+// The daily job: drops every author and channel blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
 export function expireBlocked(settings: Settings, now: number): Settings {
   const out = stampBlocked(settings, now);
-  const since = out.moderation.blockedSince;
-  out.moderation.blockedAuthors = out.moderation.blockedAuthors.filter((name) => now - since[name.toLowerCase()] <= BLOCK_DAYS * DAY_MS);
+  const m = out.moderation;
+  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= BLOCK_DAYS * DAY_MS);
+  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= BLOCK_DAYS * DAY_MS);
   return stampBlocked(out, now);
 }
 
@@ -314,7 +335,8 @@ export class SettingsStore extends EventEmitter {
         if (check.ok) {
           this.#current = check.settings;
           // Authors saved without a date start their days now, and keep that date across restarts.
-          if (JSON.stringify(check.settings.moderation.blockedSince) !== JSON.stringify(merged.moderation.blockedSince)) this.#save();
+          const dated = (x: Settings) => JSON.stringify([x.moderation.blockedSince, x.moderation.blockedChannelsSince]);
+          if (dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

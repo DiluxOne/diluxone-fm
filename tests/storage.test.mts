@@ -156,7 +156,7 @@ test("retention: a blocked author's handle goes from the settings 30 days after 
   store.update({ moderation: { blockedAuthors: ["@troll"] } });
   assert.deepEqual(expireBlocked(store.get(), blockedOn + 30 * 86_400_000).moderation.blockedAuthors, ["@troll"]);
   const after = expireBlocked(store.get(), ar("2026-10-28T10:00:00")); // 31 days later
-  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedWords: [] });
+  assert.deepEqual(after.moderation, { blockedAuthors: [], blockedSince: {}, blockedChannels: [], blockedChannelsSince: {}, blockedWords: [] });
   assert.ok(!JSON.stringify(after).includes("troll"));
 });
 
