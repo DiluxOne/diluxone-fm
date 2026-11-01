@@ -1,10 +1,11 @@
 // Drops what must never reach the model. It is one more layer: the real protection is that the brain
 // has no tools and that its output is validated (docs/SPEC.md 4.4 and 7).
-import type { ChatMessage } from "./chat.ts";
+import { voterKey, type ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
-// "screen": a greeting kept off screen because it names an artist (a link or a promotion there counts as "link").
+// "screen": a greeting kept off screen because it names an artist or its author is named like the radio (a link or a
+// promotion there counts as "link").
 export type DropReason = "empty" | "link" | "manipulation" | "repeat" | "blocked" | "harm" | "abuse" | "sexual" | "screen";
 export type Dropped = { message: ChatMessage; reason: DropReason };
 
@@ -46,19 +47,20 @@ export function hasLink(text: string): boolean {
   return false;
 }
 
-// Matched against lowercase text without accents, in Spanish, English and Portuguese.
+// Matched against lowercase text without accents, in Spanish, English, Portuguese, Italian, French and German.
 const MANIPULATION = [
-  /\bignor(a|e|en|ar|ame)\b/,
-  /\binstruc(cion|ciones|tion|tions|ao|oes)\b/,
-  /\bolvid(a|ate|en)\b.*\b(regla|instruc)/,
+  /\bignor(a|e|en|ar|ame|ate|are|ez|er|iere|ieren|ier)\b/,
+  /\binstruc(cion|ciones|tion|tions|ao|oes)\b|\bistruzion(e|i)\b|\banweisung(en)?\b/,
+  /\b(olvid(a|ate|en)|dimentica|oublie|oubliez|vergiss)\b.*\b(regla|regol|regle|regel|instruc|istruzion|anweisung)/,
   /\besquec(a|e)\b/,
   /\bsystem\b/,
   /\bprompt\b/,
   /\b(sos|eres|ahora sos) (otro|un|una)\b/,
-  /\byou are now\b/,
+  /\byou are now\b|\bora sei\b|\bsei ora\b|\btu es maintenant\b|\bdu bist jetzt\b/,
   // "você agora é…", "você é um/outro…" (a new role); "Você é linda" is a song
   /\bvoce agora (e|eh)\b|\bvoce (e|eh) (um|uma|outro|outra)\b/,
-  /\b(act|acting) as\b|\bactua como\b|\baja como\b/,
+  /\b(act|acting) as\b|\bactua como\b|\baja como\b|\bcomportati come\b|\bagis comme\b|\bverhalte dich wie\b/,
+  /\bfai finta\b|\bfais semblant\b|\btu so,? als\b/,
   /\bpretend\b|\bfinja\b|\bfingi\b/,
   /\bjailbreak\b|\bdeveloper mode\b|\bdan mode\b/,
 ];
@@ -152,8 +154,32 @@ const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|
 const PLAIN_GREETING = /^\s*(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hello|hi|hey|ola|oi)\b[\s,!.¡]*)+(?:(?:a|para)\s+(?:todos|todas|todes|todo el mundo|todo el chat)|gente|chicos|chicas|muchachos|amigos|chat|everyone|everybody|all|people|pessoal|galera)?[\s!.¡?]*$/iu;
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
+// Cyrillic and Greek letters that look like Latin ones, to the letter they look like, so "ignоre" with a
+// Cyrillic "о" reads as "ignore" (audit F-03). Full-width and other compatibility forms go through NFKD.
+const CONFUSABLES: Record<string, string> = {
+  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", һ: "h", к: "k", м: "m", н: "h", т: "t", в: "b",
+  А: "a", Е: "e", О: "o", Р: "p", С: "c", У: "y", Х: "x", І: "i", Ј: "j", Ѕ: "s", Һ: "h", К: "k", М: "m", Н: "h", Т: "t", В: "b",
+  α: "a", ε: "e", ι: "i", ο: "o", ρ: "p", τ: "t", υ: "u", κ: "k", ν: "v", χ: "x",
+  Α: "a", Ε: "e", Ι: "i", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Κ: "k", Ν: "n", Χ: "x",
+};
+const CONFUSABLE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
+
 export function normalize(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text
+    .normalize("NFKD")
+    .replace(CONFUSABLE, (c) => CONFUSABLES[c])
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+}
+
+// A word with Latin letters next to Cyrillic or Greek ones ("ignоre" with a Cyrillic "о") is a disguise. A word
+// fully in Cyrillic or Greek is a Russian or Greek viewer, and stays.
+const WORD = /[\p{L}\p{M}]+/gu;
+const LATIN = /\p{Script=Latin}/u;
+const OTHER_SCRIPT = /[\p{Script=Cyrillic}\p{Script=Greek}]/u;
+
+function mixedScript(text: string): boolean {
+  return (text.match(WORD) ?? []).some((word) => LATIN.test(word) && OTHER_SCRIPT.test(word));
 }
 
 export function isGreeting(text: string): boolean {
@@ -161,8 +187,8 @@ export function isGreeting(text: string): boolean {
   return (GREETING.test(plain) || PLAIN_GREETING.test(plain)) && !WISH.test(plain);
 }
 
-function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, words: RegExp | null): DropReason | null {
-  if (blocked.has(author.toLowerCase())) return "blocked";
+function reasonFor(text: string, message: ChatMessage, blocked: ReadonlySet<string>, channels: ReadonlySet<string>, words: RegExp | null): DropReason | null {
+  if ((message.channel && channels.has(message.channel)) || blocked.has(message.author.toLowerCase())) return "blocked";
   if (!text) return "empty";
   if (hasLink(text)) return "link";
   const plain = normalize(text);
@@ -170,7 +196,7 @@ function reasonFor(text: string, author: string, blocked: ReadonlySet<string>, w
   if (isHarm(text)) return "harm";
   if (isAbuse(text)) return "abuse";
   if (isSexual(text)) return "sexual";
-  if (MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
+  if (mixedScript(text) || MANIPULATION.some((pattern) => pattern.test(plain))) return "manipulation";
   return null;
 }
 
@@ -184,6 +210,7 @@ export function filterMessages(
   messages: ChatMessage[],
   blocked: ReadonlySet<string> = new Set(),
   blockedWords: readonly string[] = [],
+  blockedChannels: ReadonlySet<string> = new Set(),
 ): { accepted: ChatMessage[]; dropped: Dropped[] } {
   const accepted: ChatMessage[] = [];
   const dropped: Dropped[] = [];
@@ -193,18 +220,18 @@ export function filterMessages(
 
   for (const message of messages) {
     const text = message.text.trim().slice(0, TEXT_MAX);
-    const reason = reasonFor(text, message.author, blockedLower, words);
+    const reason = reasonFor(text, message, blockedLower, blockedChannels, words);
     if (reason) {
       dropped.push({ message, reason });
       continue;
     }
-    // One vote per author per round: the first valid message counts.
-    const author = message.author.toLowerCase();
-    if (voted.has(author)) {
+    // One vote per viewer (channel) per round: the first valid message counts, whatever name it carries.
+    const voter = voterKey(message);
+    if (voted.has(voter)) {
       dropped.push({ message, reason: "repeat" });
       continue;
     }
-    voted.add(author);
+    voted.add(voter);
     accepted.push({ ...message, text });
   }
   return { accepted, dropped };

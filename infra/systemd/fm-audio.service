@@ -1,0 +1,18 @@
+# PulseAudio with the null sink fm, Chromium's output and ffmpeg's input (docs/SPEC.md 4.3). Only the native
+# protocol over a local socket: no network module is loaded, and none can be loaded after start.
+[Unit]
+Description=DiluxOne FM: PulseAudio with the null sink fm
+After=network.target
+
+[Service]
+User=diluxone
+RuntimeDirectory=diluxone-pulse
+RuntimeDirectoryMode=0700
+Environment=PULSE_RUNTIME_PATH=/run/diluxone-pulse
+ExecStart=/usr/bin/pulseaudio --daemonize=no --exit-idle-time=-1 --disallow-exit --log-target=journal -n --load=module-native-protocol-unix "--load=module-null-sink sink_name=fm" --disallow-module-loading
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

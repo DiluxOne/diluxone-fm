@@ -6,6 +6,7 @@
 // someone who writes again may be counted twice.
 import fs from "node:fs";
 import path from "node:path";
+import { voterKey } from "./chat.ts";
 
 export type Usage = {
   inputTokens: number;
@@ -18,7 +19,7 @@ export type Usage = {
   normalizations?: number; // api engine: how many fields or lists were trimmed to the schema's limits
 };
 
-export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked", "harm", "abuse", "sexual", "screen"] as const;
+export const FILTER_REASONS = ["link", "manipulation", "repeat", "empty", "blocked", "harm", "abuse", "sexual", "screen", "overflow"] as const;
 
 export type DayStats = {
   date: string;
@@ -66,7 +67,7 @@ export type DayStats = {
 };
 
 // What the round runner reports, as far as the summary cares.
-type Message = { author: string; text: string };
+type Message = { author: string; channel?: string; text: string };
 export type UsageReport = {
   at: number;
   replyDropped?: string;
@@ -75,6 +76,7 @@ export type UsageReport = {
   accepted: Message[];
   dropped: { message: Message; reason: string }[];
   greetings: Message[];
+  overflow?: number; // messages pushed out of the round's full queue: a count, never their text or authors
   greetingsShown?: number;
   shown?: unknown[];
   decision?: { groups?: { request: string; votes: number }[] };
@@ -120,7 +122,7 @@ export const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOS
 export function emptyDay(date: string): DayStats {
   return {
     date, rounds: 0, brainCalls: 0, brainErrors: 0, skippedOff: 0, skippedCap: 0, brainMs: 0,
-    messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0, screen: 0 },
+    messages: 0, valid: 0, greetings: 0, filtered: 0, filteredBy: { link: 0, manipulation: 0, repeat: 0, empty: 0, blocked: 0, harm: 0, abuse: 0, sexual: 0, screen: 0, overflow: 0 },
     authors: 0, requests: {},
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
@@ -148,11 +150,13 @@ export class UsageLog {
 
   record(report: UsageReport): DayStats {
     const day = this.day(argentinaDate(report.at));
-    day.messages += report.accepted.length + report.dropped.length + report.greetings.length;
+    const overflow = Math.max(0, Math.round(num(report.overflow)));
+    day.messages += report.accepted.length + report.dropped.length + report.greetings.length + overflow;
     day.valid += report.accepted.length;
     day.greetings += report.greetings.length;
-    day.filtered += report.dropped.length;
+    day.filtered += report.dropped.length + overflow;
     for (const d of report.dropped) if (d.reason in day.filteredBy) day.filteredBy[d.reason as keyof DayStats["filteredBy"]]++;
+    day.filteredBy.overflow = (day.filteredBy.overflow || 0) + overflow;
     this.#countAuthors(day, [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]);
     day.greetingsShown += report.greetingsShown ?? 0;
     day.shownOnScreen += report.shown?.length ?? 0;
@@ -267,7 +271,7 @@ export class UsageLog {
     let seen = this.#seen.get(day.date);
     if (!seen) this.#seen.set(day.date, (seen = new Set()));
     for (const m of messages) {
-      const who = m.author.toLowerCase();
+      const who = voterKey(m); // in memory only: the summary keeps the count
       if (seen.has(who)) continue;
       seen.add(who);
       day.authors++;

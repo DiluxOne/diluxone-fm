@@ -8,7 +8,8 @@
 pre-pr: deps
 	npm run coverage
 
-# The packages of package-lock.json (installed again only when they differ) and Playwright's Chromium.
+# The packages of package-lock.json (installed again only when they differ, with no install script but
+# better-sqlite3's, which fetches its prebuilt binary) and Playwright's Chromium.
 deps:
-	npm ls --all >/dev/null 2>&1 || npm ci --no-audit --no-fund
+	npm ls --all >/dev/null 2>&1 || { npm ci --ignore-scripts --no-audit --no-fund && npm rebuild better-sqlite3; }
 	npx playwright install chromium

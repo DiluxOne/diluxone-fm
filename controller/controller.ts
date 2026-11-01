@@ -31,6 +31,7 @@ export type ControllerOptions = {
   sink: ChatSink;
   brain: Brain;
   wsPort: number;
+  sceneOrigins?: string[]; // the pages whose browser may open the scene's socket (the scene's, the control center's)
   blocks?: Partial<BlockSettings>; // defaults for a store created here; a given store wins
   settings?: SettingsStore;
   usage?: UsageLog;
@@ -107,7 +108,7 @@ export function logLine(report: RoundReport): string {
     at: new Date(report.at).toISOString(),
     round: report.round ?? null,
     skipped: report.skipped ?? null,
-    received: report.accepted.length + report.dropped.length + report.greetings.length,
+    received: report.accepted.length + report.dropped.length + report.greetings.length + (report.overflow ?? 0),
     accepted: report.accepted.length,
     greetings: report.greetings.length,
     shown: report.shown?.length ?? 0,
@@ -115,6 +116,7 @@ export function logLine(report: RoundReport): string {
     visits: report.visits ? { tier: report.visits.tier, requesters: report.visits.requesters, planned: report.visits.planned.map((v) => v.kind) } : null,
     blocked: report.struck?.length ?? 0,
     filtered: report.dropped.map((d) => ({ reason: d.reason })),
+    overflow: report.overflow ?? 0,
     decision: report.decision ? { scene: report.decision.scene, music: report.decision.music } : null,
     brain_ms: report.brainMs ?? null,
     tokens: report.usage ? { out: report.usage.outputTokens, usd: report.usage.costUsd } : null,
@@ -201,6 +203,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         events.emit("track_result", { number: report.track ?? null, started: report.kind === "track_started", text: report.text, at: Date.now() });
       }
     },
+    options.sceneOrigins,
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
@@ -218,7 +221,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
         else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason } })); // no author in the logs
         events.emit("security", event);
       },
-      block: (author) => {
+      // New blocks go by channel; only a message without one (none come from YouTube or the simulator) by name.
+      block: (author, channel) => {
+        if (channel) {
+          const list = current.moderation.blockedChannels;
+          if (!list.includes(channel)) store.update({ moderation: { blockedChannels: [...list, channel] } });
+          return;
+        }
         const list = current.moderation.blockedAuthors;
         if (!list.some((a) => a.toLowerCase() === author.toLowerCase())) store.update({ moderation: { blockedAuthors: [...list, author] } });
       },
@@ -226,6 +235,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         brainOn: brain.on,
         onScreen: current.onScreen,
         blockedAuthors: current.moderation.blockedAuthors,
+        blockedChannels: current.moderation.blockedChannels,
         blockedWords: current.moderation.blockedWords,
       }),
       // A round that changes the music gets a new track, unless the dev center holds the music "a mano".
@@ -248,7 +258,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (options.storage) {
         options.storage.recordRound(report);
         options.storage.recordUncovered(report);
-        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors });
+        options.storage.security.fromReport(report, { blockedAuthors: current.moderation.blockedAuthors, blockedChannels: current.moderation.blockedChannels });
         if (report.brainMs !== undefined) {
           recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
         }
@@ -466,9 +476,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     dailyOn = today;
     // Blocked authors are handles: each block lasts 30 days unless an admin renews it.
     const expired = expireBlocked(current, Date.now());
-    const gone = current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length;
+    const gone =
+      current.moderation.blockedAuthors.length - expired.moderation.blockedAuthors.length +
+      current.moderation.blockedChannels.length - expired.moderation.blockedChannels.length;
     if (gone) {
-      store.update({ moderation: { blockedAuthors: expired.moderation.blockedAuthors } });
+      store.update({ moderation: { blockedAuthors: expired.moderation.blockedAuthors, blockedChannels: expired.moderation.blockedChannels } });
       log(JSON.stringify({ blockedExpired: gone }));
     }
     if (!storage) return;

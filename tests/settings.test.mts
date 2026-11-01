@@ -172,6 +172,23 @@ test("blocked authors get a date: now when added or found without one, dropped w
   assert.deepEqual(new SettingsStore({ file, now: () => t }).get().moderation.blockedSince, { "@viejo": t });
 });
 
+test("blocked channels: their own list, dated by id as it is, validated as ids, expiring after 30 days", () => {
+  let t = ar("2026-10-28T10:00");
+  const store = new SettingsStore({ now: () => t });
+  store.update({ moderation: { blockedChannels: ["UCAbc0000000000000000000"] } });
+  assert.deepEqual(store.get().moderation.blockedChannelsSince, { UCAbc0000000000000000000: t }, "ids are case-sensitive: never lowercased");
+  assert.deepEqual(store.get().moderation.blockedAuthors, [], "a channel block never lands among the names");
+  t += DAY;
+  store.update({ moderation: { blockedChannels: ["UCAbc0000000000000000000", "sim-ana"] } });
+  store.update({ moderation: { blockedChannelsSince: { UCAbc0000000000000000000: t } } }); // "Renovar 30 días"
+  assert.deepEqual(store.get().moderation.blockedChannelsSince, { UCAbc0000000000000000000: t, "sim-ana": t });
+  assert.deepEqual(expireBlocked(store.get(), t + 31 * DAY).moderation.blockedChannels, []);
+  assert.deepEqual(expireBlocked(store.get(), t + 29 * DAY).moderation.blockedChannels, ["UCAbc0000000000000000000", "sim-ana"]);
+  assert.throws(() => store.update({ moderation: { blockedChannels: [" UCx"] } }), /blockedChannels/);
+  assert.throws(() => store.update({ moderation: { blockedChannels: ["x".repeat(65)] } }), /blockedChannels/);
+  assert.throws(() => store.update({ moderation: { blockedChannelsSince: { "sim-ana": "ayer" as any } } }), /blockedChannelsSince/);
+});
+
 test("settings saved with more than 29 backups kept load with 29, the rest as saved", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-backups-")), "settings.json");
   fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, rounds: { ...DEFAULTS.rounds, repliesPerDay: 7 }, storage: { warnMb: 900, backupsKept: 60 } }));

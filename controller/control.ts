@@ -6,10 +6,11 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
-import { createAdminGuard } from "./admin-guard.ts";
+import { createAdminGuard, localDoorUntil } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
+import { sceneEnv } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
@@ -22,8 +23,8 @@ import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
-// On the laptop a git-ignored .env.local may hold ANTHROPIC_API_KEY; on the VM systemd loads secrets.env.
-loadEnvLocal(path.join(import.meta.dirname, ".."));
+// Production never reads .env.local: on the VM systemd loads secrets.env, and on a laptop the key is exported in the shell.
+loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
 
 // Production, always: an environment that says development is a mistake and stops it cold.
 let mode;
@@ -46,7 +47,7 @@ const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data");
 const scene =
   env.FM_SPAWN_SCENE === "0"
     ? null
-    : spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], { env: { ...env, FM_SCENE_PORT: String(scenePort) }, stdio: "inherit" });
+    : spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], { env: sceneEnv(env, scenePort), stdio: "inherit" });
 
 // How Claude is reached: FM_BRAIN_ENGINE (claude-code or api) and always an API key in production.
 const engine = engineDefaults(env, mode);
@@ -82,18 +83,24 @@ const chat =
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+// The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
+const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
-// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door when FM_ALLOW_LOCAL=1.
+// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
 if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
+if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
+if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
 const guard = createAdminGuard({
   mode,
   verifier: team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
   storage,
-  allowLocal: env.FM_ALLOW_LOCAL === "1",
+  localUntil: localUntil ?? undefined,
   publicOrigin: env.FM_PUBLIC_ORIGIN,
   frameOrigins: env.FM_SCENE_PUBLIC_ORIGIN ? [env.FM_SCENE_PUBLIC_ORIGIN] : [],
 });
@@ -113,8 +120,8 @@ const control = startControlServer({
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
   extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
-  // The chat connection's state and the day's quota, for the status tab.
-  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null }),
+  // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
+  extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,
 });
 

@@ -358,6 +358,28 @@ test("every round goes to storage with its security events; the reply cap and pr
   }
 });
 
+test("the third strike blocks the channel, and its next message under a new name is dropped as a blocked author (C3)", async () => {
+  const { Storage } = await import("../controller/storage.ts");
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const settings = new SettingsStore();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, settings, storage });
+  try {
+    await settle();
+    for (const name of ["@uno", "@dos", "@tres"]) chat.post(name, "quiero pegarle a Estelita", "sim-troll");
+    await controller.runner.runRound();
+    assert.deepEqual(settings.get().moderation.blockedChannels, ["sim-troll"]);
+    assert.deepEqual(settings.get().moderation.blockedAuthors, [], "new blocks go by channel only");
+    chat.post("@cuatro", "más olas", "sim-troll");
+    const report = await controller.runner.runRound();
+    assert.deepEqual(report.dropped.map((d) => d.reason), ["blocked"]);
+    await settle();
+    assert.equal(storage.security.page({ type: "blocked_author" }).total, 1);
+  } finally {
+    controller.close();
+  }
+});
+
 test("the daily job drops the authors blocked more than 30 days ago and not renewed (C1)", async () => {
   const { Storage } = await import("../controller/storage.ts");
   const storage = Storage.open(":memory:");
@@ -365,6 +387,7 @@ test("the daily job drops the authors blocked more than 30 days ago and not rene
   const settings = new SettingsStore({ now: () => now });
   settings.update({ moderation: { blockedAuthors: ["@viejo", "@renovado"], blockedSince: { "@viejo": now - 31 * 86_400_000, "@renovado": now - 31 * 86_400_000 } } });
   settings.update({ moderation: { blockedSince: { "@renovado": now } } }); // "Renovar 30 días"
+  settings.update({ moderation: { blockedChannels: ["sim-viejo"], blockedChannelsSince: { "sim-viejo": now - 31 * 86_400_000 } } });
   const chat = new SimulatedChat();
   const lines: string[] = [];
   const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: (l) => lines.push(l), settings, storage });
@@ -372,8 +395,9 @@ test("the daily job drops the authors blocked more than 30 days ago and not rene
     await settle();
     assert.deepEqual(settings.get().moderation.blockedAuthors, ["@renovado"]);
     assert.deepEqual(settings.get().moderation.blockedSince, { "@renovado": now });
+    assert.deepEqual(settings.get().moderation.blockedChannels, []);
     // The log says how many, never who.
-    assert.ok(lines.some((l) => l.includes('"blockedExpired":1')));
+    assert.ok(lines.some((l) => l.includes('"blockedExpired":2')));
     assert.ok(!lines.some((l) => l.includes("@viejo")));
   } finally {
     controller.close();
@@ -432,6 +456,12 @@ test("logLine keeps the kinds of visits and filters, never their authors or name
   assert.deepEqual(line.filtered, [{ reason: "abuse" }]);
   assert.equal(line.blocked, 1);
   assert.ok(!JSON.stringify(line).includes("epa"));
+});
+
+test("logLine counts the messages pushed out of a full queue", () => {
+  const line = JSON.parse(logLine({ at: 0, accepted: [], dropped: [], greetings: [], overflow: 500, skipped: "brain-off", mode: "off" } as any));
+  assert.equal(line.overflow, 500);
+  assert.equal(line.received, 500);
 });
 
 test("without YouTube the reply is not sent and its text is not logged (C3)", () => {

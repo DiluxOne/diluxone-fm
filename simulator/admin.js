@@ -8,7 +8,7 @@
 
   const DAYS = ["D", "L", "M", "M", "J", "V", "S"];
   const MODES = { autopilot: "autopiloto", off: "Claude apagado", normal: "normal" };
-  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales", screen: "saludos con artistas" };
+  const REASONS = { link: "links", manipulation: "manipulación", repeat: "repetidos", empty: "vacíos", blocked: "bloqueados", harm: "contra Estelita", abuse: "insultos o amenazas", sexual: "sexuales", screen: "saludos con artistas", overflow: "por exceso de mensajes" };
   const SEVERITY = { info: ["Información", "badge info"], warn: ["Aviso", "badge warn"], high: ["Alta", "badge danger"] };
   const CHAT_MAX = 400;
   const GROUP_VISITS = { greet_group: "Visita en grupo", crowd_greet: "Saludo a la tribuna" };
@@ -40,6 +40,9 @@
     const box = $("home-cards");
     box.classList.add("health");
     const cards = [];
+    // The emergency door (FM_ALLOW_LOCAL_UNTIL): first, while it is open.
+    const door = s.localDoor;
+    if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Sacá FM_ALLOW_LOCAL_UNTIL cuando termines.", "danger", "#/seguridad"));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
@@ -104,7 +107,7 @@
   const seen = new Set();
   function chatLine(m) {
     const li = el("li", m.bot ? "bot" : "");
-    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"
+    const name = m.author; // the bot's replies carry its name, "DiluxOne FM (IA)"; `bot` comes from its channel, never the name
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
@@ -123,6 +126,27 @@
     if (seen.has(m.id)) return;
     seen.add(m.id);
     appendChat($("monitor-chat"), m);
+  }
+  // Monitor's chat is read aloud only when asked: with a crowd a live region never stops talking. The choice is
+  // remembered in this browser; the first visit is off.
+  const CHAT_SPEAK_KEY = "fm.monitorChatSpeak";
+  function setChatSpeak(on, save = true) {
+    $("monitor-chat-speak").setAttribute("aria-pressed", String(on));
+    if (on) $("monitor-chat").setAttribute("aria-live", "polite");
+    else $("monitor-chat").removeAttribute("aria-live");
+    if (!save) return;
+    try {
+      localStorage.setItem(CHAT_SPEAK_KEY, String(on));
+    } catch {
+      // Storage blocked: the choice just won't be remembered.
+    }
+  }
+  function savedChatSpeak() {
+    try {
+      return localStorage.getItem(CHAT_SPEAK_KEY) === "true";
+    } catch {
+      return false;
+    }
   }
   function renderMonitorInfo() {
     const s = app.state;
@@ -216,32 +240,72 @@
   }
   // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
   const BLOCK_DAYS = 30;
+  const channelNames = new Map(); // channel id → the handle seen with it (in memory only, for the blocked channels table)
+  const daysLeft = (at) => Math.max(0, Math.ceil(BLOCK_DAYS - (Date.now() - (at ?? Date.now())) / 86_400_000));
+  const daysText = (d) => `${n(d)} ${d === 1 ? "día" : "días"}`;
+  const tableButton = (label, onClick, cls = "btn") => {
+    const b = el("button", cls, label);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  };
   function renderBlocked(m) {
     const since = m.blockedSince || {};
-    const left = (name) => {
-      const at = since[name.toLowerCase()];
-      return Math.max(0, Math.ceil(BLOCK_DAYS - (Date.now() - (at ?? Date.now())) / 86_400_000));
-    };
+    const left = (name) => daysLeft(since[name.toLowerCase()]);
     ui.table($("blocked-expiry"), {
       caption: "Usuarios bloqueados y días que les quedan",
       columns: [
         { label: "Usuario", value: (name) => name, nowrap: true },
-        { label: "Quedan", value: (name) => `${n(left(name))} ${left(name) === 1 ? "día" : "días"}`, num: true, nowrap: true },
-        { label: "", value: (name) => {
-          const b = el("button", "btn", "Renovar 30 días");
-          b.type = "button";
-          b.addEventListener("click", () => renewBlock(name));
-          return b;
-        } },
+        { label: "Quedan", value: (name) => daysText(left(name)), num: true, nowrap: true },
+        { label: "", value: (name) => tableButton("Renovar 30 días", () => renewBlock(name)) },
       ],
       rows: m.blockedAuthors,
       empty: "Nadie bloqueado.",
     });
+    // Blocked by channel: the viewer, whatever name they write with. The id stays hidden; the handle is the one the
+    // security events of the last 30 days saw with it.
+    const channelSince = m.blockedChannelsSince || {};
+    ui.table($("blocked-channels"), {
+      caption: "Canales bloqueados y días que les quedan",
+      columns: [
+        { label: "Usuario", value: (id) => channelNames.get(id) || "Sin nombre registrado", nowrap: true },
+        { label: "Quedan", value: (id) => daysText(daysLeft(channelSince[id])), num: true, nowrap: true },
+        { label: "", value: (id) => {
+          const actions = el("span");
+          actions.append(tableButton("Renovar 30 días", () => renewChannel(id)), tableButton("Desbloquear", () => unblockChannel(id), "btn ghost"));
+          return actions;
+        } },
+      ],
+      rows: m.blockedChannels || [],
+      empty: "Ningún canal bloqueado.",
+    });
   }
+  const channelName = (id) => channelNames.get(id) || "este canal";
   async function renewBlock(name) {
     if (!window.confirm(`¿Bloquear a ${name} 30 días más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
+  }
+  async function renewChannel(id) {
+    if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} 30 días más, desde hoy?`)) return;
+    const res = await api.settings({ moderation: { blockedChannelsSince: { [id]: Date.now() } } });
+    if (res && res.settings) ui.toast("Bloqueo renovado");
+  }
+  async function unblockChannel(id) {
+    if (!window.confirm(`¿Desbloquear el canal de ${channelName(id)}?`)) return;
+    const list = app.state.settings.moderation.blockedChannels || [];
+    const res = await api.settings({ moderation: { blockedChannels: list.filter((c) => c !== id) } });
+    if (res && res.settings) ui.toast("Canal desbloqueado");
+  }
+  async function blockChannel(id, actor) {
+    if (!window.confirm(`¿Bloquear el canal de ${actor} 30 días? Sigue bloqueado aunque cambie de nombre.`)) return;
+    const list = app.state.settings.moderation.blockedChannels || [];
+    if (list.includes(id)) return;
+    const res = await api.settings({ moderation: { blockedChannels: [...list, id] } });
+    if (res && res.settings) {
+      ui.toast("Canal bloqueado");
+      loadStrikes();
+    }
   }
   // Bloques y pasadas: how long a block of music lasts, how often Claude speaks and when the vote closes. A pass
   // never comes less often than a block, and the vote closes before the block ends.
@@ -389,7 +453,8 @@
       }
     });
   }
-  // Today's strikes (harm, insults or threats, sexual content) by author; the third in a day blocks the author.
+  // Today's strikes (harm, insults or threats, sexual content) by viewer (their channel, or the handle when an event
+  // has none); the third in a day blocks the channel. Each row can block the channel by hand.
   async function loadStrikes() {
     const t = ui.today();
     const box = $("strikes");
@@ -400,29 +465,40 @@
       box.replaceChildren(el("p", "muted", errorText(err)));
       return;
     }
+    // The handles the blocked channels were seen with in the last 30 days (newest first: the latest name wins).
+    const seen = await api.security({ from: ui.addDays(t, -(BLOCK_DAYS - 1)), to: t, type: `${STRIKES},blocked_author`, pageSize: 500 }).catch(() => null);
+    for (const e of [...(seen?.items || []), ...data.items].reverse()) if (e.channel && e.actor) channelNames.set(e.channel, e.actor);
     const by = new Map();
     for (const e of data.items) {
       if (!e.actor) continue;
-      const row = by.get(e.actor) || { actor: e.actor, strikes: 0, blocked: false, last: e.at };
+      const key = e.channel || `@${e.actor}`;
+      const row = by.get(key) || { actor: e.actor, channel: e.channel || null, strikes: 0, blocked: false, last: e.at };
       if (e.type === "auto_block") row.blocked = true;
       else row.strikes += 1;
+      if (e.at >= row.last) row.actor = e.actor; // the latest name it wrote with
       row.last = Math.max(row.last, e.at);
-      by.set(e.actor, row);
+      by.set(key, row);
     }
-    const intro = el("p", "muted", "Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. A la tercera en el día, el autor queda bloqueado solo.");
+    const blockedChannels = new Set(app.state.settings.moderation.blockedChannels || []);
+    const intro = el("p", "muted", "Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. A la tercera en el día, el canal del autor queda bloqueado solo, aunque cambie de nombre.");
     const holder = el("div");
     ui.table(holder, {
       caption: "Advertencias de hoy",
       columns: [
         { label: "Autor", value: (r) => r.actor, nowrap: true },
         { label: "Advertencias", value: (r) => n(r.strikes), num: true },
-        { label: "Estado", value: (r) => el("span", r.blocked ? "badge danger" : "badge warn", r.blocked ? "Bloqueado" : "Advertido") },
+        { label: "Estado", value: (r) => {
+          const blocked = r.blocked || (r.channel && blockedChannels.has(r.channel));
+          return el("span", blocked ? "badge danger" : "badge warn", blocked ? "Bloqueado" : "Advertido");
+        } },
         { label: "Última", value: (r) => ui.clockTime(r.last), nowrap: true },
+        { label: "", value: (r) => (r.channel && !r.blocked && !blockedChannels.has(r.channel) ? tableButton("Bloquear canal", () => blockChannel(r.channel, r.actor)) : "") },
       ],
       rows: [...by.values()].sort((a, b) => b.strikes - a.strikes),
       empty: "Nadie recibió advertencias hoy.",
     });
     box.replaceChildren(intro, holder);
+    renderBlocked(app.state.settings.moderation);
   }
 
   // ---- Seguridad -----------------------------------------------------------------------------------------
@@ -1140,6 +1216,8 @@
     const chatInfo = app.state.health && app.state.health.chat;
     $("monitor-chat-source").textContent = chatInfo && chatInfo.source === "simulated" ? "emulado (laboratorio)" : "solo lectura";
 
+    setChatSpeak(savedChatSpeak(), false);
+    $("monitor-chat-speak").addEventListener("click", (e) => setChatSpeak(e.currentTarget.getAttribute("aria-pressed") !== "true"));
     app.on("chat", addChat);
     app.on("history", (lines) => {
       $("monitor-chat").replaceChildren();

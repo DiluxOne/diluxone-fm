@@ -71,8 +71,14 @@ test("reads new messages in order across pages, skipping the backlog and its own
   assert.deepEqual(got.map((m) => m.text), Array.from({ length: 12 }, (_, i) => `más olas ${i + 1}`));
   assert.equal(got[0].author, "@viewer1");
 
+  const replies: any[] = [];
+  chat.on("reply", (m) => replies.push(m));
   await chat.send("Ganaron las olas, @viewer1.");
   assert.deepEqual(fake.posts().map((p) => p.text), ["Ganaron las olas, @viewer1."]);
+  // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
+  assert.ok(chat.botChannel);
+  assert.equal(replies[0].channel, chat.botChannel);
+  assert.ok(got.every((m) => m.channel && m.channel !== chat.botChannel));
   fake.inject("@viewer13", "que duerma estelita");
   await until(() => got.length === 13);
   await new Promise((r) => setTimeout(r, 100));

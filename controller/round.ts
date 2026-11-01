@@ -7,14 +7,15 @@ import genres from "../scene/genres.js";
 import weatherModel from "../scene/weather-model.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
-import type { ChatMessage } from "./chat.ts";
+import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
-import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, type Dropped, type DropReason } from "./filter.ts";
+import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
+import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
 import {
   INTERACTION_KINDS,
@@ -22,6 +23,7 @@ import {
   validateDecision,
   replyProblem,
   type ReplyProblem,
+  impersonatesBot,
   screenTextProblem,
   validateInteractions,
   validateOnScreen,
@@ -29,6 +31,7 @@ import {
   type Interaction,
   type InteractionKind,
   type Music,
+  type Offensive,
   type OnScreenItem,
   type Scene,
   type ValidationContext,
@@ -36,12 +39,26 @@ import {
 
 export const ROUNDS_PER_HOUR = 20;
 export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
+export const QUEUE_MAX = 2_000; // messages kept between rounds; older ones are counted as "overflow"
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
 export const BRAIN_TIMEOUT_MS = 20_000;
 const READINGS_MAX = 100;
 
 export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
+
+// The brain names visitors by handle only: each takes the channel of the round's first message with that handle.
+function withChannels<T extends { author: string; channel?: string }>(list: T[], accepted: ChatMessage[]): T[] {
+  return list.map((x) => {
+    const channel = x.channel || accepted.find((m) => foldName(m.author) === foldName(x.author))?.channel;
+    return channel ? { ...x, channel } : x;
+  });
+}
+
+// What the report keeps of a visit: the channel only keys the planner, and never leaves the round.
+function withoutChannel({ channel: _, ...visit }: Interaction): Interaction {
+  return visit;
+}
 
 // Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
 function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[], resolved: NonNullable<BrainAnswer["resolved"]>): Reading[] {
@@ -86,6 +103,7 @@ export type RoundReport = {
   interactions?: Interaction[];
   visits?: { tier: Tier; requesters: number; planned: SceneVisit[] };
   struck?: string[];
+  overflow?: number; // messages pushed out of a full queue (QUEUE_MAX) since the last round or pass: a count only
   input?: unknown;
   decision?: Decision;
   errors?: string[];
@@ -95,7 +113,7 @@ export type RoundReport = {
   usage?: Usage;
   normalized?: string[]; // what the api engine trimmed to the schema's limits, and a replaced reply
   replyDropped?: ReplyProblem; // Claude's reply was promotion or quoted a viewer: the template went out instead
-  withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist)
+  withheld?: string[]; // fields left out of a good decision (a chat reply that named an artist or was offensive)
   decideMs?: number; // the counting part of the round (controller/decide.ts)
   decided?: { changes: Change[]; ties: Tie[]; held: Held[]; waited: boolean };
   fallback?: boolean; // the brain failed, was late or wrote something invalid: the template reply went out
@@ -110,10 +128,11 @@ export type RoundReport = {
 export type RoundPolicy = {
   brainOn: boolean;
   onScreen: { greetings: boolean; kind: boolean; dedications: boolean };
-  blockedAuthors: string[];
+  blockedAuthors: string[]; // by display name: the older entries, kept until removed
+  blockedChannels?: string[]; // by the viewer's stable id, whatever name they write with
   blockedWords: string[];
 };
-const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedWords: [] };
+const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] };
 
 export type RoundDeps = {
   brain: Brain;
@@ -132,8 +151,9 @@ export type RoundDeps = {
   hints?: boolean;
   holdMinutes?: number; // a new genre or vibe holds at least this long (decide.ts HOLD_MINUTES)
   brainTimeoutMs?: number;
-  // Adds an author to the control center's blocked list (after STRIKES_TO_BLOCK harmful messages in a day).
-  block?: (author: string) => void;
+  // Blocks a viewer in the control center (after STRIKES_TO_BLOCK harmful messages in a day): by `channel` when the
+  // message has one, the display name only for one without.
+  block?: (author: string, channel?: string) => void;
   // Every dropped message that is a security event (SECURITY_REASONS), once: the author and an excerpt of at
   // most SECURITY_EXCERPT_MAX characters. Where it is kept (and pruned after 30 days) is the store's business.
   recordSecurityEvent?: (event: SecurityEvent) => void;
@@ -171,6 +191,7 @@ export class RoundRunner extends EventEmitter {
   #now: () => number;
   #health = new BrainHealth();
   #queue: ChatMessage[] = [];
+  #overflow = 0; // messages pushed out of the full queue since the last intake
   #round = 0;
   #roundsAt: number[] = [];
   #pending: string[] = [];
@@ -224,8 +245,17 @@ export class RoundRunner extends EventEmitter {
     this.emit("status", status);
   }
 
-  receive(message: ChatMessage): void {
+  // The queue keeps the last QUEUE_MAX messages: with Claude off or the hourly cap reached rounds are skipped while
+  // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow"). Each text is
+  // trimmed and cut to TEXT_MAX first (as the filter does, so spaces cost none of it), so the live vote (understand),
+  // the queue and the round never hold a longer one.
+  receive(incoming: ChatMessage): void {
+    const message = { ...incoming, text: incoming.text.trim().slice(0, TEXT_MAX) };
     this.#queue.push(message);
+    if (this.#queue.length > QUEUE_MAX) {
+      this.#queue.shift();
+      this.#overflow++;
+    }
     this.#liveVote(message);
   }
 
@@ -234,7 +264,7 @@ export class RoundRunner extends EventEmitter {
   #liveVote(message: ChatMessage): void {
     if (isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
-    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords);
+    const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
     if (!accepted.length) return;
     if (this.tally.add(readAsk(accepted[0]).ask)) this.emit("vote");
   }
@@ -297,7 +327,7 @@ export class RoundRunner extends EventEmitter {
     // How many different people asked to visit her decides what happens on the beach.
     const requesters = requestersOf(accepted);
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
-    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
+    const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     const input = {
       round,
@@ -340,10 +370,14 @@ export class RoundRunner extends EventEmitter {
     } else errors.push(result.error);
 
     // The brain's texts go through the same checks as ever; a bad one is replaced by the template reply.
-    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    // The visits' names go through their checks first: the template reply names them too.
+    const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
+    this.#recordOffensive(round, now, visits.offensive);
+    const visitNames = visits.kept.map((p) => p.name);
     if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
+    if (texts) this.#recordOffensive(round, now, check.offensive);
     if (!check.ok && texts) {
       errors.push(...check.errors);
       rejected = true;
@@ -353,7 +387,7 @@ export class RoundRunner extends EventEmitter {
     const decision = check.decision;
     // Validation starts a new genre at its typical bpm: one asked as an artist's style keeps that style's tempo.
     decision.music.bpm = inStyle(decision.music.bpm, outcome.style, decision.music.genre);
-    // A reply that named an artist goes out as the template instead.
+    // A reply that named an artist or was offensive goes out as the template instead.
     const withheldReply = Boolean(check.withheld?.includes("chat_reply"));
     if (withheldReply) decision.chat_reply = template.chat_reply;
     // A reply that would read as spam in YouTube's chat (promotion, a call to subscribe, a viewer's message quoted
@@ -375,7 +409,6 @@ export class RoundRunner extends EventEmitter {
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
@@ -398,7 +431,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept,
+      interactions: visits.kept.map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
@@ -406,20 +439,26 @@ export class RoundRunner extends EventEmitter {
   // What came in since the last round or pass: greetings to the screen, the filter, strikes and security events.
   #intake(now: number, policy: RoundPolicy) {
     const batch = this.#queue.splice(0);
+    const overflow = this.#overflow;
+    this.#overflow = 0;
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
+    const channels = new Set(policy.blockedChannels);
 
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = filterMessages(greeting, blocked, policy.blockedWords);
+    const greet = filterMessages(greeting, blocked, policy.blockedWords, channels);
     // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
     const offScreen: Dropped[] = [];
+    // And one from an author named like the radio ("DiluxOne FM (IA)", "Moderador") never goes on screen: it would
+    // read as the radio speaking.
     greet.accepted = greet.accepted.filter((message) => {
-      const problem = screenTextProblem(message.text);
-      if (problem) offScreen.push({ message, reason: problem.startsWith("names ") ? "screen" : "link" });
-      return !problem;
+      const named = impersonatesBot(message.author);
+      const problem = named ? null : screenTextProblem(message.text);
+      if (named || problem) offScreen.push({ message, reason: named || problem!.startsWith("names ") ? "screen" : "link" });
+      return !named && !problem;
     });
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
     const accepted = requests.accepted;
     const dropped = [...greet.dropped, ...offScreen, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
     const struck = this.#strike(dropped, now);
@@ -429,8 +468,20 @@ export class RoundRunner extends EventEmitter {
     }
     const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
     if (greetingsShown) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }) };
+    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }), ...(overflow && { overflow }) };
     return { base, accepted, requests };
+  }
+
+  // Claude wrote an insult, a threat, harm or sexual content (a jailbreak got through): one `manipulation` event per
+  // answer, with the first offending text as the excerpt and every field it was in. No author: Claude wrote it.
+  #recordOffensive(round: number, now: number, offensive: Offensive[] | undefined) {
+    if (!offensive?.length) return;
+    logSecurityEvent({
+      type: "manipulation",
+      at: now,
+      excerpt: offensive[0].text.slice(0, SECURITY_EXCERPT_MAX),
+      details: { round, fields: offensive.map((o) => o.field), kinds: [...new Set(offensive.map((o) => o.kind))] },
+    });
   }
 
   // At most ROUNDS_PER_HOUR (or deps.maxPerHour) Claude rounds in any sliding hour; one under it counts as taken.
@@ -487,7 +538,7 @@ export class RoundRunner extends EventEmitter {
     const picks = visitsOf(asks);
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
     const requesters = requestersOf(accepted);
-    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
+    const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     const input = {
       pass,
@@ -531,12 +582,16 @@ export class RoundRunner extends EventEmitter {
       texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.on_screen && { on_screen: brain.on_screen }) };
     } else if (result) errors.push(result.error);
 
-    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    // The visits' names go through their checks first: the template reply names them too.
+    const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
+    this.#recordOffensive(pass, now, visits.offensive);
+    const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
+    if (texts) this.#recordOffensive(pass, now, check.offensive);
     if (!check.ok && texts) {
       errors.push(...check.errors);
       rejected = true;
@@ -552,7 +607,6 @@ export class RoundRunner extends EventEmitter {
     this.#apply(decision);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
@@ -576,7 +630,7 @@ export class RoundRunner extends EventEmitter {
       ...(uncovered.length && { uncovered }),
       readings: readingsOf(accepted, items, brainResolved),
       shown: onScreen.kept,
-      interactions: visits.kept,
+      interactions: visits.kept.map(withoutChannel),
       visits: { tier, requesters: visitors, planned },
     });
   }
@@ -626,7 +680,7 @@ export class RoundRunner extends EventEmitter {
       seen.add(r.id);
       const values = resolvedValues(r);
       if (!Object.keys(values).length) continue;
-      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, text: m.text, values }, mark) || changed;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, channel: m.channel, text: m.text, values }, mark) || changed;
     }
     return changed;
   }
@@ -672,20 +726,20 @@ export class RoundRunner extends EventEmitter {
   }
 
   // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
-  // Argentina day blocks the author.
+  // Argentina day blocks the viewer (their channel, so a new name does not start over).
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
     const blocked: string[] = [];
     for (const d of dropped) {
       if (!STRIKE_REASONS.has(d.reason)) continue;
-      const key = d.message.author.toLowerCase();
+      const key = voterKey(d.message);
       const s = this.#strikes.get(key);
       const count = s && s.day === day ? s.count + 1 : 1;
       this.#strikes.set(key, { day, count });
       if (count === STRIKES_TO_BLOCK) {
         blocked.push(d.message.author);
-        this.#deps.block?.(d.message.author);
+        this.#deps.block?.(d.message.author, d.message.channel || undefined);
       }
     }
     return blocked;

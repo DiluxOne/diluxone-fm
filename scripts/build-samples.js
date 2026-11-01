@@ -78,7 +78,7 @@ const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file
 // pitch (middle C = C4): `octave` shifts the name (checked with --check). The harp is the exception.
 const PITCHED = {
   piano: { seconds: 4, files: Object.fromEntries(["C2", "G2", "C3", "G3", "C4", "G4", "C5", "G5", "C6"].map((n) => [n, ["vcsl", `Chordophones/Zithers/Upright Piano, Yamaha/Sustains/Upright1_Sus_${n}_vl2_rr1.wav`]])) },
-  vibes: { seconds: 3.5, files: Object.fromEntries(["F2", "A2", "C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5", "E5"].map((n) => [n, ["vcsl", `Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_${n}_v1_${n === "C3" || n === "E3" ? "rr2" : "rr1"}_Main.wav`]])) },
+  vibes: { seconds: 3.5, files: Object.fromEntries(["F2", "A2", "C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5", "E5"].map((n) => [n, ["vcsl", `Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_${n}_${n === "F2" ? "v2" : "v1"}_${n === "C3" || n === "E3" ? "rr2" : "rr1"}_Main.wav`]])) },
   marimba: { seconds: 2, files: Object.fromEntries(["C2", "G2", "F3", "C4", "G4", "F5", "C6"].map((n) => [n, ["vsco", `Percussion/Marimba/Marimba_hit_Outrigger_${n}_loud_01.wav`]])) },
   flute: { seconds: 2.5, files: Object.fromEntries(["C4", "E4", "A4", "C5", "E5", "A5", "C6"].map((n) => [n, ["vsco", `Woodwinds/Flute/susvib/LDFlute_susvib_${n}_v1_1.wav`]])) },
   clarinet: { seconds: 2.5, files: Object.fromEntries(["D3", "F3", "A#3", "D4", "F4", "A#4", "D5"].map((n) => [n, ["vsco", `Woodwinds/Clarinet/susLong/DCClar_susLong_${n}_v2_rr1_sum.wav`]])) },

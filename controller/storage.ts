@@ -75,6 +75,7 @@ export type RoundRecord = {
   accepted: Message[];
   dropped: { message: Message; reason: string }[];
   greetings: Message[];
+  overflow?: number; // messages pushed out of the round's full queue: a count only
   decision?: {
     groups?: { request: string; votes: number; applied: boolean }[];
     scene?: unknown;
@@ -256,6 +257,8 @@ export class Storage {
   recordRound(r: RoundRecord): number {
     const filteredBy: Record<string, number> = {};
     for (const d of r.dropped) filteredBy[d.reason] = (filteredBy[d.reason] || 0) + 1;
+    const overflow = Math.max(0, Math.round(num(r.overflow)));
+    if (overflow) filteredBy.overflow = overflow;
     const names = r.accepted.map((m) => m.author);
     const groups = (r.decision?.groups || [])
       .map((g) => ({ label: requestLabel(g.request, names), votes: Math.max(0, Math.round(num(g.votes))), applied: Boolean(g.applied) }))
@@ -276,10 +279,10 @@ export class Storage {
       round: r.round ?? null,
       skipped: r.skipped ?? null,
       mode: r.mode,
-      messages: r.accepted.length + r.dropped.length + r.greetings.length,
+      messages: r.accepted.length + r.dropped.length + r.greetings.length + overflow,
       valid: r.accepted.length,
       greetings: r.greetings.length,
-      filtered: r.dropped.length,
+      filtered: r.dropped.length + overflow,
       filteredBy: json(filteredBy),
       groups: json(groups),
       decision: decision ? json(decision) : null,

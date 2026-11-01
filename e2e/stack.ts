@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   rounds: { repliesPerDay: 300 },
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
-  moderation: { blockedAuthors: [], blockedWords: [] },
+  moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
 };
 
 // Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
@@ -90,8 +90,9 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
     run("control", ["controller/control.ts"], {
       ...env,
       FM_CONTROL_PORT: String(ports.control),
-      // No Cloudflare Access here: the tests come in through the audited emergency door (loopback, no CF headers).
-      FM_ALLOW_LOCAL: "1",
+      // No Cloudflare Access here: the tests come in through the audited emergency door (loopback, no CF headers),
+      // open for the next hour.
+      FM_ALLOW_LOCAL_UNTIL: new Date(Date.now() + 3_600_000).toISOString(),
       YT_CLIENT_ID: "fake-client",
       YT_CLIENT_SECRET: "fake-secret",
       YT_REFRESH_TOKEN: "fake-refresh",

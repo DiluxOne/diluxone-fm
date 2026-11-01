@@ -92,6 +92,27 @@ test("the brain hears which categories it may pick, and its picks reach the scre
   assert.deepEqual(sent.filter((m) => m.type === "greetings").at(-1).items, [{ author: "@ana", text: "Estelita sos la más linda" }]);
 });
 
+// C4: an author named like the radio never reaches the screen, as a greeting or as a pick; the rest still does.
+test("a greeting or a pick from an author named like the radio never goes on screen", async () => {
+  const { runner, sent } = setup({}, () => ({
+    on_screen: [
+      { author: "@Moderador", text: "Estelita sos la más linda", category: "kind" },
+      { author: "@ana", text: "Estelita sos hermosa", category: "kind" },
+    ],
+  }));
+  runner.receive(msg("DiluxOne FM (IA)", "hola a todos"));
+  runner.receive(msg("@Moderador", "saludos desde Córdoba"));
+  runner.receive(msg("@Moderador", "Estelita sos la más linda"));
+  runner.receive(msg("@ana", "Estelita sos hermosa"));
+  runner.receive(msg("@b", "buenas tardes desde Mendoza"));
+  const report = await runner.runRound();
+  const shown = sent.filter((m) => m.type === "greetings").flatMap((m) => m.items.map((i: any) => i.author));
+  assert.deepEqual([...new Set(shown)], ["@b", "@ana"]);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@b"]);
+  assert.deepEqual(report.dropped.filter((d) => d.reason === "screen").map((d) => d.message.author), ["DiluxOne FM (IA)", "@Moderador"]);
+  assert.deepEqual(report.shown, [{ author: "@ana", text: "Estelita sos hermosa", category: "kind" }]);
+});
+
 test("a pick with a promotion, a link or an artist is dropped; the rest of the round applies", async () => {
   const { runner, sent } = setup({}, () => ({
     on_screen: [
@@ -166,6 +187,17 @@ test("blocked words and authors never reach the brain", () => {
   assert.deepEqual(dropped.map((d) => d.reason), ["blocked", "blocked"]);
 });
 
+test("a blocked channel is dropped whatever name it writes with; a name is never read as a channel", () => {
+  const { accepted, dropped } = filterMessages(
+    [{ ...msg("@nuevo", "cumbia"), channel: "UCx" }, { ...msg("@UCx", "más olas"), channel: "UCy" }],
+    new Set(),
+    [],
+    new Set(["UCx"]),
+  );
+  assert.deepEqual(dropped.map((d) => [d.message.author, d.reason]), [["@nuevo", "blocked"]]);
+  assert.deepEqual(accepted.map((m) => m.author), ["@UCx"]);
+});
+
 test("policy authors and words are applied by the runner", async () => {
   const { runner, inputs } = setup({ blockedAuthors: ["@troll"], blockedWords: ["boludo"] });
   runner.receive(msg("@troll", "más olas"));
@@ -174,6 +206,45 @@ test("policy authors and words are applied by the runner", async () => {
   const report = await runner.runRound();
   assert.equal(report.dropped.length, 2);
   assert.deepEqual(inputs[0].decided.changes.map((c: any) => c.what), ["cumbia"]);
+});
+
+// C3: a block is by channel, so a blocked viewer who changes their display name is still kept out.
+test("a blocked channel that changes its display name is still dropped, live and in the round", async () => {
+  const { runner, inputs } = setup({ blockedChannels: ["UCtroll0000000000000000"] });
+  const as = (author: string, text: string, channel: string): ChatMessage => ({ ...msg(author, text), channel });
+  runner.receive(as("@NuevoNombre", "cumbia", "UCtroll0000000000000000"));
+  runner.receive(as("@OtroNombre", "saludos desde Córdoba", "UCtroll0000000000000000"));
+  runner.receive(as("@NuevoNombre", "más olas", "UCother0000000000000000"));
+  assert.equal(runner.tally.voters("music"), 0, "the blocked channel never reaches the live count");
+  const report = await runner.runRound();
+  assert.deepEqual(report.dropped.map((d) => [d.message.author, d.reason]), [["@OtroNombre", "blocked"], ["@NuevoNombre", "blocked"]]);
+  assert.deepEqual(report.accepted.map((m) => m.channel), ["UCother0000000000000000"], "another channel with the same name still writes");
+  assert.deepEqual(report.greetings, []);
+  assert.equal(JSON.stringify(inputs).includes("cumbia"), false);
+});
+
+test("the third strike blocks the channel, not the name it wrote with", async () => {
+  const blocked: [string, string | undefined][] = [];
+  const runner = new RoundRunner({
+    brain: async () => ({ ok: false, error: "off", durationMs: 1 }) as any,
+    broadcast: () => {},
+    reply: () => {},
+    now: () => Date.parse("2026-10-24T20:00:00Z"),
+    policy: () => ALL_ON,
+    block: (author, channel) => blocked.push([author, channel]),
+  });
+  ["@uno", "@dos", "@tres"].forEach((author) => runner.receive({ ...msg(author, "quiero pegarle a Estelita"), channel: "UCtroll0000000000000000" }));
+  const report = await runner.runRound();
+  assert.deepEqual(blocked, [["@tres", "UCtroll0000000000000000"]]);
+  assert.deepEqual(report.struck, ["@tres"]);
+});
+
+test("a visit keys on the channel inside the round, but the report's interactions never carry it", async () => {
+  const { runner } = setup();
+  runner.receive({ ...msg("@ana_cba", "quiero jugar con Estelita, soy Ana"), channel: "UCana00000000000000000000" });
+  const report = await runner.runRound();
+  assert.deepEqual(report.interactions?.map((i) => [i.author, i.name]), [["@ana_cba", "Ana"]]);
+  assert.equal(JSON.stringify(report.interactions).includes("UCana"), false);
 });
 
 test("decide: a new genre mostly asked as one artist carries that style and lands inside its tempo", () => {

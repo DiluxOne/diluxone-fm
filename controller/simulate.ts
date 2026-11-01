@@ -15,6 +15,7 @@ import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
+import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
@@ -25,7 +26,7 @@ import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 import weatherModel from "../scene/weather-model.js";
 
 // A git-ignored .env.local on the laptop may hold ANTHROPIC_API_KEY for the api engine; it never overrides the shell.
-loadEnvLocal(path.join(import.meta.dirname, ".."));
+loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "development");
 
 // Development is opted into here, and only here; an environment that says production stops it cold.
 let mode;
@@ -47,9 +48,9 @@ const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data", "dev");
 // The pass interval in development (minutes), unless settings.json already has one.
 const passMinutes = Number(env.FM_PASS_MINUTES || 1);
 
-// The scene, served exactly as on the VM.
+// The scene, served exactly as on the VM, with only PATH and its port (no secret reaches it).
 const scene = spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], {
-  env: { ...env, FM_SCENE_PORT: String(scenePort) },
+  env: sceneEnv(env, scenePort),
   stdio: "inherit",
 });
 
@@ -80,7 +81,9 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
+// The scene's socket opens only to the scene's and the dev center's own pages (F-07).
+const ownOrigins = (...ports: number[]) => ports.flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;
@@ -118,11 +121,13 @@ const control = startControlServer({
         const body = await readBody();
         const author = typeof body.author === "string" ? body.author.trim().slice(0, 60) : "";
         const text = typeof body.text === "string" ? body.text.slice(0, 500) : "";
+        // An optional emulated channel, to try a viewer who changes their name or two who share one.
+        const channel = typeof body.channel === "string" ? body.channel.trim().slice(0, 64) : "";
         if (!author || !text.trim()) {
           json(400, { error: "author and text are required" });
           return true;
         }
-        json(200, chat.post(author.startsWith("@") ? author : `@${author}`, text));
+        json(200, chat.post(author.startsWith("@") ? author : `@${author}`, text, channel || undefined));
         return true;
       }
 

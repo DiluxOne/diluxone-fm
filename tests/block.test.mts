@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BlockTally, Throttle, voteMessage, VOTE_FIELDS } from "../controller/block.ts";
 import { readAsk } from "../controller/decide.ts";
+import { summarize } from "../controller/audience.ts";
 import { RoundRunner } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
 import type { ChatMessage } from "../controller/chat.ts";
@@ -74,6 +75,41 @@ test("tally: one vote per author per parameter, the latest one winning", () => {
   assert.deepEqual(counts["scene.waves"]!.map((c) => [c.value, c.votes]), [["up", 1]]);
   assert.equal(t.voters(), 2);
   assert.equal(t.voters("scene"), 1);
+});
+
+test("tally: one channel is one vote, whatever display names it writes under (C1)", () => {
+  const t = new BlockTally();
+  assert.ok(t.add(readAsk({ author: "@pepe", channel: "UC-pepe", text: "cumbia" }).ask));
+  assert.ok(!t.add(readAsk({ author: "@Pepe Nuevo", channel: "UC-pepe", text: "cumbia" }).ask)); // renamed: the same vote
+  assert.ok(t.add(readAsk({ author: "@otro nombre", channel: "UC-pepe", text: "jazz" }).ask)); // and it can change it
+  assert.deepEqual(t.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["jazz", 1]]);
+  assert.equal(t.voters(), 1);
+});
+
+test("runner: two messages from one channel under different names count as one vote (C1)", () => {
+  const { runner } = setup();
+  runner.receive({ ...msg("@pepe", "cumbia"), channel: "UC-pepe" });
+  runner.receive({ ...msg("@pepito", "cumbia porfa"), channel: "UC-pepe" });
+  assert.deepEqual(runner.tally.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 1]]);
+  assert.equal(runner.tally.voters(), 1);
+});
+
+test("tally: two channels with the same display name each have their own vote (C2)", () => {
+  const t = new BlockTally();
+  assert.ok(t.add(readAsk({ author: "@ana", channel: "UC-ana-1", text: "cumbia" }).ask));
+  assert.ok(t.add(readAsk({ author: "@Ana", channel: "UC-ana-2", text: "cumbia" }).ask));
+  assert.deepEqual(t.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 2]]);
+  assert.equal(t.voters(), 2);
+});
+
+test("runner: two channels sharing a display name each count, in the live count and the pass (C2)", async () => {
+  const { runner } = setup();
+  runner.receive({ ...msg("@ana", "más olas"), channel: "UC-ana-1" });
+  runner.receive({ ...msg("@ana", "más olas!!"), channel: "UC-ana-2" });
+  assert.deepEqual(runner.tally.counts()["scene.waves"]!.map((c) => [c.value, c.votes]), [["up", 2]]);
+  const report = await runner.runPass();
+  assert.equal(report.accepted.length, 2);
+  assert.equal(summarize(report.accepted).audience.authors, 2);
 });
 
 test("tally: the time of day and unknown values are never counted; music and scene reset apart", () => {

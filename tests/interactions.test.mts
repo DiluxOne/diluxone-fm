@@ -76,6 +76,15 @@ test("visit requests are recognized in Spanish, English and Portuguese, and are 
   assert.deepEqual(r.map((x) => [x.author, x.kind, x.name]), [["@a", "greet", "a"], ["@c", "treat", "c"]]);
 });
 
+test("requesters are told apart by channel: one per channel, two for two channels with one name", () => {
+  const r = requestersOf([
+    { author: "@ana", channel: "UC-1", text: "quiero saludar a Estelita" },
+    { author: "@ana", channel: "UC-2", text: "quiero saludar a Estelita" },
+    { author: "@ana nueva", channel: "UC-1", text: "le doy un premio" },
+  ]);
+  assert.deepEqual(r.map((x) => [x.channel, x.kind]), [["UC-1", "greet"], ["UC-2", "greet"]]);
+});
+
 test("the tier follows the number of different requesters", () => {
   assert.deepEqual([0, 1, 2, 3, 6, 7, 40].map(tierFor), ["none", "individual", "individual", "group", "group", "crowd", "crowd"]);
 });
@@ -271,4 +280,19 @@ test("a friend's details keep only known breeds and coats", () => {
   assert.equal(validateDecision({ ...base, interactions: [{ kind: "play_friend", author: "@r", name: "R", friend: { breed: "wolf" } }] }, context).ok, false);
   const { kept } = validateInteractions([{ kind: "play_friend", author: "@r", name: "R", friend: { name: "Toby 2000!", breed: "golden" } }], ["@r"]);
   assert.deepEqual(kept[0].friend, { name: "Toby", breed: "golden" });
+});
+
+test("an offensive name falls back to the handle without @; the visit is dropped only when the handle is offensive too", () => {
+  const { kept, dropped, offensive } = validateInteractions(
+    [visit("@rogelio", "Hijo de puta"), visit("@forro", "Forro"), { kind: "play_friend", author: "@ana", name: "Ana", friend: { name: "Puto", breed: "golden" } }],
+    ["@rogelio", "@forro", "@ana"],
+  );
+  assert.deepEqual(kept, [visit("@rogelio", "rogelio"), { kind: "play_friend", author: "@ana", name: "Ana", friend: { breed: "golden" } }]);
+  assert.deepEqual(dropped.map((d) => d.reason), ["no usable name"]);
+  assert.deepEqual(offensive, [
+    { field: "interactions.name", kind: "abuse", text: "Hijo de puta" },
+    { field: "interactions.name", kind: "abuse", text: "Forro" },
+    { field: "interactions.friend.name", kind: "abuse", text: "Puto" },
+  ]);
+  assert.deepEqual(validateInteractions([visit("@rogelio", "Rogelio")], ["@rogelio"]).offensive, []);
 });

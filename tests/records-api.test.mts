@@ -45,7 +45,7 @@ test("GET /api/security: filtered page with the type catalog", async () => {
     const r = await api.get("/api/security?from=2026-10-01&to=2026-10-31&type=injection");
     assert.equal(r.status, 200);
     assert.equal(r.body.total, 1);
-    assert.deepEqual(Object.keys(r.body.items[0]).sort(), ["actor", "at", "details", "excerpt", "id", "label", "message", "severity", "time", "type"]);
+    assert.deepEqual(Object.keys(r.body.items[0]).sort(), ["actor", "at", "channel", "details", "excerpt", "id", "label", "message", "severity", "time", "type"]);
     assert.equal(r.body.items[0].time, "2026-10-24 21:00:00");
     assert.equal(r.body.types.injection.severity, "high");
     assert.equal(r.body.from, "2026-10-01");

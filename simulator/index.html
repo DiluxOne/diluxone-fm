@@ -68,8 +68,8 @@
           <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor).</p></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
-            <div class="chat-head">Chat en vivo <span id="monitor-chat-source" class="muted"></span></div>
-            <ol id="monitor-chat" tabindex="0" aria-label="Mensajes del chat" aria-live="polite"></ol>
+            <div class="chat-head"><span>Chat en vivo <span id="monitor-chat-source" class="muted"></span></span><button id="monitor-chat-speak" class="btn sm" type="button" aria-pressed="false">Leer mensajes en voz alta</button></div>
+            <ol id="monitor-chat" tabindex="0" aria-label="Mensajes del chat"></ol>
           </aside>
         </div>
         <details class="card" id="monitor-info">
@@ -259,6 +259,11 @@
               <textarea id="blocked-words" class="input" rows="10"></textarea>
             </div>
           </div>
+        </div>
+        <div class="card">
+          <h2>Canales bloqueados</h2>
+          <p class="muted">Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo a la tercera advertencia del día, o desde la tabla de advertencias. También dura 30 días.</p>
+          <div id="blocked-channels"></div>
         </div>
         <div class="card">
           <h2>Advertencias</h2>

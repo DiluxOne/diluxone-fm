@@ -41,7 +41,7 @@ export type ControlServerOptions = {
   controller: Controller;
   usage: UsageLog;
   storage?: Storage; // the records API: security events, rounds, stats and the audit log
-  chat?: EventEmitter; // "message" and "reply" events, for the chat column
+  chat?: EventEmitter & { botChannel?: string }; // "message" and "reply" events, for the chat column
   chatInfo?: { source: "simulated" | "youtube"; connected: boolean };
   extraConfig?: () => Record<string, unknown>;
   extraState?: () => Record<string, unknown>;
@@ -98,25 +98,34 @@ export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Recor
   });
 }
 
-// What changed in the moderation lists, for the security events.
-function listChanges(before: string[], after: string[]) {
-  const was = new Set(before.map((v) => v.toLowerCase()));
-  const now = new Set(after.map((v) => v.toLowerCase()));
-  return { added: after.filter((v) => !was.has(v.toLowerCase())), removed: before.filter((v) => !now.has(v.toLowerCase())) };
+// The control center's chat column marks the bot's lines by channel, never by name.
+export function markBot(m: ChatMessage, botChannel: string | undefined): ChatMessage & { bot?: boolean } {
+  return botChannel && m.channel === botChannel ? { ...m, bot: true } : m;
 }
 
-// What the audit keeps of a settings change: blocked authors are handles (30 days at most, YouTube API data
-// rules), so their changes go as counts, never names. Blocked words are no user data and stay as they are.
+// What changed in the moderation lists, for the security events.
+// Names and words are compared without case; channel ids are case-sensitive.
+function listChanges(before: string[], after: string[], key = (v: string) => v.toLowerCase()) {
+  const was = new Set(before.map(key));
+  const now = new Set(after.map(key));
+  return { added: after.filter((v) => !was.has(key(v))), removed: before.filter((v) => !now.has(key(v))) };
+}
+const listKey = (list: string) => (list === "blockedChannels" ? (v: string) => v : undefined);
+
+// What the audit keeps of a settings change: blocked authors and channels identify YouTube users (30 days at most,
+// YouTube API data rules), so their changes go as counts, never names or ids. Blocked words are no user data and stay as they are.
 function auditedPatch(patch: SettingsPatch, before: Settings, after: Settings): unknown {
   const m = patch?.moderation;
-  if (!m || (m.blockedAuthors === undefined && m.blockedSince === undefined)) return patch;
-  const { blockedAuthors, blockedSince, ...rest } = m;
+  if (!m || (m.blockedAuthors === undefined && m.blockedSince === undefined && m.blockedChannels === undefined && m.blockedChannelsSince === undefined)) return patch;
+  const { blockedAuthors, blockedSince, blockedChannels, blockedChannelsSince, ...rest } = m;
   const moderation: Record<string, unknown> = { ...rest };
-  if (blockedAuthors !== undefined) {
-    const { added, removed } = listChanges(before.moderation.blockedAuthors, after.moderation.blockedAuthors);
-    moderation.blockedAuthors = { added: added.length, removed: removed.length, total: after.moderation.blockedAuthors.length };
+  for (const [list, sent] of [["blockedAuthors", blockedAuthors], ["blockedChannels", blockedChannels]] as const) {
+    if (sent === undefined) continue;
+    const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
+    moderation[list] = { added: added.length, removed: removed.length, total: after.moderation[list].length };
   }
   if (blockedSince !== undefined) moderation.blockedSince = { renewed: Object.keys(blockedSince || {}).length };
+  if (blockedChannelsSince !== undefined) moderation.blockedChannelsSince = { renewed: Object.keys(blockedChannelsSince || {}).length };
   return { ...patch, moderation };
 }
 
@@ -175,15 +184,14 @@ export function startControlServer(o: ControlServerOptions) {
     ...(o.extraState?.() || {}),
   });
 
-  o.chat?.on("message", (m: ChatMessage) => {
-    keep(history, m, HISTORY);
-    push("chat", m);
-  });
-  o.chat?.on("reply", (m: ChatMessage) => {
-    const line = { ...m, bot: true };
+  // A line is the bot's only when it comes from the radio's own channel: a viewer named "DiluxOne FM (IA)" is a viewer.
+  const chatLine = (m: ChatMessage) => {
+    const line = markBot(m, o.chat?.botChannel);
     keep(history, line, HISTORY);
     push("chat", line);
-  });
+  };
+  o.chat?.on("message", chatLine);
+  o.chat?.on("reply", chatLine);
   controller.on("report", (r: RoundReport) => {
     keep(reports, r, REPORTS);
     push("report", r);
@@ -282,10 +290,10 @@ export function startControlServer(o: ControlServerOptions) {
         }
         o.guard?.audit(who, "settings.update", { target: Object.keys(patch).join(",").slice(0, 200), details: { changed: auditedPatch(patch, before, after) } });
         o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_settings", author: who.actor, details: { sections: Object.keys(patch) } });
-        for (const list of ["blockedAuthors", "blockedWords"] as const) {
-          const { added, removed } = listChanges(before.moderation[list], after.moderation[list]);
-          // Handles only as a count; words as they are.
-          const what = (items: string[]) => (list === "blockedAuthors" ? { list, count: items.length } : { list, items });
+        for (const list of ["blockedAuthors", "blockedChannels", "blockedWords"] as const) {
+          const { added, removed } = listChanges(before.moderation[list], after.moderation[list], listKey(list));
+          // Handles and channels only as a count; words as they are.
+          const what = (items: string[]) => (list === "blockedWords" ? { list, items } : { list, count: items.length });
           if (added.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_added", author: who.actor, details: what(added) });
           if (removed.length) o.storage?.security.record({ at: o.guard?.now() ?? Date.now(), type: "admin_block_removed", author: who.actor, details: what(removed) });
         }

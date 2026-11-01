@@ -163,30 +163,44 @@
 
   // ---- table -----------------------------------------------------------------------------------------------
   // columns: [{ label, value(row) → string|Node, num, nowrap, clip, width }]. Clipped cells keep the full text
-  // in a tooltip; nothing is cut mid-word (wrapping only breaks between words).
+  // in a tooltip; nothing is cut mid-word (wrapping only breaks between words). Below 1200px each row stacks
+  // and every cell shows its column's name from `data-label` (styles.css); the explicit roles keep it a table
+  // for screen readers once the CSS turns its parts into blocks.
+  // The pager button last pressed in each container ("prev" or "next"): the render it causes puts focus back on it.
+  const pressed = new WeakMap();
   function table(container, { columns, rows, empty = "Nada para mostrar.", onRow, page, pageSize, total, onPage, caption }) {
+    const refocus = pressed.get(container);
+    pressed.delete(container);
     container.replaceChildren();
-    // A region that may scroll sideways: reachable and scrollable by keyboard, and named.
+    // A named region; it never scrolls (below 1200px its rows stack), so it is no Tab stop, but the pager can focus it.
     const wrap = el("div", "table-wrap");
-    wrap.tabIndex = 0;
+    wrap.tabIndex = -1;
     wrap.setAttribute("role", "region");
     wrap.setAttribute("aria-label", caption || "Tabla");
     const t = el("table", "data");
+    t.setAttribute("role", "table");
     if (caption) t.append(el("caption", "sr-only", caption));
     const head = el("tr");
+    head.setAttribute("role", "row");
     for (const c of columns) {
       const th = el("th", c.num ? "n" : "", c.label);
       th.scope = "col";
+      th.setAttribute("role", "columnheader");
       if (c.width) th.style.minWidth = c.width;
       head.append(th);
     }
     const thead = el("thead");
+    thead.setAttribute("role", "rowgroup");
     thead.append(head);
     const body = el("tbody");
+    body.setAttribute("role", "rowgroup");
     for (const row of rows) {
       const tr = el("tr");
+      tr.setAttribute("role", "row");
       for (const c of columns) {
         const td = el("td", [c.num && "n", c.nowrap && "nowrap", c.clip && "clip"].filter(Boolean).join(" "));
+        td.setAttribute("role", "cell");
+        td.dataset.label = c.label || "";
         const v = c.value(row);
         if (v instanceof Node) td.append(v);
         else td.textContent = v == null ? "—" : String(v);
@@ -194,14 +208,20 @@
         tr.append(td);
       }
       if (onRow) {
+        // The row's one Tab stop: a button in its first cell that says it opens the detail. Enter and Space
+        // click it, and its click reaches the row's handler; a click anywhere on the row focuses it first, so
+        // closing the detail gives focus back to it.
+        const cell = tr.firstElementChild;
+        const open = el("button", "row-open");
+        open.type = "button";
+        open.setAttribute("aria-haspopup", "dialog");
+        open.setAttribute("aria-label", `Ver detalle: ${cell.textContent}`);
+        open.append(...cell.childNodes);
+        cell.append(open);
         tr.className = "clickable";
-        tr.tabIndex = 0;
-        tr.addEventListener("click", () => onRow(row));
-        tr.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onRow(row);
-          }
+        tr.addEventListener("click", () => {
+          open.focus();
+          onRow(row);
         });
       }
       body.append(tr);
@@ -210,25 +230,40 @@
     wrap.append(t);
     container.append(wrap);
     if (!rows.length) wrap.append(el("div", "empty", empty));
+    const turn = {};
     if (onPage && total > pageSize) {
       const pages = Math.ceil(total / pageSize);
       const pager = el("div", "pager");
       const first = (page - 1) * pageSize + 1;
       pager.append(el("span", "", `${n(first)}–${n(Math.min(total, page * pageSize))} de ${n(total)}`));
       const nav = el("div", "btn-row");
-      const prev = button("Anterior", () => onPage(page - 1), { className: "btn sm" });
-      const next = button("Siguiente", () => onPage(page + 1), { className: "btn sm" });
-      prev.disabled = page <= 1;
-      next.disabled = page >= pages;
-      nav.append(prev, el("span", "", `Página ${page} de ${pages}`), next);
+      const go = (which, to) => () => {
+        pressed.set(container, which);
+        onPage(to);
+      };
+      turn.prev = button("Anterior", go("prev", page - 1), { className: "btn sm" });
+      turn.next = button("Siguiente", go("next", page + 1), { className: "btn sm" });
+      turn.prev.disabled = page <= 1;
+      turn.next.disabled = page >= pages;
+      nav.append(turn.prev, el("span", "", `Página ${page} de ${pages}`), turn.next);
       pager.append(nav);
       container.append(pager);
+    }
+    // After a page change: the button pressed if it is still there and enabled, else the first row, else the table.
+    if (refocus) {
+      const same = turn[refocus];
+      (same && !same.disabled ? same : body.querySelector(".row-open") || wrap).focus();
     }
   }
 
   // ---- drawer ----------------------------------------------------------------------------------------------
+  // A modal: Tab and Shift+Tab cycle through what it holds, and focus that gets out anyway comes back to "Cerrar".
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   let lastFocus = null;
+  let keepFocus = null;
   function closeDrawer() {
+    if (keepFocus) document.removeEventListener("focusin", keepFocus);
+    keepFocus = null;
     document.querySelector(".drawer")?.remove();
     document.querySelector(".drawer-backdrop")?.remove();
     lastFocus?.focus();
@@ -250,9 +285,19 @@
     body.append(...nodes);
     d.append(head, body);
     d.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeDrawer();
+      if (e.key === "Escape") return closeDrawer();
+      if (e.key !== "Tab") return;
+      const all = [...d.querySelectorAll(FOCUSABLE)];
+      const edge = e.shiftKey ? all[0] : all.at(-1);
+      if (document.activeElement !== edge) return;
+      e.preventDefault();
+      (e.shiftKey ? all.at(-1) : all[0]).focus();
     });
     document.body.append(backdrop, d);
+    keepFocus = (e) => {
+      if (!d.contains(e.target)) close.focus();
+    };
+    document.addEventListener("focusin", keepFocus);
     close.focus();
   }
 
@@ -337,6 +382,18 @@
     }
     select(all.find((t) => t.id === saved) || all[0]);
   }
+
+  // ---- focus inside a scene frame ---------------------------------------------------------------------------
+  // While focus is in a scene frame's document the frame does not match :focus here (the page only gets a blur),
+  // so its box is marked and styles.css draws the focus ring on it.
+  function markFrameFocus() {
+    const f = document.activeElement;
+    const inFrame = Boolean(f && f.tagName === "IFRAME");
+    for (const box of document.querySelectorAll(".video")) box.classList.toggle("frame-focus", inFrame && box.contains(f));
+  }
+  window.addEventListener("blur", () => setTimeout(markFrameFocus));
+  window.addEventListener("focus", markFrameFocus);
+  document.addEventListener("focusin", markFrameFocus);
 
   window.FMUI = {
     TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,

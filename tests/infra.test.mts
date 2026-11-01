@@ -1,0 +1,454 @@
+// infra/: create-vm.sh, provision.sh, verify.sh and the systemd units, run against the stubs of
+// tests/helpers/infra-stubs.mjs (fake az, apt-get, systemctl... and a temporary root).
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { makeStubs, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
+
+const IP = "203.0.113.7";
+
+function box(t: test.TestContext) {
+  const s = makeStubs();
+  t.after(s.cleanup);
+  return s;
+}
+
+function sshKey(s: ReturnType<typeof makeStubs>) {
+  const key = path.join(s.dir, "id_ed25519.pub");
+  fs.writeFileSync(key, "ssh-ed25519 AAAA test\n");
+  return { FM_SSH_KEY: key };
+}
+
+const azCreates = (calls: string[]) => calls.filter((c) => /^az .* (create|update|delete) /.test(c));
+
+test("create-vm.sh creates the group, the IP, nsg-fm with one SSH rule from the IP and the VM (C1)", (t) => {
+  const s = box(t);
+  const r = s.run("create-vm.sh", [IP], { env: sshKey(s) });
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  assert.equal(calls[0], "az account set --subscription MVP 2026");
+  const az = s.state().az;
+  assert.deepEqual(Object.keys(az).sort(), [
+    "group rg-diluxone-fm",
+    "network nsg nsg-fm",
+    "network nsg rule allow-ssh-dilo",
+    "network public-ip pip-fm",
+    "vm vm-fm",
+  ]);
+  assert.equal(az["group rg-diluxone-fm"]["-l"], "eastus");
+  assert.deepEqual(
+    { sku: az["network public-ip pip-fm"]["--sku"], version: az["network public-ip pip-fm"]["--version"], tags: az["network public-ip pip-fm"]["--ip-tags"] },
+    { sku: "Standard", version: "IPv4", tags: "RoutingPreference=Internet" },
+  );
+  // One inbound allow rule: TCP 22 from the given IP, nothing else.
+  const rule = az["network nsg rule allow-ssh-dilo"];
+  assert.deepEqual(
+    [rule["--nsg-name"], rule["--direction"], rule["--access"], rule["--protocol"], rule["--source-address-prefixes"], rule["--destination-port-ranges"], rule["--priority"]],
+    ["nsg-fm", "Inbound", "Allow", "Tcp", IP, "22", "100"],
+  );
+  assert.equal(Object.keys(az).filter((k) => k.startsWith("network nsg rule ")).length, 1);
+  const vm = az["vm vm-fm"];
+  assert.equal(vm["--nsg"], "nsg-fm");
+  assert.equal(vm["--size"], "Standard_D2pls_v5");
+  assert.equal(vm["--image"], "Canonical:ubuntu-24_04-lts:server-arm64:latest");
+  assert.equal(vm["--public-ip-address"], "pip-fm");
+  assert.equal(vm["--admin-username"], "dilux");
+  assert.equal(vm["--os-disk-size-gb"], "32");
+  assert.equal(vm["--storage-sku"], "StandardSSD_LRS");
+  assert.match(r.stdout, new RegExp(`public IP: ${PUBLIC_IP.replace(/\./g, "\\.")}`));
+  assert.match(r.stdout, /ssh dilux@20\.30\.40\.50 'sudo bash -s' < infra\/provision\.sh/);
+  assert.match(r.stdout, /\nchanged: 5\n$/);
+});
+
+test("create-vm.sh refuses a missing or invalid IP before any az call (C1)", (t) => {
+  const s = box(t);
+  for (const args of [[], ["not-an-ip"], ["300.1.1.1"], ["1.2.3"], ["1.2.3.4/24"], ["0.0.0.0/0"], ["01.2.3.4"], ["1.2.3.4", "5.6.7.8"], ["*"]]) {
+    const r = s.run("create-vm.sh", args, { env: sshKey(s) });
+    assert.notEqual(r.status, 0, `accepted ${JSON.stringify(args)}`);
+  }
+  assert.deepEqual(s.calls(), []);
+  // A /32 is the same address.
+  assert.equal(s.run("create-vm.sh", [`${IP}/32`], { env: sshKey(s) }).status, 0);
+  assert.equal(s.state().az["network nsg rule allow-ssh-dilo"]["--source-address-prefixes"], IP);
+});
+
+test("create-vm.sh run twice creates nothing the second time (C1)", (t) => {
+  const s = box(t);
+  const env = sshKey(s);
+  assert.equal(s.run("create-vm.sh", [IP], { env }).status, 0);
+  s.reset();
+  const r = s.run("create-vm.sh", [IP], { env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(azCreates(s.calls()), []);
+  assert.match(r.stdout, /\nchanged: 0\n$/);
+});
+
+test("create-vm.sh with a new IP moves the rule's source, and removes any other inbound rule (C1)", (t) => {
+  const s = box(t);
+  const env = sshKey(s);
+  assert.equal(s.run("create-vm.sh", [IP], { env }).status, 0);
+  s.setState((st: any) => {
+    st.az["network nsg rule open-http"] = { "--nsg-name": "nsg-fm", "--direction": "Inbound", "--destination-port-ranges": "80" };
+  });
+  s.reset();
+  const r = s.run("create-vm.sh", ["198.51.100.9"], { env });
+  assert.equal(r.status, 0, r.stderr);
+  const az = s.state().az;
+  assert.equal(az["network nsg rule allow-ssh-dilo"]["--source-address-prefixes"], "198.51.100.9");
+  assert.equal(az["network nsg rule open-http"], undefined);
+  assert.deepEqual(azCreates(s.calls()).map((c) => c.split(" ").slice(0, 5).join(" ")), ["az network nsg rule update", "az network nsg rule delete"]);
+  assert.match(r.stdout, /\nchanged: 2\n$/);
+});
+
+test("create-vm.sh stops when az fails for any reason but not found, and never creates on that error (C1)", (t) => {
+  const s = box(t);
+  const env = sshKey(s);
+  assert.equal(s.run("create-vm.sh", [IP], { env }).status, 0);
+  for (const broken of ["az group show", "az network nsg show", "az network nsg rule show", "az network nsg rule list", "az vm show"]) {
+    s.setState((st: any) => (st.fail = [broken]));
+    s.reset();
+    const r = s.run("create-vm.sh", [IP], { env });
+    assert.notEqual(r.status, 0, broken);
+    assert.deepEqual(azCreates(s.calls()), [], broken);
+  }
+});
+
+test("infra/README.md lists the manual check of the NSG rules (C1)", () => {
+  const text = fs.readFileSync(new URL("../infra/README.md", import.meta.url), "utf8");
+  assert.match(text, /az network nsg rule list/);
+});
+
+// Every file under the root, with its checksum and mode.
+function snapshot(root: string) {
+  const out: Record<string, string> = {};
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      const rel = path.relative(root, file);
+      if (entry.isSymbolicLink()) out[rel] = `-> ${fs.readlinkSync(file)}`;
+      else if (entry.isDirectory()) {
+        out[rel] = `dir ${(fs.statSync(file).mode & 0o777).toString(8)}`;
+        walk(file);
+      } else out[rel] = `${createHash("sha256").update(fs.readFileSync(file)).digest("hex")} ${(fs.statSync(file).mode & 0o777).toString(8)}`;
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
+
+test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
+  const s = box(t);
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  const st = s.state();
+  for (const pkg of ["xvfb", "pulseaudio", "ffmpeg", "jq", "git", "unattended-upgrades", "nodejs"]) assert.ok(st.packages.includes(pkg), pkg);
+  assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
+  assert.ok(st.users.diluxone);
+  assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
+  assert.ok(calls.some((c) => c.startsWith("git clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
+  assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
+  assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
+  assert.ok(calls.includes("npm rebuild better-sqlite3"));
+  const pinned = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).devDependencies["@playwright/test"];
+  assert.ok(calls.includes(`npx --yes playwright@${pinned} install --with-deps chromium`));
+  assert.equal(fs.readlinkSync(path.join(s.root, "opt/diluxone/bin/chromium")), "/opt/diluxone/browsers/chromium-1200/chrome-linux/chrome");
+  assert.ok(calls.some((c) => c.startsWith("apparmor_parser -r ")));
+  assert.equal(fs.statSync(path.join(s.root, "var/lib/diluxone")).mode & 0o777, 0o750);
+  assert.equal(st.owners[path.join(s.root, "var/lib/diluxone")], "diluxone:diluxone");
+  for (const unit of UNITS) {
+    const installed = fs.readFileSync(path.join(s.root, "etc/systemd/system", `${unit}.service`), "utf8");
+    assert.equal(installed, fs.readFileSync(new URL(`../infra/systemd/${unit}.service`, import.meta.url), "utf8"), unit);
+    assert.deepEqual(st.units[unit], { enabled: true, active: true }, unit);
+  }
+  assert.equal(calls.filter((c) => c === "systemctl daemon-reload").length, 1);
+  // No Claude Code on the VM: production runs the api engine (F-16).
+  assert.ok(!calls.some((c) => /claude/.test(c)), "no Claude Code install");
+  assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
+});
+
+test("provision.sh run twice: the second run changes nothing and exits 0 (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const before = snapshot(s.root);
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nchanged: 0\n$/);
+  assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
+  assert.deepEqual(snapshot(s.root), before);
+});
+
+test("provision.sh redeploys a new commit: checkout, npm ci and a restart of the services (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  s.setState((st: any) => {
+    st.remote.main = "2222222222222222222222222222222222222222";
+  });
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  assert.ok(calls.some((c) => / checkout --quiet --force --detach 2{40}$/.test(c)));
+  assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
+  for (const unit of UNITS) assert.ok(calls.includes(`systemctl restart ${unit}`), unit);
+  assert.ok(!calls.includes("systemctl daemon-reload"));
+  assert.match(r.stdout, /\nchanged: 8\n$/);
+});
+
+test("provision.sh after a redeploy that failed midway still restarts every service on the next run (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  s.setState((st: any) => {
+    st.remote.main = "2222222222222222222222222222222222222222";
+    st.fail = ["systemctl restart fm-browser"];
+  });
+  assert.notEqual(s.run("provision.sh").status, 0);
+  // npm ci went through, so its stamp is at the new commit: the restart must not depend on it.
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!s.calls().some((c) => c.startsWith("npm ci")));
+  for (const unit of UNITS) assert.ok(s.calls().includes(`systemctl restart ${unit}`), unit);
+  s.reset();
+  assert.match(s.run("provision.sh").stdout, /\nchanged: 0\n$/);
+});
+
+test("provision.sh reloads systemd on the next run when the reload after a unit change failed (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  // The VM runs an older fm-round unit, deployed as such; the repo's differs.
+  const old = "[Service]\nExecStart=/bin/old\n";
+  fs.writeFileSync(path.join(s.root, "etc/systemd/system/fm-round.service"), old);
+  const deployed = path.join(s.root, "opt/diluxone/.fm-deployed");
+  const sha = createHash("sha256").update(old).digest("hex");
+  fs.writeFileSync(deployed, fs.readFileSync(deployed, "utf8").replace(/^fm-round .*$/m, `fm-round ${sha}`));
+  s.setState((st: any) => (st.fail = ["systemctl daemon-reload"]));
+  assert.notEqual(s.run("provision.sh").status, 0);
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  assert.ok(calls.includes("systemctl daemon-reload"));
+  assert.deepEqual(calls.filter((c) => c.startsWith("systemctl restart ")), ["systemctl restart fm-round"]);
+});
+
+test("provision.sh takes back a file it could not apply, so the next run applies it (C2)", (t) => {
+  const s = box(t);
+  s.setState((st: any) => (st.fail = ["apparmor_parser", "systemctl restart systemd-journald"]));
+  const failed = s.run("provision.sh");
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /taken back/);
+  assert.ok(!fs.existsSync(path.join(s.root, "etc/systemd/journald.conf.d/diluxone.conf")));
+  s.setState((st: any) => (st.fail = ["apparmor_parser"]));
+  assert.notEqual(s.run("provision.sh").status, 0);
+  assert.ok(!fs.existsSync(path.join(s.root, "etc/apparmor.d/diluxone-chromium")));
+  s.setState((st: any) => (st.fail = []));
+  s.reset();
+  assert.equal(s.run("provision.sh").status, 0);
+  assert.ok(s.calls().some((c) => c.startsWith("apparmor_parser -r ")));
+  assert.ok(fs.existsSync(path.join(s.root, "etc/apparmor.d/diluxone-chromium")));
+});
+
+test("provision.sh refuses a ref that is not a git ref, and to run without root on the VM (C2)", (t) => {
+  const s = box(t);
+  assert.notEqual(s.run("provision.sh", ["--upload-pack=x"]).status, 0);
+  assert.notEqual(s.run("provision.sh", ["main;rm"]).status, 0);
+  if (process.getuid?.() !== 0) assert.match(s.run("provision.sh", [], { env: { FM_PROVISION_ROOT: "" } }).stderr, /run it as root/);
+  assert.deepEqual(s.calls(), []);
+});
+
+test("provision.sh run as bash -s from stdin, as on the VM, goes to the end (C2)", (t) => {
+  const s = box(t);
+  const r = spawnSync("bash", ["-s"], {
+    input: fs.readFileSync(new URL("../infra/provision.sh", import.meta.url)),
+    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, FM_STUB_DIR: s.dir, FM_STUB_REPO: path.resolve(fileURLToPath(new URL("..", import.meta.url))), FM_PROVISION_ROOT: s.root },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
+});
+
+// A unit's [Section] key=value lines; a key that repeats keeps every value.
+function unitFile(name: string) {
+  const text = fs.readFileSync(new URL(`../infra/systemd/${name}.service`, import.meta.url), "utf8");
+  const keys: Record<string, string[]> = {};
+  for (const line of text.split("\n")) {
+    const m = line.match(/^([A-Za-z]+)=(.*)$/);
+    if (m) (keys[m[1]] ||= []).push(m[2]);
+  }
+  return { text, keys, deps: (key: string) => (keys[key] || []).join(" ").split(/\s+/).filter((u) => u.startsWith("fm-")).sort() };
+}
+
+// docs/SPEC.md 4.3's table: who depends on whom.
+const DEPENDS: Record<string, string[]> = {
+  "fm-xvfb": [],
+  "fm-audio": [],
+  "fm-scene": [],
+  "fm-browser": ["fm-audio.service", "fm-scene.service", "fm-xvfb.service"],
+  "fm-stream": ["fm-browser.service"],
+  "fm-round": ["fm-scene.service"],
+};
+
+test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
+  const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
+  assert.deepEqual(files, UNITS.map((u) => `${u}.service`).sort());
+  for (const unit of UNITS) {
+    const { keys, deps } = unitFile(unit);
+    assert.deepEqual(keys.Restart, ["always"], unit);
+    assert.deepEqual(keys.RestartSec, ["5"], unit);
+    assert.deepEqual(keys.User, ["diluxone"], unit);
+    assert.deepEqual(keys.WantedBy, ["multi-user.target"], unit);
+    assert.deepEqual(deps("After"), DEPENDS[unit], `${unit} After`);
+    assert.deepEqual(deps("Requires"), DEPENDS[unit], `${unit} Requires`);
+  }
+  // provision.sh installs exactly these.
+  const provision = fs.readFileSync(new URL("../infra/provision.sh", import.meta.url), "utf8");
+  assert.match(provision, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+});
+
+test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
+  const text = fs.readFileSync(new URL("../infra/verify.sh", import.meta.url), "utf8");
+  assert.match(text, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+  assert.match(text, /systemctl show -p MainPID --value/);
+  assert.match(text, /kill -KILL "\$pid"/);
+  assert.match(text, /elapsed <= 10000/);
+  assert.equal(spawnSync("bash", ["-n", fileURLToPath(new URL("../infra/verify.sh", import.meta.url))]).status, 0);
+});
+
+const read = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
+
+test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio without network modules (C4)", () => {
+  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp$/);
+  const pulse = unitFile("fm-audio").keys.ExecStart[0];
+  assert.match(pulse, / -n /, "no default.pa: only the modules named here");
+  assert.match(pulse, /--disallow-module-loading/, "no module loaded after start");
+  const modules = [...pulse.matchAll(/--load=(module-[a-z-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(modules, ["module-native-protocol-unix", "module-null-sink"]);
+  assert.doesNotMatch(pulse, /tcp|rtp|http|esound|zeroconf|tunnel|native-protocol-tcp/);
+  // The scene server and the controller bind to 127.0.0.1 themselves; the units give them no host.
+  assert.match(unitFile("fm-scene").keys.ExecStart[0], /scripts\/serve-scene\.js$/);
+  assert.match(read("scripts/serve-scene.js"), /const HOST = "127\.0\.0\.1";/);
+  assert.match(unitFile("fm-round").keys.ExecStart[0], /controller\/control\.ts$/);
+  assert.match(read("controller/control.ts"), /const HOST = "127\.0\.0\.1";/);
+  assert.match(read("controller/ws.ts"), /host: "127\.0\.0\.1"/);
+  // Chromium opens no debugging port and loads the scene from loopback.
+  const chromium = unitFile("fm-browser").keys.ExecStart[0];
+  assert.doesNotMatch(chromium, /remote-debugging/);
+  assert.match(chromium, / http:\/\/127\.0\.0\.1:8080$/);
+  for (const unit of UNITS) assert.doesNotMatch(unitFile(unit).text, /0\.0\.0\.0|::\]|HOST=/, unit);
+});
+
+test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
+  const text = read("infra/create-vm.sh");
+  assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);
+  assert.equal([...text.matchAll(/nsg rule create/g)].length, 1);
+  assert.doesNotMatch(text, /vm open-port/);
+});
+
+test("verify.sh ports passes loopback and SSH, and fails anything else listening outside (C4)", (t) => {
+  const s = box(t);
+  const fine = [
+    "tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*",
+    "tcp LISTEN 0 4096 [::]:22 [::]:*",
+    "tcp LISTEN 0 511 127.0.0.1:8080 0.0.0.0:*",
+    "tcp LISTEN 0 511 127.0.0.1:8081 0.0.0.0:*",
+    "tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*",
+    "tcp LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*",
+    "udp UNCONN 0 0 127.0.0.54:53 0.0.0.0:*",
+    "udp UNCONN 0 0 10.0.0.4%eth0:68 0.0.0.0:*",
+    "udp UNCONN 0 0 [::1]:323 [::]:*",
+  ];
+  s.setState((st: any) => (st.ss = fine));
+  const r = s.run("verify.sh", ["ports"]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /^ok: ports: only 22 listens outside 127\.0\.0\.1$/m);
+  for (const open of ["tcp LISTEN 0 511 0.0.0.0:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::]:6000 [::]:*", "udp UNCONN 0 0 0.0.0.0:4713 0.0.0.0:*", "tcp LISTEN 0 511 10.0.0.4:8080 0.0.0.0:*"]) {
+    s.setState((st: any) => (st.ss = [...fine, open]));
+    const bad = s.run("verify.sh", ["ports"]);
+    assert.equal(bad.status, 1, open);
+    assert.match(bad.stdout, /^FAIL: .* listens outside 127\.0\.0\.1$/m, open);
+  }
+  // ss itself failing is a failed check, never "ok".
+  s.setState((st: any) => ((st.ss = fine), (st.fail = ["ss"])));
+  const broken = s.run("verify.sh", ["ports"]);
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /^FAIL: ports: ss -tulnH failed, could not check$/m);
+  assert.doesNotMatch(broken.stdout, /^ok: ports/m);
+});
+
+const SECRETS = "etc/diluxone/secrets.env";
+
+test("provision.sh writes secrets.env mode 600, root:root, with every key empty (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const file = path.join(s.root, SECRETS);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(s.state().owners[file], "root:root");
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+  assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
+  assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
+  // Written at 600 from the start: never readable by others before its mode is set.
+  assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
+});
+
+test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
+  const s = box(t);
+  const file = path.join(s.root, SECRETS);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "ANTHROPIC_API_KEY=sk-filled-in\n", { mode: 0o644 });
+  s.setState((st: any) => (st.owners[file] = "dilux:dilux"));
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=sk-filled-in\n");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(s.state().owners[file], "root:root");
+  assert.doesNotMatch(r.stdout + r.stderr, /sk-filled-in/);
+});
+
+test("provision.sh never gives diluxone sudo, and takes it out of sudo or admin (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const add = s.calls().find((c) => c.startsWith("useradd "))!;
+  assert.match(add, /--system/);
+  assert.doesNotMatch(add, /-G|--groups|sudo|admin/);
+  assert.ok(!s.calls().some((c) => /^(usermod|adduser|gpasswd -a)|sudoers/.test(c)));
+  assert.deepEqual(s.state().users.diluxone, ["diluxone"]);
+  assert.doesNotMatch(read("infra/provision.sh"), /sudoers|usermod|adduser/);
+  // Someone put it in sudo and admin by hand: the next run takes it out.
+  s.setState((st: any) => (st.users.diluxone = ["diluxone", "sudo", "admin"]));
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(s.state().users.diluxone, ["diluxone"]);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("gpasswd")), ["gpasswd -d diluxone sudo", "gpasswd -d diluxone admin"]);
+  assert.match(r.stdout, /\nchanged: 2\n$/);
+});
+
+test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C5)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const good = s.run("verify.sh", ["secrets"]);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /^ok: secrets\.env: 600 root:root$/m);
+  assert.match(good.stdout, /^ok: diluxone: no sudo$/m);
+  const file = path.join(s.root, SECRETS);
+  fs.chmodSync(file, 0o644);
+  s.setState((st: any) => (st.sudo = "User diluxone may run the following commands on vm-fm:\n    (ALL : ALL) ALL"));
+  const bad = s.run("verify.sh", ["secrets"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: secrets\.env: 644 root:root, not 600 root:root$/m);
+  assert.match(bad.stdout, /^FAIL: diluxone: sudo -l -U diluxone grants something$/m);
+  s.setState((st: any) => (st.users.diluxone = ["diluxone", "sudo"]));
+  assert.match(s.run("verify.sh", ["secrets"]).stdout, /^FAIL: diluxone: groups diluxone sudo$/m);
+  assert.equal(s.run("verify.sh", ["nope"]).status, 2);
+});

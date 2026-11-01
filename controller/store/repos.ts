@@ -62,7 +62,7 @@ export class RoundsRepo {
   }
 }
 
-export type SecurityInsert = { at: number; day: string; type: string; severity: string; author: string | null; excerpt: string | null; details: string };
+export type SecurityInsert = { at: number; day: string; type: string; severity: string; author: string | null; channel: string | null; excerpt: string | null; details: string };
 export type SecurityFilter = Window & { types: string[]; severities: string[]; text: string | null };
 
 export class SecurityRepo {
@@ -73,7 +73,7 @@ export class SecurityRepo {
   insert(e: SecurityInsert): number {
     return Number(
       this.#db
-        .prepare("INSERT INTO security_events (at, day, type, severity, author, excerpt, details) VALUES (@at, @day, @type, @severity, @author, @excerpt, @details)")
+        .prepare("INSERT INTO security_events (at, day, type, severity, author, channel, excerpt, details) VALUES (@at, @day, @type, @severity, @author, @channel, @excerpt, @details)")
         .run(e).lastInsertRowid,
     );
   }

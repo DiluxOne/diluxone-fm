@@ -236,8 +236,9 @@ textarea.input { resize: vertical; min-height: 140px; }
 
 /* ---- components: table, pager ------------------------------------------------------------------------- */
 /* On a desktop the table flows with the page, so its header sticks under the top bar while the page scrolls.
-   On smaller screens it scrolls sideways inside this clearly bordered box, only when the columns do not fit. */
-.table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
+   Below 1200px each row stacks into a block, every cell a line of its column's name (`data-label`) and its value,
+   so nothing scrolls sideways; the header stays for screen readers only. */
+.table-wrap { width: 100%; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surface); }
 table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-md); }
 table.data th, table.data td { padding: var(--s2) var(--s3); text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 table.data th {
@@ -260,11 +261,40 @@ table.data td.clip { max-width: 420px; white-space: nowrap; overflow: hidden; te
 table.data tbody tr:last-child td { border-bottom: 0; }
 table.data th:first-child { border-top-left-radius: var(--r2); }
 table.data th:last-child { border-top-right-radius: var(--r2); }
-@media (min-width: 1200px) { .table-wrap { overflow: visible; } }
-@media (max-width: 1199px) { table.data th { top: 0; } }
+@media (max-width: 1199px) {
+  table.data, table.data tbody, table.data tr { display: block; }
+  /* The header is for screen readers only; its cells too, or a column's min-width (inline) sticks out of it. */
+  table.data thead, table.data th { position: absolute; width: 1px; height: 1px; min-width: 0 !important; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.data tbody tr { border-bottom: 1px solid var(--line); padding: var(--s1) 0; }
+  table.data tbody tr:last-child { border-bottom: 0; }
+  table.data td {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--s3);
+    border-bottom: 0;
+    padding: var(--s1) var(--s3);
+    /* A last resort: only a word longer than the whole line breaks, rather than push the page sideways. */
+    overflow-wrap: break-word;
+  }
+  table.data td::before {
+    content: attr(data-label);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    line-height: 1.9;
+  }
+  table.data td[data-label=""] { display: block; }
+  table.data td[data-label=""]::before { content: none; }
+  table.data td.n, table.data td.nowrap, table.data td.clip { text-align: left; white-space: normal; max-width: none; overflow: visible; }
+}
 table.data tbody tr.clickable { cursor: pointer; }
-table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:focus-visible td { background: var(--surface-2); }
-table.data tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
+table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:has(.row-open:focus-visible) td { background: var(--surface-2); }
+table.data tbody tr:has(.row-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--warn); }
+/* The row's "Ver detalle" button looks like the cell's text; its focus shows on the whole row. */
+.row-open { all: unset; cursor: pointer; }
+.row-open:focus-visible { box-shadow: none; }
 .empty { padding: var(--s6); text-align: center; color: var(--text-3); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; color: var(--text-3); font-size: var(--fs-sm); }
 .pager .btn { color: var(--text); }
@@ -299,6 +329,7 @@ table.data tbody tr:focus-visible { box-shadow: inset 0 0 0 2px var(--warn); }
 }
 .drawer header { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s4) var(--s5); border-bottom: 1px solid var(--line); }
 .drawer .drawer-body { padding: var(--s5); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s4); }
+.drawer .drawer-body > * { flex-shrink: 0; } /* a scrolling block (the JSON) keeps its full height; the body scrolls */
 pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid var(--line); border-radius: var(--r1); font-size: var(--fs-sm); overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
 
 .toasts { position: fixed; right: var(--s5); bottom: var(--s5); display: flex; flex-direction: column; z-index: 50; pointer-events: none; }
@@ -326,10 +357,13 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 
 /* The scene at 16:9 and the read-only chat. */
 .video { position: relative; aspect-ratio: 16 / 9; width: 100%; background: #000; border-radius: var(--r3); overflow: hidden; border: 1px solid var(--line); }
+/* The box shows the scene frame's focus ring: an iframe never matches :focus-visible (ui.js marks the box), and
+   the box's overflow would clip a ring on the frame. */
+.video:focus-within, .video.frame-focus { box-shadow: var(--focus); }
 .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .video .no-scene { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s5); text-align: center; color: var(--text-2); background: var(--surface); }
 .chat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); min-height: 0; }
-.chat-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-weight: 700; display: flex; justify-content: space-between; gap: var(--s2); }
+.chat-head { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
 .chat ol { list-style: none; margin: 0; padding: var(--s2) var(--s3); overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 2px; }
 .chat li { display: flex; gap: var(--s2); padding: var(--s1); border-radius: var(--r1); align-items: flex-start; }
 .chat li.bot { background: var(--accent-soft); }

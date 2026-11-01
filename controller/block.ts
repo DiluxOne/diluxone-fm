@@ -7,6 +7,7 @@
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
 import { label, RESOLVED_FIELDS, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
+import { voterKey } from "./chat.ts";
 import type { Music, Scene } from "./validation.ts";
 
 export const MUSIC_FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm"];
@@ -28,7 +29,8 @@ const ALLOWED: Record<string, readonly string[]> = {
 
 type Vote = { value: string; at: number; author: string; text: string; artist?: string };
 
-// One vote per author per parameter: the latest wins. The handles live only in memory, for the one-vote rule.
+// One vote per viewer (channel) per parameter: the latest wins, whatever display name it came with. The channels and
+// handles live only in memory, for the one-vote rule and the reply.
 export class BlockTally {
   #votes = new Map<Field, Map<string, Vote>>();
   #order = 0;
@@ -37,13 +39,13 @@ export class BlockTally {
   // (a resolution takes the pass's mark, so it goes with the pass; see reset).
   add(ask: Ask, at?: number): boolean {
     let changed = false;
-    const author = ask.author.toLowerCase();
+    const voter = voterKey(ask);
     for (const [field, value] of Object.entries(ask.values) as [Field, string][]) {
       if (!ALLOWED[field]?.includes(value)) continue; // the time of day (always real) and anything unknown
       const votes = this.#votes.get(field) || this.#votes.set(field, new Map()).get(field)!;
-      const before = votes.get(author);
+      const before = votes.get(voter);
       if (before?.value === value) continue;
-      votes.set(author, { value, at: at ?? ++this.#order, author: ask.author, text: ask.text, ...(field === "music.genre" && ask.artist && { artist: ask.artist }) });
+      votes.set(voter, { value, at: at ?? ++this.#order, author: ask.author, text: ask.text, ...(field === "music.genre" && ask.artist && { artist: ask.artist }) });
       changed = true;
     }
     return changed;

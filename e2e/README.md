@@ -31,6 +31,12 @@
 
   It saves a full-page screenshot of every page. It finds its way only by roles and landmarks, so a redesign keeps it working. Known issues waiting for a fix are listed in `ux-known.json` with their issue: they are reported, not failed, and a new one fails.
 
+- **Tables** (`tables.spec.ts`): a radio started over seeded records (`helpers/records.mts`), so Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos and Configuración each have a long table, in both modes.
+  - At 390×844, after scrolling down each table, the page never scrolls sideways and every cell lies inside the viewport and shows its column's name (`data-label`, painted by `::before`).
+  - At 1366×768, with Registros' and Costos' tables scrolled past the top bar, their header stays stuck right under it.
+  - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
+  - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
+
 ## The stack
 
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory, and stops them after the spec.

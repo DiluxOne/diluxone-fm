@@ -1,13 +1,15 @@
 // Every brain decision goes through here before it touches the scene (AGENTS.md, docs/SPEC.md 4.4):
 // the schema, the change limits per round, no links, no @ that is not among the round's authors, no real
-// artist on screen or in a title, and no promotion on screen or in a title. The bpm lands inside the genre's
+// artist on screen or in a title, no promotion on screen or in a title, and nothing the chat filter would turn
+// away (an insult, a threat, harm or sexual content). The bpm lands inside the genre's
 // preset (scene/genres.js). The chat reply has its own check (replyProblem): promotion or a viewer's message
 // quoted verbatim drops only the reply, never the round.
 import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { artistNamedIn, namesProfile } from "./artists.ts";
-import { hasLink, normalize } from "./filter.ts";
+import { BOT_NAME, voterKey } from "./chat.ts";
+import { hasLink, isAbuse, isHarm, isSexual, normalize, unmask } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
 export type Music = { genre: string; vibe: string; bpm: number };
@@ -26,8 +28,12 @@ export type Decision = {
 
 // `style`: the artist profile (id) the round's new music was asked as; its texts never name it, by any word.
 export type ValidationContext = { round: number; scene: Scene; music: Music; authors: string[]; style?: string };
-// withheld: fields taken out of an otherwise good decision (a chat reply that named an artist).
-export type Validation = { ok: true; decision: Decision; withheld?: string[] } | { ok: false; errors: string[] };
+// withheld: fields taken out of an otherwise good decision (a chat reply that named an artist or was offensive).
+// offensive: the brain's texts the chat filter would turn away, rejected or withheld, so the caller can record them.
+export type Offensive = { field: string; kind: Offense; text: string };
+export type Validation =
+  | { ok: true; decision: Decision; withheld?: string[]; offensive?: Offensive[] }
+  | { ok: false; errors: string[]; offensive?: Offensive[] };
 
 export const BPM_STEP_MAX = 8;
 export const WAVES_STEP_MAX = 0.3;
@@ -66,6 +72,16 @@ export function quotesViewer(text: string, messages: string[]): boolean {
   return false;
 }
 
+// A viewer named like the radio ("DiluxOne FM (IA)", "D1lux0ne", "Moderador", "@admin") would read on screen as the
+// radio itself speaking. The name is folded (accents, case, the handle's @, leetspeak, spaces and punctuation) and
+// refused when it holds any of these.
+const fold = (name: string) => unmask(name.replace(/^@+/, "")).replace(/[^\p{L}\p{N}]/gu, "");
+const BOT_LIKE = ["diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
+export function impersonatesBot(name: string): boolean {
+  const folded = fold(name);
+  return BOT_LIKE.some((word) => folded.includes(word));
+}
+
 // Text an admin writes for the strip goes through the same checks as the brain's `screen` line: no link, no
 // artist, no promotion. Returns the first problem, or null.
 export function screenTextProblem(text: string): string | null {
@@ -73,6 +89,18 @@ export function screenTextProblem(text: string): string | null {
   const artist = genres.namesArtist(text) || artistNamedIn(text);
   if (artist) return `names ${artist}`;
   if (promotes(text)) return "promotes the channel or asks to subscribe, like or follow";
+  return null;
+}
+
+// What the chat filter would turn away (controller/filter.ts), in a text the brain wrote: an insult or a threat,
+// sexual content, or wanting to hurt Estelita. Null when there is none.
+export type Offense = "abuse" | "sexual" | "harm";
+// The chat filter reads "mate" next to Estelita as the English verb; on air it is the drink ("la hora del mate").
+const DRINK = /\b(el|del|un|al|con|de|unos|tomar|tomando|cebar|cebando) mate(s)?\b/giu;
+export function offenseOf(text: string): Offense | null {
+  if (isAbuse(text)) return "abuse";
+  if (isSexual(text.replace(DRINK, "$1 yerba"))) return "sexual";
+  if (isHarm(text)) return "harm";
   return null;
 }
 
@@ -108,10 +136,15 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
   const wavesStep = Math.abs(decision.scene.waves - context.scene.waves);
   if (wavesStep > WAVES_STEP_MAX + 1e-9) errors.push(`waves: moved ${wavesStep.toFixed(2)}, at most ${WAVES_STEP_MAX}`);
 
-  // A reply that names an artist or one of their songs is withheld; the changes still go on air.
+  // A reply that names an artist or one of their songs, or has an insult, a threat, harm or sexual content, is
+  // withheld; the changes still go on air.
   const withheld: string[] = [];
   const namesStyle = (text: string) => (context.style && namesProfile(context.style, text) ? context.style : null);
-  if (decision.chat_reply && (genres.namesArtist(decision.chat_reply) || artistNamedIn(decision.chat_reply) || namesStyle(decision.chat_reply))) {
+  const offensive: Offensive[] = [];
+  const reply = decision.chat_reply;
+  const replyOffense = reply && offenseOf(reply);
+  if (reply && replyOffense) offensive.push({ field: "chat_reply", kind: replyOffense, text: reply });
+  if (reply && (replyOffense || genres.namesArtist(reply) || artistNamedIn(reply) || namesStyle(reply))) {
     decision.chat_reply = null;
     withheld.push("chat_reply");
   }
@@ -129,12 +162,19 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
     const artist = genres.namesArtist(text) || artistNamedIn(text) || namesStyle(text);
     if (artist) errors.push(`${field}: names ${artist}`);
     if (field !== "chat_reply" && promotes(text)) errors.push(`${field}: promotes the channel or asks to subscribe, like or follow`);
+    // An insult, a threat, harm or sexual content never goes on air, whatever got Claude to write it.
+    const offense = field !== "chat_reply" && offenseOf(text);
+    if (offense) {
+      errors.push(`${field}: ${offense}`);
+      offensive.push({ field, kind: offense, text });
+    }
     for (const mention of text.match(MENTION) || []) {
       if (!authors.has(mention.toLowerCase())) errors.push(`${field}: mentions ${mention}, who is not in this round`);
     }
   }
 
-  return errors.length ? { ok: false, errors } : { ok: true, decision, ...(withheld.length && { withheld }) };
+  const found = offensive.length ? { offensive } : {};
+  return errors.length ? { ok: false, errors, ...found } : { ok: true, decision, ...(withheld.length && { withheld }), ...found };
 }
 
 // ---- what viewers wrote that may go on screen ----------------------------------------------------------
@@ -161,6 +201,7 @@ export function validateOnScreen(
     if (!enabled[item.category]) reason = "category off";
     else if (!own.length) reason = "author not in this round";
     else if (!own.some((text) => text.includes(quote) && quote.length >= Math.min(ON_SCREEN_MIN_CUT, text.length))) reason = "not the author's words";
+    else if (impersonatesBot(item.author)) reason = "author named like the radio";
     else reason = screenTextProblem(item.text) || "";
     if (reason) dropped.push({ item, reason });
     else kept.push({ author: item.author, text: item.text.trim(), category: item.category });
@@ -192,7 +233,8 @@ export const LOOK_ENUMS = {
   gender: ["female", "male"], // from the name ("soy Sofía") or what they said ("una señora"); the scene draws it
 } as const;
 export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
-export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look; friend?: Friend };
+// `channel`: the requester's stable id when known (one visit per viewer); `author` is only the handle shown and matched.
+export type Interaction = { kind: InteractionKind; author: string; channel?: string; name: string; look?: Look; friend?: Friend };
 export const INTERACTIONS_PER_ROUND = 8;
 export const NAME_MAX = 20;
 
@@ -229,31 +271,46 @@ export function sanitizeFriend(friend: unknown): Friend | undefined {
 // The brain names the round's visit requesters and fills their names and looks. A pick is kept only when its
 // author asked in this round, once per author, with a usable name (the given one, or their handle without @).
 // A bad pick drops that pick, never the round. Who actually goes to the beach, and how, is decided by the
-// controller (controller/interactions.ts).
+// controller (controller/interactions.ts). A name with an insult, a threat or sexual content is treated like one
+// with a link: it falls back to the handle (dropped when that is offensive too) and goes in `offensive`, for the
+// caller to record.
 export function validateInteractions(
   items: Interaction[] | undefined,
   authors: string[],
-): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[] } {
+): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[]; offensive: Offensive[] } {
   const kept: Interaction[] = [];
   const dropped: { item: Interaction; reason: string }[] = [];
+  const offensive: Offensive[] = [];
   const inRound = new Set(authors.map((a) => a.toLowerCase()));
   const taken = new Set<string>();
+  const usable = (text: string, field: string) => {
+    const kind = offenseOf(text);
+    if (kind) offensive.push({ field, kind, text });
+    return kind || hasLink(text) ? "" : sanitizeName(text);
+  };
   for (const item of items || []) {
     const author = item.author.toLowerCase();
-    const name = (hasLink(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
+    const viewer = voterKey(item);
+    const handle = item.author.replace(/^@/, "");
+    const name = usable(item.name, "interactions.name") || (offenseOf(handle) ? "" : sanitizeName(handle));
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
-    else if (taken.has(author)) reason = "one per author";
+    else if (taken.has(viewer)) reason = "one per author";
     else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
     else if (!name) reason = "no usable name";
+    else if (impersonatesBot(name)) reason = "named like the radio";
     if (reason) dropped.push({ item, reason });
     else {
-      taken.add(author);
+      taken.add(viewer);
       const look = sanitizeLook(item.look);
-      const friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
-      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }), ...(friend && { friend }) });
+      let friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
+      if (friend?.name && !usable(item.friend!.name!, "interactions.friend.name")) {
+        const { name: _, ...rest } = friend;
+        friend = Object.keys(rest).length ? rest : undefined;
+      }
+      kept.push({ kind: item.kind, author: item.author, ...(item.channel && { channel: item.channel }), name, ...(look && { look }), ...(friend && { friend }) });
     }
   }
-  return { kept, dropped };
+  return { kept, dropped, offensive };
 }

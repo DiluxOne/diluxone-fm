@@ -40,14 +40,15 @@ export const label = (field: Field, value: string) => LABELS[field][value] || va
 
 // What one author asks for, read by the classifier (or resolved by the brain).
 // `artist`: the profile (id) the request named ("algo tipo Calamaro"); only the composer reads its style.
-export type Ask = { author: string; text: string; values: Partial<Record<Field, string>>; visit?: Understanding["visit"]; artist?: string };
+// `channel`: the author's stable id, the key of the one-vote rule (`author` is only shown).
+export type Ask = { author: string; channel?: string; text: string; values: Partial<Record<Field, string>>; visit?: Understanding["visit"]; artist?: string };
 
-export function readAsk(m: { author: string; text: string }): { ask: Ask; u: Understanding } {
+export function readAsk(m: { author: string; channel?: string; text: string }): { ask: Ask; u: Understanding } {
   const u = understand(m.text);
   const values: Partial<Record<Field, string>> = {};
   for (const [k, v] of Object.entries(u.music || {})) values[`music.${k}` as Field] = String(v);
   for (const [k, v] of Object.entries(u.scene || {})) values[`scene.${k}` as Field] = String(v);
-  return { ask: { author: m.author, text: m.text, values, ...(u.visit && { visit: u.visit }), ...(u.artist && { artist: u.artist }) }, u };
+  return { ask: { author: m.author, ...(m.channel && { channel: m.channel }), text: m.text, values, ...(u.visit && { visit: u.visit }), ...(u.artist && { artist: u.artist }) }, u };
 }
 
 // `artists`: of a genre's votes, how many named each artist profile (id → votes).
@@ -196,7 +197,7 @@ export function visitsOf(asks: Ask[], rnd: () => number = Math.random): Interact
     .map((a) => {
       const name = a.visit!.name || a.author.replace(/^@/, "");
       const look = { ...fromName(name, rnd), ...a.visit!.look } as Interaction["look"];
-      return { kind: a.visit!.kind, author: a.author, name, look };
+      return { kind: a.visit!.kind, author: a.author, ...(a.channel && { channel: a.channel }), name, look };
     });
 }
 

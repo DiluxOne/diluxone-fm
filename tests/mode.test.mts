@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
 import { modeFrom, requireMode } from "../controller/mode.ts";
+import { sceneEnv } from "../controller/scene-env.ts";
+import { loadEnvLocal } from "../controller/env-local.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
@@ -39,6 +43,64 @@ test("npm run dev refuses to start when the environment says production, and con
   const control = spawnSync(process.execPath, [path.join(ROOT, "controller/control.ts")], { env: { ...process.env, FM_MODE: "development" }, encoding: "utf8", timeout: 15000 });
   assert.notEqual(control.status, 0);
   assert.match(control.stderr, /FM_MODE=development/);
+});
+
+test("the scene server is spawned with PATH and its port only, never a secret", () => {
+  const parent = {
+    PATH: process.env.PATH,
+    HOME: "/home/someone",
+    FM_MODE: "production",
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+    CLAUDE_CODE_OAUTH_TOKEN: "oauth-secret",
+    YT_CLIENT_ID: "id",
+    YT_CLIENT_SECRET: "secret",
+    YT_REFRESH_TOKEN: "refresh",
+  };
+  const env = sceneEnv(parent, 8080);
+  assert.deepEqual(env, { PATH: process.env.PATH, FM_SCENE_PORT: "8080" });
+  assert.deepEqual(sceneEnv({}, 1), { FM_SCENE_PORT: "1" });
+
+  // A real child spawned with it sees none of the secrets.
+  const child = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.keys(process.env)))"], { env, encoding: "utf8", timeout: 15000 });
+  assert.equal(child.status, 0, child.stderr);
+  const keys: string[] = JSON.parse(child.stdout);
+  assert.ok(keys.includes("FM_SCENE_PORT"));
+  for (const key of keys) {
+    assert.ok(!["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"].includes(key) && !key.startsWith("YT_"), key);
+  }
+
+  // Both entry points spawn the scene with sceneEnv, never with a copy of their own environment.
+  for (const file of ["controller/control.ts", "controller/simulate.ts"]) {
+    const source = fs.readFileSync(path.join(ROOT, file), "utf8");
+    const call = /spawn\(process\.execPath, \[path\.join\(ROOT, "scripts\/serve-scene\.js"\)\],\s*\{([^}]*)\}/.exec(source);
+    assert.ok(call, file);
+    assert.match(call[1], /env: sceneEnv\(env, scenePort\)/, file);
+    assert.doesNotMatch(source, /\.\.\.env\b/, file);
+  }
+});
+
+const envLocalDir = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "envlocal-mode-"));
+  fs.writeFileSync(path.join(dir, ".env.local"), 'ANTHROPIC_API_KEY="sk-ant-local"\nYT_REFRESH_TOKEN=local\n');
+  return dir;
+};
+
+test("production never loads .env.local, and the control entry point says production", () => {
+  const env: Record<string, string | undefined> = { FM_MODE: "production" };
+  assert.deepEqual(loadEnvLocal(envLocalDir(), env, "production"), []);
+  assert.deepEqual(env, { FM_MODE: "production" });
+  const source = fs.readFileSync(path.join(ROOT, "controller/control.ts"), "utf8");
+  assert.match(source, /loadEnvLocal\(.*, "production"\);/);
+  assert.doesNotMatch(source, /"development"\)/);
+});
+
+test("development loads .env.local as before, never over the environment, and the dev entry point says development", () => {
+  const env: Record<string, string | undefined> = { YT_REFRESH_TOKEN: "shell" };
+  assert.deepEqual(loadEnvLocal(envLocalDir(), env, "development"), ["ANTHROPIC_API_KEY"]);
+  assert.equal(env.ANTHROPIC_API_KEY, "sk-ant-local");
+  assert.equal(env.YT_REFRESH_TOKEN, "shell");
+  const source = fs.readFileSync(path.join(ROOT, "controller/simulate.ts"), "utf8");
+  assert.match(source, /loadEnvLocal\(.*, "development"\);/);
 });
 
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
@@ -97,7 +159,7 @@ test("the production control server has none of the emulation routes", async () 
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, mode: "production" });
   // The emergency door lets a test from loopback in, as an SSH tunnel would.
-  const guard = createAdminGuard({ mode: "production", allowLocal: true });
+  const guard = createAdminGuard({ mode: "production", localUntil: Date.now() + 3_600_000 });
   const server = startControlServer({ mode: "production", port: PORTS[3], scenePort: 1, wsPort: PORTS[2], controller, usage: new UsageLog({}), guard });
   await new Promise((r) => server.server.once("listening", r));
   const post = (route: string) =>
@@ -128,7 +190,7 @@ test("the production control server has none of the emulation routes", async () 
 test("the control server serves only the page's own files, and reports health for Inicio", async () => {
   const chat = new SimulatedChat();
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[4], weather: false, log: () => {}, mode: "production" });
-  const guard = createAdminGuard({ mode: "production", allowLocal: true }); // the emergency door, as an SSH tunnel
+  const guard = createAdminGuard({ mode: "production", localUntil: Date.now() + 3_600_000 }); // the emergency door, as an SSH tunnel
   const server = startControlServer({ mode: "production", port: PORTS[5], scenePort: 1, wsPort: PORTS[4], controller, usage: new UsageLog({}), chatInfo: { source: "youtube", connected: false }, guard });
   await new Promise((r) => server.server.once("listening", r));
   const get = (route: string) =>

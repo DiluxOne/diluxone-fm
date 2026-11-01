@@ -197,6 +197,7 @@ test("el and button: text, class and type; press marks only the chosen one", () 
 test("table: header, rows with nodes and nulls, clickable rows by mouse and keyboard, empty state", () => {
   const { ui, document, click, window } = page();
   const box = document.createElement("div");
+  document.body.append(box);
   const clicked = [];
   const columns = [
     { label: "Nombre", value: (r) => r.name, clip: true, width: "10em" },
@@ -206,16 +207,43 @@ test("table: header, rows with nodes and nulls, clickable rows by mouse and keyb
   ui.table(box, { columns, rows: [{ name: "cumbia", votes: 3 }, { name: "reggae", votes: null }], onRow: (r) => clicked.push(r.name), caption: "Pedidos" });
   assert.equal(box.querySelector("caption").textContent, "Pedidos");
   assert.equal(box.querySelector(".table-wrap").getAttribute("aria-label"), "Pedidos");
+  // It never scrolls, so it is no Tab stop; the pager can still put focus on it.
+  assert.equal(box.querySelector(".table-wrap").tabIndex, -1);
   assert.equal(box.querySelectorAll("th").length, 3);
   assert.equal(box.querySelector("th").style.minWidth, "10em");
   const rows = box.querySelectorAll("tbody tr");
   assert.equal(rows[0].children[0].title, "cumbia");
   assert.equal(rows[1].children[1].textContent, "—");
   assert.equal(rows[0].children[2].firstChild.tagName, "B");
+  // Below 1200px each row stacks and every cell shows its column's name (data-label, painted by CSS); the
+  // elements keep their table roles, which a block layout drops in some browsers.
+  for (const row of rows) assert.deepEqual([...row.children].map((td) => td.dataset.label), ["Nombre", "Votos", "Nodo"]);
+  assert.deepEqual(
+    [box.querySelector("table"), box.querySelector("thead"), box.querySelector("tbody"), rows[0], box.querySelector("th"), rows[0].children[0]].map((e) => e.getAttribute("role")),
+    ["table", "rowgroup", "rowgroup", "row", "columnheader", "cell"],
+  );
   click(rows[0]);
-  key(window, rows[1], "Enter");
-  key(window, rows[1], "x");
+  // Each clickable row's one Tab stop is a button in its first cell, named as opening the detail (C3).
+  const open = rows[1].querySelector("td:first-child button.row-open");
+  assert.equal(open.type, "button");
+  assert.equal(open.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(open.getAttribute("aria-label"), "Ver detalle: reggae");
+  assert.equal(open.textContent, "reggae", "the cell still shows its text");
+  assert.equal(rows[1].children[0].title, "reggae");
+  assert.equal(rows[1].hasAttribute("tabindex"), false, "the row itself is no Tab stop");
+  assert.equal(rows[0].querySelector(".row-open").firstChild.nodeType, window.Node.TEXT_NODE);
+  click(open); // the button's click opens it once, through the row
   assert.deepEqual(clicked, ["cumbia", "reggae"]);
+  // A click elsewhere on the row puts focus on its button first, so closing the detail comes back to it.
+  click(rows[0].children[1]);
+  assert.equal(document.activeElement, rows[0].querySelector(".row-open"));
+  assert.deepEqual(clicked, ["cumbia", "reggae", "cumbia"]);
+  ui.table(box, { columns, rows: [{ name: "x", votes: 1 }] });
+  assert.equal(box.querySelector(".row-open"), null, "without onRow, no button");
+
+  // A column without a label (actions) gets an empty one: the cell shows only its value.
+  ui.table(box, { columns: [{ label: "", value: () => "x" }], rows: [1] });
+  assert.equal(box.querySelector("td").dataset.label, "");
 
   ui.table(box, { columns, rows: [], empty: "Nada." });
   assert.equal(box.querySelector(".empty").textContent, "Nada.");
@@ -243,6 +271,40 @@ test("table pager: range, page count and the buttons call onPage", () => {
   assert.equal(box.querySelector(".pager"), null, "one page: no pager");
 });
 
+test("table pager: after a page change focus goes back to the button pressed, else the first row, else the table (C2)", () => {
+  const { ui, document, click } = page();
+  const box = document.createElement("div");
+  const other = document.createElement("button");
+  document.body.append(box, other);
+  const pages = [];
+  const draw = (p, { rows = ["x", "y"], total = 120 } = {}) =>
+    ui.table(box, { columns: [{ label: "A", value: (r) => r }], rows, page: p, pageSize: 50, total, onPage: (n) => pages.push(n), onRow: () => {} });
+  const pager = (label) => [...box.querySelectorAll(".pager button")].find((b) => b.textContent === label);
+  draw(1);
+  pager("Siguiente").focus();
+  click(pager("Siguiente"));
+  draw(2); // the new page arrives after the fetch: a new pager
+  assert.equal(document.activeElement, pager("Siguiente"), "the same button in the new pager");
+  assert.match(box.querySelector(".pager").textContent, /Página 2 de 3/);
+  // Pressed on the way to the last page, Siguiente ends up disabled: focus goes to the first row's control.
+  click(pager("Siguiente"));
+  draw(3);
+  assert.equal(pager("Siguiente").disabled, true);
+  assert.ok(box.querySelector("tbody tr").contains(document.activeElement), "the first row");
+  click(pager("Anterior"));
+  draw(2);
+  assert.equal(document.activeElement, pager("Anterior"), "Anterior too, while it is enabled");
+  // A page with no rows and no pager left: the table region.
+  click(pager("Anterior"));
+  draw(1, { rows: [], total: 0 });
+  assert.equal(document.activeElement, box.querySelector(".table-wrap"));
+  // A render the pager did not cause (a filter, a refresh) moves no focus.
+  other.focus();
+  draw(1);
+  assert.equal(document.activeElement, other);
+  assert.deepEqual(pages, [2, 3, 2, 1]);
+});
+
 test("drawer: opens as a modal dialog, replaces the previous one, closes by button, backdrop and Escape, and gives focus back", () => {
   const { ui, document, click, window } = page();
   const opener = document.createElement("button");
@@ -268,6 +330,47 @@ test("drawer: opens as a modal dialog, replaces the previous one, closes by butt
   assert.ok(document.querySelector(".drawer"));
   click(document.querySelector(".drawer header button"));
   assert.equal(document.querySelector(".drawer-backdrop"), null);
+});
+
+test("drawer: Tab and Shift+Tab cycle inside it, and focus that leaves it comes back to Cerrar (C1)", () => {
+  const { ui, document, window } = page();
+  const opener = document.createElement("button");
+  const outside = document.createElement("button");
+  document.body.append(opener, outside);
+  opener.focus();
+  const form = ui.el("form");
+  const field = document.createElement("input");
+  const hidden = document.createElement("input");
+  hidden.type = "hidden";
+  const off = document.createElement("button");
+  off.disabled = true;
+  const link = document.createElement("a");
+  link.href = "#x";
+  form.append(field, hidden, off, link);
+  ui.drawer("Detalle", [form]);
+  const d = document.querySelector(".drawer");
+  const close = d.querySelector("header button");
+  const body = d.querySelector(".drawer-body");
+  const tab = (shiftKey) => d.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, close);
+  // Shift+Tab on the first one goes to the last; Tab on the last one goes to the first.
+  assert.equal(tab(true), false, "the browser's own move is prevented");
+  assert.equal(document.activeElement, link);
+  assert.equal(tab(false), false);
+  assert.equal(document.activeElement, close);
+  // In between, the browser moves focus itself: nothing is prevented.
+  body.focus();
+  assert.equal(tab(false), true);
+  assert.equal(document.activeElement, body);
+  field.focus();
+  assert.equal(tab(true), true);
+  // Focus that gets out anyway is brought back.
+  outside.focus();
+  assert.equal(document.activeElement, close);
+  key(window, d, "Escape");
+  assert.equal(document.activeElement, opener, "Escape gives focus back to the opener");
+  outside.focus();
+  assert.equal(document.activeElement, outside, "closed, the drawer no longer pulls focus");
 });
 
 test("split: remembers the size, clamps it, and moves with the arrows and the pointer", () => {
@@ -368,4 +471,23 @@ test("tabs without storage still work", () => {
   const { list, panels } = tabsFixture(document);
   ui.tabs(list, "demo");
   assert.equal(panels[0].hidden, false);
+});
+
+test("scene frame focus: the box is marked while the page's focus is in its frame, and unmarked when it leaves", () => {
+  const { window, document, timers } = page();
+  document.body.insertAdjacentHTML("beforeend", '<div class="video" id="v1"><iframe id="f1"></iframe></div><div class="video" id="v2"></div><button id="b">b</button>');
+  const marked = () => [...document.querySelectorAll(".video")].filter((b) => b.classList.contains("frame-focus")).map((b) => b.id);
+  document.getElementById("f1").focus();
+  window.dispatchEvent(new window.Event("blur"));
+  timers.tick(0);
+  assert.deepEqual(marked(), ["v1"]);
+  document.getElementById("b").focus();
+  assert.deepEqual(marked(), []);
+  document.getElementById("f1").focus();
+  window.dispatchEvent(new window.Event("blur"));
+  timers.tick(0);
+  window.dispatchEvent(new window.Event("focus"));
+  document.getElementById("b").focus();
+  window.dispatchEvent(new window.Event("focus"));
+  assert.deepEqual(marked(), []);
 });
