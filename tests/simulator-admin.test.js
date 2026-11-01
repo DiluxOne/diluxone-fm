@@ -232,6 +232,8 @@ test("Seguridad: filters go in the query, rows open a drawer, pages and CSV work
   const url = p.sent("GET", "/api/security").at(-1).url;
   assert.match(url, /severity=high/);
   assert.match(url, /q=luis/);
+  assert.equal(p.$("security-count").getAttribute("role"), "status");
+  assert.equal(p.text("security-count"), "60 resultados", "the server's total, not the rows on the page");
   p.click(rowsOf(p, "security-table")[0]);
   assert.match(drawer(p).textContent, /Evento de seguridad.*paso algo/s);
   assert.match(drawer(p).textContent, /"x": 1/);
@@ -249,6 +251,7 @@ test("Seguridad: a failed read shows the error; the sidebar badge counts today's
   const p = await open({ routes: { "GET /api/security": { status: 500, body: { error: "nope" } } } });
   await p.show("seguridad");
   assert.match(p.text("security-note"), /No se pudo cargar: nope/);
+  assert.equal(p.text("security-count"), "");
   const q = await open({ routes: { "GET /api/security": { items: [], total: 3, page: 1, pageSize: 1, types: {} } } });
   await q.show("inicio");
   assert.equal(q.$("nav-security").hidden, false);
@@ -277,6 +280,8 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   p.fire(p.$("rounds-filters"), "submit");
   await settle();
   assert.match(p.sent("GET", "/api/rounds").at(-1).url, /outcome=error.*q=hola/);
+  assert.equal(p.$("rounds-count").getAttribute("role"), "status");
+  assert.equal(p.text("rounds-count"), "80 resultados", "the server's total, not the rows on the page");
   p.click(rowsOf(p, "rounds-table")[0]);
   const d = drawer(p).textContent;
   assert.match(d, /Ronda 7/);
@@ -298,6 +303,12 @@ test("Registros: a failed read shows the error; a new round refreshes only page 
   const p = await open({ routes: { "GET /api/rounds": { status: 500, body: { error: "disk" } } } });
   await p.show("registros");
   assert.match(p.text("rounds-note"), /No se pudo cargar: disk/);
+  assert.equal(p.text("rounds-count"), "");
+  const one = await open({ routes: { "GET /api/rounds": { ...roundsPage([round()]), total: 1 } } });
+  await one.show("registros");
+  one.fire(one.$("rounds-filters"), "submit");
+  await settle();
+  assert.equal(one.text("rounds-count"), "1 resultado");
   const q = await open({ routes: { "GET /api/rounds": roundsPage([]) } });
   await q.show("registros");
   const before = q.sent("GET", "/api/rounds").length;
@@ -398,6 +409,8 @@ test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and set
   await p.show("pedidos");
   const rows = rowsOf(p, "pedidos-body");
   assert.match(rows[0].textContent, /Artista.*5.*Rock/);
+  assert.equal(p.$("pedidos-count").getAttribute("role"), "status");
+  assert.equal(p.text("pedidos-count"), "2 resultados");
   assert.match(rows[1].textContent, /weird.*—/);
   p.click(rows[0].querySelector("button"));
   await settle();
@@ -428,6 +441,7 @@ test("Pedidos sin cubrir: before the radio has noted anything the page says so",
   p.window.FMAPI.uncovered = async () => null;
   await p.show("pedidos");
   assert.match(p.text("pedidos-body"), /Todavía no hay datos/);
+  assert.equal(p.text("pedidos-count"), "");
 });
 
 const day = (date, over = {}) => ({ date, messages: 10, valid: 8, authors: 3, filtered: 2, rounds: 5, brainOnMinutes: 60, brainOffMinutes: 30, autopilotMinutes: 5, autopilotEntries: 1, greetingsShown: 2, shownOnScreen: 1, visitsDone: 1, security: { total: 2 }, filteredBy: { link: 2 }, genreMinutes: { cumbia: 30, jazz: 5 }, vibeMinutes: { chill: 20 }, ...over });

@@ -272,6 +272,7 @@
         fill(p.config);
         ui.press($("presets"), b);
         $("audience-explain").replaceChildren(el("b", "", `${p.label}: `), document.createTextNode(`${p.hint}. Ajustá lo que quieras y tocá Empezar.`));
+        ui.toast(`Audiencia cargada: ${p.label} (${p.hint})`);
       }, { className: "btn sm", title: p.hint });
       $("presets").append(b);
     }

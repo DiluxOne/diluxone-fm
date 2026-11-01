@@ -359,6 +359,21 @@ test("Actividad: a watchdog line's tooltip adds the level its scene measured and
   assert.equal(p.$("lab-activity").firstChild.title, "Pasa un perro");
 });
 
+test("Audiencia: picking an example presses it alone and a toast names the audience loaded (C4)", async () => {
+  const p = await open();
+  const group = p.$("presets");
+  assert.equal(group.getAttribute("role"), "group");
+  const buttons = [...group.querySelectorAll("button")];
+  assert.ok(buttons.length > 1);
+  p.click(buttons.find((b) => b.textContent !== "Hora pico"));
+  const peak = p.byText(group, "Hora pico");
+  p.click(peak);
+  assert.equal(peak.getAttribute("aria-pressed"), "true");
+  for (const b of buttons.filter((x) => x !== peak)) assert.equal(b.getAttribute("aria-pressed"), "false", b.textContent);
+  assert.match(p.toasts(), /Audiencia cargada: Hora pico \(300 personas escriben a la vez/);
+  assert.equal(Number(p.$("viewers").value), 300);
+});
+
 test("Audiencia: presets fill the form, Empezar sends the sanitized config and Parar stops; the stats show", async () => {
   const stats = (running) => ({ running, sent: 12, perMinute: 30, authors: 5 });
   const p = await open({ routes: { "POST /api/crowd/start": stats(true), "POST /api/crowd/stop": stats(false) } });
