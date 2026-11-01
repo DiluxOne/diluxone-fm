@@ -1,5 +1,7 @@
 // Keyboard focus in the paged tables of Seguridad and Registros (#272, UX review F2, F3 and F5), with a real
-// keyboard: the detail drawer keeps focus inside it until it closes, and Escape gives it back to the row.
+// keyboard and the accessibility tree: each row is announced as a button that opens its detail, the detail
+// drawer keeps focus inside it until it closes, Escape gives it back to the row's button, and a page change
+// keeps focus on the pager.
 // The records are seeded through the store's own API (e2e/helpers/records.mts): 60 rounds and 60 security
 // events from today, so both tables have three pages of 25 (the control center's page size).
 import { execFileSync } from "node:child_process";
@@ -27,7 +29,7 @@ async function open(page: Page, hash: string, table: string) {
 }
 
 // The row's keyboard control: the one Tab stop that opens its detail.
-const rowControl = (page: Page, table: string) => page.locator(`${table} tbody tr`).first();
+const rowControl = (page: Page, table: string) => page.locator(`${table} tbody tr`).first().getByRole("button", { name: /^Ver detalle: / });
 
 const focusInDrawer = (page: Page) => page.evaluate(() => Boolean(document.activeElement?.closest(".drawer")));
 
@@ -63,3 +65,20 @@ test("C2: Registros: Siguiente pressed with the keyboard shows page 2 and keeps 
   await expect(next).toBeFocused();
   expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".pager")))).toBe(true);
 });
+
+for (const { name, hash, table } of PAGES) {
+  test(`C3: ${name}: every row is announced as a button that opens its detail`, async ({ page }) => {
+    await open(page, hash, table);
+    const rows = page.locator(`${table} tbody tr`);
+    const count = await rows.count();
+    expect(count).toBe(25);
+    for (let i = 0; i < count; i++) {
+      const control = rows.nth(i).getByRole("button", { name: /^Ver detalle: \S/ });
+      await expect(control, `row ${i + 1}`).toHaveCount(1);
+      await expect(control).toHaveAttribute("aria-haspopup", "dialog");
+    }
+    // The first one's name is its first cell's text (the date and time).
+    const first = await rows.first().locator("td").first().textContent();
+    await expect(rowControl(page, table)).toHaveAccessibleName(`Ver detalle: ${first}`);
+  });
+}

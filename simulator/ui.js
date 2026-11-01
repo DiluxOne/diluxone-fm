@@ -198,14 +198,20 @@
         tr.append(td);
       }
       if (onRow) {
+        // The row's one Tab stop: a button in its first cell that says it opens the detail. Enter and Space
+        // click it, and its click reaches the row's handler; a click anywhere on the row focuses it first, so
+        // closing the detail gives focus back to it.
+        const cell = tr.firstElementChild;
+        const open = el("button", "row-open");
+        open.type = "button";
+        open.setAttribute("aria-haspopup", "dialog");
+        open.setAttribute("aria-label", `Ver detalle: ${cell.textContent}`);
+        open.append(...cell.childNodes);
+        cell.append(open);
         tr.className = "clickable";
-        tr.tabIndex = 0;
-        tr.addEventListener("click", () => onRow(row));
-        tr.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onRow(row);
-          }
+        tr.addEventListener("click", () => {
+          open.focus();
+          onRow(row);
         });
       }
       body.append(tr);
@@ -236,7 +242,7 @@
     // After a page change: the button pressed if it is still there and enabled, else the first row, else the table.
     if (refocus) {
       const same = turn[refocus];
-      (same && !same.disabled ? same : body.querySelector("tr[tabindex]") || wrap).focus();
+      (same && !same.disabled ? same : body.querySelector(".row-open") || wrap).focus();
     }
   }
 

@@ -197,6 +197,7 @@ test("el and button: text, class and type; press marks only the chosen one", () 
 test("table: header, rows with nodes and nulls, clickable rows by mouse and keyboard, empty state", () => {
   const { ui, document, click, window } = page();
   const box = document.createElement("div");
+  document.body.append(box);
   const clicked = [];
   const columns = [
     { label: "Nombre", value: (r) => r.name, clip: true, width: "10em" },
@@ -213,9 +214,23 @@ test("table: header, rows with nodes and nulls, clickable rows by mouse and keyb
   assert.equal(rows[1].children[1].textContent, "—");
   assert.equal(rows[0].children[2].firstChild.tagName, "B");
   click(rows[0]);
-  key(window, rows[1], "Enter");
-  key(window, rows[1], "x");
+  // Each clickable row's one Tab stop is a button in its first cell, named as opening the detail (C3).
+  const open = rows[1].querySelector("td:first-child button.row-open");
+  assert.equal(open.type, "button");
+  assert.equal(open.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(open.getAttribute("aria-label"), "Ver detalle: reggae");
+  assert.equal(open.textContent, "reggae", "the cell still shows its text");
+  assert.equal(rows[1].children[0].title, "reggae");
+  assert.equal(rows[1].hasAttribute("tabindex"), false, "the row itself is no Tab stop");
+  assert.equal(rows[0].querySelector(".row-open").firstChild.nodeType, window.Node.TEXT_NODE);
+  click(open); // the button's click opens it once, through the row
   assert.deepEqual(clicked, ["cumbia", "reggae"]);
+  // A click elsewhere on the row puts focus on its button first, so closing the detail comes back to it.
+  click(rows[0].children[1]);
+  assert.equal(document.activeElement, rows[0].querySelector(".row-open"));
+  assert.deepEqual(clicked, ["cumbia", "reggae", "cumbia"]);
+  ui.table(box, { columns, rows: [{ name: "x", votes: 1 }] });
+  assert.equal(box.querySelector(".row-open"), null, "without onRow, no button");
 
   ui.table(box, { columns, rows: [], empty: "Nada." });
   assert.equal(box.querySelector(".empty").textContent, "Nada.");

@@ -417,14 +417,14 @@ test("Pedidos sin cubrir: lists what was asked, moves one to the backlog and set
   assert.equal(p.$("pedidos-count").getAttribute("role"), "status");
   assert.equal(p.text("pedidos-count"), "2 resultados");
   assert.match(rows[1].textContent, /weird.*—/);
-  p.click(rows[0].querySelector("button"));
+  p.click(rows[0].querySelector("button.btn"));
   await settle();
   assert.deepEqual(lastBody(p, "/api/uncovered/promote"), { kind: "artist", name: "Soda" });
   assert.match(p.$("toasts").textContent, /«Soda» pasó al backlog/);
-  const done = rowsOf(p, "pedidos-body")[0].querySelector("button");
+  const done = rowsOf(p, "pedidos-body")[0].querySelector("button.btn");
   assert.equal(done.textContent, "En el backlog");
   assert.equal(done.disabled, true);
-  p.click(rowsOf(p, "pedidos-body")[0]); // the drawer
+  p.click(rowsOf(p, "pedidos-body")[0].querySelector(".row-open")); // the drawer, through the row's button
   assert.match(drawer(p).textContent, /poné soda/);
   const sel = p.$("backlog-body").querySelector("select");
   p.click(sel);
