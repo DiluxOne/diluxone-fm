@@ -65,8 +65,8 @@ packages() {
   echo "cloudflared: installed from pkg.cloudflare.com"
 }
 
-# One Cloudflare API call: the token goes through stdin, never in argv or a file. Prints the result.
-cf() {
+# One Cloudflare API call: the token goes through stdin, never in argv or a file. Prints the whole answer.
+cf_raw() {
   local method="$1" path="$2" body="${3:-}" out
   local args=(-sS -X "$method" -H @- -H "Content-Type: application/json")
   if [[ -n "$body" ]]; then args+=(--data "$body"); fi
@@ -74,7 +74,28 @@ cf() {
     || fail "Cloudflare API: $method $path did not answer"
   jq -e '.success == true' >/dev/null <<<"$out" \
     || fail "Cloudflare API: $method $path: $(jq -r '[.errors[]?.message] | join("; ")' <<<"$out" 2>/dev/null)"
-  jq -c '.result' <<<"$out"
+  printf '%s\n' "$out"
+}
+
+# One Cloudflare API call. Prints the result.
+cf() {
+  cf_raw "$@" | jq -c '.result'
+}
+
+# Every item of a paginated Cloudflare list, page by page until result_info's last one, as one JSON array. A read
+# that comes back short of total_count fails, so a lookup never misses what is on a page it did not read.
+cf_list() {
+  local path="$1" page=1 pages=1 out items="[]"
+  while (( page <= pages )); do
+    out="$(cf_raw GET "$path?page=$page&per_page=100")"
+    items="$(jq -c --argjson items "$items" '$items + .result' <<<"$out")"
+    pages="$(jq -r '.result_info.total_pages // 1' <<<"$out")"
+    [[ "$pages" =~ ^[0-9]+$ ]] || fail "Cloudflare API: GET $path: no page count"
+    page=$((page + 1))
+  done
+  jq -e --argjson items "$items" '(.result_info.total_count // ($items | length)) == ($items | length)' >/dev/null <<<"$out" \
+    || fail "Cloudflare API: GET $path: the list changed while it was read, run it again"
+  printf '%s\n' "$items"
 }
 
 # The self-hosted Access application for the hostname, with a 24 h session. Sets APP_ID and AUD.
@@ -82,7 +103,7 @@ application() {
   local want apps app
   want="$(jq -nc --arg name "$APP_NAME" --arg domain "$HOST" --arg session "$SESSION" \
     '{name: $name, domain: $domain, type: "self_hosted", session_duration: $session}')"
-  apps="$(cf GET /access/apps)"
+  apps="$(cf_list /access/apps)"
   app="$(jq -c --arg domain "$HOST" '[.[] | select(.domain == $domain and .type == "self_hosted")][0] // empty' <<<"$apps")"
   if [[ -z "$app" ]]; then
     app="$(cf POST /access/apps "$want")"
@@ -103,7 +124,7 @@ policy() {
   local want policies first id
   want="$(jq -nc '{name: "Allowed emails", decision: "allow", precedence: 1,
     include: [$ARGS.positional | unique[] | {email: {email: .}}], exclude: [], require: []}' --args "${EMAILS[@]}")"
-  policies="$(cf GET "/access/apps/$APP_ID/policies")"
+  policies="$(cf_list "/access/apps/$APP_ID/policies")"
   first="$(jq -c '.[0] // empty' <<<"$policies")"
   for id in $(jq -r '.[1:][].id' <<<"$policies"); do
     cf DELETE "/access/apps/$APP_ID/policies/$id" >/dev/null

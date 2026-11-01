@@ -28,24 +28,32 @@ const route = url.pathname.replace("/client/v4/accounts/${ACCOUNT}", "");
 fs.appendFileSync(calls, JSON.stringify({ method, path: route, body, auth: auth === "${TOKEN}" }) + "\\n");
 const s = JSON.parse(fs.readFileSync(state, "utf8"));
 const say = (result) => { fs.writeFileSync(state, JSON.stringify(s)); process.stdout.write(JSON.stringify({ success: true, errors: [], result })); };
+// Lists are paginated like Cloudflare's: per_page asked for, capped at the stub's page size, and result_info.
+const list = (all) => {
+  const size = Math.min(Number(url.searchParams.get("per_page")) || 20, Number(process.env.STUB_PAGE_SIZE) || 20);
+  const page = Number(url.searchParams.get("page")) || 1;
+  const result = all.slice((page - 1) * size, page * size);
+  process.stdout.write(JSON.stringify({ success: true, errors: [], result,
+    result_info: { page, per_page: size, count: result.length, total_count: all.length, total_pages: Math.max(1, Math.ceil(all.length / size)) } }));
+};
 if (auth !== "${TOKEN}" || !url.pathname.startsWith("/client/v4/accounts/${ACCOUNT}/")) {
   process.stdout.write(JSON.stringify({ success: false, errors: [{ message: "Authentication error" }] }));
   process.exit(22);
 }
 let m;
 if (method === "GET" && route === "/access/organizations") say(s.org);
-else if (method === "GET" && route === "/access/apps") say(s.apps);
+else if (method === "GET" && route === "/access/apps") list(s.apps);
 else if (method === "POST" && route === "/access/apps") {
   const app = { ...body, id: "app-" + (s.apps.length + 1), aud: "${AUD}" };
   s.apps.push(app); s.policies[app.id] = []; say(app);
 } else if (method === "PUT" && (m = route.match(/^\\/access\\/apps\\/([^/]+)$/))) {
   const app = s.apps.find((a) => a.id === m[1]); Object.assign(app, body); say(app);
 } else if ((m = route.match(/^\\/access\\/apps\\/([^/]+)\\/policies(?:\\/([^/]+))?$/))) {
-  const list = s.policies[m[1]];
-  if (method === "GET") say(list);
-  else if (method === "POST") { const p = { ...body, id: "pol-" + Date.now() + list.length }; list.push(p); say(p); }
-  else if (method === "PUT") { const p = list.find((x) => x.id === m[2]); Object.assign(p, body); say(p); }
-  else if (method === "DELETE") { s.policies[m[1]] = list.filter((x) => x.id !== m[2]); say({ id: m[2] }); }
+  const policies = s.policies[m[1]];
+  if (method === "GET") list(policies);
+  else if (method === "POST") { const p = { ...body, id: "pol-" + Date.now() + policies.length }; policies.push(p); say(p); }
+  else if (method === "PUT") { const p = policies.find((x) => x.id === m[2]); Object.assign(p, body); say(p); }
+  else if (method === "DELETE") { s.policies[m[1]] = policies.filter((x) => x.id !== m[2]); say({ id: m[2] }); }
 } else { process.stdout.write(JSON.stringify({ success: false, errors: [{ message: "no route " + route }] })); }
 `;
 
@@ -72,7 +80,7 @@ else if (args.includes("service")) {
 `;
 
 // A temporary root with the login's cert, the three stubs on PATH and the call logs.
-function sandbox({ cert = true, secrets } = {}) {
+function sandbox({ cert = true, secrets, apps = [], policies = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-tunnel-"));
   const root = path.join(dir, "root");
   const bin = path.join(dir, "bin");
@@ -92,7 +100,7 @@ function sandbox({ cert = true, secrets } = {}) {
     cloudflared: path.join(dir, "cloudflared.calls"),
     systemctl: path.join(dir, "systemctl.calls"),
   };
-  fs.writeFileSync(files.state, JSON.stringify({ org: { auth_domain: "diluxone.cloudflareaccess.com" }, apps: [], policies: {} }));
+  fs.writeFileSync(files.state, JSON.stringify({ org: { auth_domain: "diluxone.cloudflareaccess.com" }, apps, policies }));
   fs.writeFileSync(path.join(bin, "curl"), CURL, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "cloudflared"), CLOUDFLARED, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> "${files.systemctl}"\n`, { mode: 0o755 });
@@ -293,4 +301,21 @@ test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a
   assert.equal(box.mode("etc/diluxone/secrets.env"), 0o600);
   assert.deepEqual(box.systemctl(), ["restart cloudflared", "is-active --quiet fm-control", "restart fm-control"]);
   assert.ok(box.cloudflared().some((c) => c.endsWith(`route dns diluxone-fm ${HOST}`)));
+});
+
+test("tunnel.sh reads every page of the Access applications and policies: an application on page 2 is reused, not created again (C4)", (t) => {
+  // Other applications fill the first pages; this hostname's application, with two policies, comes last.
+  const others = Array.from({ length: 5 }, (_, i) => ({ id: `other-${i}`, name: `Other ${i}`, domain: `app${i}.example.com`, type: "self_hosted", session_duration: "24h", aud: "ab" }));
+  const ours = { id: "app-ours", name: "DiluxOne FM control center", domain: HOST, type: "self_hosted", session_duration: "24h", aud: AUD };
+  const policy = (id, email) => ({ id, name: "Allowed emails", decision: "allow", precedence: 1, include: [{ email: { email } }], exclude: [], require: [] });
+  const box = sandbox({ apps: [...others, ours], policies: { "app-ours": [policy("pol-1", "dilo@example.com"), policy("pol-2", "x@example.com"), policy("pol-3", "y@example.com")] } });
+  t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
+  const r = box.run([HOST, "dilo@example.com"], { STUB_PAGE_SIZE: "2" });
+  ok(r);
+  assert.match(r.out, /access: application up to date/);
+  const gets = box.curl().filter((c) => c.method === "GET" && c.path === "/access/apps");
+  assert.equal(gets.length, 3, "one read per page");
+  assert.deepEqual(box.curl().filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`),
+    ["DELETE /access/apps/app-ours/policies/pol-2", "DELETE /access/apps/app-ours/policies/pol-3"]);
+  assert.equal(box.state().apps.length, 6);
 });
