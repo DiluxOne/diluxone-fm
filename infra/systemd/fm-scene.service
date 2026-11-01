@@ -1,0 +1,16 @@
+# The static server of scene/ on 127.0.0.1:8080 (docs/SPEC.md 4.3).
+[Unit]
+Description=DiluxOne FM: scene server on 127.0.0.1:8080
+After=network.target
+
+[Service]
+User=diluxone
+WorkingDirectory=/opt/diluxone/fm
+Environment=FM_SCENE_PORT=8080
+ExecStart=/usr/bin/node scripts/serve-scene.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

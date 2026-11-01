@@ -1,9 +1,10 @@
 # infra
 
-Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0, so running one again is always safe. Each prints what it did and ends with `changed: N`.
+Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0, so running one again is always safe. `create-vm.sh` and `provision.sh` print what they changed and end with `changed: N`.
 
 - `create-vm.sh`: the VM in Azure, with SSH open to one IP only (`docs/SPEC.md` 8).
-- `provision.sh`: the VM's base (journald: 30 days and 1G at most).
+- `provision.sh`: everything on the VM: packages, Node.js 22, Chromium, the `diluxone` user, `secrets.env`, the repo and the `fm-*` services (journald: 30 days and 1G at most).
+- `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
 
@@ -26,6 +27,44 @@ az network nsg rule list -g rg-diluxone-fm --nsg-name nsg-fm -o table
 ```
 
 It lists `allow-ssh-dilo` alone: `Inbound`, `Allow`, `Tcp`, destination port `22`, source your IP.
+
+## provision.sh: everything on the VM
+
+Runs on the VM as root, from the laptop, over the SSH that `create-vm.sh` opened (the key it installed, from the IP it allowed):
+
+```sh
+ssh dilux@<vm-ip> 'sudo bash -s' < infra/provision.sh            # main
+ssh dilux@<vm-ip> 'sudo bash -s -- <ref>' < infra/provision.sh   # a branch, tag or commit
+```
+
+It does only what is missing or different:
+
+1. the journald drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (30 days, 1G), restarting journald when it changed;
+2. the packages `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, installing only the missing ones, and Node.js 22 from NodeSource when `node -v` is not v22. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16);
+3. the `diluxone` system user, with no sudo (it is taken out of `sudo` or `admin` if found there) and with linger, and its data directory `/var/lib/diluxone` (mode 750);
+4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
+5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
+6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
+7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed.
+
+The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
+
+| Service | What it runs | Depends on |
+|---|---|---|
+| `fm-xvfb` | `Xvfb :99 -screen 0 1280x720x24 -nolisten tcp` | |
+| `fm-audio` | PulseAudio with the null sink `fm`, socket in `/run/diluxone-pulse` | |
+| `fm-scene` | `scripts/serve-scene.js` on 127.0.0.1:8080 | |
+| `fm-browser` | Chromium kiosk on `http://127.0.0.1:8080` | fm-xvfb, fm-audio, fm-scene |
+| `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | fm-browser |
+| `fm-round` | `controller/control.ts` (production, `api` engine, data in `/var/lib/diluxone`) | fm-scene |
+
+## The order, from nothing to on air
+
+1. `infra/create-vm.sh <your-ip>` on the laptop.
+2. `ssh dilux@<vm-ip> 'sudo bash -s' < infra/provision.sh`.
+3. Fill in the secrets on the VM: `sudo nano /etc/diluxone/secrets.env` (at least `ANTHROPIC_API_KEY`; the YouTube and Cloudflare keys when those are set up, `tunnel.sh` writes its own).
+4. Restart the services so they read them: `sudo systemctl restart fm-round fm-stream`.
+5. Check the VM: `sudo bash infra/verify.sh`, from `/opt/diluxone/fm` (below).
 
 ## tunnel.sh: reaching the control center
 

@@ -1,26 +1,260 @@
 #!/usr/bin/env bash
-# Provisions the DiluxOne FM VM. Idempotent: a second run changes nothing.
-# FM_PROVISION_ROOT points it at another root (tests); systemctl comes from PATH.
+# Provisions the DiluxOne FM VM (docs/SPEC.md 4.3 and 8): packages, Node.js 22, Chromium, the diluxone user,
+# /etc/diluxone/secrets.env, the repo and the fm-* services. Runs on the VM as root:
+#   ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh            (main)
+#   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
+# Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
+# runs the api engine (docs/security/audit-2026-10.md, F-16).
+# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
 set -euo pipefail
 
-ROOT="${FM_PROVISION_ROOT:-/}"
-ROOT="${ROOT%/}"
+# Everything is in main, so bash has read the whole script before a command can read stdin (bash -s).
+main() {
+  R="${FM_PROVISION_ROOT:-}"
+  R="${R%/}"
+  REF="${1:-main}"
+  REPO_URL=https://github.com/DiluxOne/diluxone-fm
+  APP=/opt/diluxone/fm
+  BROWSERS=/opt/diluxone/browsers
+  DATA=/var/lib/diluxone
+  SECRETS=/etc/diluxone/secrets.env
+  USER_NAME=diluxone
+  PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
+  UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+  CHANGED=0
+  CODE_MOVED=0
+  CHANGED_UNITS=()
+
+  [[ -n "$R" || "$EUID" -eq 0 ]] || fail "run it as root (sudo bash -s < infra/provision.sh)"
+  [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || fail "not a git ref: $REF"
+
+  journald
+  packages
+  nodejs
+  service_user
+  secrets
+  repo
+  chromium
+  units
+  echo "changed: $CHANGED"
+}
+
+fail() {
+  echo "provision.sh: $*" >&2
+  exit 1
+}
+
+changed() {
+  echo "$1"
+  CHANGED=$((CHANGED + 1))
+}
+
+# Mode and owner of a path, set only when they differ.
+fix_perms() {
+  local path="$1" mode="$2" owner="$3"
+  if [[ "$(stat -c %a "$R$path")" != "$mode" ]]; then
+    chmod "$mode" "$R$path"
+    changed "$path: mode $mode"
+  fi
+  if [[ "$(stat -c %U:%G "$R$path")" != "$owner" ]]; then
+    chown "$owner" "$R$path"
+    changed "$path: owner $owner"
+  fi
+}
+
+ensure_dir() {
+  local path="$1" mode="$2" owner="$3"
+  if [[ ! -d "$R$path" ]]; then
+    mkdir -p "$R$path"
+    changed "$path: created"
+  fi
+  fix_perms "$path" "$mode" "$owner"
+}
+
+# Every file write goes through here: it compares, writes only what differs and counts it. INSTALLED says
+# whether the content changed.
+install_file() {
+  local src="$1" path="$2" mode="$3" owner="$4"
+  INSTALLED=0
+  if ! cmp -s "$src" "$R$path"; then
+    mkdir -p "$(dirname "$R$path")"
+    cat "$src" > "$R$path"
+    INSTALLED=1
+    changed "$path: written"
+  fi
+  fix_perms "$path" "$mode" "$owner"
+}
+
+# A file's content from a string.
+install_text() {
+  local text="$1" tmp
+  shift
+  tmp="$(mktemp)"
+  printf '%s\n' "$text" > "$tmp"
+  install_file "$tmp" "$@"
+  rm -f "$tmp"
+}
 
 # journald: 30 days of logs at most (YouTube API data rules) and 1G of disk.
 journald() {
-  local dir="$ROOT/etc/systemd/journald.conf.d"
-  local file="$dir/diluxone.conf"
-  local want
-  want=$'[Journal]\nMaxRetentionSec=30day\nSystemMaxUse=1G'
-  if [[ -f "$file" && "$(cat "$file")" == "$want" ]]; then
-    echo "journald: drop-in up to date"
-    return
+  install_text $'[Journal]\nMaxRetentionSec=30day\nSystemMaxUse=1G' /etc/systemd/journald.conf.d/diluxone.conf 644 root:root
+  if [[ "$INSTALLED" == 1 ]]; then
+    systemctl restart systemd-journald
+    echo "journald: restarted"
   fi
-  mkdir -p "$dir"
-  printf '%s\n' "$want" > "$file"
-  chmod 644 "$file"
-  systemctl restart systemd-journald
-  echo "journald: drop-in written, journald restarted"
 }
 
-journald
+installed() {
+  [[ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null || true)" == "install ok installed" ]]
+}
+
+packages() {
+  local missing=() pkg
+  for pkg in "${PACKAGES[@]}"; do
+    installed "$pkg" || missing+=("$pkg")
+  done
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    echo "packages: installed"
+    return
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get update -q </dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq "${missing[@]}" </dev/null
+  changed "packages: installed ${missing[*]}"
+}
+
+# Node.js 22 from NodeSource: Ubuntu 24.04's nodejs is 18, too old for type stripping.
+nodejs() {
+  if [[ "$(node -v 2>/dev/null || true)" == v22.* ]]; then
+    echo "node: $(node -v)"
+    return
+  fi
+  local setup
+  setup="$(mktemp)"
+  curl -fsSL https://deb.nodesource.com/setup_22.x -o "$setup"
+  bash "$setup" </dev/null
+  rm -f "$setup"
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq nodejs </dev/null
+  changed "node: installed $(node -v) from NodeSource"
+}
+
+# The services' user: a system user with no sudo, and linger so its runtime directory exists without a login.
+service_user() {
+  if id -u "$USER_NAME" >/dev/null 2>&1; then
+    echo "user $USER_NAME: exists"
+  else
+    useradd --system --user-group --create-home --home-dir "/home/$USER_NAME" --shell /usr/sbin/nologin "$USER_NAME"
+    changed "user $USER_NAME: created"
+  fi
+  local group
+  for group in $(id -nG "$USER_NAME"); do
+    if [[ "$group" == sudo || "$group" == admin ]]; then
+      gpasswd -d "$USER_NAME" "$group" >/dev/null
+      changed "user $USER_NAME: removed from $group"
+    fi
+  done
+  if [[ -e "$R/var/lib/systemd/linger/$USER_NAME" ]]; then
+    echo "user $USER_NAME: linger on"
+  else
+    loginctl enable-linger "$USER_NAME"
+    changed "user $USER_NAME: linger enabled"
+  fi
+  ensure_dir "$DATA" 750 "$USER_NAME:$USER_NAME"
+}
+
+# The secrets file: created empty when missing, never overwritten. Dilo fills it in on the VM.
+secrets() {
+  ensure_dir /etc/diluxone 755 root:root
+  if [[ -e "$R$SECRETS" ]]; then
+    echo "$SECRETS: exists, left as it is"
+  else
+    install_text "$(printf '%s\n' \
+      "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
+      ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
+      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD=)" "$SECRETS" 600 root:root
+  fi
+  fix_perms "$SECRETS" 600 root:root
+}
+
+# The repo at REF, owned by root and read-only for the services; npm ci only when the commit changed.
+repo() {
+  ensure_dir /opt/diluxone 755 root:root
+  if [[ ! -d "$R$APP/.git" ]]; then
+    git clone --quiet "$REPO_URL" "$R$APP" </dev/null
+    changed "$APP: cloned"
+  fi
+  git -C "$R$APP" fetch --quiet origin "$REF" </dev/null
+  local want
+  want="$(git -C "$R$APP" rev-parse FETCH_HEAD)"
+  if [[ "$(git -C "$R$APP" rev-parse HEAD)" != "$want" ]]; then
+    git -C "$R$APP" checkout --quiet --force --detach "$want" </dev/null
+    changed "$APP: at $REF ($want)"
+  fi
+  local stamp="$R$APP/node_modules/.fm-commit"
+  if [[ "$(cat "$stamp" 2>/dev/null || true)" != "$want" ]]; then
+    (cd "$R$APP" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund </dev/null && npm rebuild better-sqlite3 </dev/null)
+    printf '%s\n' "$want" > "$stamp"
+    CODE_MOVED=1
+    changed "$APP: npm ci at $want"
+  fi
+}
+
+# Playwright's Chromium (SPEC 4.3: the snap misbehaves under systemd), at the repo's Playwright version, with an
+# AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them).
+chromium() {
+  ensure_dir "$BROWSERS" 755 root:root
+  local version stamp="$R$BROWSERS/.playwright-version"
+  version="$(sed -n 's/.*"@playwright\/test": *"\([0-9][0-9.]*\)".*/\1/p' "$R$APP/package.json")"
+  [[ -n "$version" ]] || fail "no @playwright/test version in $APP/package.json"
+  if [[ "$(cat "$stamp" 2>/dev/null || true)" != "$version" ]]; then
+    PLAYWRIGHT_BROWSERS_PATH="$R$BROWSERS" npx --yes "playwright@$version" install --with-deps chromium </dev/null
+    printf '%s\n' "$version" > "$stamp"
+    changed "chromium: installed with Playwright $version"
+  fi
+  local found=("$R$BROWSERS"/chromium-*/chrome-linux*/chrome)
+  [[ -x "${found[-1]}" ]] || fail "no Chromium under $BROWSERS"
+  local target="${found[-1]#"$R"}"
+  ensure_dir /opt/diluxone/bin 755 root:root
+  if [[ "$(readlink "$R/opt/diluxone/bin/chromium" || true)" != "$target" ]]; then
+    ln -sfn "$target" "$R/opt/diluxone/bin/chromium"
+    changed "/opt/diluxone/bin/chromium: -> $target"
+  fi
+  install_text "$(printf '%s\n' \
+    'abi <abi/4.0>,' \
+    'include <tunables/global>' \
+    '' \
+    "profile diluxone-chromium $BROWSERS/chromium-*/chrome-linux*/chrome flags=(unconfined) {" \
+    '  userns,' \
+    '  include if exists <local/diluxone-chromium>' \
+    '}')" /etc/apparmor.d/diluxone-chromium 644 root:root
+  if [[ "$INSTALLED" == 1 ]]; then
+    apparmor_parser -r "$R/etc/apparmor.d/diluxone-chromium"
+    echo "apparmor: diluxone-chromium loaded"
+  fi
+}
+
+# The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
+# when their unit or the code changed.
+units() {
+  local unit
+  for unit in "${UNITS[@]}"; do
+    install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
+    if [[ "$INSTALLED" == 1 ]]; then CHANGED_UNITS+=("$unit"); fi
+  done
+  if [[ ${#CHANGED_UNITS[@]} -gt 0 ]]; then
+    systemctl daemon-reload
+    echo "systemd: reloaded"
+  fi
+  for unit in "${UNITS[@]}"; do
+    if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
+      systemctl enable --now --quiet "$unit"
+      changed "$unit: enabled and started"
+    elif [[ "$CODE_MOVED" == 1 || " ${CHANGED_UNITS[*]} " == *" $unit "* ]]; then
+      systemctl restart "$unit"
+      changed "$unit: restarted"
+    else
+      echo "$unit: running"
+    fi
+  done
+}
+
+main "$@"

@@ -4,6 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { makeStubs, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
 
 const IP = "203.0.113.7";
@@ -104,4 +107,104 @@ test("create-vm.sh with a new IP moves the rule's source, and removes any other 
 test("infra/README.md lists the manual check of the NSG rules (C1)", () => {
   const text = fs.readFileSync(new URL("../infra/README.md", import.meta.url), "utf8");
   assert.match(text, /az network nsg rule list/);
+});
+
+// Every file under the root, with its checksum and mode.
+function snapshot(root: string) {
+  const out: Record<string, string> = {};
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      const rel = path.relative(root, file);
+      if (entry.isSymbolicLink()) out[rel] = `-> ${fs.readlinkSync(file)}`;
+      else if (entry.isDirectory()) {
+        out[rel] = `dir ${(fs.statSync(file).mode & 0o777).toString(8)}`;
+        walk(file);
+      } else out[rel] = `${createHash("sha256").update(fs.readFileSync(file)).digest("hex")} ${(fs.statSync(file).mode & 0o777).toString(8)}`;
+    }
+  };
+  walk(root);
+  return out;
+}
+
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
+
+test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
+  const s = box(t);
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  const st = s.state();
+  for (const pkg of ["xvfb", "pulseaudio", "ffmpeg", "jq", "git", "unattended-upgrades", "nodejs"]) assert.ok(st.packages.includes(pkg), pkg);
+  assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
+  assert.ok(st.users.diluxone);
+  assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
+  assert.ok(calls.some((c) => c.startsWith("git clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
+  assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
+  assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
+  assert.ok(calls.includes("npm rebuild better-sqlite3"));
+  const pinned = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).devDependencies["@playwright/test"];
+  assert.ok(calls.includes(`npx --yes playwright@${pinned} install --with-deps chromium`));
+  assert.equal(fs.readlinkSync(path.join(s.root, "opt/diluxone/bin/chromium")), "/opt/diluxone/browsers/chromium-1200/chrome-linux/chrome");
+  assert.ok(calls.some((c) => c.startsWith("apparmor_parser -r ")));
+  assert.equal(fs.statSync(path.join(s.root, "var/lib/diluxone")).mode & 0o777, 0o750);
+  assert.equal(st.owners[path.join(s.root, "var/lib/diluxone")], "diluxone:diluxone");
+  for (const unit of UNITS) {
+    const installed = fs.readFileSync(path.join(s.root, "etc/systemd/system", `${unit}.service`), "utf8");
+    assert.equal(installed, fs.readFileSync(new URL(`../infra/systemd/${unit}.service`, import.meta.url), "utf8"), unit);
+    assert.deepEqual(st.units[unit], { enabled: true, active: true }, unit);
+  }
+  assert.equal(calls.filter((c) => c === "systemctl daemon-reload").length, 1);
+  // No Claude Code on the VM: production runs the api engine (F-16).
+  assert.ok(!calls.some((c) => /claude/.test(c)), "no Claude Code install");
+  assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
+});
+
+test("provision.sh run twice: the second run changes nothing and exits 0 (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const before = snapshot(s.root);
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nchanged: 0\n$/);
+  assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
+  assert.deepEqual(snapshot(s.root), before);
+});
+
+test("provision.sh redeploys a new commit: checkout, npm ci and a restart of the services (C2)", (t) => {
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  s.setState((st: any) => {
+    st.remote.main = "2222222222222222222222222222222222222222";
+  });
+  s.reset();
+  const r = s.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = s.calls();
+  assert.ok(calls.some((c) => / checkout --quiet --force --detach 2{40}$/.test(c)));
+  assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
+  for (const unit of UNITS) assert.ok(calls.includes(`systemctl restart ${unit}`), unit);
+  assert.ok(!calls.includes("systemctl daemon-reload"));
+  assert.match(r.stdout, /\nchanged: 8\n$/);
+});
+
+test("provision.sh refuses a ref that is not a git ref, and to run without root on the VM (C2)", (t) => {
+  const s = box(t);
+  assert.notEqual(s.run("provision.sh", ["--upload-pack=x"]).status, 0);
+  assert.notEqual(s.run("provision.sh", ["main;rm"]).status, 0);
+  if (process.getuid?.() !== 0) assert.match(s.run("provision.sh", [], { env: { FM_PROVISION_ROOT: "" } }).stderr, /run it as root/);
+  assert.deepEqual(s.calls(), []);
+});
+
+test("provision.sh run as bash -s from stdin, as on the VM, goes to the end (C2)", (t) => {
+  const s = box(t);
+  const r = spawnSync("bash", ["-s"], {
+    input: fs.readFileSync(new URL("../infra/provision.sh", import.meta.url)),
+    env: { ...process.env, PATH: `${s.bin}:${process.env.PATH}`, FM_STUB_DIR: s.dir, FM_STUB_REPO: path.resolve(fileURLToPath(new URL("..", import.meta.url))), FM_PROVISION_ROOT: s.root },
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
 });
