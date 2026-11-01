@@ -153,6 +153,24 @@ for (const mode of ["production", "development"] as Mode[]) {
       });
     }
 
+    // F7: the scene frame shows the control center's focus ring while it has focus (C1), on the frame's box.
+    test("Monitor: Tab reaches the scene frame and a focus ring shows around it", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/monitor`);
+      const box = page.locator(".video").filter({ has: page.locator("#monitor-scene") });
+      await expect(box).toBeVisible();
+      const ring = () => box.evaluate((e) => getComputedStyle(e).boxShadow);
+      expect(await ring()).toBe("none");
+      let reached = false;
+      for (let i = 0; i < 60 && !reached; i++) {
+        await page.keyboard.press("Tab");
+        reached = await page.evaluate(() => document.activeElement?.id === "monitor-scene");
+      }
+      expect(reached, "Tab never reaches the scene frame").toBe(true);
+      await expect.poll(ring).not.toBe("none");
+      await page.locator("#monitor-chat").focus();
+      await expect.poll(ring).toBe("none");
+    });
+
     // The Listening room plays a track in the page itself, with the scene's engine served from /scene/, and
     // only after the click (the browser starts audio on a gesture).
     test("Sala de escucha opens, lists what played and plays a track in the page", async ({ page }) => {

@@ -319,6 +319,9 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 
 /* The scene at 16:9 and the read-only chat. */
 .video { position: relative; aspect-ratio: 16 / 9; width: 100%; background: #000; border-radius: var(--r3); overflow: hidden; border: 1px solid var(--line); }
+/* The box shows the scene frame's focus ring: an iframe never matches :focus-visible (ui.js marks the box), and
+   the box's overflow would clip a ring on the frame. */
+.video:focus-within, .video.frame-focus { box-shadow: var(--focus); }
 .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .video .no-scene { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--s5); text-align: center; color: var(--text-2); background: var(--surface); }
 .chat { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r3); min-height: 0; }
