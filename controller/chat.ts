@@ -5,12 +5,26 @@ import { EventEmitter } from "node:events";
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
 export const BOT_NAME = "DiluxOne FM (IA)";
 
+// `author` is the display name, only for what is shown (replies, the screen): it is neither unique nor fixed.
+// `channel` is the viewer's stable id (YouTube's `authorDetails.channelId`, an emulated one in the simulator), the
+// only key for who someone is: votes, strikes and blocks.
 export type ChatMessage = {
   id: string;
   author: string;
+  channel: string;
   text: string;
   at: number; // epoch ms
 };
+
+// Who a message (or a request) comes from, for every one-per-viewer rule: the channel, or the folded name when there
+// is none (messages from before channels, and the benches' synthetic ones).
+export function voterKey(m: { author: string; channel?: string }): string {
+  return m.channel || foldName(m.author);
+}
+
+export function foldName(name: string): string {
+  return name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
 
 export interface ChatSource {
   // Calls onMessage for every new chat message until stop().
@@ -57,8 +71,9 @@ export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink 
     this.#onMessage = null;
   }
 
-  post(author: string, text: string): ChatMessage {
-    const message = { id: `sim-${++this.#next}`, author, text, at: Date.now() };
+  // `channel`: the emulated viewer's stable id; by default one per folded name, so a name keeps its id.
+  post(author: string, text: string, channel?: string): ChatMessage {
+    const message = { id: `sim-${++this.#next}`, author, channel: channel || `sim-${foldName(author.replace(/^@/, ""))}`, text, at: Date.now() };
     this.emit("message", message);
     this.#onMessage?.(message);
     return message;

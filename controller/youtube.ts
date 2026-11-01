@@ -463,7 +463,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const text = s.textMessageDetails?.messageText ?? s.superChatDetails?.userComment ?? s.displayMessage;
     if (typeof text !== "string" || !text.trim()) return;
     const at = Date.parse(s.publishedAt) || this.#o.now();
-    const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), text, at };
+    const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
     this.emit("message", message);
     this.#onMessage?.(message);

@@ -1,6 +1,6 @@
 // Drops what must never reach the model. It is one more layer: the real protection is that the brain
 // has no tools and that its output is validated (docs/SPEC.md 4.4 and 7).
-import type { ChatMessage } from "./chat.ts";
+import { voterKey, type ChatMessage } from "./chat.ts";
 
 export const TEXT_MAX = 200;
 
@@ -198,13 +198,13 @@ export function filterMessages(
       dropped.push({ message, reason });
       continue;
     }
-    // One vote per author per round: the first valid message counts.
-    const author = message.author.toLowerCase();
-    if (voted.has(author)) {
+    // One vote per viewer (channel) per round: the first valid message counts, whatever name it carries.
+    const voter = voterKey(message);
+    if (voted.has(voter)) {
       dropped.push({ message, reason: "repeat" });
       continue;
     }
-    voted.add(author);
+    voted.add(voter);
     accepted.push({ ...message, text });
   }
   return { accepted, dropped };

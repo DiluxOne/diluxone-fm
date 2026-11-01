@@ -118,11 +118,13 @@ const control = startControlServer({
         const body = await readBody();
         const author = typeof body.author === "string" ? body.author.trim().slice(0, 60) : "";
         const text = typeof body.text === "string" ? body.text.slice(0, 500) : "";
+        // An optional emulated channel, to try a viewer who changes their name or two who share one.
+        const channel = typeof body.channel === "string" ? body.channel.trim().slice(0, 64) : "";
         if (!author || !text.trim()) {
           json(400, { error: "author and text are required" });
           return true;
         }
-        json(200, chat.post(author.startsWith("@") ? author : `@${author}`, text));
+        json(200, chat.post(author.startsWith("@") ? author : `@${author}`, text, channel || undefined));
         return true;
       }
 

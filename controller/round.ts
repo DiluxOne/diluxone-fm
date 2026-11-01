@@ -626,7 +626,7 @@ export class RoundRunner extends EventEmitter {
       seen.add(r.id);
       const values = resolvedValues(r);
       if (!Object.keys(values).length) continue;
-      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, text: m.text, values }, mark) || changed;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, channel: m.channel, text: m.text, values }, mark) || changed;
     }
     return changed;
   }

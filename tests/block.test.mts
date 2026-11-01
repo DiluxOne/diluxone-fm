@@ -76,6 +76,23 @@ test("tally: one vote per author per parameter, the latest one winning", () => {
   assert.equal(t.voters("scene"), 1);
 });
 
+test("tally: one channel is one vote, whatever display names it writes under (C1)", () => {
+  const t = new BlockTally();
+  assert.ok(t.add(readAsk({ author: "@pepe", channel: "UC-pepe", text: "cumbia" }).ask));
+  assert.ok(!t.add(readAsk({ author: "@Pepe Nuevo", channel: "UC-pepe", text: "cumbia" }).ask)); // renamed: the same vote
+  assert.ok(t.add(readAsk({ author: "@otro nombre", channel: "UC-pepe", text: "jazz" }).ask)); // and it can change it
+  assert.deepEqual(t.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["jazz", 1]]);
+  assert.equal(t.voters(), 1);
+});
+
+test("runner: two messages from one channel under different names count as one vote (C1)", () => {
+  const { runner } = setup();
+  runner.receive({ ...msg("@pepe", "cumbia"), channel: "UC-pepe" });
+  runner.receive({ ...msg("@pepito", "cumbia porfa"), channel: "UC-pepe" });
+  assert.deepEqual(runner.tally.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia", 1]]);
+  assert.equal(runner.tally.voters(), 1);
+});
+
 test("tally: the time of day and unknown values are never counted; music and scene reset apart", () => {
   const t = new BlockTally();
   assert.ok(!t.add({ author: "@a", text: "de noche", values: { "scene.time_of_day": "night" } }));

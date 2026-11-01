@@ -126,6 +126,15 @@ test("one message per author per round: later ones are repeats", () => {
   assert.deepEqual(dropped.map((d) => d.reason), ["repeat", "repeat"]);
 });
 
+test("one message per channel per round, whatever names it uses (C1)", () => {
+  const { accepted, dropped } = filterMessages([
+    { ...msg("@pepe", "cumbia"), channel: "UC-pepe" },
+    { ...msg("@pepe 2", "jazz"), channel: "UC-pepe" },
+  ]);
+  assert.deepEqual(accepted.map((m) => m.text), ["cumbia"]);
+  assert.deepEqual(dropped.map((d) => d.reason), ["repeat"]);
+});
+
 test("drops empty messages, truncates long ones and honors the block list", () => {
   const long = "a".repeat(500);
   const { accepted, dropped } = filterMessages(
