@@ -281,6 +281,7 @@
           <div class="field"><label for="ped-to">Hasta</label><input id="ped-to" class="input" type="date"></div>
           <button class="btn primary" type="submit">Filtrar</button>
         </form>
+        <p id="pedidos-count" class="muted" role="status"></p>
         <div id="pedidos-body" class="card"></div>
         <h2>Backlog del catálogo</h2>
         <div id="backlog-body" class="card"></div>
@@ -331,6 +332,7 @@
           <button class="btn primary" type="submit" id="sec-apply">Filtrar</button>
         </form>
         <div id="security-note" class="muted"></div>
+        <p id="security-count" class="muted" role="status"></p>
         <div id="security-table"></div>
       </section>
 
@@ -358,6 +360,7 @@
           <button class="btn primary" type="submit">Filtrar</button>
         </form>
         <div id="rounds-note" class="muted"></div>
+        <p id="rounds-count" class="muted" role="status"></p>
         <div id="rounds-table"></div>
       </section>
 
@@ -526,7 +529,7 @@
       <div role="tabpanel" id="tp-audience" aria-labelledby="tool-audience">
         <p id="audience-explain" class="lead">Simula gente escribiendo en el chat de YouTube. Elegí un ejemplo o armá tu audiencia y tocá <b>Empezar</b>.</p>
         <div class="form-row">
-          <div id="presets" class="btn-row presets-row" aria-label="Ejemplos"></div>
+          <div id="presets" class="btn-row presets-row" role="group" aria-label="Ejemplos"></div>
           <button id="crowd-toggle" class="btn primary" type="button">Empezar</button>
           <div class="counters">
             <div><b id="c-sent">0</b><span>enviados</span></div>
@@ -719,7 +722,10 @@
     </section>
   </main>
 
-  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="toasts" class="toasts">
+    <div id="toasts-status" role="status"></div>
+    <div id="toasts-alert" role="alert"></div>
+  </div>
 
   <script src="traffic.js"></script>
   <script src="ui.js"></script>
