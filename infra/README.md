@@ -127,6 +127,14 @@ All six show `active (running)`. `fm-stream` logs nothing while it streams well 
 
    It prints `0`.
 
+### The 4-hour test
+
+Recorded here (or on the issue) by whoever ran it.
+
+| Date | Commit | Duration | Cuts (Stream health) | Peak sustained CPU | C1 | C3 | C4 | C5 | Who |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
+
 ## verify.sh: checking the VM
 
 Runs on the VM as root, after provisioning:

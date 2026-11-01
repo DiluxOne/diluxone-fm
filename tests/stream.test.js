@@ -64,3 +64,13 @@ test("stream.sh encodes to null while YT_STREAM_KEY is empty, and says so (C1)",
     assert.match(r.stderr, /YT_STREAM_KEY is empty/);
   }
 });
+
+test("stream.sh holds the stream steady: 3000 kbps constant, keyframe every 2 s at 30 fps, veryfast preset (C2)", (t) => {
+  const { args } = run(t);
+  assert.equal(after(args, "-b:v"), "3000k");
+  assert.equal(after(args, "-maxrate"), "3000k");
+  assert.equal(after(args, "-bufsize"), "6000k");
+  assert.equal(Number(after(args, "-g")) / Number(after(args, "-framerate")), 2);
+  assert.equal(after(args, "-preset"), "veryfast");
+  assert.equal(after(args, "-b:a"), "128k");
+});
