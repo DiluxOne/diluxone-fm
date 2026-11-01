@@ -342,7 +342,10 @@ export class RoundRunner extends EventEmitter {
     } else errors.push(result.error);
 
     // The brain's texts go through the same checks as ever; a bad one is replaced by the template reply.
-    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    // The visits' names go through their checks first: the template reply names them too.
+    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
+    this.#recordOffensive(round, now, visits.offensive);
+    const visitNames = visits.kept.map((p) => p.name);
     if (outcome.style) context.style = outcome.style;
     const template = { screen: this.#last?.screen ?? "", chat_reply: templateReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion) };
     let check = validateDecision({ ...outcome.decision, ...(texts || template) }, context);
@@ -378,7 +381,6 @@ export class RoundRunner extends EventEmitter {
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
@@ -546,7 +548,10 @@ export class RoundRunner extends EventEmitter {
       texts = { screen: brain.screen, chat_reply: brain.chat_reply, ...(brain.on_screen && { on_screen: brain.on_screen }) };
     } else if (result) errors.push(result.error);
 
-    const visitNames = [...picks, ...resolved].map((p) => p.name);
+    // The visits' names go through their checks first: the template reply names them too.
+    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
+    this.#recordOffensive(pass, now, visits.offensive);
+    const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
     const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
@@ -568,7 +573,6 @@ export class RoundRunner extends EventEmitter {
     this.#apply(decision);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();

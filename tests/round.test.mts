@@ -498,3 +498,28 @@ test("C3: an offensive screen and reply record one manipulation event, cut to 20
     useSecurityLog(null);
   }
 });
+
+test("a visit name Claude wrote with an insult falls back to the handle and records one manipulation event", async () => {
+  const s = Storage.open(":memory:");
+  useSecurityLog(s.security);
+  try {
+    const { runner, sent, replies } = setup((input) => ({
+      ok: true,
+      decision: answerFor(input, { resolved: [{ id: input.messages[0].id, visit: "greet", name: "Hijo de puta" }], screen: "Visita en la playa", chat_reply: null }),
+      durationMs: 5,
+    }));
+    runner.receive(msg("@rogelio", "che, la perrita esa, puedo ir yo?"));
+    const report = await runner.runRound();
+    assert.equal(report.rejected, undefined);
+    assert.ok(!JSON.stringify(sent).includes("puta"));
+    assert.deepEqual(report.interactions?.map((i) => i.name), ["rogelio"]);
+    assert.ok(!replies.some((r) => /puta/.test(r)), "the template reply names the handle, not what Claude wrote");
+    const events = s.security.page({ from: "2026-10-24", to: "2026-10-24", type: "manipulation" }).items;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].actor, null);
+    assert.equal(events[0].excerpt, "Hijo de puta");
+    assert.deepEqual(events[0].details, { round: 1, fields: ["interactions.name"], kinds: ["abuse"] });
+  } finally {
+    useSecurityLog(null);
+  }
+});

@@ -258,18 +258,27 @@ export function sanitizeFriend(friend: unknown): Friend | undefined {
 // The brain names the round's visit requesters and fills their names and looks. A pick is kept only when its
 // author asked in this round, once per author, with a usable name (the given one, or their handle without @).
 // A bad pick drops that pick, never the round. Who actually goes to the beach, and how, is decided by the
-// controller (controller/interactions.ts).
+// controller (controller/interactions.ts). A name with an insult, a threat or sexual content is treated like one
+// with a link: it falls back to the handle (dropped when that is offensive too) and goes in `offensive`, for the
+// caller to record.
 export function validateInteractions(
   items: Interaction[] | undefined,
   authors: string[],
-): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[] } {
+): { kept: Interaction[]; dropped: { item: Interaction; reason: string }[]; offensive: Offensive[] } {
   const kept: Interaction[] = [];
   const dropped: { item: Interaction; reason: string }[] = [];
+  const offensive: Offensive[] = [];
   const inRound = new Set(authors.map((a) => a.toLowerCase()));
   const taken = new Set<string>();
+  const usable = (text: string, field: string) => {
+    const kind = offenseOf(text);
+    if (kind) offensive.push({ field, kind, text });
+    return kind || hasLink(text) ? "" : sanitizeName(text);
+  };
   for (const item of items || []) {
     const author = item.author.toLowerCase();
-    const name = (hasLink(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
+    const handle = item.author.replace(/^@/, "");
+    const name = usable(item.name, "interactions.name") || (offenseOf(handle) ? "" : sanitizeName(handle));
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
@@ -280,9 +289,13 @@ export function validateInteractions(
     else {
       taken.add(author);
       const look = sanitizeLook(item.look);
-      const friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
+      let friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
+      if (friend?.name && !usable(item.friend!.name!, "interactions.friend.name")) {
+        const { name: _, ...rest } = friend;
+        friend = Object.keys(rest).length ? rest : undefined;
+      }
       kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }), ...(friend && { friend }) });
     }
   }
-  return { kept, dropped };
+  return { kept, dropped, offensive };
 }
