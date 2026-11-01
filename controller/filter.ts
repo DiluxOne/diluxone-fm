@@ -152,8 +152,22 @@ const GREETING = /^\s*(un |mil )?(saludos?|hola|buenas|abrazos?|greetings|hello|
 const PLAIN_GREETING = /^\s*(?:(?:hola|holis|buenas|buen dia|buenos dias|buenas tardes|buenas noches|hello|hi|hey|ola|oi)\b[\s,!.¡]*)+(?:(?:a|para)\s+(?:todos|todas|todes|todo el mundo|todo el chat)|gente|chicos|chicas|muchachos|amigos|chat|everyone|everybody|all|people|pessoal|galera)?[\s!.¡?]*$/iu;
 const WISH = /\b(quiero|quisiera|queremos|puedo|podemos|want|wanna|can i|could i|may i|quero|queria|posso)\b/;
 
+// Cyrillic and Greek letters that look like Latin ones, to the letter they look like, so "ignоre" with a
+// Cyrillic "о" reads as "ignore" (audit F-03). Full-width and other compatibility forms go through NFKD.
+const CONFUSABLES: Record<string, string> = {
+  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i", ј: "j", ѕ: "s", һ: "h", к: "k", м: "m", н: "h", т: "t", в: "b",
+  А: "a", Е: "e", О: "o", Р: "p", С: "c", У: "y", Х: "x", І: "i", Ј: "j", Ѕ: "s", Һ: "h", К: "k", М: "m", Н: "h", Т: "t", В: "b",
+  α: "a", ε: "e", ι: "i", ο: "o", ρ: "p", τ: "t", υ: "u", κ: "k", ν: "v", χ: "x",
+  Α: "a", Ε: "e", Ι: "i", Ο: "o", Ρ: "p", Τ: "t", Υ: "y", Κ: "k", Ν: "n", Χ: "x",
+};
+const CONFUSABLE = new RegExp(`[${Object.keys(CONFUSABLES).join("")}]`, "gu");
+
 export function normalize(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text
+    .normalize("NFKD")
+    .replace(CONFUSABLE, (c) => CONFUSABLES[c])
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
 }
 
 export function isGreeting(text: string): boolean {
