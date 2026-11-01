@@ -1,0 +1,22 @@
+# The round controller and the control center (controller/control.ts), production mode, on 127.0.0.1 only:
+# the scene's WebSocket on 8081 and the control center on 8083. The scene runs as fm-scene.
+[Unit]
+Description=DiluxOne FM: round controller and control center
+After=fm-scene.service network-online.target
+Requires=fm-scene.service
+Wants=network-online.target
+
+[Service]
+User=diluxone
+WorkingDirectory=/opt/diluxone/fm
+EnvironmentFile=/etc/diluxone/secrets.env
+Environment=FM_SPAWN_SCENE=0
+Environment=FM_DATA_DIR=/var/lib/diluxone
+Environment=FM_BRAIN_ENGINE=api
+ExecStart=/usr/bin/node controller/control.ts
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

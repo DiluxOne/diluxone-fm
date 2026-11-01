@@ -1,0 +1,19 @@
+# ffmpeg: the display and the sink, encoded as docs/SPEC.md 4.3 says, to YouTube once YT_STREAM_KEY is set
+# (infra/stream.sh). It only connects out.
+[Unit]
+Description=DiluxOne FM: ffmpeg stream
+After=fm-browser.service
+Requires=fm-browser.service
+
+[Service]
+User=diluxone
+EnvironmentFile=/etc/diluxone/secrets.env
+Environment=DISPLAY=:99
+Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
+ExecStart=/opt/diluxone/fm/infra/stream.sh
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
