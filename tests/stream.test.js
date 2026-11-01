@@ -74,3 +74,7 @@ test("stream.sh holds the stream steady: 3000 kbps constant, keyframe every 2 s 
   assert.equal(after(args, "-preset"), "veryfast");
   assert.equal(after(args, "-b:a"), "128k");
 });
+
+test("stream.sh ends with ffmpeg's exit code, so Restart=always brings the live back (C4)", (t) => {
+  for (const code of [0, 1, 255]) assert.equal(run(t, { code }).status, code);
+});

@@ -74,3 +74,11 @@ test("fm-round reads the YouTube chat in production with the api engine and the 
   // Only the two that need them read the secrets: the display, the audio, the scene and the browser never do.
   for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.equal(unit(name).EnvironmentFile, undefined, name);
 });
+
+test("every fm-* unit comes back on its own 5 s after it dies, fm-stream included (C4)", () => {
+  for (const name of UNITS) {
+    const u = unit(name);
+    assert.deepEqual(u.Restart, ["always"], name);
+    assert.deepEqual(u.RestartSec, ["5"], name);
+  }
+});
