@@ -1,0 +1,254 @@
+// Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
+// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss and sudo. Each one is a shell shim
+// that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
+// in a temporary directory, so a test can run a script twice and see exactly what it did.
+//
+// makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), state(), setState(fn), reset() }.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const SELF = fileURLToPath(import.meta.url);
+const REPO = path.resolve(path.dirname(SELF), "..", "..");
+const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo"];
+export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
+export const PUBLIC_IP = "20.30.40.50";
+
+const fresh = () => ({
+  az: {}, // "<kind> <name>" -> the flags it was created with
+  packages: [],
+  node: "",
+  users: {}, // name -> groups
+  units: {}, // name -> { enabled, active }
+  owners: {}, // path -> "user:group"
+  remote: { main: REMOTE_COMMIT },
+  heads: {}, // clone dir -> commit
+  ss: [],
+  sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+});
+
+export function makeStubs() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-infra-"));
+  const root = path.join(dir, "root");
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(root);
+  fs.mkdirSync(bin);
+  for (const name of COMMANDS) {
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${SELF}" ${name} "$@"\n`, { mode: 0o755 });
+  }
+  const statePath = path.join(dir, "state.json");
+  const callsPath = path.join(dir, "calls.log");
+  fs.writeFileSync(statePath, JSON.stringify(fresh()));
+  const state = () => JSON.parse(fs.readFileSync(statePath, "utf8"));
+  const env = (extra = {}) => ({
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    FM_STUB_DIR: dir,
+    FM_STUB_REPO: REPO,
+    FM_PROVISION_ROOT: root,
+    ...extra,
+  });
+  return {
+    dir,
+    root,
+    bin,
+    // Runs an infra script; { status, stdout, stderr }.
+    run(script, args = [], opts = {}) {
+      const r = spawnSync("bash", [path.join(REPO, "infra", script), ...args], { env: env(opts.env), encoding: "utf8", input: opts.input ?? "" });
+      return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+    },
+    calls: () => (fs.existsSync(callsPath) ? fs.readFileSync(callsPath, "utf8").split("\n").filter(Boolean) : []),
+    reset: () => fs.rmSync(callsPath, { force: true }),
+    state,
+    setState(fn) {
+      const s = state();
+      fn(s);
+      fs.writeFileSync(statePath, JSON.stringify(s));
+    },
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+// --- the stub side: `node infra-stubs.mjs <command> <args...>` -------------------------------------------------
+
+function stub(name, args) {
+  const dir = process.env.FM_STUB_DIR;
+  const statePath = path.join(dir, "state.json");
+  const s = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  fs.appendFileSync(path.join(dir, "calls.log"), [name, ...args].join(" ") + "\n");
+  const save = () => fs.writeFileSync(statePath, JSON.stringify(s));
+  const out = (text) => process.stdout.write(text + "\n");
+  const opt = (...names) => {
+    for (const n of names) {
+      const i = args.indexOf(n);
+      if (i >= 0) return args[i + 1];
+    }
+    return undefined;
+  };
+  const root = process.env.FM_PROVISION_ROOT || "";
+  switch (name) {
+    case "az": {
+      if (args[0] === "account") return 0;
+      const verbAt = args.findIndex((a) => ["show", "create", "update", "list", "delete"].includes(a));
+      const kind = args.slice(0, verbAt).join(" ");
+      const verb = args[verbAt];
+      const key = `${kind} ${opt("-n", "--name")}`;
+      if (verb === "list" && kind === "network nsg rule") {
+        const nsg = opt("--nsg-name");
+        for (const [k, v] of Object.entries(s.az)) {
+          if (k.startsWith("network nsg rule ") && v["--nsg-name"] === nsg && v["--direction"] === "Inbound") out(k.slice("network nsg rule ".length));
+        }
+        return 0;
+      }
+      if (verb === "show") {
+        const r = s.az[key];
+        if (!r) {
+          process.stderr.write(`(ResourceNotFound) ${key} was not found\n`);
+          return 3;
+        }
+        const query = opt("--query");
+        if (query === "ipAddress") out(PUBLIC_IP);
+        else if (query === "sourceAddressPrefix") out(r["--source-address-prefixes"]);
+        else if (query) out("");
+        else out(JSON.stringify(r));
+        return 0;
+      }
+      const flags = {};
+      for (let i = verbAt + 1; i < args.length; i++) {
+        if (args[i].startsWith("-")) flags[args[i]] = args[i + 1] !== undefined && !args[i + 1].startsWith("--") ? args[++i] : true;
+      }
+      if (verb === "create") s.az[key] = flags;
+      else if (verb === "update") Object.assign(s.az[key], flags);
+      else if (verb === "delete") delete s.az[key];
+      save();
+      return 0;
+    }
+    case "dpkg-query": {
+      const pkg = args[args.length - 1];
+      if (s.packages.includes(pkg)) {
+        out("install ok installed");
+        return 0;
+      }
+      process.stderr.write(`dpkg-query: no packages found matching ${pkg}\n`);
+      return 1;
+    }
+    case "apt-get": {
+      if (args.includes("install")) {
+        for (const pkg of args.filter((a) => !a.startsWith("-") && a !== "install")) {
+          if (!s.packages.includes(pkg)) s.packages.push(pkg);
+          if (pkg === "nodejs") s.node = "v22.18.0";
+        }
+        save();
+      }
+      return 0;
+    }
+    case "node": {
+      if (!s.node) return 127;
+      out(s.node);
+      return 0;
+    }
+    case "curl": {
+      const file = opt("-o");
+      if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
+      return 0;
+    }
+    case "id": {
+      const user = args[args.length - 1];
+      if (!s.users[user]) {
+        process.stderr.write(`id: '${user}': no such user\n`);
+        return 1;
+      }
+      if (args.includes("-nG")) out(s.users[user].join(" "));
+      else out("998");
+      return 0;
+    }
+    case "useradd": {
+      s.users[args[args.length - 1]] = [args[args.length - 1]];
+      save();
+      return 0;
+    }
+    case "gpasswd": {
+      const [user, group] = [opt("-d"), args[args.length - 1]];
+      s.users[user] = s.users[user].filter((g) => g !== group);
+      save();
+      return 0;
+    }
+    case "loginctl": {
+      if (args[0] === "enable-linger") {
+        const dir = path.join(root, "var/lib/systemd/linger");
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, args[1]), "");
+      }
+      return 0;
+    }
+    case "chown": {
+      const [owner, file] = args.slice(-2);
+      s.owners[path.resolve(file)] = owner.includes(":") ? owner : `${owner}:${owner}`;
+      save();
+      return 0;
+    }
+    case "stat": {
+      const [format, file] = [opt("-c"), args[args.length - 1]];
+      let st;
+      try {
+        st = fs.lstatSync(file);
+      } catch {
+        process.stderr.write(`stat: cannot statx '${file}': No such file or directory\n`);
+        return 1;
+      }
+      const owner = s.owners[path.resolve(file)] || `${os.userInfo().username}:${os.userInfo().username}`;
+      out(format.replace("%a", (st.mode & 0o7777).toString(8)).replace("%U:%G", owner));
+      return 0;
+    }
+    case "systemctl": {
+      const units = args.filter((a) => !a.startsWith("-")).slice(1);
+      const unit = (u) => (s.units[u] ||= { enabled: false, active: false });
+      if (args[0] === "is-enabled") return units.every((u) => unit(u).enabled) ? 0 : 1;
+      if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
+      if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
+      if (args[0] === "restart" || args[0] === "start") for (const u of units) unit(u).active = true;
+      save();
+      return 0;
+    }
+    case "git": {
+      const cwd = args[0] === "-C" ? args[1] : process.cwd();
+      const rest = args[0] === "-C" ? args.slice(2) : args;
+      const checkout = (dest, commit) => {
+        fs.mkdirSync(path.join(dest, ".git"), { recursive: true });
+        fs.cpSync(path.join(process.env.FM_STUB_REPO, "infra"), path.join(dest, "infra"), { recursive: true });
+        fs.copyFileSync(path.join(process.env.FM_STUB_REPO, "package.json"), path.join(dest, "package.json"));
+        s.heads[path.resolve(dest)] = commit;
+      };
+      if (rest[0] === "clone") checkout(rest[rest.length - 1], s.remote.main);
+      else if (rest[0] === "fetch") s.heads[`${path.resolve(cwd)} FETCH_HEAD`] = s.remote[rest[rest.length - 1]];
+      else if (rest[0] === "rev-parse") out(rest[1] === "FETCH_HEAD" ? s.heads[`${path.resolve(cwd)} FETCH_HEAD`] : s.heads[path.resolve(cwd)]);
+      else if (rest[0] === "checkout") checkout(cwd, rest[rest.length - 1]);
+      save();
+      return 0;
+    }
+    case "npm": {
+      if (args[0] === "ci") fs.mkdirSync(path.join(process.cwd(), "node_modules"), { recursive: true });
+      return 0;
+    }
+    case "npx": {
+      const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH;
+      fs.mkdirSync(path.join(browsers, "chromium-1200", "chrome-linux"), { recursive: true });
+      fs.writeFileSync(path.join(browsers, "chromium-1200", "chrome-linux", "chrome"), "", { mode: 0o755 });
+      return 0;
+    }
+    case "ss": {
+      for (const line of s.ss) out(line);
+      return 0;
+    }
+    case "sudo": {
+      out(s.sudo);
+      return 0;
+    }
+    default:
+      return 0;
+  }
+}
+
+if (process.argv[1] === SELF) process.exit(stub(process.argv[2], process.argv.slice(3)));

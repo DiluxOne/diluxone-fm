@@ -1,10 +1,31 @@
 # infra
 
-Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0.
+Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0, so running one again is always safe. Each prints what it did and ends with `changed: N`.
 
+- `create-vm.sh`: the VM in Azure, with SSH open to one IP only (`docs/SPEC.md` 8).
 - `provision.sh`: the VM's base (journald: 30 days and 1G at most).
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
+
+## create-vm.sh: the VM
+
+Runs on Dilo's laptop. It needs the Azure CLI logged in (`az login`) to an account with the "MVP 2026" subscription, the SSH public key (`~/.ssh/id_ed25519.pub`, or another one in `FM_SSH_KEY`) and the public IP SSH will come from (`curl -s https://ifconfig.me`).
+
+```sh
+infra/create-vm.sh <your-ip>
+```
+
+It selects "MVP 2026" and creates what is missing, in `eastus`: the resource group `rg-diluxone-fm`, the public IP `pip-fm`, the NSG `nsg-fm` with a single inbound rule `allow-ssh-dilo` (TCP 22 from `<your-ip>`, priority 100) and the VM `vm-fm` (`Standard_D2pls_v5`, Ubuntu 24.04 arm64, 32 GB StandardSSD, admin user `dilux`) on that NSG. Azure's default rules deny every other inbound connection from the internet, and any other inbound rule found on `nsg-fm` is deleted. It refuses anything that is not an IPv4 address (`/32` allowed) before calling `az`. At the end it prints the VM's public IP and the provision command to run next.
+
+When your IP changes, run it again with the new one: the rule's source becomes that IP, the only one allowed.
+
+To check by hand that only that IP reaches port 22:
+
+```sh
+az network nsg rule list -g rg-diluxone-fm --nsg-name nsg-fm -o table
+```
+
+It lists `allow-ssh-dilo` alone: `Inbound`, `Allow`, `Tcp`, destination port `22`, source your IP.
 
 ## tunnel.sh: reaching the control center
 
