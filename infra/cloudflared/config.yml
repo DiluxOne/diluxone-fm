@@ -1,6 +1,6 @@
-# Cloudflare Tunnel for the DiluxOne FM control center (docs/SPEC.md 4.7). A template: replace the <...> values.
-# No secrets here. The tunnel's credentials file is created by `cloudflared tunnel create diluxone-fm` and lives
-# in /etc/cloudflared/<TUNNEL_ID>.json (mode 600, owned by root); it is never committed.
+# Cloudflare Tunnel for the DiluxOne FM control center (docs/SPEC.md 4.7). A template: infra/tunnel.sh fills in the
+# <...> values and writes it to /etc/cloudflared/config.yml. No secrets here. The tunnel's credentials file is
+# written by infra/tunnel.sh to /etc/cloudflared/<TUNNEL_ID>.json (mode 600, owned by root); it is never committed.
 tunnel: <TUNNEL_ID>
 credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
 

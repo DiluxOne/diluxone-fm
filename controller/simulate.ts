@@ -81,7 +81,9 @@ const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
-const controller = await startController({ chat, sink: chat, brain, wsPort, settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
+// The scene's socket opens only to the scene's and the dev center's own pages (F-07).
+const ownOrigins = (...ports: number[]) => ports.flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;
