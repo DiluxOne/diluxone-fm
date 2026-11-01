@@ -229,9 +229,10 @@ export class RoundRunner extends EventEmitter {
 
   // The queue keeps the last QUEUE_MAX messages: with Claude off or the hourly cap reached rounds are skipped while
   // the chat keeps writing, so the oldest are pushed out and only counted (the summary's "overflow"). Each text is
-  // cut to TEXT_MAX first, so the live vote (understand), the queue and the round never hold a longer one.
+  // trimmed and cut to TEXT_MAX first (as the filter does, so spaces cost none of it), so the live vote (understand),
+  // the queue and the round never hold a longer one.
   receive(incoming: ChatMessage): void {
-    const message = { ...incoming, text: incoming.text.slice(0, TEXT_MAX) };
+    const message = { ...incoming, text: incoming.text.trim().slice(0, TEXT_MAX) };
     this.#queue.push(message);
     if (this.#queue.length > QUEUE_MAX) {
       this.#queue.shift();

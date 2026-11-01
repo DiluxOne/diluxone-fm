@@ -478,3 +478,14 @@ test("a 5,000-character message is cut to 200 before understand reads it", async
   assert.deepEqual(report.greetings.map((m) => m.author), ["@largo"]);
   for (const m of [...report.accepted, ...report.dropped.map((d) => d.message), ...report.greetings]) assert.ok(m.text.length <= 200);
 });
+
+test("leading whitespace does not cost a message any of its 200 characters", async () => {
+  const { runner } = setup();
+  // An ask that ends right at the 200th character after the spaces are trimmed: cut before the trim, it would be lost.
+  const text = " ".repeat(50) + "x".repeat(186) + " pongan cumbia";
+  assert.equal(text.trim().length, 200);
+  runner.receive(msg("@espacios", text));
+  assert.ok(Object.keys(runner.tally.counts("music")).length > 0);
+  const report = await runner.runRound();
+  assert.equal(report.accepted[0]?.text, text.trim());
+});
