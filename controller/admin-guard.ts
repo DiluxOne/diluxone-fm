@@ -1,9 +1,10 @@
 // The control center's door. In production it sits behind Cloudflare Tunnel + Access, and every request must
 // carry a valid Access JWT (controller/access.ts); the only exception is an emergency door for an SSH tunnel
 // (FM_ALLOW_LOCAL_UNTIL, at most 4 hours ahead; straight from loopback, never through Cloudflare), always
-// audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per person, and CSRF protection for
-// state changes (same origin only, and JSON only); in development, only our own Host (127.0.0.1 or localhost on
-// our port), against DNS rebinding. Every change is written to the admin audit with who made it.
+// audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per
+// person, and CSRF protection for state changes (same origin only, and JSON only); in development, only our own
+// Host (127.0.0.1 or localhost on our port), against DNS rebinding. Every change is written to the admin audit
+// with who made it.
 import type http from "node:http";
 import type { AccessVerifier } from "./access.ts";
 import type { Mode } from "./mode.ts";
