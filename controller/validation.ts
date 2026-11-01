@@ -7,6 +7,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import genres from "../scene/genres.js";
 import schema from "../schema/round.schema.json" with { type: "json" };
 import { artistNamedIn, namesProfile } from "./artists.ts";
+import { voterKey } from "./chat.ts";
 import { hasLink, normalize } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
@@ -192,7 +193,8 @@ export const LOOK_ENUMS = {
   gender: ["female", "male"], // from the name ("soy Sofía") or what they said ("una señora"); the scene draws it
 } as const;
 export type Look = { [K in keyof typeof LOOK_ENUMS]?: (typeof LOOK_ENUMS)[K][number] } & { glasses?: boolean; beard?: boolean };
-export type Interaction = { kind: InteractionKind; author: string; name: string; look?: Look; friend?: Friend };
+// `channel`: the requester's stable id when known (one visit per viewer); `author` is only the handle shown and matched.
+export type Interaction = { kind: InteractionKind; author: string; channel?: string; name: string; look?: Look; friend?: Friend };
 export const INTERACTIONS_PER_ROUND = 8;
 export const NAME_MAX = 20;
 
@@ -240,19 +242,20 @@ export function validateInteractions(
   const taken = new Set<string>();
   for (const item of items || []) {
     const author = item.author.toLowerCase();
+    const viewer = voterKey(item);
     const name = (hasLink(item.name) ? "" : sanitizeName(item.name)) || sanitizeName(item.author.replace(/^@/, ""));
     let reason = "";
     if (!INTERACTION_KINDS.includes(item.kind)) reason = "unknown kind";
     else if (!inRound.has(author)) reason = "author not in this round";
-    else if (taken.has(author)) reason = "one per author";
+    else if (taken.has(viewer)) reason = "one per author";
     else if (kept.length >= INTERACTIONS_PER_ROUND) reason = "too many this round";
     else if (!name) reason = "no usable name";
     if (reason) dropped.push({ item, reason });
     else {
-      taken.add(author);
+      taken.add(viewer);
       const look = sanitizeLook(item.look);
       const friend = item.kind === "play_friend" ? sanitizeFriend(item.friend) : undefined;
-      kept.push({ kind: item.kind, author: item.author, name, ...(look && { look }), ...(friend && { friend }) });
+      kept.push({ kind: item.kind, author: item.author, ...(item.channel && { channel: item.channel }), name, ...(look && { look }), ...(friend && { friend }) });
     }
   }
   return { kept, dropped };

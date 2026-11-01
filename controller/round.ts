@@ -7,7 +7,7 @@ import genres from "../scene/genres.js";
 import weatherModel from "../scene/weather-model.js";
 import { autopilotState, BrainHealth, type Mode } from "./autopilot.ts";
 import type { Brain, BrainResult } from "./brain.ts";
-import type { ChatMessage } from "./chat.ts";
+import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
@@ -44,6 +44,14 @@ const READINGS_MAX = 100;
 export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
 
 // Each message with the classifier's reading and, when its item went to the brain, what the brain resolved.
+// The brain names visitors by handle only: each takes the channel of the round's first message with that handle.
+function withChannels<T extends { author: string; channel?: string }>(list: T[], accepted: ChatMessage[]): T[] {
+  return list.map((x) => {
+    const channel = x.channel || accepted.find((m) => foldName(m.author) === foldName(x.author))?.channel;
+    return channel ? { ...x, channel } : x;
+  });
+}
+
 function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[], resolved: NonNullable<BrainAnswer["resolved"]>): Reading[] {
   return accepted.slice(0, READINGS_MAX).map((m) => {
     const u = understand(m.text);
@@ -297,7 +305,7 @@ export class RoundRunner extends EventEmitter {
     // How many different people asked to visit her decides what happens on the beach.
     const requesters = requestersOf(accepted);
     // Bringing a dog friend is its own thing: it never makes a group or a crowd.
-    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
+    const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     const input = {
       round,
@@ -375,7 +383,7 @@ export class RoundRunner extends EventEmitter {
     }
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
+    const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
@@ -487,7 +495,7 @@ export class RoundRunner extends EventEmitter {
     const picks = visitsOf(asks);
     const decideMs = Math.round((performance.now() - started) * 10) / 10;
     const requesters = requestersOf(accepted);
-    const visitors = new Set([...requesters.filter((r) => r.kind !== "play_friend").map((r) => r.author.toLowerCase()), ...picks.filter((p) => p.kind !== "play_friend").map((p) => p.author.toLowerCase())]).size;
+    const visitors = new Set([...requesters, ...picks].filter((r) => r.kind !== "play_friend").map(voterKey)).size;
     const tier = tierFor(visitors);
     const input = {
       pass,
@@ -552,7 +560,7 @@ export class RoundRunner extends EventEmitter {
     this.#apply(decision);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
-    const visits = validateInteractions([...picks, ...resolved.filter((r) => !picks.some((p) => p.author.toLowerCase() === r.author.toLowerCase()))], accepted.map((m) => m.author));
+    const visits = validateInteractions([...picks, ...withChannels(resolved, accepted).filter((r) => !picks.some((p) => voterKey(p) === voterKey(r)))], accepted.map((m) => m.author));
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();

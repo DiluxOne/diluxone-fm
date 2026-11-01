@@ -135,6 +135,15 @@ test("one message per channel per round, whatever names it uses (C1)", () => {
   assert.deepEqual(dropped.map((d) => d.reason), ["repeat"]);
 });
 
+test("two channels with the same name each keep their message (C2)", () => {
+  const { accepted, dropped } = filterMessages([
+    { ...msg("@ana", "cumbia"), channel: "UC-ana-1" },
+    { ...msg("@Ana", "jazz"), channel: "UC-ana-2" },
+  ]);
+  assert.deepEqual(accepted.map((m) => m.text), ["cumbia", "jazz"]);
+  assert.deepEqual(dropped, []);
+});
+
 test("drops empty messages, truncates long ones and honors the block list", () => {
   const long = "a".repeat(500);
   const { accepted, dropped } = filterMessages(

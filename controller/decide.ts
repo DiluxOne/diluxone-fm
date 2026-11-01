@@ -197,7 +197,7 @@ export function visitsOf(asks: Ask[], rnd: () => number = Math.random): Interact
     .map((a) => {
       const name = a.visit!.name || a.author.replace(/^@/, "");
       const look = { ...fromName(name, rnd), ...a.visit!.look } as Interaction["look"];
-      return { kind: a.visit!.kind, author: a.author, name, look };
+      return { kind: a.visit!.kind, author: a.author, ...(a.channel && { channel: a.channel }), name, look };
     });
 }
 

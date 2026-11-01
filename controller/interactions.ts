@@ -7,6 +7,7 @@
 // Requesters not served yet keep their place in a FIFO pool (first request first, one entry per author) for
 // the next rounds; the pool and the line of planned visits are capped. Planned visits go to the scene one at
 // a time, at least GAP_MS apart.
+import { voterKey } from "./chat.ts";
 import { normalize } from "./filter.ts";
 import { fromName } from "./names.ts";
 import { sanitizeName, type Friend, type Interaction, type InteractionKind, type Look } from "./validation.ts";
@@ -21,7 +22,7 @@ export const CROWD_NAMES = 3;
 export const FRIENDS_MAX = 3; // viewers waiting to bring a dog friend (a play session lasts minutes)
 
 export type Tier = "none" | "individual" | "group" | "crowd";
-export type Requester = { author: string; kind: InteractionKind; name: string; look?: Look; friend?: Friend };
+export type Requester = { author: string; channel?: string; kind: InteractionKind; name: string; look?: Look; friend?: Friend };
 export type SceneVisit =
   | { kind: Exclude<InteractionKind, "play_friend">; name: string; look?: Look }
   | { kind: "play_friend"; name: string; friend?: Friend }
@@ -67,17 +68,17 @@ export function visitKind(text: string): InteractionKind | null {
   return null;
 }
 
-// The round's requesters, one per author in the order they first asked.
-export function requestersOf(messages: { author: string; text: string }[]): Requester[] {
+// The round's requesters, one per viewer (channel) in the order they first asked.
+export function requestersOf(messages: { author: string; channel?: string; text: string }[]): Requester[] {
   const seen = new Set<string>();
   const out: Requester[] = [];
   for (const m of messages) {
     const kind = visitKind(m.text);
-    const key = m.author.toLowerCase();
+    const key = voterKey(m);
     if (!kind || seen.has(key)) continue;
     seen.add(key);
     const name = sanitizeName(m.author.replace(/^@/, "")) || "Alguien";
-    out.push({ author: m.author, kind, name, look: fromName(name) });
+    out.push({ author: m.author, ...(m.channel && { channel: m.channel }), kind, name, look: fromName(name) });
   }
   return out;
 }
@@ -91,7 +92,7 @@ export class VisitPlanner {
   #current: SceneVisit | null = null; // on the beach until #nextAt
   #refused = 0;
 
-  // The author of the last individual visit: never the same one twice in a row.
+  // Who (voterKey) had the last individual visit: never the same viewer twice in a row.
   get lastAuthor(): string | null {
     return this.#lastAuthor;
   }
@@ -120,25 +121,25 @@ export class VisitPlanner {
   // Adds the round's requesters (the brain's picks fill their names and looks; picks the patterns missed join
   // too) and plans what goes to the beach for the round's tier. Returns what was planned.
   plan(requesters: Requester[], tier: Tier, picks: Interaction[] = []): SceneVisit[] {
-    const byAuthor = new Map(picks.map((p) => [p.author.toLowerCase(), p]));
+    const byViewer = new Map(picks.map((p) => [voterKey(p), p]));
     const all = [...requesters];
-    for (const p of picks) if (!all.some((r) => r.author.toLowerCase() === p.author.toLowerCase())) all.push({ author: p.author, kind: p.kind, name: p.name });
+    for (const p of picks) if (!all.some((r) => voterKey(r) === voterKey(p))) all.push({ author: p.author, ...(p.channel && { channel: p.channel }), kind: p.kind, name: p.name });
     this.#refused = 0;
     for (const r of all) {
-      const pick = byAuthor.get(r.author.toLowerCase());
+      const pick = byViewer.get(voterKey(r));
       if ((pick ? pick.kind : r.kind) === "play_friend") {
         // Someone bringing their dog: a short pool of their own; it never counts for groups or crowds.
-        const filled: Requester = { author: r.author, kind: "play_friend", name: pick ? pick.name : r.name, ...(pick?.friend && { friend: pick.friend }) };
-        const at = this.#friends.findIndex((x) => x.author.toLowerCase() === r.author.toLowerCase());
+        const filled: Requester = { author: r.author, ...(r.channel && { channel: r.channel }), kind: "play_friend", name: pick ? pick.name : r.name, ...(pick?.friend && { friend: pick.friend }) };
+        const at = this.#friends.findIndex((x) => voterKey(x) === voterKey(r));
         if (at >= 0) this.#friends[at] = filled;
         else if (this.#friends.length < FRIENDS_MAX) this.#friends.push(filled);
         else this.#refused++;
         continue;
       }
-      const key = r.author.toLowerCase();
-      if (this.#lastAuthor && key === this.#lastAuthor.toLowerCase()) continue;
-      const filled: Requester = pick ? { author: r.author, kind: pick.kind, name: pick.name, ...(pick.look && { look: pick.look }) } : r;
-      const at = this.#pool.findIndex((x) => x.author.toLowerCase() === key);
+      const key = voterKey(r);
+      if (this.#lastAuthor && key === this.#lastAuthor) continue;
+      const filled: Requester = pick ? { author: r.author, ...(r.channel && { channel: r.channel }), kind: pick.kind, name: pick.name, ...(pick.look && { look: pick.look }) } : r;
+      const at = this.#pool.findIndex((x) => voterKey(x) === key);
       if (at >= 0) this.#pool[at] = { ...this.#pool[at], ...filled }; // keeps their place
       else if (this.#pool.length < POOL_MAX) this.#pool.push(filled);
       else this.#refused++; // a full pool takes nobody new
@@ -158,7 +159,7 @@ export class VisitPlanner {
     if (tier === "crowd") {
       const names = [...new Set(this.#pool.map((r) => r.name))].slice(0, CROWD_NAMES); // "fan1" and "fan2" are both "fan"
       // Everyone waiting is greeted, the ones the full pool could not take included.
-      const everyone = new Set([...this.#pool, ...all.filter((r) => r.kind !== "play_friend")].map((r) => r.author.toLowerCase()));
+      const everyone = new Set([...this.#pool, ...all.filter((r) => r.kind !== "play_friend")].map((r) => voterKey(r)));
       planned.push({ kind: "crowd_greet", names, count: Math.max(0, everyone.size - names.length) });
       this.#pool = [];
     } else if (tier === "group" && this.#pool.length >= 2) {
@@ -167,7 +168,7 @@ export class VisitPlanner {
       while (planned.length < 2 && this.#pool.length && this.#line.length + planned.length < LINE_MAX) {
         const r = this.#pool.shift() as Requester;
         planned.push({ kind: r.kind as Exclude<InteractionKind, "play_friend">, ...person(r) });
-        this.#lastAuthor = r.author;
+        this.#lastAuthor = voterKey(r);
       }
     }
     this.#line.push(...planned);
