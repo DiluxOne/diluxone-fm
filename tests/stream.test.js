@@ -78,3 +78,16 @@ test("stream.sh holds the stream steady: 3000 kbps constant, keyframe every 2 s 
 test("stream.sh ends with ffmpeg's exit code, so Restart=always brings the live back (C4)", (t) => {
   for (const code of [0, 1, 255]) assert.equal(run(t, { code }).status, code);
 });
+
+test("stream.sh never lets the stream key out: ffmpeg's messages reach the log with it masked (C5)", (t) => {
+  const r = run(t, { code: 1 });
+  const out = r.stdout + r.stderr;
+  assert.ok(!out.includes(KEY), out);
+  assert.match(r.stderr, /Failed to connect to rtmp:\/\/a\.rtmp\.youtube\.com\/live2\/<stream key>: Connection refused/);
+  assert.match(r.stderr, /progress to rtmp:\/\/a\.rtmp\.youtube\.com\/live2\/<stream key>/);
+  // A key with characters a pattern would read as special is masked literally too.
+  const odd = "a.b*c[d]e?f";
+  const r2 = run(t, { key: odd, code: 1 });
+  assert.ok(!(r2.stdout + r2.stderr).includes(odd), r2.stderr);
+  assert.match(r2.stderr, /live2\/<stream key>/);
+});

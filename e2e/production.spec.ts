@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
-import { REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
+import { FAKE_SECRETS, REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
 
 let stack: Stack;
 let scene: Page;
@@ -349,4 +349,14 @@ test("YouTube quota exhausted: the control center says so and the radio keeps pl
   // The scene still runs on its own: its clock keeps ticking.
   const before = await scene.locator("#clock").textContent();
   expect(before).toMatch(/\d/);
+});
+
+// Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.
+test("the stack's log never carries the API key or the YouTube secrets (C5)", async () => {
+  const log = stack.logs.join("\n");
+  expect(log.length).toBeGreaterThan(0);
+  const secrets = { ...FAKE_SECRETS, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
+  for (const [name, value] of Object.entries(secrets)) {
+    if (value) expect(log.includes(value), `${name} in the log`).toBe(false);
+  }
 });
