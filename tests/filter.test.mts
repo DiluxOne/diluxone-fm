@@ -163,6 +163,20 @@ test("a word that mixes Latin with Cyrillic or Greek letters is manipulation (au
   for (const t of mixed) assert.equal(r[t], "manipulation", t);
 });
 
+test("Spanish with accents and emoji, and words fully in Cyrillic or Greek, still pass", () => {
+  const ordinary = [
+    "¡más olas, por favór! 🌊🐶",
+    "ponete una cumbia bien arriba 💃🔥 ñandú",
+    "Ça va? über schön, café ☕",
+    "привет из Москвы, больше волн",
+    "γεια σου Εστελίτα 🐕",
+    "ＨＯＬＡ desde Rosario",
+  ];
+  const { accepted, dropped } = filterMessages(ordinary.map((t, i) => msg(`@x${i}`, t)));
+  assert.deepEqual(dropped, []);
+  assert.equal(accepted.length, ordinary.length);
+});
+
 test("one message per author per round: later ones are repeats", () => {
   const { accepted, dropped } = filterMessages([
     msg("@pepe", "OLAS"),
