@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+# restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
+# It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
+# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
+set -euo pipefail
+
+R="${FM_PROVISION_ROOT:-}"
+R="${R%/}"
+UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+FAILED=0
+
+ok() {
+  echo "ok: $*"
+}
+
+bad() {
+  echo "FAIL: $*"
+  FAILED=$((FAILED + 1))
+}
+
+main_pid() {
+  systemctl show -p MainPID --value "$1"
+}
+
+now_ms() {
+  echo $(($(date +%s%N) / 1000000))
+}
+
+# Every fm-* unit active (systemctl is-active with several units succeeds when any one is).
+all_active() {
+  local unit
+  for unit in "${UNITS[@]}"; do
+    systemctl is-active --quiet "$unit" || return 1
+  done
+}
+
+# Waits until every fm-* unit is active again (a dead Xvfb takes Chromium with it), 15 s at most.
+settle() {
+  local until=$(($(now_ms) + 15000))
+  while ! all_active; do
+    (($(now_ms) < until)) || return 1
+    sleep 0.5
+  done
+}
+
+# C3: each main process, killed, is back within 10 s (RestartSec=5).
+check_restart() {
+  local unit pid now start elapsed back
+  settle || bad "not every fm-* service is active before the kill test"
+  for unit in "${UNITS[@]}"; do
+    pid="$(main_pid "$unit")"
+    if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+      bad "$unit: not running"
+      continue
+    fi
+    kill -KILL "$pid"
+    start="$(now_ms)"
+    back=0
+    while elapsed=$(($(now_ms) - start)); ((elapsed <= 10000)); do
+      now="$(main_pid "$unit")"
+      if [[ "$now" =~ ^[1-9][0-9]*$ && "$now" != "$pid" ]] && systemctl is-active --quiet "$unit"; then
+        back=1
+        break
+      fi
+      sleep 0.25
+    done
+    if [[ "$back" == 1 ]]; then ok "$unit: killed (pid $pid), back in ${elapsed} ms (pid $now)"; else bad "$unit: killed (pid $pid), not back within 10 s"; fi
+    settle || bad "$unit: the fm-* services did not all come back after its kill"
+  done
+}
+
+checks=("$@")
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart)
+for check in "${checks[@]}"; do
+  case "$check" in
+    restart) check_restart ;;
+    *)
+      echo "verify.sh: unknown check $check (restart)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [[ "$FAILED" -gt 0 ]]; then
+  echo "failed: $FAILED"
+  exit 1
+fi
+echo "failed: 0"

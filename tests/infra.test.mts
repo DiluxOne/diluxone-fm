@@ -208,3 +208,50 @@ test("provision.sh run as bash -s from stdin, as on the VM, goes to the end (C2)
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
 });
+
+// A unit's [Section] key=value lines; a key that repeats keeps every value.
+function unitFile(name: string) {
+  const text = fs.readFileSync(new URL(`../infra/systemd/${name}.service`, import.meta.url), "utf8");
+  const keys: Record<string, string[]> = {};
+  for (const line of text.split("\n")) {
+    const m = line.match(/^([A-Za-z]+)=(.*)$/);
+    if (m) (keys[m[1]] ||= []).push(m[2]);
+  }
+  return { text, keys, deps: (key: string) => (keys[key] || []).join(" ").split(/\s+/).filter((u) => u.startsWith("fm-")).sort() };
+}
+
+// docs/SPEC.md 4.3's table: who depends on whom.
+const DEPENDS: Record<string, string[]> = {
+  "fm-xvfb": [],
+  "fm-audio": [],
+  "fm-scene": [],
+  "fm-browser": ["fm-audio.service", "fm-scene.service", "fm-xvfb.service"],
+  "fm-stream": ["fm-browser.service"],
+  "fm-round": ["fm-scene.service"],
+};
+
+test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
+  const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
+  assert.deepEqual(files, UNITS.map((u) => `${u}.service`).sort());
+  for (const unit of UNITS) {
+    const { keys, deps } = unitFile(unit);
+    assert.deepEqual(keys.Restart, ["always"], unit);
+    assert.deepEqual(keys.RestartSec, ["5"], unit);
+    assert.deepEqual(keys.User, ["diluxone"], unit);
+    assert.deepEqual(keys.WantedBy, ["multi-user.target"], unit);
+    assert.deepEqual(deps("After"), DEPENDS[unit], `${unit} After`);
+    assert.deepEqual(deps("Requires"), DEPENDS[unit], `${unit} Requires`);
+  }
+  // provision.sh installs exactly these.
+  const provision = fs.readFileSync(new URL("../infra/provision.sh", import.meta.url), "utf8");
+  assert.match(provision, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+});
+
+test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
+  const text = fs.readFileSync(new URL("../infra/verify.sh", import.meta.url), "utf8");
+  assert.match(text, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+  assert.match(text, /systemctl show -p MainPID --value/);
+  assert.match(text, /kill -KILL "\$pid"/);
+  assert.match(text, /elapsed <= 10000/);
+  assert.equal(spawnSync("bash", ["-n", fileURLToPath(new URL("../infra/verify.sh", import.meta.url))]).status, 0);
+});

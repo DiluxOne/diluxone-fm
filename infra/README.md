@@ -66,6 +66,18 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 4. Restart the services so they read them: `sudo systemctl restart fm-round fm-stream`.
 5. Check the VM: `sudo bash infra/verify.sh`, from `/opt/diluxone/fm` (below).
 
+## verify.sh: checking the VM
+
+Runs on the VM as root, after provisioning:
+
+```sh
+sudo bash /opt/diluxone/fm/infra/verify.sh
+```
+
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh restart` runs only that check.
+
+- **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
+
 ## tunnel.sh: reaching the control center
 
 The control center listens only on `127.0.0.1:8083` and refuses every request without a valid Cloudflare Access token. `tunnel.sh` opens one hostname to it, for a list of emails only:
