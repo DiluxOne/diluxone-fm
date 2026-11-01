@@ -10,6 +10,7 @@ import { createAdminGuard } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
+import { sceneEnv } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
@@ -22,8 +23,8 @@ import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
-// On the laptop a git-ignored .env.local may hold ANTHROPIC_API_KEY; on the VM systemd loads secrets.env.
-loadEnvLocal(path.join(import.meta.dirname, ".."));
+// Production never reads .env.local: on the VM systemd loads secrets.env, and on a laptop the key is exported in the shell.
+loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
 
 // Production, always: an environment that says development is a mistake and stops it cold.
 let mode;
@@ -46,7 +47,7 @@ const dataDir = env.FM_DATA_DIR || path.join(ROOT, "data");
 const scene =
   env.FM_SPAWN_SCENE === "0"
     ? null
-    : spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], { env: { ...env, FM_SCENE_PORT: String(scenePort) }, stdio: "inherit" });
+    : spawn(process.execPath, [path.join(ROOT, "scripts/serve-scene.js")], { env: sceneEnv(env, scenePort), stdio: "inherit" });
 
 // How Claude is reached: FM_BRAIN_ENGINE (claude-code or api) and always an API key in production.
 const engine = engineDefaults(env, mode);
