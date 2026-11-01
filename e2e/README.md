@@ -31,6 +31,9 @@
 
   It saves a full-page screenshot of every page. It finds its way only by roles and landmarks, so a redesign keeps it working. Known issues waiting for a fix are listed in `ux-known.json` with their issue: they are reported, not failed, and a new one fails.
 
+- **Tables** (`tables.spec.ts`): a radio started over seeded records (`helpers/records.mts`), so Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos and Configuración each have a long table, in both modes.
+  - At 390×844, after scrolling down each table, the page never scrolls sideways and every cell lies inside the viewport and shows its column's name (`data-label`, painted by `::before`).
+
 ## The stack
 
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory, and stops them after the spec.

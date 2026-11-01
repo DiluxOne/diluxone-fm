@@ -147,7 +147,9 @@
 
   // ---- table -----------------------------------------------------------------------------------------------
   // columns: [{ label, value(row) → string|Node, num, nowrap, clip, width }]. Clipped cells keep the full text
-  // in a tooltip; nothing is cut mid-word (wrapping only breaks between words).
+  // in a tooltip; nothing is cut mid-word (wrapping only breaks between words). Below 1200px each row stacks
+  // and every cell shows its column's name from `data-label` (styles.css); the explicit roles keep it a table
+  // for screen readers once the CSS turns its parts into blocks.
   function table(container, { columns, rows, empty = "Nada para mostrar.", onRow, page, pageSize, total, onPage, caption }) {
     container.replaceChildren();
     // A region that may scroll sideways: reachable and scrollable by keyboard, and named.
@@ -156,21 +158,29 @@
     wrap.setAttribute("role", "region");
     wrap.setAttribute("aria-label", caption || "Tabla");
     const t = el("table", "data");
+    t.setAttribute("role", "table");
     if (caption) t.append(el("caption", "sr-only", caption));
     const head = el("tr");
+    head.setAttribute("role", "row");
     for (const c of columns) {
       const th = el("th", c.num ? "n" : "", c.label);
       th.scope = "col";
+      th.setAttribute("role", "columnheader");
       if (c.width) th.style.minWidth = c.width;
       head.append(th);
     }
     const thead = el("thead");
+    thead.setAttribute("role", "rowgroup");
     thead.append(head);
     const body = el("tbody");
+    body.setAttribute("role", "rowgroup");
     for (const row of rows) {
       const tr = el("tr");
+      tr.setAttribute("role", "row");
       for (const c of columns) {
         const td = el("td", [c.num && "n", c.nowrap && "nowrap", c.clip && "clip"].filter(Boolean).join(" "));
+        td.setAttribute("role", "cell");
+        td.dataset.label = c.label || "";
         const v = c.value(row);
         if (v instanceof Node) td.append(v);
         else td.textContent = v == null ? "—" : String(v);

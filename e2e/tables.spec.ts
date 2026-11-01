@@ -1,0 +1,90 @@
+// The control center's tables at a phone and a laptop size (#274). Below 1200px each row stacks, every cell with
+// its column's name, so the page never scrolls sideways; at 1200px or wider the header sticks under the top bar.
+// The radio starts over seeded records (e2e/helpers/records.mts), so every listed page has a long table.
+import { execFileSync } from "node:child_process";
+import { test, expect, type Page } from "./fixtures";
+import { ROOT, startStack, type Mode, type Stack } from "./stack";
+
+const PHONE = { width: 390, height: 844 };
+const HELPER = "e2e/helpers/records.mts";
+const records = (...args: string[]) => execFileSync(process.execPath, [HELPER, ...args], { cwd: ROOT, encoding: "utf8" });
+
+const PAGES = [
+  { name: "Pedidos sin cubrir", hash: "#/pedidos" },
+  { name: "Seguridad", hash: "#/seguridad" },
+  { name: "Registros", hash: "#/registros" },
+  { name: "Resumen", hash: "#/resumen" },
+  { name: "Costos", hash: "#/costos" },
+  { name: "Configuración", hash: "#/configuracion" },
+];
+
+// Thirty rounds and security events today and one a day for four weeks, with their daily summaries; requests
+// we don't cover and saved review cases.
+function seed(dataDir: string) {
+  const ago = [...Array.from({ length: 30 }, (_, i) => String(i * 0.01)), ...Array.from({ length: 27 }, (_, i) => String(i + 1))];
+  records("seed", dataDir, ...ago);
+  records("tables", dataDir, "30");
+}
+
+// Opens an Administración page and waits for its tables to fill; the longest range ("30 días") where it has one.
+async function openPage(page: Page, url: string, hash: string) {
+  await page.goto(`${url}/${hash}`);
+  const section = page.locator("section.page:not([hidden])");
+  const days = section.getByRole("button", { name: "30 días", exact: true });
+  if (await days.count()) await days.first().click();
+  await expect(section.locator("table.data tbody tr").first()).toBeVisible();
+  await page.waitForTimeout(250);
+  return section;
+}
+
+// After scrolling each table of the open page to its last row: how far the page scrolls sideways, and every cell
+// that is off the viewport's sides or does not show its column's name.
+function tableProblems() {
+  const problems: string[] = [];
+  const width = document.documentElement.clientWidth;
+  const tables = [...document.querySelectorAll("section.page:not([hidden]) table.data, #bench-result table.data")].filter((t) => t.getBoundingClientRect().height > 0);
+  for (const table of tables) {
+    const name = table.querySelector("caption")?.textContent || "table";
+    const rows = table.querySelectorAll("tbody tr");
+    rows[rows.length - 1]?.scrollIntoView({ block: "end" });
+    const labels = [...table.querySelectorAll("thead th")].map((th) => th.textContent || "");
+    rows.forEach((tr, r) => {
+      [...tr.children].forEach((td, c) => {
+        const box = td.getBoundingClientRect();
+        if (box.width === 0) return;
+        if (box.left < -0.5 || box.right > width + 0.5) problems.push(`${name} row ${r + 1} cell ${c + 1}: ${Math.round(box.left)}…${Math.round(box.right)} of ${width}px`);
+        const label = (td as HTMLElement).dataset.label;
+        if (label !== labels[c]) problems.push(`${name} row ${r + 1} cell ${c + 1}: data-label "${label}", column "${labels[c]}"`);
+        const before = getComputedStyle(td, "::before");
+        const shown = label ? before.content === JSON.stringify(label) && before.display !== "none" : before.content === "none";
+        if (!shown) problems.push(`${name} row ${r + 1} cell ${c + 1}: ::before shows ${before.content}`);
+      });
+    });
+  }
+  return { tables: tables.length, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems };
+}
+
+for (const mode of ["production", "development"] as Mode[]) {
+  test.describe(`tables · ${mode}`, () => {
+    let stack: Stack;
+
+    test.beforeAll(async () => {
+      stack = await startStack(mode, { review: { enabled: true, days: 30 } }, seed);
+    });
+    test.afterAll(async () => stack?.stop());
+
+    test("C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name", async ({ browser }) => {
+      test.setTimeout(180_000);
+      const context = await browser.newContext({ viewport: PHONE });
+      const page = await context.newPage();
+      for (const p of PAGES) {
+        await openPage(page, stack.controlUrl, p.hash);
+        const seen = await page.evaluate(tableProblems);
+        expect.soft(seen.tables, `[${p.name}] tables`).toBeGreaterThan(0);
+        expect.soft(seen.sideways, `[${p.name}] the page scrolls sideways`).toBeLessThanOrEqual(0);
+        expect.soft(seen.problems, `[${p.name}] cells`).toEqual([]);
+      }
+      await context.close();
+    });
+  });
+}
