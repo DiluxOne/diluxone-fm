@@ -30,7 +30,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3
 
       - name: Unit tests
         run: npm test
@@ -77,7 +78,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3
 
       - uses: actions/download-artifact@v8
         with:
