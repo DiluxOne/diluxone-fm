@@ -23,7 +23,7 @@ It never prints the token, the AUD tag or any value it writes.
 ### Before the first run
 
 - A Cloudflare account with Zero Trust on (its team domain set) and the hostname's zone in it.
-- An API token, made once in the dashboard (My Profile > API Tokens > Create Token > Custom): permission **Account > Access: Apps and Policies > Edit**, for this account only. Keep it out of the VM: pass it in the environment of the run, never in a file.
+- An API token, made once in the dashboard (My Profile > API Tokens > Create Token > Custom): permission **Account > Access: Apps and Policies > Edit**, for this account only. Keep it out of the VM: the script asks for it on each run and never writes it to a file.
 - The account id (the dashboard's Overview page).
 - On the VM, as root, the tunnel's login, which writes `/root/.cloudflared/cert.pem`:
 
@@ -36,15 +36,14 @@ It never prints the token, the AUD tag or any value it writes.
 ### Running it
 
 ```sh
-sudo CLOUDFLARE_API_TOKEN=<token> CLOUDFLARE_ACCOUNT_ID=<account id> \
-  infra/tunnel.sh <hostname> <email> [<email>...]
+sudo infra/tunnel.sh <hostname> <email> [<email>...]
 ```
 
-For example `infra/tunnel.sh fm.example.com dilo@example.com`. Start a line with a space so the token stays out of the shell history (`HISTCONTROL=ignorespace`, Ubuntu's default).
+For example `sudo infra/tunnel.sh fm.example.com dilo@example.com`. It asks for the API token (not shown as you type) and the account id. They can come from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment instead, but never put the token on `sudo`'s command line: the process list and sudo's log would show it.
 
 ### Add or remove a person
 
-Run it again with the new, whole list: the policy becomes exactly those emails. To add Pablo, `infra/tunnel.sh fm.example.com dilo@example.com pablo@example.com`; to remove him, the same without his email. Nothing else changes, and the people already in keep their session until it ends (24 h at most): to cut someone off at once, revoke their session in Zero Trust (My Team > Users > Revoke session).
+Run it again with the new, whole list: the policy becomes exactly those emails. To add Pablo, `sudo infra/tunnel.sh fm.example.com dilo@example.com pablo@example.com`; to remove him, the same without his email. Nothing else changes, and the people already in keep their session until it ends (24 h at most): to cut someone off at once, revoke their session in Zero Trust (My Team > Users > Revoke session).
 
 ### Checking it on the VM
 

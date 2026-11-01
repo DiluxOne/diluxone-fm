@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Opens the control center to the people allowed in, through Cloudflare Tunnel + Access (docs/SPEC.md 4.7).
-# Usage: CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... infra/tunnel.sh <hostname> <email>...
+# Usage: sudo infra/tunnel.sh <hostname> <email>... (it asks for the Cloudflare API token and the account id, or
+# reads them from CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID).
 # Idempotent: a second run with the same arguments changes nothing. Running it with another list of emails is
 # how a person is added or removed (infra/README.md).
 # FM_PROVISION_ROOT points it at another root (tests); cloudflared, curl, jq and systemctl come from PATH.
@@ -13,7 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TUNNEL=diluxone-fm
 APP_NAME="DiluxOne FM control center"
 SESSION=24h
-API="${FM_CF_API:-https://api.cloudflare.com/client/v4}"
+API=https://api.cloudflare.com/client/v4
 CERT="$ROOT/root/.cloudflared/cert.pem"
 CONFIG="$ROOT/etc/cloudflared/config.yml"
 SECRETS="$ROOT/etc/diluxone/secrets.env"
@@ -34,6 +35,14 @@ for email in "$@"; do
   [[ "$email" =~ ^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]+$ ]] || fail "not an email: $email"
   EMAILS+=("$email")
 done
+# The token is asked for, not passed on sudo's command line, which the process list and sudo's log would show.
+if [[ -z "${CLOUDFLARE_API_TOKEN:-}" && -t 0 ]]; then
+  read -rsp "Cloudflare API token (Access: Apps and Policies Edit): " CLOUDFLARE_API_TOKEN
+  echo
+fi
+if [[ -z "${CLOUDFLARE_ACCOUNT_ID:-}" && -t 0 ]]; then
+  read -rp "Cloudflare account id: " CLOUDFLARE_ACCOUNT_ID
+fi
 [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || fail "CLOUDFLARE_API_TOKEN is missing (Access: Apps and Policies Edit, infra/README.md)"
 [[ "${CLOUDFLARE_ACCOUNT_ID:-}" =~ ^[a-f0-9]{32}$ ]] || fail "CLOUDFLARE_ACCOUNT_ID is missing or not an account id"
 ACCOUNT="$API/accounts/$CLOUDFLARE_ACCOUNT_ID"
@@ -73,7 +82,7 @@ application() {
   local want apps app
   want="$(jq -nc --arg name "$APP_NAME" --arg domain "$HOST" --arg session "$SESSION" \
     '{name: $name, domain: $domain, type: "self_hosted", session_duration: $session}')"
-  apps="$(cf GET "/access/apps?per_page=1000")"
+  apps="$(cf GET /access/apps)"
   app="$(jq -c --arg domain "$HOST" '[.[] | select(.domain == $domain and .type == "self_hosted")][0] // empty' <<<"$apps")"
   if [[ -z "$app" ]]; then
     app="$(cf POST /access/apps "$want")"
@@ -182,10 +191,10 @@ secrets() {
   local next="$text"
   for key in FM_CF_ACCESS_TEAM_DOMAIN FM_CF_ACCESS_AUD FM_PUBLIC_ORIGIN; do
     local line="$key=${want[$key]}"
-    if grep -qxF -- "$line" <<<"$next"; then
+    if [[ "$(grep "^$key=" <<<"$next" || true)" == "$line" ]]; then
       continue
     elif grep -q "^$key=" <<<"$next"; then
-      next="$(awk -v key="$key" -v line="$line" 'index($0, key "=") == 1 { print line; next } { print }' <<<"$next")"
+      next="$(awk -v key="$key" -v line="$line" 'index($0, key "=") == 1 { if (!done++) print line; next } { print }' <<<"$next")"
     else
       next="${next:+$next$'\n'}$line"
     fi

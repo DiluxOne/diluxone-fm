@@ -284,7 +284,7 @@ test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a
   const secrets = box.read("etc/diluxone/secrets.env");
 
   fs.writeFileSync(path.join(box.root, "etc/cloudflared/config.yml"), "tunnel: other\n");
-  fs.writeFileSync(path.join(box.root, "etc/diluxone/secrets.env"), secrets.replace(/^FM_CF_ACCESS_AUD=.*$/m, "FM_CF_ACCESS_AUD=stale"));
+  fs.writeFileSync(path.join(box.root, "etc/diluxone/secrets.env"), `${secrets}FM_CF_ACCESS_AUD=stale\n`);
   fs.chmodSync(path.join(box.root, "etc/diluxone/secrets.env"), 0o644);
   box.reset();
   ok(box.run([HOST, "dilo@example.com"]));
