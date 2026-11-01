@@ -273,6 +273,20 @@ test("C4: FM_ALLOW_LOCAL_UNTIL one hour ahead: loopback gets in, and one high lo
   }
 });
 
+test("C5: FM_ALLOW_LOCAL=1 alone no longer opens the door", async () => {
+  const env: Record<string, string | undefined> = { FM_ALLOW_LOCAL: "1" };
+  const until = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, NOW);
+  assert.equal(until, null);
+  const p = await production({ localUntil: until });
+  try {
+    assert.equal((await p.request("GET", "/api/config")).status, 403);
+    assert.equal(p.storage.security.page({ type: "local_door_open" }, NOW).total, 0);
+    assert.equal(p.storage.security.page({ type: "auth_failure" }, NOW).total, 1);
+  } finally {
+    p.close();
+  }
+});
+
 // ---- the Sala de escucha in production (C5) --------------------------------------------------------------------
 
 import fs from "node:fs";
