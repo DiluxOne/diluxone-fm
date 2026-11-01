@@ -270,6 +270,47 @@ test("drawer: opens as a modal dialog, replaces the previous one, closes by butt
   assert.equal(document.querySelector(".drawer-backdrop"), null);
 });
 
+test("drawer: Tab and Shift+Tab cycle inside it, and focus that leaves it comes back to Cerrar (C1)", () => {
+  const { ui, document, window } = page();
+  const opener = document.createElement("button");
+  const outside = document.createElement("button");
+  document.body.append(opener, outside);
+  opener.focus();
+  const form = ui.el("form");
+  const field = document.createElement("input");
+  const hidden = document.createElement("input");
+  hidden.type = "hidden";
+  const off = document.createElement("button");
+  off.disabled = true;
+  const link = document.createElement("a");
+  link.href = "#x";
+  form.append(field, hidden, off, link);
+  ui.drawer("Detalle", [form]);
+  const d = document.querySelector(".drawer");
+  const close = d.querySelector("header button");
+  const body = d.querySelector(".drawer-body");
+  const tab = (shiftKey) => d.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
+  assert.equal(document.activeElement, close);
+  // Shift+Tab on the first one goes to the last; Tab on the last one goes to the first.
+  assert.equal(tab(true), false, "the browser's own move is prevented");
+  assert.equal(document.activeElement, link);
+  assert.equal(tab(false), false);
+  assert.equal(document.activeElement, close);
+  // In between, the browser moves focus itself: nothing is prevented.
+  body.focus();
+  assert.equal(tab(false), true);
+  assert.equal(document.activeElement, body);
+  field.focus();
+  assert.equal(tab(true), true);
+  // Focus that gets out anyway is brought back.
+  outside.focus();
+  assert.equal(document.activeElement, close);
+  key(window, d, "Escape");
+  assert.equal(document.activeElement, opener, "Escape gives focus back to the opener");
+  outside.focus();
+  assert.equal(document.activeElement, outside, "closed, the drawer no longer pulls focus");
+});
+
 test("split: remembers the size, clamps it, and moves with the arrows and the pointer", () => {
   const { ui, document, window } = page();
   const box = document.createElement("div");

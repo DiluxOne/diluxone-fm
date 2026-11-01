@@ -227,8 +227,13 @@
   }
 
   // ---- drawer ----------------------------------------------------------------------------------------------
+  // A modal: Tab and Shift+Tab cycle through what it holds, and focus that gets out anyway comes back to "Cerrar".
+  const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   let lastFocus = null;
+  let keepFocus = null;
   function closeDrawer() {
+    if (keepFocus) document.removeEventListener("focusin", keepFocus);
+    keepFocus = null;
     document.querySelector(".drawer")?.remove();
     document.querySelector(".drawer-backdrop")?.remove();
     lastFocus?.focus();
@@ -250,9 +255,19 @@
     body.append(...nodes);
     d.append(head, body);
     d.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeDrawer();
+      if (e.key === "Escape") return closeDrawer();
+      if (e.key !== "Tab") return;
+      const all = [...d.querySelectorAll(FOCUSABLE)];
+      const edge = e.shiftKey ? all[0] : all.at(-1);
+      if (document.activeElement !== edge) return;
+      e.preventDefault();
+      (e.shiftKey ? all.at(-1) : all[0]).focus();
     });
     document.body.append(backdrop, d);
+    keepFocus = (e) => {
+      if (!d.contains(e.target)) close.focus();
+    };
+    document.addEventListener("focusin", keepFocus);
     close.focus();
   }
 
