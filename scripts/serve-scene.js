@@ -29,25 +29,42 @@ function fileFor(reqUrl) {
   return path.join(ROOT, path.normalize(decoded).replace(/^([/\\])+/, "") || "index.html");
 }
 
-const server = http.createServer((req, res) => {
+// Sent on every answer: the scene runs from its own origin only. Tone.js
+// loads its AudioWorklet from a blob: URL, and the control center reaches
+// the scene's WebSocket on 127.0.0.1 or localhost.
+const SECURITY_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; script-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'",
+  "x-content-type-options": "nosniff",
+};
+
+function send(res, status, headers = {}, body) {
+  res.writeHead(status, { ...SECURITY_HEADERS, ...headers });
+  res.end(body);
+}
+
+function handle(req, res) {
   const file = fileFor(req.url);
   if (file === null) {
-    res.writeHead(400).end();
+    send(res, 400);
     return;
   }
   if (!file.startsWith(ROOT + path.sep) && file !== ROOT) {
-    res.writeHead(403).end();
+    send(res, 403);
     return;
   }
   const target = fs.existsSync(file) && fs.statSync(file).isDirectory() ? path.join(file, "index.html") : file;
   fs.readFile(target, (err, body) => {
     if (err) {
-      res.writeHead(404).end();
+      send(res, 404);
       return;
     }
-    res.writeHead(200, { "content-type": TYPES[path.extname(target)] || "application/octet-stream", "cache-control": "no-cache" });
-    res.end(body);
+    send(res, 200, { "content-type": TYPES[path.extname(target)] || "application/octet-stream", "cache-control": "no-cache" }, body);
   });
-});
+}
 
-server.listen(PORT, HOST, () => console.log(`scene on http://${HOST}:${PORT}`));
+module.exports = { handle };
+
+if (require.main === module) {
+  http.createServer(handle).listen(PORT, HOST, () => console.log(`scene on http://${HOST}:${PORT}`));
+}
