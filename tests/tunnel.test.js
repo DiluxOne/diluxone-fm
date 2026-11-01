@@ -165,14 +165,14 @@ test("tunnel.sh creates the Access application for the hostname with an allow po
   assert.match(config, new RegExp(`- hostname: ${HOST.replace(/\./g, "\\.")}\\n\\s+service: http://127\\.0\\.0\\.1:8083\\n`));
   assert.doesNotMatch(config, /<[A-Z_]+>/);
 
-  // The keys the admin guard needs, other lines kept, mode 600; fm-control restarts for them.
+  // The keys the admin guard needs, other lines kept, mode 600; fm-round restarts for them.
   const secrets = box.read("etc/diluxone/secrets.env");
   assert.match(secrets, /^ANTHROPIC_API_KEY=sk-keep-me$/m);
   assert.match(secrets, /^FM_CF_ACCESS_TEAM_DOMAIN=diluxone\.cloudflareaccess\.com$/m);
   assert.match(secrets, new RegExp(`^FM_CF_ACCESS_AUD=${AUD}$`, "m"));
   assert.match(secrets, new RegExp(`^FM_PUBLIC_ORIGIN=https://${HOST.replace(/\./g, "\\.")}$`, "m"));
   assert.equal(box.mode("etc/diluxone/secrets.env"), 0o600);
-  assert.ok(box.systemctl().includes("restart fm-control"));
+  assert.ok(box.systemctl().includes("restart fm-round"));
   // The service was just installed: it starts with the new config, no restart of cloudflared.
   assert.ok(!box.systemctl().includes("restart cloudflared"));
 });
@@ -284,7 +284,7 @@ test("tunnel.sh run twice: the second run creates, updates and restarts nothing,
   assert.deepEqual(snapshot(box.root), before);
 });
 
-test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a changed key restarts fm-control (C4)", (t) => {
+test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a changed key restarts fm-round (C4)", (t) => {
   const box = sandbox({ secrets: "ANTHROPIC_API_KEY=sk-keep-me\n" });
   t.after(() => fs.rmSync(box.dir, { recursive: true, force: true }));
   ok(box.run([HOST, "dilo@example.com"]));
@@ -299,7 +299,7 @@ test("tunnel.sh puts back what drifted: a changed config restarts cloudflared, a
   assert.equal(box.read("etc/cloudflared/config.yml"), config);
   assert.equal(box.read("etc/diluxone/secrets.env"), secrets);
   assert.equal(box.mode("etc/diluxone/secrets.env"), 0o600);
-  assert.deepEqual(box.systemctl(), ["restart cloudflared", "is-active --quiet fm-control", "restart fm-control"]);
+  assert.deepEqual(box.systemctl(), ["restart cloudflared", "is-active --quiet fm-round", "restart fm-round"]);
   assert.ok(box.cloudflared().some((c) => c.endsWith(`route dns diluxone-fm ${HOST}`)));
 });
 

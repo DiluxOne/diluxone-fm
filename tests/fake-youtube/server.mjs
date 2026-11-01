@@ -11,6 +11,8 @@ import protoLoader from "@grpc/proto-loader";
 
 const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 };
 const BOT_CHANNEL = "UC-diluxone-fm";
+// The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
+const BOT_NAME = "DiluxOne FM (IA)";
 const RECENT = 20; // what a stream opened without a pageToken sends first: the most recent messages
 const PROTO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "controller", "stream_list.proto");
 
@@ -248,8 +250,8 @@ export function startFakeYouTube(options = {}) {
       if (!chat) return apiError(res, 404, "liveChatNotFound");
       if (chat.ended) return apiError(res, 403, "liveChatEnded");
       if (!charge(res, COSTS.insert)) return;
-      const item = addMessage(s.liveChatId, "DiluxOne FM", text, BOT_CHANNEL);
-      state.posts.push({ text, liveChatId: s.liveChatId, at: Date.now() });
+      const item = addMessage(s.liveChatId, BOT_NAME, text, BOT_CHANNEL);
+      state.posts.push({ text, author: BOT_NAME, liveChatId: s.liveChatId, at: Date.now() });
       return json(res, 200, item);
     }
 

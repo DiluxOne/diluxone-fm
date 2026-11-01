@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
-import { REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
+import { FAKE_SECRETS, REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
 
 let stack: Stack;
 let scene: Page;
@@ -30,7 +30,7 @@ test.afterEach(async ({}, testInfo) => {
 
 const stage = () => scene.locator("#stage");
 
-test("viewers post on YouTube → a round runs → the scene changes → the bot answers on YouTube", async () => {
+test("viewers post on YouTube → a round runs → the scene changes → the bot answers once on YouTube (C3)", async () => {
   await stack.chat([
     { author: "@mar_azul", text: "más olas!!" },
     { author: "@vale", text: "que estelita persiga la espuma" },
@@ -51,9 +51,13 @@ test("viewers post on YouTube → a round runs → the scene changes → the bot
   await until(async () => (await stack.youtube.posts()).length === 1);
   const [post] = await stack.youtube.posts();
   expect(post.text).toBe(report.decision.chat_reply);
+  // The bot answers once, as the radio's channel, named "DiluxOne FM (IA)".
+  expect(post.author).toBe("DiluxOne FM (IA)");
   // Its own reply comes back in the chat it reads, and must not be counted as a viewer.
   await stack.chat([{ author: "@nico", text: "gracias!" }]);
   expect((await stack.config()).youtube.received).toBe(3);
+  // Still that one reply: a pass answers once.
+  expect(await stack.youtube.posts()).toHaveLength(1);
 });
 
 // The scene server sends a Content-Security-Policy (scripts/serve-scene.js): Tone.js's AudioWorklets, the
@@ -345,4 +349,14 @@ test("YouTube quota exhausted: the control center says so and the radio keeps pl
   // The scene still runs on its own: its clock keeps ticking.
   const before = await scene.locator("#clock").textContent();
   expect(before).toMatch(/\d/);
+});
+
+// Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.
+test("the stack's log never carries the API key or the YouTube secrets (C5)", async () => {
+  const log = stack.logs.join("\n");
+  expect(log.length).toBeGreaterThan(0);
+  const secrets = { ...FAKE_SECRETS, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
+  for (const [name, value] of Object.entries(secrets)) {
+    if (value) expect(log.includes(value), `${name} in the log`).toBe(false);
+  }
 });

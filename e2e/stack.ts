@@ -9,6 +9,8 @@ import path from "node:path";
 
 export const ROOT = path.join(__dirname, "..");
 export const REAL_BRAIN = process.env.FM_E2E_REAL_BRAIN === "1";
+// The fake credentials the stack runs with: none of them may ever show in its log (e2e/production.spec.ts).
+export const FAKE_SECRETS = { ANTHROPIC_API_KEY: "e2e-fake-key-never-sent", YT_CLIENT_SECRET: "fake-secret", YT_REFRESH_TOKEN: "fake-refresh" };
 const BIN = path.join(ROOT, "e2e", "bin");
 
 export type Mode = "production" | "development";
@@ -73,7 +75,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
 
   const brainEnv: Record<string, string> = REAL_BRAIN
     ? {}
-    : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: "e2e-fake-key-never-sent" };
+    : { PATH: `${BIN}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: brainDir, ANTHROPIC_API_KEY: FAKE_SECRETS.ANTHROPIC_API_KEY };
   const env: Record<string, string> = {
     FM_SCENE_PORT: String(ports.scene),
     FM_WS_PORT: String(ports.ws),
@@ -94,8 +96,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       // open for the next hour.
       FM_ALLOW_LOCAL_UNTIL: new Date(Date.now() + 3_600_000).toISOString(),
       YT_CLIENT_ID: "fake-client",
-      YT_CLIENT_SECRET: "fake-secret",
-      YT_REFRESH_TOKEN: "fake-refresh",
+      YT_CLIENT_SECRET: FAKE_SECRETS.YT_CLIENT_SECRET,
+      YT_REFRESH_TOKEN: FAKE_SECRETS.YT_REFRESH_TOKEN,
       YT_QUOTA_PER_DAY: "100000000", // polling follows the fake's 200 ms, not the daily pacing
       FM_YOUTUBE_API_BASE: `http://127.0.0.1:${ports.youtube}/youtube/v3`,
       FM_YOUTUBE_TOKEN_URL: `http://127.0.0.1:${ports.youtube}/token`,
@@ -180,7 +182,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       }
     },
     youtube: {
-      posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string }[],
+      posts: async () => (await api("GET", `${youtube}/posts`)).data as { text: string; author: string }[],
       stats: async () => (await api("GET", `${youtube}/stats`)).data,
       fail: (mode: string, times = 1, on?: string) => api("POST", `${youtube}/fail`, { mode, times, on }),
       dropStreams: () => api("POST", `${youtube}/drop-streams`),

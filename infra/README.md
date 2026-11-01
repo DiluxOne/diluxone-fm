@@ -64,9 +64,76 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 
 1. `infra/create-vm.sh <your-ip>` on the laptop.
 2. `ssh dilux@<vm-ip> 'sudo bash -s' < infra/provision.sh`.
-3. Fill in the secrets on the VM: `sudo nano /etc/diluxone/secrets.env` (at least `ANTHROPIC_API_KEY`; the YouTube and Cloudflare keys when those are set up, `tunnel.sh` writes its own).
+3. Create the live event and fill in the secrets on the VM ("Going live on YouTube", below); `tunnel.sh` writes the Cloudflare keys itself.
 4. Restart the services so they read them: `sudo systemctl restart fm-round fm-stream`.
-5. Check the VM: `sudo bash infra/verify.sh`, from `/opt/diluxone/fm` (below).
+5. Check the VM: `sudo bash infra/verify.sh`, from `/opt/diluxone/fm` (below), then the live's checks.
+
+## Going live on YouTube
+
+The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. Name the channel **DiluxOne FM (IA)**: that is the bot's name in the chat and part of the AI disclosure.
+
+### 1. The live event, once
+
+In YouTube Studio > Create > Go live > Stream (the live stays the same one for every restart, so it is set up once):
+
+- **Stream key**: a new key, "Reusable" (persistent), named `fm-vm`, at a fixed 720p30 resolution. Copy it for `YT_STREAM_KEY`.
+- **Settings > Enable auto-start: on; Enable auto-stop: off.** With these, a restarted `fm-stream` (a crash, `kill`, a reboot) reconnects to the same live and it resumes on its own, without touching Studio.
+- **Audience: "No, it's not made for kids".**
+- **Visibility**: unlisted for the 4-hour test, public after.
+- **Altered or synthetic content: yes** (the music and the texts are made with AI).
+- **Title**: `DiluxOne FM · radio con IA desde Mar de Ajó`.
+- **Description**, with the AI disclosure and the weather's CC BY attribution, both required:
+
+  ```text
+  Radio 24/7 desde una playa de Mar de Ajó dibujada con código, con Estelita.
+  Esta música es creada con inteligencia artificial en tiempo real: la música, la escena y las respuestas del chat las genera una IA. El chat vota la música, las olas y lo que hace Estelita.
+  Clima: Open-Meteo.com (https://open-meteo.com/), datos bajo licencia CC BY 4.0.
+  ```
+
+### 2. The secrets
+
+`/etc/diluxone/secrets.env` (mode 600, root, created empty by `provision.sh`): `sudo nano /etc/diluxone/secrets.env`, one `KEY=value` per line, no quotes, never pasted anywhere else.
+
+| Key | Where it comes from |
+|---|---|
+| `YT_STREAM_KEY` | the reusable stream key of step 1 |
+| `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Google Cloud console > APIs & Services: enable "YouTube Data API v3", then Credentials > Create credentials > OAuth client ID, type "Web application", with the authorised redirect URI `https://developers.google.com/oauthplayground` |
+| `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the DiluxOne FM channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
+| `ANTHROPIC_API_KEY` | console.anthropic.com > API keys. Production pays Claude by API, never with the subscription |
+
+While the OAuth consent screen is in "Testing", Google expires the refresh token after 7 days: publish it ("In production") before going on air.
+
+### 3. Start the services
+
+```sh
+sudo systemctl restart fm-round fm-stream
+systemctl status 'fm-*' --no-pager
+journalctl -u fm-stream -u fm-round -n 50 --no-pager
+```
+
+All six show `active (running)`. `fm-stream` logs nothing while it streams well (ffmpeg only prints warnings), and no longer says `YT_STREAM_KEY is empty`. `fm-round` logs `youtube: live (stream)` once the live is on and it reads its chat.
+
+### 4. The acceptance checks
+
+1. **On air in 2 minutes (C1).** From the restart of step 3, Studio's live control room shows "Excellent" or "Good" and the preview plays the beach with sound within 2 minutes. Stats for nerds on the watch page say `1280x720@30`.
+2. **4 hours with no cut, CPU under 85% (C2).** Leave it running 4 hours. In Studio > the live > Stream health, there is no "No data" gap and no "stream ended". On the VM, during it, `pidstat -u -h 60 > /tmp/cpu.txt` (package `sysstat`), or `top -b -d 60 -n 240 | grep '^%Cpu' > /tmp/cpu.txt`, and check that the total stays under 85% (each line: 100 − idle).
+3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and **DiluxOne FM (IA)** writes one reply in the chat.
+4. **It comes back on its own (C4).** `sudo systemctl kill -s KILL fm-stream`; systemd starts it again 5 s later, and the live resumes in Studio within a minute, without touching anything there (`journalctl -u fm-stream` shows the restart).
+5. **No key in the logs (C5).** Replace the placeholders with the values in `secrets.env` without echoing them, then search every service's log:
+
+   ```sh
+   sudo bash -c 'set -a; . /etc/diluxone/secrets.env; journalctl -u "fm-*" --no-pager | grep -cF -e "$YT_STREAM_KEY" -e "$ANTHROPIC_API_KEY" -e "$YT_CLIENT_SECRET" -e "$YT_REFRESH_TOKEN"'
+   ```
+
+   It prints `0`.
+
+### The 4-hour test
+
+Recorded here (or on the issue) by whoever ran it.
+
+| Date | Commit | Duration | Cuts (Stream health) | Peak sustained CPU | C1 | C3 | C4 | C5 | Who |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | | |
 
 ## verify.sh: checking the VM
 
@@ -89,7 +156,7 @@ The control center listens only on `127.0.0.1:8083` and refuses every request wi
 1. installs `cloudflared` from Cloudflare's apt repository (and `jq`) if missing;
 2. creates the `diluxone-fm` tunnel, or reuses it, writes its credentials to `/etc/cloudflared/<tunnel id>.json` (mode 600), routes the hostname's DNS to it and writes `/etc/cloudflared/config.yml` from the template: the hostname goes to `http://127.0.0.1:8083` with `access.required: true`, everything else answers 404 (the scene and the WebSocket stay off the tunnel). It installs the `cloudflared` service, or restarts it only when the config changed;
 3. creates the self-hosted Access application for the hostname (24 h session), or reuses it, and sets its single allow policy to exactly the emails given; any other policy of the application is removed;
-4. sets three keys in `/etc/diluxone/secrets.env` (mode 600), touching no other line, and restarts `fm-control` only when one changed:
+4. sets three keys in `/etc/diluxone/secrets.env` (mode 600), touching no other line, and restarts `fm-round` only when one changed:
    - `FM_CF_ACCESS_TEAM_DOMAIN`: the team domain, `<team>.cloudflareaccess.com`;
    - `FM_CF_ACCESS_AUD`: the application's AUD tag;
    - `FM_PUBLIC_ORIGIN`: `https://<hostname>`.
@@ -126,7 +193,7 @@ Run it again with the new, whole list: the policy becomes exactly those emails. 
 After the first run:
 
 1. **An allowed email gets in.** Open `https://<hostname>` in a browser: Cloudflare asks for the login, the email in the list gets its code and the control center loads.
-2. **Any other email is denied.** In a private window, log in with an email not in the list: Cloudflare says access is denied, and the control center never sees the request (nothing about it in `journalctl -u fm-control`).
+2. **Any other email is denied.** In a private window, log in with an email not in the list: Cloudflare says access is denied, and the control center never sees the request (nothing about it in `journalctl -u fm-round`).
 3. **No token, no entry.** On the VM, `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8083/api/config` answers `403`, and the attempt shows as an `auth_failure` security event in Administración.
 4. **A change is signed.** A settings change shows in `GET /api/audit` with the email.
 

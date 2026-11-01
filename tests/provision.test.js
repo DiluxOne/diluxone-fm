@@ -41,3 +41,44 @@ test("provision.sh run twice does not restart journald the second time (C2)", as
   assert.deepEqual(box.journald(), ["systemctl restart systemd-journald", "systemctl restart systemd-journald"]);
   assert.match(fs.readFileSync(path.join(box.root, DROP_IN), "utf8"), /^MaxRetentionSec=30day$/m);
 });
+
+// A unit's key=value lines from infra/systemd/; a key that repeats keeps every value.
+function unit(name) {
+  const keys = {};
+  for (const line of fs.readFileSync(path.join(__dirname, "..", "infra", "systemd", `${name}.service`), "utf8").split("\n")) {
+    const m = line.match(/^([A-Za-z]+)=(.*)$/);
+    if (m) (keys[m[1]] ||= []).push(m[2]);
+  }
+  return keys;
+}
+const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
+const SECRETS = "/etc/diluxone/secrets.env";
+
+test("fm-stream streams the display and the sink with the key from secrets.env, after the browser (C1)", () => {
+  const u = unit("fm-stream");
+  assert.deepEqual(u.EnvironmentFile, [SECRETS]);
+  assert.deepEqual(u.ExecStart, ["/opt/diluxone/fm/infra/stream.sh"]);
+  assert.ok(u.Environment.includes("DISPLAY=:99"));
+  assert.ok(u.Environment.includes("PULSE_SERVER=unix:/run/diluxone-pulse/native"));
+  assert.deepEqual(u.Requires, ["fm-browser.service"]);
+  assert.ok(fs.statSync(path.join(__dirname, "..", "infra", "stream.sh")).mode & 0o111, "stream.sh is executable");
+});
+
+test("fm-round reads the YouTube chat in production with the api engine and the secrets (C1)", () => {
+  const u = unit("fm-round");
+  assert.deepEqual(u.EnvironmentFile, [SECRETS]);
+  assert.deepEqual(u.ExecStart, ["/usr/bin/node controller/control.ts"]);
+  for (const env of ["FM_MODE=production", "FM_BRAIN_ENGINE=api", "FM_SPAWN_SCENE=0", "FM_DATA_DIR=/var/lib/diluxone"]) {
+    assert.ok(u.Environment.includes(env), env);
+  }
+  // Only the two that need them read the secrets: the display, the audio, the scene and the browser never do.
+  for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.equal(unit(name).EnvironmentFile, undefined, name);
+});
+
+test("every fm-* unit comes back on its own 5 s after it dies, fm-stream included (C4)", () => {
+  for (const name of UNITS) {
+    const u = unit(name);
+    assert.deepEqual(u.Restart, ["always"], name);
+    assert.deepEqual(u.RestartSec, ["5"], name);
+  }
+});
