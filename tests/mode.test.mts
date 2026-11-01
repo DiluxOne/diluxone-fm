@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
 import { modeFrom, requireMode } from "../controller/mode.ts";
 import { sceneEnv } from "../controller/scene-env.ts";
+import { loadEnvLocal } from "../controller/env-local.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
 import { createAdminGuard } from "../controller/admin-guard.ts";
@@ -75,6 +77,21 @@ test("the scene server is spawned with PATH and its port only, never a secret", 
     assert.match(call[1], /env: sceneEnv\(env, scenePort\)/, file);
     assert.doesNotMatch(source, /\.\.\.env\b/, file);
   }
+});
+
+const envLocalDir = () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "envlocal-mode-"));
+  fs.writeFileSync(path.join(dir, ".env.local"), 'ANTHROPIC_API_KEY="sk-ant-local"\nYT_REFRESH_TOKEN=local\n');
+  return dir;
+};
+
+test("production never loads .env.local, and the control entry point says production", () => {
+  const env: Record<string, string | undefined> = { FM_MODE: "production" };
+  assert.deepEqual(loadEnvLocal(envLocalDir(), env, "production"), []);
+  assert.deepEqual(env, { FM_MODE: "production" });
+  const source = fs.readFileSync(path.join(ROOT, "controller/control.ts"), "utf8");
+  assert.match(source, /loadEnvLocal\(.*, "production"\);/);
+  assert.doesNotMatch(source, /"development"\)/);
 });
 
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });

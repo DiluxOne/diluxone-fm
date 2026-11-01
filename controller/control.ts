@@ -23,8 +23,8 @@ import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
 
-// On the laptop a git-ignored .env.local may hold ANTHROPIC_API_KEY; on the VM systemd loads secrets.env.
-loadEnvLocal(path.join(import.meta.dirname, ".."));
+// Production never reads .env.local: on the VM systemd loads secrets.env, and on a laptop the key is exported in the shell.
+loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
 
 // Production, always: an environment that says development is a mistake and stops it cold.
 let mode;

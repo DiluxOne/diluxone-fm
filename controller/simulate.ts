@@ -26,7 +26,7 @@ import { WEATHER_DESCRIPTIONS } from "./weather.ts";
 import weatherModel from "../scene/weather-model.js";
 
 // A git-ignored .env.local on the laptop may hold ANTHROPIC_API_KEY for the api engine; it never overrides the shell.
-loadEnvLocal(path.join(import.meta.dirname, ".."));
+loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "development");
 
 // Development is opted into here, and only here; an environment that says production stops it cold.
 let mode;
