@@ -217,6 +217,45 @@ test("Moderación: today's strikes by author, and a read failure", async () => {
   assert.match(bad.text("strikes"), /No se pudo cargar: db/);
 });
 
+test("Moderación: strikes group by channel, \"Bloquear canal\" blocks it, and the blocked channels show by handle, never by id", async () => {
+  const items = [
+    { actor: "nuevo_nombre", channel: "UCtroll", type: "harm", at: 9 }, { actor: "troll", channel: "UCtroll", type: "abuse", at: 5 },
+    { actor: "luis", channel: "UCluis", type: "harm", at: 7 }, { actor: "viejo", type: "harm", at: 3 },
+  ];
+  const p = await open({ routes: { "GET /api/security": { items, total: 4, page: 1, pageSize: 500, from: today(), to: today(), types: {} }, "POST /api/settings": ok() } });
+  const now = p.window.Date.now();
+  const s = settings();
+  s.moderation = { blockedAuthors: [], blockedSince: {}, blockedChannels: ["UCluis"], blockedChannelsSince: { UCluis: now - 10 * 86_400_000 }, blockedWords: [] };
+  p.app.state.settings = s;
+  p.handlers.settings();
+  await p.show("moderacion");
+  const rows = rowsOf(p, "strikes").map((r) => r.textContent);
+  assert.equal(rows.length, 3, "one row per channel, whatever name it wrote with");
+  assert.match(rows[0], /nuevo_nombre.*2.*Advertido.*Bloquear canal/);
+  assert.match(rows.find((r) => r.includes("luis")), /Bloqueado/);
+  assert.ok(!rows.find((r) => r.includes("viejo")).includes("Bloquear canal"), "no channel known: nothing to block by");
+  const blocked = rowsOf(p, "blocked-channels").map((r) => r.textContent);
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0], /luis.*20 días.*Renovar 30 días.*Desbloquear/);
+  assert.ok(!p.text("blocked-channels").includes("UCluis"), "the id stays hidden");
+
+  p.window.confirm = () => true;
+  p.click([...p.$("strikes").querySelectorAll("button")].find((b) => b.textContent === "Bloquear canal"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedChannels: ["UCluis", "UCtroll"] } });
+  assert.match(p.$("toasts").textContent, /Canal bloqueado/);
+  const [renew, unblock] = p.$("blocked-channels").querySelectorAll("button");
+  p.click(renew);
+  await settle();
+  const body = lastBody(p, "/api/settings");
+  assert.deepEqual(Object.keys(body.moderation.blockedChannelsSince), ["UCluis"]);
+  assert.ok(Math.abs(body.moderation.blockedChannelsSince.UCluis - now) < 60_000);
+  p.click(unblock);
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedChannels: [] } });
+  assert.match(p.$("toasts").textContent, /Canal desbloqueado/);
+});
+
 test("Seguridad: filters go in the query, rows open a drawer, pages and CSV work", async () => {
   const page = (n) => ({ from: "2026-10-01", to: "2026-10-07", total: 60, page: n, pageSize: 25, types: { b: { label: "Bravo" }, a: { label: "Alfa" } },
     items: [{ at: 1_700_000_000_000, severity: "high", label: "Algo", type: "a", actor: "luis", message: "paso algo", details: { x: 1 } }, { at: 1, severity: "weird", type: "z", message: "m", details: null }] });

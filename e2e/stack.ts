@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   rounds: { repliesPerDay: 300 },
   blocks: { blockMinutes: 120, passMinutes: 30, closeMinutes: 5 },
   onScreen: { greetings: true, kind: true, dedications: false },
-  moderation: { blockedAuthors: [], blockedWords: [] },
+  moderation: { blockedAuthors: [], blockedChannels: [], blockedWords: [] },
 };
 
 // Free ports from the OS: several CI jobs share one runner machine, and fixed ports made their stacks collide.
