@@ -56,6 +56,50 @@ test("viewers post on YouTube → a round runs → the scene changes → the bot
   expect((await stack.config()).youtube.received).toBe(3);
 });
 
+// The scene server sends a Content-Security-Policy (scripts/serve-scene.js): Tone.js's AudioWorklets, the
+// samples' fetches and the WebSocket must all fit it. The music instance lives in main.js's closure, so the page
+// wraps FM.music.create before the scene's scripts run to read its samples() from the test.
+test("the scene plays under its Content-Security-Policy: the music starts, the samples load, no violation", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    const consoleViolations: string[] = [];
+    page.on("console", (msg) => {
+      if (/Content Security Policy/i.test(msg.text())) consoleViolations.push(msg.text());
+    });
+    await page.addInitScript(() => {
+      const w = window as any;
+      w.__cspViolations = [];
+      document.addEventListener("securitypolicyviolation", (e) => w.__cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`));
+      const fm: any = (w.FM = w.FM || {});
+      let music: any;
+      Object.defineProperty(fm, "music", {
+        configurable: true,
+        get: () => music,
+        set(value) {
+          const create = value.create;
+          music = { ...value, create: (...args: any[]) => (w.__music = create(...args)) };
+        },
+      });
+    });
+    const answer = await page.goto(stack.sceneUrl);
+    expect(answer?.headers()["content-security-policy"]).toContain("default-src 'self'");
+    await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+    // The start gesture: the browser runs the audio after a click.
+    await page.mouse.click(640, 360);
+    await expect.poll(() => page.evaluate(() => (window as any).Tone.getTransport().state)).toBe("started");
+    await expect
+      .poll(async () => {
+        const { ready, total } = await page.evaluate(() => (window as any).__music.samples());
+        return total > 0 && ready === total;
+      }, { timeout: 60_000 })
+      .toBe(true);
+    expect(await page.evaluate(() => (window as any).__cspViolations)).toEqual([]);
+    expect(consoleViolations).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("greetings and the on-screen categories follow the control center", async () => {
   test.skip(REAL_BRAIN, "picks for the screen are the brain's call");
   await stack.chat([
