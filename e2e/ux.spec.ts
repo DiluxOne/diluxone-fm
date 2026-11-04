@@ -232,6 +232,23 @@ for (const mode of ["production", "development"] as Mode[]) {
       await page.evaluate(() => (window as any).__releaseToasts());
     });
 
+    // The check is not weakened: a fully shown toast with low contrast is still reported (C2).
+    test("Monitor: a fully shown toast with low contrast is reported by axe", async ({ page }) => {
+      test.skip(mode !== "development", "the check is the same in both modes; once is enough");
+      await page.goto(`${stack.controlUrl}/#/monitor`);
+      await expect(page.getByRole("main")).toBeVisible();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      // Through the CSSOM: the page's CSP refuses a style tag.
+      await page.evaluate(() => {
+        (window as any).FMUI.toast("Poco contraste", "low-contrast");
+        (document.querySelector("#toasts .toast.low-contrast") as HTMLElement).style.color = "#3a4a48";
+      });
+      await expect(page.locator("#toasts .toast.low-contrast.in")).toBeVisible();
+      const axe = await new AxeBuilder({ page }).exclude("iframe").withRules(["color-contrast"]).analyze();
+      const onToasts = axe.violations.flatMap((v) => v.nodes.map((n) => n.target.join(" "))).filter((t) => t.includes("toast"));
+      expect(onToasts).toHaveLength(1);
+    });
+
     // The Listening room plays a track in the page itself, with the scene's engine served from /scene/, and
     // only after the click (the browser starts audio on a gesture).
     test("Sala de escucha opens, lists what played and plays a track in the page", async ({ page }) => {
