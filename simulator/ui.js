@@ -131,6 +131,7 @@
     if (!bad)
       setTimeout(() => {
         t.classList.remove("in");
+        t.setAttribute("aria-hidden", "true"); // leaving: no longer read while it fades
         setTimeout(() => t.remove(), 400);
       }, 3500);
     // The status region comes before the alert one, so the oldest confirmation goes first and an error only

@@ -184,6 +184,54 @@ for (const mode of ["production", "development"] as Mode[]) {
       expect(serious.map((v) => `${v.impact} ${v.id}: ${v.help}`)).toEqual([]);
     });
 
+    // #295: with reduced motion emulated a toast still faded (the reduced-motion rule came before the toast rules
+    // and lost to them), so axe measured a half-transparent box: one before its frame added `.in`, one just after
+    // it, one just after it lost `.in`. They are held there, with any transition paused half-way, while axe runs:
+    // none of them is a half-shown box (C1).
+    test("Monitor: a toast entering or leaving is not measured by axe", async ({ page }) => {
+      test.skip(mode !== "development", "the race is the same in both modes; once is enough");
+      await page.goto(`${stack.controlUrl}/#/monitor`);
+      await expect(page.getByRole("main")).toBeVisible();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.evaluate(() => {
+        const w = window as any;
+        const frames: FrameRequestCallback[] = [];
+        const timers: (() => void)[] = [];
+        const raf = w.requestAnimationFrame;
+        const later = w.setTimeout;
+        w.requestAnimationFrame = (fn: FrameRequestCallback) => frames.push(fn);
+        w.setTimeout = (fn: () => void) => timers.push(fn);
+        const flush = () => document.querySelectorAll("#toasts .toast").forEach((t) => getComputedStyle(t).opacity);
+        const settle = () => document.getAnimations().forEach((a) => a.finish());
+        w.FMUI.toast("Saliendo");
+        flush();
+        frames.shift()!(0);
+        settle(); // fully shown…
+        timers.shift()!(); // …then leaving: `.in` gone, its removal held
+        w.FMUI.toast("Entrando");
+        flush();
+        frames.pop()!(0); // `.in` just added
+        w.FMUI.toast("Por entrar"); // its frame held
+        flush();
+        w.requestAnimationFrame = raf;
+        w.setTimeout = later;
+        for (const a of document.getAnimations()) {
+          a.pause();
+          a.currentTime = 100; // half-way through a 200 ms fade
+        }
+        w.__releaseToasts = () => {
+          document.getAnimations().forEach((a) => a.finish());
+          frames.forEach((fn) => fn(0));
+          timers.forEach((fn) => fn());
+        };
+      });
+      await expect(page.locator("#toasts .toast")).toHaveCount(3);
+      const axe = await new AxeBuilder({ page }).exclude("iframe").withRules(["color-contrast"]).analyze();
+      const onToasts = axe.violations.flatMap((v) => v.nodes.map((n) => n.target.join(" "))).filter((t) => t.includes("toast"));
+      expect(onToasts).toEqual([]);
+      await page.evaluate(() => (window as any).__releaseToasts());
+    });
+
     // The Listening room plays a track in the page itself, with the scene's engine served from /scene/, and
     // only after the click (the browser starts audio on a gesture).
     test("Sala de escucha opens, lists what played and plays a track in the page", async ({ page }) => {
