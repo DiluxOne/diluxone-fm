@@ -112,8 +112,8 @@ for (const mode of ["production", "development"] as Mode[]) {
           const end = await region.evaluate(scrollToEnd);
           expect.soft(end, `[${name}] the end of the page cannot be scrolled into view`).toBe("");
 
-          // A toast caught mid-fade reads as low contrast: with reduced motion toasts do not fade, and running
-          // transitions finish first.
+          // A toast caught mid-fade reads as low contrast: with reduced motion toasts do not fade, one not fully shown
+          // is hidden (#295, the toast tests below), and running transitions finish first.
           await page.emulateMedia({ reducedMotion: "reduce" });
           await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
           const axe = await new AxeBuilder({ page }).exclude("iframe").analyze();
