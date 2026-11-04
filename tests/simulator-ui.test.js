@@ -153,6 +153,39 @@ test("toast: a confirmation goes to the status region and leaves after 3.5 s; th
   assert.equal(alert.children.length, 4, "errors never time out");
 });
 
+// #295: axe measured a toast caught before its frame added `.in` or while it faded out, a half-transparent box.
+// A toast is visible content only while it has `.in`; a leaving confirmation is also out of the accessibility tree.
+test("toast: hidden before its frame and while leaving, shown only with .in (C1)", () => {
+  const { ui, document, window, timers } = page();
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "simulator", "styles.css"), "utf8");
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  const frames = [];
+  window.requestAnimationFrame = (fn) => frames.push(fn);
+  const visibility = (t) => window.getComputedStyle(t).visibility;
+  ui.toast("Guardado");
+  const t = document.querySelector("#toasts-status .toast");
+  assert.equal(t.classList.contains("in"), false, "the frame has not run yet");
+  assert.equal(visibility(t), "hidden", "mid-entry: not visible content");
+  frames.shift()();
+  assert.ok(t.classList.contains("in"));
+  assert.equal(visibility(t), "visible", "fully shown");
+  assert.equal(t.hasAttribute("aria-hidden"), false);
+  timers.tick(3500);
+  assert.equal(t.isConnected, true, "still in the page for its fade-out");
+  assert.equal(visibility(t), "hidden", "mid-exit: not visible content");
+  assert.equal(t.getAttribute("aria-hidden"), "true", "mid-exit: out of the accessibility tree");
+  timers.tick(400);
+  assert.equal(t.isConnected, false);
+  // The fade-out still shows without reduced motion (visibility flips after the fade); with it, nothing moves.
+  assert.match(css, /\.toast \{[^}]*visibility: hidden;[^}]*transition: opacity 0\.2s, transform 0\.2s, visibility 0s 0\.2s;/);
+  assert.match(css, /\.toast\.in \{[^}]*visibility: visible;[^}]*transition: opacity 0\.2s, transform 0\.2s, visibility 0s;/);
+  // The reduced-motion rule comes after the toast rules: before them, with the same specificity, it lost to them.
+  const reduced = css.indexOf("@media (prefers-reduced-motion: reduce) { .toast, .toast.in { transition: none; } }");
+  assert.ok(reduced > css.indexOf(".toast.in {"), "reduced motion turns the toast's transition off");
+});
+
 test("busy: the label changes for a moment and comes back; action keeps the label in <b>", () => {
   const { ui, timers } = page();
   const plain = ui.button("Ladrar", () => {});
