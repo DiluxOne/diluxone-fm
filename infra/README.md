@@ -3,7 +3,7 @@
 Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0, so running one again is always safe. `create-vm.sh` and `provision.sh` print what they changed and end with `changed: N`.
 
 - `create-vm.sh`: the VM in Azure, with SSH open to one IP only (`docs/SPEC.md` 8).
-- `provision.sh`: everything on the VM: packages, Node.js 22, Chromium, the `diluxone` user, `secrets.env`, the repo and the `fm-*` services (journald: 30 days and 1G at most).
+- `provision.sh`: everything on the VM: packages, Node.js 22, Chromium, the `diluxone` user, `secrets.env`, the repo and the `fm-*` services (journald: 30 days and 1G at most). With `--home`, the same on a WSL2 Ubuntu at home ("Home trial: WSL2 on Windows", below).
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
@@ -148,6 +148,88 @@ It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `veri
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
+
+On the home target, `verify.sh home` runs `keepalive upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
+
+- **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never). It only reads them; each `FAIL` names the fix.
+- **ingest**: ffmpeg pushes a 10-second test pattern at the output's settings (720p30 H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps) to `rtmp://a.rtmp.youtube.com/live2/<YT_TEST_STREAM_KEY>` and must connect and run to the end.
+- **upload**: the same push at 1.5 times the output (4700 kbps with the audio) for 20 s must keep ffmpeg at speed 1.0x; under it, it prints the kbps it reached against the 3128 kbps the output needs.
+
+Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure). The key never shows in what they print (`live2/***`).
+
+## Home trial: WSL2 on Windows
+
+A first trial on air from Dilo's Windows PC, before paying for the VM: the same services, user, secrets file, journald limits and production mode, in the WSL2 Ubuntu 24.04 that runs on the PC. `create-vm.sh` and `tunnel.sh` are not used: there is no cloud firewall and no SSH to open, and the admin opens the control center from the same PC. The VM stays the reference: everything else in this README applies to it.
+
+What the PC adds is its own ways to go off air: Windows sleeping or restarting for an update, WSL shutting the distro down when no terminal is open, and the home upload. The steps below cover each, and `verify.sh home` checks them before going live.
+
+1. **systemd in WSL.** In Ubuntu, `sudo nano /etc/wsl.conf` and add:
+
+   ```ini
+   [boot]
+   systemd=true
+   ```
+
+   Then, in Windows PowerShell, `wsl.exe --shutdown`, and open Ubuntu again. `provision.sh --home` stops with this same hint when systemd is not running.
+
+2. **WSL never stops when idle.** In Windows, `notepad $env:USERPROFILE\.wslconfig`:
+
+   ```ini
+   [wsl2]
+   vmIdleTimeout=-1
+   ```
+
+   Then `wsl.exe --shutdown` again. Keep WSL's default NAT networking: no `networkingMode=mirrored`, no port opened to the LAN. The services listen on `127.0.0.1` only, and WSL's localhost forwarding lets the Windows browser reach the control center at `http://localhost:8083`.
+
+3. **The distro kept running from logon.** Windows Task Scheduler > Create Task: "Run only when user is logged on", trigger "At log on", action `wsl.exe` with the arguments `-d Ubuntu-24.04 --exec /bin/sleep infinity`, and under Settings uncheck "Stop the task if it runs longer than". After a Windows restart it brings WSL back, and systemd starts the `fm-*` services. Enable the automatic sign-in for the account, or the task waits for a logon.
+
+4. **Windows never sleeps.** In PowerShell as administrator:
+
+   ```powershell
+   powercfg /change standby-timeout-ac 0
+   powercfg /change hibernate-timeout-ac 0
+   ```
+
+   And in Settings > Windows Update > Advanced options > Active hours, set the hours the trial runs, so an update does not restart the PC in the middle of it; keep the PC on AC power.
+
+5. **Provision.** In Ubuntu:
+
+   ```sh
+   git clone https://github.com/DiluxOne/diluxone-fm ~/diluxone-fm
+   sudo bash ~/diluxone-fm/infra/provision.sh --home          # main
+   sudo bash ~/diluxone-fm/infra/provision.sh --home <ref>    # a branch, tag or commit
+   ```
+
+   It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
+
+6. **The secrets**, by hand as in "Going live on YouTube", steps 1 and 2: `sudo nano /etc/diluxone/secrets.env`, with `ANTHROPIC_API_KEY` (an API key: production never takes the subscription), `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`, plus one more line:
+
+   - `YT_TEST_STREAM_KEY`: in YouTube Studio > Go live > Stream, a second reusable key (`fm-test`) that no live event uses. `verify.sh home` pushes its test pattern there, never to the live's key.
+
+   Leave `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD` empty: there is no tunnel. A Windows administrator can read the WSL disk, and so this file: an accepted risk on one's own PC.
+
+7. **Check it** before going live, with `fm-stream` stopped (the measure would count its own 3 Mbps):
+
+   ```sh
+   sudo systemctl stop fm-stream
+   sudo bash /opt/diluxone/fm/infra/verify.sh home
+   ```
+
+   Every line says `ok:`; a `FAIL:` names what to fix (`.wslconfig`, `powercfg`, the test key, or an upload under 4700 kbps, the output's 3128 kbps with a margin).
+
+8. **On air.** `sudo systemctl restart fm-round fm-stream`, then the acceptance checks of "Going live on YouTube", step 4.
+
+9. **Into the control center.** In production the control center lets nobody in without a Cloudflare Access token, except through the emergency door, which closes by itself within 4 hours, is recorded as a `high` `local_door_open` event and shows on Inicio. To open it for a session:
+
+   ```sh
+   sudo mkdir -p /run/systemd/system/fm-round.service.d
+   printf '[Service]\nEnvironment=FM_ALLOW_LOCAL_UNTIL=%s\n' "$(date -Iseconds -d '+3 hours 55 minutes')" | sudo tee /run/systemd/system/fm-round.service.d/door.conf
+   sudo systemctl daemon-reload && sudo systemctl restart fm-round
+   ```
+
+   Then open `http://localhost:8083` in the Windows browser. Restarting `fm-round` does not stop `fm-stream`. The drop-in is under `/run`, so it is gone at the next WSL start; to close the door before its time, `sudo rm /run/systemd/system/fm-round.service.d/door.conf`, `daemon-reload` and restart `fm-round` again. Run the same commands to open it for another session.
+
+10. **Stopping for good.** `sudo systemctl disable --now fm-round fm-stream fm-browser fm-scene fm-audio fm-xvfb`, then disable the scheduled task of step 3. The VM, when it comes, is provisioned from scratch with `create-vm.sh` and `provision.sh`, without `--home`.
 
 ## tunnel.sh: reaching the control center
 
