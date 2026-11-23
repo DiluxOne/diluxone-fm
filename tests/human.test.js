@@ -265,3 +265,32 @@ test("two greetings from the same stream never wave in sync", () => {
     assert.notEqual(FM.human.gestureAt(a, at).swing, FM.human.gestureAt(b, at).swing, "same swing at the same instant");
   }
 });
+
+test("greetings vary: a wave, a raised hand or a nod, each drawn differently", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  const rnd = seeded(21);
+  const kinds = new Map();
+  for (let i = 0; i < 200; i++) {
+    const g = FM.human.greeting(rnd, i * 5);
+    kinds.set(g.kind, (kinds.get(g.kind) || 0) + 1);
+  }
+  assert.ok(kinds.size > 1, "more than one kind of gesture");
+  for (const k of ["wave", "raise", "nod"]) assert.ok(kinds.get(k) > 0, `never a ${k}`);
+  assert.ok(kinds.get("wave") > kinds.get("raise") && kinds.get("raise") > kinds.get("nod"), JSON.stringify([...kinds]));
+  // A raised hand is held still; a wave swings; a nod leaves the arm down.
+  const p = person(FM);
+  const hand = (kind, time) => {
+    const gesture = { kind, start: 0, duration: 3, speed: 9, phase: 0 };
+    return p.arms({ heading: 0.4, wave: 1, gesture, time }).find((c) => c.side === 1);
+  };
+  const spread = (kind) => {
+    const ys = [0.6, 0.8, 1, 1.2, 1.4].map((time) => hand(kind, time).W[1]);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  assert.ok(spread("wave") > 0.02 * p.look.H, "a wave swings");
+  assert.ok(spread("raise") < 1e-9, "a raised hand holds still");
+  assert.ok(hand("raise", 1).W[2] > hand("raise", 1).S[2], "a raised hand is up");
+  assert.ok(hand("nod", 1).W[2] < hand("nod", 1).S[2], "a nod leaves the arm down");
+});
