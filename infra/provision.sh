@@ -3,6 +3,10 @@
 # /etc/diluxone/secrets.env, the repo and the fm-* services. Runs on the VM as root:
 #   ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh            (main)
 #   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
+# Or on the home target, WSL2 Ubuntu with systemd (infra/README.md, "Home trial: WSL2 on Windows"):
+#   sudo bash infra/provision.sh --home [ref]
+# --home only checks first that systemd is PID 1 and skips the AppArmor profile (WSL2's kernel has no AppArmor);
+# everything else is the VM's, call for call.
 # Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
 # runs the api engine (docs/security/audit-2026-10.md, F-16).
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
@@ -12,6 +16,11 @@ set -euo pipefail
 main() {
   R="${FM_PROVISION_ROOT:-}"
   R="${R%/}"
+  HOME_TARGET=0
+  if [[ "${1:-}" == --home ]]; then
+    HOME_TARGET=1
+    shift
+  fi
   REF="${1:-main}"
   REPO_URL=https://github.com/DiluxOne/diluxone-fm
   APP=/opt/diluxone/fm
@@ -27,6 +36,9 @@ main() {
 
   [[ -n "$R" || "$EUID" -eq 0 ]] || fail "run it as root (sudo bash -s < infra/provision.sh)"
   [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || fail "not a git ref: $REF"
+  if [[ "$HOME_TARGET" == 1 && ! -d "$R/run/systemd/system" ]]; then
+    fail "systemd is not running as PID 1: add \"[boot]\" and \"systemd=true\" to /etc/wsl.conf, run \"wsl.exe --shutdown\" in Windows, open Ubuntu again and run this again"
+  fi
 
   journald
   packages
@@ -229,6 +241,8 @@ chromium() {
     ln -sfn "$target" "$R/opt/diluxone/bin/chromium"
     changed "/opt/diluxone/bin/chromium: -> $target"
   fi
+  # WSL2's kernel ships without AppArmor, so the home target has no profile to load.
+  [[ "$HOME_TARGET" == 1 ]] && return
   install_text "$(printf '%s\n' \
     'abi <abi/4.0>,' \
     'include <tunables/global>' \
