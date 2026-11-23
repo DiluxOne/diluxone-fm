@@ -97,3 +97,32 @@ test("C2: no YouTube options unless all three credentials are set", () => {
   assert.equal(fromEnv({ YT_CLIENT_ID: "id", YT_CLIENT_SECRET: "secret" }), null);
   assert.equal(fromEnv({ YT_CLIENT_ID: "id", YT_REFRESH_TOKEN: "refresh", YT_CLIENT_SECRET: "" }), null);
 });
+
+test("C3: the FM_YOUTUBE_* overrides still point the client at the fake YouTube", () => {
+  const options = fromEnv({
+    YT_CLIENT_ID: "id",
+    YT_CLIENT_SECRET: "secret",
+    YT_REFRESH_TOKEN: "refresh",
+    FM_YOUTUBE_API_BASE: "http://127.0.0.1:4100/youtube/v3",
+    FM_YOUTUBE_TOKEN_URL: "http://127.0.0.1:4100/token",
+    FM_YOUTUBE_GRPC_TARGET: "127.0.0.1:4101",
+    FM_YOUTUBE_GRPC_INSECURE: "1",
+    FM_YOUTUBE_TRANSPORT: "list",
+    YT_QUOTA_PER_DAY: "50000",
+  });
+  assert.ok(options);
+  const resolved = youtube.resolveYouTubeOptions(options);
+  assert.equal(resolved.apiBase, "http://127.0.0.1:4100/youtube/v3");
+  assert.equal(resolved.tokenUrl, "http://127.0.0.1:4100/token");
+  assert.equal(resolved.grpcTarget, "127.0.0.1:4101");
+  assert.equal(resolved.grpcInsecure, true);
+  assert.equal(resolved.transport, "list");
+  assert.equal(resolved.quotaPerDay, 50_000);
+});
+
+test("C3: plaintext gRPC only for exactly FM_YOUTUBE_GRPC_INSECURE=1", () => {
+  for (const value of ["true", "yes", "0", ""]) {
+    const options = fromEnv({ YT_CLIENT_ID: "id", YT_CLIENT_SECRET: "secret", YT_REFRESH_TOKEN: "refresh", FM_YOUTUBE_GRPC_INSECURE: value });
+    assert.equal(youtube.resolveYouTubeOptions(options!).grpcInsecure, false, value);
+  }
+});
