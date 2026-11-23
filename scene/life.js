@@ -410,9 +410,9 @@
         // The umbrella's pole and the piles can be passed close, and once beside them they hold nobody.
         const need = r + o.r + (o.static ? STATIC_GAP : 0.2);
         const headOn = o.walker && o.dir === -e.dir;
-        if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need) keep = e.swerve;
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
+        if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need && ahead <= reach) keep = e.swerve;
         if (ahead <= (o.static ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
@@ -452,7 +452,8 @@
         slow = Math.min(slow, k);
       }
       e.swerve = chosen || keep;
-      if (shiftZ === null && e.swerve) shiftZ = e.swerve.Z; // beside them: stay in that lane until past
+      // A free lane wins over the fallback's drift round someone else; beside them, stay in it until past.
+      if (chosen || (shiftZ === null && keep)) shiftZ = e.swerve.Z;
       if (e.detour) shiftZ = e.detour.Z;
       e.heldBy = heldBy;
       e.heldWhat = what;
@@ -508,8 +509,21 @@
       // are free to.
       let other = e.heldWhat && entities.find((o) => o.id === e.heldWhat.id);
       if (other && other.leashed) other = other.owner; // a dog on the leash goes where its person goes
-      if (other && other.free && other.dir === -e.dir && (other.want || 0) > 0 && !(t - other.turnedAt < GIVE_UP_MS)) turnBack(other, t);
+      const canTurn = (o) => o && o.free && (o.want || 0) > 0 && !(t - o.turnedAt < GIVE_UP_MS);
+      if (canTurn(other) && other.dir === -e.dir) turnBack(other, t);
+      else if (e.heldBy === "static" || !other) {
+        // Held by the pole or the piles with its way round taken: the nearest free walker boxing it in leaves.
+        const near = entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, e) < 1.5).sort((a, b) => ground(a, e) - ground(b, e))[0];
+        if (near) turnBack(near, t);
+      }
       return false;
+    }
+
+    // Distance on the ground between two bodies, in meters.
+    function ground(a, b) {
+      const p = FM.space.toGround(a.x, a.y);
+      const q = FM.space.toGround(b.x, b.y);
+      return Math.hypot(p.X - q.X, p.Z - q.Z);
     }
 
     function giveUpAfter(e) {
