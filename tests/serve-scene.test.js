@@ -107,6 +107,7 @@ test("publicWsOrigin accepts only a bare wss:// origin (C1)", () => {
   assert.equal(publicWsOrigin("wss://home.tail1234.ts.net:8445"), "wss://home.tail1234.ts.net:8445");
   assert.equal(publicWsOrigin("wss://home.tail1234.ts.net"), "wss://home.tail1234.ts.net");
   assert.equal(publicWsOrigin("WSS://Home.Tail1234.ts.net:8445"), "wss://home.tail1234.ts.net:8445");
+  assert.equal(publicWsOrigin("wss://home.tail1234.ts.net:443"), "wss://home.tail1234.ts.net:443");
   for (const bad of [undefined, "", "ws://home.ts.net:8445", "https://home.ts.net", "wss://home.ts.net:8445/", "wss://home.ts.net/x", "wss://home.ts.net?a=1", "wss://u:p@home.ts.net", "wss://home.ts.net:8445 *", "wss://home.ts.net;", "wss://'self'", "wss://home.ts.net:99999", "wss://*.ts.net", " wss://home.ts.net"]) {
     assert.equal(publicWsOrigin(bad), null, String(bad));
   }

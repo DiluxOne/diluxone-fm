@@ -35,18 +35,15 @@ function fileFor(reqUrl) {
 // (a path, a query, credentials, a space, a `;`, a wildcard) gets through.
 function publicWsOrigin(value) {
   if (typeof value !== "string" || !/^wss:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(value)) return null;
-  let url;
   try {
-    url = new URL(value);
+    new URL(value); // a port over 65535 or a malformed host throws
   } catch {
     return null;
   }
-  const origin = `wss://${url.host}`;
-  return origin === value.toLowerCase() ? origin : null;
+  return value.toLowerCase();
 }
 
 const PUBLIC_WS = process.env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(process.env.FM_SCENE_PUBLIC_WS) : null;
-if (process.env.FM_SCENE_PUBLIC_WS && !PUBLIC_WS) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, the scene connects only on 127.0.0.1 or localhost");
 
 // Sent on every answer: the scene runs from its own origin only. Tone.js
 // loads its AudioWorklet from a blob: URL, and the control center reaches
@@ -85,5 +82,6 @@ function handle(req, res) {
 module.exports = { handle, publicWsOrigin };
 
 if (require.main === module) {
+  if (process.env.FM_SCENE_PUBLIC_WS && !PUBLIC_WS) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, the scene connects only on 127.0.0.1 or localhost");
   http.createServer(handle).listen(PORT, HOST, () => console.log(`scene on http://${HOST}:${PORT}`));
 }
