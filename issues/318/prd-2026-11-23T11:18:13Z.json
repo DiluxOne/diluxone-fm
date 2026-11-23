@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 318,
+  "prd_sha256": "c78bcd9f0ecc98a9f6bdf9b2e30e4c84d50e26f8b6ee07b5ee9263677e51c74d",
+  "prd": "### Problem\n\nThe bottom strip cuts its messages: the AI disclosure \"Esta m\u00fasica es creada con inteligencia artificial en tiempo real\" shows as \"\u2026en tiempo rea\u2026\". Seen by the maintainer on the live scene. The cause is in `scene/styles.css`: `.strip` has `max-width: 780px` and `white-space: nowrap` at 20px, and `#strip-text` has `text-overflow: ellipsis`. The AI disclosure is required on screen (AGENTS.md), so it must always be read whole; custom messages edited in Administraci\u00f3n > Mensajes en pantalla can be longer too.\n\n### Scope\n\n- The strip shows every message whole: a wider strip (still in the bottom-left corner, never reaching the middle of the screen nor over Estelita) and, for a text that still does not fit, a wrap to a second line, never an ellipsis.\n- The default messages (AI disclosure, help tips, nap note) fit on one line at 1280\u00d7720.\n- The text limit of a custom message in Administraci\u00f3n > Mensajes en pantalla matches what the strip can show in two lines, and the form says so.\n- An E2E check at 1280\u00d7720 that every default message and a custom message at the maximum length render with no truncation (the text's scroll width does not exceed its box).\n\n### Out of scope\n\n- The messages' wording, how often they show and how long.\n- The rest of the overlay.\n\n### Acceptance criteria\n\n- C1: Given the AI disclosure, when the strip shows it at 1280\u00d7720, then the whole sentence is visible on one line with no ellipsis.\n- C2: Given a custom message at the maximum length the admin form allows, when it shows, then it is fully visible in at most two lines.\n- C3: Given any strip message, when it shows, then the strip stays in the bottom-left corner and does not cross the screen's horizontal middle.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T11:18:13Z",
+  "policy": "DiluxOne/.github@c3324bfc70011f76918469cdd350d384c7679e78",
+  "how": "own-bug"
+}
