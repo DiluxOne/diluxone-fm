@@ -301,3 +301,29 @@ test("a chair on the sand is drawn whole at every opening, never faded in", () =
     assert.equal(p.arms({ heading: 0.4, ...o }).find((c) => c.side === -1).holds, null);
   }
 });
+
+test("on leaving, the chair is folded, picked up and carried, and only then do they walk", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  assert.equal(typeof FM.human.chairPose, "function", "FM.human.chairPose");
+  const chair = { settleAt: 0, standAt: 60000 };
+  const states = [];
+  let last = null;
+  let closed = null;
+  for (let t = chair.standAt - 500; t < chair.standAt + 4000; t += 1000 / 30) {
+    const pose = FM.human.chairPose(chair, t);
+    if (states[states.length - 1] !== pose.state) states.push(pose.state);
+    if (last) {
+      assert.ok(pose.open <= last.open, `t=${Math.round(t - chair.standAt)} ms: open ${last.open} → ${pose.open}`);
+      assert.ok(last.open - pose.open <= 0.1, `t=${Math.round(t - chair.standAt)} ms: open drops ${last.open.toFixed(2)} → ${pose.open.toFixed(2)}`);
+    }
+    if (pose.open === 0 && closed === null) closed = t;
+    assert.equal(pose.canWalk, pose.state === "carried", `t=${Math.round(t - chair.standAt)} ms: canWalk in ${pose.state}`);
+    if (t >= chair.standAt) assert.equal(pose.canSit, false);
+    assert.equal(pose.onSand, !pose.inHand);
+    last = pose;
+  }
+  assert.deepEqual(states, ["open", "folding", "picking", "carried"]);
+  assert.ok(closed - chair.standAt >= 1000, `folded over ${Math.round(closed - chair.standAt)} ms`);
+  assert.equal(last.inHand, true);
+  assert.equal(last.open, 0);
+});

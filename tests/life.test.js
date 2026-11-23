@@ -641,3 +641,38 @@ test("on arriving, the chair visitor opens the chair over more than a second and
   assert.equal(FM.human.chairPose(p.chair, t).state, "open");
   assert.equal(p.vx, 0, "they stay at their spot");
 });
+
+test("on leaving, the chair visitor stands, folds the chair and walks away with it, leaving nothing on the sand", () => {
+  const { life, p, frame } = chairBeach(3, 640);
+  let t = FRAME;
+  for (; t < 60000 && !(p.sit > 0.95); t += FRAME) frame(t);
+  assert.ok(p.sit > 0.95, "they sat on the open chair");
+  p.sitUntil = t + 1000;
+  const xSeated = p.x;
+  let prev = 1;
+  let folded = null;
+  let walkedWithIt = 0;
+  let gone = false;
+  for (const end = t + 120000; t < end; t += FRAME) {
+    const drawn = frame(t);
+    if (!life.entities.includes(p)) {
+      gone = true;
+      break;
+    }
+    assert.ok(drawn, `t=${Math.round(t)}: the chair is drawn with them`);
+    const open = drawn.inHand ? 0 : drawn.open;
+    assert.ok(prev - open <= 0.1 && open <= prev, `t=${Math.round(t)}: chair open ${prev.toFixed(2)} → ${open.toFixed(2)}`);
+    if (open < 1) assert.ok(p.sit < 0.05, `t=${Math.round(t)}: folding the chair while still sitting (${p.sit.toFixed(2)})`);
+    if (!drawn.inHand) assert.ok(Math.abs(p.x - xSeated) < 1, `t=${Math.round(t)}: the chair on the sand is left ${Math.round(Math.abs(p.x - xSeated))} px behind`);
+    if (open === 0 && folded === null && t > p.sitUntil) folded = t;
+    if (Math.abs(p.x - xSeated) > 1) {
+      assert.equal(drawn.inHand, true, `t=${Math.round(t)}: walking away without the chair in hand`);
+      walkedWithIt++;
+    }
+    prev = open;
+  }
+  assert.ok(folded !== null, "the chair folded");
+  assert.ok(walkedWithIt > 100, `frames walking away with it: ${walkedWithIt}`);
+  assert.ok(gone, "they left the beach");
+  assert.ok(!life.entities.some((e) => e.kind === "chair" || e.prop === "chair" || e.chair), "nothing of the chair is left");
+});

@@ -743,14 +743,21 @@
         }
       }
       const seated = Boolean(p.sitUntil) && t < p.sitUntil;
-      // The beach chair (#309): set on the sand and opened before they sit. Someone placed already seated
-      // (no chair record) has it open.
+      // The beach chair (#309): set on the sand once they stand still and opened before they sit; on leaving,
+      // they stand up, fold it and pick it up before they walk on with it. Someone placed already seated (no
+      // chair record) has it open.
       if (p.prop === "chair" && !p.chair && p.sit > 0.5) p.chair = { settleAt: -Infinity, standAt: null };
-      const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
+      if (p.chair && p.chair.settleAt === null && p.vx === 0) p.chair.settleAt = t;
+      let chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
       if (seated) speed = 0;
-      if (seated && p.chair && p.chair.settleAt === null && p.vx === 0) p.chair.settleAt = t;
       p.sit = lerp(p.sit, seated && (!chair || chair.canSit) ? 1 : 0, 1 - Math.exp(-dt * 1.5));
-      if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
+      if (p.sitUntil && !seated && p.chair) {
+        if (p.chair.standAt === null && chair.state === "open" && p.sit < 0.05) p.chair.standAt = t;
+        chair = FM.human.chairPose(p.chair, t);
+        if (p.chair.standAt !== null && chair.canWalk) p.chair = null; // back in the hand: off they go
+        else speed = 0;
+      }
+      if (p.sitUntil && !seated && !p.chair) p.sitAt = null;
 
       p.want = speed; // a walker while above 0
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
