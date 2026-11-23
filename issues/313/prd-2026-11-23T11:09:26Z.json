@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 313,
+  "prd_sha256": "aed60950455037c0d047598bc9ef0db77e4b76c9bbb7eb76c3a3136919dedab1",
+  "prd": "### Problem\n\nWhen two people (or a person and something on the sand) are about to collide, they now stop, which avoids the overlap but looks stiff. Seen by the maintainer on the live scene. A walker or runner would rather swerve: move to a lane nearer the water or farther up the beach (the depth planes the scene already has) and go around. The movement and collision handling is in `scene/life.js`.\n\n### Scope\n\n- When a walker or runner would collide ahead, they first try to change depth: a gradual move to a nearer or farther lane that is free, interpolated, while they keep walking, and back to their lane once past.\n- Stopping stays only as the fallback when no lane is free.\n- Changing depth also changes their drawn scale and draw order consistently, without popping.\n- Respect the water (no swerving into the swash) and the dunes (no swerving out of the beach).\n- A unit test with two walkers on a head-on course: one changes lane before they meet, neither stops, and they never overlap; and one with every lane blocked, where the fallback stop happens.\n\n### Out of scope\n\n- Estelita's movement.\n- New kinds of people or obstacles.\n\n### Acceptance criteria\n\n- C1: Given two walkers on a collision course with a free lane nearby, when they approach, then at least one changes lane gradually and neither stops.\n- C2: Given a walker swerving, when they change lane, then their depth, scale and draw order change smoothly with no jump in one frame.\n- C3: Given every nearby lane blocked, when a collision is ahead, then the walker stops as today.\n- C4: Given a swerve, when the free lane is in the swash or beyond the dunes, then it is not used.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T11:09:26Z",
+  "policy": "DiluxOne/.github@c3324bfc70011f76918469cdd350d384c7679e78",
+  "how": "own-bug"
+}
