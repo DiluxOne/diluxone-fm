@@ -247,3 +247,31 @@ test("provision.sh --home installs the same fm-round unit, FM_MODE=production an
   assert.match(secrets, /^ANTHROPIC_API_KEY=$/m);
   assert.doesNotMatch(secrets, /CLAUDE_CODE_OAUTH_TOKEN/);
 });
+
+test("provision.sh without --home makes the VM's calls (apparmor_parser included) and refuses a ref starting with '-' as before (C4)", (t) => {
+  const vm = box(t);
+  const r = vm.run("provision.sh");
+  assert.equal(r.status, 0, r.stderr);
+  const calls = vm.calls();
+  assert.ok(calls.some((c) => c.startsWith("apparmor_parser -r ")), "the AppArmor profile is loaded on the VM");
+  assert.match(fs.readFileSync(path.join(vm.root, "etc/apparmor.d/diluxone-chromium"), "utf8"), /^profile diluxone-chromium /m);
+  // The VM does not depend on the WSL check: with no /run/systemd/system under the root it still goes through.
+  const bare = box(t);
+  fs.rmSync(path.join(bare.root, "run"), { recursive: true, force: true });
+  assert.equal(bare.run("provision.sh").status, 0);
+  // Its calls are the home target's, call for call, plus the AppArmor profile only.
+  const home = box(t);
+  assert.equal(home.run("provision.sh", ["--home"]).status, 0);
+  const strip = (list: string[], root: string) => list.map((c) => c.split(root).join("<root>").replace(/\/tmp\/tmp\.\w+/g, "<tmp>"));
+  assert.deepEqual(
+    strip(calls, vm.root).filter((c) => !/apparmor/.test(c)),
+    strip(home.calls(), home.root),
+  );
+  // A ref is still checked, and --home is only a flag in the first place.
+  for (const ref of ["--upload-pack=x", "-x", "main;rm"]) {
+    const bad = vm.run("provision.sh", [ref]);
+    assert.notEqual(bad.status, 0, ref);
+    assert.match(bad.stderr, /not a git ref/, ref);
+  }
+  assert.match(vm.run("provision.sh", ["main", "--home"]).stdout, /\nchanged: 0\n$/, "--home after the ref is not read");
+});
