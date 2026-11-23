@@ -44,7 +44,7 @@ test("emulated chat → round → the scene changes and the reply shows in the c
   await expect(stage()).toHaveAttribute("data-round", "1");
   const history = (await stack.hello()).history;
   const reply = history.find((m: any) => m.bot);
-  expect(reply?.text).toBe(report.decision.chat_reply);
+  expect(reply?.text).toBe(`🤖 DiluxOne FM (IA): ${report.decision.chat_reply}`);
   // Laboratorio's chat shows the viewer messages and the bot's answer.
   await expect(page.locator("#lab-chat")).toContainText("que estelita persiga la espuma");
   await expect(page.locator("#lab-chat")).toContainText(report.decision.chat_reply);
