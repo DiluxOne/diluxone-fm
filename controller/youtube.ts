@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
-import { BOT_NAME, REPLY_MAX, type ChatMessage, type ChatSink, type ChatSource, withBotPrefix } from "./chat.ts";
+import { BOT_NAME, REPLY_MAX, type ChatMessage, type ChatSink, type ChatSource, hasBotPrefix, withBotPrefix } from "./chat.ts";
 import { REPLIES_PER_DAY } from "./reply.ts";
 
 export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 } as const;
@@ -463,15 +463,18 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #deliver(item: any, chat: { botChannel: string }) {
     const s = item?.snippet || {};
     const author = item?.authorDetails || {};
-    if (author.channelId && author.channelId === chat.botChannel) return; // its own replies
     if (!TEXT_TYPES.has(s.type)) return;
     const text = s.textMessageDetails?.messageText ?? s.superChatDetails?.userComment ?? s.displayMessage;
     if (typeof text !== "string" || !text.trim()) return;
+    // The radio's own channel: a line with the prefix is the bot's echo and is dropped; one without is the owner
+    // typing, listed in the control center but never passed on, so it never votes, reaches the brain or the screen.
+    const own = Boolean(author.channelId) && author.channelId === chat.botChannel;
+    if (own && hasBotPrefix(text)) return;
     const at = Date.parse(s.publishedAt) || this.#o.now();
     const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
     this.emit("message", message);
-    this.#onMessage?.(message);
+    if (!own) this.#onMessage?.(message);
   }
 
   async #accessToken(force = false): Promise<string> {

@@ -87,6 +87,27 @@ test("reads new messages in order across pages, skipping the backlog and its own
   await fake.close();
 });
 
+test("the owner's own lines reach the control center but never the vote; the bot's echoes are dropped (C3)", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
+  const { chat, got } = await connect(fake);
+  try {
+    const shown: ChatMessage[] = [];
+    chat.on("message", (m) => shown.push(m));
+    fake.injectOwner("Pablo Ariel Di Loreto", "Buenas, arrancamos");
+    fake.injectOwner("Pablo Ariel Di Loreto", `${BOT_PREFIX}Ganaron las olas.`);
+    fake.inject("@viewer1", "más olas");
+    await until(() => got.length >= 1 && shown.length >= 1);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(got.map((m) => m.text), ["más olas"], "only viewers reach onMessage");
+    assert.deepEqual(shown.map((m) => m.text), ["Buenas, arrancamos", "más olas"], "the prefixed echo is dropped");
+    assert.equal(shown[0].channel, chat.botChannel);
+    assert.equal(shown[0].author, "Pablo Ariel Di Loreto");
+  } finally {
+    chat.stop();
+    await fake.close();
+  }
+});
+
 test("every reply posted to YouTube starts with the bot's prefix, and so does the reply event", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
   const { chat } = await connect(fake);
