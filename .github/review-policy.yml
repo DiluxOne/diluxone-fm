@@ -56,3 +56,17 @@ repro:
         tests/*.test.mts do: never the network, the YouTube API, a brain engine or a credential (the run
         has none). One or two `test(...)` named after the expectation; an `assert` failure is the verdict,
         any other exception is no verdict.
+
+# The "Test first" check (DiluxOne/.github, rules/test-first.md and
+# scripts/test-first.py): a fix or a feature here carries a node:test test
+# under tests/ that fails at the base and passes at the head, run by the
+# `node` way above, exactly as a reproduction runs. The way carries its own
+# setup. The helpers, fixtures and the fake YouTube server are never a test.
+# The Playwright specs in e2e/ need a way of their own (node --test cannot
+# run them), so they are not declared yet. Read from the base commit.
+test-first:
+  setup: []
+  tests:
+    - paths: ["tests/**/*.test.*"]
+      way: node
+  not-tests: ["tests/helpers/**", "tests/fixtures/**", "tests/fake-youtube/**"]
