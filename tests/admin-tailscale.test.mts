@@ -3,7 +3,9 @@
 // only from a loopback peer with no sign of Cloudflare, and only for a login in FM_TS_ALLOWED_LOGINS.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import http from "node:http";
+import path from "node:path";
 import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
@@ -144,4 +146,38 @@ test("C2: Tailscale mode: the emergency door still opens on loopback without the
   assert.equal(viaCf.answer.status, 403);
   const remote = fakeRequest("192.168.1.20", {});
   assert.equal(await guard.check(remote.req, remote.res), null);
+});
+
+test("C3: a bad identity configuration refuses the start, and production without a guard still does", async () => {
+  assert.deepEqual(adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: " Dilo@Example.com , pablo@github,,dilo@example.com " }), {
+    kind: "tailscale",
+    allowedLogins: ["dilo@example.com", "pablo@github"],
+  });
+  assert.throws(() => adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailscale" }), /FM_TS_ALLOWED_LOGINS/);
+  assert.throws(() => adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: " , " }), /FM_TS_ALLOWED_LOGINS/);
+  const logins = { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "dilo@example.com" };
+  assert.throws(() => adminIdentityFromEnv({ ...logins, FM_CF_ACCESS_TEAM_DOMAIN: "diluxone.cloudflareaccess.com" }), /one identity source/);
+  assert.throws(() => adminIdentityFromEnv({ ...logins, FM_CF_ACCESS_AUD: "a1b2" }), /one identity source/);
+  assert.throws(() => adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "tailnet" }), /cloudflare or tailscale/);
+
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
+  try {
+    assert.throws(() => startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage }), /admin guard/);
+  } finally {
+    controller.close();
+  }
+});
+
+test("C3: npm run control exits before it listens when the identity source is misconfigured", () => {
+  const control = spawnSync(process.execPath, [path.join(import.meta.dirname, "../controller/control.ts")], {
+    env: { PATH: process.env.PATH, FM_MODE: "production", FM_ADMIN_IDENTITY: "tailscale", FM_DATA_DIR: "/nonexistent-diluxone" },
+    encoding: "utf8",
+    timeout: 15000,
+  });
+  assert.notEqual(control.status, 0);
+  assert.match(control.stderr, /FM_TS_ALLOWED_LOGINS/);
+  assert.doesNotMatch(control.stdout, /control center \(production\) on/);
 });
