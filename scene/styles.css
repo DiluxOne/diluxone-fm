@@ -184,7 +184,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 108px;
+  top: 128px; /* under "radio con IA" */
   width: 38px;
   height: 38px;
   display: grid;

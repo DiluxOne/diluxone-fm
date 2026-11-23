@@ -88,3 +88,51 @@ async function expectFloors() {
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
 });
+
+test("with the bigger text, the weather and the vote showing, no overlay elements overlap or cross the middle (C2)", async () => {
+  // Given the bigger text.
+  await expectFloors();
+  const boxes = await scene.evaluate(() => {
+    // The development-only mute button is hidden on air; show it while measuring, so the check holds whenever it shows.
+    const mute = document.getElementById("mute")!;
+    const muteHidden = mute.hidden;
+    mute.hidden = false;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const pick: Array<[string, string, "left" | "right" | null]> = [
+      ["logo", ".logo", "left"],
+      ["ai-note", ".ai-note", "left"],
+      ["live", ".live", "right"],
+      ["weather", "#weather-line", "right"],
+      ["vote", "#vote", "left"],
+      ["mute", "#mute", "left"],
+      ["strip", "#strip.on", null],
+    ];
+    const out: Array<{ name: string; side: "left" | "right" | null; x: number; y: number; w: number; h: number }> = [];
+    for (const [name, selector, side] of pick) {
+      const node = document.querySelector(selector) as HTMLElement | null;
+      if (!node || node.hidden || node.offsetParent === null) continue;
+      const r = node.getBoundingClientRect();
+      out.push({ name, side, x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale });
+    }
+    mute.hidden = muteHidden;
+    return out;
+  });
+  const names = boxes.map((b) => b.name);
+  for (const required of ["logo", "ai-note", "live", "weather", "vote", "mute"]) expect(names).toContain(required);
+
+  for (const b of boxes) {
+    if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
+    if (b.side === "right") expect(b.x, `${b.name} stays right of the middle`).toBeGreaterThanOrEqual(640);
+    expect(b.x, `${b.name} inside the screen`).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.h, `${b.name} inside the screen`).toBeLessThanOrEqual(720);
+  }
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
+    }
+  }
+});
