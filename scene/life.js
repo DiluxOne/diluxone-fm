@@ -700,10 +700,12 @@
 
     // A greeting acted out as short gestures (FM.human.greeting): key names what they greet for right now (null
     // when they are not greeting). A new key starts a new gesture (after the one still going, if any); with again,
-    // a long wait brings another one after a 4–8 s pause, never a continuous waving. Returns the wave target.
+    // a long wait brings another one after a 4–8 s pause, never a continuous waving. Returns the arm's wave target
+    // (0 for a nod, which only moves the head).
     function greetWave(p, t, key, again) {
       const now = t / 1000;
-      const rnd = gestureRandom(p, t);
+      let stream = null;
+      const rnd = () => (stream = stream || gestureRandom(p, t))();
       if (key !== (p.greetKey || null)) {
         p.greetKey = key;
         p.regreetAt = null;
@@ -713,6 +715,7 @@
         }
       }
       if (p.gesture && now >= p.gesture.start + p.gesture.duration) {
+        p.lastGesture = p.gesture; // the arm still coming down keeps its own swing
         p.gesture = null;
         if (key && again) p.regreetAt = now + 4 + rnd() * 4;
       }
@@ -720,7 +723,7 @@
         p.gesture = FM.human.greeting(rnd, now);
         p.regreetAt = null;
       }
-      return key && p.gesture ? FM.human.gestureAt(p.gesture, now).amount : 0;
+      return key && p.gesture && p.gesture.kind !== "nod" ? FM.human.gestureAt(p.gesture, now).amount : 0;
     }
 
     function updatePerson(p, dt, t, env, dogInfo) {
@@ -1566,7 +1569,7 @@
         ctx.fill();
       }
       p.human.draw(ctx, {
-        heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || null, sit: p.sit, pet: p.pet,
+        heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
         reach: p.touch ? p.touch.local : null,

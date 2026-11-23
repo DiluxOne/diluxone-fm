@@ -630,3 +630,20 @@ test("a group greeting together: their waves are never in sync", () => {
   });
   assert.ok(together >= 2, `at most ${together} people greeting at once`);
 });
+
+test("a nod in a group greeting moves the head only: the arm stays down", () => {
+  let nods = 0;
+  let worst = 0;
+  for (const seed of [5, 8, 13]) {
+    groupGreeting(seed, (FM, life) => {
+      for (const p of life.entities.filter((e) => e.visit)) {
+        const g = p.gesture || p.lastGesture;
+        if (!g || g.kind !== "nod" || p.clap > 0.01) continue;
+        nods++;
+        worst = Math.max(worst, p.wave);
+      }
+    });
+  }
+  assert.ok(nods > 0, "somebody nodded");
+  assert.ok(worst < 0.05, `a nodding arm raised to ${worst.toFixed(2)}`);
+});
