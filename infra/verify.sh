@@ -332,15 +332,15 @@ check_bindings() {
   fi
   MASK+=("$ACCESS")
 
-  # The channel's streams: "<id> TAB <key> TAB <title>" each, the keys compared here and never printed.
+  # The channel's streams: "<id> US <key> US <title>" each, the keys compared here and never printed.
   local streams id key title test_id="" live_id=""
   declare -A stream_title=()
   if ! body="$(api_get "liveStreams?part=id,snippet,cdn&mine=true&maxResults=50")" ||
-    ! streams="$(jq -r '.items[]? | [.id, (.cdn.ingestionInfo.streamName // ""), (.snippet.title // "")] | @tsv' <<<"$body" 2>/dev/null)"; then
+    ! streams="$(jq -r "$FIELDS" --argjson paths '[["id"], ["cdn", "ingestionInfo", "streamName"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
     bad "bindings: could not list the channel's streams: ${API_ERROR:-the answer is not JSON}"
     return
   fi
-  while IFS=$'\t' read -r id key title; do
+  while IFS=$'\x1f' read -r id key title; do
     [[ -n "$id" ]] || continue
     stream_title["$id"]="$title"
     if [[ "$key" == "$test_key" ]]; then test_id="$id"; fi
@@ -355,15 +355,15 @@ check_bindings() {
     return
   fi
 
-  # Every upcoming and active broadcast: "<id> TAB <bound stream id> TAB <title>" each.
+  # Every upcoming and active broadcast: "<id> US <bound stream id> US <title>" each.
   local state broadcasts bound wrong=0 on_live=0
   for state in upcoming active; do
     if ! body="$(api_get "liveBroadcasts?part=id,snippet,contentDetails&broadcastStatus=$state&maxResults=50")" ||
-      ! broadcasts="$(jq -r '.items[]? | [.id, (.contentDetails.boundStreamId // ""), (.snippet.title // "")] | @tsv' <<<"$body" 2>/dev/null)"; then
+      ! broadcasts="$(jq -r "$FIELDS" --argjson paths '[["id"], ["contentDetails", "boundStreamId"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
       bad "bindings: could not list the channel's $state broadcasts: ${API_ERROR:-the answer is not JSON}"
       return
     fi
-    while IFS=$'\t' read -r id bound title; do
+    while IFS=$'\x1f' read -r id bound title; do
       [[ -n "$id" && -n "$bound" ]] || continue
       if [[ "$bound" == "$test_id" ]]; then
         bad "bindings: broadcast \"$title\" ($id) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing"
@@ -384,6 +384,11 @@ check_bindings() {
     ok "bindings: $on_live broadcast(s) bound to YT_STREAM_KEY's stream, none to the test key's"
   fi
 }
+
+# One line per item of an API list: the values at $paths, joined by the unit separator (US, never whitespace, so an
+# empty field stays a field for read), each with its control characters made spaces.
+# shellcheck disable=SC2016 # jq's own variables, not the shell's
+FIELDS='.items[]? as $item | [$paths[] as $path | ($item | getpath($path) // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\u001f")'
 
 # Whether the bindings passed in this run; it runs the check first when it has not run yet.
 bindings_passed() {

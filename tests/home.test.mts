@@ -572,3 +572,41 @@ test("verify.sh bindings fails closed, with no push, when it cannot tell: a cred
   s.setState((st: any) => (st.youtube.streams = st.youtube.streams.filter((x: any) => x.id !== "stream-live")));
   fails(/^FAIL: bindings: YT_STREAM_KEY is not one of the channel's streams/m);
 });
+
+test("verify.sh home fails bindings, with no push, when the radio's broadcast is bound to another stream than YT_STREAM_KEY's, naming it; with every broadcast on YT_STREAM_KEY's stream it passes and the pushes run (C4)", (t) => {
+  const { s, verify } = home(t);
+  s.setState((st: any) => (st.youtube = channel([{ id: "bc-live-7", title: "Radio en vivo", status: "active", boundStreamId: "stream-other" }])));
+  s.reset();
+  const r = verify(["home"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /^FAIL: bindings: the radio's broadcast "Radio en vivo" \(bc-live-7\) is bound to stream "Otra clave", not YT_STREAM_KEY's$/m);
+  assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+  assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push");
+  noSecretOut(s, r);
+
+  // A stream the channel's list does not have is named by its id; each wrong broadcast gets its own line.
+  s.setState((st: any) => (st.youtube = channel([RADIO, { id: "bc-x", title: "Otra", status: "upcoming", boundStreamId: "stream-gone" }, { id: "bc-t", title: "Prueba", status: "active", boundStreamId: "stream-test" }])));
+  const two = verify(["bindings"]);
+  assert.equal(two.status, 1);
+  assert.match(two.stdout, /^FAIL: bindings: the radio's broadcast "Otra" \(bc-x\) is bound to stream "stream-gone", not YT_STREAM_KEY's$/m);
+  assert.match(two.stdout, /^FAIL: bindings: broadcast "Prueba" \(bc-t\) is bound to YT_TEST_STREAM_KEY's stream/m);
+  assert.match(two.stdout, /\nfailed: 2\n$/);
+
+  // Every broadcast on YT_STREAM_KEY's stream (an unbound one does not count): ok, and both pushes go to the test key.
+  s.setState((st: any) => (st.youtube = channel([RADIO, { id: "bc-radio-2", title: "Radio en vivo", status: "active", boundStreamId: "stream-live" }, { id: "bc-draft", title: "Borrador", status: "upcoming" }])));
+  s.reset();
+  const good = verify(["home"]);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /^ok: bindings: 2 broadcast\(s\) bound to YT_STREAM_KEY's stream, none to the test key's$/m);
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg "));
+  assert.equal(pushes.length, 2);
+  for (const push of pushes) assert.ok(push.endsWith(`/live2/${TEST_KEY}`), push);
+  noSecretOut(s, good);
+
+  // No broadcast bound yet (the live event not created): nothing a push could reach, so it passes and says so.
+  s.setState((st: any) => (st.youtube = channel([])));
+  const none = verify(["bindings"]);
+  assert.equal(none.status, 0, none.stdout);
+  assert.match(none.stdout, /^ok: bindings: no broadcast bound yet; none to the test key's$/m);
+});
