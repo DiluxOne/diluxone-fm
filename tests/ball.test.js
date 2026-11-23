@@ -39,28 +39,29 @@ test("a throw starts exactly on the hand, rises, lands on the sand and throws a 
   assert.equal(B.step(ball, ball.dur).state, "ground");
 });
 
-test("carried: exactly on the mouth; the grab and the lift close in on the mouth and the hand", () => {
+test("carried: taken only with the mouth on it, exactly on the mouth; lifted only with the hand on it", () => {
   let ball = { state: "ground", since: 0, X: 1, Z: 6, by: "p1" };
-  ball = B.grab(ball, 0);
-  assert.equal(B.step(ball, B.GRAB_MS - 1).state, "grab");
-  const grabEnd = B.pose(ball, { dog, person, t: B.GRAB_MS });
-  assert.ok(Math.hypot(grabEnd.x - 655, grabEnd.y - 492) < 0.5, "the grab ends on the mouth");
-  ball = B.step(ball, B.GRAB_MS);
-  assert.equal(ball.state, "carried");
+  const lying = B.pose(ball, { dog, person, t: 0 });
+  const over = (x, y) => ({ ...dog, body: { mouth: { x, y } } });
+  assert.equal(B.take(ball, over(lying.x + 12, lying.y), lying, 0), ball, "a mouth 12 px away does not take it");
+  assert.equal(B.take(ball, over(lying.x + B.TOUCH_PX + 0.5, lying.y), lying, 0), ball, "nor just past TOUCH_PX");
+  ball = B.take(ball, over(lying.x + 2, lying.y - 2), lying, 100);
+  assert.equal(ball.state, "carried", "a mouth on it takes it");
   const moved = { ...dog, x: 700, body: { mouth: { x: 757, y: 497 } } };
   const q = B.pose(ball, { dog: moved, person, t: 999 });
   assert.deepEqual([q.x, q.y], [757, 497], "follows her mouth");
   const dropped = B.drop(ball, dog, person, 1000);
   assert.equal(dropped.state, "drop");
-  assert.ok(Math.hypot(B.pose(dropped, { dog, person, t: 1000 }).x - 655, B.pose(dropped, { dog, person, t: 1000 }).y - 492) < 3, "leaves the mouth");
+  const first = B.pose(dropped, { dog, person, t: 1000 });
+  assert.ok(Math.hypot(first.x - 655, first.y - 492) < 0.5, "the drop starts exactly on the mouth");
   const landed = B.step(dropped, 1000 + B.DROP_MS);
   assert.equal(landed.state, "ground");
   const me = space.toGround(person.x, person.y);
   assert.ok(Math.abs(landed.X - me.X) < Math.abs(space.toGround(655, 520).X - me.X), "lands between her and their feet");
-  const lifting = B.lift(landed, 2000);
-  const done = B.pose(lifting, { dog, person, t: 2000 + B.LIFT_MS });
-  assert.ok(Math.hypot(done.x - 520, done.y - 470) < 0.5, "the lift ends on the hand");
-  assert.equal(B.step(lifting, 2000 + B.LIFT_MS), null);
+  const at = B.pose(landed, { dog, person, t: 2000 });
+  assert.equal(B.lift(landed, { ...person, hand: [at.x + 10, at.y] }, at), landed, "a hand 10 px away does not lift it");
+  assert.equal(B.lift(landed, { ...person, hand: [at.x + 1, at.y + 1] }, at), null, "a hand on it lifts it");
+  assert.equal(B.take({ ...landed, state: "flying" }, over(at.x, at.y), at, 0).state, "flying", "nothing takes it in the air");
 });
 
 test("a full game of fetch: no floating ball, none far from the mouth or the hand", () => {
@@ -94,11 +95,100 @@ test("a full game of fetch: no floating ball, none far from the mouth or the han
     }
     if (b.state === "ground") worstFloat = Math.max(worstFloat, Math.abs(b.y - (b.shadowY - b.r)));
     const p = life.entities.find((e) => e.visit);
-    if (p && p.hand && (b.state === "flying" || b.state === "lift")) nearHand = Math.min(nearHand, Math.hypot(b.x - p.hand[0], b.y - p.hand[1]));
+    if (p && p.hand && b.state === "flying") nearHand = Math.min(nearHand, Math.hypot(b.x - p.hand[0], b.y - p.hand[1]));
   }
-  for (const s of ["flying", "ground", "grab", "carried", "drop", "lift"]) assert.ok(seen.has(s), `ball ${s}: ${[...seen]}`);
+  for (const s of ["flying", "ground", "carried", "drop"]) assert.ok(seen.has(s), `ball ${s}: ${[...seen]}`);
   assert.ok(carried > 10, `carried frames ${carried}`);
   assert.ok(worstMouth < 1, `carried ball ${worstMouth.toFixed(1)} px from her mouth`);
   assert.ok(worstFloat < 0.5, `resting ball floats ${worstFloat.toFixed(1)} px`);
-  assert.ok(nearHand < 8, `at the throw or the pickup the ball comes within ${nearHand.toFixed(1)} px of the hand`);
+  assert.ok(nearHand < 8, `at the throw the ball comes within ${nearHand.toFixed(1)} px of the hand`);
 });
+
+// ---- #312: the ball changes anchor only on contact -------------------------------------------------------
+
+const TOUCH = () => B.TOUCH_PX;
+const MAX_STEP_PX = 40; // the fastest the ball moves on screen in one frame: a throw's arc, a running dog's mouth
+
+// A full game of fetch, frame by frame at 30 fps, drawn every frame like the live scene. Each frame, right after
+// the beach's update (before drawing), it records where the ball is and on what: "hand" (a person has it),
+// "sand" (on its arc or resting on the sand) or "mouth" (a dog carries it), with every anchor's position now.
+function playFetch({ friend, seconds, seed }) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const d = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  const ctx = fakeContext({});
+  const frames = [];
+  for (let i = 0; i < 30 * seconds; i++) {
+    const t = i * FRAME;
+    if (i === 0) {
+      if (friend) FM.life.trigger("friend", { friend: { temperament: "playful", plan: ["ball"] } });
+      else FM.life.interaction({ kind: "play", name: "Ana" });
+    }
+    d.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, d.info());
+    frames.push(observe(FM, life, d, friend, t));
+    life.draw(ctx, t, env, "back", d.info().y);
+    d.draw(ctx, t, env);
+    life.draw(ctx, t, env, "front", d.info().y);
+  }
+  return { frames, FM, life };
+}
+
+function observe(FM, life, d, friend, t) {
+  const at = (p) => (p ? { x: p[0], y: p[1] } : null);
+  if (friend) {
+    const f = life.friend;
+    if (!f || f.routine !== "ball") return { t, kind: null };
+    const owner = life.entities.find((e) => e.kind === "person" && e.friendSession);
+    const dog = life.entities.find((e) => e.kind === "dog" && e.friendSession);
+    const b = f.ball;
+    const hand = owner && at(owner.hand);
+    const mouths = { her: FM.ball.mouthAnchor(d.info()), friend: dog && dog.body ? FM.ball.mouthAnchor(dog) : null };
+    if (!b) return { t, kind: "hand", pos: hand, hand };
+    const kind = b.state === "carried" ? "mouth" : "sand";
+    return { t, kind, state: b.state, pos: { x: b.x, y: b.y }, hand, mouth: b.carrier ? mouths[b.carrier] : null, mouths, carrier: b.carrier };
+  }
+  const p = life.entities.find((e) => e.visit);
+  if (!p) return { t, kind: null };
+  const hand = at(p.hand);
+  const b = life.ball;
+  const mouth = FM.ball.mouthAnchor(d.info());
+  if (!b) return { t, kind: p.ball ? "hand" : null, pos: hand, hand, mouth, mouths: { her: mouth } };
+  return { t, kind: b.state === "carried" ? "mouth" : "sand", state: b.state, pos: { x: b.x, y: b.y }, hand, mouth, mouths: { her: mouth }, carrier: b.state === "carried" ? "her" : null };
+}
+
+const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// Every change of anchor, with the two anchors' positions in that frame.
+function changes(frames) {
+  const out = [];
+  for (let i = 1; i < frames.length; i++) {
+    const [was, now] = [frames[i - 1], frames[i]];
+    if (!was.kind || !now.kind || was.kind === now.kind) continue;
+    // The old anchor where it is now: the sand where the ball lay, the hand or the mouth that had it.
+    const from = was.kind === "sand" ? was.pos : was.kind === "hand" ? now.hand : now.mouths[was.carrier];
+    const to = now.kind === "hand" ? now.hand : now.pos;
+    out.push({ t: now.t, from: was.kind, to: now.kind, fromState: was.state, toState: now.state, gap: from && to ? gap(from, to) : Infinity });
+  }
+  return out;
+}
+
+for (const game of [{ name: "Estelita and a visitor", friend: false, seconds: 150, seed: 3 }, { name: "a friend dog and its owner", friend: true, seconds: 150, seed: 21 }]) {
+  test(`C1: ${game.name}: the ball changes anchor only where the two anchors touch, and never jumps`, () => {
+    assert.equal(typeof B.TOUCH_PX, "number", "FM.ball.TOUCH_PX");
+    assert.ok(B.TOUCH_PX > 0 && B.TOUCH_PX <= 6, `a few pixels: ${B.TOUCH_PX}`);
+    const { frames } = playFetch(game);
+    const moves = changes(frames);
+    const kinds = new Set(moves.map((m) => `${m.from}>${m.to}`));
+    for (const k of ["hand>sand", "sand>mouth", "mouth>sand", "sand>hand"]) assert.ok(kinds.has(k), `the game shows ${k}: ${[...kinds]}`);
+    for (const m of moves) assert.ok(m.gap <= TOUCH(), `${m.from} → ${m.to} at ${(m.t / 1000).toFixed(2)} s with the anchors ${m.gap.toFixed(1)} px apart`);
+    let worst = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const [a, b] = [frames[i - 1], frames[i]];
+      if (a.pos && b.pos && a.kind && b.kind) worst = Math.max(worst, gap(a.pos, b.pos));
+    }
+    assert.ok(worst <= MAX_STEP_PX, `the ball moved ${worst.toFixed(1)} px in one frame`);
+  });
+}

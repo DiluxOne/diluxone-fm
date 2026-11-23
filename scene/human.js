@@ -215,7 +215,8 @@
 
     // Reaching something low while crouched (a dog lying down): the back bends further forward.
     function reachLean(o, crouch) {
-      return o.reach ? clamp((0.32 * H - o.reach[2]) / (0.25 * H), 0, 1) * 0.45 * crouch : 0;
+      const at = o.pick || o.reach;
+      return at ? clamp((0.32 * H - at[2]) / (0.25 * H), 0, 1) * 0.45 * crouch : 0;
     }
 
     // The legs in the person's own side view (f forward, h up) for the current step: both feet, the hip and,
@@ -260,7 +261,7 @@
     }
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
-    // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut }
+    // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut, pick: [f, l, h] the hand on something on the sand, pickK: how far it goes there }
     function draw(ctx, o) {
       const light = o.light === undefined ? 1 : o.light;
       const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
@@ -735,6 +736,11 @@
           }
         }
 
+        // Picking something up from the sand (the fetch ball): crouched, the throwing hand goes down to it.
+        if (o.pick && side === 1 && crouch > 0.01) {
+          to(o.pick, Math.min(1, crouch * 2.5) * (o.pickK === undefined ? 1 : o.pickK));
+          pole = [-0.3, side * 0.5, -1];
+        }
         // Clapping: both hands meet in front of the chest, a few times a second.
         if (o.clap && sit < 0.5 && crouch < 0.5) {
           const open = 0.5 + 0.5 * Math.sin(now * 14);

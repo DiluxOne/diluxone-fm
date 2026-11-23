@@ -420,7 +420,60 @@
     };
   }
 
+  // Shorter legs lower everything above them; paw lifts and hocks shrink with them.
+  function legPose(pose0, breed) {
+    const LS = (breed || ESTELITA).legs;
+    return LS === 1 ? pose0 : {
+      ...pose0,
+      hip: [pose0.hip[0], pose0.hip[1] * LS],
+      fl: [pose0.fl[0], pose0.fl[1] * LS], fr: [pose0.fr[0], pose0.fr[1] * LS],
+      hl: [pose0.hl[0], pose0.hl[1] * LS], hr: [pose0.hr[0], pose0.hr[1] * LS],
+      pastL: [pose0.pastL[0] * LS, pose0.pastL[1] * LS], pastR: [pose0.pastR[0] * LS, pose0.pastR[1] * LS],
+      hockL: [pose0.hockL[0] * LS, pose0.hockL[1] * LS], hockR: [pose0.hockR[0] * LS, pose0.hockR[1] * LS],
+    };
+  }
+
   // ---- head --------------------------------------------------------------------------------------------
+
+  // Head down to pick something up from the sand (the fetch ball, #312): how far the neck and the head go down
+  // (0..1 of NECK_REACH and PITCH_REACH) for the mouth point to be at height y (her units, y down from the ground
+  // point under her), found on the same geometry the drawing uses (bodyPoints' mouth).
+  function pickupReach(pose, v, heading, y, snout) {
+    let lo = 0;
+    let hi = PICKUP_REACH; // further down than for the foam: the ball lies on the sand at her feet
+    for (let i = 0; i < 9; i++) {
+      const k = (lo + hi) / 2;
+      const m = bodyPoints(pose, { ...v, neck: pose.neck - NECK_REACH * k }, { heading, pitch: pose.pitch - PITCH_REACH * k }, 1, snout).mouth;
+      if (m.y < y) lo = k;
+      else hi = k;
+    }
+    return hi;
+  }
+  // How far ahead of the point under her the mouth is with the head down to the sand (her units): where she
+  // stops so that it comes down on what she picks up.
+  function pickupAhead(pose, snout) {
+    const flat = { hipHeading: 0, shoulderHeading: 0, neckHeading: 0, headHeading: 0, neck: pose.neck - NECK_REACH * 0.85 };
+    return bodyPoints(pose, flat, { heading: 0, pitch: pose.pitch - PITCH_REACH * 0.85 }, 1, snout).mouth.x;
+  }
+  // Where to stop to pick up something at screen point at (scale s): short of it by the mouth's reach, on the
+  // line from where the dog is. aheadPx: that reach on screen, for another dog than her.
+  function pickupSpot(x, y, at, s, aheadPx) {
+    const ahead = aheadPx === undefined ? pickupAhead(STAND) * s : aheadPx;
+    const dx = at[0] - x;
+    const dz = (at[1] - y) / K;
+    const l = Math.hypot(dx, dz) || 1;
+    return [at[0] - (dx / l) * ahead, at[1] - (dz / l) * ahead * K];
+  }
+  // The last few centimetres: the dog's body steps so the mouth point comes onto the target (screen px),
+  // at most `cap` px this frame. Returns [dx, dy].
+  function pickupStep(mouth, at, cap, settled) {
+    const dx = clamp(at[0] - mouth.x, -cap, cap);
+    const dy = settled ? clamp(at[1] - mouth.y, -cap * 0.5, cap * 0.5) : 0;
+    return [dx, dy];
+  }
+  const PICKUP_REACH = 1.5;
+  const PICKUP_NEAR_M = 0.35; // this close to where she stops for it, she stops walking and reaches down
+  const PICKUP_STEP_MS = 0.6; // how fast the final steps move her (m/s)
 
   // Where her nose is for a pose (her units, from the ground point under her; y down like the screen): the
   // same geometry drawDog and drawHead use, so the bite can aim it at the foam.
@@ -442,7 +495,7 @@
   // under her, y down like the screen): each { x, y, gx, gy }, the point and the ground point right under
   // it, so whoever touches her knows how high it is and how far. The same geometry drawDog and drawHead use.
   // side: +1 or -1, the flank facing whoever touches her.
-  function bodyPoints(pose, v, face, side) {
+  function bodyPoints(pose, v, face, side, snout = ESTELITA.snout) {
     const ct = Math.cos(pose.tilt);
     const st = Math.sin(pose.tilt);
     const f = 1 + 0.1 * pose.flex;
@@ -471,7 +524,7 @@
     return {
       headTop: head(1, 0, 11), // between the ears
       nape: head(-6, 0, 8), // behind the ears, where the neck starts
-      mouth: head(8 + 30 * ESTELITA.snout, 0, -4),
+      mouth: head(8 + 30 * snout, 0, -4),
       back: at(sag(52, 17), 0, ts), // the withers
       midBack: at(sag(28, 18), 0, mid),
       chest: at(sag(76, -4), 0, ts),
@@ -714,15 +767,7 @@
     const B = breed || ESTELITA;
     const LS = B.legs;
     const BK = B.bulk;
-    // Shorter legs lower everything above them; paw lifts and hocks shrink with them.
-    const pose = LS === 1 ? pose0 : {
-      ...pose0,
-      hip: [pose0.hip[0], pose0.hip[1] * LS],
-      fl: [pose0.fl[0], pose0.fl[1] * LS], fr: [pose0.fr[0], pose0.fr[1] * LS],
-      hl: [pose0.hl[0], pose0.hl[1] * LS], hr: [pose0.hr[0], pose0.hr[1] * LS],
-      pastL: [pose0.pastL[0] * LS, pose0.pastL[1] * LS], pastR: [pose0.pastR[0] * LS, pose0.pastR[1] * LS],
-      hockL: [pose0.hockL[0] * LS, pose0.hockL[1] * LS], hockR: [pose0.hockR[0] * LS, pose0.hockR[1] * LS],
-    };
+    const pose = legPose(pose0, B);
     const th = v.hipHeading;
     const ts = v.shoulderHeading;
     const ct = Math.cos(pose.tilt);
@@ -1379,6 +1424,15 @@
         // rub, run after the ball. She faces the visitor unless she is chasing (or the beach gives a facing).
         const face = interest.face === null ? null : typeof interest.face === "number" ? interest.face : Math.atan2((interest.y - interest.spot[1]) / K, interest.x - interest.spot[0]);
         goal = { at: [interest.spot[0], interest.spot[1]], face, gait: interest.gait || "trot", still: interest.still || "sit", visit: true };
+        if (interest.pickup) {
+          // Something to pick up (the fetch ball): she goes to stand short of it by her mouth's reach, then stops
+          // there and reaches down to it.
+          const spot = pickupSpot(dog.x, dog.y, interest.pickup, scaleAt(interest.pickup[1]));
+          const near = Math.hypot((spot[0] - dog.x) / scaleAt(dog.y), (spot[1] - dog.y) / (K * scaleAt(dog.y))) * UNIT_M;
+          if (near < PICKUP_NEAR_M || (dog.picking && near < PICKUP_NEAR_M * 2)) dog.picking = interest.pickup;
+          else dog.picking = null;
+          goal = { ...goal, at: dog.picking ? [dog.x, dog.y] : spot, face: null, still: "stand" };
+        }
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
         const side = Math.sign(dog.x - interest.x) || 1;
         goal = { at: validSpot(interest.x + side * 110, interest.y + 10, t, env), face: null, gait: "trot", still: "alert" };
@@ -1387,6 +1441,7 @@
       } else if (state === "chasing_foam") {
         goal = playGoal(t, env, scaleAt(dog.y));
       }
+      if (!interest || !interest.pickup) dog.picking = null;
       if (state !== "chasing_foam") dog.play = null;
 
       const s = scaleAt(dog.y);
@@ -1661,10 +1716,17 @@
         }
         reach = hi;
       }
+      // Picking something up: the head goes down until the mouth is at its height.
+      const picking = dog.picking;
+      if (picking) {
+        const sc = scaleAt(dog.y);
+        reach = pickupReach(pose, v, v.headHeading, (picking[1] - (dog.y - onDune(dog.x, dog.y)[0])) / sc);
+      }
       // Between snaps her head stays low over the foam; each snap goes all the way down.
-      const down = biting ? reach * (0.8 + 0.2 * snap) : 0;
-      v.neck = pose.neck + spring(dog.neckOff, sniffing ? -1.0 : 0.1 * bark - (biting ? NECK_REACH * down : 0.95 * snap), dt, biting ? 50 : 26, biting ? 11 : 8) + alive * 0.6;
-      const pitch = pose.pitch + spring(dog.pitchOff, sniffing ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (biting ? PITCH_REACH * down : 0.65 * snap), dt, biting ? 55 : 30, biting ? 12 : 9) + alive;
+      const down = picking ? reach : biting ? reach * (0.8 + 0.2 * snap) : 0;
+      const low = picking || biting;
+      v.neck = pose.neck + spring(dog.neckOff, sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0.95 * snap), dt, low ? 50 : 26, low ? 11 : 8) + (picking ? 0 : alive * 0.6);
+      const pitch = pose.pitch + spring(dog.pitchOff, sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0.65 * snap), dt, low ? 55 : 30, low ? 12 : 9) + (picking ? 0 : alive);
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
       spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
 
@@ -1690,6 +1752,25 @@
         heading: v.headHeading, pitch, roll: dog.roll.x, ears: [earNear, earFar], tongue: sniffing || bark > 0.3 ? 0 : pose.tongue * (0.75 + 0.45 * dog.exertion) * (1 - dog.sleepDepth.x),
         pant, jaw: sniffing ? 0 : pantJaw(pant, dog.exertion) + 9 * bark + 11 * Math.sin(Math.PI * Math.min(1, snap)) + 9 * dog.playMouth.x, eyelid, widen: 1, speckle: dog.wet,
       };
+      if (dog.body || picking) placeBody(); // kept current as she moves, once drawn (what rides on her follows)
+      if (picking) {
+        // The last steps: her mouth onto it (once the head is down, up or down the beach too).
+        const settled = Math.abs(dog.neckOff.v) < 0.3;
+        const [dx, dy] = pickupStep(dog.body.mouth, picking, PICKUP_STEP_MS * FM.space.ppm(dog.y) * dt, settled);
+        dog.x += dx;
+        dog.y += dy;
+        if (dx || dy) placeBody();
+      }
+    }
+
+    // Where a hand (or the fetch ball) can touch her, on screen, for the pose she has now (the flank toward
+    // whoever pets her). The same points the drawing uses.
+    function placeBody() {
+      const s = scaleAt(dog.y);
+      const gy = dog.y - onDune(dog.x, dog.y)[0];
+      const pts = bodyPoints(dog.pose, v, v.face, dog.touchSide || 1);
+      dog.body = {};
+      for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: gy + q.y * s, gx: dog.x + q.gx * s, gy: gy + q.gy * s };
     }
 
     function draw(ctx, t, env) {
@@ -1706,11 +1787,7 @@
       const head = drawDog(ctx, dog.pose, v, colors);
       ctx.restore();
       dog.headScreen = [dog.x + head[0] * s, gy + head[1] * s];
-      // Where a hand can touch her, on screen (the flank toward whoever pets her).
-      const side = dog.touchSide || 1;
-      const pts = bodyPoints(dog.pose, v, v.face, side);
-      dog.body = {};
-      for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: gy + q.y * s, gx: dog.x + q.gx * s, gy: gy + q.gy * s };
+      placeBody();
       const nose = noseAt(dog.pose, v, v.face.pitch);
       dog.noseScreen = [dog.x + nose[0] * s, gy + nose[1] * s];
       dog.noseToFoam = dog.noseScreen[1] - foamAt(dog.noseScreen[0], t, env); // pixels below the foam line
@@ -1753,6 +1830,7 @@
           nudge(dx, dy) {
             dog.x += dx;
             dog.y += dy;
+            if (dog.body) for (const q of Object.values(dog.body)) Object.assign(q, { x: q.x + dx, y: q.y + dy, gx: q.gx + dx, gy: q.gy + dy }); // what rides on her moves with her
           },
         };
       },
@@ -1809,7 +1887,8 @@
     const scale = breedScale(breed);
 
     // o: { speed (own units/s), omega (rad/s), heading, look (radians relative, or null), sniff, excite, bpm,
-    //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play) }
+    //      still: "stand" | "alert" | "sit" | "down" | "bow" when it stops (default "stand"), mouth: 0..1 (play),
+    //      pickup: [x, y] the point on the sand its mouth reaches down to (model units from its ground point) }
     function update(dt, t, o) {
       const speed = o.speed || 0;
       // The pose it holds when still, changing like Estelita's (lying down and getting up take their time).
@@ -1850,8 +1929,11 @@
         : moving < 0.2 ? (st.still.name === "alert" ? "alert" : "walking")
         : speed > 100 ? "trotting" : "walking";
       driveTail(st, v, dt, t, tailState, st.excite.x, speed);
-      v.neck = pose.neck + spring(st.neckOff, -1.0 * sniff, dt, 18, 7) + 0.02 * Math.sin(t / 1300);
-      const pitch = pose.pitch + spring(st.pitchOff, -0.7 * sniff, dt, 22, 8);
+      // Picking something up (the fetch ball): head down until the mouth is at its height.
+      const down = o.pickup ? pickupReach(legPose(pose, breed), v, v.headHeading, o.pickup[1], breed.snout) : 0;
+      v.neck = pose.neck + spring(st.neckOff, o.pickup ? -NECK_REACH * down : -1.0 * sniff, dt, o.pickup ? 50 : 18, o.pickup ? 11 : 7) + (o.pickup ? 0 : 0.02 * Math.sin(t / 1300));
+      const pitch = pose.pitch + spring(st.pitchOff, o.pickup ? -PITCH_REACH * down : -0.7 * sniff, dt, o.pickup ? 55 : 22, o.pickup ? 12 : 8);
+      st.settled = Math.abs(st.neckOff.v) < 0.3;
       if (t > st.twitchAt) {
         st.ears[rnd() < 0.5 ? 0 : 1].v -= 9;
         st.twitchAt = t + 2000 + rnd() * 4000;
@@ -1898,8 +1980,20 @@
       ctx.restore();
     }
 
+    // Its mouth point on screen, drawn on ground point (x, y) with s screen pixels per shared unit.
+    function mouthAt(x, y, s) {
+      const gy = y - onDune(x, y)[0];
+      const m = bodyPoints(legPose(st.pose, breed), v, v.face, 1, breed.snout).mouth;
+      return { x: x + m.x * s * scale, y: gy + m.y * s * scale };
+    }
+
     return {
-      update, draw, drawShadow, scale,
+      update, draw, drawShadow, scale, mouthAt,
+      // How far ahead of its ground point the mouth is with the head down to the sand, on screen at scale s.
+      pickupAhead: (s) => pickupAhead(legPose(STAND, breed), breed.snout) * s * scale,
+      get settled() {
+        return st.settled !== false;
+      },
       get still() {
         return st.still.name;
       },
@@ -1932,7 +2026,7 @@
   }
 
   FM.estelita = {
-    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, withersUnits,
+    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),
