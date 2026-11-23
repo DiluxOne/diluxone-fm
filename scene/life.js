@@ -61,6 +61,11 @@
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
+  // A person who sees someone in the way swerves to a free lane beside them, still walking: they look SWERVE_S
+  // of closing ahead (time to finish the lane change at their pace), and their row moves at most ROW_MS in depth.
+  const SWERVE_S = 2.5;
+  const SWERVE_LATERAL_MS = 0.6; // m/s in depth, the pace giveWay counts on to clear someone's footprint
+  const ROW_MS = 0.9; // m/s in depth: a row never jumps, however far the lane
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   // "Leo, Caro y Meli".
@@ -323,6 +328,14 @@
       e.x = FM.space.fromGround(X, FM.space.toGround(e.x, y).Z)[0];
     }
 
+    // The row from y toward y1, moving at most ROW_MS in ground depth this frame.
+    function rowStep(y, y1, dt) {
+      const Z = FM.space.toGround(0, y).Z;
+      const Z1 = FM.space.toGround(0, y1).Z;
+      const max = ROW_MS * dt;
+      return Math.abs(Z1 - Z) <= max ? y1 : FM.space.fromGround(0, Z + Math.sign(Z1 - Z) * max)[1];
+    }
+
     function radius(e) {
       if (e.kind === "person") return e.sit > 0.5 ? FM.space.FOOTPRINT.personSitting : e.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person;
       return e.breed.withers * 0.7;
@@ -333,7 +346,7 @@
     function obstacles() {
       const out = [];
       for (const e of entities) {
-        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0 });
+        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0, vx: e.vx || 0 });
       }
       const u = umbrella();
       if (u) out.push({ ...u, static: true });
@@ -367,6 +380,9 @@
     // the camera, dir -1 toward the sea), so the two never mirror each other. The umbrella's pole and the piles
     // are static: held by one for a while, the walker takes a detour (holdOn). Returns the speed factor and
     // leaves in e.heldBy what limits it most ("walker", "static" or "body").
+    // A person (#313) looks further ahead, as far as their closing speed takes them in SWERVE_S, and swerves to a
+    // lane beside whoever is in the way that is inside the lane band and free (laneFree) without slowing down,
+    // keeping it until past them (e.swerve); only with no free lane do they slow to a stop as above.
     function giveWay(e, dt, t, env, dogInfo, ignoreEstelita) {
       const me = FM.space.toGround(e.x, e.y);
       const r = radius(e);
@@ -382,30 +398,61 @@
       const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
+      // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
+      const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
+      const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
+      let keep = null; // the lane already taken, while whoever it goes round is not yet past
+      let chosen = null;
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
         const ahead = (g.X - me.X) * e.dir;
         const side = g.Z - me.Z;
         // The umbrella's pole and the piles can be passed close, and once beside them they hold nobody.
         const need = r + o.r + (o.static ? STATIC_GAP : 0.2);
-        if (ahead <= (o.static ? 0 : -0.2) || ahead > need + 2.2 || Math.abs(side) >= need) continue;
+        const headOn = o.walker && o.dir === -e.dir;
+        if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need) keep = e.swerve;
+        const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
+        const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
+        if (ahead <= (o.static ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
-        const headOn = o.walker && o.dir === -e.dir;
-        if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
-        else if (o.static && e.detour) shiftZ = e.detour.Z;
-        else {
-          // Go around on the side with more room (people keep to the lane band above the overlay cards).
-          const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
-          shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
+        let k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
+        let lane = null;
+        if (swerves) {
+          // The lane already taken round them if it is still free, else their right side when head-on (the side
+          // with more room otherwise), else the other.
+          const first = headOn ? (e.dir === 1 ? nearer : farther) : Math.abs(nearer - me.Z) <= Math.abs(farther - me.Z) ? nearer : farther;
+          const lanes = [first, first === nearer ? farther : nearer];
+          if (e.swerve && e.swerve.id === o.id) lanes.unshift(e.swerve.Z);
+          const X1 = g.X + e.dir * need;
+          lane = lanes.find((Z) => Z >= zLo && Z <= zHi && laneFree(e, Z, me.X, X1, bodies, o)) ?? null;
         }
-        const k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
+        if (lane !== null) {
+          // Free: walk on, unless the depth still to clear cannot be covered before contact.
+          const lateral = (need - Math.abs(side)) / SWERVE_LATERAL_MS;
+          const contact = Math.max(0, ahead - r - o.r) / closing;
+          k = lateral <= contact ? 1 : Math.max(k, contact / lateral);
+          shiftZ = lane;
+          chosen = { id: o.id, Z: lane };
+          if (k >= 1) continue;
+        } else {
+          if (ahead > need + 2.2) continue; // nowhere to go yet: only slow down when close, as before
+          if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
+          else if (o.static && e.detour) shiftZ = e.detour.Z;
+          else {
+            // Go around on the side with more room (people keep to the lane band above the overlay cards).
+            const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
+            shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
+          }
+        }
         if (k < slow || heldBy === null) {
           heldBy = headOn ? "walker" : o.static ? "static" : "body";
           what = o;
         }
         slow = Math.min(slow, k);
       }
+      e.swerve = chosen || keep;
+      if (shiftZ === null && e.swerve) shiftZ = e.swerve.Z; // beside them: stay in that lane until past
       if (e.detour) shiftZ = e.detour.Z;
       e.heldBy = heldBy;
       e.heldWhat = what;
@@ -413,6 +460,21 @@
       else if (e.avoidY !== undefined && Math.abs(e.y - e.lane) > 0.5) e.avoidY = e.lane;
       else e.avoidY = undefined;
       return slow;
+    }
+
+    // Is the lane at depth Z free from X0 to X1 along the beach (ground meters)? Nobody among bodies but the
+    // one it goes round (skip) may stand within a footprint of that stretch, as detourPast's room check.
+    function laneFree(e, Z, X0, X1, bodies, skip) {
+      const r = radius(e);
+      const lo = Math.min(X0, X1);
+      const hi = Math.max(X0, X1);
+      for (const b of bodies) {
+        if (b === skip) continue;
+        const q = FM.space.toGround(b.x, b.y);
+        const dx = Math.max(0, lo - q.X, q.X - hi);
+        if (Math.hypot(dx, q.Z - Z) - b.r - r < 0.05) return false;
+      }
+      return true;
     }
 
     // Held still by what giveWay found ahead (or not getting anywhere): a static obstacle for more than 2 s gives
@@ -774,7 +836,8 @@
       if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is.
-      setRow(p, leashRow(p, dog, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM)));
+      const row = rowStep(p.y, lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dt);
+      setRow(p, leashRow(p, dog, clamp(row, dryLine(env) + 4, LANE_BOTTOM)));
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 

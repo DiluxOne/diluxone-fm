@@ -350,6 +350,44 @@ test("two walkers head-on keep to their own side and get past each other", () =>
   assert.equal(passings, 3, "on an open lane they all get past each other");
 });
 
+// #313: two walkers head-on on an empty beach, placed in the middle of the lane band and left to walk; every
+// frame's rows, scales, speeds and draw order are kept for the checks.
+function headOnSwerve(seed) {
+  const { FM, life, dog, env, place } = emptyBeach(seed);
+  FM.beach.UMBRELLA = null; // nothing else on the sand: no pole, and Estelita far off the frame
+  dog.x = -3000;
+  const Z0 = 9.4;
+  const a = place(-6, Z0, 1);
+  const b = place(6, Z0, -1);
+  const frames = [];
+  let abreast = null; // how far each had moved in depth when they came abreast
+  for (let t = 0; t < 14000; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    const ga = FM.space.toGround(a.x, a.y);
+    const gb = FM.space.toGround(b.x, b.y);
+    const order = life.entities.filter((e) => e.kind === "person").sort((p, q) => p.y - q.y).map((e) => e.id);
+    frames.push({ a: { y: a.y, vx: a.vx, Z: ga.Z }, b: { y: b.y, vx: b.vx, Z: gb.Z }, gap: Math.hypot(ga.X - gb.X, ga.Z - gb.Z), order: [order.indexOf(a.id), order.indexOf(b.id)] });
+    if (!abreast && ga.X >= gb.X) abreast = [Math.abs(ga.Z - Z0), Math.abs(gb.Z - Z0)];
+    if (ga.X - gb.X > 2) break;
+  }
+  return { FM, a, b, frames, abreast };
+}
+
+// #313 C1: they swerve to a free lane instead of stopping, and never overlap.
+test("two walkers head-on swerve to a free lane and never stop", () => {
+  for (const seed of [61, 62, 63, 64]) {
+    const { FM, a, b, frames, abreast } = headOnSwerve(seed);
+    const R = 2 * FM.space.FOOTPRINT.person;
+    assert.ok(abreast, `seed ${seed}: they never came abreast`);
+    assert.ok(Math.max(...abreast) > R, `seed ${seed}: depth change by then ${abreast.map((d) => d.toFixed(2)).join(", ")} m`);
+    const slowest = [Math.min(...frames.map((f) => f.a.vx)), Math.min(...frames.map((f) => f.b.vx))];
+    assert.ok(slowest[0] >= a.speed / 2, `seed ${seed}: dir 1 slowed to ${(slowest[0] / a.speed).toFixed(2)} of its pace`);
+    assert.ok(slowest[1] >= b.speed / 2, `seed ${seed}: dir -1 slowed to ${(slowest[1] / b.speed).toFixed(2)} of its pace`);
+    const closest = Math.min(...frames.map((f) => f.gap));
+    assert.ok(closest >= R, `seed ${seed}: ${closest.toFixed(2)} m apart at the closest`);
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
