@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 326,
+  "prd_sha256": "066fbbdf6c4b132254049e17cefb2e60c5e7efb2b3ebf80405750ae875b89d51",
+  "prd": "### Problem\n\nSince the repository's callers moved to v7.23.0, every `feat` and `fix` pull request here fails \"Test first\" and \"Test first (plan)\" (#314, #315, #316, #317, #321, #324; #322 until it was retitled), and the autopilot stops on them with `needs-human`. The check needs to know where this repository's tests are and how they run, and DiluxOne/diluxone-fm declares no `test-first:`: it has no kind (repos.yml says `kinds: []`), so no pack declares it, and `.github/review-policy.yml` does not either. The check reads that declaration from the pull request's base, so no pull request can fix it for itself.\n\n### Scope\n\n- A `test-first:` declaration in `.github/review-policy.yml`: the unit tests (`tests/**/*.test.*`) run with the reproduction way `node` that the same file already declares, and the helpers and fixtures are not tests.\n\n### Out of scope\n\n- The Playwright specs under `e2e/`: the way `node` runs `node --test`, which cannot run them; declaring them needs a way of their own, a later issue.\n- Any change to the tests, the code or CI.\n\n### Acceptance criteria\n\n- C1: Given this declaration on main, when a `fix` or `feat` pull request adds a node:test test under `tests/` that fails at the base on an assertion and passes at the head, then \"Test first\" passes.\n- C2: Given this declaration on main, when a `fix` or `feat` pull request changes no test under `tests/`, then \"Test first\" fails saying the test is missing, not that the repository declares none.\n- C3: Given the file after the change, when DiluxOne/.github's review policy is read, then `high-risk`, `pre-pr` and `repro` are unchanged.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T14:50:21Z",
+  "policy": "DiluxOne/.github@c3324bfc7001"
+}
