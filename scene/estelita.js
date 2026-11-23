@@ -1991,6 +1991,10 @@
       update, draw, drawShadow, scale, mouthAt,
       // How far ahead of its ground point the mouth is with the head down to the sand, on screen at scale s.
       pickupAhead: (s) => pickupAhead(legPose(STAND, breed), breed.snout) * s * scale,
+      // The gait's cycle (0..1), read-only: it advances with the ground the dog covers.
+      get phase() {
+        return st.phase;
+      },
       get settled() {
         return st.settled !== false;
       },

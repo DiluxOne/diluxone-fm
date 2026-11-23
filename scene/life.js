@@ -62,6 +62,11 @@
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
+  // The swash reaching a walker's feet (#310): more than STEP_UP_M seaward of the row they must keep, they walk
+  // up the beach, turned STEP_UP_RAD off the shore line toward the camera, at a walk up to a quick step.
+  const STEP_UP_M = 0.25;
+  const STEP_UP_RAD = 0.95;
+  const QUICK_STEP_MS = 1.6;
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   // "Leo, Caro y Meli".
@@ -165,6 +170,11 @@
       return clamp(foam + (near ? 18 + rnd() * 40 : 30 + rnd() * 70), foam + 16, LANE_BOTTOM);
     }
 
+    // People come in on dry sand: never seaward of the row they must keep (the swash's top, dryLine + 6).
+    function dryRow(env, y) {
+      return clamp(y, dryLine(env) + 6, LANE_BOTTOM);
+    }
+
     function count(kind) {
       return entities.filter((e) => e.kind === kind && !e.leashed).length;
     }
@@ -179,7 +189,7 @@
       const x = dir === 1 ? -70 : W + 70;
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       const person = {
-        kind: "person", id: nextId++, x, y: 0, lane: laneY(t, env, 640, style === "jog"), dir, style,
+        kind: "person", id: nextId++, x, y: 0, lane: dryRow(env, laneY(t, env, 640, style === "jog")), dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
         // Cold or wet: long sleeves and long pants (randomLook's night dress).
         human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)), raining(weatherOf(env)))),
@@ -211,7 +221,7 @@
       }
       const dir = visitSide(dogInfo, item.kind === "greet_group" ? ARC[Math.min(item.people.length, ARC.length) - 1][0] + 0.3 : 1.9);
       const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
-      const lane = clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM);
+      const lane = dryRow(env, clamp(dogInfo.y - 4, foam + 20, LANE_BOTTOM));
       if (item.kind === "greet_group") {
         group = { members: [], state: "walking", since: t, turn: 0, turnSince: 0 };
         item.people.slice(0, GROUP_MAX).forEach((who, i) => {
@@ -239,7 +249,7 @@
       friend.startedAt = t;
       const dir = visitSide(dogInfo, 3.6);
       const foam = FM.beach.shoreline(t, env.waves, dogInfo.x);
-      const lane = clamp(dogInfo.y + 12, foam + 24, LANE_BOTTOM);
+      const lane = dryRow(env, clamp(dogInfo.y + 12, foam + 24, LANE_BOTTOM));
       const owner = makeVisitor({ kind: "greet", name: item && item.name ? item.name : "" }, dir, lane, t);
       delete owner.visit;
       owner.style = "leash";
@@ -694,6 +704,50 @@
       return step / dt;
     }
 
+    // Ground distance (in units) from a ground point to where e stands now.
+    function covered(from, e) {
+      const g = FM.space.toGround(e.x, e.y);
+      return Math.hypot(g.X - from.X, g.Z - from.Z) / FM.estelita.UNIT_M;
+    }
+
+    // The swash at e's feet: the dry line rising past its row (it would push them), or e more than STEP_UP_M
+    // seaward of the dry row in ground depth. Either way they walk up the beach (walkHeading), never slide.
+    function swashAt(e, env) {
+      const dry = dryLine(env);
+      const rising = e.dryWas !== undefined && dry > e.dryWas + 1e-9;
+      e.dryWas = dry;
+      const row = Math.min(dry + 6, LANE_BOTTOM);
+      return (rising && e.y < dry + 4) || FM.space.toGround(e.x, e.y).Z - FM.space.toGround(e.x, row).Z > STEP_UP_M;
+    }
+
+    // The way up the beach for a walker going dir: their way, turned toward the camera.
+    function upHeading(dir) {
+      return dir === 1 ? STEP_UP_RAD : Math.PI - STEP_UP_RAD;
+    }
+
+    // One step of a walk along e's heading at speed (units/s), within the lane and the leash (other: the
+    // other end of the rope, or null). Returns the ground covered, in units.
+    // Only while facing within STEP_UP_RAD of its way: turning further (back the other way) it stops and turns.
+    function walkHeading(e, other, speed, dt) {
+      const from = FM.space.toGround(e.x, e.y);
+      const ahead = clamp((Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) - 0.5) / (Math.cos(STEP_UP_RAD) - 0.5), 0, 1);
+      const d = speed * ahead * ahead * FM.estelita.UNIT_M * dt;
+      const Z = Math.max(FM.space.toGround(0, LANE_BOTTOM).Z, from.Z - Math.sin(e.heading) * d);
+      const X = from.X + Math.cos(e.heading) * d;
+      e.x = leashX(e, other, FM.space.fromGround(X, from.Z)[0]);
+      setRow(e, leashRow(e, other, FM.space.fromGround(X, Z)[1]));
+      return covered(from, e);
+    }
+
+    // A person stepping up the beach away from the swash (and turning back to their way): they walk where they
+    // face, at least a walking pace and at most a quick step, the legs fed the ground actually covered.
+    function climbPerson(p, dt, env, k) {
+      const pace = clamp(Math.max(p.vx, units(WALK_MS[0])), 0, units(QUICK_STEP_MS)) * k * clamp(1 - 2 * p.sit, 0, 1);
+      const done = walkHeading(p, dogOf(p), pace, dt);
+      p.vx = done / dt;
+      p.human.step(dt, p.vx, p.style, 0);
+    }
+
     function updatePerson(p, dt, t, env, dogInfo) {
       const s = scaleAt(p.y);
       let speed = p.visit ? updateVisit(p, dt, t, env, dogInfo) : p.friendSession ? p.friendSession.updateOwner(p, dt, t, env, dogInfo) : p.speed;
@@ -758,8 +812,9 @@
 
       p.want = speed; // a walker while above 0
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
+      let k = 1;
       if (speed > 0) {
-        const k = giveWay(p, dt, t, env, dogInfo, withHer);
+        k = giveWay(p, dt, t, env, dogInfo, withHer);
         // Visits and a friend's owner on their way in never turn back: held, they wait for her where they are.
         p.free = (!p.visit || p.visit.state === "leaving") && !p.friendSession;
         speed = holdOn(p, k, t, env, p.free) ? 0 : speed * k;
@@ -773,7 +828,23 @@
       // One heading drives the whole body. To face the dog (or turn back to their way) they turn with small
       // steps on the spot, and they only walk once they face where they go: never sideways or backwards.
       const travel = p.dir === 1 ? 0 : Math.PI;
-      const omega = steer(p, p.face !== null ? p.face : travel, 2.4, dt);
+      const goal = p.face !== null ? p.face : travel;
+      // The swash at their feet: they walk up the beach, diagonally on their way, and turn back to it once dry.
+      if (swashAt(p, env)) {
+        p.climb = true;
+        if (p.sitUntil > t) p.sitUntil = t; // in a chair: they get up first (climbPerson waits for it)
+      }
+      const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
+      const omega = steer(p, up ? upHeading(p.dir) : goal, 2.4, dt);
+      if (p.climb) {
+        climbPerson(p, dt, env, speed > 0 ? k : 1);
+        if (!up && Math.cos(p.heading - goal) > 0.995) {
+          p.climb = false;
+          p.lane = clamp(p.y, dryLine(env) + 6, LANE_BOTTOM);
+        }
+        if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
+        return;
+      }
       const aligned = Math.max(0, Math.min(1, (Math.cos(p.heading - travel) - 0.6) / 0.4)); // walks only once facing its way
       speed *= aligned * aligned;
       const dog = dogOf(p);
@@ -781,13 +852,16 @@
       p.vx = lerp(p.vx, speed, 1 - Math.exp(-dt * 3));
       if (speed === 0 && p.vx < 8) p.vx = 0; // come to a full stop
       const step = p.dir * p.vx * aligned * aligned * dt * s; // only ever where the body faces
+      const from = FM.space.toGround(p.x, p.y);
       p.x = leashX(p, dog, p.x + step);
-      p.human.step(dt, p.vx, p.style, omega);
       p.lane += Math.sin(t / 4000 + p.drift) * dt * 2 * clamp(p.vx / p.speed, 0, 1); // wanders only while walking
       if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
-      // Their row comes from where they walk and whom they step around, never from where the foam is.
+      // Their row comes from where they walk and whom they step around, never from where the foam is (the rising
+      // swash is walked away from, above).
       setRow(p, leashRow(p, dog, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM)));
+      // The legs keep pace with the ground covered, small corrections in depth included.
+      p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
     }
 
@@ -1259,7 +1333,9 @@
         return;
       }
       const s = scaleAt(d.y);
+      const from = FM.space.toGround(d.x, d.y);
       let speed = d.speed;
+      let give = 1; // giveWay's speed factor
       let look = null;
       d.sniff = false;
       d.excite = 0;
@@ -1271,14 +1347,16 @@
         speed = clamp(o.vx + gapUnits * 1.6, 0, o.speed * 1.8);
         d.dir = o.dir;
         d.lane = Math.min(o.y + 8, LANE_BOTTOM);
-        setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
+        // The swash at its feet too: it walks up the beach with its owner (below), never slides.
+        if (swashAt(d, env)) d.climb = true;
+        if (!d.climb) setRow(d, lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)));
         d.sniff = o.vx < 5;
         d.want = speed;
         // It steps round whoever is in its way (giveWay's avoidY) and stops short of them rather than tread into
         // them. Its person, waiting for it, is held too (holdOn): they turn back, or squeeze past with it.
-        const k = giveWay(d, dt, t, env, dogInfo, false);
-        speed *= k;
-        d.vx = Math.min(d.vx, o.speed * 1.8 * k); // nor coasts into them
+        give = giveWay(d, dt, t, env, dogInfo, false);
+        speed *= give;
+        d.vx = Math.min(d.vx, o.speed * 1.8 * give); // nor coasts into them
         if (o.gone) d.gone = true;
       } else {
         // Loose: if Estelita is awake and close, stop to meet her at sniffing distance for a moment.
@@ -1312,14 +1390,25 @@
       // Meeting Estelita it turns to her; otherwise it faces the way it goes.
       const toHer = Math.atan2((dogInfo.y - d.y) / FM.estelita.K, dogInfo.x - d.x);
       const target = t < d.pauseUntil ? toHer : d.dir === 1 ? 0 : Math.PI;
-      d.omega = steer(d, target, 3.2, dt);
+      const up = d.climb && d.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
+      d.omega = steer(d, up ? upHeading(d.dir) : target, 3.2, dt);
       if (Math.hypot(dogInfo.x - d.x, dogInfo.y - d.y) < 420) look = Math.atan2(Math.sin(toHer - d.heading), Math.cos(toHer - d.heading));
+      if (d.climb) {
+        // Up the beach with its owner: it walks where it faces, at least a walk and at most a quick step, its
+        // gait fed the ground covered; the rope bounds it like its owner (leashX, leashRow).
+        const pace = clamp(Math.max(speed, d.vx, units(DOG_WALK_MS[0])), 0, units(QUICK_STEP_MS)) * give;
+        d.vx = walkHeading(d, d.owner, pace, dt) / dt;
+        if (!up && Math.cos(d.heading - target) > 0.995) d.climb = false;
+        d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: 0, heading: d.heading, look, sniff: false, excite: d.excite, bpm: env.bpm });
+        return;
+      }
       const aligned = Math.max(0, Math.min(1, (Math.cos(d.heading - (d.dir === 1 ? 0 : Math.PI)) - 0.6) / 0.4));
       speed *= aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
       d.x += d.dir * d.vx * aligned * aligned * dt * s;
-      d.rig.update(dt, t, { speed: d.vx / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
+      const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
+      d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
 
     function updateBirds(group, dt, t, env, dogInfo) {
