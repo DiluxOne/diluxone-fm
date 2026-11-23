@@ -97,7 +97,7 @@ test("provision.sh --home on a fresh machine with FM_REPO_TOKEN in secrets.env c
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /\/opt\/diluxone\/fm: cloned/);
   assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
-  const git = s.state().git as { call: string; askpass: boolean; tokenInArgs: boolean; tokenInEnv: boolean }[];
+  const git = s.state().git as { call: string; askpass: string; tokenInArgs: boolean; tokenInEnv: boolean }[];
   assert.ok(git.some((g) => / clone /.test(g.call)), "cloned");
   assert.ok(git.some((g) => / fetch /.test(g.call)), "fetched");
   for (const g of git) {

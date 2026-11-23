@@ -443,6 +443,44 @@ test("provision.sh with no FM_REPO_TOKEN creates secrets.env with the key empty 
   assert.deepEqual(older.calls().filter((c) => c.startsWith("git")), []);
 });
 
+test("provision.sh keeps FM_REPO_TOKEN out of git's arguments and environment, the clone, its own output and the logs (C3)", (t) => {
+  const s = box(t);
+  const first = s.run("provision.sh");
+  assert.equal(first.status, 0, first.stderr);
+  const second = s.run("provision.sh");
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /\nchanged: 0\n$/);
+  // Each clone and fetch goes through a helper that holds no token, never with it on the command line or in the
+  // environment (what the process list would show), and the helper is gone once provisioning ends.
+  const git = s.state().git as { call: string; askpass: string; helperHoldsToken: boolean; tokenInArgs: boolean; tokenInEnv: boolean }[];
+  assert.equal(git.filter((g) => / fetch /.test(g.call)).length, 2);
+  for (const g of git) {
+    assert.ok(g.askpass, g.call);
+    assert.equal(g.helperHoldsToken, false, `${g.call}: the helper reads the token, never holds it`);
+    assert.equal(g.tokenInArgs, false, `${g.call}: no argument`);
+    assert.equal(g.tokenInEnv, false, `${g.call}: no environment value`);
+    assert.ok(!fs.existsSync(g.askpass), `${g.askpass} removed`);
+  }
+  assert.ok(!s.calls().some((c) => c.includes(REPO_TOKEN)), "in no recorded call");
+  // Nowhere under the root but secrets.env: not in the clone's .git/config or any other file of it.
+  const holders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.isFile() && fs.readFileSync(file, "utf8").includes(REPO_TOKEN)) holders.push(path.relative(s.root, file));
+    }
+  };
+  walk(s.root);
+  assert.deepEqual(holders, [SECRETS]);
+  assert.ok(fs.existsSync(path.join(s.root, "opt/diluxone/fm/.git")));
+  // Never in what provisioning prints.
+  assert.ok(!(first.stdout + first.stderr + second.stdout + second.stderr).includes(REPO_TOKEN));
+  // The README's check that no key reaches the services' logs looks for it too.
+  const check = read("infra/README.md").match(/journalctl -u "fm-\*" --no-pager \| grep -cF [^\n]*/)![0];
+  for (const key of ["YT_STREAM_KEY", "ANTHROPIC_API_KEY", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "FM_REPO_TOKEN"]) assert.ok(check.includes(`-e "$${key}"`), key);
+});
+
 test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
   const s = box(t);
   const file = path.join(s.root, SECRETS);

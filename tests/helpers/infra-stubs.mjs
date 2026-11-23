@@ -7,8 +7,8 @@
 // state().fail lists call prefixes that exit 1, to test what a script does when a command breaks.
 //
 // git clone and fetch behave like the private repository: they ask $GIT_ASKPASS for the password and fail with git's
-// "Authentication failed" unless it answers state().repoToken; state().git records, per call, whether GIT_ASKPASS
-// was set and whether the token showed up in an argument or an environment value. seedToken(stubs) writes a
+// "Authentication failed" unless it answers state().repoToken; state().git records, per call, the GIT_ASKPASS path
+// and whether the token showed up in the helper's file, an argument or an environment value. seedToken(stubs) writes a
 // secrets.env with FM_REPO_TOKEN set and gives the stubs the same token.
 //
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
@@ -54,7 +54,7 @@ const fresh = () => ({
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
   repoToken: null, // the token the private repo answers to; null: none does
-  git: [], // per clone or fetch: { call, askpass, tokenInArgs, tokenInEnv }
+  git: [], // per clone or fetch: { call, askpass (its path), helperHoldsToken, tokenInArgs, tokenInEnv }
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -263,7 +263,8 @@ function stub(name, args) {
         const token = s.repoToken;
         const askpass = process.env.GIT_ASKPASS;
         const leaks = (v) => Boolean(token) && String(v).includes(token);
-        s.git.push({ call, askpass: Boolean(askpass), tokenInArgs: args.some(leaks), tokenInEnv: Object.values(process.env).some(leaks) });
+        const helper = askpass && fs.existsSync(askpass) ? fs.readFileSync(askpass, "utf8") : "";
+        s.git.push({ call, askpass: askpass || "", helperHoldsToken: leaks(helper), tokenInArgs: args.some(leaks), tokenInEnv: Object.values(process.env).some(leaks) });
         save();
         if (!askpass) {
           process.stderr.write("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n");
