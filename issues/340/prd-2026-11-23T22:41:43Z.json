@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 340,
+  "prd_sha256": "af0c3c25a11f4c1ab332aeefa5c58df315c1b1eecb2c0f73a30d85b1cf7bd137",
+  "prd": "### Problem\n\nThrough Tailscale (`https://<machine>.<tailnet>.ts.net:<port>`), Administraci\u00f3n > Transmisi\u00f3n > Monitor says \"La escena no se muestra ac\u00e1: falta su direcci\u00f3n p\u00fablica (FM_SCENE_PUBLIC_ORIGIN en el servidor)\". Setting that variable alone is not enough: the scene connects to `ws://127.0.0.1:8081`, which does not exist on the admin's own computer (a Mac or a phone on the tailnet), and an `https` page cannot open a plain `ws://` socket. So the admin can never see the scene from the control center on the home target.\n\n### Scope\n\n- `infra/README.md` (\"Home target: the control center over Tailscale\").\n- `infra/verify.sh tailscale` for the two extra ports.\n- How the control center frames the scene and tells it its WebSocket address (`controller/control.ts`, `simulator/admin.js`, `scene/main.js`).\n- The WebSocket origin check keeps refusing any other origin.\n- Tests in `tests/` and, if useful, an E2E case.\n\n### Out of scope\n\n- The VM's Cloudflare setup.\n- Making the scene public on the internet.\n\n### Acceptance criteria\n\n- C1: Given the home target set up as `infra/README.md` says, when an allowed Tailscale login opens Monitor, then the scene shows and moves with the live state.\n- C2: Given a page from any other origin, when it opens the scene's public WebSocket, then it is refused with 403.\n- C3: Given `verify.sh tailscale`, when the extra ports are missing or open through Funnel, then it fails naming them.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T22:41:43Z",
+  "policy": "DiluxOne/.github@7fde4533f38b"
+}
