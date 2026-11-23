@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 309,
+  "prd_sha256": "5ab7458a6c923fd70fa52c451b8564315af796146357feffc03fe890b615c223",
+  "prd": "### Problem\n\nA visitor who brings a beach umbrella walks in with nothing visible (or a folded umbrella that does not read as one), and when they sit down a full open umbrella appears at once, out of nowhere. Seen by the maintainer on the live scene. It breaks the rule that changes are interpolated and never jump (AGENTS.md, Scene rules). The visitors and their props live in `scene/life.js` and are drawn in `scene/human.js`.\n\n### Scope\n\n- A visitor who will set up an umbrella carries it visibly while walking: a closed umbrella under the arm or on the shoulder, drawn as such.\n- On arriving at their spot they set it up in steps: plant the pole, open the canopy over about 1 to 2 seconds, then sit under it.\n- On leaving, the reverse: stand, close the umbrella, pull it out, and walk away carrying it.\n- A unit test of the umbrella's states (carried, planting, opening, open, closing) and their timing, and that the open canopy never appears in one frame.\n\n### Out of scope\n\n- Estelita's own umbrella in the rain, and the umbrellas of people walking in the rain.\n- New visitor types.\n\n### Acceptance criteria\n\n- C1: Given a visitor with an umbrella walking to their spot, when the scene draws them, then a closed umbrella is drawn with them.\n- C2: Given that visitor arriving, when they settle, then the canopy opens progressively over at least 1 second before they sit, and no frame goes from no canopy to a fully open one.\n- C3: Given that visitor leaving, when they stand up, then the umbrella closes and is carried away, and nothing is left on the sand.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T11:09:11Z",
+  "policy": "DiluxOne/.github@c3324bfc70011f76918469cdd350d384c7679e78",
+  "how": "own-bug"
+}
