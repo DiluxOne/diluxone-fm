@@ -9,6 +9,8 @@
 # everything else is the VM's, call for call.
 # Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
 # runs the api engine (docs/security/audit-2026-10.md, F-16).
+# The repository is private: git gets FM_REPO_TOKEN (a fine-grained, read-only token) from secrets.env through a
+# GIT_ASKPASS helper, so the token is never on a command line, in an environment, in a remote URL or in .git/config.
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
 set -euo pipefail
 
@@ -193,20 +195,54 @@ secrets() {
   else
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
-      ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
+      FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
       FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
 
-# The repo at REF, owned by root and read-only for the services; npm ci only when the commit changed.
+# A key's value in secrets.env, read as data (never sourced), the last line winning, as verify.sh's secret().
+secret_value() {
+  sed -n "s/^$1=//p" "$R$SECRETS" | tail -n 1 | tr -d '\r'
+}
+
+# The GIT_ASKPASS helper: it holds no token and reads FM_REPO_TOKEN from secrets.env only when git asks, so the
+# token reaches git only through the helper's stdout. It lives in a fresh root-only directory, removed on exit.
+askpass_helper() {
+  local dir file
+  dir="$(mktemp -d)"
+  chmod 700 "$dir"
+  # shellcheck disable=SC2064 # the directory is known now, on purpose
+  trap "rm -rf '$dir'" EXIT
+  # The secrets file's path in single quotes for sh, any quote in it escaped.
+  file="'${R//\'/\'\\\'\'}$SECRETS'"
+  printf '%s\n' \
+    '#!/bin/sh' \
+    'case "$1" in' \
+    '  Username*) echo x-access-token ;;' \
+    "  *) sed -n 's/^FM_REPO_TOKEN=//p' $file | tail -n 1 | tr -d '\\r' ;;" \
+    'esac' >"$dir/askpass"
+  chmod 700 "$dir/askpass"
+  ASKPASS="$dir/askpass"
+}
+
+# git on the remote: the token through the helper, no prompt, and no credential store or cache that could keep it.
+remote_git() {
+  GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0 git -c credential.helper= "$@" </dev/null
+}
+
+# The repo at REF, owned by root and read-only for the services; npm ci only when the commit changed. It stops
+# before any git call while FM_REPO_TOKEN is empty: the repository is private.
 repo() {
+  [[ -n "$(secret_value FM_REPO_TOKEN)" ]] ||
+    fail "FM_REPO_TOKEN is empty in $SECRETS: add a fine-grained GitHub token with only \"Contents: read\" on DiluxOne/diluxone-fm (infra/README.md, \"The secrets\"), then run this again"
+  askpass_helper
   ensure_dir /opt/diluxone 755 root:root
   if [[ ! -d "$R$APP/.git" ]]; then
-    git clone --quiet "$REPO_URL" "$R$APP" </dev/null
+    remote_git clone --quiet "$REPO_URL" "$R$APP"
     changed "$APP: cloned"
   fi
-  git -C "$R$APP" fetch --quiet origin "$REF" </dev/null
+  remote_git -C "$R$APP" fetch --quiet origin "$REF"
   WANT="$(git -C "$R$APP" rev-parse FETCH_HEAD)"
   local want="$WANT"
   if [[ "$(git -C "$R$APP" rev-parse HEAD)" != "$want" ]]; then

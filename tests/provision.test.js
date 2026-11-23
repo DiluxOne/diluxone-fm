@@ -7,9 +7,13 @@ const DROP_IN = "etc/systemd/journald.conf.d/diluxone.conf";
 
 // A temporary root and the infra stubs (tests/helpers/infra-stubs.mjs): systemctl and the rest record every call.
 async function sandbox(t) {
-  const { makeStubs } = await import("./helpers/infra-stubs.mjs");
-  const box = makeStubs();
+  const stubs = await import("./helpers/infra-stubs.mjs");
+  const box = stubs.makeStubs();
   t.after(box.cleanup);
+  // secrets.env already has FM_REPO_TOKEN: the private repository needs it. Looked up, so a stub without it fails on an
+  // assertion rather than a TypeError.
+  assert.equal(typeof stubs.seedToken, "function", "the infra stubs act like the private repository (seedToken)");
+  stubs.seedToken(box);
   const run = () => {
     const r = box.run("provision.sh");
     assert.equal(r.status, 0, r.stderr);
@@ -73,6 +77,17 @@ test("fm-round reads the YouTube chat in production with the api engine and the 
   }
   // Only the two that need them read the secrets: the display, the audio, the scene and the browser never do.
   for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.equal(unit(name).EnvironmentFile, undefined, name);
+});
+
+test("the services never get FM_REPO_TOKEN: every unit that reads secrets.env unsets it (C4)", () => {
+  // Only provisioning reads the repo token; systemd applies UnsetEnvironment= after EnvironmentFile=.
+  assert.deepEqual(unit("fm-round").UnsetEnvironment, ["FM_REPO_TOKEN"]);
+  assert.deepEqual(unit("fm-stream").UnsetEnvironment, ["FM_REPO_TOKEN"]);
+  for (const name of UNITS) {
+    const u = unit(name);
+    if (u.EnvironmentFile) assert.ok((u.UnsetEnvironment || []).join(" ").split(/\s+/).includes("FM_REPO_TOKEN"), name);
+    assert.ok(!(u.Environment || []).some((e) => e.startsWith("FM_REPO_TOKEN=")), name);
+  }
 });
 
 test("every fm-* unit comes back on its own 5 s after it dies, fm-stream included (C4)", () => {

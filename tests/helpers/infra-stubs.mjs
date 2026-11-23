@@ -6,6 +6,11 @@
 //
 // state().fail lists call prefixes that exit 1, to test what a script does when a command breaks.
 //
+// git clone and fetch behave like the private repository: they ask $GIT_ASKPASS for the password and fail with git's
+// "Authentication failed" unless it answers state().repoToken; state().git records, per call, the GIT_ASKPASS path
+// and whether the token showed up in the helper's file, an argument or an environment value. seedToken(stubs) writes a
+// secrets.env with FM_REPO_TOKEN set and gives the stubs the same token.
+//
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
 import fs from "node:fs";
 import os from "node:os";
@@ -18,6 +23,20 @@ const REPO = path.resolve(path.dirname(SELF), "..", "..");
 const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
+// A fake fine-grained token for the tests' secrets.env: one plain word, so no scanner reads it as a real one.
+export const REPO_TOKEN = "repo-token-for-the-tests-0001";
+// The keys provision.sh creates secrets.env with, FM_REPO_TOKEN first.
+export const SECRET_KEYS = ["FM_REPO_TOKEN", "ANTHROPIC_API_KEY", "YT_STREAM_KEY", "YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "FM_CF_ACCESS_TEAM_DOMAIN", "FM_CF_ACCESS_AUD"];
+
+// secrets.env as provision.sh creates it, with FM_REPO_TOKEN filled in, and the stubs' private repo answering to it.
+export function seedToken(stubs, token = REPO_TOKEN) {
+  const file = path.join(stubs.root, "etc/diluxone/secrets.env");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lines = ["# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md).", ...SECRET_KEYS.map((k) => `${k}=${k === "FM_REPO_TOKEN" ? token : ""}`)];
+  fs.writeFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
+  stubs.setState((s) => (s.repoToken = token));
+  return token;
+}
 
 const fresh = () => ({
   az: {}, // "<kind> <name>" -> the flags it was created with
@@ -34,6 +53,8 @@ const fresh = () => ({
   powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
+  repoToken: null, // the token the private repo answers to; null: none does
+  git: [], // per clone or fetch: { call, askpass (its path), helperHoldsToken, tokenInArgs, tokenInEnv }
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -233,8 +254,29 @@ function stub(name, args) {
       return 0;
     }
     case "git": {
-      const cwd = args[0] === "-C" ? args[1] : process.cwd();
-      const rest = args[0] === "-C" ? args.slice(2) : args;
+      let rest = args;
+      while (rest[0] === "-c") rest = rest.slice(2);
+      const cwd = rest[0] === "-C" ? rest[1] : process.cwd();
+      if (rest[0] === "-C") rest = rest.slice(2);
+      if (rest[0] === "clone" || rest[0] === "fetch") {
+        // The private repository: git asks GIT_ASKPASS for the user and the password, and only the token gets in.
+        const token = s.repoToken;
+        const askpass = process.env.GIT_ASKPASS;
+        const leaks = (v) => Boolean(token) && String(v).includes(token);
+        const helper = askpass && fs.existsSync(askpass) ? fs.readFileSync(askpass, "utf8") : "";
+        s.git.push({ call, askpass: askpass || "", helperHoldsToken: leaks(helper), tokenInArgs: args.some(leaks), tokenInEnv: Object.values(process.env).some(leaks) });
+        save();
+        if (!askpass) {
+          process.stderr.write("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n");
+          return 128;
+        }
+        const ask = (prompt) => spawnSync(askpass, [prompt], { encoding: "utf8" }).stdout.replace(/\n$/, "");
+        ask("Username for 'https://github.com': ");
+        if (!token || ask("Password for 'https://x-access-token@github.com': ") !== token) {
+          process.stderr.write("remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/DiluxOne/diluxone-fm/'\n");
+          return 128;
+        }
+      }
       const checkout = (dest, commit) => {
         fs.mkdirSync(path.join(dest, ".git"), { recursive: true });
         fs.cpSync(path.join(process.env.FM_STUB_REPO, "infra"), path.join(dest, "infra"), { recursive: true });

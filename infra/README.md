@@ -42,14 +42,14 @@ It does only what is missing or different:
 1. the journald drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (30 days, 1G), restarting journald when it changed;
 2. the packages `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, installing only the missing ones, and Node.js 22 from NodeSource when `node -v` is not v22. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16);
 3. the `diluxone` system user, with no sudo (it is taken out of `sudo` or `admin` if found there) and with linger, and its data directory `/var/lib/diluxone` (mode 750);
-4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
-5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
+4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `FM_REPO_TOKEN`, `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
+5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
 6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
 7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit and each unit's checksum) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
 
 A file that must be applied (the journald drop-in, the AppArmor profile) is taken back when applying it fails, so the next run writes and applies it again.
 
-The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
+The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process, except `FM_REPO_TOKEN`, which `fm-round` and `fm-stream` unset (`UnsetEnvironment=`): only `provision.sh` uses it. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
 
 | Service | What it runs | Depends on |
 |---|---|---|
@@ -63,7 +63,7 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 ## The order, from nothing to on air
 
 1. `infra/create-vm.sh <your-ip>` on the laptop.
-2. `ssh dilux@<vm-ip> 'sudo bash -s' < infra/provision.sh`.
+2. `ssh dilux@<vm-ip> 'sudo bash -s' < infra/provision.sh`. The first time it creates `secrets.env` and stops for `FM_REPO_TOKEN`: fill that key in on the VM (`sudo nano /etc/diluxone/secrets.env`; how to create the token is in "The secrets", below), then run the same command again.
 3. Create the live event and fill in the secrets on the VM ("Going live on YouTube", below); `tunnel.sh` writes the Cloudflare keys itself.
 4. Restart the services so they read them: `sudo systemctl restart fm-round fm-stream`.
 5. Check the VM: `sudo bash infra/verify.sh`, from `/opt/diluxone/fm` (below), then the live's checks.
@@ -100,6 +100,7 @@ In YouTube Studio > Create > Go live > Stream (the live stays the same one for e
 | `YT_CLIENT_ID`, `YT_CLIENT_SECRET` | Google Cloud console > APIs & Services: enable "YouTube Data API v3", then Credentials > Create credentials > OAuth client ID, type "Web application", with the authorised redirect URI `https://developers.google.com/oauthplayground` |
 | `YT_REFRESH_TOKEN` | [OAuth 2.0 Playground](https://developers.google.com/oauthplayground): gear icon > "Use your own OAuth credentials" with the client above; scope `https://www.googleapis.com/auth/youtube.force-ssl`; "Authorize APIs" logged in as the channel (choose the DiluxOne FM channel, not your personal one); "Exchange authorization code for tokens"; copy the refresh token |
 | `ANTHROPIC_API_KEY` | console.anthropic.com > API keys. Production pays Claude by API, never with the subscription |
+| `FM_REPO_TOKEN` | github.com > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token: resource owner **DiluxOne**, an expiration (90 days recommended), "Only select repositories" with `DiluxOne/diluxone-fm` alone, and under Repository permissions only **Contents: Read-only** (GitHub adds Metadata: Read-only by itself), nothing else. Before it expires, create a new one and replace the line. Only `provision.sh` reads it, to clone and fetch the private repository; the services never get it (`fm-round` and `fm-stream` unset it) |
 
 While the OAuth consent screen is in "Testing", Google expires the refresh token after 7 days: publish it ("In production") before going on air.
 
@@ -122,7 +123,7 @@ All six show `active (running)`. `fm-stream` logs nothing while it streams well 
 5. **No key in the logs (C5).** Replace the placeholders with the values in `secrets.env` without echoing them, then search every service's log:
 
    ```sh
-   sudo bash -c 'set -a; . /etc/diluxone/secrets.env; journalctl -u "fm-*" --no-pager | grep -cF -e "$YT_STREAM_KEY" -e "$ANTHROPIC_API_KEY" -e "$YT_CLIENT_SECRET" -e "$YT_REFRESH_TOKEN"'
+   sudo bash -c 'set -a; . /etc/diluxone/secrets.env; journalctl -u "fm-*" --no-pager | grep -cF -e "$YT_STREAM_KEY" -e "$ANTHROPIC_API_KEY" -e "$YT_CLIENT_SECRET" -e "$YT_REFRESH_TOKEN" -e "$FM_REPO_TOKEN"'
    ```
 
    It prints `0`.
@@ -199,6 +200,8 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
    sudo bash ~/diluxone-fm/infra/provision.sh --home          # main
    sudo bash ~/diluxone-fm/infra/provision.sh --home <ref>    # a branch, tag or commit
    ```
+
+   The first run creates `/etc/diluxone/secrets.env` and stops for `FM_REPO_TOKEN`: `sudo nano /etc/diluxone/secrets.env`, fill in that key (how to create the token is in "Going live on YouTube", "The secrets"), then run the same command again.
 
    It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
 

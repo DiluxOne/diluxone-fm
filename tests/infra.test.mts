@@ -7,13 +7,25 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { makeStubs, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
+import * as stubs from "./helpers/infra-stubs.mjs";
+
+const { makeStubs, PUBLIC_IP } = stubs;
+// The stubs' private repository (seedToken, REPO_TOKEN) comes with this change: looked up, never imported by name, so a
+// helper without it fails the tests on an assertion rather than on the import.
+const REPO_TOKEN: string = (stubs as unknown as Record<string, unknown>).REPO_TOKEN as string;
+function seedToken(s: ReturnType<typeof makeStubs>) {
+  const seed = (stubs as unknown as Record<string, unknown>).seedToken;
+  assert.equal(typeof seed, "function", "the infra stubs act like the private repository (seedToken)");
+  return (seed as (s: ReturnType<typeof makeStubs>) => string)(s);
+}
 
 const IP = "203.0.113.7";
 
+// A machine whose secrets.env already has FM_REPO_TOKEN, as after the first run and the owner filling it in.
 function box(t: test.TestContext) {
   const s = makeStubs();
   t.after(s.cleanup);
+  seedToken(s);
   return s;
 }
 
@@ -140,7 +152,7 @@ function snapshot(root: string) {
   return out;
 }
 
-const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-c \S+ )?(-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
 const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
 
 test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
@@ -153,7 +165,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
   assert.ok(st.users.diluxone);
   assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
-  assert.ok(calls.some((c) => c.startsWith("git clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
+  assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
   assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
   assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
   assert.ok(calls.includes("npm rebuild better-sqlite3"));
@@ -389,27 +401,106 @@ test("verify.sh ports passes loopback and SSH, and fails anything else listening
 const SECRETS = "etc/diluxone/secrets.env";
 
 test("provision.sh writes secrets.env mode 600, root:root, with every key empty (C5)", (t) => {
-  const s = box(t);
-  assert.equal(s.run("provision.sh").status, 0);
+  const s = makeStubs();
+  t.after(s.cleanup);
+  // A fresh machine: it writes the file, then stops for FM_REPO_TOKEN.
+  assert.notEqual(s.run("provision.sh").status, 0);
   const file = path.join(s.root, SECRETS);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
+  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
   // Written at 600 from the start: never readable by others before its mode is set.
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
+});
+
+test("provision.sh with no FM_REPO_TOKEN creates secrets.env with the key empty and stops naming it, before any git call (C2)", (t) => {
+  const file = (s: ReturnType<typeof makeStubs>) => path.join(s.root, SECRETS);
+  const check = (s: ReturnType<typeof makeStubs>) => {
+    const r = s.run("provision.sh");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /FM_REPO_TOKEN is empty in \/etc\/diluxone\/secrets\.env/);
+    assert.match(r.stderr, /Contents: read/);
+    assert.match(r.stderr, /run this again/);
+    assert.doesNotMatch(r.stdout + r.stderr, /fatal|Authentication failed|could not read/);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("git")), []);
+    assert.deepEqual(s.state().git, []);
+    assert.equal(fs.statSync(file(s)).mode & 0o777, 0o600);
+    assert.match(fs.readFileSync(file(s), "utf8"), /^FM_REPO_TOKEN=$/m);
+  };
+  // No secrets file: it is created with every key empty, then the run stops.
+  const fresh = makeStubs();
+  t.after(fresh.cleanup);
+  check(fresh);
+  const lines = fs.readFileSync(file(fresh), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+  assert.ok(lines.length > 1 && lines.every((l) => /^[A-Z_]+=$/.test(l)), lines.join(" "));
+  // A file with the key empty, as the first run left it: it stops the same way and leaves the file alone.
+  const empty = makeStubs();
+  t.after(empty.cleanup);
+  fs.mkdirSync(path.dirname(file(empty)), { recursive: true });
+  fs.writeFileSync(file(empty), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  check(empty);
+  assert.equal(fs.readFileSync(file(empty), "utf8"), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n");
+  // An older machine whose file has no such line at all stops the same way.
+  const older = makeStubs();
+  t.after(older.cleanup);
+  fs.mkdirSync(path.dirname(file(older)), { recursive: true });
+  fs.writeFileSync(file(older), "ANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  const r = older.run("provision.sh");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /FM_REPO_TOKEN is empty/);
+  assert.deepEqual(older.calls().filter((c) => c.startsWith("git")), []);
+});
+
+test("provision.sh keeps FM_REPO_TOKEN out of git's arguments and environment, the clone, its own output and the logs (C3)", (t) => {
+  const s = box(t);
+  const first = s.run("provision.sh");
+  assert.equal(first.status, 0, first.stderr);
+  const second = s.run("provision.sh");
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /\nchanged: 0\n$/);
+  // Each clone and fetch goes through a helper that holds no token, never with it on the command line or in the
+  // environment (what the process list would show), and the helper is gone once provisioning ends.
+  const git = s.state().git as { call: string; askpass: string; helperHoldsToken: boolean; tokenInArgs: boolean; tokenInEnv: boolean }[];
+  assert.equal(git.filter((g) => / fetch /.test(g.call)).length, 2);
+  for (const g of git) {
+    assert.ok(g.askpass, g.call);
+    assert.equal(g.helperHoldsToken, false, `${g.call}: the helper reads the token, never holds it`);
+    assert.equal(g.tokenInArgs, false, `${g.call}: no argument`);
+    assert.equal(g.tokenInEnv, false, `${g.call}: no environment value`);
+    assert.ok(!fs.existsSync(g.askpass), `${g.askpass} removed`);
+  }
+  assert.ok(!s.calls().some((c) => c.includes(REPO_TOKEN)), "in no recorded call");
+  // Nowhere under the root but secrets.env: not in the clone's .git/config or any other file of it.
+  const holders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.isFile() && fs.readFileSync(file, "utf8").includes(REPO_TOKEN)) holders.push(path.relative(s.root, file));
+    }
+  };
+  walk(s.root);
+  assert.deepEqual(holders, [SECRETS]);
+  assert.ok(fs.existsSync(path.join(s.root, "opt/diluxone/fm/.git")));
+  // Never in what provisioning prints.
+  assert.ok(!(first.stdout + first.stderr + second.stdout + second.stderr).includes(REPO_TOKEN));
+  // The README's check that no key reaches the services' logs looks for it too.
+  const check = read("infra/README.md").match(/journalctl -u "fm-\*" --no-pager \| grep -cF [^\n]*/)![0];
+  for (const key of ["YT_STREAM_KEY", "ANTHROPIC_API_KEY", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "FM_REPO_TOKEN"]) assert.ok(check.includes(`-e "$${key}"`), key);
 });
 
 test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
   const s = box(t);
   const file = path.join(s.root, SECRETS);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, "ANTHROPIC_API_KEY=sk-filled-in\n", { mode: 0o644 });
+  const filled = `FM_REPO_TOKEN=${REPO_TOKEN}\nANTHROPIC_API_KEY=sk-filled-in\n`;
+  fs.writeFileSync(file, filled, { mode: 0o644 });
   s.setState((st: any) => (st.owners[file] = "dilux:dilux"));
   const r = s.run("provision.sh");
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=sk-filled-in\n");
+  assert.equal(fs.readFileSync(file, "utf8"), filled);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   assert.doesNotMatch(r.stdout + r.stderr, /sk-filled-in/);
