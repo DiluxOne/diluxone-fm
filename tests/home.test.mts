@@ -127,9 +127,31 @@ test("provision.sh --home on a fresh machine with FM_REPO_TOKEN in secrets.env c
 const LIVE_KEY = "live-aaaa-bbbb-cccc-dddd";
 const TEST_KEY = "test-1111-2222-3333-4444";
 
-// A provisioned home machine: secrets.env with both keys, a good .wslconfig, powercfg at never, a fast line.
+// The YouTube credentials verify.sh's bindings check reads, and the access token the fake Google answers with.
+const CLIENT_SECRET = "client-secret-for-the-tests";
+const REFRESH_TOKEN = "refresh-token-for-the-tests";
+const ACCESS_TOKEN = "access-token-for-the-tests";
+const YOUTUBE_ENV = { FM_YOUTUBE_TOKEN_URL: "https://oauth.test/token", FM_YOUTUBE_API_BASE: "https://youtube.test/youtube/v3" };
+
+// A provisioned home machine: secrets.env with both keys and the YouTube credentials, a good .wslconfig, powercfg at
+// never, a fast line, and a channel whose one broadcast is bound to the live key's stream.
 // The secrets are one line each, so no fake value reads as a key to a secret scanner.
-const SECRETS = ["ANTHROPIC_API_KEY=x", `YT_STREAM_KEY=${LIVE_KEY}`, `YT_TEST_STREAM_KEY=${TEST_KEY}`, ""].join("\n");
+const SECRETS = ["ANTHROPIC_API_KEY=x", `YT_STREAM_KEY=${LIVE_KEY}`, `YT_TEST_STREAM_KEY=${TEST_KEY}`, "YT_CLIENT_ID=client-id-for-the-tests", `YT_CLIENT_SECRET=${CLIENT_SECRET}`, `YT_REFRESH_TOKEN=${REFRESH_TOKEN}`, ""].join("\n");
+
+// The channel's streams (each with its key) and its broadcasts, as the fake YouTube API answers them.
+function channel(broadcasts: { id: string; title: string; status: "upcoming" | "active"; boundStreamId?: string }[]) {
+  return {
+    refreshToken: REFRESH_TOKEN,
+    accessToken: ACCESS_TOKEN,
+    streams: [
+      { id: "stream-live", title: "Radio 24/7", key: LIVE_KEY },
+      { id: "stream-test", title: "Pruebas", key: TEST_KEY },
+      { id: "stream-other", title: "Otra clave", key: "other-5555-6666-7777-8888" },
+    ],
+    broadcasts,
+  };
+}
+const RADIO = { id: "bc-radio-1", title: "DiluxOne FM en vivo", status: "upcoming" as const, boundStreamId: "stream-live" };
 
 function home(t: test.TestContext, secrets = SECRETS) {
   const s = box(t);
@@ -142,8 +164,9 @@ function home(t: test.TestContext, secrets = SECRETS) {
     st.owners[file] = "root:root";
     st.users.diluxone = ["diluxone"];
     st.ss = ["tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::1]:8080 [::]:*"];
+    st.youtube = channel([RADIO]);
   });
-  const verify = (checks: string[], env: Record<string, string> = {}) => s.run("verify.sh", checks, { env: { FM_WSLCONFIG: wslconfig, ...env } });
+  const verify = (checks: string[], env: Record<string, string> = {}) => s.run("verify.sh", checks, { env: { FM_WSLCONFIG: wslconfig, ...YOUTUBE_ENV, ...env } });
   return { s, wslconfig, verify };
 }
 
@@ -479,4 +502,73 @@ test("provision.sh --home moves the radio off a display another process holds: d
   const none = full.run("provision.sh", ["--home"]);
   assert.notEqual(none.status, 0);
   assert.match(none.stderr, /no free display from :99 to :199.*:99 is held by code \(pid 4242\)/);
+});
+
+// No secret ever printed, and none on a command line (the calls log is every stub's argv).
+function noSecretOut(s: ReturnType<typeof makeStubs>, r: { stdout: string; stderr: string }) {
+  for (const secret of [LIVE_KEY, TEST_KEY, CLIENT_SECRET, REFRESH_TOKEN, ACCESS_TOKEN]) {
+    assert.ok(!(r.stdout + r.stderr).includes(secret), `${secret} printed`);
+    assert.ok(!s.calls().some((c) => c.startsWith("curl") && c.includes(secret)), `${secret} on curl's command line`);
+  }
+}
+
+test("verify.sh home fails bindings before any push when a broadcast is bound to the test key's stream, naming it, and never prints a key or the token (C3)", (t) => {
+  const { s, verify } = home(t);
+  s.setState((st: any) => (st.youtube = channel([{ id: "bc-oops-42", title: "Prueba de señal", status: "upcoming", boundStreamId: "stream-test" }])));
+  s.reset();
+  const r = verify(["home"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing$/m);
+  assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+  assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push");
+  // bindings comes before the pushes, and it asked YouTube with the token, the refresh token never on a command line.
+  const out = r.stdout.split("\n");
+  assert.ok(out.findIndex((l) => l.startsWith("FAIL: bindings:")) < out.findIndex((l) => l.startsWith("FAIL: upload:")));
+  const urls = (s.state().youtube.requests as { url: string; auth: boolean }[]);
+  assert.ok(urls.some((u) => /\/liveStreams\?part=id,snippet,cdn&mine=true&maxResults=50$/.test(u.url) && u.auth), "liveStreams with the token");
+  for (const status of ["upcoming", "active"]) assert.ok(urls.some((u) => u.url.includes(`/liveBroadcasts?part=id,snippet,contentDetails&broadcastStatus=${status}&maxResults=50`) && u.auth), status);
+  noSecretOut(s, r);
+
+  // Run alone, a push still checks the bindings first.
+  s.reset();
+  const alone = verify(["ingest"]);
+  assert.equal(alone.status, 1);
+  assert.match(alone.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\)/m);
+  assert.match(alone.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+  noSecretOut(s, alone);
+});
+
+test("verify.sh bindings fails closed, with no push, when it cannot tell: a credential missing, Google refusing the token, YouTube down, or a key that is not the channel's (C3)", (t) => {
+  // A missing credential is named, and nothing is asked.
+  const missing = home(t, SECRETS.replace(/^YT_CLIENT_SECRET=.*$/m, "YT_CLIENT_SECRET="));
+  const r = missing.verify(["bindings", "ingest"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^FAIL: bindings: YT_CLIENT_SECRET empty in secrets\.env/m);
+  const two = home(t, SECRETS.replace(/^YT_CLIENT_ID=.*$/m, "").replace(/^YT_REFRESH_TOKEN=.*$/m, "YT_REFRESH_TOKEN="));
+  assert.match(two.verify(["bindings"]).stdout, /^FAIL: bindings: YT_CLIENT_ID, YT_REFRESH_TOKEN empty in secrets\.env/m);
+  assert.deepEqual(missing.s.calls().filter((c) => /^(curl|ffmpeg)/.test(c)), []);
+
+  const { s, verify } = home(t);
+  const fails = (why: RegExp) => {
+    s.reset();
+    const out = verify(["bindings", "upload"]);
+    assert.equal(out.status, 1, out.stdout);
+    assert.match(out.stdout, why);
+    assert.match(out.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+    noSecretOut(s, out);
+  };
+  s.setState((st: any) => (st.youtube.refreshToken = "another"));
+  fails(/^FAIL: bindings: could not get an access token from https:\/\/oauth\.test\/token/m);
+  s.setState((st: any) => (st.youtube = channel([RADIO])));
+  s.setState((st: any) => st.fail.push("curl -fsS --header @- https://youtube.test/youtube/v3/liveBroadcasts"));
+  fails(/^FAIL: bindings: could not list the channel's upcoming broadcasts/m);
+  s.setState((st: any) => (st.fail = []));
+  s.setState((st: any) => (st.youtube.streams = st.youtube.streams.filter((x: any) => x.id !== "stream-test")));
+  fails(/^FAIL: bindings: YT_TEST_STREAM_KEY is not one of the channel's streams/m);
+  s.setState((st: any) => (st.youtube = channel([RADIO])));
+  s.setState((st: any) => (st.youtube.streams = st.youtube.streams.filter((x: any) => x.id !== "stream-live")));
+  fails(/^FAIL: bindings: YT_STREAM_KEY is not one of the channel's streams/m);
 });
