@@ -45,7 +45,8 @@ It does only what is missing or different:
 4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `FM_REPO_TOKEN`, `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
 5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
 6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
-7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit and each unit's checksum) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
+7. on the home target only (`--home`), the X display in `/etc/diluxone/display.env` (below);
+8. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit, each unit's checksum and, on the home target, `display.env`'s) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
 
 A file that must be applied (the journald drop-in, the AppArmor profile) is taken back when applying it fails, so the next run writes and applies it again.
 
@@ -53,12 +54,14 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 
 | Service | What it runs | Depends on |
 |---|---|---|
-| `fm-xvfb` | `Xvfb :99 -screen 0 1280x720x24 -nolisten tcp` | |
+| `fm-xvfb` | `Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp` | |
 | `fm-audio` | PulseAudio with the null sink `fm`, socket in `/run/diluxone-pulse` | |
 | `fm-scene` | `scripts/serve-scene.js` on 127.0.0.1:8080 | |
 | `fm-browser` | Chromium kiosk on `http://127.0.0.1:8080` | fm-xvfb, fm-audio, fm-scene |
 | `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | fm-browser |
 | `fm-round` | `controller/control.ts` (production, `api` engine, data in `/var/lib/diluxone`) | fm-scene |
+
+The X display is set in one place. `fm-xvfb`, `fm-browser` and `fm-stream` have `DISPLAY=:99` and read the optional `/etc/diluxone/display.env` (`DISPLAY=:N`, mode 644, root) on top of it, and `stream.sh` grabs the display it is given (`${DISPLAY:-:99}`), never a fixed one. On the VM nothing writes that file, so everything runs on `:99`. On the home target `provision.sh --home` writes it: the display it already names while that one is free or held by the radio's own Xvfb (`fm-xvfb`'s main PID), else the first free one from `:99` up to `:199`, a display being held when `/tmp/.X<N>-lock` names a live process or `/tmp/.X11-unix/X<N>` exists. When it moves off `:99` it says who holds it (`display: :99 is held by Xvfb (pid 1234), the radio uses :100`; on a PC with an IDE, often its `xvfb-run -a`), and a new display restarts the three units. With nothing free up to `:199` it stops and names the holder of `:99`. Drop-ins or an `FFMPEG` wrapper made by hand for another display are no longer needed: remove them and run `provision.sh --home` again.
 
 ## The order, from nothing to on air
 
@@ -144,19 +147,20 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
 
-On the home target, `verify.sh home` runs `keepalive upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
+On the home target, `verify.sh home` runs `keepalive bindings upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
 
 - **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`; `cmd.exe` and `powercfg.exe` come from `PATH`, else from `/mnt/c/Windows/System32`, since `sudo` drops the Windows directories from `PATH`; set `FM_WINDIR` when Windows is not on `C:`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never); it finds them by their GUIDs, so a Windows in Spanish or any other language reads the same, and a hidden "Hibernate after" (Windows hides it while hibernate is off) counts as no hibernate. It only reads them; each `FAIL` names the fix.
+- **bindings**: before any push, it asks the YouTube Data API which stream each upcoming and active broadcast is bound to, with `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` from `secrets.env` (read as data; the form and the access token reach `curl` on its stdin, never on a command line). It fails, naming the broadcast by title and id, when one is bound to `YT_TEST_STREAM_KEY`'s stream (the test push would go out on it as a public live), and when one is bound to any stream but `YT_STREAM_KEY`'s. It also fails when a credential is empty, Google refuses the token, the API does not answer, or either key is not among the channel's streams (credentials of another channel, or a deleted key). It passes with the count of broadcasts on `YT_STREAM_KEY`'s stream, or with "no broadcast bound yet" before the live event exists. To fix a binding: YouTube Studio > Go live > Manage, open the broadcast, and in its stream settings pick the live's key (the one in `YT_STREAM_KEY`), never `fm-test`. The keys are only compared, never printed.
 - **ingest**: ffmpeg pushes a 10-second test pattern at the output's settings (720p30 H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps) to `rtmp://a.rtmp.youtube.com/live2/<YT_TEST_STREAM_KEY>` and must connect and run to the end.
 - **upload**: the same push at 1.5 times the output (4700 kbps with the audio) for 20 s must keep ffmpeg at real time: at least 0.97x, since with `-re` it never reads more than 1.00x and a good line may read 0.99x; under it, it prints the kbps it reached against the 3128 kbps the output needs.
 
-Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure). The key never shows in what they print (`live2/***`).
+Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure), and they push only once **bindings** passed in the same run (run alone, `verify.sh ingest` runs it first); otherwise they print `skipped: bindings failed` and push nothing. A key that no live event uses can still be bound to one in YouTube Studio, which is what **bindings** catches. The key never shows in what they print (`live2/***`).
 
 ## Home trial: WSL2 on Windows
 
@@ -203,11 +207,11 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
 
    The first run creates `/etc/diluxone/secrets.env` and stops for `FM_REPO_TOKEN`: `sudo nano /etc/diluxone/secrets.env`, fill in that key (how to create the token is in "Going live on YouTube", "The secrets"), then run the same command again.
 
-   It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
+   It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It also picks the X display: another app on the PC (an IDE's `xvfb-run -a`, say) may already hold `:99`, and then the radio moves to the next free display and says who holds `:99` (the table's note in "provision.sh"). It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
 
 6. **The secrets**, by hand as in "Going live on YouTube", steps 1 and 2: `sudo nano /etc/diluxone/secrets.env`, with `ANTHROPIC_API_KEY` (an API key: production never takes the subscription), `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`, plus one more line:
 
-   - `YT_TEST_STREAM_KEY`: in YouTube Studio > Go live > Stream, a second reusable key (`fm-test`) that no live event uses. `verify.sh home` pushes its test pattern there, never to the live's key.
+   - `YT_TEST_STREAM_KEY`: in YouTube Studio > Go live > Stream, a second reusable key (`fm-test`) that no live event uses. `verify.sh home` pushes its test pattern there, never to the live's key, and only after its `bindings` check found no broadcast bound to it.
 
    Leave `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD` empty: there is no tunnel. A Windows administrator can read the WSL disk, and so this file: an accepted risk on one's own PC.
 
@@ -218,7 +222,7 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
    sudo bash /opt/diluxone/fm/infra/verify.sh home
    ```
 
-   Every line says `ok:`; a `FAIL:` names what to fix (`.wslconfig`, `powercfg`, the test key, or an upload under 4700 kbps, the output's 3128 kbps with a margin).
+   Every line says `ok:`; a `FAIL:` names what to fix (`.wslconfig`, `powercfg`, a broadcast bound to the wrong key, the test key, or an upload under 4700 kbps, the output's 3128 kbps with a margin).
 
 8. **On air.** `sudo systemctl restart fm-round fm-stream`, then the acceptance checks of "Going live on YouTube", step 4.
 
