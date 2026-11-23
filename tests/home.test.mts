@@ -6,6 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { makeStubs } from "./helpers/infra-stubs.mjs";
+import { engineDefaults, validateEngineSettings } from "../controller/engine-settings.ts";
+import { requireMode } from "../controller/mode.ts";
 
 function box(t: test.TestContext) {
   const s = makeStubs();
@@ -219,4 +221,29 @@ test("verify.sh without home keeps the VM's checks, SSH allowed (C2)", (t) => {
   const r = s.run("verify.sh", ["ports"]);
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^ok: ports: only 22 listens outside 127\.0\.0\.1$/m);
+});
+
+test("provision.sh --home installs the same fm-round unit, FM_MODE=production and FM_BRAIN_ENGINE=api, and in production engine settings refuse billing subscription (C3)", (t) => {
+  const s = box(t);
+  const r = s.run("provision.sh", ["--home"]);
+  assert.equal(r.status, 0, r.stderr);
+  const unit = fs.readFileSync(path.join(s.root, "etc/systemd/system/fm-round.service"), "utf8");
+  assert.equal(unit, fs.readFileSync(new URL("../infra/systemd/fm-round.service", import.meta.url), "utf8"));
+  const env = Object.fromEntries([...unit.matchAll(/^Environment=([A-Z_]+)=(.*)$/gm)].map((m) => [m[1], m[2]]));
+  assert.equal(env.FM_MODE, "production");
+  assert.equal(env.FM_BRAIN_ENGINE, "api");
+  assert.match(unit, /^EnvironmentFile=\/etc\/diluxone\/secrets\.env$/m);
+  // The controller started with that environment: production, the api engine billed by the API key.
+  const mode = requireMode("production", env);
+  assert.equal(mode, "production");
+  const defaults = engineDefaults({ ...env, FM_BRAIN_BILLING: "subscription" }, mode);
+  assert.equal(defaults.engine, "api");
+  assert.equal(defaults.billing, "api");
+  const refused = validateEngineSettings({ engine: "claude-code", billing: "subscription" }, defaults, mode);
+  assert.equal(refused.ok, false);
+  assert.match((refused as { errors: string[] }).errors.join("\n"), /billing: production uses an API key/);
+  // The home secrets.env asks for the API key and never for the subscription token.
+  const secrets = fs.readFileSync(path.join(s.root, "etc/diluxone/secrets.env"), "utf8");
+  assert.match(secrets, /^ANTHROPIC_API_KEY=$/m);
+  assert.doesNotMatch(secrets, /CLAUDE_CODE_OAUTH_TOKEN/);
 });
