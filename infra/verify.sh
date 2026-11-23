@@ -8,7 +8,9 @@
 # YouTube with YT_TEST_STREAM_KEY, never the live's key, and only while fm-stream is stopped.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
-# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
+# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH, but cmd.exe and powercfg.exe
+# fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
+# directories WSL appends to PATH.
 set -euo pipefail
 
 R="${FM_PROVISION_ROOT:-}"
@@ -17,6 +19,8 @@ UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
 INGEST=rtmp://a.rtmp.youtube.com/live2
 FAILED=0
 HOME_TARGET=0
+WINDIR_MNT="${FM_WINDIR:-/mnt/c/Windows}"
+WINDIR_MNT="${WINDIR_MNT%/}"
 
 ok() {
   echo "ok: $*"
@@ -119,14 +123,27 @@ check_secrets() {
 
 # --- the home target (WSL2 on Windows) ------------------------------------------------------------------------
 
+# A Windows executable: from PATH, else from System32 (sudo's secure_path has no /mnt/c); fails when neither has it.
+win_exe() {
+  local found
+  if found="$(command -v "$1" 2>/dev/null)"; then
+    echo "$found"
+  elif [[ -x "$WINDIR_MNT/System32/$1" ]]; then
+    echo "$WINDIR_MNT/System32/$1"
+  else
+    return 1
+  fi
+}
+
 # The Windows .wslconfig: FM_WSLCONFIG (tests), else in the Windows profile through cmd.exe and wslpath.
 wslconfig_path() {
   if [[ -n "${FM_WSLCONFIG:-}" ]]; then
     echo "$FM_WSLCONFIG"
     return
   fi
-  local profile
-  profile="$(cd / && cmd.exe /c echo %USERPROFILE% 2>/dev/null | tr -d '\r')" || return 1
+  local profile cmd
+  cmd="$(win_exe cmd.exe)" || return 1
+  profile="$(cd / && "$cmd" /c echo %USERPROFILE% 2>/dev/null | tr -d '\r')" || return 1
   [[ -n "$profile" && "$profile" != "%USERPROFILE%" ]] || return 1
   profile="$(wslpath -u "$profile")" || return 1
   echo "$profile/.wslconfig"
@@ -147,7 +164,7 @@ power_ac() {
 check_keepalive() {
   local file found sleep_guid=29f6c1db-86da-48c5-9fdb-f2b67b1f44da hibernate_guid=9d7815a6-7ee4-497e-8888-515a05f02364
   if ! file="$(wslconfig_path)"; then
-    bad "keepalive: could not find the Windows profile through cmd.exe and wslpath, so no .wslconfig to read"
+    bad "keepalive: could not find the Windows profile through cmd.exe and wslpath (on PATH or in $WINDIR_MNT/System32), so no .wslconfig to read"
   elif [[ ! -r "$file" ]]; then
     bad "keepalive: no $file: write [wsl2] vmIdleTimeout=-1 in it, then wsl.exe --shutdown"
   else
@@ -159,8 +176,12 @@ check_keepalive() {
     ' "$file")"
     if [[ -n "$found" ]]; then ok "keepalive: .wslconfig vmIdleTimeout=-1"; else bad "keepalive: $file has no [wsl2] vmIdleTimeout=-1: add it, then wsl.exe --shutdown"; fi
   fi
-  local power name guid fix value
-  if ! power="$(powercfg.exe /query SCHEME_CURRENT SUB_SLEEP 2>/dev/null)"; then
+  local power name guid fix value powercfg
+  if ! powercfg="$(win_exe powercfg.exe)"; then
+    bad "keepalive: powercfg.exe is neither on PATH nor in $WINDIR_MNT/System32 (set FM_WINDIR), could not check sleep and hibernate"
+    return
+  fi
+  if ! power="$("$powercfg" /query SCHEME_CURRENT SUB_SLEEP 2>/dev/null)"; then
     bad "keepalive: powercfg.exe /query SCHEME_CURRENT SUB_SLEEP failed, could not check sleep and hibernate"
     return
   fi
@@ -232,7 +253,8 @@ check_ingest() {
   fi
 }
 
-# The line sustains 1.5x the output (4700 kbps with the audio) for 20 s: ffmpeg keeps up in real time (speed 1.0x).
+# The line sustains 1.5x the output (4700 kbps with the audio) for 20 s: ffmpeg keeps up in real time. With -re it
+# never reports more than 1.00x, and a good line may read 0.99x, so 0.97x (4559 kbps, well over 3128) still passes.
 check_upload() {
   local blocked kbps
   TEST_KEY="$(secret YT_TEST_STREAM_KEY)"
@@ -247,8 +269,8 @@ check_upload() {
     bad "upload: ffmpeg reported no speed, could not measure"
   else
     kbps="$(awk -v s="$PUSH_SPEED" 'BEGIN { printf "%.0f", 4700 * s }')"
-    if awk -v s="$PUSH_SPEED" 'BEGIN { exit !(s >= 1.0) }'; then
-      ok "upload: sustained 4700 kbps (speed ${PUSH_SPEED}x), 3128 kbps needed"
+    if awk -v s="$PUSH_SPEED" 'BEGIN { exit !(s >= 0.97) }'; then
+      ok "upload: sustained $kbps of 4700 kbps (speed ${PUSH_SPEED}x), 3128 kbps needed"
     else
       bad "upload: $kbps kbps measured (speed ${PUSH_SPEED}x), 3128 kbps needed and 4700 kbps with the margin"
     fi

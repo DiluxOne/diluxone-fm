@@ -151,9 +151,9 @@ It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `veri
 
 On the home target, `verify.sh home` runs `keepalive upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
 
-- **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never). It only reads them; each `FAIL` names the fix.
+- **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`; `cmd.exe` and `powercfg.exe` come from `PATH`, else from `/mnt/c/Windows/System32`, since `sudo` drops the Windows directories from `PATH`; set `FM_WINDIR` when Windows is not on `C:`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never). It only reads them; each `FAIL` names the fix.
 - **ingest**: ffmpeg pushes a 10-second test pattern at the output's settings (720p30 H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps) to `rtmp://a.rtmp.youtube.com/live2/<YT_TEST_STREAM_KEY>` and must connect and run to the end.
-- **upload**: the same push at 1.5 times the output (4700 kbps with the audio) for 20 s must keep ffmpeg at speed 1.0x; under it, it prints the kbps it reached against the 3128 kbps the output needs.
+- **upload**: the same push at 1.5 times the output (4700 kbps with the audio) for 20 s must keep ffmpeg at real time: at least 0.97x, since with `-re` it never reads more than 1.00x and a good line may read 0.99x; under it, it prints the kbps it reached against the 3128 kbps the output needs.
 
 Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure). The key never shows in what they print (`live2/***`).
 

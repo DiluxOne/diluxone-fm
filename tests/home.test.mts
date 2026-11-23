@@ -90,7 +90,10 @@ const LIVE_KEY = "live-aaaa-bbbb-cccc-dddd";
 const TEST_KEY = "test-1111-2222-3333-4444";
 
 // A provisioned home machine: secrets.env with both keys, a good .wslconfig, powercfg at never, a fast line.
-function home(t: test.TestContext, secrets = `ANTHROPIC_API_KEY=sk-x\nYT_STREAM_KEY=${LIVE_KEY}\nYT_TEST_STREAM_KEY=${TEST_KEY}\n`) {
+// The secrets are one line each, so no fake value reads as a key to a secret scanner.
+const SECRETS = ["ANTHROPIC_API_KEY=x", `YT_STREAM_KEY=${LIVE_KEY}`, `YT_TEST_STREAM_KEY=${TEST_KEY}`, ""].join("\n");
+
+function home(t: test.TestContext, secrets = SECRETS) {
   const s = box(t);
   const file = path.join(s.root, "etc/diluxone/secrets.env");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -108,7 +111,7 @@ function home(t: test.TestContext, secrets = `ANTHROPIC_API_KEY=sk-x\nYT_STREAM_
 
 const lines = (out: string, kind: "ok" | "FAIL") => out.split("\n").filter((l) => l.startsWith(`${kind}: `));
 
-test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), upload (speed ≥ 1.0x at 4700 kbps, fail below), ingest (ffmpeg connects to rtmp://a.rtmp.youtube.com/live2), and ports with no SSH exception; it fails on an empty or live test key and while fm-stream is active, and never prints the key (C2)", (t) => {
+test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), upload (speed ≥ 0.97x at 4700 kbps, fail below), ingest (ffmpeg connects to rtmp://a.rtmp.youtube.com/live2), and ports with no SSH exception; it fails on an empty or live test key and while fm-stream is active, and never prints the key (C2)", (t) => {
   const { s, wslconfig, verify } = home(t);
 
   // Everything set: every check passes, one line each.
@@ -145,6 +148,14 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.match(slow.stdout, /^FAIL: upload: .*2914 kbps.*3128 kbps.*4700 kbps/m);
   s.setState((st: any) => (st.ffmpeg = { speed: "1.00" }));
   assert.equal(verify(["upload"]).status, 0);
+  // With -re ffmpeg tops out at 1.00x, so a good line reading just under it still passes; 0.96x does not.
+  s.setState((st: any) => (st.ffmpeg = { speed: "0.99" }));
+  const nearly = verify(["upload"]);
+  assert.equal(nearly.status, 0, nearly.stdout);
+  assert.match(nearly.stdout, /^ok: upload: sustained 4653 of 4700 kbps \(speed 0\.99x\)/m);
+  s.setState((st: any) => (st.ffmpeg = { speed: "0.96" }));
+  assert.match(verify(["upload"]).stdout, /^FAIL: upload: 4512 kbps measured/m);
+  s.setState((st: any) => (st.ffmpeg = { speed: "1.00" }));
 
   // ffmpeg cannot reach the ingest: both fail, and its error comes out with the key masked.
   s.setState((st: any) => (st.ffmpeg = { speed: "1.00", connect: false }));
@@ -197,6 +208,37 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   const ssh = verify(["home"]);
   assert.equal(ssh.status, 1);
   assert.match(ssh.stdout, /^FAIL: tcp 0\.0\.0\.0:22 listens outside 127\.0\.0\.1$/m);
+});
+
+test("verify.sh home under sudo's secure_path (no Windows directories on PATH) finds cmd.exe and powercfg.exe in FM_WINDIR's System32, and says where it looked when they are missing (C2)", (t) => {
+  const { s } = home(t);
+  const profile = path.join(s.dir, "winhome");
+  fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(path.join(profile, ".wslconfig"), "[wsl2]\nvmIdleTimeout=-1\n");
+  // A PATH like sudo's: every stub but the Windows ones, then the system's own directories.
+  const sudoBin = path.join(s.dir, "sudo-bin");
+  fs.mkdirSync(sudoBin);
+  for (const name of fs.readdirSync(s.bin)) if (!name.endsWith(".exe")) fs.copyFileSync(path.join(s.bin, name), path.join(sudoBin, name));
+  for (const name of fs.readdirSync(sudoBin)) fs.chmodSync(path.join(sudoBin, name), 0o755);
+  const windir = path.join(s.dir, "mnt/c/Windows");
+  const env = { PATH: `${sudoBin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`, FM_WINDIR: windir };
+
+  // No Windows executables anywhere: keepalive fails, naming where it looked.
+  const missing = s.run("verify.sh", ["keepalive"], { env });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, new RegExp(`^FAIL: keepalive: could not find the Windows profile .*${windir}/System32`, "m"));
+  assert.match(missing.stdout, new RegExp(`^FAIL: keepalive: powercfg\\.exe is neither on PATH nor in ${windir}/System32`, "m"));
+
+  // In System32 (as /mnt/c/Windows/System32 on a real WSL2): both found off PATH, and keepalive passes.
+  fs.mkdirSync(path.join(windir, "System32"), { recursive: true });
+  for (const name of ["cmd.exe", "powercfg.exe"]) fs.copyFileSync(path.join(s.bin, name), path.join(windir, "System32", name));
+  for (const name of ["cmd.exe", "powercfg.exe"]) fs.chmodSync(path.join(windir, "System32", name), 0o755);
+  s.reset();
+  const found = s.run("verify.sh", ["keepalive"], { env });
+  assert.equal(found.status, 0, found.stdout + found.stderr);
+  assert.equal(lines(found.stdout, "ok").length, 3);
+  assert.ok(s.calls().includes("cmd.exe /c echo %USERPROFILE%"));
+  assert.ok(s.calls().includes("powercfg.exe /query SCHEME_CURRENT SUB_SLEEP"));
 });
 
 test("verify.sh home fails ingest and upload on an empty or live test key, and never prints the key (C2)", (t) => {
