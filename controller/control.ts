@@ -13,7 +13,7 @@ import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
-import { YouTubeChat } from "./youtube.ts";
+import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
@@ -75,22 +75,14 @@ storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
-const chat =
-  env.YT_CLIENT_ID && env.YT_CLIENT_SECRET && env.YT_REFRESH_TOKEN
-    ? new YouTubeChat({
-        clientId: env.YT_CLIENT_ID,
-        clientSecret: env.YT_CLIENT_SECRET,
-        refreshToken: env.YT_REFRESH_TOKEN,
-        apiBase: env.FM_YOUTUBE_API_BASE || undefined,
-        tokenUrl: env.FM_YOUTUBE_TOKEN_URL || undefined,
-        transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
-        grpcTarget: env.FM_YOUTUBE_GRPC_TARGET || undefined,
-        grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
-        cacheFile: path.join(dataDir, "youtube-chat.json"),
-        quotaPerDay: env.YT_QUOTA_PER_DAY ? Number(env.YT_QUOTA_PER_DAY) : undefined,
-        replyReserve: () => settings.get().rounds.repliesPerDay,
-      })
-    : new PendingYouTubeChat();
+const youTubeOptions = youTubeOptionsFromEnv(env);
+const chat = youTubeOptions
+  ? new YouTubeChat({
+      ...youTubeOptions,
+      cacheFile: path.join(dataDir, "youtube-chat.json"),
+      replyReserve: () => settings.get().rounds.repliesPerDay,
+    })
+  : new PendingYouTubeChat();
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings

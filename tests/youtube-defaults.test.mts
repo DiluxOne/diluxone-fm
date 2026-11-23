@@ -59,3 +59,41 @@ test("C1: options left undefined keep Google's real token URL, API base and gRPC
   assert.equal(resolved.apiBase, API_BASE);
   assert.equal(resolved.grpcInsecure, false);
 });
+
+function fromEnv(env: Record<string, string | undefined>) {
+  const map = (youtube as Record<string, unknown>).youTubeOptionsFromEnv;
+  assert.equal(typeof map, "function", "youTubeOptionsFromEnv is exported");
+  return (map as (env: Record<string, string | undefined>) => youtube.YouTubeOptions | null)(env);
+}
+
+test("C2: production with only the three credentials logs no 'Failed to parse URL'", async (t) => {
+  const options = fromEnv({ YT_CLIENT_ID: "id", YT_CLIENT_SECRET: "secret", YT_REFRESH_TOKEN: "refresh", FM_YOUTUBE_API_BASE: "", YT_QUOTA_PER_DAY: "" });
+  assert.ok(options);
+  const unset = Object.entries(options).filter(([, value]) => value === undefined).map(([key]) => key);
+  assert.deepEqual(unset, [], "no undefined-valued key overrides a default");
+  assert.equal(options.clientId, "id");
+  assert.equal(options.clientSecret, "secret");
+  assert.equal(options.refreshToken, "refresh");
+
+  const urls = recordFetch(t);
+  const logs: string[] = [];
+  const chat = new youtube.YouTubeChat({ ...options, log: (line) => logs.push(line) });
+  t.after(() => chat.stop());
+  chat.start(() => {});
+  await until(() => chat.status().state === "waiting-broadcast" || chat.status().state === "error");
+  assert.equal(urls[0], TOKEN_URL);
+  assert.ok(urls[1]?.startsWith(`${API_BASE}/liveBroadcasts`), urls[1]);
+  assert.ok(!urls.includes("undefined"));
+  assert.ok(!logs.some((l) => l.includes("Failed to parse URL")), logs.join("\n"));
+  const resolved = youtube.resolveYouTubeOptions(options);
+  assert.equal(resolved.grpcTarget, GRPC_TARGET);
+  assert.equal(resolved.grpcInsecure, false);
+  assert.equal(resolved.quotaPerDay, youtube.QUOTA_PER_DAY);
+  assert.equal(resolved.transport, "stream");
+});
+
+test("C2: no YouTube options unless all three credentials are set", () => {
+  assert.equal(fromEnv({}), null);
+  assert.equal(fromEnv({ YT_CLIENT_ID: "id", YT_CLIENT_SECRET: "secret" }), null);
+  assert.equal(fromEnv({ YT_CLIENT_ID: "id", YT_REFRESH_TOKEN: "refresh", YT_CLIENT_SECRET: "" }), null);
+});

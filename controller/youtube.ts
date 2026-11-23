@@ -179,6 +179,24 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
   } as ResolvedOptions;
 }
 
+// The client's options from the service environment: the three credentials (null unless all are set) and only
+// the overrides that are set (non-empty), so an unset FM_YOUTUBE_* never reaches the client as `undefined`.
+export function youTubeOptionsFromEnv(env: Record<string, string | undefined>): YouTubeOptions | null {
+  if (!env.YT_CLIENT_ID || !env.YT_CLIENT_SECRET || !env.YT_REFRESH_TOKEN) return null;
+  const options: YouTubeOptions = {
+    clientId: env.YT_CLIENT_ID,
+    clientSecret: env.YT_CLIENT_SECRET,
+    refreshToken: env.YT_REFRESH_TOKEN,
+    transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
+    grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
+  };
+  if (env.FM_YOUTUBE_API_BASE) options.apiBase = env.FM_YOUTUBE_API_BASE;
+  if (env.FM_YOUTUBE_TOKEN_URL) options.tokenUrl = env.FM_YOUTUBE_TOKEN_URL;
+  if (env.FM_YOUTUBE_GRPC_TARGET) options.grpcTarget = env.FM_YOUTUBE_GRPC_TARGET;
+  if (env.YT_QUOTA_PER_DAY) options.quotaPerDay = Number(env.YT_QUOTA_PER_DAY);
+  return options;
+}
+
 // Message types that carry something a viewer wrote (REST camelCase, gRPC enum names).
 const TEXT_TYPES = new Set(["textMessageEvent", "superChatEvent", "TEXT_MESSAGE_EVENT", "SUPER_CHAT_EVENT"]);
 
