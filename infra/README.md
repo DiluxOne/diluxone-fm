@@ -49,7 +49,7 @@ It does only what is missing or different:
 
 A file that must be applied (the journald drop-in, the AppArmor profile) is taken back when applying it fails, so the next run writes and applies it again.
 
-The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
+The services are system units that run as `diluxone`, all with `Restart=always` and `RestartSec=5`: systemd reads `secrets.env` as root and hands the values to the process, except `FM_REPO_TOKEN`, which `fm-round` and `fm-stream` unset (`UnsetEnvironment=`): only `provision.sh` uses it. Everything listens on `127.0.0.1` only: the scene on 8080, its WebSocket on 8081, the control center on 8083; Xvfb has no TCP and PulseAudio only a local socket.
 
 | Service | What it runs | Depends on |
 |---|---|---|

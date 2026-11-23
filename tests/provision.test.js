@@ -77,6 +77,17 @@ test("fm-round reads the YouTube chat in production with the api engine and the 
   for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.equal(unit(name).EnvironmentFile, undefined, name);
 });
 
+test("the services never get FM_REPO_TOKEN: every unit that reads secrets.env unsets it (C4)", () => {
+  // Only provisioning reads the repo token; systemd applies UnsetEnvironment= after EnvironmentFile=.
+  assert.deepEqual(unit("fm-round").UnsetEnvironment, ["FM_REPO_TOKEN"]);
+  assert.deepEqual(unit("fm-stream").UnsetEnvironment, ["FM_REPO_TOKEN"]);
+  for (const name of UNITS) {
+    const u = unit(name);
+    if (u.EnvironmentFile) assert.ok((u.UnsetEnvironment || []).join(" ").split(/\s+/).includes("FM_REPO_TOKEN"), name);
+    assert.ok(!(u.Environment || []).some((e) => e.startsWith("FM_REPO_TOKEN=")), name);
+  }
+});
+
 test("every fm-* unit comes back on its own 5 s after it dies, fm-stream included (C4)", () => {
   for (const name of UNITS) {
     const u = unit(name);

@@ -8,6 +8,8 @@ Requires=fm-browser.service
 [Service]
 User=diluxone
 EnvironmentFile=/etc/diluxone/secrets.env
+# The repo token is for provision.sh only; systemd unsets it after reading the file.
+UnsetEnvironment=FM_REPO_TOKEN
 Environment=DISPLAY=:99
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 ExecStart=/opt/diluxone/fm/infra/stream.sh
