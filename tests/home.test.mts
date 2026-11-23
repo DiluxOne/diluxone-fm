@@ -83,3 +83,140 @@ test("provision.sh --home installs and starts the six fm-* units, the user, secr
   assert.match(failed.stderr, /systemd=true/);
   assert.deepEqual(off.calls().filter((c) => MUTATING.test(c)), []);
 });
+
+const LIVE_KEY = "live-aaaa-bbbb-cccc-dddd";
+const TEST_KEY = "test-1111-2222-3333-4444";
+
+// A provisioned home machine: secrets.env with both keys, a good .wslconfig, powercfg at never, a fast line.
+function home(t: test.TestContext, secrets = `ANTHROPIC_API_KEY=sk-x\nYT_STREAM_KEY=${LIVE_KEY}\nYT_TEST_STREAM_KEY=${TEST_KEY}\n`) {
+  const s = box(t);
+  const file = path.join(s.root, "etc/diluxone/secrets.env");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, secrets, { mode: 0o600 });
+  const wslconfig = path.join(s.dir, "wslconfig");
+  fs.writeFileSync(wslconfig, "[wsl2]\r\nmemory=4GB\r\nvmIdleTimeout=-1\r\n");
+  s.setState((st: any) => {
+    st.owners[file] = "root:root";
+    st.users.diluxone = ["diluxone"];
+    st.ss = ["tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::1]:8080 [::]:*"];
+  });
+  const verify = (checks: string[], env: Record<string, string> = {}) => s.run("verify.sh", checks, { env: { FM_WSLCONFIG: wslconfig, ...env } });
+  return { s, wslconfig, verify };
+}
+
+const lines = (out: string, kind: "ok" | "FAIL") => out.split("\n").filter((l) => l.startsWith(`${kind}: `));
+
+test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), upload (speed ≥ 1.0x at 4700 kbps, fail below), ingest (ffmpeg connects to rtmp://a.rtmp.youtube.com/live2), and ports with no SSH exception; it fails on an empty or live test key and while fm-stream is active, and never prints the key (C2)", (t) => {
+  const { s, wslconfig, verify } = home(t);
+
+  // Everything set: every check passes, one line each.
+  const r = verify(["home"]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^ok: keepalive: \.wslconfig vmIdleTimeout=-1$/m);
+  assert.match(r.stdout, /^ok: keepalive: no sleep on AC$/m);
+  assert.match(r.stdout, /^ok: keepalive: no hibernate on AC$/m);
+  assert.match(r.stdout, /^ok: upload: .*4700 kbps/m);
+  assert.match(r.stdout, /^ok: ingest: .*rtmp:\/\/a\.rtmp\.youtube\.com\/live2\/\*\*\*/m);
+  assert.match(r.stdout, /^ok: ports: nothing listens outside 127\.0\.0\.1$/m);
+  assert.match(r.stdout, /^ok: secrets\.env: 600 root:root$/m);
+  assert.match(r.stdout, /\nfailed: 0\n$/);
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg "));
+  assert.equal(pushes.length, 2);
+  for (const push of pushes) {
+    assert.ok(push.endsWith(` -f flv rtmp://a.rtmp.youtube.com/live2/${TEST_KEY}`), push);
+    assert.match(push, / -s 1280x720 | testsrc=size=1280x720:rate=30 /);
+    assert.match(push, / -c:a aac -b:a 128k /);
+    assert.match(push, / -g 60 /);
+  }
+  const [upload, ingest] = [pushes.find((c) => / -t 20 /.test(c))!, pushes.find((c) => / -t 10 /.test(c))!];
+  assert.match(ingest, / -b:v 3000k /);
+  assert.match(upload, / -b:v 4572k /, "4700 kbps with the audio");
+  for (const out of [r.stdout, r.stderr]) {
+    assert.ok(!out.includes(TEST_KEY), "the test key never printed");
+    assert.ok(!out.includes(LIVE_KEY), "the live key never printed");
+  }
+
+  // The line falls behind: upload fails with the measured kbps against what is needed.
+  s.setState((st: any) => (st.ffmpeg = { speed: "0.62" }));
+  const slow = verify(["upload"]);
+  assert.equal(slow.status, 1);
+  assert.match(slow.stdout, /^FAIL: upload: .*2914 kbps.*3128 kbps.*4700 kbps/m);
+  s.setState((st: any) => (st.ffmpeg = { speed: "1.00" }));
+  assert.equal(verify(["upload"]).status, 0);
+
+  // ffmpeg cannot reach the ingest: both fail, and its error comes out with the key masked.
+  s.setState((st: any) => (st.ffmpeg = { speed: "1.00", connect: false }));
+  const down = verify(["ingest", "upload"]);
+  assert.equal(down.status, 1);
+  assert.match(down.stdout, /^FAIL: ingest: .*rtmp:\/\/a\.rtmp\.youtube\.com\/live2\/\*\*\*/m);
+  assert.match(down.stdout, /^FAIL: upload: /m);
+  assert.ok(!(down.stdout + down.stderr).includes(TEST_KEY), "the key masked in ffmpeg's error");
+  s.setState((st: any) => (st.ffmpeg = { speed: "1.00" }));
+
+  // While fm-stream is on air, nothing is measured.
+  s.setState((st: any) => (st.units["fm-stream"] = { enabled: true, active: true }));
+  s.reset();
+  const live = verify(["ingest", "upload"]);
+  assert.equal(live.status, 1);
+  assert.equal(lines(live.stdout, "FAIL").length, 2);
+  assert.match(live.stdout, /^FAIL: ingest: fm-stream is active/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+  s.setState((st: any) => (st.units["fm-stream"] = { enabled: true, active: false }));
+
+  // .wslconfig without vmIdleTimeout=-1, or with it outside [wsl2]; powercfg with sleep or hibernate on AC.
+  for (const text of ["[wsl2]\nmemory=4GB\n", "[experimental]\nvmIdleTimeout=-1\n", "[wsl2]\nvmIdleTimeout=60000\n"]) {
+    fs.writeFileSync(wslconfig, text);
+    const bad = verify(["keepalive"]);
+    assert.equal(bad.status, 1, text);
+    assert.match(bad.stdout, /^FAIL: keepalive: .*vmIdleTimeout=-1/m, text);
+  }
+  fs.rmSync(wslconfig);
+  assert.match(verify(["keepalive"]).stdout, /^FAIL: keepalive: .*wslconfig.*vmIdleTimeout=-1/m);
+  fs.writeFileSync(wslconfig, "[wsl2]\nvmIdleTimeout = -1\n");
+  s.setState((st: any) => (st.powercfg = { sleep: 1800, hibernate: 0 }));
+  const sleepy = verify(["keepalive"]);
+  assert.equal(sleepy.status, 1);
+  assert.match(sleepy.stdout, /^ok: keepalive: \.wslconfig vmIdleTimeout=-1$/m);
+  assert.match(sleepy.stdout, /^FAIL: keepalive: sleep on AC after 1800 s.*powercfg/m);
+  assert.match(sleepy.stdout, /^ok: keepalive: no hibernate on AC$/m);
+  s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 3600 }));
+  assert.match(verify(["keepalive"]).stdout, /^FAIL: keepalive: hibernate on AC after 3600 s.*powercfg/m);
+  s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 0 }));
+  assert.ok(s.calls().includes("powercfg.exe /query SCHEME_CURRENT SUB_SLEEP"));
+  // Without FM_WSLCONFIG it finds .wslconfig in the Windows profile, through cmd.exe and wslpath.
+  const profile = path.join(s.dir, "winhome");
+  fs.mkdirSync(profile, { recursive: true });
+  fs.writeFileSync(path.join(profile, ".wslconfig"), "[wsl2]\nvmIdleTimeout=-1\n");
+  const found = s.run("verify.sh", ["keepalive"]);
+  assert.equal(found.status, 0, found.stdout);
+
+  // ports under home: SSH is no exception.
+  s.setState((st: any) => (st.ss = [...st.ss, "tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*"]));
+  const ssh = verify(["home"]);
+  assert.equal(ssh.status, 1);
+  assert.match(ssh.stdout, /^FAIL: tcp 0\.0\.0\.0:22 listens outside 127\.0\.0\.1$/m);
+});
+
+test("verify.sh home fails ingest and upload on an empty or live test key, and never prints the key (C2)", (t) => {
+  for (const [secrets, why] of [
+    [`YT_STREAM_KEY=${LIVE_KEY}\nYT_TEST_STREAM_KEY=\n`, /YT_TEST_STREAM_KEY is empty/],
+    [`YT_STREAM_KEY=${LIVE_KEY}\n`, /YT_TEST_STREAM_KEY is empty/],
+    [`YT_STREAM_KEY=${LIVE_KEY}\nYT_TEST_STREAM_KEY=${LIVE_KEY}\n`, /YT_TEST_STREAM_KEY is the live's YT_STREAM_KEY/],
+  ] as const) {
+    const { s, verify } = home(t, secrets);
+    const r = verify(["ingest", "upload"]);
+    assert.equal(r.status, 1, secrets);
+    assert.match(r.stdout, new RegExp(`^FAIL: ingest: ${why.source}`, "m"));
+    assert.match(r.stdout, new RegExp(`^FAIL: upload: ${why.source}`, "m"));
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push to the live");
+    assert.ok(!(r.stdout + r.stderr).includes(LIVE_KEY));
+  }
+});
+
+test("verify.sh without home keeps the VM's checks, SSH allowed (C2)", (t) => {
+  const { s } = home(t);
+  s.setState((st: any) => (st.ss = ["tcp LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*"]));
+  const r = s.run("verify.sh", ["ports"]);
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /^ok: ports: only 22 listens outside 127\.0\.0\.1$/m);
+});

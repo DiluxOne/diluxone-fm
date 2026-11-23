@@ -1,5 +1,6 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
-// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss and sudo. Each one is a shell shim
+// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
+// ffmpeg, powercfg.exe, cmd.exe and wslpath. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -14,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), "..", "..");
-const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo"];
+const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
 
@@ -29,6 +30,8 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+  ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
+  powercfg: { sleep: 0, hibernate: 0 }, // seconds on AC before Windows sleeps or hibernates; 0 is never
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -258,6 +261,42 @@ function stub(name, args) {
     }
     case "sudo": {
       out(s.sudo);
+      return 0;
+    }
+    case "ffmpeg": {
+      const url = args[args.length - 1];
+      if (s.ffmpeg.connect === false) {
+        process.stderr.write(`[tcp @ 0x5581] Connection to tcp://a.rtmp.youtube.com:1935 failed: Connection timed out\n[out#0/flv @ 0x5582] Error opening output ${url}: Connection timed out\n`);
+        return 1;
+      }
+      out(`frame=300\nbitrate=3100.0kbits/s\nspeed=${s.ffmpeg.speed}x\nprogress=end`);
+      return 0;
+    }
+    case "powercfg.exe": {
+      const hex = (n) => "0x" + n.toString(16).padStart(8, "0");
+      const setting = (guid, label, ac) =>
+        [`    Power Setting GUID: ${guid}  (${label})`, "      Minimum Possible Setting:        0x00000000", "      Maximum Possible Setting:        0xffffffff", "      Possible Settings increment:     0x00000001", "      Possible Settings units:         Seconds", `    Current AC Power Setting Index: ${hex(ac)}`, "    Current DC Power Setting Index: 0x00000384", ""];
+      const text = [
+        "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
+        "  Subgroup GUID: 238c9fa8-0aad-41ed-83f4-97be242c8f20  (Sleep)",
+        ...setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", "Sleep after", s.powercfg.sleep),
+        "    Power Setting GUID: 94ac6d29-73ce-41a6-809f-6363ba21b47e  (Allow hybrid sleep)",
+        "      Possible Setting Index: 000",
+        "      Possible Setting Friendly Name: Off",
+        "    Current AC Power Setting Index: 0x00000001",
+        "    Current DC Power Setting Index: 0x00000001",
+        "",
+        ...setting("9d7815a6-7ee4-497e-8888-515a05f02364", "Hibernate after", s.powercfg.hibernate),
+      ];
+      process.stdout.write(text.join("\r\n") + "\r\n");
+      return 0;
+    }
+    case "cmd.exe": {
+      process.stdout.write("C:\\Users\\dilo\r\n");
+      return 0;
+    }
+    case "wslpath": {
+      out(path.join(dir, "winhome"));
       return 0;
     }
     default:
