@@ -297,7 +297,7 @@ At home the control center is reached from the maintainer's other devices throug
    ```
 
    For example `--https=443` or `--https=8443`. The control center is then at `https://<machine>.<tailnet>.ts.net:<port>` (`tailscale status` names the machine, the admin console the tailnet), from the tailnet only.
-2. Never enable Funnel (`tailscale funnel`) for this port: it would put the control center on the public internet.
+2. Never enable Funnel (`tailscale funnel`) for this port, nor for the scene's two below: it would put them on the public internet.
 3. In `/etc/diluxone/secrets.env` (mode 600), with no `FM_CF_ACCESS_TEAM_DOMAIN` or `FM_CF_ACCESS_AUD` (one identity source only):
 
    ```sh
@@ -307,6 +307,37 @@ At home the control center is reached from the maintainer's other devices throug
    ```
 
    `FM_TS_ALLOWED_LOGINS` is a comma-separated list of Tailscale logins (as the admin console shows them: an email, or `name@github` for a GitHub login), compared without case. `FM_PUBLIC_ORIGIN` is the URL's origin, for the CSRF check. Then `sudo systemctl restart fm-round`.
+
+### Showing the scene in Monitor
+
+Administración > Transmisión > Monitor frames the scene from the admin's own device, where `127.0.0.1` is not this machine and an `https` page cannot open a plain `ws://` socket. So `tailscale serve` publishes the scene and its socket on two more tailnet-only HTTPS ports (it proxies the WebSocket upgrade):
+
+1. On the Windows host (PowerShell), once:
+
+   ```sh
+   tailscale serve --bg --https=8444 http://127.0.0.1:8080
+   tailscale serve --bg --https=8445 http://127.0.0.1:8081
+   ```
+
+   Other ports work too: `verify.sh` then reads them from `FM_TS_SCENE_PORT` and `FM_TS_WS_PORT`. Never Funnel for either: the scene would be on the public internet.
+2. In `/etc/diluxone/secrets.env`, next to the lines above:
+
+   ```sh
+   FM_SCENE_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net:8444
+   FM_SCENE_PUBLIC_WS=wss://<machine>.<tailnet>.ts.net:8445
+   ```
+
+   `FM_SCENE_PUBLIC_ORIGIN` is where the page frames the scene from; `FM_SCENE_PUBLIC_WS` is the socket the framed scene is told to use (`?ws=`). It must be a bare `wss://host[:port]` origin, with no path, query or credentials; anything else is logged and ignored, and Monitor's scene then cannot connect.
+3. The scene server (`fm-scene`) never reads the secrets file, so it gets the socket's address on its own, for its Content-Security-Policy (`connect-src`): `sudo systemctl edit fm-scene` and add
+
+   ```ini
+   [Service]
+   Environment=FM_SCENE_PUBLIC_WS=wss://<machine>.<tailnet>.ts.net:8445
+   ```
+
+   The address is not a secret. Then `sudo systemctl restart fm-scene fm-round`.
+
+The scene and its socket answer any device of the tailnet without the admin's login: what they show is what goes on air publicly, never admin data. The socket still refuses with 403 any web page whose origin is not the scene's or the control center's (`controller/ws.ts`); a program on a tailnet device (no browser `Origin`) can read the scene's state, as a local process can.
 
 The control center refuses to start, and says why, when `FM_ADMIN_IDENTITY` is neither `cloudflare` (the default, the VM's) nor `tailscale`, when Tailscale has an empty allow-list, or when it is set together with the Cloudflare Access variables. At start it logs only how many logins are allowed, never which.
 
@@ -322,9 +353,9 @@ From WSL, with Tailscale's CLI reachable through interop:
 bash infra/verify.sh tailscale
 ```
 
-- **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, and Funnel is off. `FM_TAILSCALE_BIN` points at another CLI.
+- **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, `FM_TS_SCENE_PORT` (8444) to the scene on `http://127.0.0.1:8080` and `FM_TS_WS_PORT` (8445) to its socket on `http://127.0.0.1:8081` (`FM_CONTROL_PORT`, `FM_SCENE_PORT` and `FM_WS_PORT` move the local ones), each missing or misdirected port named; and Funnel is off, every port that has it on named. `FM_TAILSCALE_BIN` points at another CLI.
 - **no login, no entry**: `curl http://127.0.0.1:8083/api/config`, with no `Tailscale-User-Login`, answers 403.
 
-Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login.
+Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the scene moving (its clock ticking, Estelita and the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
