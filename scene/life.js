@@ -640,6 +640,8 @@
           }
         }
       }
+      // The last pass may have pushed an owner and their dog apart: the person steps back toward the dog's row.
+      for (const body of bodies) if (body.dog) setRow(body.e, leashRow(body.e, body.dog, body.e.y));
     }
 
     function spawnBirds(kind, t, env, dogInfo) {
