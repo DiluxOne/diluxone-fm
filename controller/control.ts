@@ -2,11 +2,12 @@
 // status, Claude on/off and its schedule, round settings, what goes on screen, moderation and the daily usage
 // summary. No emulation and no scene commands. The chat is YouTube's (controller/youtube.ts) when its credentials
 // are set, and a placeholder that receives nothing otherwise.
-// It listens on 127.0.0.1 only; on the VM it will be reached through Cloudflare Tunnel + Access.
+// It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
+// through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md).
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
-import { createAdminGuard, localDoorUntil } from "./admin-guard.ts";
+import { adminIdentityFromEnv, createAdminGuard, localDoorUntil, type AdminIdentitySource } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
@@ -30,6 +31,16 @@ loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
 let mode;
 try {
   mode = requireMode("production", process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+
+// Who may get in (docs/SPEC.md 4.7): Cloudflare Access (the default) or Tailscale. A bad configuration stops the
+// start before anything listens; the logins themselves are never printed, only how many.
+let identity: AdminIdentitySource;
+try {
+  identity = adminIdentityFromEnv(process.env);
 } catch (err) {
   console.error((err as Error).message);
   process.exit(1);
@@ -88,17 +99,20 @@ const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:
 for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
 const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
-// The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request. Without FM_CF_ACCESS_TEAM_DOMAIN and
-// FM_CF_ACCESS_AUD nothing gets in, except the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
+// The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
+// `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
+// the audited emergency door until FM_ALLOW_LOCAL_UNTIL (4 hours at most).
 const team = env.FM_CF_ACCESS_TEAM_DOMAIN;
 const aud = env.FM_CF_ACCESS_AUD;
-if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
+if (identity.kind === "tailscale") console.log(`admin identity: Tailscale, ${identity.allowedLogins.length} login(s) allowed`);
+else if (!team || !aud) console.error("FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD missing: the control center refuses every request but the local emergency door");
 const localUntil = localDoorUntil(env.FM_ALLOW_LOCAL_UNTIL, Date.now(), (reason) => console.error(`${reason}: the local emergency door stays closed`));
 if (localUntil !== null) console.error(`the local emergency door is open until ${new Date(localUntil).toISOString()}: any local process gets in without Access`);
 if (env.FM_ALLOW_LOCAL) console.error("FM_ALLOW_LOCAL is no longer read: the local emergency door opens only with FM_ALLOW_LOCAL_UNTIL");
 const guard = createAdminGuard({
   mode,
-  verifier: team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
+  identity,
+  verifier: identity.kind === "cloudflare" && team && aud ? createAccessVerifier({ teamDomain: team, aud }) : undefined,
   storage,
   localUntil: localUntil ?? undefined,
   publicOrigin: env.FM_PUBLIC_ORIGIN,

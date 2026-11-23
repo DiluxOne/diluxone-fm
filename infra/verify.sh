@@ -2,6 +2,7 @@
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
 #   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
 #   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+#   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive upload ingest ports secrets)
 # keepalive reads .wslconfig and powercfg.exe and never writes them; upload and ingest push a test pattern to
@@ -283,6 +284,26 @@ check_upload() {
   fi
 }
 
+# Home target (issue #325): Windows' `tailscale serve` maps HTTPS port FM_TS_SERVE_PORT (443) to the control
+# center on 127.0.0.1, Funnel is off, and a request without Tailscale's login header is refused. Tailscale runs on
+# the Windows host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
+check_tailscale() {
+  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" port="${FM_TS_SERVE_PORT:-443}" control="${FM_CONTROL_PORT:-8083}" status code
+  if ! status="$("$bin" serve status --json 2>/dev/null)"; then
+    bad "tailscale: $bin serve status --json failed, could not check"
+  else
+    status="$(tr -d ' \t\r\n' <<<"$status")"
+    if [[ "$status" == *":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:$control\"}"* ]]; then
+      ok "tailscale: serve maps https port $port to http://127.0.0.1:$control"
+    else
+      bad "tailscale: no serve mapping of https port $port to http://127.0.0.1:$control"
+    fi
+    if [[ "$status" == *'"AllowFunnel":{'*':true'* ]]; then bad "tailscale: Funnel is on, the control center would be public"; fi
+  fi
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$control/api/config" || true)"
+  if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
+}
+
 checks=("$@")
 [[ ${#checks[@]} -gt 0 ]] || checks=(restart ports secrets)
 if [[ " ${checks[*]} " == *" home "* ]]; then
@@ -301,8 +322,9 @@ for check in "${checks[@]}"; do
     keepalive) check_keepalive ;;
     upload) check_upload ;;
     ingest) check_ingest ;;
+    tailscale) check_tailscale ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, upload, ingest, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

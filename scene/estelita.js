@@ -1900,6 +1900,10 @@
 
     return {
       update, draw, drawShadow, scale,
+      // The gait's cycle (0..1), read-only: it advances with the ground the dog covers.
+      get phase() {
+        return st.phase;
+      },
       get still() {
         return st.still.name;
       },
