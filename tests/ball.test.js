@@ -136,6 +136,12 @@ function playFetch({ friend, seconds, seed }) {
   return { frames, FM, life };
 }
 
+const played = new Map();
+function game(g) {
+  if (!played.has(g.name)) played.set(g.name, playFetch(g));
+  return played.get(g.name);
+}
+
 function observe(FM, life, d, friend, t) {
   const at = (p) => (p ? { x: p[0], y: p[1] } : null);
   if (friend) {
@@ -148,7 +154,8 @@ function observe(FM, life, d, friend, t) {
     const mouths = { her: FM.ball.mouthAnchor(d.info()), friend: dog && dog.body ? FM.ball.mouthAnchor(dog) : null };
     if (!b) return { t, kind: "hand", pos: hand, hand };
     const kind = b.state === "carried" ? "mouth" : "sand";
-    return { t, kind, state: b.state, pos: { x: b.x, y: b.y }, hand, mouth: b.carrier ? mouths[b.carrier] : null, mouths, carrier: b.carrier };
+    const feet = owner && FM.space.toGround(owner.x, owner.y);
+    return { t, kind, state: b.state, pos: { x: b.x, y: b.y }, sy: b.shadowY, feet, hand, mouth: b.carrier ? mouths[b.carrier] : null, mouths, carrier: b.carrier };
   }
   const p = life.entities.find((e) => e.visit);
   if (!p) return { t, kind: null };
@@ -156,7 +163,7 @@ function observe(FM, life, d, friend, t) {
   const b = life.ball;
   const mouth = FM.ball.mouthAnchor(d.info());
   if (!b) return { t, kind: p.ball ? "hand" : null, pos: hand, hand, mouth, mouths: { her: mouth } };
-  return { t, kind: b.state === "carried" ? "mouth" : "sand", state: b.state, pos: { x: b.x, y: b.y }, hand, mouth, mouths: { her: mouth }, carrier: b.state === "carried" ? "her" : null };
+  return { t, kind: b.state === "carried" ? "mouth" : "sand", state: b.state, pos: { x: b.x, y: b.y }, sy: b.shadowY, feet: FM.space.toGround(p.x, p.y), hand, mouth, mouths: { her: mouth }, carrier: b.state === "carried" ? "her" : null };
 }
 
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -175,11 +182,13 @@ function changes(frames) {
   return out;
 }
 
-for (const game of [{ name: "Estelita and a visitor", friend: false, seconds: 150, seed: 3 }, { name: "a friend dog and its owner", friend: true, seconds: 150, seed: 21 }]) {
-  test(`C1: ${game.name}: the ball changes anchor only where the two anchors touch, and never jumps`, () => {
+const GAMES = [{ name: "Estelita and a visitor", friend: false, seconds: 150, seed: 3 }, { name: "a friend dog and its owner", friend: true, seconds: 150, seed: 21 }];
+
+for (const g of GAMES) {
+  test(`C1: ${g.name}: the ball changes anchor only where the two anchors touch, and never jumps`, () => {
     assert.equal(typeof B.TOUCH_PX, "number", "FM.ball.TOUCH_PX");
     assert.ok(B.TOUCH_PX > 0 && B.TOUCH_PX <= 6, `a few pixels: ${B.TOUCH_PX}`);
-    const { frames } = playFetch(game);
+    const { frames } = game(g);
     const moves = changes(frames);
     const kinds = new Set(moves.map((m) => `${m.from}>${m.to}`));
     for (const k of ["hand>sand", "sand>mouth", "mouth>sand", "sand>hand"]) assert.ok(kinds.has(k), `the game shows ${k}: ${[...kinds]}`);
@@ -190,5 +199,46 @@ for (const game of [{ name: "Estelita and a visitor", friend: false, seconds: 15
       if (a.pos && b.pos && a.kind && b.kind) worst = Math.max(worst, gap(a.pos, b.pos));
     }
     assert.ok(worst <= MAX_STEP_PX, `the ball moved ${worst.toFixed(1)} px in one frame`);
+  });
+}
+
+// The ball's story, one step per change of state: "held" (in a hand), "flying", "ground", "carried", "drop".
+function story(frames) {
+  const steps = [];
+  for (const f of frames) {
+    if (!f.kind) continue;
+    const step = f.kind === "hand" ? "held" : f.state;
+    if (steps[steps.length - 1] !== step) steps.push(step);
+  }
+  return steps;
+}
+
+for (const g of GAMES) {
+  test(`C2: ${g.name}: every return is a drop at the person's feet and a pickup with the hand on the ball, never a jump to the hand`, () => {
+    assert.equal(typeof B.TOUCH_PX, "number", "FM.ball.TOUCH_PX");
+    const { frames } = game(g);
+    const steps = story(frames);
+    const returns = [];
+    for (let i = 0; i < steps.length; i++) if (steps[i] === "carried") returns.push(steps.slice(i, i + 4).join(" → "));
+    assert.ok(returns.length >= 2, `at least two returns: ${steps.join(" → ")}`);
+    for (const r of returns.slice(0, -1)) assert.equal(r, "carried → drop → ground → held", "a return");
+    const last = returns[returns.length - 1];
+    assert.ok("carried → drop → ground → held".startsWith(last), `the last return, maybe cut by the end of the game: ${last}`);
+    assert.ok(!steps.join(" ").includes("carried held"), "never carried → held");
+    // At each lift, the person's hand is on the ball.
+    let lifts = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const [was, now] = [frames[i - 1], frames[i]];
+      if (was.state !== "ground" || now.kind !== "hand") continue;
+      lifts++;
+      assert.ok(now.hand && gap(now.hand, was.pos) <= B.TOUCH_PX, `the hand ${now.hand ? gap(now.hand, was.pos).toFixed(1) : "?"} px from the ball at the lift (${(now.t / 1000).toFixed(2)} s)`);
+    }
+    assert.ok(lifts >= 2, `lifts: ${lifts}`);
+    // Dropped at their feet: where it lands, the person can reach it crouching (within a meter of their feet).
+    for (let i = 1; i < frames.length; i++) {
+      if (frames[i - 1].state !== "drop" || frames[i].state !== "ground" || !frames[i].feet) continue;
+      const at = space.toGround(frames[i].pos.x, frames[i].sy);
+      assert.ok(Math.hypot(at.X - frames[i].feet.X, at.Z - frames[i].feet.Z) < 1, "lands at their feet");
+    }
   });
 }
