@@ -575,3 +575,58 @@ test("rain: the few people out carry an umbrella or wear a hood", () => {
   assert.ok(wet.some((l) => l.umbrella) && wet.some((l) => l.hat === "hood"), "both kinds show up");
   assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
 });
+
+// #310: the swash reaches a walker's feet and they step away up the beach, walking, never sliding. A walker on a
+// low row of an empty beach (waves 0), then the waves raised to 1: every frame until they are on the dry row is
+// logged (ground position, heading, gait phase), and a while after it.
+function swashRun(style) {
+  const { FM, life, dog, env } = emptyBeach(51);
+  env.waves = 0;
+  FM.life.trigger(style);
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const pet = life.entities.find((e) => e.kind === "dog" && e.owner === p) || null;
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: p.speed, avoidY: undefined, greet: null });
+  if (pet) Object.assign(pet, { x: x + 0.9 * FM.estelita.scaleAt(y) / FM.estelita.UNIT_M, y: y + 8, lane: y + 8, dir: 1, heading: 0 });
+  let t = FRAME;
+  for (; t < 1500; t += FRAME) life.update(1 / 30, t, env, dog); // walking along the shore
+  env.waves = 1;
+  const dry = FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z; // the dry row they must keep
+  const frames = [];
+  const snap = (e) => ({ ...FM.space.toGround(e.x, e.y), heading: e.heading });
+  let after = 0;
+  for (let i = 0; i < 30 * 12 && after < 30 * 4; i++, t += FRAME) {
+    const before = { p: { ...snap(p), phase: p.human.phase }, d: pet && { ...snap(pet), phase: pet.rig.phase } };
+    life.update(1 / 30, t, env, dog);
+    const f = { p0: before.p, p1: { ...snap(p), phase: p.human.phase }, up: before.p.Z > dry + 0.25 };
+    if (pet) {
+      f.d0 = before.d;
+      f.d1 = { ...snap(pet), phase: pet.rig.phase };
+      f.rope = Math.hypot(f.p1.X - f.d1.X, f.p1.Z - f.d1.Z);
+    }
+    frames.push(f);
+    if (!f.up) after++;
+  }
+  return { FM, p, pet, frames, dry };
+}
+const advanced = (a, b) => (b - a + 1) % 1; // a gait phase wraps at 1
+
+test("C1: stepping away from the swash is walked: depth changes every frame and the steps keep pace with the ground", () => {
+  const { FM, p, frames } = swashRun("person");
+  const move = frames.filter((f) => f.up);
+  assert.ok(move.length > 15, `frames stepping up the beach: ${move.length}`);
+  let phase = 0;
+  let ground = 0;
+  for (const [i, f] of move.entries()) {
+    assert.ok(f.p1.Z < f.p0.Z - 1e-4, `frame ${i}: no step up the beach (${(f.p0.Z - f.p1.Z).toFixed(5)} m)`);
+    const q = advanced(f.p0.phase, f.p1.phase);
+    assert.ok(q > 0, `frame ${i}: moved ${Math.hypot(f.p1.X - f.p0.X, f.p1.Z - f.p0.Z).toFixed(3)} m without a step`);
+    phase += q;
+    ground += Math.hypot(f.p1.X - f.p0.X, f.p1.Z - f.p0.Z);
+  }
+  // One cycle is a stride: on the move, ground per cycle stays within a walk's strides (0.42 to 0.8 of the height).
+  const H = p.human.look.H * FM.estelita.UNIT_M;
+  const perCycle = ground / phase;
+  assert.ok(perCycle >= 0.42 * H * 0.95 && perCycle <= 0.8 * H * 1.05, `${perCycle.toFixed(2)} m per cycle for ${H.toFixed(2)} m tall`);
+});
