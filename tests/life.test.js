@@ -388,6 +388,30 @@ test("two walkers head-on swerve to a free lane and never stop", () => {
   }
 });
 
+// #313 C2: the same swerve, frame by frame: the row, the scale and the draw order follow one smooth path.
+test("a swerve changes depth, scale and draw order smoothly, never in a jump", () => {
+  for (const seed of [61, 62, 63, 64]) {
+    const { FM, frames, abreast } = headOnSwerve(seed);
+    assert.ok(abreast && Math.max(...abreast) > 2 * FM.space.FOOTPRINT.person, `seed ${seed}: no swerve to check`);
+    let worstY = 0;
+    let worstScale = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const [f0, f1] = [frames[i - 1], frames[i]];
+      for (const k of ["a", "b"]) {
+        worstY = Math.max(worstY, Math.abs(f1[k].y - f0[k].y));
+        const s0 = FM.estelita.scaleAt(f0[k].y);
+        worstScale = Math.max(worstScale, Math.abs(FM.estelita.scaleAt(f1[k].y) - s0) / s0);
+      }
+      // The order swaps only on the frame their rows cross.
+      const swapped = f1.order[0] !== f0.order[0];
+      const crossed = Math.sign(f1.a.y - f1.b.y) !== Math.sign(f0.a.y - f0.b.y);
+      assert.equal(swapped, crossed, `seed ${seed} frame ${i}: draw order swapped ${swapped}, rows crossed ${crossed}`);
+    }
+    assert.ok(worstY < 1.5, `seed ${seed}: a row moved ${worstY.toFixed(2)} px in one frame`);
+    assert.ok(worstScale < 0.01, `seed ${seed}: a scale changed ${(worstScale * 100).toFixed(2)} % in one frame`);
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
