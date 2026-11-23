@@ -490,6 +490,70 @@ test("a walker never swerves into the swash or out of the beach: it stops instea
   }
 });
 
+// A person walking a dog, placed by hand: the person at (X, Z) going dir, the dog at (dogX, dogZ), on the ground.
+function placeLeash(beach, X, Z, dir, dogX, dogZ) {
+  const { FM, life, dog, env } = beach;
+  FM.life.trigger("leash");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.filter((e) => e.kind === "person").pop();
+  const d = life.entities.find((e) => e.kind === "dog" && e.owner === p);
+  const heading = dir === 1 ? 0 : Math.PI;
+  const [x, y] = FM.space.fromGround(X, Z);
+  Object.assign(p, { x, y, lane: y, dir, heading, vx: p.speed, avoidY: undefined });
+  const [dx, dy] = FM.space.fromGround(dogX, dogZ);
+  Object.assign(d, { x: dx, y: dy, lane: dy, dir, heading, vx: 0, avoidY: undefined });
+  return { p, d };
+}
+
+// The merge of #313 with #315 (seed 12 of the overlap run): a person walking a dog that was stopped short of a
+// jam walked on into their own dog and pushed it into whoever held it. Their own dog, held, holds them too.
+test("a person waits behind their own dog while it is held, never walks into it", () => {
+  for (const seed of [91, 92, 93]) {
+    const beach = bareBeach(seed, 0);
+    const { FM, life, dog, env, sit } = beach;
+    const Z0 = 10;
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+    sit(0, Z0); // whoever holds the dog, with both lanes beside them taken
+    sit(0, Z0 - need - 0.05);
+    sit(0, Z0 + need + 0.05);
+    const { p, d } = placeLeash(beach, -2.4, Z0, 1, -0.75, Z0);
+    let worst = -Infinity;
+    for (let t = 0; t < 4000; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      worst = Math.max(worst, FM.space.FOOTPRINT.person + d.breed.withers * 0.7 - Math.hypot(a.X - b.X, a.Z - b.Z));
+    }
+    assert.ok(d.heldBy, `seed ${seed}: the dog is not held (the test's premise)`);
+    assert.ok(worst <= 0, `seed ${seed}: the person walked ${worst.toFixed(2)} m into their dog`);
+    assert.ok(p.vx < p.speed * 0.05, `seed ${seed}: still walking (vx ${p.vx.toFixed(1)})`);
+  }
+});
+
+// The merge of #313 with #315 (seed 2 of the jam run): a dog on the leash held by the umbrella's pole went round
+// it on the side away from its person, the rope wrapped round the pole and both stood still for a minute.
+test("a dog on the leash goes round the umbrella's pole on its person's side", () => {
+  for (const side of [1, -1]) {
+    const beach = emptyBeach(95);
+    beach.dog.x = -3000;
+    const { FM, life, dog, env } = beach;
+    FM.beach.UMBRELLA = [1080, 536]; // room for a dog on both sides of the pole, inside the lane band
+    const pole = FM.space.toGround(1080, 536);
+    // The person past the pole on one side, the dog right behind it, a little on the other side.
+    const { p, d } = placeLeash(beach, pole.X + 0.9, pole.Z + side * 0.6, 1, pole.X - 0.55, pole.Z - side * 0.05);
+    let past = false;
+    let t = 0;
+    for (; t < 200; t += FRAME) life.update(1 / 30, t, env, dog);
+    const aim = FM.space.toGround(d.x, d.avoidY ?? d.y).Z;
+    assert.ok((aim - pole.Z) * side > 0, `side ${side}: the dog heads for the other side (${(aim - pole.Z).toFixed(2)} m)`);
+    for (; t < 8000 && !past; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      past = FM.space.toGround(d.x, d.y).X > pole.X + 0.5;
+    }
+    assert.ok(past, `side ${side}: the dog never got past the pole (person ${p.heldBy}, dog ${d.heldBy})`);
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {

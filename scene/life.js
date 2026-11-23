@@ -449,6 +449,9 @@
           if (ahead > need + 2.2) continue; // nowhere to go yet: only slow down when close, as before
           if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
           else if (o.static && e.detour) shiftZ = e.detour.Z;
+          // A dog on the leash goes round the pole or the piles on its person's side: the other way, the rope
+          // would wrap round it and hold them both.
+          else if (o.static && e.leashed && e.owner) shiftZ = clamp(FM.space.toGround(e.owner.x, e.owner.y).Z >= g.Z ? farther : nearer, zLo, zHi);
           else {
             // Go around on the side with more room (people keep to the lane band above the overlay cards).
             const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
@@ -460,6 +463,21 @@
           what = o;
         }
         slow = Math.min(slow, k);
+      }
+      // Their own dog on the leash never makes them swerve, but stopped short of someone ahead it holds them
+      // too: they wait behind it rather than walk into it and push it into whoever holds it. (A friend's owner
+      // walks to their spot by her as the friend's session leads them.)
+      const pet = e.kind === "person" && !squeeze && !e.friendSession ? dogOf(e) : null;
+      if (pet && pet.heldBy) {
+        const g = FM.space.toGround(pet.x, pet.y);
+        const ahead = (g.X - me.X) * e.dir;
+        const need = r + radius(pet) + 0.2;
+        const k = Math.max(0, (ahead - need) / 1.4);
+        if (ahead > -0.2 && ahead <= need + 2.2 && Math.abs(g.Z - me.Z) < need && k < slow) {
+          slow = k;
+          heldBy = "body";
+          what = { id: pet.id, x: pet.x, y: pet.y, r: radius(pet) };
+        }
       }
       e.swerve = chosen || keep;
       // A free lane wins over the fallback's drift round someone else; beside them, stay in it until past.
@@ -650,8 +668,16 @@
           }
         }
       }
-      // The last pass may have pushed an owner and their dog apart: the person steps back toward the dog's row.
-      for (const body of bodies) if (body.dog) setRow(body.e, leashRow(body.e, body.dog, body.e.y));
+      // The last pass may have pushed an owner and their dog apart: the person steps back toward the dog's row,
+      // never into the umbrella's pole (the pass just stepped them out of it).
+      for (const body of bodies) {
+        if (!body.dog) continue;
+        const y = leashRow(body.e, body.dog, body.e.y);
+        if (y === body.e.y) continue;
+        const was = { x: body.e.x, y: body.e.y };
+        setRow(body.e, y);
+        if (u && ground(body.e, u) < u.r + body.r) Object.assign(body.e, was);
+      }
     }
 
     function spawnBirds(kind, t, env, dogInfo) {
