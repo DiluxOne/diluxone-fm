@@ -38,6 +38,8 @@ export function makeStubs() {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(root);
   fs.mkdirSync(bin);
+  // systemd runs as PID 1, as on the VM and on a WSL2 with systemd=true (provision.sh --home checks it).
+  fs.mkdirSync(path.join(root, "run", "systemd", "system"), { recursive: true });
   for (const name of COMMANDS) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${SELF}" ${name} "$@"\n`, { mode: 0o755 });
   }
