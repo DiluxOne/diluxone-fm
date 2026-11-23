@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 311,
+  "prd_sha256": "27ec33153ec5640acf5cae6e3a2618589a3101e661a1130c60ca919dd1d1db6c",
+  "prd": "### Problem\n\nPeople who greet (the on-screen greetings from the chat) stand waving for a long time, all of them together and in sync, like robots, while Estelita goes next to them and they sometimes start petting her. Seen by the maintainer on the live scene. Petting is fine; the waving is what looks unnatural. Greetings are acted out by visitors in `scene/life.js` and `scene/human.js`.\n\n### Scope\n\n- A greeting wave is short: a few waves (about 1 to 3 seconds), then the person goes back to what they were doing or to Estelita.\n- Each person's wave has its own timing: a random start offset, a slightly different speed and length, so several people never wave in sync.\n- Variety: not every greeting is an arm wave; some are a nod or a raised hand held briefly.\n- The petting of Estelita stays as it is.\n- A unit test that two or more greeting people at the same time never have the same wave phase, and that each wave ends within its time limit.\n\n### Out of scope\n\n- How greetings reach the scene from the chat, and the greetings queue.\n- The petting animation.\n\n### Acceptance criteria\n\n- C1: Given a greeting, when a person waves, then the wave lasts at most 3 seconds before they stop.\n- C2: Given two or more people greeting at the same moment, when they wave, then their wave phases differ (they are not in sync).\n- C3: Given many greetings over time, when they are acted out, then more than one kind of gesture is used.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T11:09:17Z",
+  "policy": "DiluxOne/.github@c3324bfc70011f76918469cdd350d384c7679e78",
+  "how": "own-bug"
+}
