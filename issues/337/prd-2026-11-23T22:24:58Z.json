@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 337,
+  "prd_sha256": "c358e839b21c715a7fa9a1c534c65f2b1e4dfdfa11d33ade7d3a1b5cd0065c93",
+  "prd": "### Problem\n\nOn the first real install (production, `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` set, no `FM_YOUTUBE_*` overrides), `fm-round` logs `youtube: error (stream) Failed to parse URL from undefined` and the chat never connects.\n\n`controller/control.ts` builds `YouTubeChat` with `apiBase: env.FM_YOUTUBE_API_BASE || undefined`, `tokenUrl: env.FM_YOUTUBE_TOKEN_URL || undefined` and `grpcTarget: env.FM_YOUTUBE_GRPC_TARGET || undefined`. The constructor in `controller/youtube.ts` sets the defaults (`API_BASE`, `TOKEN_URL`, `GRPC_TARGET`) and then spreads `...options` over them, so a key present with the value `undefined` replaces the default: `fetch(this.#o.tokenUrl)` gets `undefined`. Every test and the E2E suite set these to the fake YouTube, so nothing catches it; on a real machine the radio can never read the chat or reply.\n\n### Scope\n\n- `controller/youtube.ts` (an option left `undefined` keeps its default) and/or `controller/control.ts` (only pass the keys that are set).\n- A test in `tests/` that builds `YouTubeChat` with those options explicitly `undefined` and checks the real Google token URL, API base and gRPC target are used.\n\n### Out of scope\n\n- Any other change to the YouTube client or its quota.\n\n### Acceptance criteria\n\n- C1: Given `YouTubeChat` built with `apiBase`, `tokenUrl` and `grpcTarget` explicitly `undefined`, when it refreshes the token and looks for the broadcast, then it calls Google's real token URL and API base, and the stream uses the real gRPC target.\n- C2: Given production with the three YouTube credentials and no `FM_YOUTUBE_*` variables, when `fm-round` starts, then it logs no `Failed to parse URL` error.\n- C3: Given the E2E suite with the `FM_YOUTUBE_*` variables pointing to the fake YouTube, when it runs, then it still uses the fake.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T22:24:58Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
