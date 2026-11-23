@@ -40,6 +40,11 @@ test("a throw starts exactly on the hand, rises, lands on the sand and throws a 
 });
 
 test("carried: taken only with the mouth on it, exactly on the mouth; lifted only with the hand on it", () => {
+  // The touch rule is FM.ball.take (sand → mouth) and FM.ball.lift (sand → hand), both on TOUCH_PX: their absence
+  // fails here on an assertion, not on calling something that is not there.
+  assert.equal(typeof B.TOUCH_PX, "number", "FM.ball.TOUCH_PX");
+  assert.equal(typeof B.take, "function", "FM.ball.take");
+  assert.equal(typeof B.lift, "function", "FM.ball.lift");
   let ball = { state: "ground", since: 0, X: 1, Z: 6, by: "p1" };
   const lying = B.pose(ball, { dog, person, t: 0 });
   const over = (x, y) => ({ ...dog, body: { mouth: { x, y } } });
