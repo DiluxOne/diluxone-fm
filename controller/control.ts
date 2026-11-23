@@ -5,6 +5,7 @@
 // It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
 // through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md).
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
 import { adminIdentityFromEnv, createAdminGuard, localDoorUntil, type AdminIdentitySource } from "./admin-guard.ts";
@@ -23,6 +24,8 @@ import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
+
+const { publicWsOrigin } = createRequire(import.meta.url)("../scripts/serve-scene.js") as { publicWsOrigin: (value: string) => string | null };
 
 // Production never reads .env.local: on the VM systemd loads secrets.env, and on a laptop the key is exported in the shell.
 loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
@@ -94,6 +97,9 @@ const chat =
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
+// The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
+const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
+if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
 const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
 for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
@@ -133,7 +139,8 @@ const control = startControlServer({
   chat,
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
-  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
+  // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
+  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
   // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,

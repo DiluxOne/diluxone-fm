@@ -29,12 +29,31 @@ function fileFor(reqUrl) {
   return path.join(ROOT, path.normalize(decoded).replace(/^([/\\])+/, "") || "index.html");
 }
 
+// FM_SCENE_PUBLIC_WS, the scene's socket as the home target publishes it with
+// `tailscale serve` (infra/README.md): only a bare wss://host[:port] origin,
+// lower-cased, or null. It goes into a CSP header and a URL, so nothing else
+// (a path, a query, credentials, a space, a `;`, a wildcard) gets through.
+function publicWsOrigin(value) {
+  if (typeof value !== "string" || !/^wss:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(value)) return null;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const origin = `wss://${url.host}`;
+  return origin === value.toLowerCase() ? origin : null;
+}
+
+const PUBLIC_WS = process.env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(process.env.FM_SCENE_PUBLIC_WS) : null;
+if (process.env.FM_SCENE_PUBLIC_WS && !PUBLIC_WS) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, the scene connects only on 127.0.0.1 or localhost");
+
 // Sent on every answer: the scene runs from its own origin only. Tone.js
 // loads its AudioWorklet from a blob: URL, and the control center reaches
-// the scene's WebSocket on 127.0.0.1 or localhost.
+// the scene's WebSocket on 127.0.0.1 or localhost (and, on the home target,
+// at its one public wss:// origin).
 const SECURITY_HEADERS = {
-  "content-security-policy":
-    "default-src 'self'; script-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'",
+  "content-security-policy": `default-src 'self'; script-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*${PUBLIC_WS ? ` ${PUBLIC_WS}` : ""}; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'`,
   "x-content-type-options": "nosniff",
 };
 
@@ -63,7 +82,7 @@ function handle(req, res) {
   });
 }
 
-module.exports = { handle };
+module.exports = { handle, publicWsOrigin };
 
 if (require.main === module) {
   http.createServer(handle).listen(PORT, HOST, () => console.log(`scene on http://${HOST}:${PORT}`));

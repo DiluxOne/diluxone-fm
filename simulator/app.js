@@ -25,11 +25,17 @@
     },
     isLab: () => route === LAB,
     // Production frames the scene only from its public origin (FM_SCENE_PUBLIC_ORIGIN, allowed by the CSP), where
-    // it runs by itself; without one there is no scene on the page (null). Development frames the local scene.
+    // it runs by itself; without one there is no scene on the page (null). On the home target it is also told its
+    // public wss:// socket (FM_SCENE_PUBLIC_WS, `sceneWs`), since 127.0.0.1 is not the admin's machine. Development
+    // frames the local scene.
     // `embed` ("monitor", "preview", "lab") tells the scene where it is framed, a label for its watchdog lines.
     sceneUrl(embed) {
       const where = embed ? `embed=${embed}` : "";
-      if (state.config.sceneOrigin !== undefined) return state.config.sceneOrigin ? `${state.config.sceneOrigin}/${where && `?${where}`}` : null;
+      if (state.config.sceneOrigin !== undefined) {
+        if (!state.config.sceneOrigin) return null;
+        const query = [state.config.sceneWs ? `ws=${encodeURIComponent(state.config.sceneWs)}` : "", where].filter(Boolean).join("&");
+        return `${state.config.sceneOrigin}/${query && `?${query}`}`;
+      }
       const host = location.hostname;
       return `http://${host}:${state.config.scenePort}/?ws=${encodeURIComponent(`ws://${host}:${state.config.wsPort}`)}${where && `&${where}`}`;
     },
