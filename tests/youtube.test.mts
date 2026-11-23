@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { QuotaBudget, YouTubeChat, msUntilPacificMidnight, pacificDay } from "../controller/youtube.ts";
-import { BOT_PREFIX, SimulatedChat, type ChatMessage } from "../controller/chat.ts";
+import { BOT_PREFIX, SimulatedChat, type ChatMessage, withBotPrefix } from "../controller/chat.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
 
 type Fake = Awaited<ReturnType<typeof startFakeYouTube>>;
@@ -106,6 +106,43 @@ test("a SimulatedChat reply starts with the bot's prefix too", () => {
   sim.send("Ganaron las olas.");
   assert.equal(replies[0].text, "🤖 DiluxOne FM (IA): Ganaron las olas.");
   assert.equal(BOT_PREFIX, "🤖 DiluxOne FM (IA): ");
+});
+
+test("a reply too long for the prefix is cut at a word boundary and still starts with it", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
+  const { chat } = await connect(fake);
+  const words = Array.from({ length: 40 }, (_, i) => `ola${i}`);
+  const long = words.join(" ").padEnd(220, ".").slice(0, 220);
+  assert.equal(long.length, 220);
+  await chat.send(long);
+  const [post] = fake.posts();
+  assert.ok(post.text.startsWith(BOT_PREFIX));
+  assert.ok([...post.text].length <= 200, `${[...post.text].length} code points`);
+  const body = post.text.slice(BOT_PREFIX.length);
+  assert.ok(long.startsWith(`${body} `), "the kept text is a prefix of the original ending on a whole word");
+  assert.ok(words.includes(body.split(" ").at(-1)!));
+  chat.stop();
+  await fake.close();
+});
+
+test("withBotPrefix: a single long word is the only hard cut, emoji count as one, never prefixed twice", () => {
+  const room = 200 - [...BOT_PREFIX].length;
+  const word = "a".repeat(300);
+  assert.equal(withBotPrefix(word), BOT_PREFIX + "a".repeat(room));
+  // Emoji in the text are one character each, so a message of exactly 200 code points goes whole.
+  const emoji = "🌊".repeat(room);
+  assert.equal(withBotPrefix(emoji), BOT_PREFIX + emoji);
+  assert.equal([...withBotPrefix(emoji)].length, 200);
+  // One more and the whole (spaceless) run is hard-cut, never splitting an emoji's surrogate pair.
+  assert.equal(withBotPrefix(`${emoji}🌊`), BOT_PREFIX + emoji);
+  // Emoji words are kept whole too.
+  const waves = Array.from({ length: 80 }, () => "🌊🌊").join(" ");
+  const cut = withBotPrefix(waves).slice(BOT_PREFIX.length);
+  assert.ok(waves.startsWith(`${cut} `));
+  assert.ok([...withBotPrefix(waves)].length <= 200);
+  assert.equal(withBotPrefix(`${BOT_PREFIX}hola`), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola", 30), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola che", 25), `${BOT_PREFIX}hola`);
 });
 
 test("refreshes the access token on a 401 and keeps reading", async () => {
