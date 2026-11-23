@@ -210,3 +210,34 @@ test("crouched to pet her, one hand reaches her head and the other rests on the 
     assert.ok(toKnee < 0.12, `heading ${heading.toFixed(2)}: other hand ${toKnee.toFixed(2)} m from the knee`);
   }
 });
+
+// #309: the chair visitor's beach chair, as a timeline: carried, set on the sand, opened, folded, picked up.
+function chairWalker(FM) {
+  const p = person(FM);
+  const speed = 1.2 / FM.estelita.UNIT_M;
+  for (let i = 0; i < 30; i++) p.step(1 / 30, speed, "walk");
+  return { p, speed };
+}
+
+test("a chair visitor walking carries the folded chair, drawn in the hand every frame", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.chairPose, "function", "FM.human.chairPose");
+  for (const chair of [null, { settleAt: null, standAt: null }, { settleAt: 5000, standAt: null }]) {
+    const pose = FM.human.chairPose(chair, 1000);
+    assert.equal(pose.state, "carried");
+    assert.equal(pose.inHand, true);
+    assert.equal(pose.onSand, false);
+    assert.equal(pose.open, 0);
+    assert.equal(pose.canWalk, true);
+    assert.equal(pose.canSit, false);
+  }
+  const { p, speed } = chairWalker(FM);
+  for (let i = 0; i < 90; i++) {
+    p.step(1 / 30, speed, "walk");
+    const o = { heading: 0.4, light: 1, time: i / 30, prop: "chair", chairInHand: true, chairOpen: 0 };
+    p.draw(fakeContext(), o);
+    assert.deepEqual({ ...p.chairDrawn }, { inHand: true, open: 0 }, `frame ${i}`);
+    assert.equal(p.arms(o).find((c) => c.side === -1).holds, "foldedChair", `frame ${i}`);
+  }
+});

@@ -575,3 +575,40 @@ test("rain: the few people out carry an umbrella or wear a hood", () => {
   assert.ok(wet.some((l) => l.umbrella) && wet.some((l) => l.hat === "hood"), "both kinds show up");
   assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
 });
+
+// #309: a chair visitor on an empty beach, set to sit at x = sitAt.
+function chairBeach(seed, sitAt) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  FM.life.setDensity(0);
+  const dog = { x: 150, y: 560, asleep: true, speed: 0 };
+  const env = { period: "day", waves: 0.5, light: 1 };
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person" && e.style === "chair");
+  Object.assign(p, { sitAt, sitUntil: 0 });
+  const ctx = fakeContext();
+  const frame = (t) => {
+    life.update(1 / 30, t, env, dog);
+    life.draw(ctx, t, env, "back", dog.y);
+    life.draw(ctx, t, env, "front", dog.y);
+    return p.human.chairDrawn;
+  };
+  return { FM, life, p, frame };
+}
+
+test("a chair visitor walking to their spot is drawn with the folded chair in hand every frame", () => {
+  const { p, frame } = chairBeach(3, 640);
+  const x0 = p.x;
+  let t = FRAME;
+  let frames = 0;
+  for (; t < 60000 && !(p.chair && p.chair.settleAt !== null); t += FRAME) {
+    const drawn = frame(t);
+    if (p.chair && p.chair.settleAt !== null) break;
+    assert.deepEqual({ ...drawn }, { inHand: true, open: 0 }, `t=${Math.round(t)} ms`);
+    frames++;
+  }
+  assert.ok(Math.abs(p.x - x0) > 300, `walked ${Math.round(Math.abs(p.x - x0))} px`);
+  assert.ok(frames > 100, `frames walking: ${frames}`);
+  assert.ok(Math.abs(p.x - 640) < 8, `stopped at their spot (x ${Math.round(p.x)})`);
+});

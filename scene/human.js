@@ -192,10 +192,41 @@
     ctx.stroke();
   }
 
+  // The beach chair's timeline (#309), from when its owner stops at their spot (settleAt, ms) and from when
+  // they are back on their feet to leave (standAt): carried folded, set on the sand, opened, open, folded,
+  // picked up, carried. open goes 0 → 1 and back smoothly, never in one frame; they sit only once it is open
+  // and walk only once it is back in the hand.
+  const CHAIR_MS = { set: 400, unfold: 1500, fold: 1500, pick: 400 };
+  function chairPose(chair, t) {
+    const c = chair || {};
+    const M = CHAIR_MS;
+    const at = (state, open, inHand) => ({ state, open, inHand, onSand: !inHand, canSit: state === "open" && open === 1, canWalk: state === "carried" });
+    if (c.settleAt === null || c.settleAt === undefined || t < c.settleAt) return at("carried", 0, true);
+    if (c.standAt === null || c.standAt === undefined || t < c.standAt) {
+      const k = t - c.settleAt;
+      if (k < M.set) return at("setting", 0, k < M.set / 2);
+      if (k < M.set + M.unfold) return at("unfolding", ease((k - M.set) / M.unfold), false);
+      return at("open", 1, false);
+    }
+    const k = t - c.standAt;
+    if (k < M.fold) return at("folding", 1 - ease(k / M.fold), false);
+    if (k < M.fold + M.pick) return at("picking", 0, k >= M.fold + M.pick / 2);
+    return at("carried", 0, true);
+  }
+
   function create(look) {
     const L = look;
     const H = L.H;
-    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0, palms: {} };
+    const state = { phase: Math.random(), walk: 0, jog: 0, crouch: 0, wave: 0, sit: 0, pet: 0, heading: 0, hands: null, act: { name: null }, handsDrawn: 0, palms: {}, chairDrawn: null };
+
+    // The chair as the scene says (chairInHand, chairOpen); without it, from the pose: in hand standing, open
+    // under someone seated.
+    function chairOf(o) {
+      if (o.prop !== "chair") return null;
+      const inHand = o.chairInHand !== undefined ? Boolean(o.chairInHand) : !((o.sit || 0) > 0.01);
+      const open = inHand ? 0 : clamp(o.chairOpen !== undefined ? o.chairOpen : 1, 0, 1);
+      return { inHand, open };
+    }
 
     // Advance the gait by the ground covered (units/s), or by small steps when turning on the spot (turn: rad/s).
     function step(dt, speed, style, turn) {
@@ -260,7 +291,8 @@
     }
 
     // Draws the person with their feet on the ground at the current transform (origin on the ground, units).
-    // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut }
+    // o: { heading, light, crouch, wave, sit, pet, prop: "mate" | "chair" | "flashlight" | null, holdOut,
+    //      chairInHand, chairOpen (the beach chair: folded in the hand, or on the sand opened 0..1) }
     function draw(ctx, o) {
       const light = o.light === undefined ? 1 : o.light;
       const tint = (c) => (light >= 0.99 ? c : FM.beach.mixColor(c, "#1a2238", (1 - light) * 0.55));
@@ -434,7 +466,9 @@
       }
       state.handsDrawn = chains.length;
 
-      if (sit > 0.01 && o.prop === "chair") drawChair(ctx, sit, heading, tint);
+      const chair = chairOf(o);
+      state.chairDrawn = chair;
+      if (chair && !chair.inHand) drawChair(ctx, chair.open, heading, tint);
       parts.sort((x, y) => x[0] - y[0]);
       for (const part of parts) part[1]();
     }
@@ -692,7 +726,8 @@
             holds = "mate";
           } else holds = "thermos";
         }
-        if (o.prop === "chair" && sit < 0.5 && side === -1) {
+        const chair = chairOf(o);
+        if (chair && chair.inHand && side === -1) {
           // Folded chair carried over the shoulder: hand at the shoulder, elbow down.
           to([sf + 0.06 * H, l * 1.05, shoulderH - 0.02 * H], 1);
           pole = [0.2, side * 0.3, -1];
@@ -898,20 +933,39 @@
         ctx.fillStyle = tint("#f5f5f5");
         ctx.fillRect(hand[0] - 0.007 * H, hand[1] - 0.062 * H, 0.014 * H, 0.014 * H);
       } else if (holds === "foldedChair") {
-        // Hanging from the hand over the shoulder, behind the back.
-        ctx.fillStyle = tint("#2e86ab");
-        ctx.beginPath();
-        ctx.moveTo(hand[0] - 0.01 * H, hand[1]);
-        ctx.lineTo(hand[0] - 0.09 * H, hand[1] + 0.24 * H);
-        ctx.lineTo(hand[0] - 0.05 * H, hand[1] + 0.25 * H);
-        ctx.lineTo(hand[0] + 0.02 * H, hand[1] + 0.01 * H);
-        ctx.fill();
+        // Folded beach chair hanging from the hand over the shoulder, behind the back: two parallel frame
+        // rails with the striped fabric between them and the armrest knuckle at the top.
+        const top = [hand[0] - 0.005 * H, hand[1]];
+        const along = [-0.1 * H, 0.27 * H];
+        const gap = [0.035 * H, 0.008 * H];
+        const at = (k, g) => [top[0] + along[0] * k + gap[0] * g, top[1] + along[1] * k + gap[1] * g];
+        const stripes = [tint("#2e86ab"), tint("#f5f2ea")];
+        for (let i = 0; i < 4; i++) {
+          const k0 = 0.06 + i * 0.22;
+          const k1 = k0 + 0.22;
+          const q = [at(k0, 0), at(k1, 0), at(k1, 1), at(k0, 1)];
+          ctx.fillStyle = stripes[i % 2];
+          ctx.beginPath();
+          ctx.moveTo(q[0][0], q[0][1]);
+          for (const v of q.slice(1)) ctx.lineTo(v[0], v[1]);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.strokeStyle = tint("#cfcfcf");
         ctx.lineWidth = 0.008 * H;
         ctx.beginPath();
-        ctx.moveTo(hand[0], hand[1]);
-        ctx.lineTo(hand[0] - 0.1 * H, hand[1] + 0.27 * H);
+        for (const g of [0, 1]) {
+          const a = at(0, g);
+          const b = at(1, g);
+          ctx.moveTo(a[0], a[1]);
+          ctx.lineTo(b[0], b[1]);
+        }
         ctx.stroke();
+        const knuckle = at(0.02, 0.5);
+        ctx.fillStyle = tint("#9a9a9a");
+        ctx.beginPath();
+        ctx.arc(knuckle[0], knuckle[1], 0.012 * H, 0, Math.PI * 2);
+        ctx.fill();
       } else if (holds === "treat") {
         // A small bone-shaped biscuit.
         ctx.fillStyle = tint("#c98b4a");
@@ -929,38 +983,47 @@
       // "leash": the scene draws the leash from this hand.
     }
 
-    function drawChair(ctx, sit, hd, tint) {
-      ctx.globalAlpha = sit;
-      const P = (f, l, h) => project(f * H, l * H, h * H, hd);
+    // The beach chair on the sand, open by `open` (0..1): from folded, standing upright on the sand (frame and
+    // fabric flat), to open (legs spread, seat and back angled). Every frame is a shape between the two, fully
+    // opaque: it never pops in or fades.
+    const CHAIR_OPEN = { a: [-0.12, 0], b: [0.1, 0.25], c: [0.12, 0], d: [-0.1, 0.25], e: [-0.16, 0.52], r0: [-0.13, 0.36], r1: [0.07, 0.36], r2: [0.07, 0.25], s1: [-0.12, 0.25], s2: [0.1, 0.25], s4: [-0.16, 0.52] };
+    const CHAIR_FOLDED = { a: [-0.04, 0], b: [-0.02, 0.34], c: [-0.02, 0], d: [-0.04, 0.34], e: [-0.06, 0.6], r0: [-0.05, 0.4], r1: [-0.03, 0.4], r2: [-0.03, 0.34], s1: [-0.035, 0.05], s2: [-0.025, 0.34], s4: [-0.055, 0.6] };
+    function drawChair(ctx, open, hd, tint) {
+      const k = clamp(open, 0, 1);
+      const at = (name) => [lerp(CHAIR_FOLDED[name][0], CHAIR_OPEN[name][0], k), lerp(CHAIR_FOLDED[name][1], CHAIR_OPEN[name][1], k)];
+      const P = (name, l) => {
+        const [f, h] = at(name);
+        return project(f * H, l * H, h * H, hd);
+      };
       ctx.strokeStyle = tint("#cfcfcf");
       ctx.lineWidth = 0.009 * H;
       ctx.beginPath();
       for (const l of [-0.08, 0.08]) {
-        const a = P(-0.12, l, 0);
-        const b = P(0.1, l, 0.25);
-        const c = P(0.12, l, 0);
-        const d = P(-0.1, l, 0.25);
-        const e = P(-0.16, l, 0.52);
+        const a = P("a", l);
+        const b = P("b", l);
+        const c = P("c", l);
+        const d = P("d", l);
+        const e = P("e", l);
         ctx.moveTo(a[0], a[1]);
         ctx.lineTo(b[0], b[1]);
         ctx.moveTo(c[0], c[1]);
         ctx.lineTo(d[0], d[1]);
         ctx.lineTo(e[0], e[1]);
         // Armrest and its post.
-        const r0 = P(-0.13, l * 1.06, 0.36);
-        const r1 = P(0.07, l * 1.06, 0.36);
-        const r2 = P(0.07, l * 1.06, 0.25);
+        const r0 = P("r0", l * 1.06);
+        const r1 = P("r1", l * 1.06);
+        const r2 = P("r2", l * 1.06);
         ctx.moveTo(r0[0], r0[1]);
         ctx.lineTo(r1[0], r1[1]);
         ctx.lineTo(r2[0], r2[1]);
       }
       ctx.stroke();
       ctx.fillStyle = tint("#2e86ab");
-      const s1 = P(-0.12, -0.08, 0.25);
-      const s2 = P(0.1, -0.08, 0.25);
-      const s3 = P(0.1, 0.08, 0.25);
-      const s4 = P(-0.16, 0.08, 0.52);
-      const s5 = P(-0.16, -0.08, 0.52);
+      const s1 = P("s1", -0.08);
+      const s2 = P("s2", -0.08);
+      const s3 = P("s2", 0.08);
+      const s4 = P("s4", 0.08);
+      const s5 = P("s4", -0.08);
       ctx.beginPath();
       ctx.moveTo(s1[0], s1[1]);
       ctx.lineTo(s2[0], s2[1]);
@@ -969,7 +1032,6 @@
       ctx.lineTo(s5[0], s5[1]);
       ctx.closePath();
       ctx.fill();
-      ctx.globalAlpha = 1;
     }
 
     // The arm chains for a pose, as draw computes them (for tests).
@@ -995,8 +1057,10 @@
       get phase() { return state.phase; },
       get activity() { return state.act.name; },
       get handsDrawn() { return state.handsDrawn; },
+      // The beach chair as last drawn: { inHand, open } (null without one).
+      get chairDrawn() { return state.chairDrawn; },
     };
   }
 
-  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K };
+  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, chairPose, CHAIR_MS };
 })(typeof self !== "undefined" ? self : this);

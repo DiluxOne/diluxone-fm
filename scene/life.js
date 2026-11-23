@@ -737,7 +737,10 @@
       // Chair: stop, sit a while with the mate, go on.
       if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) {
         if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
-        else p.sitUntil = t + 40000 + rnd() * 50000;
+        else {
+          p.sitUntil = t + 40000 + rnd() * 50000;
+          if (p.prop === "chair") p.chair = { settleAt: t, standAt: null }; // set the chair up first (#309)
+        }
       }
       if (p.sitUntil && t < p.sitUntil) speed = 0;
       p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
@@ -1516,7 +1519,9 @@
         ctx.ellipse(ahead, 0, 0.6 * H, 0.1 * H, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+      const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
       p.human.draw(ctx, {
+        chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
