@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 308,
+  "prd_sha256": "5caf3ef9b98dc7214a64b1da4db11785cd3ce81d79c6b5ea6f5b3ddc2d4ecdc5",
+  "prd": "### Problem\n\nThe radio runs on Node.js 22: CI's `setup-node` pins `node-version: 22`, `infra/provision.sh` installs NodeSource `setup_22.x` on the VM, and `package.json` asks for `>=22.18`. Node.js 26 has been the Active LTS line since 2026-10-28, and the November 2026 security release (26.13.1, 2026-11-11) fixes 16 CVEs, several of them high (HTTP/2, TLS). Node 22 is in maintenance and gets fewer fixes from here on. The service faces the internet (YouTube API, Cloudflare Tunnel, the Anthropic API), so it should run on the current LTS from the first day on air.\n\n### Scope\n\n- `package.json` `engines.node`, and `package-lock.json` if it changes.\n- `.github/workflows/ci.yml` `setup-node` versions.\n- `infra/provision.sh` NodeSource major.\n- A new `.nvmrc`.\n- `README.md` and `infra/README.md` where they name the Node version.\n- Any source or test change Node 26 needs to keep the suite green.\n\n### Out of scope\n\n- Upgrading dependencies beyond what Node 26 needs (Dependabot keeps them).\n- Creating or changing the VM itself.\n\n### Acceptance criteria\n\n- C1: Given CI on the pull request, when the `test` and `coverage` jobs run, then they run on Node 26.13.1 or later and pass, with coverage at or above the current target.\n- C2: Given `package.json`, when `npm ci` runs on Node 22, then npm warns that the engine asks for `>=26.13.1`.\n- C3: Given a fresh Ubuntu 24.04 VM or one that already has Node 22, when `infra/provision.sh` runs, then `node -v` prints v26.13.1 or later, and a second run changes nothing.\n- C4: Given a clone, when a developer runs `nvm use` (or fnm), then it selects Node 26.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T10:31:02Z",
+  "policy": "DiluxOne/.github@c3324bfc7001"
+}
