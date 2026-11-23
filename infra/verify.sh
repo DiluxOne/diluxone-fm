@@ -284,21 +284,35 @@ check_upload() {
   fi
 }
 
-# Home target (issue #325): Windows' `tailscale serve` maps HTTPS port FM_TS_SERVE_PORT (443) to the control
-# center on 127.0.0.1, Funnel is off, and a request without Tailscale's login header is refused. Tailscale runs on
-# the Windows host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
+# Home target (issue #325, #340): Windows' `tailscale serve` maps HTTPS port FM_TS_SERVE_PORT (443) to the control
+# center on 127.0.0.1, FM_TS_SCENE_PORT (8444) to the scene and FM_TS_WS_PORT (8445) to the scene's socket, Funnel
+# is off on every port, and a request without Tailscale's login header is refused. Tailscale runs on the Windows
+# host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
 check_tailscale() {
-  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" port="${FM_TS_SERVE_PORT:-443}" control="${FM_CONTROL_PORT:-8083}" status code
+  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" control="${FM_CONTROL_PORT:-8083}" status code funnel p
+  local -a maps=(
+    "${FM_TS_SERVE_PORT:-443}|$control|the control center"
+    "${FM_TS_SCENE_PORT:-8444}|${FM_SCENE_PORT:-8080}|the scene"
+    "${FM_TS_WS_PORT:-8445}|${FM_WS_PORT:-8081}|the scene's socket"
+  )
   if ! status="$("$bin" serve status --json 2>/dev/null)"; then
     bad "tailscale: $bin serve status --json failed, could not check"
   else
     status="$(tr -d ' \t\r\n' <<<"$status")"
-    if [[ "$status" == *":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:$control\"}"* ]]; then
-      ok "tailscale: serve maps https port $port to http://127.0.0.1:$control"
-    else
-      bad "tailscale: no serve mapping of https port $port to http://127.0.0.1:$control"
-    fi
-    if [[ "$status" == *'"AllowFunnel":{'*':true'* ]]; then bad "tailscale: Funnel is on, the control center would be public"; fi
+    local entry port local_port what
+    for entry in "${maps[@]}"; do
+      IFS='|' read -r port local_port what <<<"$entry"
+      if [[ "$status" == *":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:$local_port\"}"* ]]; then
+        ok "tailscale: serve maps https port $port to http://127.0.0.1:$local_port ($what)"
+      else
+        bad "tailscale: no serve mapping of https port $port to http://127.0.0.1:$local_port ($what)"
+      fi
+    done
+    # Every port with Funnel on, named: none of them may be public.
+    funnel="$(sed -n 's/.*"AllowFunnel":{\([^}]*\)}.*/\1/p' <<<"$status")"
+    for p in $(grep -oE ':[0-9]+":true' <<<"$funnel" | tr -dc '0-9\n'); do
+      bad "tailscale: Funnel is on for port $p, it would be public"
+    done
   fi
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$control/api/config" || true)"
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
