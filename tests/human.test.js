@@ -210,3 +210,43 @@ test("crouched to pet her, one hand reaches her head and the other rests on the 
     assert.ok(toKnee < 0.12, `heading ${heading.toFixed(2)}: other hand ${toKnee.toFixed(2)} m from the knee`);
   }
 });
+
+// Issue #311: a greeting is a short gesture (1–3 s), never a long waving.
+test("a greeting gesture lasts at most 3 s and then stops", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  assert.equal(typeof FM.human.gestureAt, "function", "FM.human.gestureAt says where a gesture is");
+  const rnd = seeded(11);
+  for (let i = 0; i < 200; i++) {
+    const now = i * 7.3;
+    const g = FM.human.greeting(rnd, now);
+    assert.ok(g.start >= now && g.start <= now + 0.6, `start ${g.start - now}`);
+    assert.ok(g.duration >= 1 && g.duration <= 3, `duration ${g.duration}`);
+    assert.equal(FM.human.gestureAt(g, g.start - 0.01).amount, 0, "nothing before it starts");
+    assert.ok(FM.human.gestureAt(g, g.start + g.duration / 2).amount > 0.9, "held in the middle");
+    assert.equal(FM.human.gestureAt(g, g.start + g.duration + 1e-6).amount, 0, "over at its end");
+    assert.equal(FM.human.gestureAt(g, g.start + g.duration + 5).amount, 0, "still over later");
+  }
+});
+
+test("a seated person waving at her raises the hand for at most 3 s", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const p = person(FM);
+  let run = 0;
+  let longest = 0;
+  let waves = 0;
+  const dt = 1 / 30;
+  for (let i = 0; i < 30 * 900; i++) {
+    const o = { heading: 0.4, sit: 1, prop: "chair", time: i * dt, dogNear: true };
+    if (i % 3 === 0) p.draw(fakeContext(), o);
+    const right = p.arms(o).find((c) => c.side === 1);
+    const up = p.activity === "wave" && right.W[2] > right.S[2];
+    if (p.activity === "wave") waves++;
+    run = up ? run + dt : 0;
+    longest = Math.max(longest, run);
+  }
+  assert.ok(waves > 0, "she waved at some point");
+  assert.ok(longest <= 3, `hand up waving for ${longest.toFixed(1)} s`);
+});

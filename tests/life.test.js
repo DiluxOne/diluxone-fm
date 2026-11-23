@@ -575,3 +575,41 @@ test("rain: the few people out carry an umbrella or wear a hood", () => {
   assert.ok(wet.some((l) => l.umbrella) && wet.some((l) => l.hat === "hood"), "both kinds show up");
   assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
 });
+
+// Issue #311: a group greeting her waves in short gestures (at most 3 s each), never a long waving.
+function groupGreeting(seed, onFrame) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  FM.life.interaction({ kind: "greet_group", people: ["Rogelio", "Ana", "Leo", "Caro"].map((name) => ({ name })) });
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    onFrame(FM, life, t);
+  }
+}
+
+test("a group greeting: each wave lasts at most 3 s, then the arm comes down", () => {
+  const runs = new Map();
+  const longest = new Map();
+  const seen = new Map();
+  let lowAfter = 0;
+  groupGreeting(5, (FM, life, t) => {
+    for (const g of life.gestures || []) {
+      seen.set(`${g.id}:${g.start}`, g);
+      assert.ok(g.duration <= 3, `gesture of ${g.duration.toFixed(2)} s`);
+    }
+    for (const p of life.entities.filter((e) => e.visit)) {
+      const run = p.wave > 0.5 ? (runs.get(p.id) || 0) + FRAME / 1000 : 0;
+      runs.set(p.id, run);
+      longest.set(p.id, Math.max(longest.get(p.id) || 0, run));
+      if (p.gesture === null && p.wave < 0.1) lowAfter++;
+    }
+  });
+  assert.ok(seen.size >= 4, `${seen.size} gestures seen`);
+  assert.ok(lowAfter > 0, "after a gesture the arm comes down");
+  for (const [id, s] of longest) assert.ok(s <= 3, `person ${id} waved for ${s.toFixed(1)} s`);
+});

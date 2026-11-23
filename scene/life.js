@@ -685,6 +685,44 @@
       return step / dt;
     }
 
+    // Gestures draw from their own little stream (by person, time and count), so acting out a greeting never
+    // shifts the beach's seeded luck (who comes next, where they walk).
+    function gestureRandom(p, t) {
+      let x = (Math.imul(p.id, 2654435761) ^ Math.imul(Math.floor(t), 40503) ^ Math.imul((p.gestureCount = (p.gestureCount || 0) + 1), 97)) >>> 0;
+      return () => {
+        x = (x + 0x6d2b79f5) >>> 0;
+        let z = x;
+        z = Math.imul(z ^ (z >>> 15), z | 1);
+        z ^= z + Math.imul(z ^ (z >>> 7), z | 61);
+        return ((z ^ (z >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // A greeting acted out as short gestures (FM.human.greeting): key names what they greet for right now (null
+    // when they are not greeting). A new key starts a new gesture (after the one still going, if any); with again,
+    // a long wait brings another one after a 4–8 s pause, never a continuous waving. Returns the wave target.
+    function greetWave(p, t, key, again) {
+      const now = t / 1000;
+      const rnd = gestureRandom(p, t);
+      if (key !== (p.greetKey || null)) {
+        p.greetKey = key;
+        p.regreetAt = null;
+        if (key) {
+          const g = p.gesture;
+          p.gesture = FM.human.greeting(rnd, g ? Math.max(now, g.start + g.duration + 0.4) : now);
+        }
+      }
+      if (p.gesture && now >= p.gesture.start + p.gesture.duration) {
+        p.gesture = null;
+        if (key && again) p.regreetAt = now + 4 + rnd() * 4;
+      }
+      if (key && again && !p.gesture && p.regreetAt !== null && p.regreetAt !== undefined && now >= p.regreetAt) {
+        p.gesture = FM.human.greeting(rnd, now);
+        p.regreetAt = null;
+      }
+      return key && p.gesture ? FM.human.gestureAt(p.gesture, now).amount : 0;
+    }
+
     function updatePerson(p, dt, t, env, dogInfo) {
       const s = scaleAt(p.y);
       let speed = p.visit ? updateVisit(p, dt, t, env, dogInfo) : p.friendSession ? p.friendSession.updateOwner(p, dt, t, env, dogInfo) : p.speed;
@@ -723,7 +761,8 @@
           g.state = "done";
           p.face = null;
         }
-        p.wave = lerp(p.wave, (g.state === "waiting" && !dogThere) || g.state === "bye" ? 1 : 0, 1 - Math.exp(-dt * 5));
+        const key = g.state === "waiting" && !dogThere ? "waiting" : g.state === "bye" ? "bye" : null;
+        p.wave = lerp(p.wave, greetWave(p, t, key, key === "waiting"), 1 - Math.exp(-dt * 5));
         p.crouch = lerp(p.crouch, g.state === "petting" ? crouchFor(p) : 0, 1 - Math.exp(-dt * 3));
         if (g.state === "petting") p.pet += dt * 1.3;
       }
@@ -868,6 +907,9 @@
       } else if (v.state === "leaving") {
         speed = p.speed;
       }
+      // Waiting and bye are acted out as short gestures (another one now and then in a long wait).
+      const key = v.state === "waiting" || v.state === "bye" ? v.state : null;
+      wave *= greetWave(p, t, key, key === "waiting");
       p.wave = lerp(p.wave, wave, 1 - Math.exp(-dt * 5));
       p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
       p.offer = lerp(p.offer, offer, 1 - Math.exp(-dt * 6));
@@ -934,6 +976,8 @@
       let wave = 0;
       let crouch = 0;
       let clap = 0;
+      let key = null; // what they greet her for right now (a new one starts a new gesture)
+      let level = 1;
       if (v.state === "walking" && G.state !== "walking") v.state = "waiting"; // late: stop where they are
       if (v.state === "walking") {
         // To their place in the arc: walk along the beach, step in depth on the way.
@@ -954,10 +998,15 @@
           p.pet += dt * 1.3;
         } else if (G.state === "with" || G.state === "bye") {
           // The others cheer: some wave, some clap.
-          if (G.state === "bye" || v.slot % 2 === 0) wave = 1;
+          if (G.state === "bye") key = "bye";
+          else if (v.slot % 2 === 0) key = `cheer:${G.turn}`;
           else clap = 1;
-        } else wave = 0.5;
+        } else {
+          key = "arrive";
+          level = 0.5;
+        }
       } else speed = p.speed;
+      wave = level * greetWave(p, t, key, false);
       p.wave = lerp(p.wave, wave, 1 - Math.exp(-dt * 5));
       p.crouch = lerp(p.crouch, crouch, 1 - Math.exp(-dt * 3));
       p.clap = lerp(p.clap || 0, clap, 1 - Math.exp(-dt * 5));
@@ -1517,7 +1566,7 @@
         ctx.fill();
       }
       p.human.draw(ctx, {
-        heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, sit: p.sit, pet: p.pet,
+        heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
         reach: p.touch ? p.touch.local : null,
@@ -1763,6 +1812,10 @@
         report({ kind: "visit", visit: item.kind, name: who, phase: "queued" });
         return true;
       },
+      // Who is greeting with a gesture right now (for the tests and the dev center): no names, no chat data.
+      get gestures() {
+        return entities.filter((e) => e.kind === "person" && e.gesture).map((e) => ({ id: e.id, kind: e.gesture.kind, start: e.gesture.start, duration: e.gesture.duration, phase: e.gesture.phase, speed: e.gesture.speed }));
+      },
       get visiting() {
         if (crowd) return { kind: "crowd_greet", names: crowd.names, count: crowd.count, state: crowd.state, text: crowdText(crowd) };
         if (group) return { kind: "greet_group", names: group.members.map((p) => p.visit.name), state: group.state, turn: group.turn };
@@ -1809,6 +1862,10 @@
     },
     get friend() {
       return live ? live.friend : null;
+    },
+    // Who is greeting with a gesture right now: [{ id, kind, start, duration, phase, speed }].
+    get gestures() {
+      return live ? live.gestures : [];
     },
     setDensity: (d) => live && live.setDensity(d),
     clear: () => live && live.clear(),
