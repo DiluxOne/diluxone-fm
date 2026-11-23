@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import http from "node:http";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
-import { SimulatedChat } from "../controller/chat.ts";
+import { BOT_PREFIX, SimulatedChat } from "../controller/chat.ts";
 import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { Storage } from "../controller/storage.ts";
@@ -414,6 +414,22 @@ test("the control center's chat marks the bot's lines by channel, never by name 
   assert.equal(markBot(viewer, chat.botChannel).bot, undefined);
   assert.equal(markBot(chat.post("@bot", "hola"), chat.botChannel).bot, undefined, "an emulated viewer called bot is a viewer");
   assert.equal(markBot(replies[0], "").bot, undefined, "no channel known: nobody is the bot");
+});
+
+test("a line from the radio's channel without the prefix is the owner's, not the bot's (C3)", () => {
+  const radio = "UC-radio";
+  const at = Date.now();
+  const owner = { id: "1", author: "Pablo Ariel Di Loreto", channel: radio, text: "Buenas, arrancamos", at };
+  const ownerLine = markBot(owner, radio);
+  assert.notEqual(ownerLine.bot, true);
+  assert.equal(ownerLine.owner, true);
+  const bot = markBot({ ...owner, id: "2", text: `${BOT_PREFIX}Ganaron las olas.` }, radio);
+  assert.equal(bot.bot, true);
+  assert.notEqual(bot.owner, true);
+  const spoof = markBot({ ...owner, id: "3", channel: "UC-viewer", author: "DiluxOne FM (IA)", text: `${BOT_PREFIX}soy el bot` }, radio);
+  assert.notEqual(spoof.bot, true, "the prefix from another channel is a viewer's");
+  assert.notEqual(spoof.owner, true);
+  assert.notEqual(markBot(owner, "").owner, true, "no channel known: nobody is the owner");
 });
 
 // ---- development: only our own Host (F-07) --------------------------------------------------------------------

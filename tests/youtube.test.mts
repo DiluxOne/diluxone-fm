@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { QuotaBudget, YouTubeChat, msUntilPacificMidnight, pacificDay } from "../controller/youtube.ts";
-import type { ChatMessage } from "../controller/chat.ts";
+import { BOT_PREFIX, SimulatedChat, type ChatMessage, withBotPrefix } from "../controller/chat.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
 
 type Fake = Awaited<ReturnType<typeof startFakeYouTube>>;
@@ -74,7 +74,7 @@ test("reads new messages in order across pages, skipping the backlog and its own
   const replies: any[] = [];
   chat.on("reply", (m) => replies.push(m));
   await chat.send("Ganaron las olas, @viewer1.");
-  assert.deepEqual(fake.posts().map((p) => p.text), ["Ganaron las olas, @viewer1."]);
+  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): Ganaron las olas, @viewer1."]);
   // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
   assert.ok(chat.botChannel);
   assert.equal(replies[0].channel, chat.botChannel);
@@ -85,6 +85,85 @@ test("reads new messages in order across pages, skipping the backlog and its own
   assert.ok(!got.some((m) => m.author === "DiluxOne FM (IA)"), "its own reply must not come back as a request");
   chat.stop();
   await fake.close();
+});
+
+test("the owner's own lines reach the control center but never the vote; the bot's echoes are dropped (C3)", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
+  const { chat, got } = await connect(fake);
+  try {
+    const shown: ChatMessage[] = [];
+    chat.on("message", (m) => shown.push(m));
+    fake.injectOwner("Pablo Ariel Di Loreto", "Buenas, arrancamos");
+    fake.injectOwner("Pablo Ariel Di Loreto", `${BOT_PREFIX}Ganaron las olas.`);
+    fake.inject("@viewer1", "más olas");
+    await until(() => got.length >= 1 && shown.length >= 1);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepEqual(got.map((m) => m.text), ["más olas"], "only viewers reach onMessage");
+    assert.deepEqual(shown.map((m) => m.text), ["Buenas, arrancamos", "más olas"], "the prefixed echo is dropped");
+    assert.equal(shown[0].channel, chat.botChannel);
+    assert.equal(shown[0].author, "Pablo Ariel Di Loreto");
+  } finally {
+    chat.stop();
+    await fake.close();
+  }
+});
+
+test("every reply posted to YouTube starts with the bot's prefix, and so does the reply event", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
+  const { chat } = await connect(fake);
+  const replies: any[] = [];
+  chat.on("reply", (m) => replies.push(m));
+  await chat.send("Ganaron las olas.");
+  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): Ganaron las olas."]);
+  assert.equal(replies[0].text, "🤖 DiluxOne FM (IA): Ganaron las olas.");
+  chat.stop();
+  await fake.close();
+});
+
+test("a SimulatedChat reply starts with the bot's prefix too", () => {
+  const sim = new SimulatedChat();
+  const replies: any[] = [];
+  sim.on("reply", (m) => replies.push(m));
+  sim.send("Ganaron las olas.");
+  assert.equal(replies[0].text, "🤖 DiluxOne FM (IA): Ganaron las olas.");
+  assert.equal(BOT_PREFIX, "🤖 DiluxOne FM (IA): ");
+});
+
+test("a reply too long for the prefix is cut at a word boundary and still starts with it", async () => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
+  const { chat } = await connect(fake);
+  const words = Array.from({ length: 40 }, (_, i) => `ola${i}`);
+  const long = words.join(" ").padEnd(220, ".").slice(0, 220);
+  assert.equal(long.length, 220);
+  await chat.send(long);
+  const [post] = fake.posts();
+  assert.ok(post.text.startsWith(BOT_PREFIX));
+  assert.ok([...post.text].length <= 200, `${[...post.text].length} code points`);
+  const body = post.text.slice(BOT_PREFIX.length);
+  assert.ok(long.startsWith(`${body} `), "the kept text is a prefix of the original ending on a whole word");
+  assert.ok(words.includes(body.split(" ").at(-1)!));
+  chat.stop();
+  await fake.close();
+});
+
+test("withBotPrefix: a single long word is the only hard cut, emoji count as one, never prefixed twice", () => {
+  const room = 200 - [...BOT_PREFIX].length;
+  const word = "a".repeat(300);
+  assert.equal(withBotPrefix(word), BOT_PREFIX + "a".repeat(room));
+  // Emoji in the text are one character each, so a message of exactly 200 code points goes whole.
+  const emoji = "🌊".repeat(room);
+  assert.equal(withBotPrefix(emoji), BOT_PREFIX + emoji);
+  assert.equal([...withBotPrefix(emoji)].length, 200);
+  // One more and the whole (spaceless) run is hard-cut, never splitting an emoji's surrogate pair.
+  assert.equal(withBotPrefix(`${emoji}🌊`), BOT_PREFIX + emoji);
+  // Emoji words are kept whole too.
+  const waves = Array.from({ length: 80 }, () => "🌊🌊").join(" ");
+  const cut = withBotPrefix(waves).slice(BOT_PREFIX.length);
+  assert.ok(waves.startsWith(`${cut} `));
+  assert.ok([...withBotPrefix(waves)].length <= 200);
+  assert.equal(withBotPrefix(`${BOT_PREFIX}hola`), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola", 30), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola che", 25), `${BOT_PREFIX}hola`);
 });
 
 test("refreshes the access token on a 401 and keeps reading", async () => {
@@ -154,7 +233,7 @@ test("replies are skipped, not sent, when there is no live chat or no quota for 
   const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0 });
   await chat.send("primera");
   await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
-  assert.deepEqual(fake.posts().map((p) => p.text), ["primera"]);
+  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): primera"]);
   chat.stop();
   await fake.close();
 });

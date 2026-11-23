@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
-import { BOT_NAME, type ChatMessage, type ChatSink, type ChatSource } from "./chat.ts";
+import { BOT_NAME, REPLY_MAX, type ChatMessage, type ChatSink, type ChatSource, hasBotPrefix, withBotPrefix } from "./chat.ts";
 import { REPLIES_PER_DAY } from "./reply.ts";
 
 export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 } as const;
@@ -25,7 +25,6 @@ const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GRPC_TARGET = "youtube.googleapis.com:443";
 const PROTO = path.join(import.meta.dirname, "stream_list.proto");
-const REPLY_MAX = 200;
 const DAY_MS = 86_400_000;
 const CACHE_MAX_MS = 30 * DAY_MS;
 
@@ -229,7 +228,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   // One reply per round (the controller's limiter caps the day). Skipped, never queued, when there is no live
   // chat or no quota left for it.
   async send(text: string): Promise<void> {
-    const message = text.slice(0, REPLY_MAX);
+    const message = withBotPrefix(text, REPLY_MAX);
     if (!this.#chat) return this.#o.log("youtube: reply skipped, no live chat");
     if (this.#quota.remaining() < COSTS.insert) return this.#o.log("youtube: reply skipped, no quota left today");
     const chat = this.#chat;
@@ -464,15 +463,18 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #deliver(item: any, chat: { botChannel: string }) {
     const s = item?.snippet || {};
     const author = item?.authorDetails || {};
-    if (author.channelId && author.channelId === chat.botChannel) return; // its own replies
     if (!TEXT_TYPES.has(s.type)) return;
     const text = s.textMessageDetails?.messageText ?? s.superChatDetails?.userComment ?? s.displayMessage;
     if (typeof text !== "string" || !text.trim()) return;
+    // The radio's own channel: a line with the prefix is the bot's echo and is dropped; one without is the owner
+    // typing, listed in the control center but never passed on, so it never votes, reaches the brain or the screen.
+    const own = Boolean(author.channelId) && author.channelId === chat.botChannel;
+    if (own && hasBotPrefix(text)) return;
     const at = Date.parse(s.publishedAt) || this.#o.now();
     const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
     this.emit("message", message);
-    this.#onMessage?.(message);
+    if (!own) this.#onMessage?.(message);
   }
 
   async #accessToken(force = false): Promise<string> {
