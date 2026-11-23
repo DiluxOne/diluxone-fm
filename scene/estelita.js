@@ -1407,6 +1407,8 @@
         dog.goalUntil = 0;
       }
       let goal = dog.goal;
+      const wasPicking = dog.picking;
+      dog.picking = null; // only while a pickup is what she is doing (below)
       if (dog.forced && t > dog.forced.until) dog.forced = null;
       if (t < dog.zoomUntil) {
         if (!dog.zoom || Math.hypot(dog.x - dog.zoom.at[0], dog.y - dog.zoom.at[1]) < 20) {
@@ -1429,8 +1431,7 @@
           // there and reaches down to it.
           const spot = pickupSpot(dog.x, dog.y, interest.pickup, scaleAt(interest.pickup[1]));
           const near = Math.hypot((spot[0] - dog.x) / scaleAt(dog.y), (spot[1] - dog.y) / (K * scaleAt(dog.y))) * UNIT_M;
-          if (near < PICKUP_NEAR_M || (dog.picking && near < PICKUP_NEAR_M * 2)) dog.picking = interest.pickup;
-          else dog.picking = null;
+          if (near < PICKUP_NEAR_M || (wasPicking && near < PICKUP_NEAR_M * 2)) dog.picking = interest.pickup;
           goal = { ...goal, at: dog.picking ? [dog.x, dog.y] : spot, face: null, still: "stand" };
         }
       } else if (interest && interest.kind === "dog" && t < dog.approachUntil) {
@@ -1441,7 +1442,6 @@
       } else if (state === "chasing_foam") {
         goal = playGoal(t, env, scaleAt(dog.y));
       }
-      if (!interest || !interest.pickup) dog.picking = null;
       if (state !== "chasing_foam") dog.play = null;
 
       const s = scaleAt(dog.y);
