@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import * as stubs from "./helpers/infra-stubs.mjs";
 import { engineDefaults, validateEngineSettings } from "../controller/engine-settings.ts";
 import { requireMode } from "../controller/mode.ts";
@@ -354,14 +356,17 @@ test("provision.sh without --home makes the VM's calls (apparmor_parser included
   const bare = box(t);
   fs.rmSync(path.join(bare.root, "run"), { recursive: true, force: true });
   assert.equal(bare.run("provision.sh").status, 0);
-  // Its calls are the home target's, call for call, plus the AppArmor profile only.
+  // Its calls are the home target's, call for call, plus the AppArmor profile, minus the home's display.env.
   const home = box(t);
   assert.equal(home.run("provision.sh", ["--home"]).status, 0);
   const strip = (list: string[], root: string) => list.map((c) => c.split(root).join("<root>").replace(/\/tmp\/tmp\.\w+/g, "<tmp>"));
   assert.deepEqual(
     strip(calls, vm.root).filter((c) => !/apparmor/.test(c)),
-    strip(home.calls(), home.root),
+    strip(home.calls(), home.root).filter((c) => !/display\.env/.test(c)),
   );
+  // The VM writes no display.env: its units keep :99.
+  assert.ok(!fs.existsSync(path.join(vm.root, "etc/diluxone/display.env")));
+  assert.doesNotMatch(fs.readFileSync(path.join(vm.root, "opt/diluxone/.fm-deployed"), "utf8"), /^display /m);
   // A ref is still checked, and --home is only a flag in the first place.
   for (const ref of ["--upload-pack=x", "-x", "main;rm"]) {
     const bad = vm.run("provision.sh", [ref]);
@@ -369,4 +374,109 @@ test("provision.sh without --home makes the VM's calls (apparmor_parser included
     assert.match(bad.stderr, /not a git ref/, ref);
   }
   assert.match(vm.run("provision.sh", ["main", "--home"]).stdout, /\nchanged: 0\n$/, "--home after the ref is not read");
+});
+
+// The environment systemd gives a unit's process: its Environment= lines, then each EnvironmentFile= on top (a
+// leading "-" makes the file optional), as systemd applies them.
+function unitEnv(root: string, unit: string) {
+  const text = fs.readFileSync(path.join(root, "etc/systemd/system", `${unit}.service`), "utf8");
+  const env: Record<string, string> = {};
+  for (const m of text.matchAll(/^Environment=([A-Za-z_]+)=(.*)$/gm)) env[m[1]] = m[2];
+  for (const m of text.matchAll(/^EnvironmentFile=(-?)(.*)$/gm)) {
+    const file = path.join(root, m[2]);
+    if (!fs.existsSync(file)) {
+      assert.equal(m[1], "-", `${unit}: ${m[2]} is required and missing`);
+      continue;
+    }
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      const kv = line.match(/^([A-Za-z_]+)=(.*)$/);
+      if (kv) env[kv[1]] = kv[2];
+    }
+  }
+  return { text, env };
+}
+
+// Another X server: its lock file under the root's /tmp, with a live pid (/proc/<pid>/comm under the root).
+function holdDisplay(root: string, n: number, pid: number, comm: string) {
+  fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
+  fs.writeFileSync(path.join(root, "tmp", `.X${n}-lock`), `${String(pid).padStart(10)}\n`);
+  fs.mkdirSync(path.join(root, "proc", String(pid)), { recursive: true });
+  fs.writeFileSync(path.join(root, "proc", String(pid), "comm"), `${comm}\n`);
+}
+
+// stream.sh run with the environment given, against an ffmpeg that records its arguments.
+function streamArgs(dir: string, env: Record<string, string>) {
+  const argsFile = path.join(dir, "ffmpeg-args");
+  const ffmpeg = path.join(dir, "ffmpeg-args.sh");
+  fs.writeFileSync(ffmpeg, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\n`, { mode: 0o755 });
+  const r = spawnSync("bash", [fileURLToPath(new URL("../infra/stream.sh", import.meta.url))], { env: { PATH: process.env.PATH!, FFMPEG: ffmpeg, ...env }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return fs.readFileSync(argsFile, "utf8").trimEnd().split("\n");
+}
+
+test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", (t) => {
+  const s = box(t);
+  holdDisplay(s.root, 99, 4242, "Xvfb");
+  const r = s.run("provision.sh", ["--home"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^display: :99 is held by Xvfb \(pid 4242\), the radio uses :100$/m);
+  const file = path.join(s.root, "etc/diluxone/display.env");
+  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:100\n");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  assert.equal(s.state().owners[file], "root:root");
+  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) {
+    const { text, env } = unitEnv(s.root, unit);
+    assert.match(text, /^EnvironmentFile=-\/etc\/diluxone\/display\.env$/m, unit);
+    assert.equal(env.DISPLAY, ":100", unit);
+  }
+  assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
+  // The stream grabs the radio's display, not the other app's.
+  const grab = streamArgs(s.dir, { DISPLAY: unitEnv(s.root, "fm-stream").env.DISPLAY });
+  assert.equal(grab[grab.indexOf("x11grab") + 6], ":100");
+
+  // The second run keeps :100 and changes nothing.
+  const before = snapshot(s.root);
+  s.reset();
+  const again = s.run("provision.sh", ["--home"]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /\nchanged: 0\n$/);
+  assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
+  assert.deepEqual(snapshot(s.root), before);
+
+  // Another process takes :100 too: the radio moves to :101, and the three that use the display restart.
+  holdDisplay(s.root, 100, 5050, "Xvfb");
+  s.reset();
+  const moved = s.run("provision.sh", ["--home"]);
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:101\n");
+  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) assert.ok(s.calls().includes(`systemctl restart ${unit}`), unit);
+  assert.ok(!s.calls().includes("systemctl restart fm-round"), "fm-round does not use the display");
+
+  // When the holder of :99 is fm-xvfb itself, the radio keeps :99.
+  const own = box(t);
+  holdDisplay(own.root, 99, 777, "Xvfb");
+  own.setState((st: any) => (st.mainPids = { "fm-xvfb": "777" }));
+  const kept = own.run("provision.sh", ["--home"]);
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.doesNotMatch(kept.stdout, /is held by/);
+  assert.equal(fs.readFileSync(path.join(own.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
+  assert.equal(unitEnv(own.root, "fm-stream").env.DISPLAY, ":99");
+  const ours = streamArgs(own.dir, { DISPLAY: unitEnv(own.root, "fm-stream").env.DISPLAY });
+  assert.equal(ours[ours.indexOf("x11grab") + 6], ":99");
+
+  // A stale lock (its pid is gone) holds nothing; a socket alone does.
+  const stale = box(t);
+  fs.mkdirSync(path.join(stale.root, "tmp/.X11-unix"), { recursive: true });
+  fs.writeFileSync(path.join(stale.root, "tmp/.X99-lock"), "      5555\n");
+  fs.writeFileSync(path.join(stale.root, "tmp/.X11-unix/X100"), "");
+  assert.equal(stale.run("provision.sh", ["--home"]).status, 0);
+  assert.equal(fs.readFileSync(path.join(stale.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
+
+  // No display free from :99 to :199: it stops and names the holder of :99.
+  const full = box(t);
+  holdDisplay(full.root, 99, 4242, "code");
+  for (let n = 100; n <= 199; n++) fs.writeFileSync(path.join(full.root, "tmp", `.X${n}-lock`), "      4242\n");
+  const none = full.run("provision.sh", ["--home"]);
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /no free display from :99 to :199.*:99 is held by code \(pid 4242\)/);
 });

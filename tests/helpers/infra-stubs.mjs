@@ -44,6 +44,7 @@ const fresh = () => ({
   node: "",
   users: {}, // name -> groups
   units: {}, // name -> { enabled, active }
+  mainPids: {}, // unit -> its MainPID, what systemctl show -p MainPID --value prints (0 when missing)
   owners: {}, // path -> "user:group"
   remote: { main: REMOTE_COMMIT },
   heads: {}, // clone dir -> commit
@@ -246,6 +247,11 @@ function stub(name, args) {
     case "systemctl": {
       const units = args.filter((a) => !a.startsWith("-")).slice(1);
       const unit = (u) => (s.units[u] ||= { enabled: false, active: false });
+      // systemctl show -p MainPID --value <unit>: state().mainPids[unit], 0 when it is not running.
+      if (args[0] === "show") {
+        out(String(s.mainPids?.[units[units.length - 1]] ?? 0));
+        return 0;
+      }
       if (args[0] === "is-enabled") return units.every((u) => unit(u).enabled) ? 0 : 1;
       if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
       if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
