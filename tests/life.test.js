@@ -630,3 +630,21 @@ test("C1: stepping away from the swash is walked: depth changes every frame and 
   const perCycle = ground / phase;
   assert.ok(perCycle >= 0.42 * H * 0.95 && perCycle <= 0.8 * H * 1.05, `${perCycle.toFixed(2)} m per cycle for ${H.toFixed(2)} m tall`);
 });
+
+test("C2: stepping up the beach they face where they go, turning at a walker's rate, then back along the shore", () => {
+  const { frames } = swashRun("person");
+  const move = frames.filter((f) => f.up);
+  assert.ok(move.length > 15, `frames stepping up the beach: ${move.length}`);
+  const rate = 2.4 / 30 + 1e-9; // steer's rate for people, per frame
+  for (const [i, f] of frames.entries()) {
+    const turn = Math.atan2(Math.sin(f.p1.heading - f.p0.heading), Math.cos(f.p1.heading - f.p0.heading));
+    assert.ok(Math.abs(turn) <= rate, `frame ${i}: turned ${turn.toFixed(3)} rad at once`);
+    if (!f.up || !(f.p1.Z < f.p0.Z)) continue;
+    // Heading π/2 faces the camera (ground Z falling): the body's direction against the move.
+    const along = Math.cos(f.p1.heading) * (f.p1.X - f.p0.X) - Math.sin(f.p1.heading) * (f.p1.Z - f.p0.Z);
+    assert.ok(along > 0, `frame ${i}: moves against where they face (heading ${f.p1.heading.toFixed(2)})`);
+  }
+  assert.ok(move.some((f) => Math.sin(f.p1.heading) > 0.5), "turned up the beach on the way");
+  const last = frames[frames.length - 1].p1;
+  assert.ok(Math.cos(last.heading) > 0.995, `back along the shore after the move (heading ${last.heading.toFixed(2)})`);
+});
