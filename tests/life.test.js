@@ -412,6 +412,56 @@ test("a swerve changes depth, scale and draw order smoothly, never in a jump", (
   }
 });
 
+// #313: an empty beach with nothing on the sand but people placed by hand; sit(X, Z) seats one there for good.
+function bareBeach(seed, waves) {
+  const beach = emptyBeach(seed);
+  beach.FM.beach.UMBRELLA = null;
+  beach.dog.x = -3000;
+  beach.env.waves = waves;
+  beach.sit = (X, Z) => Object.assign(beach.place(X, Z, 1), { sitUntil: Infinity, sit: 1, vx: 0, sitAt: null });
+  return beach;
+}
+
+// Walks p for ms; returns whether it came to a stop held by someone (under 5 % of its pace: giveWay's HELD, which
+// holdOn counts as standing still), and the deepest overlap with anyone.
+function walkInto(beach, p, ms) {
+  const { FM, life, dog, env } = beach;
+  let stopped = false;
+  let overlap = -Infinity;
+  const rows = [];
+  for (let t = 0; t < ms && p.dir === p.startDir; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    if (p.vx < p.speed * 0.05 && p.heldBy) stopped = true;
+    const g = FM.space.toGround(p.x, p.y);
+    rows.push(p.y);
+    for (const o of life.obstacles()) {
+      if (o.id === p.id) continue;
+      const q = FM.space.toGround(o.x, o.y);
+      overlap = Math.max(overlap, FM.space.FOOTPRINT.person + o.r - Math.hypot(g.X - q.X, g.Z - q.Z));
+    }
+  }
+  return { stopped, overlap, rows };
+}
+
+// #313 C3: someone in the way and both lanes beside them taken: the walker stops short of them, as before.
+test("with both lanes beside the way blocked, the walker stops short of them", () => {
+  for (const seed of [71, 72, 73]) {
+    const beach = bareBeach(seed, 0); // calm sea: a lane band wide enough for both lanes beside the one ahead
+    const { FM, place, sit } = beach;
+    const Z0 = 10;
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+    sit(0, Z0);
+    sit(0, Z0 - need - 0.05); // on the nearer lane beside them
+    sit(0, Z0 + need + 0.05); // and on the farther one
+    const p = place(-5, Z0, 1);
+    p.startDir = 1;
+    const { stopped, overlap } = walkInto(beach, p, 12000);
+    assert.ok(stopped, `seed ${seed}: the walker never stopped (vx ${p.vx.toFixed(2)}, heldBy ${p.heldBy})`);
+    assert.ok(FM.space.toGround(p.x, p.y).X < -need + 0.05, `seed ${seed}: it stopped at ${FM.space.toGround(p.x, p.y).X.toFixed(2)} m, not short of them`);
+    assert.ok(overlap <= 0, `seed ${seed}: ${overlap.toFixed(2)} m into someone`);
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
