@@ -12,7 +12,7 @@ import { adminIdentityFromEnv, createAdminGuard, localDoorUntil, type AdminIdent
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
-import { sceneEnv } from "./scene-env.ts";
+import { sceneEnv, sceneOrigins } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
@@ -101,9 +101,7 @@ const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre,
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
-const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
-for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
