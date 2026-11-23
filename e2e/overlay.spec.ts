@@ -136,3 +136,14 @@ test("with the bigger text, the weather and the vote showing, no overlay element
     }
   }
 });
+
+test("'radio con IA' and the Open-Meteo attribution show at 0.85 opacity or more (C3)", async () => {
+  const opacity = await scene.evaluate(() => ({
+    aiNote: parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity),
+    credit: parseFloat(getComputedStyle(document.getElementById("weather-line")!).opacity),
+  }));
+  expect(opacity.aiNote, '"radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
+  expect(opacity.credit, "Open-Meteo attribution opacity").toBeGreaterThanOrEqual(0.85);
+  await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
+  await expect(scene.locator(".ai-note")).toHaveText("radio con IA");
+});
