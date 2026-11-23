@@ -648,3 +648,20 @@ test("C2: stepping up the beach they face where they go, turning at a walker's r
   const last = frames[frames.length - 1].p1;
   assert.ok(Math.cos(last.heading) > 0.995, `back along the shore after the move (heading ${last.heading.toFixed(2)})`);
 });
+
+test("C3: a dog on the leash steps up with its owner, walking, and the leash keeps its length", () => {
+  const { FM, pet, frames } = swashRun("leash");
+  assert.ok(pet, "a dog on the leash");
+  let moving = 0;
+  for (const [i, f] of frames.entries()) {
+    assert.ok(f.rope <= FM.life.LEASH_M + 1e-6, `frame ${i}: the leash stretched to ${f.rope.toFixed(3)} m`);
+    const moved = Math.hypot(f.d1.X - f.d0.X, f.d1.Z - f.d0.Z);
+    if (moved < 1e-6) continue;
+    moving++;
+    assert.ok(advanced(f.d0.phase, f.d1.phase) > 0, `frame ${i}: the dog moved ${moved.toFixed(3)} m without a step`);
+  }
+  assert.ok(moving > 30, `frames the dog moved: ${moving}`);
+  const dry = FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z;
+  const end = frames[frames.length - 1].d1;
+  assert.ok(end.Z <= dry + 0.25, `the dog stepped up the beach too (${(end.Z - dry).toFixed(2)} m seaward of the dry row)`);
+});
