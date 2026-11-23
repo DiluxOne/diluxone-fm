@@ -1,7 +1,10 @@
-// The control center's door. In production it sits behind Cloudflare Tunnel + Access, and every request must
-// carry a valid Access JWT (controller/access.ts); the only exception is an emergency door for an SSH tunnel
-// (FM_ALLOW_LOCAL_UNTIL, at most 4 hours ahead; straight from loopback, never through Cloudflare), always
-// audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per
+// The control center's door. In production every request must say who is asking, through one identity source
+// chosen by FM_ADMIN_IDENTITY (adminIdentityFromEnv), never both at once: on the VM, Cloudflare Tunnel + Access,
+// with a valid Access JWT (controller/access.ts) on every request; on the home target, Tailscale, where
+// `tailscale serve` (HTTPS mode, same machine) forwards to loopback with Tailscale-User-Login, trusted only from a
+// loopback peer with no sign of Cloudflare and only for a login in FM_TS_ALLOWED_LOGINS. The only exception is an
+// emergency door for an SSH tunnel (FM_ALLOW_LOCAL_UNTIL, at most 4 hours ahead; straight from loopback, never
+// through Cloudflare), always audited. On top of that, in both modes: security headers on every answer, a body size limit, a rate limit per
 // person, and CSRF protection for state changes (same origin only, and JSON only); in development, only our own
 // Host (127.0.0.1 or localhost on our port), against DNS rebinding. Every change is written to the admin audit
 // with who made it.
@@ -19,8 +22,11 @@ export type AdminGuard = {
   check(req: http.IncomingMessage, res: http.ServerResponse): Promise<AdminIdentity | null>;
   audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): void;
 };
+// Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
+export type AdminIdentitySource = { kind: "cloudflare" } | { kind: "tailscale"; allowedLogins: string[] };
 export type AdminGuardOptions = {
   mode: Mode;
+  identity?: AdminIdentitySource; // cloudflare when missing
   verifier?: AccessVerifier; // production; without it only the emergency door can open
   storage?: Storage;
   localUntil?: number; // the emergency door is open until then (localDoorUntil of FM_ALLOW_LOCAL_UNTIL)
@@ -34,6 +40,7 @@ export type AdminGuardOptions = {
 const CHANGES = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const MAX_BODY = 64 * 1024;
+const TS_LOGIN = "tailscale-user-login"; // set by `tailscale serve` in HTTPS mode, overwriting a client's copy
 const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
 const WINDOW_MS = 60_000;
@@ -51,6 +58,20 @@ export function localDoorUntil(value: string | undefined, now: number, why: (rea
   return until;
 }
 
+// FM_ADMIN_IDENTITY (cloudflare, the default, or tailscale) with FM_TS_ALLOWED_LOGINS (comma-separated, trimmed,
+// compared case-insensitively). A bad configuration throws, so the control center does not start: an unknown
+// source, tailscale with no login allowed (which could read as "anyone"), or tailscale together with Cloudflare
+// Access's variables (never both at once).
+export function adminIdentityFromEnv(env: Record<string, string | undefined>): AdminIdentitySource {
+  const kind = (env.FM_ADMIN_IDENTITY || "cloudflare").trim().toLowerCase();
+  if (kind === "cloudflare") return { kind };
+  if (kind !== "tailscale") throw new Error("FM_ADMIN_IDENTITY must be cloudflare or tailscale");
+  if (env.FM_CF_ACCESS_TEAM_DOMAIN || env.FM_CF_ACCESS_AUD) throw new Error("FM_ADMIN_IDENTITY=tailscale cannot be set together with FM_CF_ACCESS_TEAM_DOMAIN or FM_CF_ACCESS_AUD: one identity source only");
+  const allowedLogins = [...new Set((env.FM_TS_ALLOWED_LOGINS || "").split(",").map((l) => l.trim().toLowerCase()).filter(Boolean))];
+  if (!allowedLogins.length) throw new Error("FM_ADMIN_IDENTITY=tailscale needs at least one login in FM_TS_ALLOWED_LOGINS");
+  return { kind, allowedLogins };
+}
+
 export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   const now = o.now || Date.now;
   const maxBody = o.maxBodyBytes ?? MAX_BODY;
@@ -60,6 +81,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   let lastLocal = -Infinity;
   const windows = new Map<string, { start: number; all: number; changes: number }>();
   const production = o.mode === "production";
+  const tailscale = o.identity?.kind === "tailscale" ? new Set(o.identity.allowedLogins.map((l) => l.trim().toLowerCase())) : null;
 
   const csp = [
     "default-src 'self'",
@@ -110,33 +132,59 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     const remote = req.socket.remoteAddress || "";
     const ip = String(req.headers["cf-connecting-ip"] || remote);
     if (!production) return { actor: "dev-local", ip, local: true };
+    if (tailscale) return identifyTailscale(req, res, remote);
 
     const token = req.headers["cf-access-jwt-assertion"];
     if (typeof token === "string" && token) {
       const result = o.verifier ? await o.verifier.verify(token) : { ok: false as const, reason: "Access is not configured" };
       if (!result.ok) return deny(res, ip, req, result.reason);
-      const who = { actor: result.email, ip, local: false };
-      const today = argentinaDate(now());
-      if (seenToday.get(who.actor) !== today) {
-        seenToday.set(who.actor, today);
-        audit(who, "login");
-        event("admin_login", { author: who.actor, details: { ip } });
-      }
-      return who;
+      return loggedIn({ actor: result.email, ip, local: false });
     }
 
-    // The emergency door: an SSH tunnel to loopback, with no sign of having come through Cloudflare.
-    const throughCloudflare = Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"]);
-    if (o.localUntil !== undefined && now() < o.localUntil && LOOPBACK.has(remote) && !throughCloudflare) {
-      const who = { actor: "local", ip: remote, local: true };
-      if (now() - lastLocal > LOCAL_LOG_MS) {
-        lastLocal = now();
-        audit(who, "local_access", { details: { path: req.url } });
-        event("local_access", { details: { ip: remote } });
-      }
-      return who;
+    const door = emergencyDoor(req, remote, Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"]));
+    return door ?? deny(res, ip, req, "missing Access token");
+  }
+
+  // Tailscale mode: the login header only from `tailscale serve` on this machine, that is a loopback peer that did
+  // not come through Cloudflare (a local cloudflared is loopback too). From anywhere else the header is removed
+  // before anything reads it, and the request refused. The Access JWT is never read here.
+  function identifyTailscale(req: http.IncomingMessage, res: http.ServerResponse, remote: string): AdminIdentity | null {
+    const throughCloudflare = Boolean(req.headers["cf-ray"] || req.headers["cf-connecting-ip"] || req.headers["cf-access-jwt-assertion"]);
+    const header = req.headers[TS_LOGIN];
+    if (header !== undefined && (!LOOPBACK.has(remote) || throughCloudflare)) {
+      delete req.headers[TS_LOGIN];
+      return deny(res, remote, req, throughCloudflare ? "Tailscale login through Cloudflare" : "Tailscale login from a non-loopback peer");
     }
-    return deny(res, ip, req, "missing Access token");
+    if (throughCloudflare) return deny(res, remote, req, "Cloudflare request in Tailscale mode");
+    const login = typeof header === "string" ? header.trim().toLowerCase() : "";
+    if (login) {
+      if (!tailscale!.has(login)) return deny(res, remote, req, "Tailscale login not allowed");
+      return loggedIn({ actor: login, ip: remote, local: false });
+    }
+    return emergencyDoor(req, remote, false) ?? deny(res, remote, req, "missing Tailscale login");
+  }
+
+  // The first request of each Argentina day is audited as a login, with its security event.
+  function loggedIn(who: AdminIdentity): AdminIdentity {
+    const today = argentinaDate(now());
+    if (seenToday.get(who.actor) !== today) {
+      seenToday.set(who.actor, today);
+      audit(who, "login");
+      event("admin_login", { author: who.actor, details: { ip: who.ip } });
+    }
+    return who;
+  }
+
+  // The emergency door: an SSH tunnel to loopback, with no sign of having come through Cloudflare.
+  function emergencyDoor(req: http.IncomingMessage, remote: string, throughCloudflare: boolean): AdminIdentity | null {
+    if (o.localUntil === undefined || now() >= o.localUntil || !LOOPBACK.has(remote) || throughCloudflare) return null;
+    const who = { actor: "local", ip: remote, local: true };
+    if (now() - lastLocal > LOCAL_LOG_MS) {
+      lastLocal = now();
+      audit(who, "local_access", { details: { path: req.url } });
+      event("local_access", { details: { ip: remote } });
+    }
+    return who;
   }
 
   function deny(res: http.ServerResponse, ip: string, req: http.IncomingMessage, reason: string) {

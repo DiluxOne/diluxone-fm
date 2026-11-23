@@ -143,7 +143,7 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`) runs only that check.
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
@@ -198,3 +198,48 @@ After the first run:
 4. **A change is signed.** A settings change shows in `GET /api/audit` with the email.
 
 A second run of `tunnel.sh` prints only "up to date", "reused" and "installed" lines.
+
+## Home target: the control center over Tailscale
+
+At home the control center is reached from the maintainer's other devices through the tailnet, never the public internet. Tailscale runs on the Windows host, `tailscale serve` in HTTPS mode forwards a tailnet-only address to the control center on `127.0.0.1:8083` (WSL2 forwards localhost), and adds the `Tailscale-User-Login` header with who is asking. The control center still listens only on `127.0.0.1`; in Tailscale mode it trusts that header only from a loopback peer with no Cloudflare header, only for a login in its allow-list, and never reads an Access token. Installing and logging in to Tailscale itself is outside this repository.
+
+### Setting it up
+
+1. On the Windows host (PowerShell), once:
+
+   ```sh
+   tailscale serve --bg --https=<port> http://127.0.0.1:8083
+   ```
+
+   For example `--https=443` or `--https=8443`. The control center is then at `https://<machine>.<tailnet>.ts.net:<port>` (`tailscale status` names the machine, the admin console the tailnet), from the tailnet only.
+2. Never enable Funnel (`tailscale funnel`) for this port: it would put the control center on the public internet.
+3. In `/etc/diluxone/secrets.env` (mode 600), with no `FM_CF_ACCESS_TEAM_DOMAIN` or `FM_CF_ACCESS_AUD` (one identity source only):
+
+   ```sh
+   FM_ADMIN_IDENTITY=tailscale
+   FM_TS_ALLOWED_LOGINS=dilo@example.com
+   FM_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net:<port>
+   ```
+
+   `FM_TS_ALLOWED_LOGINS` is a comma-separated list of Tailscale logins (as the admin console shows them: an email, or `name@github` for a GitHub login), compared without case. `FM_PUBLIC_ORIGIN` is the URL's origin, for the CSRF check. Then `sudo systemctl restart fm-round`.
+
+The control center refuses to start, and says why, when `FM_ADMIN_IDENTITY` is neither `cloudflare` (the default, the VM's) nor `tailscale`, when Tailscale has an empty allow-list, or when it is set together with the Cloudflare Access variables. At start it logs only how many logins are allowed, never which.
+
+### Add or remove a person
+
+Edit `FM_TS_ALLOWED_LOGINS` in `/etc/diluxone/secrets.env` to the new, whole list and restart `fm-round`. Someone removed is refused from their next request. Their device must be in the tailnet too, which the Tailscale admin console decides.
+
+### Checking it
+
+From WSL, with Tailscale's CLI reachable through interop:
+
+```sh
+bash infra/verify.sh tailscale
+```
+
+- **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, and Funnel is off. `FM_TAILSCALE_BIN` points at another CLI.
+- **no login, no entry**: `curl http://127.0.0.1:8083/api/config`, with no `Tailscale-User-Login`, answers 403.
+
+Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login.
+
+Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
