@@ -405,6 +405,44 @@ test("provision.sh writes secrets.env mode 600, root:root, with every key empty 
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
 });
 
+test("provision.sh with no FM_REPO_TOKEN creates secrets.env with the key empty and stops naming it, before any git call (C2)", (t) => {
+  const file = (s: ReturnType<typeof makeStubs>) => path.join(s.root, SECRETS);
+  const check = (s: ReturnType<typeof makeStubs>) => {
+    const r = s.run("provision.sh");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /FM_REPO_TOKEN is empty in \/etc\/diluxone\/secrets\.env/);
+    assert.match(r.stderr, /Contents: read/);
+    assert.match(r.stderr, /run this again/);
+    assert.doesNotMatch(r.stdout + r.stderr, /fatal|Authentication failed|could not read/);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("git")), []);
+    assert.deepEqual(s.state().git, []);
+    assert.equal(fs.statSync(file(s)).mode & 0o777, 0o600);
+    assert.match(fs.readFileSync(file(s), "utf8"), /^FM_REPO_TOKEN=$/m);
+  };
+  // No secrets file: it is created with every key empty, then the run stops.
+  const fresh = makeStubs();
+  t.after(fresh.cleanup);
+  check(fresh);
+  const lines = fs.readFileSync(file(fresh), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+  assert.ok(lines.length > 1 && lines.every((l) => /^[A-Z_]+=$/.test(l)), lines.join(" "));
+  // A file with the key empty, as the first run left it: it stops the same way and leaves the file alone.
+  const empty = makeStubs();
+  t.after(empty.cleanup);
+  fs.mkdirSync(path.dirname(file(empty)), { recursive: true });
+  fs.writeFileSync(file(empty), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  check(empty);
+  assert.equal(fs.readFileSync(file(empty), "utf8"), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n");
+  // An older machine whose file has no such line at all stops the same way.
+  const older = makeStubs();
+  t.after(older.cleanup);
+  fs.mkdirSync(path.dirname(file(older)), { recursive: true });
+  fs.writeFileSync(file(older), "ANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  const r = older.run("provision.sh");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /FM_REPO_TOKEN is empty/);
+  assert.deepEqual(older.calls().filter((c) => c.startsWith("git")), []);
+});
+
 test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
   const s = box(t);
   const file = path.join(s.root, SECRETS);
