@@ -194,6 +194,23 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.match(sleepy.stdout, /^ok: keepalive: no hibernate on AC$/m);
   s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 3600 }));
   assert.match(verify(["keepalive"]).stdout, /^FAIL: keepalive: hibernate on AC after 3600 s.*powercfg/m);
+  // A Spanish Windows translates every label ("GUID de configuración de energía: ..."): the GUIDs alone find the blocks.
+  s.setState((st: any) => (st.powercfg = { sleep: 1800, hibernate: 0, locale: "es" }));
+  const spanish = verify(["keepalive"]);
+  assert.match(spanish.stdout, /^FAIL: keepalive: sleep on AC after 1800 s.*powercfg/m);
+  assert.match(spanish.stdout, /^ok: keepalive: no hibernate on AC$/m);
+  s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 3600, locale: "es" }));
+  assert.match(verify(["keepalive"]).stdout, /^FAIL: keepalive: hibernate on AC after 3600 s.*powercfg/m);
+  s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 0, locale: "es" }));
+  assert.equal(verify(["keepalive"]).status, 0);
+  // Windows hides "Hibernate after" while hibernate is off: that is no hibernate, not an unreadable setting.
+  s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: null, locale: "es" }));
+  const hidden = verify(["keepalive"]);
+  assert.equal(hidden.status, 0, hidden.stdout);
+  assert.match(hidden.stdout, /^ok: keepalive: no hibernate on AC \(hibernate is off\)$/m);
+  // A hidden sleep setting is still unreadable, and says what to run.
+  s.setState((st: any) => (st.powercfg = { sleep: null, hibernate: 0, locale: "en" }));
+  assert.match(verify(["keepalive"]).stdout, /^FAIL: keepalive: could not read sleep on AC from powercfg\.exe.*standby-timeout-ac 0/m);
   s.setState((st: any) => (st.powercfg = { sleep: 0, hibernate: 0 }));
   assert.ok(s.calls().includes("powercfg.exe /query SCHEME_CURRENT SUB_SLEEP"));
   // Without FM_WSLCONFIG it finds .wslconfig in the Windows profile, through cmd.exe and wslpath.

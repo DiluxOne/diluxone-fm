@@ -149,12 +149,15 @@ wslconfig_path() {
   echo "$profile/.wslconfig"
 }
 
-# The AC value, in seconds, of one powercfg setting by its GUID (the labels are translated, the GUIDs are not):
-# the next to last hex value in its block, the last one being DC.
+# The AC value, in seconds, of one powercfg setting by its GUID: the next to last hex value in its block, the
+# last one being DC. Every label is translated ("Power Setting GUID:", "GUID de configuración de energía:"), so
+# a block starts at any line with a GUID in it, and only the GUIDs and the hex values are read.
 power_ac() {
   awk -v guid="$1" '
     { sub(/\r$/, "") }
-    /GUID:/ { mine = (index(tolower($0), guid) > 0); if (mine) n = 0; next }
+    match(tolower($0), /[0-9a-f]+-[0-9a-f]+-[0-9a-f]+-[0-9a-f]+-[0-9a-f]+/) {
+      mine = (substr(tolower($0), RSTART, RLENGTH) == guid); if (mine) n = 0; next
+    }
     mine && match($0, /0x[0-9a-fA-F]+$/) { values[++n] = substr($0, RSTART + 2) }
     END { if (n >= 2) print values[n - 1] }
   ' <<<"$2"
@@ -188,8 +191,11 @@ check_keepalive() {
   for name in sleep hibernate; do
     if [[ "$name" == sleep ]]; then guid="$sleep_guid" fix="powercfg.exe /change standby-timeout-ac 0"; else guid="$hibernate_guid" fix="powercfg.exe /change hibernate-timeout-ac 0"; fi
     value="$(power_ac "$guid" "$power")"
-    if [[ ! "$value" =~ ^[0-9a-fA-F]+$ ]]; then
-      bad "keepalive: could not read $name on AC from powercfg.exe"
+    if [[ "$name" == hibernate && -z "$value" && "${power,,}" != *"$guid"* ]]; then
+      # Windows hides "Hibernate after" from /query while hibernate is off (powercfg.exe /hibernate off).
+      ok "keepalive: no hibernate on AC (hibernate is off)"
+    elif [[ ! "$value" =~ ^[0-9a-fA-F]+$ ]]; then
+      bad "keepalive: could not read $name on AC from powercfg.exe /query SCHEME_CURRENT SUB_SLEEP: run $fix in Windows"
     elif ((16#$value == 0)); then
       ok "keepalive: no $name on AC"
     else

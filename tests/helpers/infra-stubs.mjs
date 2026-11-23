@@ -31,7 +31,7 @@ const fresh = () => ({
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
   ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
-  powercfg: { sleep: 0, hibernate: 0 }, // seconds on AC before Windows sleeps or hibernates; 0 is never
+  powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -274,19 +274,23 @@ function stub(name, args) {
     }
     case "powercfg.exe": {
       const hex = (n) => "0x" + n.toString(16).padStart(8, "0");
+      // The labels as an English or a Spanish Windows prints them: only the GUIDs and the values stay the same.
+      const L = s.powercfg.locale === "es"
+        ? { scheme: "GUID del plan de energía", subgroup: "GUID del subgrupo", setting: "GUID de configuración de energía", min: "Configuración mínima posible", max: "Configuración máxima posible", inc: "Incremento de configuraciones posibles", units: "Unidades de configuraciones posibles", ac: "Índice de configuración de corriente alterna actual", dc: "Índice de configuración de corriente continua actual", index: "Índice de configuración posible", friendly: "Nombre descriptivo de configuración posible", balanced: "Equilibrado", sleepGroup: "Suspender", sleep: "Suspender tras", hybrid: "Permitir suspensión híbrida", hibernate: "Hibernar tras", off: "Desactivado", seconds: "Segundos" }
+        : { scheme: "Power Scheme GUID", subgroup: "Subgroup GUID", setting: "Power Setting GUID", min: "Minimum Possible Setting", max: "Maximum Possible Setting", inc: "Possible Settings increment", units: "Possible Settings units", ac: "Current AC Power Setting Index", dc: "Current DC Power Setting Index", index: "Possible Setting Index", friendly: "Possible Setting Friendly Name", balanced: "Balanced", sleepGroup: "Sleep", sleep: "Sleep after", hybrid: "Allow hybrid sleep", hibernate: "Hibernate after", off: "Off", seconds: "Seconds" };
       const setting = (guid, label, ac) =>
-        [`    Power Setting GUID: ${guid}  (${label})`, "      Minimum Possible Setting:        0x00000000", "      Maximum Possible Setting:        0xffffffff", "      Possible Settings increment:     0x00000001", "      Possible Settings units:         Seconds", `    Current AC Power Setting Index: ${hex(ac)}`, "    Current DC Power Setting Index: 0x00000384", ""];
+        ac === null ? [] : [`    ${L.setting}: ${guid}  (${label})`, `      ${L.min}:        0x00000000`, `      ${L.max}:        0xffffffff`, `      ${L.inc}:     0x00000001`, `      ${L.units}:         ${L.seconds}`, `    ${L.ac}: ${hex(ac)}`, `    ${L.dc}: 0x00000384`, ""];
       const text = [
-        "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)",
-        "  Subgroup GUID: 238c9fa8-0aad-41ed-83f4-97be242c8f20  (Sleep)",
-        ...setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", "Sleep after", s.powercfg.sleep),
-        "    Power Setting GUID: 94ac6d29-73ce-41a6-809f-6363ba21b47e  (Allow hybrid sleep)",
-        "      Possible Setting Index: 000",
-        "      Possible Setting Friendly Name: Off",
-        "    Current AC Power Setting Index: 0x00000001",
-        "    Current DC Power Setting Index: 0x00000001",
+        `${L.scheme}: 381b4222-f694-41f0-9685-ff5bb260df2e  (${L.balanced})`,
+        `  ${L.subgroup}: 238c9fa8-0aad-41ed-83f4-97be242c8f20  (${L.sleepGroup})`,
+        ...setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", L.sleep, s.powercfg.sleep),
+        `    ${L.setting}: 94ac6d29-73ce-41a6-809f-6363ba21b47e  (${L.hybrid})`,
+        `      ${L.index}: 000`,
+        `      ${L.friendly}: ${L.off}`,
+        `    ${L.ac}: 0x00000001`,
+        `    ${L.dc}: 0x00000001`,
         "",
-        ...setting("9d7815a6-7ee4-497e-8888-515a05f02364", "Hibernate after", s.powercfg.hibernate),
+        ...setting("9d7815a6-7ee4-497e-8888-515a05f02364", L.hibernate, s.powercfg.hibernate),
       ];
       process.stdout.write(text.join("\r\n") + "\r\n");
       return 0;
