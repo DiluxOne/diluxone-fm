@@ -111,6 +111,13 @@
     return FM.beach.SHORE + 10 + 46 * env.waves + 8;
   }
 
+  // Where a fetch ball may land, on screen (scene/ball.js aimThrow): inside the side margins, on sand the foam
+  // never reaches, and far enough above the lane's bottom for a dog's mouth to reach it from any side.
+  function throwBounds(env) {
+    const top = dryLine(env) + 6;
+    return { left: 110, right: W - 110, top, bottom: Math.min(LANE_BOTTOM - 4, Math.max(top + 10, LANE_BOTTOM - 30)) };
+  }
+
   // The dune lifts whoever stands on it and leans them a little toward its uphill side: [pixels up, radians].
   function onDune(x, y) {
     const b = FM.beach;
@@ -1047,20 +1054,16 @@
       return [W / 2, LANE_BOTTOM - 8];
     }
 
-    // The ball leaves the hand toward a spot a few meters past Estelita, on the sand.
+    // The ball leaves the hand toward a spot a few meters past Estelita, on the sand: on screen, on dry sand
+    // above the overlay cards, within a person's throw (scene/ball.js aimThrow).
     function throwBall(p, t, env, dogInfo) {
       const me = FM.space.toGround(p.x, p.y);
       const her = FM.space.toGround(dogInfo.x, dogInfo.y);
       const way = Math.sign(her.X - me.X) || p.dir;
-      let X = her.X + way * (2 + rnd() * 2);
-      let Z = clamp(her.Z + (rnd() - 0.5) * 3, 1, 1e3);
-      // Keep the landing on screen, on dry sand above the overlay cards.
-      const [sx, sy] = FM.space.fromGround(X, Z);
-      const foam = FM.beach.shoreline(t, env.waves, clamp(sx, 0, W));
-      const y = clamp(sy, foam + 24, LANE_BOTTOM - 4);
-      const x = clamp(sx, 110, W - 110);
-      ({ X, Z } = FM.space.toGround(x, y));
-      ball = FM.ball.release(p, { X, Z }, t, p.id); // leaves the hand where it is on screen
+      const X = her.X + way * (2 + rnd() * 2);
+      const Z = clamp(her.Z + (rnd() - 0.5) * 3, 1, 1e3);
+      const target = FM.ball.aimThrow(me, { X, Z }, throwBounds(env));
+      ball = FM.ball.release(p, target, t, p.id); // leaves the hand where it is on screen
       if (sfx && sfx.whoosh) sfx.whoosh();
     }
 
@@ -1843,7 +1846,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M,
+    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, dryLine, throwBounds,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.

@@ -242,3 +242,55 @@ for (const g of GAMES) {
     }
   });
 }
+
+// ---- C3: a throw lands inside the scene, on dry sand, within a person's throw -------------------------------
+
+const W = 1280;
+
+test("C3: aimThrow keeps every landing on dry sand on screen and within MAX_THROW_M of the thrower's feet", () => {
+  assert.equal(typeof B.aimThrow, "function", "FM.ball.aimThrow");
+  assert.ok(B.MAX_THROW_M >= 5 && B.MAX_THROW_M <= 15, `a person's throw: ${B.MAX_THROW_M} m`);
+  const rnd = seeded(312);
+  const bounds = { left: 110, right: W - 110, top: 520, bottom: 536 };
+  for (let i = 0; i < 2000; i++) {
+    // Throwers anywhere on the lane (some at the edges), targets anywhere, near or very far.
+    const from = space.toGround(60 + rnd() * (W - 120), 500 + rnd() * 66);
+    const target = { X: from.X + (rnd() - 0.5) * 60, Z: Math.max(1, from.Z + (rnd() - 0.5) * 30) };
+    const at = B.aimThrow(from, target, bounds);
+    const [x, y] = space.fromGround(at.X, at.Z);
+    assert.ok(x >= bounds.left - 0.5 && x <= bounds.right + 0.5, `x ${x.toFixed(1)}`);
+    assert.ok(y >= bounds.top - 0.5 && y <= bounds.bottom + 0.5, `row ${y.toFixed(1)}`);
+    const reach = Math.hypot(at.X - from.X, at.Z - from.Z);
+    const inside = space.fromGround(from.X, from.Z);
+    const fromIn = inside[0] >= bounds.left && inside[0] <= bounds.right && inside[1] >= bounds.top && inside[1] <= bounds.bottom;
+    if (fromIn) assert.ok(reach <= B.MAX_THROW_M + 1e-6, `${reach.toFixed(2)} m from their feet`);
+  }
+  // A throw already short and on the sand lands where it was aimed.
+  const from = space.toGround(640, 528);
+  const near = space.toGround(800, 530);
+  const same = B.aimThrow(from, near, bounds);
+  assert.ok(Math.abs(same.X - near.X) < 1e-6 && Math.abs(same.Z - near.Z) < 1e-6, "untouched");
+});
+
+test("C3: in the games, every throw lands inside the scene on dry sand, within MAX_THROW_M of the thrower", () => {
+  assert.equal(typeof B.MAX_THROW_M, "number", "FM.ball.MAX_THROW_M");
+  let throws = 0;
+  for (const g of [...GAMES, { name: "another visitor", friend: false, seconds: 60, seed: 8 }, { name: "another friend", friend: true, seconds: 80, seed: 33 }]) {
+    const { frames, FM } = game(g);
+    const dry = FM.life.dryLine({ waves: 0.5 });
+    let feet = null;
+    for (let i = 1; i < frames.length; i++) {
+      const [was, now] = [frames[i - 1], frames[i]];
+      if (was.kind === "hand" && now.state === "flying") feet = now.feet;
+      if (was.state !== "flying" || now.state !== "ground") continue;
+      throws++;
+      const x = now.pos.x;
+      assert.ok(x >= 110 && x <= W - 110, `${g.name}: lands at x ${x.toFixed(0)}`);
+      assert.ok(now.sy >= dry && now.sy <= FM.life.LANE_BOTTOM, `${g.name}: lands on row ${now.sy.toFixed(0)}, dry sand is ${dry.toFixed(0)}..${FM.life.LANE_BOTTOM}`);
+      const at = space.toGround(x, now.sy);
+      const reach = Math.hypot(at.X - feet.X, at.Z - feet.Z);
+      assert.ok(reach <= B.MAX_THROW_M + 0.05, `${g.name}: lands ${reach.toFixed(1)} m from the thrower's feet`);
+    }
+  }
+  assert.ok(throws >= 8, `throws: ${throws}`);
+});

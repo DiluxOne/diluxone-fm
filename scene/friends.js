@@ -399,11 +399,10 @@
           const ow = G(owner.x, owner.y);
           const her = G(dogInfo.x, dogInfo.y);
           const away = toward(ow, { X: (her.X + G(fr.x, fr.y).X) / 2, Z: (her.Z + G(fr.x, fr.y).Z) / 2 }, 4 + rnd() * 3);
-          let target = onSand(away.X + (rnd() - 0.5) * 2, away.Z + (rnd() - 0.5) * 2, t, env);
-          // Not down at the edge of the lane: a dog's mouth reaches it from any side.
-          const [tx, ty] = P(target.X, target.Z);
-          if (ty > FM.life.LANE_BOTTOM - 30) target = G(tx, FM.life.LANE_BOTTOM - 30);
-          target = clearOfUmbrella(target); // nor in the umbrella's shade, where nobody stops
+          // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
+          const bounds = FM.life.throwBounds(env);
+          const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
+          const target = aim(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 })));
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.held = false;
           s.throws = (s.throws || 0) + 1;

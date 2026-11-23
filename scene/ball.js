@@ -18,6 +18,7 @@
   const R_M = 0.034; // a tennis ball is 6.7 cm across
   const APEX_M = 1.6; // how far above the straight line a throw rises
   const DROP_MS = 380;
+  const MAX_THROW_M = 10; // a strong casual throw, on the ground from the thrower's feet
   const TOUCH_PX = 4; // two anchors this close on screen touch: the ball may go from one to the other
   const DROP_REACH_M = 0.2; // a dropped ball lands under the mouth, at most this much toward the person's feet
   const FEET_M = 0.35; // ... and never closer to their feet than this: in front of them, where a crouched hand reaches
@@ -44,6 +45,31 @@
 
   // The point on the sand under an anchor ({ x, row }) or a pose ({ sx, sy }), in meters.
   const groundOf = (p) => (p.sy !== undefined ? FM.space.toGround(p.sx, p.sy) : FM.space.toGround(p.x, p.row));
+
+  // Where a throw aimed at `target` lands (#312): within MAX_THROW_M of the thrower's feet `from` (ground meters)
+  // and on screen inside bounds { left, right, top, bottom } (pixels: x between left and right, the ground row
+  // between top, the dry sand above the foam, and bottom). A target already there is kept; one too far comes in
+  // along the line from the thrower's feet (pulled into the bounds) to it.
+  function aimThrow(from, target, bounds) {
+    const inside = (g) => {
+      const [x, y] = FM.space.fromGround(g.X, g.Z);
+      return FM.space.toGround(clamp(x, bounds.left, bounds.right), clamp(y, bounds.top, bounds.bottom));
+    };
+    const reach = (g) => Math.hypot(g.X - from.X, g.Z - from.Z);
+    const aim = inside(target);
+    if (reach(aim) <= MAX_THROW_M) return aim;
+    const start = inside(from);
+    if (reach(start) >= MAX_THROW_M) return start;
+    // The bounds are convex on the ground and the distance grows along the line: the farthest point within reach.
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const k = (lo + hi) / 2;
+      if (reach({ X: lerp(start.X, aim.X, k), Z: lerp(start.Z, aim.Z, k) }) <= MAX_THROW_M) lo = k;
+      else hi = k;
+    }
+    return { X: lerp(start.X, aim.X, lo), Z: lerp(start.Z, aim.Z, lo) };
+  }
 
   // Thrown from the hand to a spot on the sand.
   function release(person, target, t, by) {
@@ -124,5 +150,5 @@
     FM.human.drawBall(ctx, q.x, q.y, q.r, tint);
   }
 
-  FM.ball = { mouthAnchor, handAnchor, touching, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX };
+  FM.ball = { mouthAnchor, handAnchor, touching, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M };
 })(typeof self !== "undefined" ? self : this);
