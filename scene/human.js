@@ -9,6 +9,9 @@
 //   counter-rotate, arms swing opposite to the legs with bent elbows, the head stays steady.
 // - Jog: shorter stance (a flight phase), higher knees, arms bent near 90°, a forward lean.
 // - Poses: crouch (knees bent, hip hinge, a hand out petting), wave (elbow up), sit on a beach chair.
+// - Greetings: FM.human.greeting(rnd, now) plans a short gesture (a wave, a raised hand or a nod, 1–3 s, with
+//   its own start, speed and phase, so people never wave in sync); FM.human.gestureAt(g, now) says how far
+//   into it they are ({ kind, amount, swing }). draw takes it as o.gesture, with o.wave as the arm's share.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const K = 0.32; // same ground foreshortening as Estelita
@@ -24,6 +27,35 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const ease = (k) => k * k * (3 - 2 * k);
   const STAND_HIP = 0.505; // hip height standing, as a share of the height
+
+  // ---- greeting gestures ------------------------------------------------------------------------------
+
+  const GESTURE_MAX_S = 3;
+  const GESTURE_IN_S = 0.25;
+  const GESTURE_OUT_S = 0.3;
+
+  // A short greeting gesture: mostly an arm wave, sometimes a raised hand held still, or a nod. Each one has its
+  // own start (0–0.6 s from now), length (1–3 s), swing speed and phase.
+  function greeting(rnd, now) {
+    const r = rnd();
+    const kind = r < 0.6 ? "wave" : r < 0.85 ? "raise" : "nod";
+    return {
+      kind,
+      start: now + rnd() * 0.6,
+      duration: Math.min(GESTURE_MAX_S, 1 + rnd() * 2),
+      speed: 7.5 + rnd() * 3,
+      phase: rnd() * Math.PI * 2,
+    };
+  }
+
+  // Where a gesture is at a time: amount eases in, holds and eases out to exactly 0 at its end; swing is the
+  // person's own oscillation.
+  function gestureAt(g, now) {
+    const dt = now - g.start;
+    const left = g.start + g.duration - now;
+    const amount = dt < 0 || left <= 0 ? 0 : ease(clamp(dt / GESTURE_IN_S, 0, 1)) * ease(clamp(left / GESTURE_OUT_S, 0, 1));
+    return { kind: g.kind, amount, swing: Math.sin(g.phase + Math.max(0, dt) * g.speed) };
+  }
 
   const UMBRELLAS = ["#c0392b", "#2f5d8a", "#2a2a2a", "#3c6e47", "#7a4a8c"];
   // Rain gear: an umbrella (most) or a hood.
@@ -387,8 +419,9 @@
 
       // Neck and head: steady, a little ahead of the shoulders when leaning.
       const neckBase = torsoAt(0.81 * H);
-      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
-      const headH = neckBase[1] + 0.12 * H;
+      const dip = nodDip(o);
+      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
+      const headH = neckBase[1] + 0.12 * H - dip;
       const headHeading = heading + (o.lookTurn || 0);
       const headPart = project(headF, 0, headH, headHeading);
       parts.push([headPart[2] + 0.5, () => drawHead(ctx, neckBase, headF, headH, headHeading, tint, skin)]);
@@ -621,6 +654,15 @@
       return options[Math.floor(Math.random() * options.length)];
     }
 
+    // A nod: the head dips (forward and down) with the gesture's swing while it lasts, standing or seated.
+    function nodDip(o) {
+      const now = o.time !== undefined ? o.time : o.waveT || 0;
+      const plan = o.gesture || (state.act.name === "wave" ? state.act.gesture : null);
+      if (!plan || plan.kind !== "nod") return 0;
+      const g = gestureAt(plan, now);
+      return 0.02 * H * g.amount * (0.5 + 0.5 * g.swing);
+    }
+
     // Two-bone IK in 3D: shoulder S, wrist target T, elbow pushed toward the pole direction.
     function armIK(S, T, upper, fore, pole) {
       let d = [T[0] - S[0], T[1] - S[1], T[2] - S[2]];
@@ -657,9 +699,16 @@
       if (sit > 0.5) {
         if (!state.act.name || now > state.act.until) {
           state.act = { name: pickActivity(o), from: state.act.targets || null, start: now, until: now + 8 + Math.random() * 10, targets: state.act.targets };
+          // Waving at her from the chair: one short gesture, then the hands go back to rest.
+          if (state.act.name === "wave") state.act.gesture = greeting(Math.random, now + 0.6);
         }
       } else if (state.act.name) state.act = { name: null, targets: null };
       const actK = state.act.name ? ease(clamp((now - state.act.start) / 0.9, 0, 1)) : 0;
+      const seatedWave = state.act.gesture ? gestureAt(state.act.gesture, now) : null;
+      // The greeting gesture on foot: its swing (raise: none), or the old shared swing when there is none.
+      const greet = o.gesture ? gestureAt(o.gesture, now) : null;
+      const armWave = greet && greet.kind === "nod" ? 0 : wave;
+      const swingOf = (g) => (g ? (g.kind === "raise" ? 0 : g.swing) : Math.sin(now * 9));
       const sipping = Math.max(0, Math.sin(((now - (state.act.start || 0)) / 6) * Math.PI * 2)) ** 8; // a sip now and then
 
       const chains = [];
@@ -782,7 +831,12 @@
               if (side === -1) return lap(0.14, -0.05, 0.08);
               return lap(0.11 + 0.05 * Math.sin(now * 5), -0.05, 0.1);
             }
-            if (name === "wave" && side === 1) return [sf + 0.05 * H, l + 0.13 * H + 0.04 * H * Math.sin(now * 9), shoulderH + 0.2 * H];
+            if (name === "wave" && side === 1) {
+              const k = seatedWave && seatedWave.kind !== "nod" ? seatedWave.amount : 0;
+              const up = [sf + 0.05 * H, l + 0.13 * H + 0.04 * H * swingOf(seatedWave), shoulderH + 0.2 * H];
+              const rest = lap(0.16, side * 0.06, 0.035);
+              return [lerp(rest[0], up[0], k), lerp(rest[1], up[1], k), lerp(rest[2], up[2], k)];
+            }
             return lap(0.16, side * 0.06, 0.035); // rest: hands on the thighs
           };
           const name = state.act.name || "rest";
@@ -795,14 +849,14 @@
             if (name === "book") holds = side === 1 ? "book" : null;
             if (name === "phone" && side === 1) holds = "phone";
             if (name === "sunscreen" && side === -1) holds = "bottle";
-            if (name === "wave" && side === 1) pole = [0, side, -0.3];
+            if (name === "wave" && side === 1 && seatedWave && seatedWave.kind !== "nod") pole = [lerp(pole[0], 0, seatedWave.amount), side, lerp(pole[2], -0.3, seatedWave.amount)];
           }
         }
 
         // Waving: hand up beside the head, elbow out, forearm swinging.
-        if (wave > 0.01 && side === 1 && sit < 0.5) {
-          to([sf + 0.05 * H, l + 0.13 * H + 0.04 * H * Math.sin(now * 9), shoulderH + 0.2 * H], wave);
-          pole = [lerp(pole[0], 0, wave), side, lerp(pole[2], -0.3, wave)];
+        if (armWave > 0.01 && side === 1 && sit < 0.5) {
+          to([sf + 0.05 * H, l + 0.13 * H + 0.04 * H * swingOf(greet), shoulderH + 0.2 * H], armWave);
+          pole = [lerp(pole[0], 0, armWave), side, lerp(pole[2], -0.3, armWave)];
         }
 
         const { E, W } = armIK(S, T, upper, fore, pole);
@@ -988,8 +1042,9 @@
       // h is the height on the body standing up: the torso keeps its length when the hips go down.
       const torsoAt = (h) => [hipF + (h - STAND_HIP * H) * Math.sin(lean), hipH + (h - STAND_HIP * H) * Math.cos(lean)];
       const neckBase = torsoAt(0.81 * H);
-      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H;
-      const headH = neckBase[1] + 0.12 * H;
+      const dip = nodDip(o);
+      const headF = neckBase[0] + 0.012 * H + lean * 0.02 * H + dip * 0.6;
+      const headH = neckBase[1] + 0.12 * H - dip;
       return armChains(o, { lean, neckBase, headF, headH, hipH, hipF, moving, jog: state.jog, cyc: state.phase * Math.PI * 2, shoulderYaw, feet, hipW, heading: o.heading });
     }
 
@@ -1004,5 +1059,5 @@
     };
   }
 
-  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K };
+  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S };
 })(typeof self !== "undefined" ? self : this);

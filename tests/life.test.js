@@ -598,6 +598,78 @@ test("rain: the few people out carry an umbrella or wear a hood", () => {
   assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
 });
 
+// Issue #311: a group greeting her waves in short gestures (at most 3 s each), never a long waving.
+function groupGreeting(seed, onFrame) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  FM.life.interaction({ kind: "greet_group", people: ["Rogelio", "Ana", "Leo", "Caro"].map((name) => ({ name })) });
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    onFrame(FM, life, t);
+  }
+}
+
+test("a group greeting: each wave lasts at most 3 s, then the arm comes down", () => {
+  const runs = new Map();
+  const longest = new Map();
+  const seen = new Map();
+  let lowAfter = 0;
+  groupGreeting(5, (FM, life, t) => {
+    for (const g of life.gestures || []) {
+      seen.set(`${g.id}:${g.start}`, g);
+      assert.ok(g.duration <= 3, `gesture of ${g.duration.toFixed(2)} s`);
+    }
+    for (const p of life.entities.filter((e) => e.visit)) {
+      const run = p.wave > 0.5 ? (runs.get(p.id) || 0) + FRAME / 1000 : 0;
+      runs.set(p.id, run);
+      longest.set(p.id, Math.max(longest.get(p.id) || 0, run));
+      if (p.gesture === null && p.wave < 0.1) lowAfter++;
+    }
+  });
+  assert.ok(seen.size >= 4, `${seen.size} gestures seen`);
+  assert.ok(lowAfter > 0, "after a gesture the arm comes down");
+  for (const [id, s] of longest) assert.ok(s <= 3, `person ${id} waved for ${s.toFixed(1)} s`);
+});
+
+test("a group greeting together: their waves are never in sync", () => {
+  let together = 0;
+  groupGreeting(5, (FM, life, t) => {
+    const gs = life.gestures || [];
+    if (gs.length < 2) return;
+    together = Math.max(together, gs.length);
+    const now = t / 1000;
+    for (let a = 0; a < gs.length; a++) {
+      for (let b = a + 1; b < gs.length; b++) {
+        assert.ok(gs[a].phase !== gs[b].phase || gs[a].speed !== gs[b].speed, `people ${gs[a].id} and ${gs[b].id} share phase and speed`);
+        assert.notEqual(FM.human.gestureAt(gs[a], now).swing, FM.human.gestureAt(gs[b], now).swing, "same swing at the same instant");
+      }
+    }
+  });
+  assert.ok(together >= 2, `at most ${together} people greeting at once`);
+});
+
+test("a nod in a group greeting moves the head only: the arm stays down", () => {
+  let nods = 0;
+  let worst = 0;
+  for (const seed of [5, 8, 13]) {
+    groupGreeting(seed, (FM, life) => {
+      for (const p of life.entities.filter((e) => e.visit)) {
+        const g = p.gesture || p.lastGesture;
+        if (!g || g.kind !== "nod" || p.clap > 0.01) continue;
+        nods++;
+        worst = Math.max(worst, p.wave);
+      }
+    });
+  }
+  assert.ok(nods > 0, "somebody nodded");
+  assert.ok(worst < 0.05, `a nodding arm raised to ${worst.toFixed(2)}`);
+});
+
 // #310: the swash reaches a walker's feet and they step away up the beach, walking, never sliding. A walker on a
 // low row of an empty beach (waves 0), then the waves raised to 1: every frame until they are on the dry row is
 // logged (ground position, heading, gait phase), and a while after it.
