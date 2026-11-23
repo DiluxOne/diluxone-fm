@@ -540,6 +540,15 @@
         body.x = to[0];
         body.y = to[1];
       };
+      // A push in depth mz (meters, seaward > 0) for body at ground g: people and leashed dogs, who walk up out of
+      // the swash (swashAt), are never pushed further into it than STEP_UP_M seaward of the row they keep (dry line
+      // + 6), where they would have to climb out, nor further than they already are. A loose dog may play in it.
+      const row = lastEnv ? Math.min(dryLine(lastEnv) + 6, LANE_BOTTOM) : null;
+      const seaward = (body, g, mz) => {
+        if (mz <= 0 || row === null || !body.e || (body.e.kind !== "person" && !body.e.leashed)) return mz;
+        const limit = Math.max(g.Z, FM.space.toGround(body.x, row).Z + STEP_UP_M);
+        return Math.max(0, Math.min(mz, limit - g.Z));
+      };
       for (let pass = 0; pass < 5; pass++) {
         // A push in depth may have stretched a leash: the person steps toward their dog's row (the dog stays).
         // At the end of a taut leash they cannot step aside this pass: whoever is in the way does (the umbrella
@@ -577,8 +586,17 @@
               if (denom === 0) continue;
             }
             const k = Math.min(overlap / denom, 1.5 / Math.max(0.1, az + bz + a.wx + b.wx));
-            move(a, ga, -k * a.wx * nx, -k * az * nz);
-            move(b, gb, k * b.wx * nx, k * bz * nz);
+            // Never deep into the swash: a push in depth stops where they would have to climb out (seaward), and
+            // the other one steps aside for the rest (unless it cannot move in depth either). Pressed together there, a cluster would otherwise drift
+            // to the sea, its leashes stretching.
+            let za = -k * az * nz;
+            let zb = k * bz * nz;
+            const cutA = za - seaward(a, ga, za);
+            const cutB = zb - seaward(b, gb, zb);
+            if (cutA && bz) zb = seaward(b, gb, zb - cutA);
+            if (cutB && az) za = seaward(a, ga, za - cutB);
+            move(a, ga, -k * a.wx * nx, seaward(a, ga, za));
+            move(b, gb, k * b.wx * nx, zb);
           }
         }
       }

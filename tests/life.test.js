@@ -320,6 +320,28 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
+// into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
+// apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.
+test("stepping apart never pushes anyone into the swash: the one on the dry side steps aside", () => {
+  const { FM, life, env, place } = emptyBeach(61);
+  const dog = { x: 150, y: 560, asleep: true, speed: 0, nudge() {} };
+  const row = FM.beach.SHORE + 10 + 46 * env.waves + 8 + 6; // the row they keep: the dry line, plus 6 px
+  const edge = FM.space.toGround(640, row);
+  const sea = place(edge.X, edge.Z + 0.2, 1);
+  const land = place(edge.X + 0.05, edge.Z, 1);
+  for (const p of [sea, land]) Object.assign(p, { speed: 1e-3, vx: 0 }); // standing there
+  const r = FM.space.FOOTPRINT.person;
+  for (let t = 0; t < 500; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    const z = FM.space.toGround(sea.x, sea.y).Z - FM.space.toGround(sea.x, row).Z;
+    assert.ok(z <= 0.25 + 1e-6, `pushed ${z.toFixed(3)} m seaward of their row`);
+  }
+  const a = FM.space.toGround(sea.x, sea.y);
+  const b = FM.space.toGround(land.x, land.y);
+  assert.ok(Math.hypot(a.X - b.X, a.Z - b.Z) > 2 * r - 0.02, "they stand apart");
+});
+
 // #117: two walkers head-on in the lane never mirror each other: each keeps to its right (dir 1 toward the camera,
 // dir -1 toward the sea), and both get past, or one turns back within 10 s.
 test("two walkers head-on keep to their own side and get past each other", () => {
