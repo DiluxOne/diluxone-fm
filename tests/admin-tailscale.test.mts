@@ -4,8 +4,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import http from "node:http";
 import path from "node:path";
+import { createAccessVerifier } from "../controller/access.ts";
 import { adminIdentityFromEnv, createAdminGuard, type AdminGuardOptions } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
@@ -180,4 +182,33 @@ test("C3: npm run control exits before it listens when the identity source is mi
   assert.notEqual(control.status, 0);
   assert.match(control.stderr, /FM_TS_ALLOWED_LOGINS/);
   assert.doesNotMatch(control.stdout, /control center \(production\) on/);
+});
+
+test("C4: Cloudflare stays the default, ignores Tailscale-User-Login, and a valid Access JWT still names who changes", async () => {
+  assert.deepEqual(adminIdentityFromEnv({}), { kind: "cloudflare" });
+  assert.deepEqual(adminIdentityFromEnv({ FM_CF_ACCESS_TEAM_DOMAIN: "t", FM_CF_ACCESS_AUD: "a" }), { kind: "cloudflare" });
+  assert.deepEqual(adminIdentityFromEnv({ FM_ADMIN_IDENTITY: "cloudflare" }), { kind: "cloudflare" });
+
+  const TEAM = "diluxone.cloudflareaccess.com";
+  const AUD = "a1b2c3d4e5f6";
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...(publicKey.export({ format: "jwk" }) as object), kid: "k1", alg: "RS256", use: "sig" };
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const h = b64({ alg: "RS256", kid: "k1", typ: "JWT" });
+  const claims = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "pablo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
+  const jwt = `${h}.${claims}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${claims}`), privateKey).toString("base64url")}`;
+  const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: async () => new Response(JSON.stringify({ keys: [jwk] })), now: () => NOW });
+
+  for (const identity of [undefined, { kind: "cloudflare" as const }]) {
+    const storage = Storage.open(":memory:");
+    const guard = createAdminGuard({ mode: "production", storage, verifier, now: () => NOW, identity });
+    const only = fakeRequest("127.0.0.1", { "tailscale-user-login": "dilo@example.com" });
+    assert.equal(await guard.check(only.req, only.res), null);
+    assert.equal(only.answer.status, 403);
+    assert.match(storage.security.page({ type: "auth_failure" }, NOW).items[0].details.reason, /missing Access token/);
+
+    const access = fakeRequest("127.0.0.1", { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "203.0.113.5", "cf-ray": "x", "tailscale-user-login": "dilo@example.com" });
+    assert.deepEqual(await guard.check(access.req, access.res), { actor: "pablo@example.com", ip: "203.0.113.5", local: false });
+    assert.ok(storage.auditPage({}, NOW).items.some((a) => a.action === "login" && a.actor === "pablo@example.com"));
+  }
 });
