@@ -7,13 +7,15 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { makeStubs, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
+import { makeStubs, seedToken, REPO_TOKEN, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
 
 const IP = "203.0.113.7";
 
+// A machine whose secrets.env already has FM_REPO_TOKEN, as after the first run and the owner filling it in.
 function box(t: test.TestContext) {
   const s = makeStubs();
   t.after(s.cleanup);
+  seedToken(s);
   return s;
 }
 
@@ -140,7 +142,7 @@ function snapshot(root: string) {
   return out;
 }
 
-const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-c \S+ )?(-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
 const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
 
 test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
@@ -153,7 +155,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
   assert.ok(st.users.diluxone);
   assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
-  assert.ok(calls.some((c) => c.startsWith("git clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
+  assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
   assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
   assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
   assert.ok(calls.includes("npm rebuild better-sqlite3"));
@@ -389,13 +391,15 @@ test("verify.sh ports passes loopback and SSH, and fails anything else listening
 const SECRETS = "etc/diluxone/secrets.env";
 
 test("provision.sh writes secrets.env mode 600, root:root, with every key empty (C5)", (t) => {
-  const s = box(t);
-  assert.equal(s.run("provision.sh").status, 0);
+  const s = makeStubs();
+  t.after(s.cleanup);
+  // A fresh machine: it writes the file, then stops for FM_REPO_TOKEN.
+  assert.notEqual(s.run("provision.sh").status, 0);
   const file = path.join(s.root, SECRETS);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
+  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
   // Written at 600 from the start: never readable by others before its mode is set.
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
@@ -405,11 +409,12 @@ test("provision.sh leaves an existing secrets.env as it is, and puts back its mo
   const s = box(t);
   const file = path.join(s.root, SECRETS);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, "ANTHROPIC_API_KEY=sk-filled-in\n", { mode: 0o644 });
+  const filled = `FM_REPO_TOKEN=${REPO_TOKEN}\nANTHROPIC_API_KEY=sk-filled-in\n`;
+  fs.writeFileSync(file, filled, { mode: 0o644 });
   s.setState((st: any) => (st.owners[file] = "dilux:dilux"));
   const r = s.run("provision.sh");
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=sk-filled-in\n");
+  assert.equal(fs.readFileSync(file, "utf8"), filled);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   assert.doesNotMatch(r.stdout + r.stderr, /sk-filled-in/);

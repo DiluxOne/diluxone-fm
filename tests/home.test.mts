@@ -5,18 +5,20 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { makeStubs } from "./helpers/infra-stubs.mjs";
+import { makeStubs, seedToken, REPO_TOKEN } from "./helpers/infra-stubs.mjs";
 import { engineDefaults, validateEngineSettings } from "../controller/engine-settings.ts";
 import { requireMode } from "../controller/mode.ts";
 
+// A machine whose secrets.env already has FM_REPO_TOKEN, as after the first run and the owner filling it in.
 function box(t: test.TestContext) {
   const s = makeStubs();
   t.after(s.cleanup);
+  seedToken(s);
   return s;
 }
 
 const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
-const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-c \S+ )?(-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
 
 // Every file under the root, with its checksum and mode.
 function snapshot(root: string) {
@@ -84,6 +86,31 @@ test("provision.sh --home installs and starts the six fm-* units, the user, secr
   assert.match(failed.stderr, /\[boot\]/);
   assert.match(failed.stderr, /systemd=true/);
   assert.deepEqual(off.calls().filter((c) => MUTATING.test(c)), []);
+});
+
+test("provision.sh --home on a fresh machine with FM_REPO_TOKEN in secrets.env clones the private repo through GIT_ASKPASS and finishes; a second run prints changed: 0 (C1)", (t) => {
+  const s = makeStubs();
+  t.after(s.cleanup);
+  // The private repository: without the token git cannot clone, so a run that finishes got it.
+  seedToken(s);
+  const r = s.run("provision.sh", ["--home"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /\/opt\/diluxone\/fm: cloned/);
+  assert.match(r.stdout, /\nchanged: [1-9]\d*\n$/);
+  const git = s.state().git as { call: string; askpass: boolean; tokenInArgs: boolean; tokenInEnv: boolean }[];
+  assert.ok(git.some((g) => / clone /.test(g.call)), "cloned");
+  assert.ok(git.some((g) => / fetch /.test(g.call)), "fetched");
+  for (const g of git) {
+    assert.ok(g.askpass, `${g.call}: through GIT_ASKPASS`);
+    assert.equal(g.tokenInArgs, false, `${g.call}: the token is no argument`);
+    assert.equal(g.tokenInEnv, false, `${g.call}: the token is in no environment value`);
+  }
+  // No store or cache keeps it: every call to the remote empties credential.helper.
+  for (const c of s.calls().filter((c) => /^git .*\b(clone|fetch)\b/.test(c))) assert.match(c, /^git -c credential\.helper= /, c);
+  s.reset();
+  const again = s.run("provision.sh", ["--home"]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /\nchanged: 0\n$/);
 });
 
 const LIVE_KEY = "live-aaaa-bbbb-cccc-dddd";

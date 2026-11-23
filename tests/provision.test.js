@@ -7,9 +7,11 @@ const DROP_IN = "etc/systemd/journald.conf.d/diluxone.conf";
 
 // A temporary root and the infra stubs (tests/helpers/infra-stubs.mjs): systemctl and the rest record every call.
 async function sandbox(t) {
-  const { makeStubs } = await import("./helpers/infra-stubs.mjs");
+  const { makeStubs, seedToken } = await import("./helpers/infra-stubs.mjs");
   const box = makeStubs();
   t.after(box.cleanup);
+  // secrets.env already has FM_REPO_TOKEN: the private repository needs it.
+  seedToken(box);
   const run = () => {
     const r = box.run("provision.sh");
     assert.equal(r.status, 0, r.stderr);
