@@ -1,5 +1,6 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
-// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo and tailscale.exe. Each one is a shell shim
+// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
+// ffmpeg, powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -14,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), "..", "..");
-const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "tailscale.exe"];
+const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
 
@@ -29,6 +30,8 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+  ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
+  powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
@@ -40,6 +43,8 @@ export function makeStubs() {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(root);
   fs.mkdirSync(bin);
+  // systemd runs as PID 1, as on the VM and on a WSL2 with systemd=true (provision.sh --home checks it).
+  fs.mkdirSync(path.join(root, "run", "systemd", "system"), { recursive: true });
   for (const name of COMMANDS) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${SELF}" ${name} "$@"\n`, { mode: 0o755 });
   }
@@ -263,6 +268,46 @@ function stub(name, args) {
     }
     case "sudo": {
       out(s.sudo);
+      return 0;
+    }
+    case "ffmpeg": {
+      const url = args[args.length - 1];
+      if (s.ffmpeg.connect === false) {
+        process.stderr.write(`[tcp @ 0x5581] Connection to tcp://a.rtmp.youtube.com:1935 failed: Connection timed out\n[out#0/flv @ 0x5582] Error opening output ${url}: Connection timed out\n`);
+        return 1;
+      }
+      out(`frame=300\nbitrate=3100.0kbits/s\nspeed=${s.ffmpeg.speed}x\nprogress=end`);
+      return 0;
+    }
+    case "powercfg.exe": {
+      const hex = (n) => "0x" + n.toString(16).padStart(8, "0");
+      // The labels as an English or a Spanish Windows prints them: only the GUIDs and the values stay the same.
+      const L = s.powercfg.locale === "es"
+        ? { scheme: "GUID del plan de energía", subgroup: "GUID del subgrupo", setting: "GUID de configuración de energía", min: "Configuración mínima posible", max: "Configuración máxima posible", inc: "Incremento de configuraciones posibles", units: "Unidades de configuraciones posibles", ac: "Índice de configuración de corriente alterna actual", dc: "Índice de configuración de corriente continua actual", index: "Índice de configuración posible", friendly: "Nombre descriptivo de configuración posible", balanced: "Equilibrado", sleepGroup: "Suspender", sleep: "Suspender tras", hybrid: "Permitir suspensión híbrida", hibernate: "Hibernar tras", off: "Desactivado", seconds: "Segundos" }
+        : { scheme: "Power Scheme GUID", subgroup: "Subgroup GUID", setting: "Power Setting GUID", min: "Minimum Possible Setting", max: "Maximum Possible Setting", inc: "Possible Settings increment", units: "Possible Settings units", ac: "Current AC Power Setting Index", dc: "Current DC Power Setting Index", index: "Possible Setting Index", friendly: "Possible Setting Friendly Name", balanced: "Balanced", sleepGroup: "Sleep", sleep: "Sleep after", hybrid: "Allow hybrid sleep", hibernate: "Hibernate after", off: "Off", seconds: "Seconds" };
+      const setting = (guid, label, ac) =>
+        ac === null ? [] : [`    ${L.setting}: ${guid}  (${label})`, `      ${L.min}:        0x00000000`, `      ${L.max}:        0xffffffff`, `      ${L.inc}:     0x00000001`, `      ${L.units}:         ${L.seconds}`, `    ${L.ac}: ${hex(ac)}`, `    ${L.dc}: 0x00000384`, ""];
+      const text = [
+        `${L.scheme}: 381b4222-f694-41f0-9685-ff5bb260df2e  (${L.balanced})`,
+        `  ${L.subgroup}: 238c9fa8-0aad-41ed-83f4-97be242c8f20  (${L.sleepGroup})`,
+        ...setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", L.sleep, s.powercfg.sleep),
+        `    ${L.setting}: 94ac6d29-73ce-41a6-809f-6363ba21b47e  (${L.hybrid})`,
+        `      ${L.index}: 000`,
+        `      ${L.friendly}: ${L.off}`,
+        `    ${L.ac}: 0x00000001`,
+        `    ${L.dc}: 0x00000001`,
+        "",
+        ...setting("9d7815a6-7ee4-497e-8888-515a05f02364", L.hibernate, s.powercfg.hibernate),
+      ];
+      process.stdout.write(text.join("\r\n") + "\r\n");
+      return 0;
+    }
+    case "cmd.exe": {
+      process.stdout.write("C:\\Users\\dilo\r\n");
+      return 0;
+    }
+    case "wslpath": {
+      out(path.join(dir, "winhome"));
       return 0;
     }
     default:

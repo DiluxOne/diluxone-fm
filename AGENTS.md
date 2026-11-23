@@ -124,6 +124,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - The video never depends on the brain. If the brain fails, the autopilot takes over and the radio keeps playing.
 - Fixed output: 1280×720, 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps. No 1080p without an explicit request.
 - No OBS on the VM: Chromium on Xvfb + PulseAudio + ffmpeg.
+- The home target (WSL2 Ubuntu on Dilo's PC, `infra/provision.sh --home` and `infra/verify.sh home`, `infra/README.md`) is a trial of the same stack and the same production rules: the same units, API key only, `127.0.0.1` only, the admin through the emergency door. It skips only what WSL2 cannot do (the AppArmor profile); the VM stays the reference, and its scripts behave as before without `--home`.
 - Nothing in `scene/` depends on the internet: fonts, libraries and assets live in the repo.
 - Samples only from CC0 or public-domain sources, built with `scripts/build-samples.js` into `scene/samples/` with their sources in `scene/samples/LICENSES.md` and every file in `scene/samples/INVENTORY.json` (license, author, pinned source URL, checksums; `tests/samples.test.js` enforces it); keep the folder small (mono OGG, few notes and layers). They load in the background: a synth plays until they are ready.
 - The music keeps its tone shaping: a −6 dB high shelf at 4.5 kHz and a 10 kHz low-pass on the music bus; nothing harsh above 5 kHz.
