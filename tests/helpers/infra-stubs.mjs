@@ -1,5 +1,5 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
-// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss and sudo. Each one is a shell shim
+// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo and tailscale.exe. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), "..", "..");
-const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo"];
+const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
 
@@ -29,6 +29,8 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+  tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
+  httpStatus: "403", // what `curl -w '%{http_code}'` prints
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -162,6 +164,7 @@ function stub(name, args) {
     case "curl": {
       const file = opt("-o");
       if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
+      if (opt("-w")) process.stdout.write(s.httpStatus);
       return 0;
     }
     case "id": {
@@ -252,6 +255,10 @@ function stub(name, args) {
     }
     case "ss": {
       for (const line of s.ss) out(line);
+      return 0;
+    }
+    case "tailscale.exe": {
+      out(JSON.stringify(s.tailscaleServe, null, 2));
       return 0;
     }
     case "sudo": {

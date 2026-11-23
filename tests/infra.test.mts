@@ -452,3 +452,42 @@ test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C
   assert.match(s.run("verify.sh", ["secrets"]).stdout, /^FAIL: diluxone: groups diluxone sudo$/m);
   assert.equal(s.run("verify.sh", ["nope"]).status, 2);
 });
+
+test("verify.sh tailscale wants the serve mapping to the control center, no Funnel, and a 403 without the login (#325)", (t) => {
+  const s = box(t);
+  const web = (proxy: string, port = 443) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
+  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true } }, Web: web("http://127.0.0.1:8083") }));
+  const good = s.run("verify.sh", ["tailscale"]);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
+  assert.match(good.stdout, /^ok: tailscale: a request without the login header gets 403$/m);
+  assert.ok(s.calls().includes("tailscale.exe serve status --json"));
+  assert.ok(s.calls().includes("curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8083/api/config"));
+  // Another port, set by FM_TS_SERVE_PORT.
+  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083", 8443) }));
+  assert.equal(s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443" } }).status, 0);
+
+  // No mapping, a mapping elsewhere, Funnel on, or the request let in: FAIL.
+  s.setState((st: any) => (st.tailscaleServe = {}));
+  const none = s.run("verify.sh", ["tailscale"]);
+  assert.equal(none.status, 1);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
+  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:9999") }));
+  assert.equal(s.run("verify.sh", ["tailscale"]).status, 1);
+  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083"), AllowFunnel: { "home.tail1234.ts.net:443": true } }));
+  assert.match(s.run("verify.sh", ["tailscale"]).stdout, /^FAIL: tailscale: Funnel is on/m);
+  s.setState((st: any) => {
+    st.tailscaleServe = { Web: web("http://127.0.0.1:8083") };
+    st.httpStatus = "200";
+  });
+  const open = s.run("verify.sh", ["tailscale"]);
+  assert.equal(open.status, 1);
+  assert.match(open.stdout, /^FAIL: tailscale: a request without the login header got 200, not 403$/m);
+  // The CLI broken: FAIL, never ok.
+  s.setState((st: any) => (st.fail = ["tailscale.exe"]));
+  assert.match(s.run("verify.sh", ["tailscale"]).stdout, /^FAIL: tailscale: tailscale\.exe serve status --json failed/m);
+  // The VM's checks never call Tailscale.
+  s.reset();
+  s.run("verify.sh", ["ports", "secrets"]);
+  assert.ok(!s.calls().some((c) => c.startsWith("tailscale")));
+});
