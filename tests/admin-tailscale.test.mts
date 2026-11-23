@@ -73,3 +73,75 @@ test("C1: Tailscale mode: an allowed login from loopback gets in, and its change
     p.close();
   }
 });
+
+// A request straight to guard.check, from any peer: the real server listens on 127.0.0.1 only.
+function fakeRequest(remoteAddress: string, headers: Record<string, string>, method = "GET") {
+  const req = { method, url: "/api/config", headers: { ...headers }, socket: { remoteAddress, localPort: 8083 } } as unknown as http.IncomingMessage;
+  const answer = { status: 0 };
+  const res = {
+    setHeader() {},
+    writeHead(status: number) {
+      answer.status = status;
+      return { end() {} };
+    },
+  } as unknown as http.ServerResponse;
+  return { req, res, answer };
+}
+
+test("C2: Tailscale mode: no login, a login not allowed, or the header through Cloudflare is refused and recorded", async () => {
+  const p = await production();
+  try {
+    const refused: [string, Record<string, string>][] = [
+      ["no header", {}],
+      ["empty header", { "tailscale-user-login": " " }],
+      ["not allowed", { "tailscale-user-login": "intruder@example.com" }],
+      ["through cloudflare", { "tailscale-user-login": "dilo@example.com", "cf-ray": "abc", "cf-connecting-ip": "203.0.113.5" }],
+      ["an Access JWT", { "cf-access-jwt-assertion": "a.b.c" }],
+    ];
+    for (const [what, headers] of refused) {
+      const r = await p.request("GET", "/api/config", headers);
+      assert.equal(r.status, 403, what);
+      assert.doesNotMatch(r.body, /settings/, what);
+    }
+    const failures = p.storage.security.page({ type: "auth_failure" }, NOW).items;
+    assert.ok(failures.length >= 1);
+    assert.equal(failures[0].details.path, "/api/config");
+    // The event keeps ip, reason and path, never the attempted login.
+    assert.ok(!JSON.stringify(failures).includes("intruder"));
+    assert.ok(!p.storage.auditPage({}, NOW).items.some((a) => a.action === "login"));
+  } finally {
+    p.close();
+  }
+});
+
+test("C2: Tailscale mode: the header from a non-loopback peer is removed before anything reads it, and refused", async () => {
+  const storage = Storage.open(":memory:");
+  const guard = createAdminGuard({ mode: "production", storage, now: () => NOW, identity: TAILSCALE });
+  for (const peer of ["192.168.1.20", "100.101.102.103", "::ffff:10.0.0.4"]) {
+    const { req, res, answer } = fakeRequest(peer, { "tailscale-user-login": "dilo@example.com" });
+    assert.equal(await guard.check(req, res), null, peer);
+    assert.equal(answer.status, 403, peer);
+    assert.equal(req.headers["tailscale-user-login"], undefined, peer);
+  }
+  const events = storage.security.page({ type: "auth_failure" }, NOW).items;
+  assert.equal(events.length, 3);
+  for (const e of events) assert.match(e.details.reason, /non-loopback/);
+  // Through a local cloudflared (loopback too) the header goes as well.
+  const relayed = fakeRequest("127.0.0.1", { "tailscale-user-login": "dilo@example.com", "cf-ray": "abc" });
+  assert.equal(await guard.check(relayed.req, relayed.res), null);
+  assert.equal(relayed.req.headers["tailscale-user-login"], undefined);
+  // The same login from loopback gets in.
+  const ok = fakeRequest("::1", { "tailscale-user-login": "dilo@example.com" });
+  assert.deepEqual(await guard.check(ok.req, ok.res), { actor: "dilo@example.com", ip: "::1", local: false });
+});
+
+test("C2: Tailscale mode: the emergency door still opens on loopback without the header, never through Cloudflare", async () => {
+  const guard = createAdminGuard({ mode: "production", storage: Storage.open(":memory:"), now: () => NOW, identity: TAILSCALE, localUntil: NOW + 3_600_000 });
+  const door = fakeRequest("127.0.0.1", {});
+  assert.deepEqual(await guard.check(door.req, door.res), { actor: "local", ip: "127.0.0.1", local: true });
+  const viaCf = fakeRequest("127.0.0.1", { "cf-access-jwt-assertion": "a.b.c" });
+  assert.equal(await guard.check(viaCf.req, viaCf.res), null);
+  assert.equal(viaCf.answer.status, 403);
+  const remote = fakeRequest("192.168.1.20", {});
+  assert.equal(await guard.check(remote.req, remote.res), null);
+});
