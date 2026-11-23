@@ -5,9 +5,18 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { makeStubs, seedToken, REPO_TOKEN } from "./helpers/infra-stubs.mjs";
+import * as stubs from "./helpers/infra-stubs.mjs";
 import { engineDefaults, validateEngineSettings } from "../controller/engine-settings.ts";
 import { requireMode } from "../controller/mode.ts";
+
+const { makeStubs } = stubs;
+// The stubs' private repository (seedToken) comes with this change: looked up, never imported by name, so a
+// helper without it fails the tests on an assertion rather than on the import.
+function seedToken(s: ReturnType<typeof makeStubs>) {
+  const seed = (stubs as unknown as Record<string, unknown>).seedToken;
+  assert.equal(typeof seed, "function", "the infra stubs act like the private repository (seedToken)");
+  return (seed as (s: ReturnType<typeof makeStubs>) => string)(s);
+}
 
 // A machine whose secrets.env already has FM_REPO_TOKEN, as after the first run and the owner filling it in.
 function box(t: test.TestContext) {

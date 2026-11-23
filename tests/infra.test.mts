@@ -7,7 +7,17 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { makeStubs, seedToken, REPO_TOKEN, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
+import * as stubs from "./helpers/infra-stubs.mjs";
+
+const { makeStubs, PUBLIC_IP } = stubs;
+// The stubs' private repository (seedToken, REPO_TOKEN) comes with this change: looked up, never imported by name, so a
+// helper without it fails the tests on an assertion rather than on the import.
+const REPO_TOKEN: string = (stubs as unknown as Record<string, unknown>).REPO_TOKEN as string;
+function seedToken(s: ReturnType<typeof makeStubs>) {
+  const seed = (stubs as unknown as Record<string, unknown>).seedToken;
+  assert.equal(typeof seed, "function", "the infra stubs act like the private repository (seedToken)");
+  return (seed as (s: ReturnType<typeof makeStubs>) => string)(s);
+}
 
 const IP = "203.0.113.7";
 
