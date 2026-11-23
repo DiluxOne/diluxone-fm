@@ -665,3 +665,25 @@ test("C3: a dog on the leash steps up with its owner, walking, and the leash kee
   const end = frames[frames.length - 1].d1;
   assert.ok(end.Z <= dry + 0.25, `the dog stepped up the beach too (${(end.Z - dry).toFixed(2)} m seaward of the dry row)`);
 });
+
+test("someone in a chair whom the swash reaches gets up before stepping away", () => {
+  const { FM, life, dog, env } = emptyBeach(52);
+  env.waves = 0;
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: 0, sit: 1, sitAt: x, sitUntil: Infinity, greet: null });
+  let t = FRAME;
+  for (; t < 1000; t += FRAME) life.update(1 / 30, t, env, dog);
+  env.waves = 1;
+  for (let i = 0; i < 30 * 6; i++, t += FRAME) {
+    const before = FM.space.toGround(p.x, p.y);
+    life.update(1 / 30, t, env, dog);
+    const g = FM.space.toGround(p.x, p.y);
+    const sit = p.sit;
+    if (sit >= 0.5) assert.ok(Math.hypot(g.X - before.X, g.Z - before.Z) < 1e-9, `frame ${i}: moved while seated (sit ${sit.toFixed(2)})`);
+  }
+  assert.ok(p.sit < 0.1, `got up (sit ${p.sit.toFixed(2)})`);
+  assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});

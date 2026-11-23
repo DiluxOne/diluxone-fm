@@ -733,7 +733,7 @@
     // A person stepping up the beach away from the swash (and turning back to their way): they walk where they
     // face, at least a walking pace and at most a quick step, the legs fed the ground actually covered.
     function climbPerson(p, dt, env, k) {
-      const pace = clamp(Math.max(p.vx, units(WALK_MS[0])), 0, units(QUICK_STEP_MS)) * k;
+      const pace = clamp(Math.max(p.vx, units(WALK_MS[0])), 0, units(QUICK_STEP_MS)) * k * clamp(1 - 2 * p.sit, 0, 1);
       const done = walkHeading(p, dogOf(p), pace, dt);
       p.vx = done / dt;
       p.human.step(dt, p.vx, p.style, 0);
@@ -817,7 +817,10 @@
       const travel = p.dir === 1 ? 0 : Math.PI;
       const goal = p.face !== null ? p.face : travel;
       // The swash at their feet: they walk up the beach, diagonally on their way, and turn back to it once dry.
-      if (swashAt(p, env)) p.climb = true;
+      if (swashAt(p, env)) {
+        p.climb = true;
+        if (p.sitUntil > t) p.sitUntil = t; // in a chair: they get up first (climbPerson waits for it)
+      }
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       const omega = steer(p, up ? upHeading(p.dir) : goal, 2.4, dt);
       if (p.climb) {
