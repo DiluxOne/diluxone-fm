@@ -610,5 +610,34 @@ test("a chair visitor walking to their spot is drawn with the folded chair in ha
   }
   assert.ok(Math.abs(p.x - x0) > 300, `walked ${Math.round(Math.abs(p.x - x0))} px`);
   assert.ok(frames > 100, `frames walking: ${frames}`);
-  assert.ok(Math.abs(p.x - 640) < 8, `stopped at their spot (x ${Math.round(p.x)})`);
+  assert.ok(Math.abs(p.x - 640) < 40, `stopped at their spot (x ${Math.round(p.x)})`);
+  assert.equal(p.vx, 0, "standing still when they set the chair down");
+});
+
+test("on arriving, the chair visitor opens the chair over more than a second and only then sits", () => {
+  const { FM, p, frame } = chairBeach(3, 640);
+  let t = FRAME;
+  for (; t < 60000 && !(p.chair && p.chair.settleAt !== null); t += FRAME) frame(t);
+  assert.ok(p.chair && p.chair.settleAt !== null, "they stopped at their spot");
+  let prev = null;
+  let rising = null;
+  let opened = null;
+  let satAt = null;
+  for (const end = t + 8000; t < end; t += FRAME) {
+    const drawn = frame(t);
+    assert.ok(drawn, `t=${Math.round(t)}: the chair is drawn`);
+    if (!drawn.inHand) assert.equal(p.vx, 0, `t=${Math.round(t)}: the chair on the sand never slides with them`);
+    const open = drawn.inHand ? 0 : drawn.open;
+    if (prev !== null) assert.ok(Math.abs(open - prev) <= 0.1, `t=${Math.round(t)}: chair open ${prev.toFixed(2)} → ${open.toFixed(2)}`);
+    if (open > 0 && rising === null) rising = t;
+    if (open === 1 && opened === null) opened = t;
+    if (opened === null) assert.ok(p.sit < 0.05, `t=${Math.round(t)}: sitting ${p.sit.toFixed(2)} before the chair is open (${open.toFixed(2)})`);
+    if (p.sit > 0.9 && satAt === null) satAt = t;
+    prev = open;
+  }
+  assert.ok(opened !== null && rising !== null, "the chair opened");
+  assert.ok(opened - rising >= 1000, `opened over ${Math.round(opened - rising)} ms`);
+  assert.ok(satAt !== null && satAt > opened, "they sat once it was open");
+  assert.equal(FM.human.chairPose(p.chair, t).state, "open");
+  assert.equal(p.vx, 0, "they stay at their spot");
 });

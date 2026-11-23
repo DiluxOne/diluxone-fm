@@ -739,11 +739,17 @@
         if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
         else {
           p.sitUntil = t + 40000 + rnd() * 50000;
-          if (p.prop === "chair") p.chair = { settleAt: t, standAt: null }; // set the chair up first (#309)
+          if (p.prop === "chair") p.chair = { settleAt: null, standAt: null }; // set up once they stand still (#309)
         }
       }
-      if (p.sitUntil && t < p.sitUntil) speed = 0;
-      p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
+      const seated = Boolean(p.sitUntil) && t < p.sitUntil;
+      // The beach chair (#309): set on the sand and opened before they sit. Someone placed already seated
+      // (no chair record) has it open.
+      if (p.prop === "chair" && !p.chair && p.sit > 0.5) p.chair = { settleAt: -Infinity, standAt: null };
+      const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
+      if (seated) speed = 0;
+      if (seated && p.chair && p.chair.settleAt === null && p.vx === 0) p.chair.settleAt = t;
+      p.sit = lerp(p.sit, seated && (!chair || chair.canSit) ? 1 : 0, 1 - Math.exp(-dt * 1.5));
       if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
 
       p.want = speed; // a walker while above 0
