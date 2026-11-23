@@ -250,3 +250,18 @@ test("a seated person waving at her raises the hand for at most 3 s", () => {
   assert.ok(waves > 0, "she waved at some point");
   assert.ok(longest <= 3, `hand up waving for ${longest.toFixed(1)} s`);
 });
+
+test("two greetings from the same stream never wave in sync", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  const rnd = seeded(7);
+  for (let i = 0; i < 50; i++) {
+    const a = FM.human.greeting(rnd, 10);
+    const b = FM.human.greeting(rnd, 10);
+    assert.notEqual(a.phase, b.phase, "same phase");
+    assert.notEqual(a.speed, b.speed, "same speed");
+    const at = 10.6 + 0.5;
+    assert.notEqual(FM.human.gestureAt(a, at).swing, FM.human.gestureAt(b, at).swing, "same swing at the same instant");
+  }
+});

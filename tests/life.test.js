@@ -613,3 +613,20 @@ test("a group greeting: each wave lasts at most 3 s, then the arm comes down", (
   assert.ok(lowAfter > 0, "after a gesture the arm comes down");
   for (const [id, s] of longest) assert.ok(s <= 3, `person ${id} waved for ${s.toFixed(1)} s`);
 });
+
+test("a group greeting together: their waves are never in sync", () => {
+  let together = 0;
+  groupGreeting(5, (FM, life, t) => {
+    const gs = life.gestures || [];
+    if (gs.length < 2) return;
+    together = Math.max(together, gs.length);
+    const now = t / 1000;
+    for (let a = 0; a < gs.length; a++) {
+      for (let b = a + 1; b < gs.length; b++) {
+        assert.ok(gs[a].phase !== gs[b].phase || gs[a].speed !== gs[b].speed, `people ${gs[a].id} and ${gs[b].id} share phase and speed`);
+        assert.notEqual(FM.human.gestureAt(gs[a], now).swing, FM.human.gestureAt(gs[b], now).swing, "same swing at the same instant");
+      }
+    }
+  });
+  assert.ok(together >= 2, `at most ${together} people greeting at once`);
+});
