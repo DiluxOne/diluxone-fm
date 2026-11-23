@@ -462,6 +462,34 @@ test("with both lanes beside the way blocked, the walker stops short of them", (
   }
 });
 
+// #313 C4: the only free side is in the swash, or below the lane band (out of the beach): it is never used, and the
+// walker stops instead.
+test("a walker never swerves into the swash or out of the beach: it stops instead", () => {
+  const cases = [
+    { edge: "sea", Z0: 10, blocked: -1 }, // near the dry line: the camera side is taken, the free one is the sea's
+    { edge: "camera", Z0: 8.9, blocked: 1 }, // near LANE_BOTTOM: the sea side is taken, the free one is the camera's
+  ];
+  for (const { edge, Z0, blocked } of cases) {
+    for (const seed of [81, 82]) {
+      const beach = bareBeach(seed, 0.5);
+      const { FM, env, place, sit } = beach;
+      const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+      sit(0, Z0);
+      sit(0, Z0 + blocked * (need + 0.05));
+      const p = place(-5, Z0, 1);
+      p.startDir = 1;
+      const free = FM.space.fromGround(0, Z0 - blocked * (need + 0.05))[1];
+      const dry = FM.beach.SHORE + 10 + 46 * env.waves + 8; // dryLine(env)
+      assert.ok(edge === "sea" ? free < dry : free > FM.life.LANE_BOTTOM, `${edge}: the free lane is not outside the band (row ${free.toFixed(0)})`);
+      const { stopped, overlap, rows } = walkInto(beach, p, 12000);
+      assert.ok(Math.min(...rows) >= dry, `${edge} seed ${seed}: took row ${Math.min(...rows).toFixed(1)}, past the dry line ${dry}`);
+      assert.ok(Math.max(...rows) <= FM.life.LANE_BOTTOM, `${edge} seed ${seed}: took row ${Math.max(...rows).toFixed(1)}, below LANE_BOTTOM`);
+      assert.ok(stopped, `${edge} seed ${seed}: the walker never stopped (vx ${p.vx.toFixed(2)}, heldBy ${p.heldBy})`);
+      assert.ok(overlap <= 0, `${edge} seed ${seed}: ${overlap.toFixed(2)} m into someone`);
+    }
+  }
+});
+
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
 // only what they do on purpose follows the foam (sanderlings running after it, Estelita biting it).
 test("the swash carries nobody: standing people and gulls keep their place on the sand, with the biggest waves", () => {
