@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 310,
+  "prd_sha256": "66c5324a6b6db7a95b32b0ca94bf8eaa610eb94b00efe81895d5bae256796bd7",
+  "prd": "### Problem\n\nWhen a person walking a dog is near the water and a wave reaches their feet, they move away by sliding sideways, without a walking animation and without facing where they go: they glide across the sand. Seen by the maintainer on the live scene. It should look real: a person steps back up the beach, walking, and then goes on along the shore. The walkers and their wave reaction are in `scene/life.js` (drawing in `scene/human.js` and `scene/friends.js` for the dog).\n\n### Scope\n\n- When the swash reaches a walker (person or dog), they move away from it by walking: legs animate, the body turns toward where they move, and the speed is a plausible walking or quick-step speed, never a slide.\n- After stepping away they resume walking along the shore, with the turn interpolated.\n- The dog on the leash moves with its owner the same way, keeping the leash rules.\n- A unit test that a walker moving away from the water has its walk cycle advancing and its facing toward its movement on every frame of the move.\n\n### Out of scope\n\n- Estelita's foam play (already its own behaviour).\n- Changes to how the waves themselves move.\n\n### Acceptance criteria\n\n- C1: Given a walker whose feet the swash reaches, when they move away, then their walk cycle advances in proportion to the distance moved (no displacement without steps).\n- C2: Given that move, when it is up the beach, then the walker faces or turns toward the direction of movement, interpolated, with no instant flip.\n- C3: Given a walker with a dog, when both step away from the water, then the dog also walks (its gait advances) and the leash stays within its limits.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-23T11:09:13Z",
+  "policy": "DiluxOne/.github@c3324bfc70011f76918469cdd350d384c7679e78",
+  "how": "own-bug"
+}
