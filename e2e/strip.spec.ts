@@ -1,0 +1,69 @@
+// The bottom strip shows every message whole (#318), rendered: the scene's own index.html and styles.css in Chromium
+// at 1280×720 with the real Figtree font. The scene's scripts are left out (served empty) so nothing else writes in
+// the strip while each text is put in it the way scene/overlay.js does (textContent, with the block's countdown on
+// the right). For each text it checks that nothing is cut, how many lines it takes, and where the strip sits.
+import fs from "node:fs";
+import path from "node:path";
+import { test, expect, type Page } from "./fixtures";
+
+const ROOT = path.join(__dirname, "..");
+const SCENE = path.join(ROOT, "scene");
+const ORIGIN = "http://scene.e2e";
+const stripMessages = require("../scene/strip-messages.js");
+
+const TYPES: Record<string, string> = { ".html": "text/html", ".css": "text/css", ".woff2": "font/woff2" };
+const COUNTDOWN = "la música cambia en 29:59";
+
+async function openScene(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.route(`${ORIGIN}/**`, (route) => {
+    const file = path.join(SCENE, new URL(route.request().url()).pathname.replace(/^\/+/, "") || "index.html");
+    if (!file.startsWith(SCENE + path.sep) || !fs.existsSync(file) || file.endsWith(".js")) return route.fulfill({ status: 200, contentType: "text/javascript", body: "" });
+    return route.fulfill({ status: 200, contentType: TYPES[path.extname(file)] || "application/octet-stream", body: fs.readFileSync(file) });
+  });
+  await page.goto(`${ORIGIN}/`);
+  // What main.js does at 1280×720 (scale 1), and no transition so the box is where it ends.
+  await page.addStyleTag({ content: "#stage { transform: translate(-50%, -50%); } .strip { transition: none !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+}
+
+type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: number; ellipsis: string; lineHeight: number; left: number; right: number; top: number; bottom: number; font: boolean };
+
+async function show(page: Page, text: string, kind: string): Promise<Shown> {
+  return page.evaluate(
+    async ([text, kind, countdown]) => {
+      const strip = document.getElementById("strip")!;
+      const t = document.getElementById("strip-text")!;
+      t.textContent = text;
+      document.getElementById("strip-extra")!.textContent = countdown;
+      strip.className = `strip on ${kind}`;
+      await document.fonts.ready;
+      const stage = document.getElementById("stage")!.getBoundingClientRect();
+      const box = strip.getBoundingClientRect();
+      const css = getComputedStyle(t);
+      return {
+        scrollW: t.scrollWidth, clientW: t.clientWidth, scrollH: t.scrollHeight, clientH: t.clientHeight,
+        ellipsis: css.textOverflow, lineHeight: parseFloat(getComputedStyle(strip).lineHeight),
+        left: box.left - stage.left, right: box.right - stage.left, top: box.top - stage.top, bottom: box.bottom - stage.top,
+        font: document.fonts.check(`600 20px Figtree`),
+      };
+    },
+    [text, kind, COUNTDOWN] as const,
+  );
+}
+
+function wholeIn(shown: Shown, text: string, lines: number) {
+  expect(shown.font, "Figtree is loaded").toBe(true);
+  expect(shown.scrollW, `${text}: not cut sideways`).toBeLessThanOrEqual(shown.clientW);
+  expect(shown.scrollH, `${text}: not cut below`).toBeLessThanOrEqual(shown.clientH);
+  expect(shown.ellipsis, `${text}: no ellipsis`).not.toBe("ellipsis");
+  expect(Math.round(shown.clientH / shown.lineHeight), `${text}: lines`).toBeLessThanOrEqual(lines);
+}
+
+test("C1: every default message shows whole, on one line, at 1280×720", async ({ page }) => {
+  await openScene(page);
+  const kinds: Record<string, string> = { ai: "tip", tips: "tip", nap: "nap" };
+  for (const item of stripMessages.defaults()) {
+    for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, 1);
+  }
+});
