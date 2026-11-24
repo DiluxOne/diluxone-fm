@@ -29,6 +29,34 @@ test("rejects bad values with a reason", () => {
   bad({ moderation: { blockedWords: ["x".repeat(61)] } });
 });
 
+test("music: the admin's controls and model, each bad value refused with a reason (C2)", () => {
+  assert.deepEqual(DEFAULTS.music, { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" });
+  const reasons = (music: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, { music } as any));
+    assert.equal(r.ok, false, JSON.stringify(music));
+    return (r as { errors: string[] }).errors.join("; ");
+  };
+  assert.match(reasons({ creativity: 2 }), /music\.creativity: a number from 0 to 1/);
+  assert.match(reasons({ model: "opus" }), /music\.model: one of haiku, sonnet/);
+  assert.match(reasons({ complexity: "0.7" }), /music\.complexity: a number from 0 to 1/);
+  assert.match(reasons({ repetition: -0.1 }), /music\.repetition/);
+  // Only what Administración tunes: the composer's switches stay at their defaults in production.
+  assert.match(reasons({ surprises: 0.9 }), /music\.surprises: not a setting/);
+  assert.deepEqual(validateSettings({ ...DEFAULTS, music: "loud" }), { ok: false, errors: ["music: an object"] });
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { music: { creativity: 0, complexity: 1, model: "sonnet" } })).ok, true);
+});
+
+test("music: a settings file without the section loads with the defaults (C2)", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
+  const file = path.join(dir, "settings.json");
+  const { music, ...older } = DEFAULTS;
+  fs.writeFileSync(file, JSON.stringify({ ...older, budget: { dailyUsd: 3, monthlyUsd: 30, stopAtMonthly: true } }));
+  const store = new SettingsStore({ file });
+  assert.deepEqual(store.get().music, music);
+  assert.equal(store.get().budget.dailyUsd, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a patch only changes what it names", () => {
   const next = mergeSettings(DEFAULTS, { blocks: { passMinutes: 3 }, onScreen: { dedications: true } } as any);
   assert.equal(next.blocks.passMinutes, 3);

@@ -91,3 +91,21 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     p.close();
   }
 });
+
+test("C2: an invalid music value is refused with 400, and neither the settings nor the audit change", async () => {
+  const p = await production();
+  try {
+    const before = p.controller.store.get();
+    const audited = p.audits().length;
+    for (const music of [{ creativity: 2 }, { model: "opus" }, { complexity: "high" }, { creativity: 0.9, model: "opus" }]) {
+      const r = await p.post({ music });
+      assert.equal(r.status, 400, JSON.stringify(music));
+      assert.match(JSON.parse(r.body).error, /music\./);
+    }
+    assert.deepEqual(p.controller.store.get(), before);
+    assert.equal(p.audits().length, audited);
+    assert.deepEqual(musicFromSettings(p.controller.store.get().music), MUSIC_DEFAULTS);
+  } finally {
+    p.close();
+  }
+});
