@@ -1,7 +1,7 @@
 // The controller's side of the music watchdog (#347): only the kiosk's music reports count, every recovery the
 // page reports is recorded, and a kiosk silent for 90 s (or quiet for 60 s while connected) gets one browser
-// restart every 15 minutes at most, through a trigger file that a systemd path unit watches. It never touches
-// fm-stream.
+// restart every 15 minutes at most, through a trigger file that a systemd path unit watches. The controller itself never
+// touches fm-stream (the root unit restarts it after the browser).
 import test, { afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";

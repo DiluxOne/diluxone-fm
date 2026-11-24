@@ -332,7 +332,7 @@ test("the six fm-* units restart always after 5 s, run as diluxone and follow SP
 
 // The music watchdog's last resort (#347): the controller writes a file, a path unit sees it and a root oneshot
 // restarts the browser, one fixed command, at most 2 times in 15 minutes; the stream is never part of it.
-test("the browser restart for the music watchdog: a path unit, a rate-limited root oneshot, never the stream (C2)", (t) => {
+test("the browser restart for the music watchdog: a path unit, a rate-limited root oneshot that restarts the stream after the browser (C2)", (t) => {
   const keys = (file: string) => {
     const out: Record<string, string[]> = {};
     for (const line of fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8").split("\n")) {
@@ -347,13 +347,13 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
   const restart = keys("fm-browser-restart.service");
   assert.deepEqual(restart.Type, ["oneshot"]);
-  assert.deepEqual(restart.ExecStart, ["/usr/bin/systemctl restart fm-browser.service"], "one fixed command");
+  // A browser restart alone sends ffmpeg's PulseAudio timestamps backward and the live stutters (#347, the
+  // maintainer's finding): the stream is restarted with it, after it (fm-stream is After= fm-browser).
+  assert.deepEqual(restart.ExecStart, ["/usr/bin/systemctl restart fm-browser.service fm-stream.service"], "one fixed command");
   assert.deepEqual(restart.StartLimitIntervalSec, ["900"]);
   assert.deepEqual(restart.StartLimitBurst, ["2"]);
   assert.equal(restart.User, undefined, "root, so diluxone needs no sudo");
   assert.equal(restart.EnvironmentFile, undefined, "no secrets");
-  const text = fs.readFileSync(new URL("../infra/systemd/fm-browser-restart.service", import.meta.url), "utf8");
-  assert.ok(!/fm-stream/.test(text.split("\n").filter((l) => !l.startsWith("#")).join("\n")), "the stream is never restarted");
   // provision.sh installs both, enables the path unit and leaves the oneshot to it; a second run changes nothing.
   const s = box(t);
   assert.equal(s.run("provision.sh").status, 0);
@@ -371,7 +371,8 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   const ok = s.run("verify.sh", ["music"]);
   assert.equal(ok.status, 0, ok.stdout);
   assert.match(ok.stdout, /^ok: music: fm-browser-restart\.path is enabled and watching$/m);
-  assert.match(ok.stdout, /^ok: music: a browser restart leaves fm-stream running$/m);
+  assert.match(ok.stdout, /^ok: music: fm-browser-restart\.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stream\.service only Wants= the browser$/m);
   const stream = path.join(s.root, "etc/systemd/system/fm-stream.service");
   fs.writeFileSync(stream, fs.readFileSync(stream, "utf8").replace("Wants=fm-browser.service", "Requires=fm-browser.service"));
   fs.rmSync(path.join(s.root, "etc/systemd/system/fm-browser-restart.service"));

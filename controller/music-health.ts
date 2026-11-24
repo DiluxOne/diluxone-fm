@@ -5,7 +5,8 @@
 // Every recovery the page reports is recorded (security_events, `music_recovery`). When the kiosk stays silent for
 // 90 s, or sends nothing for 60 s while a scene is connected, a `high` event is recorded and the browser is
 // restarted: the controller writes a trigger file that a systemd path unit watches (infra/systemd/
-// fm-browser-restart.path), at most once every 15 minutes. The stream itself is never touched.
+// fm-browser-restart.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
+// controller itself never restarts or signals the stream.
 import fs from "node:fs";
 import type { MusicState, RecoveryStage } from "./scene-report.ts";
 import type { SecurityInput } from "./security.ts";

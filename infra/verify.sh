@@ -475,7 +475,7 @@ check_tailscale() {
 }
 
 # The music watchdog's last resort (#347): the path unit enabled and watching, its service running only the fixed
-# browser restart within its start limit, and the stream that survives it (Wants=, never Requires= the browser).
+# restart of the browser and then the stream within its start limit (#347), and a stream that only Wants= the browser.
 check_music() {
   local dir="$R/etc/systemd/system"
   if systemctl is-enabled --quiet fm-browser-restart.path && systemctl is-active --quiet fm-browser-restart.path; then
@@ -483,16 +483,16 @@ check_music() {
   else
     bad "music: fm-browser-restart.path is not enabled and active: run provision.sh again"
   fi
-  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
+  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
     grep -qx 'StartLimitBurst=2' "$dir/fm-browser-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-browser-restart.service"; then
-    ok "music: fm-browser-restart.service restarts only fm-browser, at most 2 times in 15 minutes"
+    ok "music: fm-browser-restart.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes"
   else
     bad "music: fm-browser-restart.service is missing or not the repo's: run provision.sh again"
   fi
   if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
-    bad "music: fm-stream.service Requires= fm-browser, so a browser restart would stop the stream: run provision.sh again"
+    bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
   else
-    ok "music: a browser restart leaves fm-stream running"
+    ok "music: fm-stream.service only Wants= the browser"
   fi
 }
 

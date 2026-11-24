@@ -1,6 +1,8 @@
-# Restarts the browser, and only the browser, when the music watchdog asks (fm-browser-restart.path). It runs one
-# fixed command and never reads the trigger file, so diluxone gains no other power and still has no sudo. The
-# stream (ffmpeg) keeps running: it only Wants= the browser. At most 2 starts every 15 minutes.
+# Restarts the browser, then the stream, when the music watchdog asks (fm-browser-restart.path): a browser restart
+# alone sends ffmpeg's PulseAudio timestamps backward and the live stutters until the stream restarts too (#347),
+# so this last resort restarts both (fm-stream is After= fm-browser). The page's own recoveries never get here. It
+# runs one fixed command and never reads the trigger file, so diluxone gains no other power and still has no sudo.
+# At most 2 starts every 15 minutes.
 [Unit]
 Description=DiluxOne FM: restart the browser for the music watchdog
 StartLimitIntervalSec=900
@@ -8,5 +10,5 @@ StartLimitBurst=2
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemctl restart fm-browser.service
+ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service
 NoNewPrivileges=yes

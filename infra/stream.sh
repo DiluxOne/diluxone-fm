@@ -5,7 +5,9 @@
 # The key never reaches the logs: ffmpeg prints no banner, and all it writes goes through a filter that masks it.
 # It ends with ffmpeg's exit code, so systemd's Restart=always sees a failure and brings the live back.
 # It grabs the display fm-stream gets in DISPLAY (:99 unless /etc/diluxone/display.env names another), never a
-# fixed one: another X server may hold :99. FFMPEG and FM_STREAM_URL_BASE are for the tests (tests/stream.test.js) only.
+# fixed one: another X server may hold :99. Each input has its own thread queue, sized so a slow second of encoding
+# never blocks the grab ("Thread message queue blocking", #347): 64 raw frames (about 2 s) and 512 audio packets.
+# FFMPEG and FM_STREAM_URL_BASE are for the tests (tests/stream.test.js) only.
 set -euo pipefail
 
 FFMPEG="${FFMPEG:-ffmpeg}"
@@ -27,8 +29,8 @@ mask() {
 }
 
 exec "$FFMPEG" -hide_banner -nostats -loglevel warning \
-  -f x11grab -framerate 30 -video_size 1280x720 -i "${DISPLAY:-:99}" \
-  -f pulse -i fm.monitor \
+  -thread_queue_size 64 -f x11grab -framerate 30 -video_size 1280x720 -i "${DISPLAY:-:99}" \
+  -thread_queue_size 512 -f pulse -i fm.monitor \
   -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
   -pix_fmt yuv420p -g 60 \
   -c:a aac -b:a 128k -ar 44100 \
