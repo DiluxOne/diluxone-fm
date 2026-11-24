@@ -321,11 +321,13 @@ export class TracksRepo {
     })();
   }
   // The sheets of a genre and vibe rated at least `min` (best first) or at most `max` (worst first), newest on a tie.
-  rated(genre: string, vibe: string, o: { min?: number; max?: number; limit: number }): { sheet: string; bpm: number }[] {
+  // `only`: just the sheets of that style, a sheet without one playing the genre's `first`.
+  rated(genre: string, vibe: string, o: { min?: number; max?: number; limit: number; only?: { style: string; first: string } }): { sheet: string; bpm: number }[] {
     const best = o.min !== undefined;
+    const style = o.only ? " AND COALESCE(json_extract(sheet, '$.style'), ?) = ?" : "";
     return this.#db
-      .prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ? AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
-      .all(genre, vibe, best ? o.min : o.max, o.limit) as { sheet: string; bpm: number }[];
+      .prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ?${style} AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
+      .all(genre, vibe, ...(o.only ? [o.only.first, o.only.style] : []), best ? o.min : o.max, o.limit) as { sheet: string; bpm: number }[];
   }
   deleteBefore(ms: number): number {
     return this.#db.prepare("DELETE FROM tracks WHERE played_at < ?").run(ms).changes;

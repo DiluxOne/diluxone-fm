@@ -340,13 +340,12 @@ santafesino_tumbao     R~~- 5~3~ R~~- 5~a~
 - `santafesino_caminante`: El 'bajo cantado': corcheas por arpegio con aproximación; es casi una segunda melodía.
 - `santafesino_tumbao`: Más espacio en la estrofa.
 
-**Armonía** — modos: minor, major, harmonic_minor · extensiones: tríadas, V7, a lo sumo m7 en el i · ritmo armónico: 1 acorde cada 1-2 compases de 4/4
+**Armonía** — modos: minor, major, harmonic_minor · extensiones: tríadas, V7, terceras paralelas en el acordeón · ritmo armónico: 1 acorde por compás de 4/4
 
-- `i – iv – V7 – i` — la más típica en menor
-- `I – IV – V7 – I` — mayor, alegre
-- `i – VII – VI – V7` — cadencia andaluza, estribillos
-- `i – VII – III – V7` — variante de puente
-- Armonía simple; el color está en el ritmo y el acordeón/teclado.
+- `i – iv – V7 – i` — estrofa en menor
+- `i – VII – III – V7` — pasa por la relativa mayor
+- `I – IV – V7 – I` — mayor, romántica
+- Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde.
 
 **Comping**
 
@@ -367,7 +366,7 @@ célula 2  xxx- x-x- x~~- x-x-
 
 **Instrumentación** — comp: nylon, stabs · lead: accordion, electricGuitar · bajo: punch, upright · color: marimba · percusión sampleada: guiroLong, guiroShort, conga, tumba, cowbellMuted · percusión sintetizada: timbaleHigh.
 
-**Forma** (116 compases del motor ≈ 4.55 min a 102): intro 8 → A 16 → B 8 → A 16 → break 4 → solo 16 → B 8 → A 16 → A 16 → outro 8.
+**Forma** (80 compases del motor ≈ 3.14 min a 102): intro 8 → A 16 → B 8 → A 16 → solo 16 → B 8 → outro 8.
 
 **Vibes**
 
@@ -420,13 +419,12 @@ villera  R~~~ --5- R~~~ --5-
 
 - `villera`: Bajo sintético simple, mucho grave; a veces sólo raíz.
 
-**Armonía** — modos: minor, major, harmonic_minor · extensiones: tríadas, V7, a lo sumo m7 en el i · ritmo armónico: 1 acorde cada 1-2 compases de 4/4
+**Armonía** — modos: minor, major · extensiones: tríadas, V7 · ritmo armónico: 1 acorde cada 2 compases de 4/4; vamps de dos acordes
 
-- `i – iv – V7 – i` — la más típica en menor
-- `I – IV – V7 – I` — mayor, alegre
-- `i – VII – VI – V7` — cadencia andaluza, estribillos
-- `i – VII – III – V7` — variante de puente
-- Armonía simple; el color está en el ritmo y el acordeón/teclado.
+- `i – iv – V7 – i` — la base, casi siempre en menor
+- `i – VII – VI – V7` — cadencia andaluza del estribillo
+- `i – iv` — vamp de dos acordes para el teclado
+- Menor, pocos acordes y sin extensiones: el color está en el sonido del teclado, no en la armonía.
 
 **Comping**
 
@@ -445,7 +443,7 @@ célula 2  x~x~ x~x~ x-x- x~~~
 
 **Instrumentación** — comp: stabs · lead: keytar, farfisa · bajo: synth, punch · color: pad · percusión sampleada: snare, guiroLong, guiroShort, tumba · percusión sintetizada: timbaleHigh.
 
-**Forma** (116 compases del motor ≈ 4.83 min a 96): intro 8 → A 16 → B 8 → A 16 → break 4 → solo 16 → B 8 → A 16 → A 16 → outro 8.
+**Forma** (66 compases del motor ≈ 2.75 min a 96): intro 4 → A 16 → B 8 → break 2 → A 16 → solo 8 → B 8 → outro 4.
 
 **Vibes**
 
@@ -505,8 +503,8 @@ pop_largo  R~~~ ~~5~ 5~~~ ~~a~
 
 - `vi – IV – I – V` — estribillo pop
 - `I – V – vi – IV` — estribillo
-- `i – VI – III – VII` — menor pop
-- Progresiones pop de 4 acordes.
+- `i – VI – III – VII` — menor pop, la romántica
+- Progresiones pop de 4 acordes, mayores y luminosas; la romántica va a la menor relativa.
 
 **Comping**
 
@@ -528,7 +526,7 @@ célula 3  -x-x -x~~ -x-x -x~~
 
 **Instrumentación** — comp: electricGuitar, piano, pad · lead: accordion, pluck, marimba · bajo: synth, punch · color: marimba · percusión sampleada: clap, guiroLong, guiroShort, tumba, shakerDown.
 
-**Forma** (116 compases del motor ≈ 4.73 min a 98): intro 8 → A 16 → B 8 → A 16 → break 4 → solo 16 → B 8 → A 16 → A 16 → outro 8.
+**Forma** (60 compases del motor ≈ 2.45 min a 98): intro 8 → A 8 → B 8 → A 8 → B 8 → break 4 → B 8 → outro 8.
 
 **Vibes**
 
@@ -2757,10 +2755,10 @@ cumbia_octava     R~~~ --8- 5~~~ --3-
 
 **Armonía** — modos: minor, minor_pentatonic, harmonic_minor · extensiones: tríadas, V7 · ritmo armónico: 1 acorde por compás
 
-- `i – VII – VI – V7` — andaluza (muy típica)
+- `i – VII – VI – V7` — andaluza, la más típica
 - `i – iv – V7 – i` — estrofa
 - `i – III – VII – i` — huayno
-- Melodía pentatónica de huayno sobre armonía de cumbia.
+- Menor, con la cadencia andaluza y giros de huayno; la melodía es pentatónica sobre armonía de cumbia.
 
 **Comping**
 
@@ -2781,7 +2779,7 @@ célula 2  x~x- x-x- x~~~ ----
 
 **Instrumentación** — comp: electricGuitar, farfisa · lead: surfGuitar, farfisa · bajo: punch · color: pad · percusión sampleada: guiroLong, guiroShort, bongoHigh, tumba · percusión sintetizada: timbaleHigh.
 
-**Forma** (100 compases del motor ≈ 4.35 min a 92): intro 8 → A 16 → B 8 → A 16 → break 4 → solo 16 → B 8 → A 16 → outro 8.
+**Forma** (92 compases del motor ≈ 4.0 min a 92): intro 8 → A 16 → B 8 → A 16 → solo 16 → break 4 → A 16 → outro 8.
 
 **Vibes**
 
