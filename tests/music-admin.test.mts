@@ -115,13 +115,15 @@ test("C2: an invalid music value is refused with 400, and neither the settings n
 test("C3: the state's usage carries today's composer calls (count and cost) for Inicio's average per track", async () => {
   const p = await production();
   try {
-    const call = (at: number, kind: string, costUsd: number) =>
-      p.storage.recordCall({ at, kind, model: "sonnet", engine: "api", billing: "api", durationMs: 9000, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, ok: true, usageLimit: false } as any);
+    // A model with no price keeps its recorded cost, as in the Costs view (callCost).
+    const call = (at: number, kind: string, costUsd: number, more: Record<string, unknown> = {}) =>
+      p.storage.recordCall({ at, kind, model: "no-price-model", engine: "api", billing: "api", durationMs: 9000, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, ok: true, usageLimit: false, ...more } as any);
     const now = Date.now();
     assert.deepEqual(p.storage.composerToday(now), { tracks: 0, costUsd: 0 });
     for (const cost of [0.01, 0.012, 0.008]) call(now, "composer", cost);
     call(now, "round", 0.5); // a round is not a track
     call(now - 86_400_000 * 2, "composer", 1); // nor is a track of another day
+    call(now, "composer", 0, { ok: false }); // nor is a failed call (the generator wrote that sheet)
     const today = p.storage.composerToday(now);
     assert.equal(today.tracks, 3);
     assert.ok(Math.abs(today.costUsd - 0.03) < 1e-9);
@@ -129,6 +131,22 @@ test("C3: the state's usage carries today's composer calls (count and cost) for 
     const usage = await p.get("/api/usage");
     assert.equal(usage.composerToday.tracks, 3);
     assert.ok(Math.abs(usage.composerToday.costUsd - 0.03) < 1e-9);
+  } finally {
+    p.close();
+  }
+});
+
+test("C3: the composer's cost today is the Costs view's figure (callCost reprices from the pricing table)", async () => {
+  const { callCost } = await import("../controller/costs.ts");
+  const p = await production();
+  try {
+    const now = Date.now();
+    const row = { at: now, kind: "composer", model: "claude-sonnet-5-5", engine: "api", billing: "api", durationMs: 9000, inputTokens: 20_000, outputTokens: 4_000, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 9, ok: true, usageLimit: false };
+    p.storage.recordCall(row as any);
+    const today = p.storage.composerToday(now);
+    assert.equal(today.tracks, 1);
+    assert.notEqual(callCost(row as any), 9); // the model has a price, so the recorded figure is not the one shown
+    assert.ok(Math.abs(today.costUsd - callCost(row as any)) < 1e-9);
   } finally {
     p.close();
   }
