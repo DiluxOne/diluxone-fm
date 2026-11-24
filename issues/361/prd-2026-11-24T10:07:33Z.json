@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 361,
+  "prd_sha256": "20aa99b2918ce4274a7ccdff55016a3906b1d23023bee5d0868c856b0eb71e61",
+  "prd": "### Problem\n\n`tests/youtube-quota.test.mts:193` (\"C3: at midnight in Los Angeles the counter resets, the quotaExceeded back-off ends and the chat resumes\"), added by #358, failed in the merge queue run 45367511308 for #353, a pull request that does not touch the YouTube client, and the queue dropped #353 for it. The test uses a fake clock (`clockFrom`), so the failure points at an async race in the test or in the back-off's timer, not at #353. A flaky test in the queue drops unrelated pull requests and slows every merge.\n\n### Scope\n\n- `tests/youtube-quota.test.mts` and, if the race is in the code, `controller/youtube.ts`: make the test deterministic (await the back-off's end and the resume explicitly, no real timers).\n- Run the test many times in a row in CI or locally to show it no longer flakes.\n\n### Out of scope\n\n- Any other change to the quota logic.\n\n### Acceptance criteria\n\n- C1: Given the C3 test, when it runs 200 times in a row, then it passes every time.\n- C2: Given the quota back-off, when the fake clock passes midnight in Los Angeles, then the chat resumes without depending on real time.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-24T10:07:33Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
