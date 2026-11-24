@@ -5551,11 +5551,11 @@
           "description": "La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.",
           "tempo": {
             "range": [
-              82,
-              104
+              95,
+              115
             ],
-            "sweet": 94,
-            "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+            "sweet": 104,
+            "real": "♩ = 95-115 (la cumbia de bailanta; la tranqui de la arena baja a 88-94)"
           },
           "grooves": [
             {
@@ -5568,7 +5568,16 @@
                 "conga": "----x-------x---"
               },
               "bass": "R~~~--8-5~~~--5-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--8-5~~~-55-",
+                  "comp": "--x---x---x-x-x-"
+                },
+                {
+                  "bass": "R~~~--8-5~~~-5N-"
+                }
+              ]
             },
             {
               "name": "con redoblante",
@@ -5580,7 +5589,16 @@
                 "cowbellMuted": "o---o---o---o---"
               },
               "bass": "R~~~--R-5~~~--5-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--R-5~~~5-5-",
+                  "comp": "--x---x-x-x---x-"
+                },
+                {
+                  "bass": "R~~~--R-5~~~-5N-"
+                }
+              ]
             },
             {
               "name": "tumbadoras",
@@ -5592,7 +5610,16 @@
                 "tumba": "------o-------o-"
               },
               "bass": "R~~~--5-R~~~--5-",
-              "comp": "--x~--x~--x~--x~"
+              "comp": "--x~--x~--x~--x~",
+              "variations": [
+                {
+                  "bass": "R~~~--5-R~~~-55-",
+                  "comp": "--x~--x~--x~x-x-"
+                },
+                {
+                  "bass": "R~~~--5-R~~~-5N-"
+                }
+              ]
             },
             {
               "name": "bongó",
@@ -5604,7 +5631,16 @@
                 "bongoLow": "x-------x-------"
               },
               "bass": "R~5~R~5~R~5~R~5~",
-              "comp": "--x---x---x-x-x-"
+              "comp": "--x---x---x-x-x-",
+              "variations": [
+                {
+                  "bass": "R~5~R~5~R~5~R55~",
+                  "comp": "--x---x-x-x-x-x-"
+                },
+                {
+                  "bass": "R~5~R~5~R~5~R~N~"
+                }
+              ]
             },
             {
               "name": "cencerro",
@@ -5616,7 +5652,16 @@
                 "guiroShort": "--oo--oo--oo--oo"
               },
               "bass": "R~~~--8-5~~~--3-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--8-5~~~5-3-",
+                  "comp": "--x---x---x-x-x-"
+                },
+                {
+                  "bass": "R~~~--8-5~~~-3N-"
+                }
+              ]
             },
             {
               "name": "chill",
@@ -5627,14 +5672,35 @@
                 "conga": "------o-------o-"
               },
               "bass": "R~~~~~~~5~~~~~~~",
-              "comp": "--x~~~x~--x~~~x~"
+              "comp": "--x~~~x~--x~~~x~",
+              "variations": [
+                {
+                  "bass": "R~~~~~~~5~~~~~5~",
+                  "comp": "--x~~~x~--x~x~x~"
+                },
+                {
+                  "bass": "R~~~~~~~5~~~~-N-"
+                }
+              ]
             }
           ],
-          "fills": {
-            "conga": "--------xoxo----",
-            "tumba": "------------xoxx",
-            "kick": "--------x-------"
-          },
+          "fills": [
+            {
+              "name": "remate",
+              "lines": {
+                "conga": "--------xoxo----",
+                "tumba": "------------xoxx",
+                "kick": "--------x-------"
+              }
+            },
+            {
+              "name": "tumbadoras",
+              "lines": {
+                "tumba": "--------x-x-xoxo",
+                "conga": "------------x-x-"
+              }
+            }
+          ],
           "harmony": {
             "modes": [
               "minor",
@@ -5741,6 +5807,7 @@
           },
           "instruments": {
             "comp": [
+              "keyStabs",
               "stabs",
               "piano"
             ],
@@ -5766,7 +5833,12 @@
               "mordentes",
               "arrastre cromático a la nota larga"
             ],
-            "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+            "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas.",
+            "secondVoice": {
+              "interval": "third",
+              "below": true,
+              "prob": 1
+            }
           },
           "arrangement": [
             {
@@ -5866,7 +5938,11 @@
           ],
           "vibes": {
             "chill": {
-              "bpm": 88,
+              "bpm": 90,
+              "tempo": [
+                88,
+                94
+              ],
               "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
               "mute": [
                 "cowbellMuted"
@@ -5874,13 +5950,13 @@
               "add": []
             },
             "upbeat": {
-              "bpm": 98,
+              "bpm": 106,
               "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
               "mute": [],
               "add": []
             },
             "night": {
-              "bpm": 90,
+              "bpm": 98,
               "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
               "mute": [
                 "cowbellMuted"

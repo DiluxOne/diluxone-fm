@@ -288,9 +288,17 @@ test("C3: a style's preset is its own grooves, tempo and instruments over the ge
   assert.equal(genres.get("rock", "villera"), genres.get("rock"));
   // the tempo: inside the style's range; a new style starts at its typical bpm
   assert.equal(genres.clampBpm("cumbia", 84, "villera"), 92);
-  assert.equal(genres.clampBpm("cumbia", 84, "clasica"), 84);
+  assert.equal(genres.clampBpm("cumbia", 84, "clasica"), 95);
   assert.equal(genres.settle({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 84 }, { genre: "cumbia", style: "clasica", vibe: "upbeat", bpm: 84 }).bpm, file.vibes.upbeat.bpm);
   assert.equal(genres.settle({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 84 }, { genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 99 }).bpm, 92);
+});
+
+test("cumbia clásica, what a bare cumbia means, plays the genre's own tempo, grooves, fills, melody and voices", () => {
+  const cumbia = genres.get("cumbia");
+  const clasica = genres.get("cumbia", "clasica");
+  for (const field of ["tempo", "vibes", "grooves", "fills", "melody", "instruments"]) assert.deepEqual(clasica[field], cumbia[field], field);
+  assert.equal(genres.clampBpm("cumbia", 84, "clasica"), genres.clampBpm("cumbia", 84));
+  assert.equal(genres.clampBpm("cumbia", 120, "clasica", "chill"), 94);
 });
 
 test("C3: generate for cumbia villera plays villera's grooves, tempo range and instruments, not clásica's", () => {
