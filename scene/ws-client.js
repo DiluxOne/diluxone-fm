@@ -51,6 +51,11 @@
         if (!dev() || !socket || socket.readyState !== 1) return;
         socket.send(JSON.stringify(message));
       },
+      // Every mode: the music's state, for the controller's music watchdog (nothing else goes this way).
+      report(message) {
+        if (!message || message.type !== "music_state" || !socket || socket.readyState !== 1) return;
+        socket.send(JSON.stringify(message));
+      },
     };
   }
 

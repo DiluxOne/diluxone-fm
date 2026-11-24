@@ -66,6 +66,8 @@ function createFakeTone() {
     },
     clear() {},
     nextSubdivision: () => 0.05,
+    PPQ: 192,
+    getTicksAtTime: () => 0,
   };
   const TYPES = ["Gain", "Filter", "Tremolo", "FMSynth", "Synth", "PolySynth", "PluckSynth", "Panner", "NoiseSynth", "Chorus", "Distortion", "Vibrato", "MonoSynth", "MembraneSynth", "Sampler", "FeedbackDelay", "Limiter", "Compressor", "Reverb", "Noise", "ToneAudioBuffer", "Meter", "WaveShaper", "Convolver", "EQ3"];
   const Tone = Object.fromEntries(TYPES.map((t) => [t, make(t)]));

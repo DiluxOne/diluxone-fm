@@ -70,8 +70,12 @@
         return `Empezó el tema ${e.track} «${e.title}» (${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe})`;
       case "track_bridge":
         return `Puente: suena ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} mientras se compone el tema nuevo`;
-      case "watchdog":
-        return `Sin música por 2 s${e.scene ? ` ${PLACES[e.scene.embed] || PLACES.standalone} (escena ${e.scene.id})` : ""}: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
+      case "watchdog": {
+        const where = e.scene ? ` ${PLACES[e.scene.embed] || PLACES.standalone} (escena ${e.scene.id})` : "";
+        if (e.stage === "restart") return `Sigue sin música${where}: se reinicia el motor de música con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
+        if (e.stage === "reload") return `Sigue sin música${where} después de reiniciar el motor: se recarga la página`;
+        return `Sin música por 2 s${where}: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
+      }
       case "track_skipped":
         return `Tema ${e.track} «${e.title}» descartado: es ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe} y suena ${GENRES[e.playing.genre] || e.playing.genre} ${VIBES[e.playing.vibe] || e.playing.vibe}`;
       case "clock":

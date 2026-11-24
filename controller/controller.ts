@@ -23,6 +23,7 @@ import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
+import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus } from "./music-health.ts";
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 
@@ -49,6 +50,9 @@ export type ControllerOptions = {
   // The round timer's clock; a fake one in tests.
   clock?: Clock;
   log?: (line: string) => void;
+  // The music watchdog's last resort: this file is written to ask systemd to restart the browser
+  // (FM_DATA_DIR/browser-restart on the VM, watched by fm-browser-restart.path). Without it, only the event.
+  browserRestartFile?: string;
 };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -70,6 +74,8 @@ export type Controller = EventEmitter & {
   runNow(): void; // a pass now
   brainStatus(): BrainStatus;
   sceneClients(): number;
+  // The kiosk's music for Inicio: playing or silent since when, and the last recovery.
+  musicHealth(): MusicHealthStatus;
   mode: Mode;
   // The visit line: who is on the beach now and who waits.
   visits(): ReturnType<RoundRunner["visits"]>;
@@ -178,6 +184,30 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // The live count goes to the scene at most once a second (controller/block.ts).
   const votes = new Throttle(clock, () => socket.broadcast(runner.vote(block)));
 
+  const musicHealth = createMusicHealth({
+    now: () => clock.now(),
+    record: (event) => recordSecurityEvent(event),
+    requestBrowserRestart: () => {
+      log(JSON.stringify({ music: "browser_restart_requested" }));
+      if (options.browserRestartFile) writeRestartTrigger(options.browserRestartFile, clock.now(), log);
+    },
+    connected: () => socket.clients() > 0,
+  });
+  let musicTimer: unknown = null;
+  let musicSeen = JSON.stringify(musicHealth.status());
+  // Checks the kiosk's music, and tells the control center when what Inicio shows changed.
+  const checkMusicNow = () => {
+    musicHealth.check();
+    const now = JSON.stringify(musicHealth.status());
+    if (now !== musicSeen) {
+      musicSeen = now;
+      events.emit("music", musicHealth.status());
+    }
+  };
+  const checkMusic = () => {
+    checkMusicNow();
+    if (!closed) musicTimer = clock.setTimeout(checkMusic, MUSIC_CHECK_MS);
+  };
   const socket = await startSceneSocket(
     options.wsPort,
     (send) => {
@@ -194,8 +224,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
       send({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       send(runner.vote(block));
     },
-    // Development only: what happens on the beach ("activity") and who controls what ("scene").
+    // The music's state, in both modes (the watchdog); the rest is development only: what happens on the beach
+    // ("activity") and who controls what ("scene").
     (report) => {
+      if (report.type === "music_state") {
+        musicHealth.report(report);
+        checkMusicNow();
+        return;
+      }
       if (mode !== "development") return;
       events.emit(report.type === "activity" ? "activity" : "scene", report);
       // The scene says whether the sheet we sent started or did not fit what it plays.
@@ -546,6 +582,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   schedulePass();
   scheduleBlock();
   checkBrain();
+  musicTimer = clock.setTimeout(checkMusic, MUSIC_CHECK_MS);
   function useRealWeather() {
     weatherOverride = null;
     const reading = weather?.last();
@@ -561,6 +598,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     runNow: () => void tick(),
     brainStatus: () => ({ ...brain }),
     sceneClients: () => socket.clients(),
+    musicHealth: () => musicHealth.status(),
     visits: () => runner.visits(),
     addVisit(kind, name) {
       devOnly("addVisit");
@@ -636,6 +674,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     close() {
       closed = true;
+      clock.clearTimeout(musicTimer);
       clock.clearTimeout(timer);
       clock.clearTimeout(blockTimer);
       votes.stop();
