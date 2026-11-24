@@ -1,4 +1,4 @@
-# Chromium in kiosk mode on :99, playing the scene into the null sink fm (docs/SPEC.md 4.3). It opens no port.
+# Chromium in kiosk mode on the display (:99 unless /etc/diluxone/display.env names another), playing the scene into the null sink fm (docs/SPEC.md 4.3). It opens no port.
 [Unit]
 Description=DiluxOne FM: Chromium kiosk on the scene
 After=fm-xvfb.service fm-audio.service fm-scene.service
@@ -7,6 +7,7 @@ Requires=fm-xvfb.service fm-audio.service fm-scene.service
 [Service]
 User=diluxone
 Environment=DISPLAY=:99
+EnvironmentFile=-/etc/diluxone/display.env
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 Environment=PULSE_SINK=fm
 ExecStart=/opt/diluxone/bin/chromium --kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs http://127.0.0.1:8080

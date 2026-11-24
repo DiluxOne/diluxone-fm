@@ -320,6 +320,28 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
+// into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
+// apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.
+test("stepping apart never pushes anyone into the swash: the one on the dry side steps aside", () => {
+  const { FM, life, env, place } = emptyBeach(61);
+  const dog = { x: 150, y: 560, asleep: true, speed: 0, nudge() {} };
+  const row = FM.beach.SHORE + 10 + 46 * env.waves + 8 + 6; // the row they keep: the dry line, plus 6 px
+  const edge = FM.space.toGround(640, row);
+  const sea = place(edge.X, edge.Z + 0.2, 1);
+  const land = place(edge.X + 0.05, edge.Z, 1);
+  for (const p of [sea, land]) Object.assign(p, { speed: 1e-3, vx: 0 }); // standing there
+  const r = FM.space.FOOTPRINT.person;
+  for (let t = 0; t < 500; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    const z = FM.space.toGround(sea.x, sea.y).Z - FM.space.toGround(sea.x, row).Z;
+    assert.ok(z <= 0.25 + 1e-6, `pushed ${z.toFixed(3)} m seaward of their row`);
+  }
+  const a = FM.space.toGround(sea.x, sea.y);
+  const b = FM.space.toGround(land.x, land.y);
+  assert.ok(Math.hypot(a.X - b.X, a.Z - b.Z) > 2 * r - 0.02, "they stand apart");
+});
+
 // #117: two walkers head-on in the lane never mirror each other: each keeps to its right (dir 1 toward the camera,
 // dir -1 toward the sea), and both get past, or one turns back within 10 s.
 test("two walkers head-on keep to their own side and get past each other", () => {
@@ -675,4 +697,188 @@ test("on leaving, the chair visitor stands, folds the chair and walks away with 
   assert.ok(walkedWithIt > 100, `frames walking away with it: ${walkedWithIt}`);
   assert.ok(gone, "they left the beach");
   assert.ok(!life.entities.some((e) => e.kind === "chair" || e.prop === "chair" || e.chair), "nothing of the chair is left");
+});
+
+// Issue #311: a group greeting her waves in short gestures (at most 3 s each), never a long waving.
+function groupGreeting(seed, onFrame) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  const dog = FM.estelita.create({ random: seeded(seed + 1) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  FM.life.interaction({ kind: "greet_group", people: ["Rogelio", "Ana", "Leo", "Caro"].map((name) => ({ name })) });
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    onFrame(FM, life, t);
+  }
+}
+
+test("a group greeting: each wave lasts at most 3 s, then the arm comes down", () => {
+  const runs = new Map();
+  const longest = new Map();
+  const seen = new Map();
+  let lowAfter = 0;
+  groupGreeting(5, (FM, life, t) => {
+    for (const g of life.gestures || []) {
+      seen.set(`${g.id}:${g.start}`, g);
+      assert.ok(g.duration <= 3, `gesture of ${g.duration.toFixed(2)} s`);
+    }
+    for (const p of life.entities.filter((e) => e.visit)) {
+      const run = p.wave > 0.5 ? (runs.get(p.id) || 0) + FRAME / 1000 : 0;
+      runs.set(p.id, run);
+      longest.set(p.id, Math.max(longest.get(p.id) || 0, run));
+      if (p.gesture === null && p.wave < 0.1) lowAfter++;
+    }
+  });
+  assert.ok(seen.size >= 4, `${seen.size} gestures seen`);
+  assert.ok(lowAfter > 0, "after a gesture the arm comes down");
+  for (const [id, s] of longest) assert.ok(s <= 3, `person ${id} waved for ${s.toFixed(1)} s`);
+});
+
+test("a group greeting together: their waves are never in sync", () => {
+  let together = 0;
+  groupGreeting(5, (FM, life, t) => {
+    const gs = life.gestures || [];
+    if (gs.length < 2) return;
+    together = Math.max(together, gs.length);
+    const now = t / 1000;
+    for (let a = 0; a < gs.length; a++) {
+      for (let b = a + 1; b < gs.length; b++) {
+        assert.ok(gs[a].phase !== gs[b].phase || gs[a].speed !== gs[b].speed, `people ${gs[a].id} and ${gs[b].id} share phase and speed`);
+        assert.notEqual(FM.human.gestureAt(gs[a], now).swing, FM.human.gestureAt(gs[b], now).swing, "same swing at the same instant");
+      }
+    }
+  });
+  assert.ok(together >= 2, `at most ${together} people greeting at once`);
+});
+
+test("a nod in a group greeting moves the head only: the arm stays down", () => {
+  let nods = 0;
+  let worst = 0;
+  for (const seed of [5, 8, 13]) {
+    groupGreeting(seed, (FM, life) => {
+      for (const p of life.entities.filter((e) => e.visit)) {
+        const g = p.gesture || p.lastGesture;
+        if (!g || g.kind !== "nod" || p.clap > 0.01) continue;
+        nods++;
+        worst = Math.max(worst, p.wave);
+      }
+    });
+  }
+  assert.ok(nods > 0, "somebody nodded");
+  assert.ok(worst < 0.05, `a nodding arm raised to ${worst.toFixed(2)}`);
+});
+
+// #310: the swash reaches a walker's feet and they step away up the beach, walking, never sliding. A walker on a
+// low row of an empty beach (waves 0), then the waves raised to 1: every frame until they are on the dry row is
+// logged (ground position, heading, gait phase), and a while after it.
+function swashRun(style) {
+  const { FM, life, dog, env } = emptyBeach(51);
+  env.waves = 0;
+  FM.life.trigger(style);
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const pet = life.entities.find((e) => e.kind === "dog" && e.owner === p) || null;
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: p.speed, avoidY: undefined, greet: null });
+  if (pet) Object.assign(pet, { x: x + 0.9 * FM.estelita.scaleAt(y) / FM.estelita.UNIT_M, y: y + 8, lane: y + 8, dir: 1, heading: 0 });
+  let t = FRAME;
+  for (; t < 1500; t += FRAME) life.update(1 / 30, t, env, dog); // walking along the shore
+  env.waves = 1;
+  const dry = FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z; // the dry row they must keep
+  const frames = [];
+  const snap = (e) => ({ ...FM.space.toGround(e.x, e.y), heading: e.heading });
+  let after = 0;
+  for (let i = 0; i < 30 * 12 && after < 30 * 4; i++, t += FRAME) {
+    const before = { p: { ...snap(p), phase: p.human.phase }, d: pet && { ...snap(pet), phase: pet.rig.phase } };
+    life.update(1 / 30, t, env, dog);
+    const f = { p0: before.p, p1: { ...snap(p), phase: p.human.phase }, up: before.p.Z > dry + 0.25 };
+    if (pet) {
+      f.d0 = before.d;
+      f.d1 = { ...snap(pet), phase: pet.rig.phase };
+      f.rope = Math.hypot(f.p1.X - f.d1.X, f.p1.Z - f.d1.Z);
+    }
+    frames.push(f);
+    if (!f.up) after++;
+  }
+  return { FM, p, pet, frames, dry };
+}
+const advanced = (a, b) => (b - a + 1) % 1; // a gait phase wraps at 1
+
+test("C1: stepping away from the swash is walked: depth changes every frame and the steps keep pace with the ground", () => {
+  const { FM, p, frames } = swashRun("person");
+  const move = frames.filter((f) => f.up);
+  assert.ok(move.length > 15, `frames stepping up the beach: ${move.length}`);
+  let phase = 0;
+  let ground = 0;
+  for (const [i, f] of move.entries()) {
+    assert.ok(f.p1.Z < f.p0.Z - 1e-4, `frame ${i}: no step up the beach (${(f.p0.Z - f.p1.Z).toFixed(5)} m)`);
+    const q = advanced(f.p0.phase, f.p1.phase);
+    assert.ok(q > 0, `frame ${i}: moved ${Math.hypot(f.p1.X - f.p0.X, f.p1.Z - f.p0.Z).toFixed(3)} m without a step`);
+    phase += q;
+    ground += Math.hypot(f.p1.X - f.p0.X, f.p1.Z - f.p0.Z);
+  }
+  // One cycle is a stride: on the move, ground per cycle stays within a walk's strides (0.42 to 0.8 of the height).
+  const H = p.human.look.H * FM.estelita.UNIT_M;
+  const perCycle = ground / phase;
+  assert.ok(perCycle >= 0.42 * H * 0.95 && perCycle <= 0.8 * H * 1.05, `${perCycle.toFixed(2)} m per cycle for ${H.toFixed(2)} m tall`);
+});
+
+test("C2: stepping up the beach they face where they go, turning at a walker's rate, then back along the shore", () => {
+  const { frames } = swashRun("person");
+  const move = frames.filter((f) => f.up);
+  assert.ok(move.length > 15, `frames stepping up the beach: ${move.length}`);
+  const rate = 2.4 / 30 + 1e-9; // steer's rate for people, per frame
+  for (const [i, f] of frames.entries()) {
+    const turn = Math.atan2(Math.sin(f.p1.heading - f.p0.heading), Math.cos(f.p1.heading - f.p0.heading));
+    assert.ok(Math.abs(turn) <= rate, `frame ${i}: turned ${turn.toFixed(3)} rad at once`);
+    if (!f.up || !(f.p1.Z < f.p0.Z)) continue;
+    // Heading π/2 faces the camera (ground Z falling): the body's direction against the move.
+    const along = Math.cos(f.p1.heading) * (f.p1.X - f.p0.X) - Math.sin(f.p1.heading) * (f.p1.Z - f.p0.Z);
+    assert.ok(along > 0, `frame ${i}: moves against where they face (heading ${f.p1.heading.toFixed(2)})`);
+  }
+  assert.ok(move.some((f) => Math.sin(f.p1.heading) > 0.5), "turned up the beach on the way");
+  const last = frames[frames.length - 1].p1;
+  assert.ok(Math.cos(last.heading) > 0.995, `back along the shore after the move (heading ${last.heading.toFixed(2)})`);
+});
+
+test("C3: a dog on the leash steps up with its owner, walking, and the leash keeps its length", () => {
+  const { FM, pet, frames } = swashRun("leash");
+  assert.ok(pet, "a dog on the leash");
+  let moving = 0;
+  for (const [i, f] of frames.entries()) {
+    assert.ok(f.rope <= FM.life.LEASH_M + 1e-6, `frame ${i}: the leash stretched to ${f.rope.toFixed(3)} m`);
+    const moved = Math.hypot(f.d1.X - f.d0.X, f.d1.Z - f.d0.Z);
+    if (moved < 1e-6) continue;
+    moving++;
+    assert.ok(advanced(f.d0.phase, f.d1.phase) > 0, `frame ${i}: the dog moved ${moved.toFixed(3)} m without a step`);
+  }
+  assert.ok(moving > 30, `frames the dog moved: ${moving}`);
+  const dry = FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z;
+  const end = frames[frames.length - 1].d1;
+  assert.ok(end.Z <= dry + 0.25, `the dog stepped up the beach too (${(end.Z - dry).toFixed(2)} m seaward of the dry row)`);
+});
+
+test("someone in a chair whom the swash reaches gets up before stepping away", () => {
+  const { FM, life, dog, env } = emptyBeach(52);
+  env.waves = 0;
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: 0, sit: 1, sitAt: x, sitUntil: Infinity, greet: null });
+  let t = FRAME;
+  for (; t < 1000; t += FRAME) life.update(1 / 30, t, env, dog);
+  env.waves = 1;
+  for (let i = 0; i < 30 * 6; i++, t += FRAME) {
+    const before = FM.space.toGround(p.x, p.y);
+    life.update(1 / 30, t, env, dog);
+    const g = FM.space.toGround(p.x, p.y);
+    const sit = p.sit;
+    if (sit >= 0.5) assert.ok(Math.hypot(g.X - before.X, g.Z - before.Z) < 1e-9, `frame ${i}: moved while seated (sit ${sit.toFixed(2)})`);
+  }
+  assert.ok(p.sit < 0.1, `got up (sit ${p.sit.toFixed(2)})`);
+  assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
 });

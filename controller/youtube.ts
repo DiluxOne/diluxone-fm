@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
-import { BOT_NAME, type ChatMessage, type ChatSink, type ChatSource } from "./chat.ts";
+import { BOT_NAME, REPLY_MAX, type ChatMessage, type ChatSink, type ChatSource, hasBotPrefix, withBotPrefix } from "./chat.ts";
 import { REPLIES_PER_DAY } from "./reply.ts";
 
 export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 } as const;
@@ -25,7 +25,6 @@ const API_BASE = "https://www.googleapis.com/youtube/v3";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GRPC_TARGET = "youtube.googleapis.com:443";
 const PROTO = path.join(import.meta.dirname, "stream_list.proto");
-const REPLY_MAX = 200;
 const DAY_MS = 86_400_000;
 const CACHE_MAX_MS = 30 * DAY_MS;
 
@@ -132,7 +131,7 @@ export class QuotaBudget {
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
+export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -152,6 +151,50 @@ function streamClient(target: string, insecure: boolean): any {
     streamService = (grpc.loadPackageDefinition(definition) as any).youtube.api.v3.V3DataLiveChatMessageService;
   }
   return new streamService(target, insecure ? grpc.credentials.createInsecure() : grpc.credentials.createSsl());
+}
+
+// The options over their defaults. An option whose value is `undefined` (an unset override) keeps its default,
+// never replaces it: the real install has no FM_YOUTUBE_* overrides (issue #337).
+export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions {
+  const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as YouTubeOptions;
+  const reserve = given.replyReserve ?? REPLIES_PER_DAY;
+  return {
+    apiBase: API_BASE,
+    tokenUrl: TOKEN_URL,
+    transport: "stream",
+    grpcTarget: GRPC_TARGET,
+    grpcInsecure: false,
+    quotaPerDay: QUOTA_PER_DAY,
+    backoffMs: 2000,
+    maxBackoffMs: 300_000,
+    idlePollMs: 60_000,
+    idleMaxMs: 30 * 60_000,
+    streamRetryMs: 30 * 60_000,
+    pageSize: 500,
+    now: Date.now,
+    log: (line: string) => console.log(line),
+    ...given,
+    cacheFile: given.cacheFile ?? null,
+    replyReserve: typeof reserve === "function" ? reserve : () => reserve,
+  } as ResolvedOptions;
+}
+
+// The client's options from the service environment: the three credentials (null unless all are set) and only
+// the overrides that are set (non-empty), so an unset FM_YOUTUBE_* never reaches the client as `undefined`.
+export function youTubeOptionsFromEnv(env: Record<string, string | undefined>): YouTubeOptions | null {
+  if (!env.YT_CLIENT_ID || !env.YT_CLIENT_SECRET || !env.YT_REFRESH_TOKEN) return null;
+  const options: YouTubeOptions = {
+    clientId: env.YT_CLIENT_ID,
+    clientSecret: env.YT_CLIENT_SECRET,
+    refreshToken: env.YT_REFRESH_TOKEN,
+    transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
+    grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
+  };
+  if (env.FM_YOUTUBE_API_BASE) options.apiBase = env.FM_YOUTUBE_API_BASE;
+  if (env.FM_YOUTUBE_TOKEN_URL) options.tokenUrl = env.FM_YOUTUBE_TOKEN_URL;
+  if (env.FM_YOUTUBE_GRPC_TARGET) options.grpcTarget = env.FM_YOUTUBE_GRPC_TARGET;
+  if (env.YT_QUOTA_PER_DAY) options.quotaPerDay = Number(env.YT_QUOTA_PER_DAY);
+  return options;
 }
 
 // Message types that carry something a viewer wrote (REST camelCase, gRPC enum names).
@@ -182,26 +225,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   constructor(options: YouTubeOptions) {
     super();
-    const reserve = options.replyReserve ?? REPLIES_PER_DAY;
-    this.#o = {
-      apiBase: API_BASE,
-      tokenUrl: TOKEN_URL,
-      transport: "stream",
-      grpcTarget: GRPC_TARGET,
-      grpcInsecure: false,
-      quotaPerDay: QUOTA_PER_DAY,
-      backoffMs: 2000,
-      maxBackoffMs: 300_000,
-      idlePollMs: 60_000,
-      idleMaxMs: 30 * 60_000,
-      streamRetryMs: 30 * 60_000,
-      pageSize: 500,
-      now: Date.now,
-      log: (line: string) => console.log(line),
-      ...options,
-      cacheFile: options.cacheFile ?? null,
-      replyReserve: typeof reserve === "function" ? reserve : () => reserve,
-    } as ResolvedOptions;
+    this.#o = resolveYouTubeOptions(options);
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
     this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0 };
   }
@@ -229,7 +253,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   // One reply per round (the controller's limiter caps the day). Skipped, never queued, when there is no live
   // chat or no quota left for it.
   async send(text: string): Promise<void> {
-    const message = text.slice(0, REPLY_MAX);
+    const message = withBotPrefix(text, REPLY_MAX);
     if (!this.#chat) return this.#o.log("youtube: reply skipped, no live chat");
     if (this.#quota.remaining() < COSTS.insert) return this.#o.log("youtube: reply skipped, no quota left today");
     const chat = this.#chat;
@@ -464,15 +488,18 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #deliver(item: any, chat: { botChannel: string }) {
     const s = item?.snippet || {};
     const author = item?.authorDetails || {};
-    if (author.channelId && author.channelId === chat.botChannel) return; // its own replies
     if (!TEXT_TYPES.has(s.type)) return;
     const text = s.textMessageDetails?.messageText ?? s.superChatDetails?.userComment ?? s.displayMessage;
     if (typeof text !== "string" || !text.trim()) return;
+    // The radio's own channel: a line with the prefix is the bot's echo and is dropped; one without is the owner
+    // typing, listed in the control center but never passed on, so it never votes, reaches the brain or the screen.
+    const own = Boolean(author.channelId) && author.channelId === chat.botChannel;
+    if (own && hasBotPrefix(text)) return;
     const at = Date.parse(s.publishedAt) || this.#o.now();
     const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
     this.emit("message", message);
-    this.#onMessage?.(message);
+    if (!own) this.#onMessage?.(message);
   }
 
   async #accessToken(force = false): Promise<string> {

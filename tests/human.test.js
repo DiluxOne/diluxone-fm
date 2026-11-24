@@ -327,3 +327,87 @@ test("on leaving, the chair is folded, picked up and carried, and only then do t
   assert.equal(last.inHand, true);
   assert.equal(last.open, 0);
 });
+
+// Issue #311: a greeting is a short gesture (1–3 s), never a long waving.
+test("a greeting gesture lasts at most 3 s and then stops", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  assert.equal(typeof FM.human.gestureAt, "function", "FM.human.gestureAt says where a gesture is");
+  const rnd = seeded(11);
+  for (let i = 0; i < 200; i++) {
+    const now = i * 7.3;
+    const g = FM.human.greeting(rnd, now);
+    assert.ok(g.start >= now && g.start <= now + 0.6, `start ${g.start - now}`);
+    assert.ok(g.duration >= 1 && g.duration <= 3, `duration ${g.duration}`);
+    assert.equal(FM.human.gestureAt(g, g.start - 0.01).amount, 0, "nothing before it starts");
+    assert.ok(FM.human.gestureAt(g, g.start + g.duration / 2).amount > 0.9, "held in the middle");
+    assert.equal(FM.human.gestureAt(g, g.start + g.duration + 1e-6).amount, 0, "over at its end");
+    assert.equal(FM.human.gestureAt(g, g.start + g.duration + 5).amount, 0, "still over later");
+  }
+});
+
+test("a seated person waving at her raises the hand for at most 3 s", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const p = person(FM);
+  let run = 0;
+  let longest = 0;
+  let waves = 0;
+  const dt = 1 / 30;
+  for (let i = 0; i < 30 * 900; i++) {
+    const o = { heading: 0.4, sit: 1, prop: "chair", time: i * dt, dogNear: true };
+    if (i % 3 === 0) p.draw(fakeContext(), o);
+    const right = p.arms(o).find((c) => c.side === 1);
+    const up = p.activity === "wave" && right.W[2] > right.S[2];
+    if (p.activity === "wave") waves++;
+    run = up ? run + dt : 0;
+    longest = Math.max(longest, run);
+  }
+  assert.ok(waves > 0, "she waved at some point");
+  assert.ok(longest <= 3, `hand up waving for ${longest.toFixed(1)} s`);
+});
+
+test("two greetings from the same stream never wave in sync", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  const rnd = seeded(7);
+  for (let i = 0; i < 50; i++) {
+    const a = FM.human.greeting(rnd, 10);
+    const b = FM.human.greeting(rnd, 10);
+    assert.notEqual(a.phase, b.phase, "same phase");
+    assert.notEqual(a.speed, b.speed, "same speed");
+    const at = 10.6 + 0.5;
+    assert.notEqual(FM.human.gestureAt(a, at).swing, FM.human.gestureAt(b, at).swing, "same swing at the same instant");
+  }
+});
+
+test("greetings vary: a wave, a raised hand or a nod, each drawn differently", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.greeting, "function", "FM.human.greeting makes a gesture plan");
+  const rnd = seeded(21);
+  const kinds = new Map();
+  for (let i = 0; i < 200; i++) {
+    const g = FM.human.greeting(rnd, i * 5);
+    kinds.set(g.kind, (kinds.get(g.kind) || 0) + 1);
+  }
+  assert.ok(kinds.size > 1, "more than one kind of gesture");
+  for (const k of ["wave", "raise", "nod"]) assert.ok(kinds.get(k) > 0, `never a ${k}`);
+  assert.ok(kinds.get("wave") > kinds.get("raise") && kinds.get("raise") > kinds.get("nod"), JSON.stringify([...kinds]));
+  // A raised hand is held still; a wave swings; a nod leaves the arm down.
+  const p = person(FM);
+  const hand = (kind, time) => {
+    const gesture = { kind, start: 0, duration: 3, speed: 9, phase: 0 };
+    return p.arms({ heading: 0.4, wave: 1, gesture, time }).find((c) => c.side === 1);
+  };
+  const spread = (kind) => {
+    const ys = [0.6, 0.8, 1, 1.2, 1.4].map((time) => hand(kind, time).W[1]);
+    return Math.max(...ys) - Math.min(...ys);
+  };
+  assert.ok(spread("wave") > 0.02 * p.look.H, "a wave swings");
+  assert.ok(spread("raise") < 1e-9, "a raised hand holds still");
+  assert.ok(hand("raise", 1).W[2] > hand("raise", 1).S[2], "a raised hand is up");
+  assert.ok(hand("nod", 1).W[2] < hand("nod", 1).S[2], "a nod leaves the arm down");
+});

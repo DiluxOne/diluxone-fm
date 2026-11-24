@@ -4,6 +4,37 @@ import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
 export const BOT_NAME = "DiluxOne FM (IA)";
+// Every reply the bot posts starts with this: YouTube shows the streaming channel's name on the bot's lines, which
+// may be a person's, so the prefix is what tells viewers the AI wrote it.
+export const BOT_PREFIX = `🤖 ${BOT_NAME}: `;
+// YouTube's limit for a chat message, in characters (counted here in code points, the emoji being one).
+export const REPLY_MAX = 200;
+
+export function hasBotPrefix(text: string): boolean {
+  return text.startsWith(BOT_PREFIX);
+}
+
+export function stripBotPrefix(text: string): string {
+  return hasBotPrefix(text) ? text.slice(BOT_PREFIX.length) : text;
+}
+
+// The prefix plus the text, shortened so the whole message is at most `max` code points: cut at the last whitespace
+// that fits, never mid-word, unless a single word is longer than the room left. Never prefixed twice.
+export function withBotPrefix(text: string, max = REPLY_MAX): string {
+  const room = max - [...BOT_PREFIX].length;
+  const body = [...stripBotPrefix(text).trim()];
+  if (body.length <= room) return BOT_PREFIX + body.join("");
+  // A whitespace at index `room` means the first `room` code points end on a whole word.
+  let cut = -1;
+  for (let i = room; i > 0; i--) {
+    if (/\s/u.test(body[i])) {
+      cut = i;
+      break;
+    }
+  }
+  const kept = cut > 0 ? body.slice(0, cut).join("").trimEnd() : body.slice(0, room).join("");
+  return BOT_PREFIX + kept;
+}
 // The simulator's channel for the bot: a viewer's emulated one is `sim-` plus their name, so a viewer called "bot"
 // never gets this one.
 export const SIM_BOT_CHANNEL = "sim:bot";
@@ -86,6 +117,6 @@ export class SimulatedChat extends EventEmitter implements ChatSource, ChatSink 
   readonly botChannel = SIM_BOT_CHANNEL;
 
   send(text: string): void {
-    this.emit("reply", { id: `bot-${++this.#next}`, author: BOT_NAME, channel: SIM_BOT_CHANNEL, text, at: Date.now() });
+    this.emit("reply", { id: `bot-${++this.#next}`, author: BOT_NAME, channel: SIM_BOT_CHANNEL, text: withBotPrefix(text), at: Date.now() });
   }
 }

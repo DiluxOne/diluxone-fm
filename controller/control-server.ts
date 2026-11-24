@@ -13,7 +13,7 @@ import path from "node:path";
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
-import type { ChatMessage } from "./chat.ts";
+import { type ChatMessage, hasBotPrefix } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
@@ -98,9 +98,11 @@ export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Recor
   });
 }
 
-// The control center's chat column marks the bot's lines by channel, never by name.
-export function markBot(m: ChatMessage, botChannel: string | undefined): ChatMessage & { bot?: boolean } {
-  return botChannel && m.channel === botChannel ? { ...m, bot: true } : m;
+// The control center's chat column marks the bot's lines by channel and prefix together, never by name: a line
+// from the radio's channel with the prefix is the bot's, one without it is the owner typing.
+export function markBot(m: ChatMessage, botChannel: string | undefined): ChatMessage & { bot?: boolean; owner?: boolean } {
+  if (!botChannel || m.channel !== botChannel) return m;
+  return hasBotPrefix(m.text) ? { ...m, bot: true } : { ...m, owner: true };
 }
 
 // What changed in the moderation lists, for the security events.
@@ -184,7 +186,7 @@ export function startControlServer(o: ControlServerOptions) {
     ...(o.extraState?.() || {}),
   });
 
-  // A line is the bot's only when it comes from the radio's own channel: a viewer named "DiluxOne FM (IA)" is a viewer.
+  // A line is the bot's only when it comes from the radio's own channel with the prefix: a viewer named "DiluxOne FM (IA)" is a viewer.
   const chatLine = (m: ChatMessage) => {
     const line = markBot(m, o.chat?.botChannel);
     keep(history, line, HISTORY);

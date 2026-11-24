@@ -1,7 +1,7 @@
 // The bot writes at most once per round (the round runner calls this once) and 300 times per Argentina
 // day by default: 300 liveChatMessages.insert calls are 6,000 YouTube quota units (docs/SPEC.md 4.4).
 // It never posts nearly the same reply twice within an hour: repeated messages are spam in YouTube's chat.
-import type { ChatSink } from "./chat.ts";
+import { type ChatSink, stripBotPrefix } from "./chat.ts";
 
 export const REPLIES_PER_DAY = 300;
 export const REPEAT_WINDOW_MS = 60 * 60_000;
@@ -19,9 +19,10 @@ export function replyWords(text: string): string[] {
     .filter(Boolean);
 }
 
+// Compared without the bot's prefix: its words are in every posted reply and would make any two look alike.
 export function nearlySame(a: string, b: string): boolean {
-  const x = replyWords(a);
-  const y = replyWords(b);
+  const x = replyWords(stripBotPrefix(a));
+  const y = replyWords(stripBotPrefix(b));
   if (x.join(" ") === y.join(" ")) return true;
   const sx = new Set(x);
   const sy = new Set(y);
