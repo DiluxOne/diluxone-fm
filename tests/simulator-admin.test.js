@@ -606,6 +606,40 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+// The music on air (#347): from health.music, the kiosk's state and the last recovery, each with its time.
+test("C3: Inicio says whether the music is playing or silent since when, and the last recovery with its time", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
+  const health = (music) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, music });
+  const playing = await open({ state: { health: health({ state: "playing", since: NOW - 600_000, lastRecovery: null }) } });
+  await playing.show("inicio");
+  assert.ok(card(playing), "no music card");
+  assert.match(card(playing).textContent, /Sonando/);
+  assert.match(card(playing).textContent, /Sin recuperaciones/);
+  assert.ok(card(playing).querySelector(".badge.ok"));
+  const silentSince = NOW - 120_000;
+  const recoveredAt = NOW - 60_000;
+  const silent = await open({ state: { health: health({ state: "silent", since: silentSince, lastRecovery: { stage: "restart", at: recoveredAt } }) } });
+  await silent.show("inicio");
+  assert.ok(card(silent).textContent.includes(`En silencio desde ${hhmm(silentSince)}`), card(silent).textContent);
+  assert.ok(card(silent).textContent.includes(`Última recuperación: ${hhmm(recoveredAt)} · reinicio del motor`), card(silent).textContent);
+  assert.ok(card(silent).querySelector(".badge.danger"));
+  for (const [stage, label] of [["reload", "recarga de la página"], ["browser", "reinicio del navegador"], ["replay", "tema nuevo"]]) {
+    const p = await open({ state: { health: health({ state: "playing", since: NOW, lastRecovery: { stage, at: recoveredAt } }) } });
+    await p.show("inicio");
+    assert.ok(card(p).textContent.includes(`Última recuperación: ${hhmm(recoveredAt)} · ${label}`), card(p).textContent);
+  }
+  for (const music of [{ state: "unknown", since: null, lastRecovery: null }, undefined]) {
+    const p = await open({ state: { health: health(music) } });
+    await p.show("inicio");
+    assert.match(card(p).textContent, /Sin datos/);
+  }
+  // A new state from the controller redraws it.
+  silent.app.state.health = health({ state: "playing", since: NOW, lastRecovery: { stage: "restart", at: recoveredAt } });
+  silent.handlers.state();
+  assert.match(card(silent).textContent, /Sonando/);
+});
+
 test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
   const until = NOW + 3600_000;
   const p = await open({ state: { localDoor: { until } } });

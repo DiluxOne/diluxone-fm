@@ -194,8 +194,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
     connected: () => socket.clients() > 0,
   });
   let musicTimer: unknown = null;
-  const checkMusic = () => {
+  let musicSeen = JSON.stringify(musicHealth.status());
+  // Checks the kiosk's music, and tells the control center when what Inicio shows changed.
+  const checkMusicNow = () => {
     musicHealth.check();
+    const now = JSON.stringify(musicHealth.status());
+    if (now !== musicSeen) {
+      musicSeen = now;
+      events.emit("music", musicHealth.status());
+    }
+  };
+  const checkMusic = () => {
+    checkMusicNow();
     if (!closed) musicTimer = clock.setTimeout(checkMusic, MUSIC_CHECK_MS);
   };
   const socket = await startSceneSocket(
@@ -219,7 +229,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (report) => {
       if (report.type === "music_state") {
         musicHealth.report(report);
-        musicHealth.check();
+        checkMusicNow();
         return;
       }
       if (mode !== "development") return;

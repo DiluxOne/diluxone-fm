@@ -168,6 +168,8 @@ test("in production the controller hears the kiosk, records its recoveries and r
   const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, browserRestartFile: trigger });
   try {
     assert.equal(controller.mode, "production");
+    const changes: any[] = [];
+    controller.on("music", (m: any) => changes.push(m.state));
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     sockets.add(ws);
     await new Promise((r) => ws.once("open", r));
@@ -176,6 +178,7 @@ test("in production the controller hears the kiosk, records its recoveries and r
     await settle();
     assert.deepEqual(controller.musicHealth(), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 } });
     assert.deepEqual(recorded.map((e) => e.type), ["music_recovery"]);
+    assert.deepEqual(changes, ["silent"], "Inicio hears the change once");
     // 90 s later, still silent: the browser restart is asked for through the file.
     for (let i = 0; i < 20; i++) {
       now += 5000;

@@ -34,6 +34,15 @@
     a.append(card);
     return a;
   }
+  // The music on air (the kiosk's watchdog, controller/music-health.ts): playing, or silent since when, and the
+  // last recovery with its time.
+  const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", browser: "reinicio del navegador" };
+  function musicCard(m) {
+    const last = m && m.lastRecovery ? `Última recuperación: ${ui.clockTime(m.lastRecovery.at)} · ${RECOVERY_LABELS[m.lastRecovery.stage] || m.lastRecovery.stage}.` : "Sin recuperaciones.";
+    if (!m || m.state === "unknown") return healthCard("Música", "Sin datos", `La escena del stream todavía no informó su música. ${last}`, "warn", "#/monitor");
+    if (m.state === "silent") return healthCard("Música", `En silencio desde ${ui.clockTime(m.since)}`, last, "danger", "#/seguridad");
+    return healthCard("Música", "Sonando", last, "ok", "#/monitor");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -45,6 +54,7 @@
     if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Sacá FM_ALLOW_LOCAL_UNTIL cuando termines.", "danger", "#/seguridad"));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
+    cards.push(musicCard(h.music));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     const b = s.brain;
