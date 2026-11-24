@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BlockTally, Throttle, voteMessage, VOTE_FIELDS } from "../controller/block.ts";
-import { readAsk } from "../controller/decide.ts";
+import { decide, readAsk, type Count, type State } from "../controller/decide.ts";
 import { summarize } from "../controller/audience.ts";
 import { RoundRunner } from "../controller/round.ts";
 import type { BrainResult } from "../controller/brain.ts";
@@ -550,6 +550,20 @@ test("vote: a tie between two styles keeps the one on air, else clásica (C4)", 
   for (const a of ["@c", "@d"]) runner.receive(msg(a, "chicha"));
   runner.closeBlock();
   assert.equal(runner.startBlock(), null); // santafesina stays
+});
+
+test("vote: while the music holds, another style of the genre on air needs twice that style's votes, not the genre's total (C4)", () => {
+  const count = (value: string, votes: number): Count => ({ value, votes, text: value, authors: [] });
+  const state: State = { round: 1, now: 60_000, lastMusicChangeAt: 0, screen: "", music: { genre: "cumbia", style: "villera", vibe: "chill", bpm: 96 }, scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" } };
+  // pop 5 against villera 4: the genre adds up to 9, but pop alone never reached twice villera.
+  const close = decide({ "music.genre": [count("cumbia/pop", 5), count("cumbia/villera", 4)] }, state, "music");
+  assert.deepEqual([close.decision.music.style, close.held.map((h) => [h.asked, h.votes])], ["villera", [["cumbia/pop", 5]]]);
+  // pop 8 against villera 4: twice its votes and two thirds of the genre's, so it switches.
+  const clear = decide({ "music.genre": [count("cumbia/pop", 8), count("cumbia/villera", 4)] }, state, "music");
+  assert.deepEqual([clear.decision.music.style, clear.held], ["pop", []]);
+  // Once the hold is over, a plain majority is enough.
+  const free = decide({ "music.genre": [count("cumbia/pop", 5), count("cumbia/villera", 3)] }, { ...state, now: 3_600_000 }, "music");
+  assert.equal(free.decision.music.style, "pop");
 });
 
 test("pass: the brain's style joins the count under its genre; a style its genre lacks is the genre alone (C5)", async () => {

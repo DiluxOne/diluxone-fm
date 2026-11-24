@@ -290,7 +290,7 @@ test("C4: the composer's input carries the best-rated sheets as references and t
   const inputs: any[] = [];
   const composer = createComposer({
     settings: () => MUSIC_DEFAULTS,
-    ratings: (genre, vibe) => storage.ratedSheets(genre, vibe),
+    ratings: (genre, vibe, style) => storage.ratedSheets(genre, vibe, style),
     brain: async (input: any): Promise<BrainResult> => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5, usage }),
   });
   await composer.compose(context);
@@ -315,6 +315,33 @@ test("C4: the composer's input carries the best-rated sheets as references and t
   const kept = await composer.compose(context);
   assert.equal(kept.brief!.references, undefined);
   assert.equal(kept.brief!.avoid, undefined);
+});
+
+test("C4: a style learns only from its own rated tracks: a villera 5 is no reference for clásica, a clásica 1 no avoid for villera", async () => {
+  const storage = Storage.open(":memory:");
+  const at = Date.parse("2026-10-25T10:00:00-03:00");
+  const keep = (style: string | undefined, seed: number, rating: number) => {
+    const s = sheet.generate({ genre: "cumbia", ...(style && { style }), vibe: "upbeat", bpm: 96, minutes: 3, seed });
+    storage.rateTrack(storage.recordTrack({ at: at + seed * 1000, number: seed, sheet: s, bpm: 96, source: "claude" }), rating, at);
+    return s;
+  };
+  const villera = keep("villera", 1, 5);
+  const clasica = keep(undefined, 2, 1);
+  const clasicaToo = keep("clasica", 3, 4); // the genre's first style, named or not, is the same
+  const inputs: any[] = [];
+  const composer = createComposer({
+    settings: () => MUSIC_DEFAULTS,
+    ratings: (genre, vibe, style) => storage.ratedSheets(genre, vibe, style),
+    brain: async (input: any): Promise<BrainResult> => (inputs.push(input), { ok: true, decision: good(input), durationMs: 5, usage }),
+  });
+  await composer.compose({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 96 });
+  assert.deepEqual([inputs[0].references.map((r: any) => r.title), inputs[0].avoid], [[sheet.summary(villera).title], undefined]);
+  await composer.compose({ genre: "cumbia", vibe: "upbeat", bpm: 96 });
+  assert.deepEqual(inputs[1].references.map((r: any) => r.title), [sheet.summary(clasicaToo).title]);
+  assert.equal(inputs[1].avoid.length, 1);
+  assert.deepEqual(inputs[1].avoid[0].progression, sheet.summary(clasica).progression);
+  // Another style learns nothing from them.
+  assert.equal(storage.ratedSheets("cumbia", "upbeat", "pop").best.length, 0);
 });
 
 test("C4: the generator gets the same lists when it writes the sheet, and a failing record changes nothing", async () => {

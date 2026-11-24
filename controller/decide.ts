@@ -193,8 +193,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
       // Against the music on air: its genre's votes, or for another style of the same genre, that style's.
       const sameGenre = styled && splitGenre(first.value).genre === s.music.genre;
       const keep = (sameGenre ? styled.find((c) => c.value === current(field, s)) : list.find((c) => c.value === (styled ? s.music.genre : current(field, s))))?.votes || 0;
-      if (first.votes < HOLD_SHARE * all || first.votes < HOLD_RATIO * Math.max(1, keep)) {
-        held.push({ field, current: current(field, s), asked: first.value, votes: first.votes });
+      // A style is weighed by its own votes, as a share of its genre's: `first.votes` is the whole genre's total,
+      // the style on air included.
+      const asked = sameGenre ? styled.find((c) => c.value === first.value)?.votes || 0 : first.votes;
+      if (asked < HOLD_SHARE * (sameGenre ? first.votes : all) || asked < HOLD_RATIO * Math.max(1, keep)) {
+        held.push({ field, current: current(field, s), asked: first.value, votes: asked });
         continue;
       }
     }
