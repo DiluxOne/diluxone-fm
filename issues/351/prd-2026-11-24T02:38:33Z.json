@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 351,
+  "prd_sha256": "73e14260b8735314f055fef990a866281ee49b23bfed2eb377d7ac31722c769b",
+  "prd": "### Problem\n\nThe creative controls that tune the composer exist only in the development Laboratorio (\"the dev center's M\u00fasica tab tunes them\", `controller/control.ts`, `MUSIC_DEFAULTS`), so production always composes with fixed defaults and with Haiku (`controller/music-settings.ts:26`). Dilo wants to raise the music's quality from the admin and compare models by ear with the Sala de escucha ratings, without a code change.\n\n### Scope\n\n- `controller/music-settings.ts`, `controller/settings.ts` (a `music` section with its validation and defaults), `controller/control.ts` (production reads it instead of `MUSIC_DEFAULTS`), the settings route (guard and audit), `simulator/admin.js` and `simulator/index.html`.\n- `controller/pricing.ts` if the Sonnet price is needed for the cost per track.\n- Tests in `tests/` for the settings validation, the audit, and that production composes with the saved model and controls.\n\n### Out of scope\n\n- Manual music or Estelita choice in production (emulation stays development only).\n\n### Acceptance criteria\n\n- C1: Given Administraci\u00f3n in production, when an admin changes creativity, repetition, complexity or the composer model and saves, then the next composed track uses them and the change is audited with who made it.\n- C2: Given an invalid value, when it is saved, then the settings route refuses it and nothing changes.\n- C3: Given Inicio, when tracks are composed, then it shows the composer model and the average cost per track today.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-24T02:38:33Z",
+  "policy": "DiluxOne/.github@7fde4533f38b"
+}
