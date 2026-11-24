@@ -47,11 +47,13 @@ function publicWsOrigin(value) {
 const PUBLIC_WS = process.env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(process.env.FM_SCENE_PUBLIC_WS) : null;
 
 // Sent on every answer: the scene runs from its own origin only. Tone.js
-// loads its AudioWorklet from a blob: URL, and the control center reaches
+// builds its AudioWorklets (the pluck voices' comb filter) as blob: URLs that
+// standardized-audio-context fetches before loading, hence blob: in both
+// script-src and connect-src, and the control center reaches
 // the scene's WebSocket on 127.0.0.1 or localhost (and, on the home target,
 // at its one public wss:// origin).
 const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'self'; script-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*${PUBLIC_WS ? ` ${PUBLIC_WS}` : ""}; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'`,
+  "content-security-policy": `default-src 'self'; script-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*${PUBLIC_WS ? ` ${PUBLIC_WS}` : ""}; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'`,
   "x-content-type-options": "nosniff",
 };
 

@@ -19,8 +19,8 @@ import { startControlServer } from "./control-server.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
-import { MUSIC_DEFAULTS } from "./music-settings.ts";
-import { SettingsStore } from "./settings.ts";
+import { musicFromSettings } from "./music-settings.ts";
+import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
@@ -49,6 +49,15 @@ try {
   process.exit(1);
 }
 
+// Where it runs (FM_TARGET, from provision.sh --home's drop-in): the home target starts with zero infra rates.
+let target: Target;
+try {
+  target = targetFromEnv(process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+
 const HOST = "127.0.0.1";
 const ROOT = path.join(import.meta.dirname, "..");
 const env = process.env;
@@ -71,7 +80,7 @@ const brain = createConfiguredBrain({
   mode,
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), log: console.log });
+const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
 // Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
@@ -86,8 +95,8 @@ const chat = youTubeOptions
       replyReserve: () => settings.get().rounds.repliesPerDay,
     })
   : new PendingYouTubeChat();
-// Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
-const musicSettings = () => MUSIC_DEFAULTS;
+// Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
+const musicSettings = () => musicFromSettings(settings.get().music);
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
 // The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;

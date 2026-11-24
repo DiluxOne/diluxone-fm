@@ -580,6 +580,25 @@ test("Costos: API billing, budget thresholds, no hours, and a failed read", asyn
   assert.match(bad.text("costs-note"), /No se pudo cargar: c/);
 });
 
+test("Costos: under 1 hour on air the cost per hour is a dash with a note, never a US$ figure (C3)", async () => {
+  const card = (p) => [...p.$("costs-cards").children].find((c) => /Costo por hora al aire/.test(c.textContent)).textContent;
+  const note = "Menos de 1 hora al aire en el período: todavía no hay un promedio";
+  // The report says so (null), and an older report without the field falls back to the same rule.
+  for (const report of [costs({ days: [cday(today(), { hours_on_air: 0.5 })], hours_on_air: 0.5, min_hours_for_rate: 1, cost_per_hour_usd: null }), costs({ days: [cday(today(), { hours_on_air: 0.5 })] })]) {
+    const p = await open({ routes: { "GET /api/costs": report } });
+    await p.show("costos");
+    const text = card(p);
+    assert.match(text, /—/);
+    assert.match(text, new RegExp(note));
+    assert.doesNotMatch(text, /US\$/);
+  }
+  // From 1 hour, the report's figure and the hours.
+  const p = await open({ routes: { "GET /api/costs": costs({ hours_on_air: 12, min_hours_for_rate: 1, cost_per_hour_usd: 0.25 }) } });
+  await p.show("costos");
+  assert.match(card(p), /US\$ 0,25/);
+  assert.match(card(p), /12 horas al aire en el período/);
+});
+
 test("Inicio: the health cards, the preview toggle and the live updates", async () => {
   const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
   await p.show("inicio");
@@ -604,6 +623,40 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   p.app.state.health = null;
   for (const e of ["usage", "state", "settings", "brain", "block"]) p.handlers[e]();
   assert.match(p.text("home-cards"), /Sin escena/);
+});
+
+test("C3: Inicio shows the composer model and the average cost per track today, or — with no track", async () => {
+  const music = { creativity: 0.7, repetition: 0.4, complexity: 0.6, model: "sonnet" };
+  const today = { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 };
+  const card = (q) => [...q.$("home-cards").children].find((c) => c.textContent.includes("Música hoy"));
+  const p = await open({ state: { settings: { ...settings(), music }, usage: { today, composerToday: { tracks: 3, costUsd: 0.03 } } } });
+  await p.show("inicio");
+  assert.ok(card(p), "no music card");
+  assert.match(card(p).textContent, /Sonnet/);
+  assert.match(card(p).textContent, /US\$ 0,01 por tema/);
+  assert.match(card(p).textContent, /3 temas compuestos hoy/);
+  for (const composerToday of [{ tracks: 0, costUsd: 0 }, undefined]) {
+    const q = await open({ state: { settings: { ...settings(), music: { ...music, model: "haiku" } }, usage: { today, composerToday } } });
+    await q.show("inicio");
+    assert.match(card(q).textContent, /Haiku/);
+    assert.match(card(q).textContent, /—/);
+    assert.doesNotMatch(card(q).textContent, /US\$/);
+  }
+});
+
+test("Claude: the Música card saves the creative controls and the composer model through /api/settings", async () => {
+  const music = { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" };
+  const p = await open({ state: { settings: { ...settings(), music } }, routes: { "POST /api/settings": ok() } });
+  await p.show("claude");
+  assert.equal(p.$("admin-music-creativity").value, "0.55");
+  assert.equal(p.$("admin-music-model").value, "haiku");
+  p.$("admin-music-creativity").value = "0.8";
+  p.$("admin-music-repetition").value = "0.3";
+  p.$("admin-music-complexity").value = "0.9";
+  p.$("admin-music-model").value = "sonnet";
+  p.click(p.$("admin-music-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet" } });
 });
 
 // The music on air (#347): from health.music, the kiosk's state and the last recovery, each with its time.

@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import { namesProfile, styleFor, type Style } from "./artists.ts";
-import { createConfiguredBrain, type Brain, type BrainResult } from "./brain.ts";
+import { createConfiguredBrain, type Brain, type BrainResult, type ConfiguredBrainOptions } from "./brain.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
 import type { MusicSettings } from "./music-settings.ts";
@@ -184,6 +184,7 @@ export function claudeComposer(
   engine: () => EngineSettings = () => ENGINE_DEFAULTS,
   mode: Mode = "development",
   ratings?: Ratings,
+  brainOptions: Pick<ConfiguredBrainOptions, "env" | "make"> = {}, // tests replace the engines and the credentials
 ): Composer {
   const brains = new Map<number, Brain>();
   return createComposer({
@@ -199,6 +200,7 @@ export function claudeComposer(
             schemaFile: path.join(root, "schema/track.schema.json"),
             mode,
             timeoutMs: timeout * 1000,
+            ...brainOptions,
             config: () => {
               const e = engine();
               return { engine: e.engine, billing: e.billing, model: settings().model, effort: e.composerEffort, thinking: e.thinking };

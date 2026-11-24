@@ -34,6 +34,7 @@
     a.append(card);
     return a;
   }
+  const MODEL_NAMES = { haiku: "Haiku", sonnet: "Sonnet" };
   // The music on air (the kiosk's watchdog, controller/music-health.ts): playing, or silent since when, and the
   // last recovery with its time.
   const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", browser: "reinicio del navegador" };
@@ -88,6 +89,14 @@
     if (t) {
       const read = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
       cards.push(healthCard("Consumo hoy", `${n(t.brainCalls)} rondas`, `${n(read)} tokens leídos · ${n(t.outputTokens)} escritos · equivale a ${usd(t.costUsd)}.`, "info", "#/costos"));
+    }
+    // The composer model and what a track cost today on average (today's composer calls).
+    const music = s.settings.music;
+    if (music) {
+      const c = s.usage && s.usage.composerToday;
+      const tracks = (c && c.tracks) || 0;
+      const detail = tracks ? `${usd(c.costUsd / tracks)} por tema en promedio · ${n(tracks)} ${tracks === 1 ? "tema compuesto" : "temas compuestos"} hoy.` : "— por tema: Claude no compuso temas hoy.";
+      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/claude"));
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
@@ -267,6 +276,18 @@
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
     renderBlocked(s.moderation);
+    renderMusic(s.music, first);
+  }
+  // Claude › Música: the creative controls and the composer model (settings.json's `music`).
+  const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
+  const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
+  function renderMusic(music, first) {
+    if (!music || (!first && $("admin-music-card").contains(document.activeElement))) return;
+    for (const key of MUSIC_SLIDERS) {
+      $(`admin-music-${key}`).value = String(music[key]);
+      showMusicValue(key);
+    }
+    $("admin-music-model").value = music.model;
   }
   // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
   const BLOCK_DAYS = 30;
@@ -395,6 +416,12 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
+    $("admin-music-save").addEventListener("click", async () => {
+      const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
+      const res = await api.settings({ music: { ...music, model: $("admin-music-model").value } });
+      if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
+    });
     setupAccount();
   }
 
@@ -985,6 +1012,15 @@
     if (detail) card.append(el("span", "muted", detail));
     return card;
   }
+  // The cost per hour on air: the report's figure, none under its minimum of hours (an older report without the
+  // field: the same rule here), so a few minutes on air never read as a large hourly cost.
+  function perHourCard(c, hours, total) {
+    const min = c.min_hours_for_rate ?? 1;
+    const perHour = "cost_per_hour_usd" in c ? c.cost_per_hour_usd : hours >= min ? total / hours : null;
+    if (perHour !== null && perHour !== undefined) return costCard("Costo por hora al aire", usd(perHour, 3), `${n(Math.round(hours))} horas al aire en el período`);
+    const note = hours > 0 ? `Menos de ${n(min)} hora${min === 1 ? "" : "s"} al aire en el período: todavía no hay un promedio` : "Sin horas al aire en el período";
+    return costCard("Costo por hora al aire", "—", note);
+  }
   async function loadCosts(range) {
     let month;
     try {
@@ -1013,7 +1049,7 @@
         : costCard("Avisos de límite", n(warnings), "Por API no hay límites del plan"),
       costCard("Infraestructura", usd(infra, 2), "VM, tráfico, disco e IP"),
       costCard("Mes hasta hoy", usd(c.month_to_date_usd, 2), `Proyección a fin de mes: ${usd(c.projected_month_usd, 2)}`),
-      costCard("Costo por hora al aire", hours ? usd(total / hours, 3) : "—", hours ? `${n(Math.round(hours))} horas al aire en el período` : "Sin horas al aire en el período"),
+      perHourCard(c, hours, total),
     );
     const b = c.budgets || {};
     const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);

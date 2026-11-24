@@ -6,6 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
+import { retryOnPortClash } from "./helpers/ports";
 
 export const ROOT = path.join(__dirname, "..");
 export const REAL_BRAIN = process.env.FM_E2E_REAL_BRAIN === "1";
@@ -38,11 +39,31 @@ async function freePorts(count: number): Promise<number[]> {
   return ports;
 }
 
-export type Stack = Awaited<ReturnType<typeof startStack>>;
+export type Stack = Awaited<ReturnType<typeof bootStack>>;
 
 // `seed` writes into the data directory before anything starts (what a radio that ran before left behind); `extraEnv`
 // adds to the control center's environment, from the stack's ports (e.g. the home target's public scene addresses).
+// Several workers start stacks at once: a start that lost one of its ports to another worker (EADDRINUSE in its
+// output) is retried once with fresh ports, after killing what it started.
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
+  try {
+    return await bootStack(mode, settings, seed, extraEnv);
+  } catch (err) {
+    if (!(err instanceof StartError) || !retryOnPortClash(err.logs)) throw err;
+    return bootStack(mode, settings, seed, extraEnv);
+  }
+}
+
+// A stack that did not come up: what it logged, to decide whether a retry can help.
+class StartError extends Error {
+  logs: string[];
+  constructor(message: string, logs: string[]) {
+    super(message);
+    this.logs = logs;
+  }
+}
+
+async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
   const free = await freePorts(5);
   const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
@@ -71,7 +92,8 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
   const started = (url: string) =>
     waitFor(url).catch((err: Error) => {
       for (const child of children) killGroup(child, "SIGKILL");
-      throw new Error(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`);
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      throw new StartError(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`, [...logs]);
     });
 
   const brainEnv: Record<string, string> = REAL_BRAIN
