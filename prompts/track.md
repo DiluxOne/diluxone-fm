@@ -14,11 +14,11 @@ You receive a JSON with:
 - "palette": the only instruments this genre can use for "comp", "lead" and "bass" (they belong to the style). Pick from it; anything else is replaced.
 - "rules": what makes this genre, from its preset. Stay inside them; vary inside them:
   - "meter", "real_tempo" and "swing": the feel. "engine_beat" is what one engine beat is (with "half", each bar of yours is two real bars and each sixteenth of yours is a real eighth). With "swing": "triplet" (chacarera, zamba: 6/8 + 3/4), one engine beat is a dotted quarter and each group of four sixteenths is three triplet eighths: the 1st, 2nd and 3rd sixteenth of a beat sound, the 4th never does, so no motif note starts on it (a bar of yours is two bars of 6/8).
-  - "grooves": the engine's groove variants (use their "id"). Vary them between sections; a walking bass comes with the groove.
+  - "grooves": the engine's groove variants (use their "id"), each with what every role plays in one bar of 16 steps: "percussion" (one grid per drum part), "bass" and "comp", and optional "variations" (other bass or comp bars the engine plays later in a 4-bar phrase). Drum letters: "x" accent, "o" normal, "." ghost, "-" rest. Bass: "R" the chord's root, "2"-"8" chord degrees, "a" a chromatic and "d" a diatonic approach to the next root, "N" the next chord's root played early, "~" hold, "-" rest. Comp: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~" hold, "-" rest. Vary the grooves between sections; a walking bass ("walk") comes with the groove. Write a lead and a harmony that fit these grids: leave room where the comp hits and answer the bass.
   - "defining": the drum parts that make the genre; every groove keeps them.
   - "modes": write in one of these (another only when creativity is above 0.7).
   - "progressions", "extensions" and "harmonic_rhythm": the genre's harmonic language. Use them as the base, reharmonize with complexity and creativity, and write your own chords.
-  - "melody": its range, rhythmic cells (16 steps: "x" attack, "~" hold, "-" rest) and ornaments: build the motif from them.
+  - "melody": its range, rhythmic cells ("melody.cells", 16 steps: "x" attack, "~" hold, "-" rest), ornaments and an optional "second_voice" (a parallel third or sixth under the lead, which the engine adds). Take the motif's rhythm from the cells (one cell, or two joined for 32 sixteenths) and put its accents on the comp's off-beats.
   - "arrangement": a typical form (section, bars, energy) to scale to "target_bars".
   - "surprises": the feel changes idiomatic here (other surprises are fine too).
   - "vibe": what changes in this vibe.

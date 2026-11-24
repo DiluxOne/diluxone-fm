@@ -169,12 +169,15 @@ test("restart() on a stuck transport: the notes play again", async (t) => {
   assert.equal(stub.fired.length, before, "the replay alone does not help");
   stub.Tone.getContext().state = "suspended";
   await music.restart(sheet);
+  const tranqui = FM.genres.clampBpm("cumbia", 88 + (sheet.tempo_nudge || 0), sheet.style, "chill");
+  assert.equal(stub.transport.bpm.at(stub.Tone.now()), tranqui, "restarted at cumbia tranqui's tempo, not ramping to it from the genre's");
   assert.equal(stub.Tone.getContext().state, "running", "the context resumed");
   assert.equal(music.transportState(), "started");
   assert.equal(stub.transport.events.filter((e) => e.repeat).length, 1, "only the new loop: the old ones are gone");
   before = stub.fired.length;
   stub.step(32);
   assert.ok(stub.fired.length - before >= 16, "the notes play again");
-  assert.equal(stub.transport.bpm.value, FM.genres.clampBpm("cumbia", 88 + (sheet.tempo_nudge || 0)), "at the sheet's tempo");
+  assert.equal(stub.transport.bpm.value, FM.genres.clampBpm("cumbia", 88 + (sheet.tempo_nudge || 0), sheet.style, "chill"), "at the sheet's tempo");
+  assert.ok(stub.transport.bpm.value <= 94, "inside cumbia tranqui's own range");
   t.mock.timers.reset();
 });

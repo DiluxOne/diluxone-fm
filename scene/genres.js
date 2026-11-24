@@ -30,9 +30,16 @@
     return merged.get(at);
   }
 
-  // The bpm moved into the genre's (or its style's) range.
-  function clampBpm(id, bpm, style) {
-    const [low, high] = get(id, style).tempo.range;
+  // The genre's (or its style's) bpm range, or the vibe's own when it has one (cumbia tranqui: 88-94).
+  function rangeOf(id, style, vibe) {
+    const preset = get(id, style);
+    const own = vibe && preset.vibes[vibe] && preset.vibes[vibe].tempo;
+    return own || preset.tempo.range;
+  }
+
+  // The bpm moved into that range.
+  function clampBpm(id, bpm, style, vibe) {
+    const [low, high] = rangeOf(id, style, vibe);
     return clamp(Math.round(bpm), low, high);
   }
 
@@ -42,7 +49,7 @@
     const preset = get(music.genre, music.style);
     const restyled = previous && previous.genre === music.genre && playing(music.genre, previous.style) !== playing(music.genre, music.style);
     if (!previous || previous.genre !== music.genre || previous.vibe !== music.vibe || restyled) return { ...music, bpm: preset.vibes[music.vibe].bpm };
-    return { ...music, bpm: clampBpm(music.genre, music.bpm, music.style) };
+    return { ...music, bpm: clampBpm(music.genre, music.bpm, music.style, music.vibe) };
   }
 
   // The real tempo for people: "♩ = 132" for a bossa at engine 66.
@@ -73,5 +80,5 @@
     return get(bibleId) ? bibleId : BY_RESEARCH.get(bibleId) || null;
   }
 
-  return { ORDER, STYLES, OTHERS: data.others, get, styleOf, playing, clampBpm, settle, realTempo, namesArtist, closestTo };
+  return { ORDER, STYLES, OTHERS: data.others, get, styleOf, playing, rangeOf, clampBpm, settle, realTempo, namesArtist, closestTo };
 });

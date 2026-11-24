@@ -82,7 +82,7 @@
           "items": {
             "type": "integer",
             "minimum": 60,
-            "maximum": 110
+            "maximum": 130
           },
           "minItems": 2,
           "maxItems": 2,
@@ -91,7 +91,7 @@
         "sweet": {
           "type": "integer",
           "minimum": 60,
-          "maximum": 110
+          "maximum": 130
         },
         "real": {
           "type": "string"
@@ -153,13 +153,44 @@
           },
           "swing": {
             "$ref": "#/$defs/swing"
+          },
+          "variations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "bass": { "$ref": "#/$defs/bassGrid" },
+                "comp": { "$ref": "#/$defs/compGrid" }
+              }
+            },
+            "description": "Other bass and comp bars for the 4-bar phrase, shaped A A' A A'': bar 2 plays the first (the first two in turn when there are three), bar 4 the last (with the anticipation into the next phrase, \"N\" or \"a\" on the last \"&\"); bars 1 and 3 play the groove's own lines. A role a variation leaves out plays its base line."
           }
         }
       }
     },
     "fills": {
-      "$ref": "#/$defs/lanes",
-      "description": "The last bar of a section with a fill: these lines replace the drums (they start at step 8)."
+      "anyOf": [
+        { "$ref": "#/$defs/lanes" },
+        {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "lines"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "lines": { "$ref": "#/$defs/lanes" }
+            }
+          }
+        }
+      ],
+      "description": "The last bar of a section with a fill: the lines of one of these named fills, picked at random each time, replace the drums (they start at step 8). A single table of lines is read as a list of one."
     },
     "defining": {
       "type": "array",
@@ -522,6 +553,17 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Chance a generated motif note is an even eighth."
+        },
+        "secondVoice": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["interval", "below", "prob"],
+          "properties": {
+            "interval": { "enum": ["third", "sixth"], "description": "The diatonic interval the second voice keeps from the lead." },
+            "below": { "const": true, "description": "Under the lead." },
+            "prob": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance each motif note is doubled." }
+          },
+          "description": "A second, quieter lead voice in parallel thirds or sixths under the motif (the accordion's terceras paralelas), through the same lead bus."
         }
       }
     },
@@ -748,7 +790,14 @@
         "bpm": {
           "type": "integer",
           "minimum": 60,
-          "maximum": 110
+          "maximum": 130
+        },
+        "tempo": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 60, "maximum": 130 },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "This vibe's own engine bpm range, in place of the genre's (cumbia tranqui stays at 88-94 while the genre dances at 95-115)."
         },
         "changes": {
           "type": "string"

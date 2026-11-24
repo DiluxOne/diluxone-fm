@@ -17,10 +17,13 @@ require("../../scene/multisample.js");
 require("../../scene/music.js");
 
 const fakes = new Map();
-root.FM.genres.get = (id) => fakes.get(id) || genres.get(id);
-root.FM.genres.clampBpm = (id, bpm) => {
-  const p = root.FM.genres.get(id);
-  return Math.max(p.tempo.range[0], Math.min(p.tempo.range[1], Math.round(bpm)));
+root.FM.genres.get = (id, style) => fakes.get(id) || genres.get(id, style);
+// A fake genre clamps to its own range (or its vibe's); a real one, with its style and vibe, as the scene does.
+root.FM.genres.clampBpm = (id, bpm, style, vibe) => {
+  if (!fakes.has(id)) return genres.clampBpm(id, bpm, style, vibe);
+  const p = fakes.get(id);
+  const [low, high] = (vibe && p.vibes && p.vibes[vibe] && p.vibes[vibe].tempo) || p.tempo.range;
+  return Math.max(low, Math.min(high, Math.round(bpm)));
 };
 
 function genre(id, preset) {

@@ -51,7 +51,15 @@
               "hat": "o-.-o-.-o-.-o-.-"
             },
             "bass": "R~~~~~----5~R~--",
-            "comp": "X~~~~~~~--x~~~~~"
+            "comp": "X~~~~~~~--x~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~----5~R~5-"
+              },
+              {
+                "bass": "R~~~~~----5~R-N-"
+              }
+            ]
           },
           {
             "name": "lazy",
@@ -61,7 +69,15 @@
               "hat": "o---o---o---o-.-"
             },
             "bass": "R~~~----R~~-5~--",
-            "comp": "X~~~~~~~X~~~~~~~"
+            "comp": "X~~~~~~~X~~~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~----R~~-5~8-"
+              },
+              {
+                "bass": "R~~~----R~~-5~N-"
+              }
+            ]
           },
           {
             "name": "shaker",
@@ -71,7 +87,15 @@
               "shakerDown": "o.o.o.o.o.o.o.o."
             },
             "bass": "R~~~~~~~-5~~R~~-",
-            "comp": "--x~~~~~--x~~~~~"
+            "comp": "--x~~~~~--x~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~-5~~R~5-"
+              },
+              {
+                "bass": "R~~~~~~~-5~~R~N-"
+              }
+            ]
           },
           {
             "name": "half",
@@ -81,7 +105,15 @@
               "hat": "o-o-o-o-o-o-o-o-"
             },
             "bass": "R~~~~~~~~~~~5~~~",
-            "comp": "X~~~~~~~~~~~~~~~"
+            "comp": "X~~~~~~~~~~~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~~~5~5~~~"
+              },
+              {
+                "bass": "R~~~~~~~~~~~5~N~"
+              }
+            ]
           },
           {
             "name": "rim",
@@ -92,7 +124,15 @@
               "hat": "o-.-o-.-o-.-o-.-"
             },
             "bass": "R~~-R~--5~~-8~--",
-            "comp": "X~~~~~x~~~--x~~~"
+            "comp": "X~~~~~x~~~--x~~~",
+            "variations": [
+              {
+                "bass": "R~~-R~--5~~-8~5-"
+              },
+              {
+                "bass": "R~~-R~--5~~-8~N-"
+              }
+            ]
           },
           {
             "name": "ghost",
@@ -102,13 +142,33 @@
               "shakerDown": "o-o-o-o-o-o-o-o-"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "X~~~~~~~~~~~x~~~"
+            "comp": "X~~~~~~~~~~~x~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~~~8~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "snare": "--------o-.-x-oo",
-          "kick": "--------x-----x-"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "snare": "--------o-.-x-oo",
+              "kick": "--------x-----x-"
+            }
+          },
+          {
+            "name": "corto",
+            "lines": {
+              "snare": "------------o.oo",
+              "kick": "--------x-x-----"
+            }
+          }
+        ],
         "defining": [
           "kick",
           "snare"
@@ -486,7 +546,16 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~55~~~R~~55~~~",
-            "comp": "X--xb-x-b-x-bx--"
+            "comp": "X--xb-x-b-x-bx--",
+            "variations": [
+              {
+                "bass": "R~~55~~~R~~5~~8-",
+                "comp": "X--x--x-b-x--x--"
+              },
+              {
+                "bass": "R~~55~~~R~~5~-N-"
+              }
+            ]
           },
           {
             "name": "batida caminando",
@@ -497,7 +566,15 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~5~~R~5~~R~~a~",
-            "comp": "X--xb-x-b-x-bx--"
+            "comp": "X--xb-x-b-x-bx--",
+            "variations": [
+              {
+                "bass": "R~~5~~R~5~~R~8a~"
+              },
+              {
+                "bass": "R~~5~~R~5~~R~-N-"
+              }
+            ]
           },
           {
             "name": "piano",
@@ -508,7 +585,16 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~55~~~R~~55~~~",
-            "comp": "--x--x----x--x--"
+            "comp": "--x--x----x--x--",
+            "variations": [
+              {
+                "bass": "R~~55~~~R~~5~~8-",
+                "comp": "--x--x---x---x--"
+              },
+              {
+                "bass": "R~~55~~~R~~5~-N-"
+              }
+            ]
           },
           {
             "name": "escobillas",
@@ -518,12 +604,31 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~5~~R~5~~R~~a~",
-            "comp": "X--xb-x-b-x-bx--"
+            "comp": "X--xb-x-b-x-bx--",
+            "variations": [
+              {
+                "bass": "R~~5~~R~5~~R~8a~"
+              },
+              {
+                "bass": "R~~5~~R~5~~R~-N-"
+              }
+            ]
           }
         ],
-        "fills": {
-          "rim": "--------x-xx-x-x"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "rim": "--------x-xx-x-x"
+            }
+          },
+          {
+            "name": "rim corto",
+            "lines": {
+              "rim": "--------x--x-xx-"
+            }
+          }
+        ],
         "defining": [
           "rim",
           "kick"
@@ -901,11 +1006,11 @@
         },
         "tempo": {
           "range": [
-            82,
-            104
+            95,
+            115
           ],
-          "sweet": 94,
-          "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+          "sweet": 104,
+          "real": "♩ = 95-115 (la cumbia de bailanta; la tranqui de la arena baja a 88-94)"
         },
         "swing": {
           "type": "straight",
@@ -924,7 +1029,16 @@
               "conga": "----x-------x---"
             },
             "bass": "R~~~--8-5~~~--5-",
-            "comp": "--x---x---x---x-"
+            "comp": "--x---x---x---x-",
+            "variations": [
+              {
+                "bass": "R~~~--8-5~~~-55-",
+                "comp": "--x---x---x-x-x-"
+              },
+              {
+                "bass": "R~~~--8-5~~~-5N-"
+              }
+            ]
           },
           {
             "name": "con redoblante",
@@ -936,7 +1050,16 @@
               "cowbellMuted": "o---o---o---o---"
             },
             "bass": "R~~~--R-5~~~--5-",
-            "comp": "--x---x---x---x-"
+            "comp": "--x---x---x---x-",
+            "variations": [
+              {
+                "bass": "R~~~--R-5~~~5-5-",
+                "comp": "--x---x-x-x---x-"
+              },
+              {
+                "bass": "R~~~--R-5~~~-5N-"
+              }
+            ]
           },
           {
             "name": "tumbadoras",
@@ -948,7 +1071,16 @@
               "tumba": "------o-------o-"
             },
             "bass": "R~~~--5-R~~~--5-",
-            "comp": "--x~--x~--x~--x~"
+            "comp": "--x~--x~--x~--x~",
+            "variations": [
+              {
+                "bass": "R~~~--5-R~~~-55-",
+                "comp": "--x~--x~--x~x-x-"
+              },
+              {
+                "bass": "R~~~--5-R~~~-5N-"
+              }
+            ]
           },
           {
             "name": "bongó",
@@ -960,7 +1092,16 @@
               "bongoLow": "x-------x-------"
             },
             "bass": "R~5~R~5~R~5~R~5~",
-            "comp": "--x---x---x-x-x-"
+            "comp": "--x---x---x-x-x-",
+            "variations": [
+              {
+                "bass": "R~5~R~5~R~5~R55~",
+                "comp": "--x---x-x-x-x-x-"
+              },
+              {
+                "bass": "R~5~R~5~R~5~R~N~"
+              }
+            ]
           },
           {
             "name": "cencerro",
@@ -972,7 +1113,16 @@
               "guiroShort": "--oo--oo--oo--oo"
             },
             "bass": "R~~~--8-5~~~--3-",
-            "comp": "--x---x---x---x-"
+            "comp": "--x---x---x---x-",
+            "variations": [
+              {
+                "bass": "R~~~--8-5~~~5-3-",
+                "comp": "--x---x---x-x-x-"
+              },
+              {
+                "bass": "R~~~--8-5~~~-3N-"
+              }
+            ]
           },
           {
             "name": "chill",
@@ -983,14 +1133,35 @@
               "conga": "------o-------o-"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "--x~~~x~--x~~~x~"
+            "comp": "--x~~~x~--x~~~x~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~~~5~",
+                "comp": "--x~~~x~--x~x~x~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~-N-"
+              }
+            ]
           }
         ],
-        "fills": {
-          "conga": "--------xoxo----",
-          "tumba": "------------xoxx",
-          "kick": "--------x-------"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "conga": "--------xoxo----",
+              "tumba": "------------xoxx",
+              "kick": "--------x-------"
+            }
+          },
+          {
+            "name": "tumbadoras",
+            "lines": {
+              "tumba": "--------x-x-xoxo",
+              "conga": "------------x-x-"
+            }
+          }
+        ],
         "defining": [
           "guiroLong",
           "guiroShort"
@@ -1175,6 +1346,7 @@
         },
         "instruments": {
           "comp": [
+            "keyStabs",
             "stabs",
             "piano"
           ],
@@ -1200,7 +1372,12 @@
             "mordentes",
             "arrastre cromático a la nota larga"
           ],
-          "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+          "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 1
+          }
         },
         "arrangement": [
           {
@@ -1301,7 +1478,11 @@
         "surprises": [],
         "vibes": {
           "chill": {
-            "bpm": 88,
+            "bpm": 90,
+            "tempo": [
+              88,
+              94
+            ],
             "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
             "mute": [
               "cowbellMuted"
@@ -1309,13 +1490,13 @@
             "add": []
           },
           "upbeat": {
-            "bpm": 98,
+            "bpm": 106,
             "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
             "mute": [],
             "add": []
           },
           "night": {
-            "bpm": 90,
+            "bpm": 98,
             "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
             "mute": [
               "cowbellMuted"
@@ -1391,7 +1572,15 @@
             },
             "bass": "--R~5~--R~~-8~5~",
             "comp": "----x-------x---",
-            "bubble": "-x-xx-x--x-xx-x-"
+            "bubble": "-x-xx-x--x-xx-x-",
+            "variations": [
+              {
+                "bass": "--R~5~-5R~~-8~5~"
+              },
+              {
+                "bass": "--R~5~--R~~-8~N~"
+              }
+            ]
           },
           {
             "name": "rockers",
@@ -1402,7 +1591,15 @@
             },
             "bass": "R~-5R~--R~-5R~8~",
             "comp": "----x-------x---",
-            "bubble": "-x-xx-x--x-xx-x-"
+            "bubble": "-x-xx-x--x-xx-x-",
+            "variations": [
+              {
+                "bass": "R~-5R~-5R~-5R~8~"
+              },
+              {
+                "bass": "R~-5R~--R~-5R~N~"
+              }
+            ]
           },
           {
             "name": "steppers",
@@ -1413,7 +1610,15 @@
             },
             "bass": "R~R~5~5~R~R~8~5~",
             "comp": "----x-------x---",
-            "bubble": "-x-xx-x--x-xx-x-"
+            "bubble": "-x-xx-x--x-xx-x-",
+            "variations": [
+              {
+                "bass": "R~R~5~5~R~R~8~5d"
+              },
+              {
+                "bass": "R~R~5~5~R~R~8~N~"
+              }
+            ]
           },
           {
             "name": "dub",
@@ -1424,7 +1629,15 @@
             },
             "bass": "R~~~~~~~--5~~~--",
             "comp": "----x-----------",
-            "dub": true
+            "dub": true,
+            "variations": [
+              {
+                "bass": "R~~~~~~~--5~~~8-"
+              },
+              {
+                "bass": "R~~~~~~~--5~~~N-"
+              }
+            ]
           },
           {
             "name": "lovers rock",
@@ -1435,13 +1648,33 @@
             },
             "bass": "R~~~3~5~R~~~5~3~",
             "comp": "----x-------x---",
-            "bubble": "-x---x---x---x--"
+            "bubble": "-x---x---x---x--",
+            "variations": [
+              {
+                "bass": "R~~~3~5~R~5~5~3~"
+              },
+              {
+                "bass": "R~~~3~5~R~~~5~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "snare": "--------o-o-xoxo",
-          "kick": "--------x-------"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "snare": "--------o-o-xoxo",
+              "kick": "--------x-------"
+            }
+          },
+          {
+            "name": "rim",
+            "lines": {
+              "rim": "--------x-x-x-xx",
+              "kick": "--------x-----x-"
+            }
+          }
+        ],
         "defining": [
           "kick",
           "rim"
@@ -1833,7 +2066,15 @@
             },
             "bass": "--R---R---R---8-",
             "comp": "X~~~~~~~~~~~~~~~",
-            "arp": 2
+            "arp": 2,
+            "variations": [
+              {
+                "bass": "--R---R---R-R-8-"
+              },
+              {
+                "bass": "--R---R---R---N-"
+              }
+            ]
           },
           {
             "name": "deep",
@@ -1845,7 +2086,15 @@
             },
             "bass": "--R---R---R---R-",
             "comp": "X~~~~~~~~~~~~~~~",
-            "arp": 4
+            "arp": 4,
+            "variations": [
+              {
+                "bass": "--R---R--RR---R-"
+              },
+              {
+                "bass": "--R---R---R---N-"
+              }
+            ]
           },
           {
             "name": "roto",
@@ -1856,7 +2105,15 @@
             },
             "bass": "R~-R~--5~-R~--8-",
             "comp": "X~~~~~~~~~~~~~~~",
-            "arp": 2
+            "arp": 2,
+            "variations": [
+              {
+                "bass": "R~-R~--5~-R~-88-"
+              },
+              {
+                "bass": "R~-R~--5~-R~--N-"
+              }
+            ]
           },
           {
             "name": "downtempo",
@@ -1867,7 +2124,15 @@
             },
             "bass": "R~~~~~~~R~5~~~~~",
             "comp": "X~~~~~~~~~~~~~~~",
-            "arp": 4
+            "arp": 4,
+            "variations": [
+              {
+                "bass": "R~~~~~~~R~5~~~5~"
+              },
+              {
+                "bass": "R~~~~~~~R~5~~~N~"
+              }
+            ]
           },
           {
             "name": "stabs",
@@ -1878,7 +2143,15 @@
             },
             "bass": "R~-8~-R~--5~-R~-",
             "comp": "--x~--x~--x~--x~",
-            "arp": 1
+            "arp": 1,
+            "variations": [
+              {
+                "bass": "R~-8~-R~--5~-R5-"
+              },
+              {
+                "bass": "R~-8~-R~--5~-RN-"
+              }
+            ]
           },
           {
             "name": "flotando",
@@ -1889,13 +2162,33 @@
             },
             "bass": "R~~~~~~~~~~~~~~~",
             "comp": "X~~~~~~~~~~~~~~~",
-            "arp": 2
+            "arp": 2,
+            "variations": [
+              {
+                "bass": "R~~~~~~~~~~~5~~~"
+              },
+              {
+                "bass": "R~~~~~~~~~~~~~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "snare": "--------o.o.ooxx",
-          "kick": "--------x---x---"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "snare": "--------o.o.ooxx",
+              "kick": "--------x---x---"
+            }
+          },
+          {
+            "name": "redoble",
+            "lines": {
+              "snare": "------------xxxx",
+              "kick": "--------x-x-x-x-"
+            }
+          }
+        ],
         "defining": [
           "kick",
           "hatOpen"
@@ -2277,7 +2570,15 @@
               "kick": "o---o---o---o---"
             },
             "bass": "walk",
-            "comp": "x-----x---------"
+            "comp": "x-----x---------",
+            "variations": [
+              {
+                "comp": "x-----x---x-----"
+              },
+              {
+                "comp": "x-------x-----x-"
+              }
+            ]
           },
           {
             "name": "escobillas",
@@ -2286,7 +2587,15 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "X~~~~~~~--x~~~~~"
+            "comp": "X~~~~~~~--x~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~~~a~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~~N~"
+              }
+            ]
           },
           {
             "name": "latin",
@@ -2300,7 +2609,15 @@
             "swing": {
               "type": "straight",
               "amount": 0
-            }
+            },
+            "variations": [
+              {
+                "bass": "R~~~~~5~5~~~5~R~"
+              },
+              {
+                "bass": "R~~~~~5~5~~~~~N~"
+              }
+            ]
           },
           {
             "name": "ghost",
@@ -2310,7 +2627,15 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "walk",
-            "comp": "--x-------x-x---"
+            "comp": "--x-------x-x---",
+            "variations": [
+              {
+                "comp": "--x-----x---x---"
+              },
+              {
+                "comp": "--x-------x---x-"
+              }
+            ]
           },
           {
             "name": "dos",
@@ -2319,13 +2644,33 @@
               "hatPedal": "----x-------x---"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "------x-------x-"
+            "comp": "------x-------x-",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~~~d~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "snare": "--------o-.-x-ox",
-          "kick": "--------------x-"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "snare": "--------o-.-x-ox",
+              "kick": "--------------x-"
+            }
+          },
+          {
+            "name": "corto",
+            "lines": {
+              "snare": "----------.-o-x-",
+              "kick": "------------x---"
+            }
+          }
+        ],
         "defining": [
           "ride",
           "hatPedal"
@@ -2732,7 +3077,15 @@
               "snareGhost": "-------.------.-"
             },
             "bass": "R~R~R~5~R~R~3~a~",
-            "comp": "x-mmx-mmx-mmx~~-"
+            "comp": "x-mmx-mmx-mmx~~-",
+            "variations": [
+              {
+                "bass": "R~R~R~5~R~RR3~a~"
+              },
+              {
+                "bass": "R~R~R~5~R~R~3~N~"
+              }
+            ]
           },
           {
             "name": "himno",
@@ -2743,7 +3096,15 @@
               "hatOpen": "--------------o-"
             },
             "bass": "R~~~R~~~R~~~5~a~",
-            "comp": "X~~~~~~~X~~~~~x-"
+            "comp": "X~~~~~~~X~~~~~x-",
+            "variations": [
+              {
+                "bass": "R~~~R~~~R~R~5~a~"
+              },
+              {
+                "bass": "R~~~R~~~R~~~5~N~"
+              }
+            ]
           },
           {
             "name": "galope",
@@ -2753,7 +3114,15 @@
               "hat": "x-x-x-x-x-x-x-x-"
             },
             "bass": "R-R-R-R-R-R-5-a-",
-            "comp": "m-mmx-mmm-mmx-m-"
+            "comp": "m-mmx-mmm-mmx-m-",
+            "variations": [
+              {
+                "bass": "R-R-R-R-RRR-5-a-"
+              },
+              {
+                "bass": "R-R-R-R-R-R-5-N-"
+              }
+            ]
           },
           {
             "name": "balada",
@@ -2763,7 +3132,15 @@
               "hat": "o-o-o-o-o-o-o-o-"
             },
             "bass": "R~~~~~~~5~~~3~~~",
-            "comp": "x~~~x~~~x~~~x~x~"
+            "comp": "x~~~x~~~x~~~x~x~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~3~5~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~3~N~"
+              }
+            ]
           },
           {
             "name": "medio tiempo",
@@ -2773,14 +3150,34 @@
               "hat": "x-x-x-x-x-x-x-x-"
             },
             "bass": "R~~~~~~~R~~~5~~~",
-            "comp": "X~~~~~~~x~~~x~~~"
+            "comp": "X~~~~~~~x~~~x~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~R~~~5~8~"
+              },
+              {
+                "bass": "R~~~~~~~R~~~5~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "kick": "--------x-----x-",
-          "snareHard": "--------x-x-x-xx",
-          "hat": "--------x-------"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "kick": "--------x-----x-",
+              "snareHard": "--------x-x-x-xx",
+              "hat": "--------x-------"
+            }
+          },
+          {
+            "name": "tom",
+            "lines": {
+              "snareHard": "--------x--x--xx",
+              "kick": "--------x--x----"
+            }
+          }
+        ],
         "defining": [
           "snare"
         ],
@@ -3198,7 +3595,15 @@
               "shakerDown": "o.o.o.o.o.o.o.o."
             },
             "bass": "R~~~~~R~R~~~~~R~",
-            "comp": "X~~~~~~~X~~~~~~~"
+            "comp": "X~~~~~~~X~~~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~R~R~~~5~R~"
+              },
+              {
+                "bass": "R~~~~~R~R~~~~~N~"
+              }
+            ]
           },
           {
             "name": "dembow liviano",
@@ -3208,7 +3613,15 @@
               "hat": "o-o-o-o-o-o-o-o-"
             },
             "bass": "R~~~~~R~R~~~~~R~",
-            "comp": "X~~~~~x~~~x~~~~~"
+            "comp": "X~~~~~x~~~x~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~R~R~~~R~R~"
+              },
+              {
+                "bass": "R~~~~~R~R~~~~~N~"
+              }
+            ]
           },
           {
             "name": "balada pop",
@@ -3218,7 +3631,15 @@
               "hatSoft": "o-o-o-o-o-o-o-o-"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "x~~~~~x~~~x~~~~~"
+            "comp": "x~~~~~x~~~x~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~~~3~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~~N~"
+              }
+            ]
           },
           {
             "name": "pop rock",
@@ -3228,7 +3649,15 @@
               "hat": "x-x-x-x-x-x-x-x-"
             },
             "bass": "R~R~R~R~R~R~5~a~",
-            "comp": "x-x-x-x-x-x-x-x-"
+            "comp": "x-x-x-x-x-x-x-x-",
+            "variations": [
+              {
+                "bass": "R~R~R~R~R~R~55a~"
+              },
+              {
+                "bass": "R~R~R~R~R~R~5~N~"
+              }
+            ]
           },
           {
             "name": "palmas",
@@ -3238,13 +3667,33 @@
               "tambourine": "--o---o---o---o-"
             },
             "bass": "R-R-R~--5-5-5~a-",
-            "comp": "--x---x---x---x-"
+            "comp": "--x---x---x---x-",
+            "variations": [
+              {
+                "bass": "R-R-R~-55-5-5~a-"
+              },
+              {
+                "bass": "R-R-R~--5-5-5~N-"
+              }
+            ]
           }
         ],
-        "fills": {
-          "kick": "--------x-x-x-x-",
-          "clap": "------------xxxx"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "kick": "--------x-x-x-x-",
+              "clap": "------------xxxx"
+            }
+          },
+          {
+            "name": "palmas",
+            "lines": {
+              "clap": "--------x-x-xxxx",
+              "kick": "--------x---x---"
+            }
+          }
+        ],
         "defining": [
           "kick"
         ],
@@ -3624,11 +4073,11 @@
         },
         "tempo": {
           "range": [
-            100,
-            110
+            105,
+            130
           ],
-          "sweet": 106,
-          "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+          "sweet": 116,
+          "real": "♩ = 105-130"
         },
         "swing": {
           "type": "straight",
@@ -3645,7 +4094,16 @@
               "tumba": "------o-------o-"
             },
             "bass": "R~--5~--R~--5~--",
-            "comp": "b-x-b-x-b-x-b-x-"
+            "comp": "b-x-b-x-b-x-b-x-",
+            "variations": [
+              {
+                "bass": "R~--5~--R~-35~--",
+                "comp": "b-x-b-xxb-x-b-x-"
+              },
+              {
+                "bass": "R~--5~--R~--5~N-"
+              }
+            ]
           },
           {
             "name": "cuartetazo",
@@ -3657,7 +4115,16 @@
               "timbaleta": "--------------xx"
             },
             "bass": "R~--5~--R~--3~a-",
-            "comp": "b-x-b-x-b-x-b-x-"
+            "comp": "b-x-b-x-b-x-b-x-",
+            "variations": [
+              {
+                "bass": "R~--5~-5R~--3~a-",
+                "comp": "b-x-b-x-b-xxb-x-"
+              },
+              {
+                "bass": "R~--5~--R~--3-N-"
+              }
+            ]
           },
           {
             "name": "característico",
@@ -3666,7 +4133,16 @@
               "guira": "x-o-x-o-x-o-x-o-"
             },
             "bass": "R~--5~--R~--5~--",
-            "comp": "--x---x---x---x-"
+            "comp": "--x---x---x---x-",
+            "variations": [
+              {
+                "bass": "R~--5~-8R~--5~--",
+                "comp": "--x---x---x-x-x-"
+              },
+              {
+                "bass": "R~--5~--R~--5~N-"
+              }
+            ]
           },
           {
             "name": "con redoblante",
@@ -3677,13 +4153,34 @@
               "guira": "x.o.x.o.x.o.x.o."
             },
             "bass": "R~--5~--R~--5~a-",
-            "comp": "b-x-b-x-b-x-b-x-"
+            "comp": "b-x-b-x-b-x-b-x-",
+            "variations": [
+              {
+                "bass": "R~-35~--R~--5~a-",
+                "comp": "b-x-b-xxb-x-b-x-"
+              },
+              {
+                "bass": "R~--5~--R~--5-N-"
+              }
+            ]
           }
         ],
-        "fills": {
-          "timbaleta": "--------x-x-xxxx",
-          "kick": "--------x---x---"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "timbaleta": "--------x-x-xxxx",
+              "kick": "--------x---x---"
+            }
+          },
+          {
+            "name": "timbaleta corrida",
+            "lines": {
+              "timbaleta": "--------xx-xx-xx",
+              "kick": "--------x-x-x---"
+            }
+          }
+        ],
         "defining": [
           "kick",
           "guira"
@@ -3855,6 +4352,7 @@
         "instruments": {
           "comp": [
             "piano",
+            "keyStabs",
             "organ"
           ],
           "lead": [
@@ -3880,7 +4378,12 @@
             "contestación de metales"
           ],
           "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
-          "eighths": 0.5
+          "eighths": 0.5,
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.9
+          }
         },
         "arrangement": [
           {
@@ -4015,7 +4518,7 @@
         "surprises": [],
         "vibes": {
           "chill": {
-            "bpm": 102,
+            "bpm": 108,
             "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
             "mute": [
               "timbaleta",
@@ -4025,13 +4528,13 @@
             "add": []
           },
           "upbeat": {
-            "bpm": 110,
+            "bpm": 122,
             "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
             "mute": [],
             "add": []
           },
           "night": {
-            "bpm": 104,
+            "bpm": 112,
             "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
             "mute": [
               "cowbell"
@@ -4103,7 +4606,15 @@
               "bomboAro": "-oo-o-o--oo-o-o-"
             },
             "bass": "--R--5----R--5--",
-            "comp": "mxx-mxx-mxx-mxx-"
+            "comp": "mxx-mxx-mxx-mxx-",
+            "variations": [
+              {
+                "bass": "--R--5--R-R--5--"
+              },
+              {
+                "bass": "--R--5----R-5N--"
+              }
+            ]
           },
           {
             "name": "6/8 tranqui",
@@ -4112,7 +4623,15 @@
               "bomboAro": "--o---o---o---o-"
             },
             "bass": "R~~~5~~~R~~~5~~~",
-            "comp": "x~x-x~x-x~x-x~x-"
+            "comp": "x~x-x~x-x~x-x~x-",
+            "variations": [
+              {
+                "bass": "R~~~5~~~R~5~5~~~"
+              },
+              {
+                "bass": "R~~~5~~~R~~~5~N~"
+              }
+            ]
           },
           {
             "name": "3/4 marcado",
@@ -4121,7 +4640,15 @@
               "bomboAro": "------o-------o-"
             },
             "bass": "R-5--5--R-5--5--",
-            "comp": "x-x--x--x-x--x--"
+            "comp": "x-x--x--x-x--x--",
+            "variations": [
+              {
+                "bass": "R-5--5--R-5-R-5-"
+              },
+              {
+                "bass": "R-5--5--R-5--5N-"
+              }
+            ]
           },
           {
             "name": "bombo pleno",
@@ -4131,13 +4658,33 @@
               "shakerDown": "o-o-o-o-o-o-o-o-"
             },
             "bass": "--R--5----R--5--",
-            "comp": "m-x-m-x-m-x-m-x-"
+            "comp": "m-x-m-x-m-x-m-x-",
+            "variations": [
+              {
+                "bass": "--R--5--5-R--5--"
+              },
+              {
+                "bass": "--R--5----R--5N-"
+              }
+            ]
           }
         ],
-        "fills": {
-          "bomboParche": "--------x-x--x--",
-          "bomboAro": "---------o--o-o-"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "bomboParche": "--------x-x--x--",
+              "bomboAro": "---------o--o-o-"
+            }
+          },
+          {
+            "name": "bombo parejo",
+            "lines": {
+              "bomboParche": "--------x-x-x-x-",
+              "bomboAro": "---------o---o--"
+            }
+          }
+        ],
         "defining": [
           "bomboParche",
           "bomboAro"
@@ -4324,7 +4871,12 @@
             "apoyaturas",
             "terceras de violín"
           ],
-          "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+          "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.35
+          }
         },
         "arrangement": [
           {
@@ -4553,7 +5105,15 @@
               "bomboAro": "----ooo-----ooo-"
             },
             "bass": "R~~~5~~~R~~~5~~~",
-            "comp": "xmx-xmx-xmx-xmx-"
+            "comp": "xmx-xmx-xmx-xmx-",
+            "variations": [
+              {
+                "bass": "R~~~5~~~R~5~5~~~"
+              },
+              {
+                "bass": "R~~~5~~~R~~~5~N~"
+              }
+            ]
           },
           {
             "name": "arpegiada",
@@ -4561,7 +5121,15 @@
               "bomboParche": "x-------x-------"
             },
             "bass": "R~~~~~~~5~~~~~~~",
-            "comp": "x~~~x~~~x~~~x~~~"
+            "comp": "x~~~x~~~x~~~x~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~5~~~5~~~"
+              },
+              {
+                "bass": "R~~~~~~~5~~~~~N~"
+              }
+            ]
           },
           {
             "name": "3/4",
@@ -4570,7 +5138,15 @@
               "bomboAro": "-----o-------o--"
             },
             "bass": "R~5-~3~~R~5-~3~~",
-            "comp": "x-x--x--x-x--x--"
+            "comp": "x-x--x--x-x--x--",
+            "variations": [
+              {
+                "bass": "R~5-~3~~R~5-5~~~"
+              },
+              {
+                "bass": "R~5-~3~~R~5-~3N~"
+              }
+            ]
           },
           {
             "name": "sin bombo",
@@ -4578,13 +5154,33 @@
               "bomboAro": "------o-------o-"
             },
             "bass": "R~~~~~~~R~~~~~~~",
-            "comp": "X~~~~~~~X~~~~~~~"
+            "comp": "X~~~~~~~X~~~~~~~",
+            "variations": [
+              {
+                "bass": "R~~~~~~~R~~~5~~~"
+              },
+              {
+                "bass": "R~~~~~~~R~~~~~N~"
+              }
+            ]
           }
         ],
-        "fills": {
-          "bomboParche": "--------x-o--x--",
-          "bomboAro": "---------o--o-o-"
-        },
+        "fills": [
+          {
+            "name": "remate",
+            "lines": {
+              "bomboParche": "--------x-o--x--",
+              "bomboAro": "---------o--o-o-"
+            }
+          },
+          {
+            "name": "bombo",
+            "lines": {
+              "bomboParche": "--------x---x-x-",
+              "bomboAro": "---------o---o--"
+            }
+          }
+        ],
         "defining": [
           "bomboParche"
         ],
@@ -4772,7 +5368,12 @@
             "hemiola al final de frase",
             "terceras"
           ],
-          "notes": "Frases largas y cantabiles, cadencias suspendidas."
+          "notes": "Frases largas y cantabiles, cadencias suspendidas.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.5
+          }
         },
         "arrangement": [
           {
@@ -4950,11 +5551,11 @@
           "description": "La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.",
           "tempo": {
             "range": [
-              82,
-              104
+              95,
+              115
             ],
-            "sweet": 94,
-            "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+            "sweet": 104,
+            "real": "♩ = 95-115 (la cumbia de bailanta; la tranqui de la arena baja a 88-94)"
           },
           "grooves": [
             {
@@ -4967,7 +5568,16 @@
                 "conga": "----x-------x---"
               },
               "bass": "R~~~--8-5~~~--5-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--8-5~~~-55-",
+                  "comp": "--x---x---x-x-x-"
+                },
+                {
+                  "bass": "R~~~--8-5~~~-5N-"
+                }
+              ]
             },
             {
               "name": "con redoblante",
@@ -4979,7 +5589,16 @@
                 "cowbellMuted": "o---o---o---o---"
               },
               "bass": "R~~~--R-5~~~--5-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--R-5~~~5-5-",
+                  "comp": "--x---x-x-x---x-"
+                },
+                {
+                  "bass": "R~~~--R-5~~~-5N-"
+                }
+              ]
             },
             {
               "name": "tumbadoras",
@@ -4991,7 +5610,16 @@
                 "tumba": "------o-------o-"
               },
               "bass": "R~~~--5-R~~~--5-",
-              "comp": "--x~--x~--x~--x~"
+              "comp": "--x~--x~--x~--x~",
+              "variations": [
+                {
+                  "bass": "R~~~--5-R~~~-55-",
+                  "comp": "--x~--x~--x~x-x-"
+                },
+                {
+                  "bass": "R~~~--5-R~~~-5N-"
+                }
+              ]
             },
             {
               "name": "bongó",
@@ -5003,7 +5631,16 @@
                 "bongoLow": "x-------x-------"
               },
               "bass": "R~5~R~5~R~5~R~5~",
-              "comp": "--x---x---x-x-x-"
+              "comp": "--x---x---x-x-x-",
+              "variations": [
+                {
+                  "bass": "R~5~R~5~R~5~R55~",
+                  "comp": "--x---x-x-x-x-x-"
+                },
+                {
+                  "bass": "R~5~R~5~R~5~R~N~"
+                }
+              ]
             },
             {
               "name": "cencerro",
@@ -5015,7 +5652,16 @@
                 "guiroShort": "--oo--oo--oo--oo"
               },
               "bass": "R~~~--8-5~~~--3-",
-              "comp": "--x---x---x---x-"
+              "comp": "--x---x---x---x-",
+              "variations": [
+                {
+                  "bass": "R~~~--8-5~~~5-3-",
+                  "comp": "--x---x---x-x-x-"
+                },
+                {
+                  "bass": "R~~~--8-5~~~-3N-"
+                }
+              ]
             },
             {
               "name": "chill",
@@ -5026,14 +5672,35 @@
                 "conga": "------o-------o-"
               },
               "bass": "R~~~~~~~5~~~~~~~",
-              "comp": "--x~~~x~--x~~~x~"
+              "comp": "--x~~~x~--x~~~x~",
+              "variations": [
+                {
+                  "bass": "R~~~~~~~5~~~~~5~",
+                  "comp": "--x~~~x~--x~x~x~"
+                },
+                {
+                  "bass": "R~~~~~~~5~~~~-N-"
+                }
+              ]
             }
           ],
-          "fills": {
-            "conga": "--------xoxo----",
-            "tumba": "------------xoxx",
-            "kick": "--------x-------"
-          },
+          "fills": [
+            {
+              "name": "remate",
+              "lines": {
+                "conga": "--------xoxo----",
+                "tumba": "------------xoxx",
+                "kick": "--------x-------"
+              }
+            },
+            {
+              "name": "tumbadoras",
+              "lines": {
+                "tumba": "--------x-x-xoxo",
+                "conga": "------------x-x-"
+              }
+            }
+          ],
           "harmony": {
             "modes": [
               "minor",
@@ -5140,6 +5807,7 @@
           },
           "instruments": {
             "comp": [
+              "keyStabs",
               "stabs",
               "piano"
             ],
@@ -5165,7 +5833,12 @@
               "mordentes",
               "arrastre cromático a la nota larga"
             ],
-            "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+            "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas.",
+            "secondVoice": {
+              "interval": "third",
+              "below": true,
+              "prob": 1
+            }
           },
           "arrangement": [
             {
@@ -5265,7 +5938,11 @@
           ],
           "vibes": {
             "chill": {
-              "bpm": 88,
+              "bpm": 90,
+              "tempo": [
+                88,
+                94
+              ],
               "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
               "mute": [
                 "cowbellMuted"
@@ -5273,13 +5950,13 @@
               "add": []
             },
             "upbeat": {
-              "bpm": 98,
+              "bpm": 106,
               "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
               "mute": [],
               "add": []
             },
             "night": {
-              "bpm": 90,
+              "bpm": 98,
               "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
               "mute": [
                 "cowbellMuted"

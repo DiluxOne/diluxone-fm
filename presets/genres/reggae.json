@@ -44,7 +44,15 @@
       },
       "bass": "--R~5~--R~~-8~5~",
       "comp": "----x-------x---",
-      "bubble": "-x-xx-x--x-xx-x-"
+      "bubble": "-x-xx-x--x-xx-x-",
+      "variations": [
+        {
+          "bass": "--R~5~-5R~~-8~5~"
+        },
+        {
+          "bass": "--R~5~--R~~-8~N~"
+        }
+      ]
     },
     {
       "name": "rockers",
@@ -55,7 +63,15 @@
       },
       "bass": "R~-5R~--R~-5R~8~",
       "comp": "----x-------x---",
-      "bubble": "-x-xx-x--x-xx-x-"
+      "bubble": "-x-xx-x--x-xx-x-",
+      "variations": [
+        {
+          "bass": "R~-5R~-5R~-5R~8~"
+        },
+        {
+          "bass": "R~-5R~--R~-5R~N~"
+        }
+      ]
     },
     {
       "name": "steppers",
@@ -66,7 +82,15 @@
       },
       "bass": "R~R~5~5~R~R~8~5~",
       "comp": "----x-------x---",
-      "bubble": "-x-xx-x--x-xx-x-"
+      "bubble": "-x-xx-x--x-xx-x-",
+      "variations": [
+        {
+          "bass": "R~R~5~5~R~R~8~5d"
+        },
+        {
+          "bass": "R~R~5~5~R~R~8~N~"
+        }
+      ]
     },
     {
       "name": "dub",
@@ -77,7 +101,15 @@
       },
       "bass": "R~~~~~~~--5~~~--",
       "comp": "----x-----------",
-      "dub": true
+      "dub": true,
+      "variations": [
+        {
+          "bass": "R~~~~~~~--5~~~8-"
+        },
+        {
+          "bass": "R~~~~~~~--5~~~N-"
+        }
+      ]
     },
     {
       "name": "lovers rock",
@@ -88,13 +120,33 @@
       },
       "bass": "R~~~3~5~R~~~5~3~",
       "comp": "----x-------x---",
-      "bubble": "-x---x---x---x--"
+      "bubble": "-x---x---x---x--",
+      "variations": [
+        {
+          "bass": "R~~~3~5~R~5~5~3~"
+        },
+        {
+          "bass": "R~~~3~5~R~~~5~N~"
+        }
+      ]
     }
   ],
-  "fills": {
-    "snare": "--------o-o-xoxo",
-    "kick": "--------x-------"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "snare": "--------o-o-xoxo",
+        "kick": "--------x-------"
+      }
+    },
+    {
+      "name": "rim",
+      "lines": {
+        "rim": "--------x-x-x-xx",
+        "kick": "--------x-----x-"
+      }
+    }
+  ],
   "defining": [
     "kick",
     "rim"

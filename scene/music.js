@@ -51,6 +51,25 @@
   // a walking bass. Comp lines: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~"
   // hold, "-" rest.
 
+  // The line a role ("bass" or "comp") plays on bar `bar` of its section, in 4-bar phrases shaped A A' A A'':
+  // the groove's own grid on bars 1 and 3, its first variation on bar 2 (the first two in turn when it has
+  // three) and its last on bar 4, which carries the anticipation into the next phrase. A variation without
+  // that role, or a groove without variations, plays the base; a walking bass stays a walk.
+  function phraseLine(groove, role, bar) {
+    const base = groove[role];
+    const variations = groove.variations || [];
+    const pos = bar % 4;
+    if (!variations.length || pos % 2 === 0 || (role === "bass" && base === "walk")) return base;
+    const second = variations.length > 2 ? Math.floor(bar / 4) % (variations.length - 1) : 0;
+    const pick = pos === 3 ? variations[variations.length - 1] : variations[second];
+    return pick[role] || base;
+  }
+
+  // A preset's fills as a list of named fills; an older preset's single table is a list of one.
+  function fillsOf(preset) {
+    return Array.isArray(preset.fills) ? preset.fills : [{ name: "fill", lines: preset.fills || {} }];
+  }
+
   // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat;
   // triplet plays 12/8 on the 16 steps (folklore): steps 1-3 of each beat are its three triplet eighths.
   const TRIPLET = [0, 1 / 3, 2 / 3, 0];
@@ -77,7 +96,7 @@
   // ---- instruments -----------------------------------------------------------------------------------------
 
   const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], keyStabs: [57, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
   const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -13, release: 0.25, strum: 0.012 } };
@@ -173,6 +192,52 @@
         return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.016)) };
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
+      // Keyboard stabs (cumbia, cuarteto): a layered chord, a square body and a sawtooth bite that dies first, gone
+      // within a sixteenth or two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf. A fixed bank
+      // of plain mono synths, two chords of three per layer, built once: FM voices on the comp's busy grid froze a
+      // slow page, and a PolySynth's voices come and go, each new connection walking the whole graph.
+      keyStabs: () => {
+        const filter = filtered("lowpass", 3200, 0.7, "comp");
+        const bank = (options) => Array.from({ length: 6 }, () => track(new Tone.Synth(options)).connect(filter));
+        const body = bank({ oscillator: { type: "square" }, envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.08 }, volume: -25 });
+        const bite = bank({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 }, volume: -27 });
+        let i = 0;
+        return {
+          triggerAttackRelease(notes, d, t, v) {
+            for (const f of [].concat(notes)) {
+              body[i % body.length].triggerAttackRelease(f, d, t, v);
+              bite[i % bite.length].triggerAttackRelease(f, d, t, v);
+              i++;
+            }
+          },
+        };
+      },
+      // The accordion (docs/music/research/genres.md): an FM reed and a musette pair of detuned saws, with a soft
+      // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows (an LFO on a gain).
+      // Each part (the lead, the second voice) gets its own mono reeds, built once, into this one body: no
+      // polyphonic layers, whose voices come and go every second and each new connection walks the whole graph
+      // (the audio library's cycle check), enough to freeze a busy page.
+      accordion: () => {
+        const bellows = to(track(new Tone.Gain(1)), "lead");
+        track(new Tone.LFO(5.5, 0.82, 1)).connect(bellows.gain).start(0);
+        const low = track(new Tone.Filter({ type: "lowpass", frequency: 3200, Q: 0.7 })).connect(bellows);
+        const upper = track(new Tone.Filter({ type: "peaking", frequency: 2600, Q: 2, gain: 3 })).connect(low);
+        const body = track(new Tone.Filter({ type: "peaking", frequency: 850, Q: 1.2, gain: 5 })).connect(upper);
+        return {
+          part() {
+            const reed = track(new Tone.FMSynth({ harmonicity: 1, modulationIndex: 1.4, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, modulationEnvelope: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.15 }, volume: -27 })).connect(body);
+            const musette = track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 20 }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, volume: -27 })).connect(body);
+            const bass = track(new Tone.Synth({ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.8, release: 0.15 }, volume: -41 })).connect(body);
+            return {
+              triggerAttackRelease(note, d, t, v) {
+                reed.triggerAttackRelease(note, d, t, v);
+                musette.triggerAttackRelease(note, d, t, v);
+                bass.triggerAttackRelease(note / 2, d, t, v);
+              },
+            };
+          },
+        };
+      },
       skank: () => {
         const pan = to(track(new Tone.Panner(0.25)), "comp");
         const low = track(new Tone.Filter({ type: "lowpass", frequency: 3500, Q: 0.5 })).connect(pan);
@@ -224,7 +289,6 @@
           clarinet: [{ oscillator: { type: "square" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.3 }, volume: -24 }, 4.5, 0.03, 1800],
           trumpet: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.04, 2200],
           sax: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.25 }, volume: -25 }, 5, 0.05, 1600],
-          accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -24 }, 5.5, 0.06, 2300],
           melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
           pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
           violin: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.8, release: 0.3 }, volume: -26 }, 5.6, 0.07, 2600],
@@ -472,10 +536,12 @@
     }
     const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
     const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
-    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead }[leadName] || (() => make.lead(leadName));
+    let accordion = null; // one a track: the lead and its second voice each play a part of it
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead, accordion: () => (accordion || (accordion = make.accordion())).part() }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+    let harmony = null; // the second lead voice, built when the genre first asks for it
     const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
@@ -486,6 +552,8 @@
     const key = KEY_PC[sheet.key];
     const scale = FM.sheet.MODES[sheet.mode];
     const grooves = preset.grooves;
+    const fills = fillsOf(preset);
+    let fillLines = fills[0].lines;
     let V = VIBES[opts.vibe];
     let muted = new Set(preset.vibes[opts.vibe].mute);
     let step = 0;
@@ -516,6 +584,15 @@
       return [r, r + 7, r + 12];
     }
 
+    // The note a diatonic third (3 or 4 semitones) or sixth (8 or 9) under `midi`: the one in the key, else
+    // the one in the bar's chord, else the minor one.
+    function under(midi, interval, bar) {
+      const options = interval === "sixth" ? [8, 9] : [3, 4];
+      const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
+      const pick = options.find((d) => scale.includes(mod(midi - d - key - bar.shift, 12))) ?? options.find((d) => tones.includes(mod(midi - d, 12))) ?? options[0];
+      return midi - pick;
+    }
+
     function degreeToMidi(degree, shift) {
       const base = LEAD_OCTAVE[leadName] || 67;
       return base + key + shift + scale[mod(degree, 7)] + 12 * Math.floor(degree / 7);
@@ -529,6 +606,8 @@
       const section = bar.section;
       const next = barAt(n + 1);
       const groove = grooves[section.groove % grooves.length];
+      const bassLine = phraseLine(groove, "bass", bar.inSection);
+      const compLine = phraseLine(groove, "comp", bar.inSection);
       const swing = groove.swing || preset.swing;
       const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
       const six = Tone.Time("16n").toSeconds();
@@ -553,6 +632,7 @@
       // Drums: the groove, its feel, the fill at the end of the section, a crash into a new one.
       const drumsIn = plays(section, "perc");
       const fill = section.fill && bar.last && s >= 8;
+      if (fill && s === 8) fillLines = fills[Math.floor(rnd() * fills.length)].lines; // one of the genre's fills
       const g = bar.feel === "half_time" ? (n % 2) * 8 + Math.floor(s / 2) : bar.feel === "double_time" ? (s * 2) % 16 : s;
       const onGrid = bar.feel !== "half_time" || s % 2 === 0;
       if (drumsIn && s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
@@ -562,9 +642,9 @@
           drums.hit("crash", t, vel(0.8));
         }
       } else if (onGrid && (drumsIn || fill)) {
-        const lines = fill ? { ...groove.percussion, ...preset.fills } : groove.percussion;
+        const lines = fill ? { ...groove.percussion, ...fillLines } : groove.percussion;
         for (const [voiceName, line] of Object.entries(lines)) {
-          if (muted.has(voiceName) && !(fill && voiceName in preset.fills)) continue; // the vibe leaves it out
+          if (muted.has(voiceName) && !(fill && voiceName in fillLines)) continue; // the vibe leaves it out
           const mark = at(line, voiceName === "rim" && line.length === 32 ? (n % 2) * 16 + g : g);
           if (mark === "-") continue;
           if (mark === "." && energy < 0.4) continue;
@@ -596,10 +676,10 @@
           walk = clamp(target, 28, 52);
           bassVoice.play(walk, six * 3.6, t, vel(0.8));
         } else if (groove.bass !== "walk") {
-          const mark = at(groove.bass, s);
+          const mark = at(bassLine, s);
           if (mark !== "-" && mark !== "~") {
             let len = 1;
-            while (len < 16 - s && at(groove.bass, s + len) === "~") len++;
+            while (len < 16 - s && at(bassLine, s + len) === "~") len++;
             const tones = QUALITIES[bar.chord.quality];
             const third = tones.includes(3) ? 3 : 4;
             const seventh = tones.includes(10) ? 10 : 11;
@@ -613,16 +693,16 @@
       }
 
       // Comping: hits from the groove; electronic plays an arpeggio over the pad.
-      const compMark = at(groove.comp, groove.comp.length === 32 ? (n % 2) * 16 + s : s);
+      const compMark = at(compLine, compLine.length === 32 ? (n % 2) * 16 + s : s);
       const compIn = plays(section, "comp");
       if (compIn && compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
         let len = 1;
-        while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
+        while (len < 16 - s && at(compLine, s + len) === "~") len++;
         const tc = straight("comp");
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
         else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
         else {
-          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" || compName === "keyStabs" ? voicing.slice(-3) : voicing;
           comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
         }
       }
@@ -672,6 +752,12 @@
         if (near !== undefined) midi += near;
       }
       lead.play(midi, six * note.len * 0.92, t, vel(0.62));
+      // The second voice (the accordion's terceras paralelas): the same note a diatonic third or sixth under, softer.
+      const second = preset.melody.secondVoice;
+      if (second && rnd() < second.prob) {
+        if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+        harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
+      }
     }, "16n", nextBarTicks(Tone, transport));
 
     let fading = false;
@@ -824,7 +910,7 @@
       engine = null;
       clearTimeout(rampLater);
       rampEnds = 0;
-      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0));
+      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.cancelScheduledValues(0);
       transport.bpm.value = tempo;
       transport.start();
@@ -841,7 +927,7 @@
     function rampTempo() {
       if (!graph || !engine) return;
       // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
-      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0), engine.sheet.style);
+      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0), engine.sheet.style, music.vibe);
       if (target === tempo) return;
       const now = graph.Tone.now();
       if (now < rampEnds) {
@@ -893,5 +979,5 @@
     };
   }
 
-  FM.music = { create, VIBES };
+  FM.music = { create, VIBES, phraseLine, fillsOf };
 })(typeof self !== "undefined" ? self : this);

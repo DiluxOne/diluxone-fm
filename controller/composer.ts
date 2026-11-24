@@ -42,6 +42,8 @@ export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise
 // `style`: the artist profile (id) the music was asked as; its traits shape the piece, whoever writes it.
 export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean; style?: string }): Promise<Composition>; history(): unknown[] };
 
+type Groove = { name: string; percussion: Record<string, string>; bass: string; comp: string; variations?: { bass?: string; comp?: string }[] };
+
 // The genre's rules for the composer, from its preset (presets/genres), or its style's: the composer varies inside them.
 export function genreRules(genre: string, vibe: string, style?: string) {
   const p = genres.get(genre, style);
@@ -51,13 +53,22 @@ export function genreRules(genre: string, vibe: string, style?: string) {
     meter: { notated: p.meter.notated, engine_beat: p.meter.engineBeat, step: p.meter.stepValue },
     real_tempo: p.tempo.real,
     swing: p.swing.type,
-    grooves: p.grooves.map((g: { name: string; bass: string }, id: number) => ({ id, name: g.name, ...(g.bass === "walk" && { walking_bass: true }) })),
+    // Each groove with its grids per role (16 steps per bar), so the lead and the harmony fit what the band plays.
+    grooves: p.grooves.map((g: Groove, id: number) => ({
+      id,
+      name: g.name,
+      percussion: g.percussion,
+      bass: g.bass,
+      comp: g.comp,
+      ...(g.variations?.length && { variations: g.variations }),
+      ...(g.bass === "walk" && { walking_bass: true }),
+    })),
     defining: p.defining,
     modes: p.harmony.modes,
     progressions: p.harmony.progressions.map((x: { roman: string; use?: string }) => (x.use ? `${x.roman} (${x.use})` : x.roman)),
     extensions: p.harmony.extensions,
     ...(p.harmony.harmonicRhythm && { harmonic_rhythm: p.harmony.harmonicRhythm }),
-    melody: { range: p.melody.range, cells: p.melody.cells, ornaments: p.melody.ornaments },
+    melody: { range: p.melody.range, cells: p.melody.cells, ornaments: p.melody.ornaments, ...(p.melody.secondVoice && { second_voice: p.melody.secondVoice }) },
     arrangement: (p.arrangement || []).map((s: { section: string; bars: number; energy: number }) => `${s.section}${s.bars}@${s.energy}`).join(" "),
     surprises: p.surprises,
     vibe: p.vibes[vibe].changes,
@@ -132,7 +143,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
       const style = options?.style ? styleFor(options.style, asked.genre) : null;
-      const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.style); // reggae never at 94, villera never at 84
+      const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.style, asked.vibe); // reggae never at 94, villera never at 84, cumbia tranqui never at 110
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
       // What the sheet must keep, whoever writes it: the style's tempo and its lead and comp instruments.
       const kept: SheetStyle | null = style && { tempo: style.tempo, instruments: style.instruments };

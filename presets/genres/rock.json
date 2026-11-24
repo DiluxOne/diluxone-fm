@@ -40,7 +40,15 @@
         "snareGhost": "-------.------.-"
       },
       "bass": "R~R~R~5~R~R~3~a~",
-      "comp": "x-mmx-mmx-mmx~~-"
+      "comp": "x-mmx-mmx-mmx~~-",
+      "variations": [
+        {
+          "bass": "R~R~R~5~R~RR3~a~"
+        },
+        {
+          "bass": "R~R~R~5~R~R~3~N~"
+        }
+      ]
     },
     {
       "name": "himno",
@@ -51,7 +59,15 @@
         "hatOpen": "--------------o-"
       },
       "bass": "R~~~R~~~R~~~5~a~",
-      "comp": "X~~~~~~~X~~~~~x-"
+      "comp": "X~~~~~~~X~~~~~x-",
+      "variations": [
+        {
+          "bass": "R~~~R~~~R~R~5~a~"
+        },
+        {
+          "bass": "R~~~R~~~R~~~5~N~"
+        }
+      ]
     },
     {
       "name": "galope",
@@ -61,7 +77,15 @@
         "hat": "x-x-x-x-x-x-x-x-"
       },
       "bass": "R-R-R-R-R-R-5-a-",
-      "comp": "m-mmx-mmm-mmx-m-"
+      "comp": "m-mmx-mmm-mmx-m-",
+      "variations": [
+        {
+          "bass": "R-R-R-R-RRR-5-a-"
+        },
+        {
+          "bass": "R-R-R-R-R-R-5-N-"
+        }
+      ]
     },
     {
       "name": "balada",
@@ -71,7 +95,15 @@
         "hat": "o-o-o-o-o-o-o-o-"
       },
       "bass": "R~~~~~~~5~~~3~~~",
-      "comp": "x~~~x~~~x~~~x~x~"
+      "comp": "x~~~x~~~x~~~x~x~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~5~~~3~5~"
+        },
+        {
+          "bass": "R~~~~~~~5~~~3~N~"
+        }
+      ]
     },
     {
       "name": "medio tiempo",
@@ -81,14 +113,34 @@
         "hat": "x-x-x-x-x-x-x-x-"
       },
       "bass": "R~~~~~~~R~~~5~~~",
-      "comp": "X~~~~~~~x~~~x~~~"
+      "comp": "X~~~~~~~x~~~x~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~R~~~5~8~"
+        },
+        {
+          "bass": "R~~~~~~~R~~~5~N~"
+        }
+      ]
     }
   ],
-  "fills": {
-    "kick": "--------x-----x-",
-    "snareHard": "--------x-x-x-xx",
-    "hat": "--------x-------"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "kick": "--------x-----x-",
+        "snareHard": "--------x-x-x-xx",
+        "hat": "--------x-------"
+      }
+    },
+    {
+      "name": "tom",
+      "lines": {
+        "snareHard": "--------x--x--xx",
+        "kick": "--------x--x----"
+      }
+    }
+  ],
   "defining": [
     "snare"
   ],

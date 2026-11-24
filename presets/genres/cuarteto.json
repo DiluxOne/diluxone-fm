@@ -18,11 +18,11 @@
   },
   "tempo": {
     "range": [
-      100,
-      110
+      105,
+      130
     ],
-    "sweet": 106,
-    "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+    "sweet": 116,
+    "real": "♩ = 105-130"
   },
   "swing": {
     "type": "straight",
@@ -39,7 +39,16 @@
         "tumba": "------o-------o-"
       },
       "bass": "R~--5~--R~--5~--",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~--5~--R~-35~--",
+          "comp": "b-x-b-xxb-x-b-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5~N-"
+        }
+      ]
     },
     {
       "name": "cuartetazo",
@@ -51,7 +60,16 @@
         "timbaleta": "--------------xx"
       },
       "bass": "R~--5~--R~--3~a-",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~--5~-5R~--3~a-",
+          "comp": "b-x-b-x-b-xxb-x-"
+        },
+        {
+          "bass": "R~--5~--R~--3-N-"
+        }
+      ]
     },
     {
       "name": "característico",
@@ -60,7 +78,16 @@
         "guira": "x-o-x-o-x-o-x-o-"
       },
       "bass": "R~--5~--R~--5~--",
-      "comp": "--x---x---x---x-"
+      "comp": "--x---x---x---x-",
+      "variations": [
+        {
+          "bass": "R~--5~-8R~--5~--",
+          "comp": "--x---x---x-x-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5~N-"
+        }
+      ]
     },
     {
       "name": "con redoblante",
@@ -71,13 +98,34 @@
         "guira": "x.o.x.o.x.o.x.o."
       },
       "bass": "R~--5~--R~--5~a-",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~-35~--R~--5~a-",
+          "comp": "b-x-b-xxb-x-b-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5-N-"
+        }
+      ]
     }
   ],
-  "fills": {
-    "timbaleta": "--------x-x-xxxx",
-    "kick": "--------x---x---"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "timbaleta": "--------x-x-xxxx",
+        "kick": "--------x---x---"
+      }
+    },
+    {
+      "name": "timbaleta corrida",
+      "lines": {
+        "timbaleta": "--------xx-xx-xx",
+        "kick": "--------x-x-x---"
+      }
+    }
+  ],
   "defining": [
     "kick",
     "guira"
@@ -184,6 +232,7 @@
   "instruments": {
     "comp": [
       "piano",
+      "keyStabs",
       "organ"
     ],
     "lead": [
@@ -209,7 +258,12 @@
       "contestación de metales"
     ],
     "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
-    "eighths": 0.5
+    "eighths": 0.5,
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 0.9
+    }
   },
   "arrangement": [
     {
@@ -344,7 +398,7 @@
   "surprises": [],
   "vibes": {
     "chill": {
-      "bpm": 102,
+      "bpm": 108,
       "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
       "mute": [
         "timbaleta",
@@ -354,13 +408,13 @@
       "add": []
     },
     "upbeat": {
-      "bpm": 110,
+      "bpm": 122,
       "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
       "mute": [],
       "add": []
     },
     "night": {
-      "bpm": 104,
+      "bpm": 112,
       "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
       "mute": [
         "cowbell"

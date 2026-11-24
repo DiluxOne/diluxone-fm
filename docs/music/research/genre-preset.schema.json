@@ -287,7 +287,7 @@
               "items": {
                 "type": "integer",
                 "minimum": 60,
-                "maximum": 110
+                "maximum": 130
               },
               "minItems": 2,
               "maxItems": 2
@@ -295,7 +295,7 @@
             "sweet": {
               "type": "integer",
               "minimum": 60,
-              "maximum": 110,
+              "maximum": 130,
               "description": "Punto dulce para la radio de playa."
             },
             "real": {
@@ -658,7 +658,7 @@
                 "bpm": {
                   "type": "integer",
                   "minimum": 60,
-                  "maximum": 110
+                  "maximum": 130
                 },
                 "changes": {
                   "type": "string"
@@ -690,7 +690,7 @@
                 "bpm": {
                   "type": "integer",
                   "minimum": 60,
-                  "maximum": 110
+                  "maximum": 130
                 },
                 "changes": {
                   "type": "string"
@@ -722,7 +722,7 @@
                 "bpm": {
                   "type": "integer",
                   "minimum": 60,
-                  "maximum": 110
+                  "maximum": 130
                 },
                 "changes": {
                   "type": "string"

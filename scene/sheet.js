@@ -148,7 +148,51 @@
     return { degrees, names };
   }
 
+  // A cell's rhythm (16 steps: "x" attack, "~" hold, "-" rest) as motif notes without pitch: each attack lasts
+  // until the next attack or rest, each run of rests is one rest (at most 8 sixteenths a note).
+  // On the triplet grid (folklore) the 4th step of a beat never sounds: it belongs to what came before it.
+  function cellRhythm(cell, triplet) {
+    const notes = [];
+    for (let i = 0; i < cell.length; i++) {
+      const c = cell[i];
+      const last = notes[notes.length - 1];
+      if (triplet && i % 4 === 3 && last && last.len < 8) {
+        last.len++;
+        continue;
+      }
+      const kind = c === "x" ? "note" : c === "~" && last && last.kind === "note" ? "note" : "rest";
+      if (c === "x" || !last || last.kind !== kind || last.len === 8) notes.push({ kind, len: 1 });
+      else last.len++;
+    }
+    return notes;
+  }
+
+  // The motif's rhythm from the preset's melodic cells (one, or two joined for 32 sixteenths) and a stepwise
+  // contour over its attacks, with the generator's leaps and landing. Too many notes for a motif (16 at most):
+  // the rests go into the note before them, and then one cell is enough.
+  function cellMotif(preset, settings, rnd) {
+    const cells = preset.melody.cells;
+    const pick = () => cells[Math.floor(rnd() * cells.length)];
+    const long = rnd() >= 0.5 + settings.repetition * 0.3;
+    const first = pick();
+    const triplet = preset.swing.type === "triplet";
+    let rhythm = cellRhythm(long ? first + pick() : first, triplet);
+    if (rhythm.length > 16) rhythm = rhythm.reduce((out, n) => (n.kind === "rest" && out.length && out[out.length - 1].len + n.len <= 8 ? (out[out.length - 1].len += n.len) : out.push({ ...n }), out), []);
+    if (rhythm.length > 16) rhythm = cellRhythm(first, triplet);
+    const maxLeap = 1 + Math.round(settings.creativity * 3);
+    let degree = 2 + Math.floor(rnd() * 3);
+    const notes = rhythm.map((n) => {
+      if (n.kind === "rest") return { degree: null, len: n.len };
+      degree = clamp(degree + Math.round((rnd() * 2 - 1) * maxLeap), -2, 9);
+      return { degree, len: n.len };
+    });
+    const last = notes.findLastIndex((n) => n.degree !== null);
+    if (last >= 0) notes[last].degree = [0, 2, 4, 7][Math.floor(rnd() * 4)];
+    return notes;
+  }
+
   function makeMotif(preset, settings, rnd) {
+    if (preset.melody.cells && preset.melody.cells.length) return cellMotif(preset, settings, rnd);
     const total = rnd() < 0.5 + settings.repetition * 0.3 ? 16 : 32;
     const notes = [];
     let used = 0;
@@ -409,5 +453,5 @@
     };
   }
 
-  return { KEYS, MODES, PALETTES, TEMPO, GROOVES, fits, parseChord, chordName, targetBars, generate, summary, validate };
+  return { KEYS, MODES, PALETTES, TEMPO, GROOVES, fits, parseChord, chordName, targetBars, generate, summary, validate, makeMotif };
 });

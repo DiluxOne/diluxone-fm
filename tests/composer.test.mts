@@ -4,12 +4,13 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { MUSIC_DEFAULTS, validateMusicSettings } from "../controller/music-settings.ts";
-import { createComposer, composerInput } from "../controller/composer.ts";
+import { createComposer, composerInput, genreRules } from "../controller/composer.ts";
 import type { BrainResult } from "../controller/brain.ts";
 
 const require = createRequire(import.meta.url);
 const sheet = require("../scene/sheet.js");
 const trackSchema = require("../schema/track.schema.json");
+const genres = require("../scene/genres.js");
 
 const context = { genre: "cumbia", vibe: "upbeat", bpm: 94 };
 const good = (input: any) => sheet.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 4, seed: 42 });
@@ -38,7 +39,7 @@ test("the composer's input carries the controls, the palette, the genre's rules 
   assert.deepEqual(input.palette, sheet.PALETTES.cumbia);
   // The preset's rules: grooves by id and name, the defining lanes, modes, the bible's progressions, cells.
   assert.equal(input.rules.grooves.length, sheet.GROOVES.cumbia);
-  assert.deepEqual(input.rules.grooves[0], { id: 0, name: "clásica" });
+  assert.deepEqual(input.rules.grooves[0], { id: 0, name: "clásica", percussion: genres.get("cumbia").grooves[0].percussion, bass: "R~~~--8-5~~~--5-", comp: "--x---x---x---x-", variations: genres.get("cumbia").grooves[0].variations });
   assert.deepEqual(input.rules.defining, ["guiroLong", "guiroShort"]);
   assert.ok(input.rules.modes.includes("minor"));
   assert.ok(input.rules.progressions.some((p: string) => p.startsWith("i – iv – V7")));
@@ -47,6 +48,30 @@ test("the composer's input carries the controls, the palette, the genre's rules 
   assert.ok(input.target_bars > 40);
   assert.deepEqual(input.previous, [previous]);
   assert.equal(input.title_hint, "Cumbia de la espuma");
+});
+
+test("a cumbia block's composer input carries every groove's grids per role and the preset's melodic cells (C1)", () => {
+  const preset = genres.get("cumbia");
+  const rules = genreRules("cumbia", "upbeat");
+  const input = composerInput({ genre: "cumbia", vibe: "upbeat", bpm: 100 }, MUSIC_DEFAULTS, []);
+  for (const r of [rules, input.rules]) {
+    assert.equal(r.grooves.length, preset.grooves.length);
+    preset.grooves.forEach((g: any, id: number) => {
+      const sent = r.grooves[id];
+      assert.equal(sent.id, id);
+      assert.equal(sent.name, g.name);
+      assert.deepEqual(sent.percussion, g.percussion, `${g.name} percussion`);
+      assert.equal(sent.bass, g.bass, `${g.name} bass`);
+      assert.equal(sent.comp, g.comp, `${g.name} comp`);
+      if (g.variations) assert.deepEqual(sent.variations, g.variations, `${g.name} variations`);
+    });
+    assert.deepEqual(r.melody.cells, preset.melody.cells);
+    assert.ok(r.melody.cells.length > 0);
+  }
+  // Compact: the grooves stay small enough for every call.
+  assert.ok(JSON.stringify(rules.grooves).length < 2500, `${JSON.stringify(rules.grooves).length} bytes`);
+  // The prompt asks for a lead that fits the grids and the cells.
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "prompts", "track.md"), "utf8"), /melody\.cells/);
 });
 
 test("the composer knows the new genres: palette inside the track schema, their rules and the folklore grid", () => {

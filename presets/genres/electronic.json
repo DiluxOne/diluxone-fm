@@ -41,7 +41,15 @@
       },
       "bass": "--R---R---R---8-",
       "comp": "X~~~~~~~~~~~~~~~",
-      "arp": 2
+      "arp": 2,
+      "variations": [
+        {
+          "bass": "--R---R---R-R-8-"
+        },
+        {
+          "bass": "--R---R---R---N-"
+        }
+      ]
     },
     {
       "name": "deep",
@@ -53,7 +61,15 @@
       },
       "bass": "--R---R---R---R-",
       "comp": "X~~~~~~~~~~~~~~~",
-      "arp": 4
+      "arp": 4,
+      "variations": [
+        {
+          "bass": "--R---R--RR---R-"
+        },
+        {
+          "bass": "--R---R---R---N-"
+        }
+      ]
     },
     {
       "name": "roto",
@@ -64,7 +80,15 @@
       },
       "bass": "R~-R~--5~-R~--8-",
       "comp": "X~~~~~~~~~~~~~~~",
-      "arp": 2
+      "arp": 2,
+      "variations": [
+        {
+          "bass": "R~-R~--5~-R~-88-"
+        },
+        {
+          "bass": "R~-R~--5~-R~--N-"
+        }
+      ]
     },
     {
       "name": "downtempo",
@@ -75,7 +99,15 @@
       },
       "bass": "R~~~~~~~R~5~~~~~",
       "comp": "X~~~~~~~~~~~~~~~",
-      "arp": 4
+      "arp": 4,
+      "variations": [
+        {
+          "bass": "R~~~~~~~R~5~~~5~"
+        },
+        {
+          "bass": "R~~~~~~~R~5~~~N~"
+        }
+      ]
     },
     {
       "name": "stabs",
@@ -86,7 +118,15 @@
       },
       "bass": "R~-8~-R~--5~-R~-",
       "comp": "--x~--x~--x~--x~",
-      "arp": 1
+      "arp": 1,
+      "variations": [
+        {
+          "bass": "R~-8~-R~--5~-R5-"
+        },
+        {
+          "bass": "R~-8~-R~--5~-RN-"
+        }
+      ]
     },
     {
       "name": "flotando",
@@ -97,13 +137,33 @@
       },
       "bass": "R~~~~~~~~~~~~~~~",
       "comp": "X~~~~~~~~~~~~~~~",
-      "arp": 2
+      "arp": 2,
+      "variations": [
+        {
+          "bass": "R~~~~~~~~~~~5~~~"
+        },
+        {
+          "bass": "R~~~~~~~~~~~~~N~"
+        }
+      ]
     }
   ],
-  "fills": {
-    "snare": "--------o.o.ooxx",
-    "kick": "--------x---x---"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "snare": "--------o.o.ooxx",
+        "kick": "--------x---x---"
+      }
+    },
+    {
+      "name": "redoble",
+      "lines": {
+        "snare": "------------xxxx",
+        "kick": "--------x-x-x-x-"
+      }
+    }
+  ],
   "defining": [
     "kick",
     "hatOpen"

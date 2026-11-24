@@ -242,7 +242,7 @@ test("C4: with no ratings the generator writes today's sheets exactly (pinned), 
   const crypto = require("node:crypto");
   const all = [];
   for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
-  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "b534a6edde415688132ff30872a173956044790a9fc7b83744c095cf9210d243");
+  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "68a9ca1e855543a7c04e4846bfb886a31d836f4fd045c3a67df575dc1cf75c1c");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
 });
 
@@ -303,4 +303,48 @@ test("C4: the generator leans to the best-rated key, mode and groove, more the l
   assert.notEqual(odd.mode, "locrian");
   // A broken reference is ignored.
   assert.deepEqual(sheet.generate({ ...base, seed: 3, references: [null, { key: "H" }] }), sheet.generate({ ...base, seed: 3 }));
+});
+
+// Where a motif's notes start, in sixteenths (rests are not onsets).
+function motifOnsets(motif) {
+  let at = 0;
+  const onsets = [];
+  for (const n of motif) {
+    if (n.degree !== null) onsets.push(at);
+    at += n.len;
+  }
+  return onsets;
+}
+const cellOnsets = (cell) => [...cell].flatMap((c, i) => (c === "x" ? [i] : []));
+
+test("the generator builds its motif from the preset's melodic cells: one cell, or two joined (C3)", () => {
+  const genres = require("../scene/genres.js");
+  for (const genre of catalog.GENRES) {
+    const cells = genres.get(genre).melody.cells;
+    assert.ok(cells.length > 0, `${genre} has cells`);
+    const patterns = new Set(cells.map((c) => JSON.stringify(cellOnsets(c))));
+    for (const a of cells) for (const b of cells) patterns.add(JSON.stringify(cellOnsets(a + b)));
+    for (let seed = 1; seed <= 12; seed++) {
+      for (const settings of SETTINGS) {
+        const s = sheet.generate({ genre, vibe: "upbeat", bpm: 90, minutes: 2, seed, settings });
+        assert.ok(patterns.has(JSON.stringify(motifOnsets(s.motif))), `${genre} seed ${seed}: ${JSON.stringify(s.motif)}`);
+        assert.ok(checkSchema(s), `${genre} seed ${seed}`);
+        assert.ok(sheet.validate(s, { genre, vibe: "upbeat" }), `${genre} seed ${seed} validates`);
+      }
+    }
+  }
+});
+
+test("a cell's held notes keep their length, and a preset without cells keeps the stepwise motif", () => {
+  let n = 0;
+  const rnd = () => ((n = (n * 9301 + 49297) % 233280) / 233280);
+  const preset = { melody: { cells: ["x~~-x-x-x~~~----"] }, swing: { type: "straight" } };
+  const motif = sheet.makeMotif(preset, { repetition: 0, creativity: 0.5, complexity: 0.5 }, rnd);
+  const lens = motif.filter((m) => m.degree !== null).map((m) => m.len);
+  const total = motif.reduce((t, m) => t + m.len, 0);
+  assert.ok(total === 16 || total === 32, `total ${total}`);
+  assert.deepEqual(lens.slice(0, 4), [3, 1, 1, 4], "x~~ is three sixteenths, x~~~ four");
+  assert.ok(motif.every((m) => m.len >= 1 && m.len <= 8));
+  const plain = sheet.makeMotif({ melody: {}, swing: { type: "straight" } }, { repetition: 0.5, creativity: 0.5, complexity: 0.5 }, rnd);
+  assert.ok(plain.length >= 3 && plain.reduce((t, m) => t + m.len, 0) <= 32);
 });

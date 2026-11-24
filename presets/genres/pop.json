@@ -43,7 +43,15 @@
         "shakerDown": "o.o.o.o.o.o.o.o."
       },
       "bass": "R~~~~~R~R~~~~~R~",
-      "comp": "X~~~~~~~X~~~~~~~"
+      "comp": "X~~~~~~~X~~~~~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~R~R~~~5~R~"
+        },
+        {
+          "bass": "R~~~~~R~R~~~~~N~"
+        }
+      ]
     },
     {
       "name": "dembow liviano",
@@ -53,7 +61,15 @@
         "hat": "o-o-o-o-o-o-o-o-"
       },
       "bass": "R~~~~~R~R~~~~~R~",
-      "comp": "X~~~~~x~~~x~~~~~"
+      "comp": "X~~~~~x~~~x~~~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~R~R~~~R~R~"
+        },
+        {
+          "bass": "R~~~~~R~R~~~~~N~"
+        }
+      ]
     },
     {
       "name": "balada pop",
@@ -63,7 +79,15 @@
         "hatSoft": "o-o-o-o-o-o-o-o-"
       },
       "bass": "R~~~~~~~5~~~~~~~",
-      "comp": "x~~~~~x~~~x~~~~~"
+      "comp": "x~~~~~x~~~x~~~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~5~~~~~3~"
+        },
+        {
+          "bass": "R~~~~~~~5~~~~~N~"
+        }
+      ]
     },
     {
       "name": "pop rock",
@@ -73,7 +97,15 @@
         "hat": "x-x-x-x-x-x-x-x-"
       },
       "bass": "R~R~R~R~R~R~5~a~",
-      "comp": "x-x-x-x-x-x-x-x-"
+      "comp": "x-x-x-x-x-x-x-x-",
+      "variations": [
+        {
+          "bass": "R~R~R~R~R~R~55a~"
+        },
+        {
+          "bass": "R~R~R~R~R~R~5~N~"
+        }
+      ]
     },
     {
       "name": "palmas",
@@ -83,13 +115,33 @@
         "tambourine": "--o---o---o---o-"
       },
       "bass": "R-R-R~--5-5-5~a-",
-      "comp": "--x---x---x---x-"
+      "comp": "--x---x---x---x-",
+      "variations": [
+        {
+          "bass": "R-R-R~-55-5-5~a-"
+        },
+        {
+          "bass": "R-R-R~--5-5-5~N-"
+        }
+      ]
     }
   ],
-  "fills": {
-    "kick": "--------x-x-x-x-",
-    "clap": "------------xxxx"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "kick": "--------x-x-x-x-",
+        "clap": "------------xxxx"
+      }
+    },
+    {
+      "name": "palmas",
+      "lines": {
+        "clap": "--------x-x-xxxx",
+        "kick": "--------x---x---"
+      }
+    }
+  ],
   "defining": [
     "kick"
   ],

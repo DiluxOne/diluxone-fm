@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const sheets = require("../scene/sheet.js");
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(4);
+const PORTS = await freePorts(5);
 const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 // How long a condition may take on a loaded machine. The tests wait for conditions, never for a fixed time.
 const PATIENCE = 10_000;
@@ -164,6 +164,17 @@ test("setManualMusic is development only", async () => {
   const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {} });
   try {
     assert.throws(() => controller.setManualMusic({ genre: "reggae" }), /development only/);
+  } finally {
+    controller.close();
+  }
+});
+
+test("music a mano: a bpm asked for cumbia tranqui stays in the vibe's own range", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[4], weather: false, log: () => {}, mode: "development" });
+  try {
+    controller.setManualMusic({ genre: "cumbia", vibe: "chill", bpm: 110 });
+    assert.deepEqual(controller.music(), { manual: true, genre: "cumbia", vibe: "chill", bpm: 94 });
   } finally {
     controller.close();
   }

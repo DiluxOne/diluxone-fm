@@ -39,7 +39,15 @@
         "bomboAro": "-oo-o-o--oo-o-o-"
       },
       "bass": "--R--5----R--5--",
-      "comp": "mxx-mxx-mxx-mxx-"
+      "comp": "mxx-mxx-mxx-mxx-",
+      "variations": [
+        {
+          "bass": "--R--5--R-R--5--"
+        },
+        {
+          "bass": "--R--5----R-5N--"
+        }
+      ]
     },
     {
       "name": "6/8 tranqui",
@@ -48,7 +56,15 @@
         "bomboAro": "--o---o---o---o-"
       },
       "bass": "R~~~5~~~R~~~5~~~",
-      "comp": "x~x-x~x-x~x-x~x-"
+      "comp": "x~x-x~x-x~x-x~x-",
+      "variations": [
+        {
+          "bass": "R~~~5~~~R~5~5~~~"
+        },
+        {
+          "bass": "R~~~5~~~R~~~5~N~"
+        }
+      ]
     },
     {
       "name": "3/4 marcado",
@@ -57,7 +73,15 @@
         "bomboAro": "------o-------o-"
       },
       "bass": "R-5--5--R-5--5--",
-      "comp": "x-x--x--x-x--x--"
+      "comp": "x-x--x--x-x--x--",
+      "variations": [
+        {
+          "bass": "R-5--5--R-5-R-5-"
+        },
+        {
+          "bass": "R-5--5--R-5--5N-"
+        }
+      ]
     },
     {
       "name": "bombo pleno",
@@ -67,13 +91,33 @@
         "shakerDown": "o-o-o-o-o-o-o-o-"
       },
       "bass": "--R--5----R--5--",
-      "comp": "m-x-m-x-m-x-m-x-"
+      "comp": "m-x-m-x-m-x-m-x-",
+      "variations": [
+        {
+          "bass": "--R--5--5-R--5--"
+        },
+        {
+          "bass": "--R--5----R--5N-"
+        }
+      ]
     }
   ],
-  "fills": {
-    "bomboParche": "--------x-x--x--",
-    "bomboAro": "---------o--o-o-"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "bomboParche": "--------x-x--x--",
+        "bomboAro": "---------o--o-o-"
+      }
+    },
+    {
+      "name": "bombo parejo",
+      "lines": {
+        "bomboParche": "--------x-x-x-x-",
+        "bomboAro": "---------o---o--"
+      }
+    }
+  ],
   "defining": [
     "bomboParche",
     "bomboAro"
@@ -198,7 +242,12 @@
       "apoyaturas",
       "terceras de violín"
     ],
-    "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+    "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía.",
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 0.35
+    }
   },
   "arrangement": [
     {

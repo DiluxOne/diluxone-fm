@@ -83,7 +83,7 @@ test("apiSchema states the stripped limits in the descriptions", () => {
   assert.match(s.properties.groups.description, /at most 10 items/i);
   assert.match(s.properties.groups.items.properties.request.description, /at most 60 characters/i);
   assert.match(s.properties.screen.description, /at most 60 characters/i);
-  assert.match(s.properties.music.properties.bpm.description, /from 60 to 110/i);
+  assert.match(s.properties.music.properties.bpm.description, /from 60 to 130/i);
 });
 
 // C1: a cumbia style is read after the genre, and a style word alone asks for cumbia too.
