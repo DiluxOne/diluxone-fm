@@ -28,10 +28,10 @@ export type CallRow = {
 };
 
 const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
-const MIN_ELAPSED_DAYS = 1 / 24;
+const MIN_ELAPSED_DAYS = 1 / 24; // an hour into the month, so a projection never divides by almost nothing
 // Under this many hours on air in the range, the cost per hour is no figure (null): a few minutes would divide the
 // day's costs into a large, meaningless rate.
-export const MIN_HOURS_FOR_RATE = 1; // an hour into the month, so a projection never divides by almost nothing
+export const MIN_HOURS_FOR_RATE = 1;
 
 export function callCost(c: Pick<CallRow, "at" | "model" | "inputTokens" | "outputTokens" | "cacheCreationTokens" | "cacheReadTokens" | "costUsd">): number {
   const price = priceFor(c.model, c.at);

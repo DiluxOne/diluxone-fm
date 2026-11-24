@@ -304,8 +304,6 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
   return { on, reason: "schedule" };
 }
 
-// ---- the store -----------------------------------------------------------------------------------------
-
 // ---- the target: the VM (the default) or the home trial ----------------------------------------------
 
 // Where the radio runs, from FM_TARGET (infra/provision.sh --home installs FM_TARGET=home for fm-round). Anything
@@ -326,6 +324,8 @@ export function targetDefaults(env: Record<string, string | undefined>): Setting
 
 const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"]) =>
   (Object.keys(ZERO_RATES) as (keyof Settings["infra"]["rates"])[]).every((k) => a[k] === b[k]);
+
+// ---- the store -----------------------------------------------------------------------------------------
 
 export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; target?: Target; log?: (line: string) => void; now?: () => number };
 
