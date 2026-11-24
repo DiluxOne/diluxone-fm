@@ -14,9 +14,11 @@ Environment=PULSE_SINK=fm
 # size comes out 1279x719 and 1281x721 covers it; --disable-infobars hides Chrome for Testing's bar; the UI language
 # matches the page's (on Linux from LANGUAGE, not --lang), so Translate offers nothing.
 Environment=LANGUAGE=es_AR:es
-# A profile of its own, in a directory systemd creates on start and removes on stop.
+# A profile of its own, in a directory systemd creates on start and removes on every stop and restart: no old
+# session to restore, crash flag or first-run state (issue #336).
 RuntimeDirectory=diluxone-browser
-ExecStart=/opt/diluxone/bin/chromium --kiosk --start-fullscreen --window-size=1281,721 --window-position=0,0 --force-device-scale-factor=1 --disable-infobars --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --password-store=basic --disable-features=Translate,TranslateUI --lang=es-AR --accept-lang=es-AR,es --user-data-dir=/run/diluxone-browser --noerrdialogs http://127.0.0.1:8080
+RuntimeDirectoryMode=0700
+ExecStart=/opt/diluxone/bin/chromium --kiosk --start-fullscreen --window-size=1281,721 --window-position=0,0 --force-device-scale-factor=1 --disable-infobars --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --hide-crash-restore-bubble --password-store=basic --disable-features=Translate,TranslateUI --lang=es-AR --accept-lang=es-AR,es --user-data-dir=/run/diluxone-browser --noerrdialogs http://127.0.0.1:8080
 Restart=always
 RestartSec=5
 

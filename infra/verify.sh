@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, ports, secrets)
+# display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest ports secrets)
@@ -127,6 +128,43 @@ check_secrets() {
   else
     bad "diluxone: sudo -l -U diluxone grants something"
   fi
+}
+
+# The display the radio draws on: DISPLAY in display.env (provision.sh --home moves it off a held :99), else :99.
+radio_display() {
+  local display
+  display="$(sed -n 's/^DISPLAY=//p' "$R/etc/diluxone/display.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  printf '%s' "${display:-:99}"
+}
+
+# One frame of the display, as fm-stream grabs it (no pointer), through cropdetect: CROP is the last crop=W:H:X:Y it
+# found, GRAB_ERROR ffmpeg's last error line when the grab failed.
+grab_crop() {
+  local out status=0
+  out="$(ffmpeg -hide_banner -nostdin -loglevel info -f x11grab -draw_mouse 0 -video_size 1280x720 -i "$1" -frames:v 1 \
+    -vf cropdetect=limit=8:round=2:reset=0 -f null - 2>&1)" || status=$?
+  CROP="$(grep -o 'crop=[0-9]*:[0-9]*:[0-9]*:[0-9]*' <<<"$out" | tail -n 1 || true)"
+  CROP="${CROP#crop=}"
+  GRAB_ERROR="$(tr -d '\r' <<<"$out" | grep -v '^$' | tail -n 1 || true)"
+  return "$status"
+}
+
+# Issue #336: the frame on air is the page alone, edge to edge. The letterbox around a page smaller than the display
+# is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
+# up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
+check_display() {
+  local display until
+  display="$(radio_display)"
+  until=$(($(now_ms) + ${FM_DISPLAY_WAIT:-20} * 1000))
+  while true; do
+    if grab_crop "$display" && [[ "$CROP" == 1280:720:0:0 ]]; then
+      ok "display: the page fills 1280x720"
+      return
+    fi
+    (($(now_ms) < until)) || break
+    sleep 2
+  done
+  bad "display: the page does not fill 1280x720"
 }
 
 # --- the home target (WSL2 on Windows) ------------------------------------------------------------------------
@@ -475,7 +513,7 @@ check_tailscale() {
 }
 
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports secrets)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
@@ -487,6 +525,7 @@ fi
 for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
+    display) check_display ;;
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
@@ -495,7 +534,7 @@ for check in "${checks[@]}"; do
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, ports, secrets, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

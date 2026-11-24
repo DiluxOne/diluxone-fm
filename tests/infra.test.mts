@@ -394,6 +394,31 @@ test("fm-browser shows the page alone over the whole display, with no info bar o
   assert.match(stream, /-f x11grab -draw_mouse 0 /);
 });
 
+test("fm-browser starts every time on a fresh profile, with no first-run or restore bubble, and the default verify run grabs the frame after the restarts (#336, C2)", (t) => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of ["--no-first-run", "--hide-crash-restore-bubble", "--user-data-dir=/run/diluxone-browser"]) assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  // systemd creates the directory on start and removes it on every stop: no old session, crash flag or first-run state.
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  assert.deepEqual(keys.RuntimeDirectoryMode, ["0700"]);
+  assert.equal(keys.RuntimeDirectoryPreserve, undefined, "removed on restart too");
+
+  // verify.sh with no check: restart, then display, then ports and secrets.
+  const s = box(t);
+  s.setState((st: any) => {
+    for (const unit of UNITS) st.units[unit] = { enabled: true, active: true };
+    st.ffmpeg.crop = "1280:720:0:0";
+  });
+  const r = s.run("verify.sh", [], { env: { FM_DISPLAY_WAIT: "0" } });
+  assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
+  const calls = s.calls();
+  const lastRestart = calls.findLastIndex((c) => c.startsWith("systemctl show -p MainPID --value "));
+  const grab = calls.findIndex((c) => c.startsWith("ffmpeg ") && c.includes(" x11grab "));
+  const ports = calls.findIndex((c) => c.startsWith("ss "));
+  assert.ok(lastRestart >= 0 && grab > lastRestart && ports > grab, calls.join("\n"));
+  assert.match(calls[grab], / -draw_mouse 0 .* -i :99 -frames:v 1 /);
+});
+
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
   const text = read("infra/create-vm.sh");
   assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);

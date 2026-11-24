@@ -1,6 +1,6 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
 // id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
-// ffmpeg, powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
+// ffmpeg (pushes and one-frame grabs), powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -50,7 +50,7 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
-  ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
+  ffmpeg: { speed: "1.00", connect: true, crop: "1280:720:0:0" }, // the speed ffmpeg keeps on the line, whether it reaches the ingest, and the crop=W:H:X:Y cropdetect finds in an x11grab frame (null: the grab fails)
   powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
@@ -366,6 +366,17 @@ function stub(name, args) {
       return 0;
     }
     case "ffmpeg": {
+      // One frame of the display through cropdetect: its line on stderr, as ffmpeg prints it at -loglevel info.
+      if (args.includes("x11grab")) {
+        const display = args[args.indexOf("-i") + 1];
+        if (s.ffmpeg.crop === null) {
+          process.stderr.write(`[x11grab @ 0x5581] Cannot open display ${display}, error 1.\n[in#0 @ 0x5580] Error opening input: Input/output error\n`);
+          return 1;
+        }
+        const [w, h, x, y] = s.ffmpeg.crop.split(":").map(Number);
+        process.stderr.write(`[Parsed_cropdetect_0 @ 0x5582] x1:${x} x2:${x + w - 1} y1:${y} y2:${y + h - 1} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:0.031373 crop=${s.ffmpeg.crop}\n`);
+        return 0;
+      }
       const url = args[args.length - 1];
       if (s.ffmpeg.connect === false) {
         process.stderr.write(`[tcp @ 0x5581] Connection to tcp://a.rtmp.youtube.com:1935 failed: Connection timed out\n[out#0/flv @ 0x5582] Error opening output ${url}: Connection timed out\n`);
