@@ -1,6 +1,6 @@
 // What the radio costs: Claude per call (rounds and the composer apart, either engine), recomputed from tokens with
 // controller/pricing.ts when the model has a price for the call's date (the recorded cost otherwise: the API price,
-// or Claude Code's API-equivalent), and infra (the month's entered figures, or hours on air × rates). Billable is
+// or Claude Code's API-equivalent), and infra (the month's entered figures, or hours on air × rates on a day on air, nothing on a day off air). Billable is
 // what the API key pays; on the subscription (development only) nothing is billed and the API-equivalent is kept
 // for comparison. Budgets watch the billable Claude cost.
 import { dayStart, DAY_MS, parseRange } from "./dates.ts";
@@ -82,9 +82,13 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
     const hours = round4(((saved?.brainOnMinutes || 0) + (saved?.brainOffMinutes || 0)) / 60);
     const entered = settings.infra.monthly.find((m) => m.month === month);
     const r = settings.infra.rates;
+    // Entered figures are the month's real bill, spread over every day; the estimate counts only a day on air
+    // (a day off air, or before the radio was installed, costs nothing without real figures).
     const infra = entered
       ? (entered.vmUsd + entered.egressUsd + entered.diskIpUsd) / daysIn(month)
-      : hours * (r.vmPerHour + r.egressGbPerHour * r.egressPerGb) + r.diskIpPerMonth / daysIn(month);
+      : hours > 0
+        ? hours * (r.vmPerHour + r.egressGbPerHour * r.egressPerGb) + r.diskIpPerMonth / daysIn(month)
+        : 0;
     days.set(date, {
       date,
       claude: { rounds_usd: 0, composer_usd: 0, equivalent_usd: 0, limit_warnings: 0, calls: { rounds: 0, composer: 0 }, tokens: { in: 0, out: 0, cache_read: 0, cache_write: 0 } },

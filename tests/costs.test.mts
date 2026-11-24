@@ -143,6 +143,26 @@ test("C1: on the home target a saved settings.json with the VM's default rates l
   assert.deepEqual([vm.rates, vm.lines], [vmDefaults, []]);
 });
 
+test("C2: a day with no minutes on air gets no infra cost on either target, unless its month has entered figures", () => {
+  const { targetDefaults } = targetHelpers();
+  const { s } = storageWithCalls();
+  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 60, brainOffMinutes: 0 } as any);
+  const now = ar("2026-10-11T12:00:00");
+  for (const env of [{}, { FM_TARGET: "home" }]) {
+    const settings = mergeSettings(DEFAULTS, targetDefaults(env) as any);
+    const c = s.costs({ from: "2026-10-09", to: "2026-10-11" }, settings, "api", now);
+    const [d9, d10, d11] = c.days;
+    assert.deepEqual([d9.infra_usd, d11.infra_usd], [0, 0], JSON.stringify(env));
+    assert.deepEqual([d9.hours_on_air, d11.hours_on_air], [0, 0]);
+    // A day on air keeps the estimate (0 on the home target's zero rates).
+    assert.equal(d10.infra_usd, env.FM_TARGET ? 0 : Math.round((0.068 + 1.4 * 0.08 + 6 / 31) * 1e4) / 1e4);
+  }
+  // Entered figures for the month: every day keeps its share, on air or not.
+  const entered = mergeSettings(DEFAULTS, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
+  const e = s.costs({ from: "2026-10-09", to: "2026-10-09" }, entered, "api", now);
+  assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source, e.days[0].hours_on_air], [3.2, "entered", 0]);
+});
+
 test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {
   const { s, call } = storageWithCalls();
   // A model without a price: the recorded cost counts.
