@@ -12,7 +12,8 @@ import { BOT_NAME, voterKey } from "./chat.ts";
 import { hasLink, isAbuse, isHarm, isSexual, normalize, unmask } from "./filter.ts";
 
 export type Scene = { waves: number; estelita: string; time_of_day: string };
-export type Music = { genre: string; vibe: string; bpm: number };
+// `style`: one of the genre's styles ("villera"); none is the genre's first (a bare "cumbia" is clásica).
+export type Music = { genre: string; style?: string; vibe: string; bpm: number };
 export type Group = { request: string; votes: number; applied: boolean; note?: string };
 export type Decision = {
   round: number;
@@ -127,11 +128,15 @@ export function validateDecision(raw: unknown, context: ValidationContext): Vali
 
   if (decision.round !== context.round) errors.push(`round: expected ${context.round}, got ${decision.round}`);
 
-  // Same genre and vibe: the bpm moves a little, inside the genre's range. A new genre or vibe starts at its
+  // Same genre, style and vibe: the bpm moves a little, inside the genre's range. A new genre, style or vibe starts at its
   // typical bpm, whatever the brain wrote.
-  const sameMusic = decision.music.genre === context.music.genre && decision.music.vibe === context.music.vibe;
+  const sameStyle = genres.playing(decision.music.genre, decision.music.style) === genres.playing(context.music.genre, context.music.style);
+  const sameMusic = decision.music.genre === context.music.genre && sameStyle && decision.music.vibe === context.music.vibe;
   const bpmStep = Math.abs(decision.music.bpm - context.music.bpm);
   if (sameMusic && bpmStep > BPM_STEP_MAX) errors.push(`bpm: moved ${bpmStep}, at most ${BPM_STEP_MAX}`);
+  // A style the genre doesn't have, or its first one, is no style: the genre's first plays.
+  const style = genres.styleOf(decision.music.genre, decision.music.style);
+  if (!style || style === genres.STYLES[decision.music.genre]?.[0]) delete decision.music.style;
   decision.music = genres.settle(decision.music, context.music);
   const wavesStep = Math.abs(decision.scene.waves - context.scene.waves);
   if (wavesStep > WAVES_STEP_MAX + 1e-9) errors.push(`waves: moved ${wavesStep.toFixed(2)}, at most ${WAVES_STEP_MAX}`);

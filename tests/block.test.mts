@@ -500,3 +500,54 @@ test("block: the new music's line goes on screen when the block starts", () => {
   runner.startBlock();
   assert.match(String(sent.filter((m) => m.type === "round").at(-1)!.screen), /^Arranca un bloque de jazz /);
 });
+
+// ---- a genre's styles (#350) ---------------------------------------------------------------------------
+
+test("vote: votes for cumbia villera count under music.genre, labelled with the style and its count, never an author (C4)", () => {
+  const t = new BlockTally();
+  for (const a of ["@ana", "@beto", "@caro"]) t.add(ask(a, "pongan cumbia villera"));
+  for (const a of ["@dani", "@eli"]) t.add(ask(a, "cumbia"));
+  assert.deepEqual(t.counts()["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia/villera", 3], ["cumbia", 2]]);
+  const genre = voteMessage(t, ON_AIR, BLOCK).fields.find((f) => f.field === "music.genre")!;
+  assert.deepEqual(genre.values.map((v) => [v.label, v.votes]), [["cumbia villera", 3], ["cumbia", 2]]);
+  for (const v of genre.values) assert.deepEqual(Object.keys(v).sort(), ["label", "share", "value", "votes"]);
+  const json = JSON.stringify(genre);
+  for (const author of ["ana", "beto", "caro", "dani", "eli"]) assert.ok(!json.includes(author), `no author in ${json}`);
+});
+
+test("vote: the genre is decided on the sum over its styles, then its most voted style plays (C4)", () => {
+  const { runner } = setup();
+  for (const a of ["@a", "@b", "@c"]) runner.receive(msg(a, "cumbia villera"));
+  for (const a of ["@d", "@e"]) runner.receive(msg(a, "cumbia"));
+  for (const a of ["@f", "@g", "@h"]) runner.receive(msg(a, "pongan rock")); // more than villera, fewer than cumbia
+  const next = runner.closeBlock();
+  assert.deepEqual([next.music.genre, next.music.style], ["cumbia", "villera"]);
+  assert.ok(next.changes.some((c) => c.field === "music.genre"));
+  runner.startBlock();
+  assert.equal(runner.music.style, "villera");
+  // The same genre, another style: the music changes at the block's end too.
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "cumbia pop"));
+  assert.deepEqual([runner.closeBlock().music.genre, runner.startBlock()?.music.style], ["cumbia", "pop"]);
+  // A bare cumbia while a style plays asks for clásica, the genre's first style: no style field.
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "cumbia"));
+  runner.closeBlock();
+  runner.startBlock();
+  assert.deepEqual([runner.music.genre, runner.music.style], ["cumbia", undefined]);
+});
+
+test("vote: a tie between two styles keeps the one on air, else clásica (C4)", () => {
+  const { runner } = setup();
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "cumbia villera"));
+  for (const a of ["@c", "@d"]) runner.receive(msg(a, "cumbia pop"));
+  runner.closeBlock();
+  runner.startBlock();
+  assert.deepEqual([runner.music.genre, runner.music.style], ["cumbia", undefined]);
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "santafesina"));
+  runner.closeBlock();
+  runner.startBlock();
+  assert.equal(runner.music.style, "santafesina");
+  for (const a of ["@a", "@b"]) runner.receive(msg(a, "santafesina"));
+  for (const a of ["@c", "@d"]) runner.receive(msg(a, "chicha"));
+  runner.closeBlock();
+  assert.equal(runner.startBlock(), null); // santafesina stays
+});

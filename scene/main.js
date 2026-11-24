@@ -99,8 +99,9 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
-      const before = { genre: state.target.genre, vibe: state.target.vibe };
+      const before = { genre: state.target.genre, style: state.target.style, vibe: state.target.vibe };
       state.target.genre = change.music.genre;
+      state.target.style = change.music.style; // none: the genre's first (a bare cumbia is clásica)
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
@@ -125,7 +126,7 @@
 
   function localSheet() {
     const t = state.target;
-    return FM.sheet.generate({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
+    return FM.sheet.generate({ genre: t.genre, ...(t.style && { style: t.style }), vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
   }
 
   // `number`: a controller's track; the dev center hears when it really starts (on the bar it crossfades in).

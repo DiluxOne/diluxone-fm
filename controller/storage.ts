@@ -156,8 +156,10 @@ export const RATINGS = [1, 2, 3, 4, 5] as const;
 export type RatedSheets = { best: { sheet: any; bpm: number }[]; worst: { sheet: any; bpm: number }[] };
 const TITLE_MAX = 80;
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,59}$/;
-// The vote's values a track keeps: only the catalog's, so no chat text can come in as a key.
-const VOTE_VALUES: Record<string, readonly string[]> = { genre: catalog.GENRES, vibe: catalog.VIBES, bpm: ["up", "down"] };
+// The vote's values a track keeps: only the catalog's, so no chat text can come in as a key. A genre's styles
+// other than its first count as "genre/style" ("cumbia/villera"; a bare "cumbia" is clásica).
+const GENRE_VALUES = [...catalog.GENRES, ...Object.entries(catalog.STYLES as Record<string, string[]>).flatMap(([genre, styles]) => styles.slice(1).map((s) => `${genre}/${s}`))];
+const VOTE_VALUES: Record<string, readonly string[]> = { genre: GENRE_VALUES, vibe: catalog.VIBES, bpm: ["up", "down"] };
 const CONTROLS = ["creativity", "repetition", "complexity", "surprises"];
 function cleanVotes(v: unknown): Record<string, Record<string, number>> {
   const out: Record<string, Record<string, number>> = {};

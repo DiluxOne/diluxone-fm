@@ -394,7 +394,7 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
   const rows = trackRows(storage);
   assert.ok(rows.length >= 3, "the first track, the voted block's and the round's");
   const voted = storage.tracks({}).items.find((t) => t.block === 2 && t.genre === "jazz");
-  assert.deepEqual(voted?.votes.genre, { jazz: 3, cumbia: 1 }, "the vote is kept as counts");
+  assert.deepEqual(voted?.votes.genre, { jazz: 3, "cumbia/villera": 1 }, "the vote is kept as counts, a style under its genre");
   const forbidden = [...messages.flatMap((m) => [m.author, m.author.slice(1), m.text]), "porfa", "Gonzalo", "laburando", "Lomas", "Damas Gratis", "damas", "authors", "messages", "previous"];
   for (const row of rows) for (const bit of forbidden) assert.ok(!row.toLowerCase().includes(bit.toLowerCase()), `a track row holds "${bit}": ${row.slice(0, 200)}`);
   // The page reads the same: nothing there either.

@@ -99,3 +99,8 @@ test("rapid changes with a 40 s composer: the music never waits more than a bar"
   assert.ok(worstWait <= (60 / 64) * 4, `the longest wait is ${worstWait.toFixed(2)} s, at most one bar`);
   assert.ok(stale >= 3, "the stale compositions were dropped");
 });
+
+test("a new style of the same genre needs a bridge too (C4)", () => {
+  assert.equal(director.needsBridge({ genre: "cumbia", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 98 }), true);
+  assert.equal(director.needsBridge({ genre: "cumbia", style: "villera", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 99 }), false);
+});
