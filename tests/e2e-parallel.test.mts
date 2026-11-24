@@ -33,3 +33,60 @@ test("C1: the config uses more than one worker and keeps the tests of a file ser
   if (!process.env.FM_E2E_WORKERS) assert.ok(Number(config.workers) >= 2);
   assert.equal(config.fullyParallel, false);
 });
+
+// C2: every spec boots its own stack inside a hook or a test and stops it, so no file sees another's state.
+import fs from "node:fs";
+import path from "node:path";
+
+// Imported lazily: before #364 the helper did not exist, and its test fails on an assertion, not on the import.
+const ports: { retryOnPortClash?: (logs: string[]) => boolean } = await import("../e2e/helpers/ports.ts").catch(() => ({}));
+
+const E2E = path.join(import.meta.dirname, "..", "e2e");
+const specs = fs.readdirSync(E2E).filter((f) => f.endsWith(".spec.ts"));
+const indent = (line: string) => line.length - line.trimStart().length;
+
+// The line that opens the block a line sits in: the nearest line above it with less indentation.
+function opener(lines: string[], at: number): number {
+  for (let i = at - 1; i >= 0; i--) if (lines[i].trim() && indent(lines[i]) < indent(lines[at])) return i;
+  return -1;
+}
+
+test("C2: every spec that starts a stack does it in beforeAll or a test and stops it in afterAll or that test", () => {
+  let calls = 0;
+  for (const file of specs) {
+    const source = fs.readFileSync(path.join(E2E, file), "utf8");
+    assert.doesNotMatch(source, /^export\s/m, `${file} exports nothing to other files`);
+    assert.doesNotMatch(source, /from "\.\/[\w-]+\.spec"/, `${file} imports no other spec`);
+    const lines = source.split("\n");
+    lines.forEach((line, at) => {
+      const call = line.match(/(?:const\s+)?(\w+)\s*=\s*await startStack\(/);
+      if (!call && !/\bstartStack\(/.test(line)) return;
+      calls++;
+      assert.ok(call, `${file}:${at + 1} keeps its stack in a variable`);
+      assert.ok(indent(line) > 0, `${file}:${at + 1} starts its stack inside a hook or a test, not at module level`);
+      const from = opener(lines, at);
+      const open = from >= 0 ? lines[from].trim() : "";
+      const name = call![1];
+      const stops = new RegExp(`\\b${name}\\??\\.stop\\(\\)`);
+      if (/^test\.beforeAll\(/.test(open)) {
+        const after = lines.findIndex((l, i) => i > from && /^\s*test\.afterAll\(/.test(l) && indent(l) === indent(lines[from]));
+        assert.ok(after >= 0, `${file}:${at + 1} has an afterAll next to its beforeAll`);
+        const body = lines.slice(after, after + 6).join("\n");
+        assert.match(body, stops, `${file}:${at + 1} stops ${name} in afterAll`);
+      } else {
+        assert.match(open, /^test(\.\w+)?\(/, `${file}:${at + 1} starts its stack in beforeAll or a test, not in "${open}"`);
+        assert.match(lines.slice(at + 1).join("\n"), stops, `${file}:${at + 1} stops ${name} in the same test`);
+      }
+    });
+  }
+  assert.ok(calls >= specs.length - 1, "the scan found the specs' stacks");
+});
+
+test("C2: a start that failed on a taken port is retried; any other failure is not", () => {
+  assert.equal(typeof ports.retryOnPortClash, "function", "e2e/helpers/ports.ts exports retryOnPortClash(logs)");
+  assert.equal(ports.retryOnPortClash!(["[control] Error: listen EADDRINUSE: address already in use 127.0.0.1:41234"]), true);
+  assert.equal(ports.retryOnPortClash!(["[youtube] listening", "[dev] Error: listen EADDRINUSE 127.0.0.1:5000"]), true);
+  assert.equal(ports.retryOnPortClash!(["[control] refusing to start: FM_MODE=development"]), false);
+  assert.equal(ports.retryOnPortClash!(["[control] Error: Cannot find module 'x'"]), false);
+  assert.equal(ports.retryOnPortClash!([]), false);
+});
