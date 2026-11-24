@@ -196,15 +196,21 @@
       // two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf.
       keyStabs: () => poly(Tone.FMSynth, { harmonicity: 3, modulationIndex: 6, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.08 }, modulationEnvelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 }, volume: -22 }, "comp", ["lowpass", 3200]),
       // The accordion (docs/music/research/genres.md): an FM reed and a musette pair of detuned saws, with a soft
-      // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows' tremolo.
+      // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows' tremolo. Its layers
+      // are polyphonic, so the second voice plays on this same accordion (one graph a track, not two).
       accordion: () => {
+        const layer = (Voice, options) => {
+          const p = track(new Tone.PolySynth(Voice, options));
+          p.maxPolyphony = 4;
+          return p;
+        };
         const bellows = to(track(new Tone.Tremolo(5.5, 0.18).start(0)), "lead");
         const low = track(new Tone.Filter({ type: "lowpass", frequency: 3200, Q: 0.7 })).connect(bellows);
         const upper = track(new Tone.Filter({ type: "peaking", frequency: 2600, Q: 2, gain: 3 })).connect(low);
         const body = track(new Tone.Filter({ type: "peaking", frequency: 850, Q: 1.2, gain: 5 })).connect(upper);
-        const reed = track(new Tone.FMSynth({ harmonicity: 1, modulationIndex: 1.4, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, modulationEnvelope: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.15 }, volume: -27 })).connect(body);
-        const musette = track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 20 }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, volume: -27 })).connect(body);
-        const bass = track(new Tone.Synth({ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.8, release: 0.15 }, volume: -41 })).connect(body);
+        const reed = layer(Tone.FMSynth, { harmonicity: 1, modulationIndex: 1.4, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, modulationEnvelope: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.15 }, volume: -27 }).connect(body);
+        const musette = layer(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 20 }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, volume: -27 }).connect(body);
+        const bass = layer(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.8, release: 0.15 }, volume: -41 }).connect(body);
         return {
           triggerAttackRelease(note, d, t, v) {
             reed.triggerAttackRelease(note, d, t, v);
@@ -513,7 +519,8 @@
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
     const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
     const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
-    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead, accordion: make.accordion }[leadName] || (() => make.lead(leadName));
+    let accordion = null; // one a track: the lead and its second voice share it
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead, accordion: () => accordion || (accordion = make.accordion()) }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
     let harmony = null; // the second lead voice, built when the genre first asks for it
     const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
