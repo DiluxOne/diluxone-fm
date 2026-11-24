@@ -9,7 +9,7 @@ import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
 import { SecurityLog, toCsv } from "./security.ts";
 import { backupTo, maintain, openDatabase, pruneBackupCopy, sizeOnDisk, version as dbVersion, type Db } from "./store/db.ts";
-import { computeCosts, type CallRow, type CostsReport } from "./costs.ts";
+import { callCost, computeCosts, type CallRow, type CostsReport } from "./costs.ts";
 import type { Billing } from "./engine-settings.ts";
 import type { Settings } from "./settings.ts";
 import { AuditRepo, BACKLOG_STATUSES, BacklogRepo, CallsRepo, DailyRepo, ReviewsRepo, RoundsRepo, SecurityRepo, TracksRepo, UncoveredRepo, type BacklogRow, type ReviewRow, type UncoveredRow } from "./store/repos.ts";
@@ -403,6 +403,14 @@ export class Storage {
       inputTokens: r.input_tokens, outputTokens: r.output_tokens, cacheReadTokens: r.cache_read_tokens, cacheCreationTokens: r.cache_creation_tokens,
       costUsd: r.cost_usd, ok: Boolean(r.ok), usageLimit: Boolean(r.usage_limit),
     }));
+  }
+
+  // Inicio's average per track: today's successful composer calls (Argentina day), how many and what they cost,
+  // priced with callCost like the Costs view. A failed call composed no track (the generator wrote that sheet).
+  composerToday(now = Date.now()): { tracks: number; costUsd: number } {
+    const startMs = dayStart(argentinaDate(now));
+    const calls = this.calls({ startMs, endMs: startMs + DAY_MS }).filter((c) => c.kind === "composer" && c.ok);
+    return { tracks: calls.length, costUsd: calls.reduce((sum, c) => sum + callCost(c), 0) };
   }
 
   costs(q: { from?: string; to?: string; month?: string }, settings: Settings, billing: Billing, now = Date.now()): CostsReport {

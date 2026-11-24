@@ -164,7 +164,8 @@ export function startControlServer(o: ControlServerOptions) {
   // The daily summary: today, the last days, and today's top requests (normalized labels only).
   const usageNow = () => {
     const today = usage.today();
-    return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS) };
+    // composerToday: Inicio's average cost per track (today's composer calls), when there are records.
+    return { today, days: usage.lastDays(USAGE_DAYS), top: usage.topRequests(today.date, TOP_REQUESTS), composerToday: o.storage?.composerToday() ?? null };
   };
   // The SQLite file, for the home tab: size, the warning threshold and the last backup.
   const storageState = () => {
