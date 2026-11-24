@@ -16,22 +16,29 @@ test("everything built from the presets is up to date (run node scripts/build-ge
   for (const [file, text] of Object.entries(build())) assert.equal(fs.readFileSync(file, "utf8"), text, path.relative(path.join(__dirname, ".."), file));
 });
 
-test("the build writes only what is stale, and --check lists it without writing", () => {
+test("the build writes only what is stale, and --check lists it without writing", (t) => {
   const { run, OUT } = require("../scripts/build-genres.js");
   const lines = [];
   const log = { log: (l) => lines.push(l), error: (l) => lines.push(l) };
   assert.deepEqual(run({ check: true, log }), [], "everything is up to date");
+  // the prompt lives in memory for this test: the checkout may be read-only (the "Test first" sandbox writes only build/)
   const original = fs.readFileSync(OUT.prompt, "utf8");
-  try {
-    fs.writeFileSync(OUT.prompt, original.replace("<!-- /genres -->", "stale\n<!-- /genres -->"));
-    assert.deepEqual(run({ check: true, log }), ["prompts/round.md"]);
-    assert.notEqual(fs.readFileSync(OUT.prompt, "utf8"), original, "check never writes");
-    assert.deepEqual(run({ log }), ["prompts/round.md"]);
-    assert.equal(fs.readFileSync(OUT.prompt, "utf8"), original, "the build rewrites it");
-    assert.deepEqual(lines, ["out of date: prompts/round.md", "wrote prompts/round.md"]);
-  } finally {
-    fs.writeFileSync(OUT.prompt, original);
-  }
+  let prompt = original.replace("<!-- /genres -->", "stale\n<!-- /genres -->");
+  const read = fs.readFileSync;
+  const written = [];
+  t.mock.method(fs, "readFileSync", (file, ...rest) => (file === OUT.prompt ? prompt : read(file, ...rest)));
+  t.mock.method(fs, "writeFileSync", (file, text) => {
+    assert.equal(file, OUT.prompt, "only the stale file is written");
+    written.push(file);
+    prompt = text;
+  });
+  assert.deepEqual(run({ check: true, log }), ["prompts/round.md"]);
+  assert.deepEqual(written, [], "check never writes");
+  assert.notEqual(prompt, original);
+  assert.deepEqual(run({ log }), ["prompts/round.md"]);
+  assert.deepEqual(written, [OUT.prompt]);
+  assert.equal(prompt, original, "the build rewrites it");
+  assert.deepEqual(lines, ["out of date: prompts/round.md", "wrote prompts/round.md"]);
 });
 
 test("closest: a research genre plays as its own preset, a stand-in or its fallback chain, or the build fails", () => {
