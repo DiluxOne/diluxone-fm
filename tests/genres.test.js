@@ -272,3 +272,22 @@ test("C3: generate for cumbia villera plays villera's grooves, tempo range and i
   const plain = sheet.generate({ genre: "cumbia", vibe: "chill", bpm: 88, minutes: 4, seed: 3, history: [] });
   assert.equal(plain.style, undefined);
 });
+
+test("the build writes the styles into the three schemas' enums and the prompt's catalog (C5)", () => {
+  const { build: rebuild, run, OUT } = require("../scripts/build-genres.js");
+  const out = rebuild();
+  const STYLES = ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"];
+  const round = JSON.parse(out[OUT.round]);
+  const brain = JSON.parse(out[OUT.brain]);
+  const track = JSON.parse(out[OUT.track]);
+  assert.deepEqual(round.properties.music.properties.style.enum, STYLES);
+  assert.deepEqual(brain.properties.resolved.items.properties.style.enum, STYLES);
+  assert.deepEqual(track.properties.style.enum, STYLES);
+  assert.ok(!round.properties.music.required.includes("style") && !track.required.includes("style"), "a style is optional");
+  const block = out[OUT.prompt].match(/<!-- genres:[\s\S]*?<!-- \/genres -->/)[0];
+  assert.match(block, /music\.style/);
+  for (const style of STYLES) assert.ok(block.includes(`"${style}" (${genres.get("cumbia", style).name})`), style);
+  assert.ok(!/Cumbia villera → cumbia/.test(block), "a style we play is not among the ones we don't play yet");
+  const errors = [];
+  assert.deepEqual(run({ check: true, log: { error: (e) => errors.push(e), log: () => {} } }), [], errors.join("\n"));
+});

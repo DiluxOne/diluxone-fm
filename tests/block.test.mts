@@ -551,3 +551,15 @@ test("vote: a tie between two styles keeps the one on air, else clásica (C4)", 
   runner.closeBlock();
   assert.equal(runner.startBlock(), null); // santafesina stays
 });
+
+test("pass: the brain's style joins the count under its genre; a style its genre lacks is the genre alone (C5)", async () => {
+  const { runner } = setup((input) => ({
+    ok: true,
+    durationMs: 5,
+    decision: { resolved: input.messages.map((m: any) => (m.text.includes("guitarra") ? { id: m.id, genre: "cumbia", style: "peruana" } : { id: m.id, genre: "jazz", style: "villera" })), screen: "Piden cumbia", chat_reply: null },
+  }));
+  runner.receive(msg("@a", "esa con guitarra psicodélica de Lima"));
+  runner.receive(msg("@b", "algo para mirar el atardecer con mate"));
+  await runner.runPass();
+  assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia/peruana", 1], ["jazz", 1]]);
+});
