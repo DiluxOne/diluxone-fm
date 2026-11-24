@@ -192,15 +192,24 @@
         return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.016)) };
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
-      // Keyboard stabs (cumbia, cuarteto): a short FM chord, bright at the attack and gone within a sixteenth or
-      // two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf. A fixed bank of mono FM voices,
-      // two chords of three, built once: a PolySynth's voices come and go, and each new connection walks the whole
-      // graph (the audio library's cycle check), enough to freeze a busy page.
+      // Keyboard stabs (cumbia, cuarteto): a layered chord, a square body and a sawtooth bite that dies first, gone
+      // within a sixteenth or two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf. Plain synths:
+      // FM voices on the comp's busy grid (an FMSynth bank, an FM oscillator) froze a slow page.
       keyStabs: () => {
         const filter = filtered("lowpass", 3200, 0.7, "comp");
-        const voices = Array.from({ length: 6 }, () => track(new Tone.FMSynth({ harmonicity: 3, modulationIndex: 6, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.08 }, modulationEnvelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 }, volume: -22 })).connect(filter));
-        let i = 0;
-        return { triggerAttackRelease: (notes, d, t, v) => [].concat(notes).forEach((f) => voices[i++ % voices.length].triggerAttackRelease(f, d, t, v)) };
+        const layer = (options) => {
+          const p = track(new Tone.PolySynth(Tone.Synth, options));
+          p.maxPolyphony = 6;
+          return p.connect(filter);
+        };
+        const body = layer({ oscillator: { type: "square" }, envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.08 }, volume: -25 });
+        const bite = layer({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 }, volume: -27 });
+        return {
+          triggerAttackRelease(notes, d, t, v) {
+            body.triggerAttackRelease(notes, d, t, v);
+            bite.triggerAttackRelease(notes, d, t, v);
+          },
+        };
       },
       // The accordion (docs/music/research/genres.md): an FM reed and a musette pair of detuned saws, with a soft
       // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows (an LFO on a gain).
