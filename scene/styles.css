@@ -40,21 +40,22 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   left: var(--safe);
   top: var(--safe);
   font-family: "Bagel Fat One", sans-serif;
-  font-size: 28px;
+  font-size: 36px;
   line-height: 1;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 .logo span {
   display: inline-block;
   background: var(--sea);
-  padding: 0 7px 2px;
-  border-radius: 6px;
+  padding: 0 9px 3px;
+  border-radius: 8px;
   transform: rotate(-3deg);
-  margin-left: 4px;
+  margin-left: 5px;
 }
 
 /* The scene is what people came to see: the overlay is quiet. Only the logo (with "radio con IA" under it, the AI
-   disclosure, always on) and the "En vivo" pill stay on screen. The weather sits under the pill, small, with its
+   disclosure, always on) and the "En vivo" pill stay on screen, sized to read on a phone watching the 720p stream
+   (e2e/overlay.spec.ts checks the floors). The weather sits under the pill, smaller, with its
    source on the same line (Open-Meteo's CC BY 4.0 asks for attribution next to the data). */
 .top {
   position: absolute;
@@ -63,25 +64,25 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 6px;
 }
-.credit, .ai-note { font-size: 12px; font-weight: 500; opacity: 0.7; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-.credit { padding-right: 14px; }
-.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 36px); }
+.credit, .ai-note { font-size: 16px; font-weight: 500; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
+.credit { padding-right: 18px; }
+.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 44px); font-size: 18px; }
 .live {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 14px;
+  gap: 11px;
+  padding: 8px 18px;
   border-radius: 999px;
   background: rgba(10, 20, 24, 0.34);
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 .live i {
-  width: 9px;
-  height: 9px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   background: var(--live);
   box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.25);
@@ -158,26 +159,26 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   position: absolute;
   left: var(--safe);
   bottom: 96px;
-  width: 300px;
+  width: 360px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 12px 10px;
-  border-radius: 10px;
+  gap: 7px;
+  padding: 10px 14px 12px;
+  border-radius: 12px;
   background: rgba(10, 20, 24, 0.5);
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 500;
   opacity: 0;
   transition: opacity 0.6s ease;
 }
 .vote.on { opacity: 0.92; }
-.vote-head { font-size: 13px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.vote-head { font-size: 15px; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .vote-title { display: flex; justify-content: space-between; gap: 8px; }
 .vote-field { font-weight: 700; }
 .vote-now { opacity: 0.75; }
-.vote-bar { position: relative; display: flex; justify-content: space-between; margin-top: 3px; padding: 1px 6px; border-radius: 4px; overflow: hidden; }
+.vote-bar { position: relative; display: flex; justify-content: space-between; margin-top: 4px; padding: 1px 8px; border-radius: 5px; overflow: hidden; }
 .vote-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 200, 90, 0.35); transition: width 0.6s ease; }
-.vote-label, .vote-count { position: relative; }
+.vote-label, .vote-count { position: relative; font-size: 17px; }
 .vote-count { font-variant-numeric: tabular-nums; }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
@@ -187,7 +188,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 108px;
+  top: 128px; /* under "radio con IA" */
   width: 38px;
   height: 38px;
   display: grid;

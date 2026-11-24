@@ -440,8 +440,9 @@
     function holdOn(e, k, t, env, free) {
       const me = FM.space.toGround(e.x, e.y);
       if (e.detour && (me.X - e.detour.X) * e.dir >= 0) e.detour = null; // past it
-      // Facing its way and not getting anywhere (a taut leash, a push back) holds it as much as a body ahead.
-      const facing = Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) > 0.95;
+      // Facing its way (or stepping up from the swash, turned STEP_UP_RAD off it) and not getting anywhere (a taut
+      // leash, a push back) holds it as much as a body ahead.
+      const facing = Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) > (e.climb ? Math.cos(STEP_UP_RAD) - 0.01 : 0.95);
       const last = e.lastGround;
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
@@ -864,11 +865,27 @@
       // Chair: stop, sit a while with the mate, go on.
       if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) {
         if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
-        else p.sitUntil = t + 40000 + rnd() * 50000;
+        else {
+          p.sitUntil = t + 40000 + rnd() * 50000;
+          if (p.prop === "chair") p.chair = { settleAt: null, standAt: null }; // set up once they stand still (#309)
+        }
       }
-      if (p.sitUntil && t < p.sitUntil) speed = 0;
-      p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
-      if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
+      const seated = Boolean(p.sitUntil) && t < p.sitUntil;
+      // The beach chair (#309): set on the sand once they stand still and opened before they sit; on leaving,
+      // they stand up, fold it and pick it up before they walk on with it. Someone placed already seated (no
+      // chair record) has it open.
+      if (p.prop === "chair" && !p.chair && p.sit > 0.5) p.chair = { settleAt: -Infinity, standAt: null };
+      if (p.chair && p.chair.settleAt === null && p.vx === 0) p.chair.settleAt = t;
+      let chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
+      if (seated) speed = 0;
+      p.sit = lerp(p.sit, seated && (!chair || chair.canSit) ? 1 : 0, 1 - Math.exp(-dt * 1.5));
+      if (p.sitUntil && !seated && p.chair) {
+        if (p.chair.standAt === null && chair.state === "open" && p.sit < 0.05) p.chair.standAt = t;
+        chair = FM.human.chairPose(p.chair, t);
+        if (p.chair.standAt !== null && chair.canWalk) p.chair = null; // back in the hand: off they go
+        else speed = 0;
+      }
+      if (p.sitUntil && !seated && !p.chair) p.sitAt = null;
 
       p.want = speed; // a walker while above 0
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
@@ -897,7 +914,9 @@
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       const omega = steer(p, up ? upHeading(p.dir) : goal, 2.4, dt);
       if (p.climb) {
-        climbPerson(p, dt, env, speed > 0 ? k : 1);
+        // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
+        const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
+        climbPerson(p, dt, env, chairDown ? 0 : speed > 0 ? k : 1);
         if (!up && Math.cos(p.heading - goal) > 0.995) {
           p.climb = false;
           p.lane = clamp(p.y, dryLine(env) + 6, LANE_BOTTOM);
@@ -1719,7 +1738,9 @@
         ctx.ellipse(ahead, 0, 0.6 * H, 0.1 * H, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+      const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
       p.human.draw(ctx, {
+        chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,
