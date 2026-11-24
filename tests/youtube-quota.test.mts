@@ -271,8 +271,12 @@ test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000, quotaPerDay: 1_000_000 });
   t.after(() => fake.close());
   for (let run = 1; run <= 200; run++) {
+    // Rethrow the same error, its message prefixed with the run: an
+    // assertion stays an AssertionError (a plain Error here reads as a
+    // test that broke, not one that failed an assertion).
     await midnightResume(fake).catch((err) => {
-      throw new Error(`run ${run} of 200: ${err.message}`);
+      err.message = `run ${run} of 200: ${err.message}`;
+      throw err;
     });
   }
 });
