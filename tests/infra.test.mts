@@ -382,8 +382,8 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
   // The default run includes it, on the VM and on the home target.
   const verify = read("infra/verify.sh");
-  assert.match(verify, /checks=\(restart ports secrets music\)/);
-  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest ports secrets music\)/);
+  assert.match(verify, /checks=\(restart display ports secrets music\)/);
+  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display ports secrets music\)/);
 });
 
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
