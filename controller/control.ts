@@ -94,7 +94,8 @@ const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SC
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
 // The music watchdog's last resort writes FM_DATA_DIR/browser-restart; fm-browser-restart.path restarts the browser.
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart") });
+// FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart"), onAirDevice: env.FM_ONAIR_DEVICE || undefined });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
