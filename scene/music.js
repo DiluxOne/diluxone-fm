@@ -884,7 +884,7 @@
       engine = null;
       clearTimeout(rampLater);
       rampEnds = 0;
-      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0));
+      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.cancelScheduledValues(0);
       transport.bpm.value = tempo;
       transport.start();
