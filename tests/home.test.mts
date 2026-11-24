@@ -455,7 +455,7 @@ test("provision.sh --home moves the radio off a display another process holds: d
   assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
   // The stream grabs the radio's display, not the other app's.
   const grab = streamArgs(s.dir, { DISPLAY: unitEnv(s.root, "fm-stream").env.DISPLAY });
-  assert.equal(grab[grab.indexOf("x11grab") + 6], ":100");
+  assert.equal(grab[grab.indexOf("-i", grab.indexOf("x11grab")) + 1], ":100");
 
   // The second run keeps :100 and changes nothing.
   const before = snapshot(s.root);
@@ -485,7 +485,7 @@ test("provision.sh --home moves the radio off a display another process holds: d
   assert.equal(fs.readFileSync(path.join(own.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
   assert.equal(unitEnv(own.root, "fm-stream").env.DISPLAY, ":99");
   const ours = streamArgs(own.dir, { DISPLAY: unitEnv(own.root, "fm-stream").env.DISPLAY });
-  assert.equal(ours[ours.indexOf("x11grab") + 6], ":99");
+  assert.equal(ours[ours.indexOf("-i", ours.indexOf("x11grab")) + 1], ":99");
 
   // A stale lock (its pid is gone) holds nothing; a socket alone does.
   const stale = box(t);

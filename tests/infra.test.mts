@@ -361,6 +361,39 @@ test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio withou
   for (const unit of UNITS) assert.doesNotMatch(unitFile(unit).text, /0\.0\.0\.0|::\]|HOST=/, unit);
 });
 
+// Issue #336: the frame on air is the scene alone. Each flag below was checked against a grab of Xvfb with
+// Playwright's Chrome for Testing 159.
+test("fm-browser shows the page alone over the whole display, with no info bar or Translate bubble, and stream.sh grabs no pointer (#336, C1)", () => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of [
+    "--kiosk",
+    "--start-fullscreen",
+    // Without a window manager a window of exactly the screen's size comes out 1279x719: one more pixel covers it.
+    "--window-size=1281,721",
+    "--window-position=0,0",
+    "--force-device-scale-factor=1",
+    // The "Chrome for Testing ... is only for automated testing" bar.
+    "--disable-infobars",
+    "--disable-features=Translate,TranslateUI",
+    "--lang=es-AR",
+    "--accept-lang=es-AR,es",
+    "--no-default-browser-check",
+    "--password-store=basic",
+  ]) {
+    assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  }
+  assert.ok(!flags.some((f) => /^--disable-features=Translate$/.test(f)), "one --disable-features");
+  // On Linux Chromium takes its UI language from the environment, not --lang: without it Translate offers English.
+  assert.ok((keys.Environment || []).includes("LANGUAGE=es_AR:es"), "LANGUAGE=es_AR:es");
+  // Its profile lives under its own RuntimeDirectory.
+  assert.ok(flags.includes("--user-data-dir=/run/diluxone-browser"), "the profile under /run/diluxone-browser");
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  // ffmpeg draws the pointer into x11grab's frames unless told not to.
+  const stream = read("infra/stream.sh");
+  assert.match(stream, /-f x11grab -draw_mouse 0 /);
+});
+
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
   const text = read("infra/create-vm.sh");
   assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);
