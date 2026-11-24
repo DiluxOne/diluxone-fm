@@ -402,6 +402,13 @@ export class Storage {
     }));
   }
 
+  // Inicio's average per track: today's composer calls (Argentina day), how many and what they cost.
+  composerToday(now = Date.now()): { tracks: number; costUsd: number } {
+    const startMs = dayStart(argentinaDate(now));
+    const calls = this.calls({ startMs, endMs: startMs + DAY_MS }).filter((c) => c.kind === "composer");
+    return { tracks: calls.length, costUsd: calls.reduce((sum, c) => sum + c.costUsd, 0) };
+  }
+
   costs(q: { from?: string; to?: string; month?: string }, settings: Settings, billing: Billing, now = Date.now()): CostsReport {
     return computeCosts(this, settings, billing, q, now);
   }

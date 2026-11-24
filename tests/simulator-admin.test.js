@@ -606,6 +606,40 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+test("C3: Inicio shows the composer model and the average cost per track today, or — with no track", async () => {
+  const music = { creativity: 0.7, repetition: 0.4, complexity: 0.6, model: "sonnet" };
+  const today = { brainCalls: 2, inputTokens: 100, cacheCreationTokens: 10, cacheReadTokens: 5, outputTokens: 40, costUsd: 0.5, brainMs: 5000, skippedOff: 1 };
+  const card = (q) => [...q.$("home-cards").children].find((c) => c.textContent.includes("Música hoy"));
+  const p = await open({ state: { settings: { ...settings(), music }, usage: { today, composerToday: { tracks: 3, costUsd: 0.03 } } } });
+  await p.show("inicio");
+  assert.ok(card(p), "no music card");
+  assert.match(card(p).textContent, /Sonnet/);
+  assert.match(card(p).textContent, /US\$ 0,01 por tema/);
+  assert.match(card(p).textContent, /3 temas compuestos hoy/);
+  for (const composerToday of [{ tracks: 0, costUsd: 0 }, undefined]) {
+    const q = await open({ state: { settings: { ...settings(), music: { ...music, model: "haiku" } }, usage: { today, composerToday } } });
+    await q.show("inicio");
+    assert.match(card(q).textContent, /Haiku/);
+    assert.match(card(q).textContent, /—/);
+    assert.doesNotMatch(card(q).textContent, /US\$/);
+  }
+});
+
+test("Claude: the Música card saves the creative controls and the composer model through /api/settings", async () => {
+  const music = { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" };
+  const p = await open({ state: { settings: { ...settings(), music } }, routes: { "POST /api/settings": ok() } });
+  await p.show("claude");
+  assert.equal(p.$("admin-music-creativity").value, "0.55");
+  assert.equal(p.$("admin-music-model").value, "haiku");
+  p.$("admin-music-creativity").value = "0.8";
+  p.$("admin-music-repetition").value = "0.3";
+  p.$("admin-music-complexity").value = "0.9";
+  p.$("admin-music-model").value = "sonnet";
+  p.click(p.$("admin-music-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet" } });
+});
+
 test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
   const until = NOW + 3600_000;
   const p = await open({ state: { localDoor: { until } } });

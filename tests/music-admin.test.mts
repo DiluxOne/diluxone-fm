@@ -43,17 +43,19 @@ async function production() {
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
   const headers = { "cf-access-jwt-assertion": sign(), "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc", "content-type": "application/json", origin: "https://fm.example.com" };
-  const post = (body: unknown) =>
+  const request = (method: string, url: string, body?: unknown) =>
     new Promise<{ status: number; body: string }>((resolve) => {
-      const req = http.request({ host: "127.0.0.1", port, path: "/api/settings", method: "POST", headers }, (res) => {
+      const req = http.request({ host: "127.0.0.1", port, path: url, method, headers }, (res) => {
         let text = "";
         res.on("data", (d) => (text += d));
         res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
       });
-      req.end(JSON.stringify(body));
+      req.end(body === undefined ? undefined : JSON.stringify(body));
     });
+  const post = (body: unknown) => request("POST", "/api/settings", body);
+  const get = async (url: string) => JSON.parse((await request("GET", url)).body);
   const audits = () => storage.auditPage({ action: "settings.update" }, NOW).items;
-  return { storage, controller, post, audits, close: () => (control.close(), controller.close()) };
+  return { storage, controller, post, get, audits, close: () => (control.close(), controller.close()) };
 }
 
 test("C1: an admin's music settings are saved, audited with who, and the next composed track uses them", async () => {
@@ -105,6 +107,28 @@ test("C2: an invalid music value is refused with 400, and neither the settings n
     assert.deepEqual(p.controller.store.get(), before);
     assert.equal(p.audits().length, audited);
     assert.deepEqual(musicFromSettings(p.controller.store.get().music), MUSIC_DEFAULTS);
+  } finally {
+    p.close();
+  }
+});
+
+test("C3: the state's usage carries today's composer calls (count and cost) for Inicio's average per track", async () => {
+  const p = await production();
+  try {
+    const call = (at: number, kind: string, costUsd: number) =>
+      p.storage.recordCall({ at, kind, model: "sonnet", engine: "api", billing: "api", durationMs: 9000, inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd, ok: true, usageLimit: false } as any);
+    const now = Date.now();
+    assert.deepEqual(p.storage.composerToday(now), { tracks: 0, costUsd: 0 });
+    for (const cost of [0.01, 0.012, 0.008]) call(now, "composer", cost);
+    call(now, "round", 0.5); // a round is not a track
+    call(now - 86_400_000 * 2, "composer", 1); // nor is a track of another day
+    const today = p.storage.composerToday(now);
+    assert.equal(today.tracks, 3);
+    assert.ok(Math.abs(today.costUsd - 0.03) < 1e-9);
+    // Served with the daily summary, which Inicio reads.
+    const usage = await p.get("/api/usage");
+    assert.equal(usage.composerToday.tracks, 3);
+    assert.ok(Math.abs(usage.composerToday.costUsd - 0.03) < 1e-9);
   } finally {
     p.close();
   }

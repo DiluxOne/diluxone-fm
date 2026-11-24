@@ -163,6 +163,33 @@
             <dl id="usage-today" class="kv"></dl>
             <p class="muted">Tokens que lee y escribe Claude (Haiku). "Equivale a" es lo que costaría por API: con la suscripción no se paga por token, pero consume de los límites de 5 horas y semanal.</p>
           </div>
+          <div class="card" id="admin-music-card">
+            <h2>Música</h2>
+            <p class="muted">Cómo compone Claude cada tema. Se aplica desde el próximo tema, sin reiniciar.</p>
+            <div class="field">
+              <label for="admin-music-creativity">Creatividad <span id="admin-music-creativity-value" class="muted"></span></label>
+              <input id="admin-music-creativity" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-repetition">Repetición del motivo <span id="admin-music-repetition-value" class="muted"></span></label>
+              <input id="admin-music-repetition" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-complexity">Complejidad <span id="admin-music-complexity-value" class="muted"></span></label>
+              <input id="admin-music-complexity" type="range" min="0" max="1" step="0.05">
+            </div>
+            <div class="field">
+              <label for="admin-music-model">Modelo que compone</label>
+              <select id="admin-music-model" class="select">
+                <option value="haiku">Haiku (más barato)</option>
+                <option value="sonnet">Sonnet (mejor, unas 20 veces más caro por tema)</option>
+              </select>
+            </div>
+            <div class="btn-row">
+              <button id="admin-music-save" class="btn sm primary" type="button">Guardar</button>
+            </div>
+            <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
+          </div>
         </div>
         <div class="card" id="account">
           <div class="card-head">
