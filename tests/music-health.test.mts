@@ -335,3 +335,49 @@ test("in production the controller reads the air every 30 s and asks for the bro
     controller.close();
   }
 });
+
+// C2: the waves alone on air (the music silent, and the page says so): the page's own path (#347) owns it, and the
+// on-air check never restarts a second time, even when the air then goes fully silent too.
+test("only the waves on air and the page silent: one restart, the page's music_browser_restart, never music_onair_restart (C2)", () => {
+  for (const airDb of [-40, -91]) {
+    const w = world();
+    w.health.report(state({ playing: false, db: null }) as any);
+    for (let t = 0; t < BROWSER_RESTART_EVERY_MS - 5000; t += 5000) {
+      if (t % ON_AIR_STEP_MS === 0) onAir(w.health, airDb);
+      w.health.check();
+      w.advance(5000);
+      w.health.report(state({ playing: false, db: null }) as any);
+    }
+    w.health.check();
+    assert.equal(w.restarts(), 1, `exactly one restart within 15 minutes, the air at ${airDb} dB`);
+    assert.deepEqual(w.events.map((e) => e.type), ["music_browser_restart"], `the #347 path, the air at ${airDb} dB`);
+    assert.equal(w.events[0].details.silentSeconds, 90, "after the page's 90 s");
+    const status = w.health.status() as any;
+    assert.equal(status.lastRestart?.source, "page", "Inicio says the scene stopped sounding");
+    assert.equal(status.onAir?.db, airDb);
+  }
+});
+
+test("a restart from either path holds the other off for 15 minutes (C2)", () => {
+  const w = world();
+  // The air goes silent while the page plays: the on-air restart at 60 s.
+  w.health.report(state() as any);
+  for (let t = 0; t <= 60_000; t += ON_AIR_STEP_MS) {
+    onAir(w.health, -91);
+    w.health.check();
+    if (t < 60_000) {
+      w.advance(ON_AIR_STEP_MS);
+      w.health.report(state() as any);
+    }
+  }
+  assert.equal(w.restarts(), 1);
+  // Then the page goes silent too, for well over 90 s: no second restart within the 15 minutes.
+  for (let t = 0; t < BROWSER_RESTART_EVERY_MS - 60_000; t += 5000) {
+    w.advance(5000);
+    w.health.report(state({ playing: false, db: null }) as any);
+    if (t % ON_AIR_STEP_MS === 0) onAir(w.health, -91);
+    w.health.check();
+  }
+  assert.equal(w.restarts(), 1, "the 15-minute limit is shared");
+  assert.deepEqual(w.events.map((e) => e.type), ["music_onair_restart"]);
+});
