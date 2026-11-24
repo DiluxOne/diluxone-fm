@@ -33,6 +33,7 @@ const GRPC_TARGET = "youtube.googleapis.com:443";
 const PROTO = path.join(import.meta.dirname, "stream_list.proto");
 const DAY_MS = 86_400_000;
 const CACHE_MAX_MS = 30 * DAY_MS;
+const SAVE_EVERY_MS = 30_000; // the day's count is written at most this often (and on stop)
 
 export type YouTubeState = "starting" | "waiting-broadcast" | "live" | "quota-exhausted" | "auth-error" | "error" | "stopped";
 export type YouTubeStatus = {
@@ -85,6 +86,9 @@ export function msUntilPacificMidnight(ms: number): number {
   const elapsed = (Number(parts.hour) * 3600 + Number(parts.minute) * 60 + Number(parts.second)) * 1000 + (ms % 1000);
   return DAY_MS - elapsed;
 }
+
+// The day's count as kept in the cache file across restarts.
+export type QuotaState = { day: string; used: number; replies: number };
 
 export class QuotaBudget {
   #perDay: number;
@@ -143,6 +147,21 @@ export class QuotaBudget {
   snapshot() {
     this.#roll();
     return { day: this.#day, used: this.#used, perDay: this.#perDay };
+  }
+
+  state(): QuotaState {
+    this.#roll();
+    return { day: this.#day, used: this.#used, replies: this.#replies };
+  }
+
+  // A count saved by an earlier run: it goes on only on the same Pacific day.
+  restore(saved: Partial<QuotaState> | null | undefined): void {
+    this.#roll();
+    if (!saved || saved.day !== this.#day) return;
+    const used = Number(saved.used);
+    const replies = Number(saved.replies);
+    if (Number.isFinite(used) && used > this.#used) this.#used = used;
+    if (Number.isFinite(replies) && replies > this.#replies) this.#replies = replies;
   }
 
   // How long to wait before the next list call: never faster than YouTube asks, and slow enough that the
@@ -250,6 +269,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #streamFailures = 0;
   #listUntil = 0; // while the stream is unavailable, list polling until then
   #status: YouTubeStatus;
+  #savedAt = 0; // when the cache file was last written
 
   constructor(options: YouTubeOptions) {
     super();
@@ -271,6 +291,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   stop(): void {
     clearTimeout(this.#timer);
+    if (this.#onMessage) this.#saveCache(true);
     this.#onMessage = null;
     this.#closeStream();
     this.#client?.close();
@@ -366,17 +387,23 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#schedule(this.#backoff);
   }
 
+  #spend(units: number, reply = false, stream = false) {
+    this.#quota.spend(units, reply, stream);
+    this.#saveCache();
+  }
+
   #quotaExhausted() {
     this.#closeStream();
+    this.#saveCache(true);
     this.#set("quota-exhausted", { lastError: "quotaExceeded" });
     // Until YouTube resets the quota (midnight Pacific), plus a minute.
     this.#schedule(msUntilPacificMidnight(this.#o.now()) + 60_000);
   }
 
-  // ---- the live chat id, cached across restarts ----------------------------------------------------------
+  // ---- the live chat id and the day's count, cached across restarts --------------------------------------
 
   #loadCache() {
-    if (!this.#o.cacheFile || this.#chat) return;
+    if (!this.#o.cacheFile) return;
     try {
       const saved = JSON.parse(fs.readFileSync(this.#o.cacheFile, "utf8"));
       // API data is kept at most 30 days: an older cache is dropped and the broadcast looked up again.
@@ -384,7 +411,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
         fs.rmSync(this.#o.cacheFile, { force: true });
         return;
       }
-      if (typeof saved.liveChatId === "string" && saved.liveChatId) {
+      this.#quota.restore(saved.quota);
+      if (!this.#chat && typeof saved.liveChatId === "string" && saved.liveChatId) {
         this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || "") };
         this.#status.liveChatId = saved.liveChatId;
       }
@@ -393,19 +421,30 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     }
   }
 
-  #saveCache() {
-    if (!this.#o.cacheFile || !this.#chat) return;
-    fs.mkdirSync(path.dirname(this.#o.cacheFile), { recursive: true });
-    fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ liveChatId: this.#chat.id, botChannel: this.#chat.botChannel, savedAt: new Date(this.#o.now()).toISOString() })}\n`);
+  // The chat id (when there is one) and the day's count; the count at most every SAVE_EVERY_MS unless forced.
+  #saveCache(force = false) {
+    if (!this.#o.cacheFile) return;
+    const now = this.#o.now();
+    if (!force && now - this.#savedAt < SAVE_EVERY_MS) return;
+    this.#savedAt = now;
+    const chat = this.#chat ? { liveChatId: this.#chat.id, botChannel: this.#chat.botChannel } : {};
+    try {
+      fs.mkdirSync(path.dirname(this.#o.cacheFile), { recursive: true });
+      fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ ...chat, savedAt: new Date(now).toISOString(), quota: this.#quota.state() })}\n`);
+    } catch (err) {
+      this.#o.log(`youtube: cache not written: ${(err as Error).message}`);
+    }
   }
 
+  // Drops the chat id, never the day's count.
   #forgetChat() {
     this.#closeStream();
+    const had = this.#chat;
     this.#chat = null;
     this.#pageToken = null;
     this.#primed = false;
     this.#status.liveChatId = null;
-    if (this.#o.cacheFile) fs.rmSync(this.#o.cacheFile, { force: true });
+    if (had) this.#saveCache(true);
   }
 
   async #findBroadcast() {
@@ -418,7 +457,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#forgetChat();
     this.#chat = { id: live.snippet.liveChatId, botChannel: live.snippet.channelId || "" };
     this.#status.liveChatId = this.#chat.id;
-    this.#saveCache();
+    this.#saveCache(true);
   }
 
   // ---- reading: liveChatMessages.streamList ----------------------------------------------------------------
@@ -427,7 +466,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const chat = this.#chat!;
     const token = await this.#accessToken();
     if (this.#quota.remaining() < COSTS.stream) return this.#quotaExhausted();
-    this.#quota.spend(COSTS.stream, false, true);
+    this.#spend(COSTS.stream, false, true);
     this.#client ||= streamClient(this.#o.grpcTarget, this.#o.grpcInsecure);
     const metadata = new grpc.Metadata();
     metadata.set("authorization", `Bearer ${token}`);
@@ -440,7 +479,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
     call.on("data", (out: any) => {
       if (call !== this.#call) return;
-      this.#quota.spend(COSTS.streamResponse, false, true);
+      this.#spend(COSTS.streamResponse, false, true);
       answered = true;
       this.#streamFailures = 0;
       this.#backoff = 0;
@@ -572,7 +611,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const out: any = await res.json().catch(() => ({}));
     const reason = res.ok ? "" : out?.error?.errors?.[0]?.reason || out?.error?.status || String(res.status);
     // Google charges every call it answers, a refused one (401) too, but not a quotaExceeded answer.
-    if (reason !== "quotaExceeded") this.#quota.spend(cost, reply && res.ok);
+    if (reason !== "quotaExceeded") this.#spend(cost, reply && res.ok);
     if (res.ok) return out;
     if (res.status === 401 && !retried) {
       await this.#accessToken(true);

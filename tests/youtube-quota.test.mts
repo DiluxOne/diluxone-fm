@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COSTS, QuotaBudget, YouTubeChat } from "../controller/youtube.ts";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { COSTS, QuotaBudget, YouTubeChat, pacificDay } from "../controller/youtube.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
 
@@ -117,4 +120,65 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
   await settle(() => chat.status().transport === "list" && chat.status().state === "live");
   assert.equal(chat.status().transport, "list");
   assert.equal(fake.stats().streams, 0);
+});
+
+function tempCache(t: { after: (fn: () => void) => void }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-yt-quota-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, "youtube-chat.json");
+}
+
+test("C2: a restart while the broadcast is live reuses the saved chat id and continues the day's count", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
+  const cacheFile = tempCache(t);
+  const first = chatFor(fake, { cacheFile });
+  const second = chatFor(fake, { cacheFile });
+  t.after(async () => {
+    first.stop();
+    second.stop();
+    await fake.close();
+  });
+  first.start(() => {});
+  await until(() => first.status().state === "live");
+  await first.send("hola");
+  await settle(() => first.status().quota.used === fake.stats().quotaUsed);
+  first.stop(); // fm-round restarts (a deploy, a recovery)
+  const before = first.status().quota.used;
+  assert.equal(before, COSTS.broadcasts + COSTS.stream + COSTS.streamResponse + COSTS.insert + COSTS.streamResponse);
+
+  second.start(() => {});
+  await settle(() => second.status().state === "live");
+  assert.equal(second.status().state, "live");
+  assert.equal(second.status().liveChatId, first.status().liveChatId);
+  assert.equal(fake.stats().calls.broadcasts, 1, "no broadcast lookup on the restart");
+  // The count goes on from the cache: the new connection and its first page on top of the saved figure.
+  await settle(() => second.status().quota.used === fake.stats().quotaUsed);
+  assert.equal(second.status().quota.used, before + COSTS.stream + COSTS.streamResponse);
+  assert.equal(second.status().quota.used, fake.stats().quotaUsed);
+});
+
+test("C2: a count saved on another Pacific day starts over; an ended chat drops the id but keeps the count", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
+  const cacheFile = tempCache(t);
+  const now = Date.now();
+  const saved = { liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(now).toISOString() };
+  fs.writeFileSync(cacheFile, JSON.stringify({ ...saved, quota: { day: pacificDay(now - 2 * 86_400_000), used: 9000, replies: 3, exhaustedUntil: null } }));
+  const chat = chatFor(fake, { cacheFile });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start(() => {});
+  await settle(() => chat.status().state === "live");
+  assert.equal(chat.status().quota.used, COSTS.stream + COSTS.streamResponse);
+  assert.equal(chat.status().quota.day, pacificDay(now));
+
+  // The broadcast ends: the chat id is forgotten, the day's count is not.
+  fake.endBroadcast();
+  await settle(() => chat.status().state === "waiting-broadcast");
+  assert.ok(fs.existsSync(cacheFile), "the cache keeps the day's count");
+  const cached = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+  assert.equal(cached.liveChatId, undefined);
+  assert.equal(cached.quota.day, pacificDay(now));
+  assert.ok(cached.quota.used >= COSTS.stream + COSTS.streamResponse);
 });
