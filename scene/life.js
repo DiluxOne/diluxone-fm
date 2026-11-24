@@ -914,7 +914,9 @@
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       const omega = steer(p, up ? upHeading(p.dir) : goal, 2.4, dt);
       if (p.climb) {
-        climbPerson(p, dt, env, speed > 0 ? k : 1);
+        // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
+        const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
+        climbPerson(p, dt, env, chairDown ? 0 : speed > 0 ? k : 1);
         if (!up && Math.cos(p.heading - goal) > 0.995) {
           p.climb = false;
           p.lane = clamp(p.y, dryLine(env) + 6, LANE_BOTTOM);

@@ -882,3 +882,31 @@ test("someone in a chair whom the swash reaches gets up before stepping away", (
   assert.ok(p.sit < 0.1, `got up (sit ${p.sit.toFixed(2)})`);
   assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
 });
+
+// #309: the swash reaching someone in a beach chair: they get up, fold the chair and pick it up where it stands,
+// and only then step away with it. The chair on the sand never slides along with them.
+test("a beach chair the swash reaches is folded and picked up before stepping away, never dragged", () => {
+  const { FM, life, dog, env } = emptyBeach(52);
+  env.waves = 0;
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: 0, sit: 1, sitAt: x, sitUntil: Infinity, greet: null });
+  let t = FRAME;
+  for (; t < 1000; t += FRAME) life.update(1 / 30, t, env, dog);
+  env.waves = 1;
+  let onSand = 0;
+  for (let i = 0; i < 30 * 10; i++, t += FRAME) {
+    const before = FM.space.toGround(p.x, p.y);
+    life.update(1 / 30, t, env, dog);
+    const g = FM.space.toGround(p.x, p.y);
+    if (FM.human.chairPose(p.chair, t).onSand) {
+      onSand++;
+      assert.ok(Math.hypot(g.X - before.X, g.Z - before.Z) < 1e-9, `frame ${i}: moved with the chair on the sand`);
+    }
+  }
+  assert.ok(onSand > 30, `frames with the chair on the sand: ${onSand}`);
+  assert.equal(p.chair, null, "the chair is back in the hand");
+  assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});
