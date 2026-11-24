@@ -98,6 +98,18 @@ test("the scene plays under its Content-Security-Policy: the music starts, the s
         return total > 0 && ready === total;
       }, { timeout: 60_000 })
       .toBe(true);
+    // A pluck voice loads Tone's comb-filter AudioWorklet from a blob: URL, whatever genre the stack picked: it
+    // must load under the CSP (it failed only when the random genre had plucks, #364).
+    expect(await page.evaluate(async () => {
+      const Tone = (window as any).Tone;
+      const pluck = new Tone.PluckSynth();
+      try {
+        await Tone.getContext().workletsAreReady();
+        return true;
+      } finally {
+        pluck.dispose();
+      }
+    })).toBe(true);
     expect(await page.evaluate(() => (window as any).__cspViolations)).toEqual([]);
     expect(consoleViolations).toEqual([]);
   } finally {
