@@ -307,25 +307,103 @@ const DEPENDS: Record<string, string[]> = {
   "fm-audio": [],
   "fm-scene": [],
   "fm-browser": ["fm-audio.service", "fm-scene.service", "fm-xvfb.service"],
-  "fm-stream": ["fm-browser.service"],
+  "fm-stream": [], // Wants= the browser (below), so a browser restart never stops the stream (#347)
   "fm-round": ["fm-scene.service"],
 };
+const WATCH_UNITS = ["fm-browser-restart.path", "fm-browser-restart.service"];
 
 test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
-  assert.deepEqual(files, UNITS.map((u) => `${u}.service`).sort());
+  assert.deepEqual(files, [...UNITS.map((u) => `${u}.service`), ...WATCH_UNITS].sort());
   for (const unit of UNITS) {
     const { keys, deps } = unitFile(unit);
     assert.deepEqual(keys.Restart, ["always"], unit);
     assert.deepEqual(keys.RestartSec, ["5"], unit);
     assert.deepEqual(keys.User, ["diluxone"], unit);
     assert.deepEqual(keys.WantedBy, ["multi-user.target"], unit);
-    assert.deepEqual(deps("After"), DEPENDS[unit], `${unit} After`);
+    assert.deepEqual(deps("After"), unit === "fm-stream" ? ["fm-browser.service"] : DEPENDS[unit], `${unit} After`);
     assert.deepEqual(deps("Requires"), DEPENDS[unit], `${unit} Requires`);
   }
+  assert.deepEqual(unitFile("fm-stream").deps("Wants"), ["fm-browser.service"]);
   // provision.sh installs exactly these.
   const provision = fs.readFileSync(new URL("../infra/provision.sh", import.meta.url), "utf8");
   assert.match(provision, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+});
+
+// The music watchdog's last resort (#347): the controller writes a file, a path unit sees it and a root oneshot
+// restarts the browser, one fixed command, at most 2 times in 15 minutes; the stream is never part of it.
+test("the browser restart for the music watchdog: a path unit, a rate-limited root oneshot that restarts the stream after the browser (C2)", (t) => {
+  const keys = (file: string) => {
+    const out: Record<string, string[]> = {};
+    for (const line of fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8").split("\n")) {
+      const m = line.match(/^([A-Za-z]+)=(.*)$/);
+      if (m) (out[m[1]] ||= []).push(m[2]);
+    }
+    return out;
+  };
+  const watch = keys("fm-browser-restart.path");
+  assert.deepEqual(watch.PathModified, ["/var/lib/diluxone/browser-restart"]);
+  assert.deepEqual(watch.Unit, ["fm-browser-restart.service"]);
+  assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
+  const restart = keys("fm-browser-restart.service");
+  assert.deepEqual(restart.Type, ["oneshot"]);
+  // A browser restart alone sends ffmpeg's PulseAudio timestamps backward and the live stutters (#347, the
+  // maintainer's finding): the stream is restarted with it, after it (fm-stream is After= fm-browser).
+  assert.deepEqual(restart.ExecStart, ["/usr/bin/systemctl restart fm-browser.service fm-stream.service"], "one fixed command");
+  assert.deepEqual(restart.StartLimitIntervalSec, ["900"]);
+  assert.deepEqual(restart.StartLimitBurst, ["2"]);
+  assert.equal(restart.User, undefined, "root, so diluxone needs no sudo");
+  assert.equal(restart.EnvironmentFile, undefined, "no secrets");
+  // provision.sh installs both, enables the path unit and leaves the oneshot to it; a second run changes nothing.
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  for (const unit of WATCH_UNITS) {
+    const installed = fs.readFileSync(path.join(s.root, "etc/systemd/system", unit), "utf8");
+    assert.equal(installed, fs.readFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), "utf8"), unit);
+  }
+  assert.deepEqual(s.state().units["fm-browser-restart.path"], { enabled: true, active: true });
+  assert.equal(s.state().units["fm-browser-restart.service"], undefined, "started only by the path unit");
+  s.reset();
+  const again = s.run("provision.sh");
+  assert.match(again.stdout, /\nfm-browser-restart\.path: watching\n/);
+  assert.match(again.stdout, /\nchanged: 0\n$/);
+  // verify.sh music: ok once provisioned, FAIL for a stream that Requires= the browser.
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-browser-restart\.path is enabled and watching$/m);
+  assert.match(ok.stdout, /^ok: music: fm-browser-restart\.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stream\.service only Wants= the browser$/m);
+  const stream = path.join(s.root, "etc/systemd/system/fm-stream.service");
+  fs.writeFileSync(stream, fs.readFileSync(stream, "utf8").replace("Wants=fm-browser.service", "Requires=fm-browser.service"));
+  fs.rmSync(path.join(s.root, "etc/systemd/system/fm-browser-restart.service"));
+  s.setState((st: any) => (st.units["fm-browser-restart.path"].active = false));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
+  // The default run includes it, on the VM and on the home target.
+  const verify = read("infra/verify.sh");
+  assert.match(verify, /checks=\(restart display ports secrets music\)/);
+  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display ports secrets music\)/);
+});
+
+// What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket
+// fm-stream records from, and verify.sh music says so.
+test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh music reports it (#359, C1)", (t) => {
+  const round = fs.readFileSync(new URL("../infra/systemd/fm-round.service", import.meta.url), "utf8");
+  const env = round.split("\n").filter((l) => l.startsWith("Environment=")).map((l) => l.slice("Environment=".length));
+  assert.ok(env.includes("PULSE_SERVER=unix:/run/diluxone-pulse/native"), "the same socket as fm-stream");
+  assert.ok(env.includes("FM_ONAIR_DEVICE=fm.monitor"), "the input fm-stream records");
+  assert.match(round, /^User=diluxone$/m, "the sink's own user, no new privilege");
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-round\.service reads the on-air level from fm\.monitor$/m);
+  const file = path.join(s.root, "etc/systemd/system/fm-round.service");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Environment=FM_ONAIR_DEVICE=fm.monitor\n", ""));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-round\.service does not read the on-air level \(PULSE_SERVER, FM_ONAIR_DEVICE\): run provision\.sh again$/m);
 });
 
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
@@ -340,7 +418,8 @@ test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", ()
 const read = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
 test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio without network modules (C4)", () => {
-  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp$/);
+  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/);
+  assert.deepEqual(unitFile("fm-xvfb").keys.Environment, ["DISPLAY=:99"]);
   const pulse = unitFile("fm-audio").keys.ExecStart[0];
   assert.match(pulse, / -n /, "no default.pa: only the modules named here");
   assert.match(pulse, /--disallow-module-loading/, "no module loaded after start");
@@ -358,6 +437,123 @@ test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio withou
   assert.doesNotMatch(chromium, /remote-debugging/);
   assert.match(chromium, / http:\/\/127\.0\.0\.1:8080$/);
   for (const unit of UNITS) assert.doesNotMatch(unitFile(unit).text, /0\.0\.0\.0|::\]|HOST=/, unit);
+});
+
+// Issue #336: the frame on air is the scene alone. Each flag below was checked against a grab of Xvfb with
+// Playwright's Chrome for Testing 159.
+test("fm-browser shows the page alone over the whole display, with no info bar or Translate bubble, and stream.sh grabs no pointer (#336, C1)", () => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of [
+    "--kiosk",
+    "--start-fullscreen",
+    // Without a window manager a window of exactly the screen's size comes out 1279x719; 1280x722 one row up draws
+    // the centred 16:9 scene at scale 1 on rows 0 to 719.
+    "--window-size=1280,722",
+    "--window-position=0,-1",
+    "--force-device-scale-factor=1",
+    // The "Chrome for Testing ... is only for automated testing" bar.
+    "--disable-infobars",
+    "--disable-features=Translate,TranslateUI",
+    "--lang=es-AR",
+    "--accept-lang=es-AR,es",
+    "--no-default-browser-check",
+    "--password-store=basic",
+  ]) {
+    assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  }
+  assert.ok(!flags.some((f) => /^--disable-features=Translate$/.test(f)), "one --disable-features");
+  // On Linux Chromium takes its UI language from the environment, not --lang: without it Translate offers English.
+  assert.ok((keys.Environment || []).includes("LANGUAGE=es_AR:es"), "LANGUAGE=es_AR:es");
+  // Its profile lives under its own RuntimeDirectory.
+  assert.ok(flags.includes("--user-data-dir=/run/diluxone-browser"), "the profile under /run/diluxone-browser");
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  // ffmpeg draws the pointer into x11grab's frames unless told not to.
+  const stream = read("infra/stream.sh");
+  assert.match(stream, /-f x11grab -draw_mouse 0 /);
+});
+
+test("fm-browser starts every time on a fresh profile, with no first-run or restore bubble, and the default verify run grabs the frame after the restarts (#336, C2)", (t) => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of ["--no-first-run", "--hide-crash-restore-bubble", "--user-data-dir=/run/diluxone-browser"]) assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  // systemd creates the directory on start and removes it on every stop: no old session, crash flag or first-run state.
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  assert.deepEqual(keys.RuntimeDirectoryMode, ["0700"]);
+  assert.equal(keys.RuntimeDirectoryPreserve, undefined, "removed on restart too");
+
+  // verify.sh with no check: restart, then display, then ports and secrets.
+  const s = box(t);
+  s.setState((st: any) => {
+    for (const unit of UNITS) st.units[unit] = { enabled: true, active: true };
+    st.ffmpeg.crop = "1280:720:0:0";
+  });
+  const r = s.run("verify.sh", [], { env: { FM_DISPLAY_WAIT: "0" } });
+  assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
+  const calls = s.calls();
+  const lastRestart = calls.findLastIndex((c) => c.startsWith("systemctl show -p MainPID --value "));
+  const grab = calls.findIndex((c) => c.startsWith("ffmpeg ") && c.includes(" x11grab "));
+  const ports = calls.findIndex((c) => c.startsWith("ss "));
+  assert.ok(lastRestart >= 0 && grab > lastRestart && ports > grab, calls.join("\n"));
+  assert.match(calls[grab], / -draw_mouse 0 -video_size 1280x720 -i :99 /);
+});
+
+test("verify.sh display passes when the page fills 1280x720, and fails naming the black bars or the grab (#336, C3)", (t) => {
+  const s = box(t);
+  const verify = () => s.run("verify.sh", ["display"], { env: { FM_DISPLAY_WAIT: "0" } });
+  const good = verify();
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /^ok: display: the page fills 1280x720$/m);
+  // One frame (one per band), without the pointer, through cropdetect on a band across the middle rows and one down
+  // the middle columns, with a low limit (the letterbox is pure black, the night sky is not) and no frame skipped.
+  const call = s.calls().find((c) => c.includes(" x11grab "))!;
+  assert.match(call, / -f x11grab -draw_mouse 0 -video_size 1280x720 -i :99 /);
+  assert.match(call, /crop=1280:240:0:240,cropdetect@across=limit=8:round=2:reset=0:skip=0\[across\]/);
+  assert.match(call, /crop=320:720:480:0,cropdetect@down=limit=8:round=2:reset=0:skip=0\[down\]/);
+  assert.equal(call.match(/ -frames:v 1 /g)?.length, 2);
+
+  // Letterboxed in the middle: bars on every side, named.
+  s.setState((st: any) => (st.ffmpeg.crop = "1088:612:96:54"));
+  const boxed = verify();
+  assert.equal(boxed.status, 1);
+  assert.match(boxed.stdout, /^FAIL: display: the page fills only 1088x612 at 96,54 of 1280x720 \(black bars: left\/right\/top\/bottom\)$/m);
+  assert.doesNotMatch(boxed.stdout, /^ok: display/m);
+  // An info bar's worth of height: the page is narrower, bars on the left and right only, and on top.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  assert.match(verify().stdout, /^FAIL: display: the page fills only 1160x654 at 60,66 of 1280x720 \(black bars: left\/right\/top\)$/m);
+  s.setState((st: any) => (st.ffmpeg.crop = "1278:718:0:0"));
+  assert.match(verify().stdout, /\(black bars: right\/bottom\)$/m);
+  // A browser bar across the top is not black, so a box around the whole frame would take it for the page: the
+  // bands still see the bars at the sides of the page it squeezed.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  s.reset();
+  verify();
+  assert.ok(s.calls().some((c) => c.includes("split[a][b]")), "two bands of the same frame");
+  // Nothing but black: no page at all, never a full crop.
+  s.setState((st: any) => (st.ffmpeg.crop = "black"));
+  const black = verify();
+  assert.equal(black.status, 1);
+  assert.match(black.stdout, /^FAIL: display: the frame of :99 is black: no page on it/m);
+
+  // ffmpeg cannot grab: a FAIL naming the display and ffmpeg's error, never "ok".
+  s.setState((st: any) => (st.ffmpeg.crop = null));
+  const broken = verify();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /^FAIL: display: could not grab :99 with ffmpeg: .*Input\/output error$/m);
+  assert.doesNotMatch(broken.stdout, /^ok: display/m);
+
+  // display.env moved the radio's display: the grab follows it.
+  fs.mkdirSync(path.join(s.root, "etc/diluxone"), { recursive: true });
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/display.env"), "DISPLAY=:100\n");
+  s.setState((st: any) => (st.ffmpeg.crop = "1280:720:0:0"));
+  s.reset();
+  assert.equal(verify().status, 0);
+  assert.match(s.calls().find((c) => c.includes(" x11grab "))!, / -i :100 /);
+
+  // The usage line lists it.
+  const unknown = s.run("verify.sh", ["nope"]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /\(restart, display, ports, /);
 });
 
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
@@ -544,31 +740,62 @@ test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C
   assert.equal(s.run("verify.sh", ["nope"]).status, 2);
 });
 
-test("verify.sh tailscale wants the serve mapping to the control center, no Funnel, and a 403 without the login (#325)", (t) => {
+test("verify.sh tailscale wants the serve mappings to the control center, the scene and its socket, no Funnel, and a 403 without the login (#325, C3)", (t) => {
   const s = box(t);
-  const web = (proxy: string, port = 443) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
-  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true } }, Web: web("http://127.0.0.1:8083") }));
+  const map = (port: number, proxy: string) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
+  // The three mappings infra/README.md sets up: the control center, the scene and the scene's socket.
+  const all = (control = 443, extra: Record<string, unknown> = {}) => ({ ...map(control, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081"), ...extra });
+  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true }, 8444: { HTTPS: true }, 8445: { HTTPS: true } }, Web: all() }));
   const good = s.run("verify.sh", ["tailscale"]);
   assert.equal(good.status, 0, good.stdout);
-  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
   assert.match(good.stdout, /^ok: tailscale: a request without the login header gets 403$/m);
   assert.ok(s.calls().includes("tailscale.exe serve status --json"));
   assert.ok(s.calls().includes("curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8083/api/config"));
-  // Another port, set by FM_TS_SERVE_PORT.
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083", 8443) }));
-  assert.equal(s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443" } }).status, 0);
+  // Other ports, set by FM_TS_SERVE_PORT, FM_TS_SCENE_PORT and FM_TS_WS_PORT, and other local ports.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(8443, "http://127.0.0.1:8083"), ...map(9444, "http://127.0.0.1:9080"), ...map(9445, "http://127.0.0.1:9081") } }));
+  const moved = s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443", FM_TS_SCENE_PORT: "9444", FM_TS_WS_PORT: "9445", FM_SCENE_PORT: "9080", FM_WS_PORT: "9081" } });
+  assert.equal(moved.status, 0, moved.stdout);
 
   // No mapping, a mapping elsewhere, Funnel on, or the request let in: FAIL.
   s.setState((st: any) => (st.tailscaleServe = {}));
   const none = s.run("verify.sh", ["tailscale"]);
   assert.equal(none.status, 1);
-  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:9999") }));
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:9999"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081") } }));
   assert.equal(s.run("verify.sh", ["tailscale"]).status, 1);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083"), AllowFunnel: { "home.tail1234.ts.net:443": true } }));
-  assert.match(s.run("verify.sh", ["tailscale"]).stdout, /^FAIL: tailscale: Funnel is on/m);
+  // Only the control center served (a home target set up before the scene's ports): FAIL, naming each missing port.
+  s.setState((st: any) => (st.tailscaleServe = { Web: map(443, "http://127.0.0.1:8083") }));
+  const old = s.run("verify.sh", ["tailscale"]);
+  assert.equal(old.status, 1);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 /m);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 /m);
+  // The scene's ports pointing elsewhere (swapped): FAIL, naming them.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8081"), ...map(8445, "http://127.0.0.1:8080") } }));
+  const swapped = s.run("verify.sh", ["tailscale"]);
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  assert.match(swapped.stdout, /^ok: tailscale: serve maps https port 443 /m);
+  // Funnel on any of the three: FAIL, naming each port, and only those.
+  for (const port of [443, 8444, 8445]) {
+    s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { [`home.tail1234.ts.net:${port}`]: true } }));
+    const funnel = s.run("verify.sh", ["tailscale"]);
+    assert.equal(funnel.status, 1, String(port));
+    assert.match(funnel.stdout, new RegExp(`^FAIL: tailscale: Funnel is on for port ${port}, it would be public$`, "m"));
+    assert.equal((funnel.stdout.match(/Funnel is on/g) || []).length, 1, String(port));
+  }
+  s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { "home.tail1234.ts.net:8444": true, "home.tail1234.ts.net:8445": true, "home.tail1234.ts.net:443": false } }));
+  const two = s.run("verify.sh", ["tailscale"]);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8444, it would be public$/m);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8445, it would be public$/m);
+  assert.doesNotMatch(two.stdout, /Funnel is on for port 443,/);
   s.setState((st: any) => {
-    st.tailscaleServe = { Web: web("http://127.0.0.1:8083") };
+    st.tailscaleServe = { Web: all() };
     st.httpStatus = "200";
   });
   const open = s.run("verify.sh", ["tailscale"]);

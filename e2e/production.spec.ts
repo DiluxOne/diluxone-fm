@@ -342,7 +342,7 @@ test("YouTube hiccups: an expired token and a dropped stream do not lose message
   expect(yt.transport).toBe("stream");
 });
 
-test("YouTube quota exhausted: the control center says so and the radio keeps playing", async () => {
+test("YouTube quota exhausted: the control center says so and the radio keeps playing", async ({ browser }) => {
   await stack.youtube.fail("quota", 1, "stream-open");
   await stack.youtube.dropStreams();
   await until(async () => (await stack.config()).youtube.state === "quota-exhausted");
@@ -350,6 +350,52 @@ test("YouTube quota exhausted: the control center says so and the radio keeps pl
   // The scene still runs on its own: its clock keeps ticking.
   const before = await scene.locator("#clock").textContent();
   expect(before).toMatch(/\d/);
+  // Inicio says until when, with the day's count (#357).
+  const admin = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await admin.goto(`${stack.controlUrl}/#/inicio`);
+    const card = admin.locator("#home-cards .card", { hasText: "Cuota de YouTube" });
+    await expect(card).toContainText("Sin cuota");
+    await expect(card).toContainText(/unidades \(\d+ %\)/);
+    await expect(card).toContainText(/sin cuota hasta \d{2}:\d{2}; la radio sigue sonando/);
+  } finally {
+    await admin.close();
+  }
+});
+
+// The home target (infra/README.md): `tailscale serve` publishes the scene and its socket on tailnet-only HTTPS ports.
+// Here the scene's public origin is its local one, and the browser's sockets to the public wss:// address are routed
+// to the stack's real WebSocket, as `tailscale serve` would proxy them. Monitor frames the scene with that `ws=`,
+// and the framed scene connects and follows the live state.
+test("home target: Monitor frames the scene with its public wss:// socket and it follows the live state (C1)", async ({ browser }) => {
+  const wss = "wss://home.tail1234.ts.net:8445";
+  const home = await startStack("production", {}, undefined, (ports) => ({ FM_SCENE_PUBLIC_ORIGIN: `http://127.0.0.1:${ports.scene}`, FM_SCENE_PUBLIC_WS: wss }));
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  try {
+    const { WebSocket } = await import("ws");
+    await context.routeWebSocket(`${wss}/`, (route) => {
+      const upstream = new WebSocket(`ws://127.0.0.1:${home.ports.ws}`);
+      const pending: string[] = [];
+      upstream.on("open", () => pending.splice(0).forEach((m) => upstream.send(m)));
+      upstream.on("message", (data) => route.send(String(data)));
+      upstream.on("close", () => route.close());
+      route.onMessage((m) => (upstream.readyState === WebSocket.OPEN ? upstream.send(String(m)) : pending.push(String(m))));
+      route.onClose(() => upstream.close());
+    });
+    expect((await home.config()).sceneWs).toBe(wss);
+    const page = await context.newPage();
+    await page.goto(`${home.controlUrl}/#/monitor`);
+    const frame = page.locator("#monitor-scene");
+    await expect(frame).toHaveAttribute("src", `http://127.0.0.1:${home.ports.scene}/?ws=${encodeURIComponent(wss)}&embed=monitor`);
+    const framed = page.frameLocator("#monitor-scene").locator("#stage");
+    await expect(framed).toHaveAttribute("data-connected", "true", { timeout: 20_000 });
+    await home.chat([{ author: "@tailnet", text: "más olas" }]);
+    const report = await home.round();
+    await expect(framed).toHaveAttribute("data-round", String(report.round), { timeout: 15_000 });
+  } finally {
+    await context.close();
+    await home.stop();
+  }
 });
 
 // Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.

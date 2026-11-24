@@ -45,7 +45,8 @@ It does only what is missing or different:
 4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `FM_REPO_TOKEN`, `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`. An existing file is never overwritten; its mode and owner are put back on every run;
 5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
 6. Playwright's Chromium (at the repo's `@playwright/test` version) in `/opt/diluxone/browsers`, linked as `/opt/diluxone/bin/chromium`, with an AppArmor profile that lets its sandbox use user namespaces (Ubuntu 24.04 restricts them);
-7. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit and each unit's checksum) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
+7. on the home target only (`--home`), the X display in `/etc/diluxone/display.env` (below);
+8. the units of `infra/systemd/` copied to `/etc/systemd/system/` when they differ (then `daemon-reload`), enabled and started when they are not, and restarted when their unit or the code changed since the last deploy that went through. That deploy is recorded in `/opt/diluxone/.fm-deployed` (the commit, each unit's checksum and, on the home target, `display.env`'s) only after the reload and every restart, so a run that fails midway is reloaded and restarted by the next one.
 
 A file that must be applied (the journald drop-in, the AppArmor profile) is taken back when applying it fails, so the next run writes and applies it again.
 
@@ -53,12 +54,18 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 
 | Service | What it runs | Depends on |
 |---|---|---|
-| `fm-xvfb` | `Xvfb :99 -screen 0 1280x720x24 -nolisten tcp` | |
+| `fm-xvfb` | `Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp` | |
 | `fm-audio` | PulseAudio with the null sink `fm`, socket in `/run/diluxone-pulse` | |
 | `fm-scene` | `scripts/serve-scene.js` on 127.0.0.1:8080 | |
 | `fm-browser` | Chromium kiosk on `http://127.0.0.1:8080` | fm-xvfb, fm-audio, fm-scene |
-| `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | fm-browser |
+| `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | wants fm-browser (`Wants=`, not `Requires=`: stopping the browser never stops it; the music watchdog restarts both, see below) |
 | `fm-round` | `controller/control.ts` (production, `api` engine, data in `/var/lib/diluxone`) | fm-scene |
+
+The music has its own watchdog (#347). The scene climbs a ladder while its music is silent (a new track at 2 s, a restart of its music engine 10 s later, a page reload 30 s after that, at most one every 10 minutes) and reports its music to the controller every 5 s. When the kiosk stays silent for 90 s, or reports nothing for 60 s while a scene is connected, the controller records a `high` event and writes `/var/lib/diluxone/browser-restart`, at most once every 15 minutes. `fm-browser-restart.path` (enabled) watches that file (`PathModified=`) and starts `fm-browser-restart.service`, a root oneshot that runs only `systemctl restart fm-browser.service fm-stream.service`, at most 2 times in 15 minutes (`StartLimitIntervalSec=900`, `StartLimitBurst=2`). The stream restarts with the browser because a browser restart alone sends ffmpeg's PulseAudio timestamps backward ("Queue input is backward in time", "Non-monotonic DTS") and the live stutters until `fm-stream` restarts too; the page's own recoveries come first and never touch it. It never reads the file, so `diluxone` gains no other power and still has no sudo.
+
+The page's report is the music inside Web Audio, so a sound lost between Chromium and PulseAudio still reads as playing (#359). The controller also measures what goes on air: `fm-round.service` sets `PULSE_SERVER=unix:/run/diluxone-pulse/native` and `FM_ONAIR_DEVICE=fm.monitor`, and every 30 s the controller runs one fixed `ffmpeg -f pulse -i fm.monitor -t 1` read (no shell, killed after 5 s) and keeps only its peak level. When every read for 60 s is below −70 dBFS (no waves either) while the page says it plays, it records a `high` `music_onair_restart` event and writes the same trigger file, under the same 15-minute limit; when the page itself reports silent, the page's path above owns it. A failed read is "sin medición", never a silence. No new package or unit: ffmpeg is installed and `diluxone` already owns the PulseAudio socket. Inicio shows the level on air and the last restart.
+
+The X display is set in one place. `fm-xvfb`, `fm-browser` and `fm-stream` have `DISPLAY=:99` and read the optional `/etc/diluxone/display.env` (`DISPLAY=:N`, mode 644, root) on top of it, and `stream.sh` grabs the display it is given (`${DISPLAY:-:99}`), never a fixed one. On the VM nothing writes that file, so everything runs on `:99`. On the home target `provision.sh --home` writes it: the display it already names while that one is free or held by the radio's own Xvfb (`fm-xvfb`'s main PID), else the first free one from `:99` up to `:199`, a display being held when `/tmp/.X<N>-lock` names a live process or `/tmp/.X11-unix/X<N>` exists. When it moves off `:99` it says who holds it (`display: :99 is held by Xvfb (pid 1234), the radio uses :100`; on a PC with an IDE, often its `xvfb-run -a`), and a new display restarts the three units. With nothing free up to `:199` it stops and names the holder of `:99`. Drop-ins or an `FFMPEG` wrapper made by hand for another display are no longer needed: remove them and run `provision.sh --home` again.
 
 ## The order, from nothing to on air
 
@@ -144,19 +151,22 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check; with none it runs `restart display ports secrets music`. `verify.sh tailscale` is for the home target only and never part of the default run (below).
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
+- **display**: it grabs one frame of the radio's display (`:99`, or the one in `display.env`) as `fm-stream` does, without the pointer, and runs ffmpeg's `cropdetect` on a band across its middle rows (the page's left and right edges) and one down its middle columns (top and bottom), so a browser bar across the top, which is not black, cannot hide the bars at the sides of the page it squeezed; it passes only when the page fills the whole 1280x720, and fails on a black frame (no page at all). It grabs again for up to 20 s while the page loads, and in the default run it comes after `restart`, so the frame is the one after `fm-browser` came back. A `FAIL` names the page's size and position and the edges with black bars, or that ffmpeg could not grab the display.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
+- **music**: `fm-browser-restart.path` is enabled and active, the installed `fm-browser-restart.service` runs only `systemctl restart fm-browser.service fm-stream.service` within its start limit, the installed `fm-stream.service` only `Wants=` the browser, and the installed `fm-round.service` carries `PULSE_SERVER` and `FM_ONAIR_DEVICE=fm.monitor` (the on-air read, #359).
 
-On the home target, `verify.sh home` runs `keepalive upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
+On the home target, `verify.sh home` runs `keepalive bindings upload ingest display ports secrets music` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
 
 - **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`; `cmd.exe` and `powercfg.exe` come from `PATH`, else from `/mnt/c/Windows/System32`, since `sudo` drops the Windows directories from `PATH`; set `FM_WINDIR` when Windows is not on `C:`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never); it finds them by their GUIDs, so a Windows in Spanish or any other language reads the same, and a hidden "Hibernate after" (Windows hides it while hibernate is off) counts as no hibernate. It only reads them; each `FAIL` names the fix.
+- **bindings**: before any push, it asks the YouTube Data API which stream each upcoming and active broadcast is bound to, with `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` from `secrets.env` (read as data; the form and the access token reach `curl` on its stdin, never on a command line). It fails, naming the broadcast by title and id, when one is bound to `YT_TEST_STREAM_KEY`'s stream (the test push would go out on it as a public live), and when one is bound to any stream but `YT_STREAM_KEY`'s. It also fails when a credential is empty, Google refuses the token, the API does not answer, or either key is not among the channel's streams (credentials of another channel, or a deleted key). It passes with the count of broadcasts on `YT_STREAM_KEY`'s stream, or with "no broadcast bound yet" before the live event exists. To fix a binding: YouTube Studio > Go live > Manage, open the broadcast, and in its stream settings pick the live's key (the one in `YT_STREAM_KEY`), never `fm-test`. The keys are only compared, never printed.
 - **ingest**: ffmpeg pushes a 10-second test pattern at the output's settings (720p30 H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps) to `rtmp://a.rtmp.youtube.com/live2/<YT_TEST_STREAM_KEY>` and must connect and run to the end.
 - **upload**: the same push at 1.5 times the output (4700 kbps with the audio) for 20 s must keep ffmpeg at real time: at least 0.97x, since with `-re` it never reads more than 1.00x and a good line may read 0.99x; under it, it prints the kbps it reached against the 3128 kbps the output needs.
 
-Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure). The key never shows in what they print (`live2/***`).
+Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on there, so a push would start the broadcast): they fail when it is empty or equal to `YT_STREAM_KEY`, and while `fm-stream` is active (its own 3 Mbps would skew the measure), and they push only once **bindings** passed in the same run (run alone, `verify.sh ingest` runs it first); otherwise they print `skipped: bindings failed` and push nothing. A key that no live event uses can still be bound to one in YouTube Studio, which is what **bindings** catches. The key never shows in what they print (`live2/***`).
 
 ## Home trial: WSL2 on Windows
 
@@ -203,11 +213,11 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
 
    The first run creates `/etc/diluxone/secrets.env` and stops for `FM_REPO_TOKEN`: `sudo nano /etc/diluxone/secrets.env`, fill in that key (how to create the token is in "Going live on YouTube", "The secrets"), then run the same command again.
 
-   It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
+   It does what it does on the VM (the list in "provision.sh", above), except the AppArmor profile for Chromium: WSL2's kernel has no AppArmor. It also picks the X display: another app on the PC (an IDE's `xvfb-run -a`, say) may already hold `:99`, and then the radio moves to the next free display and says who holds `:99` (the table's note in "provision.sh"). It installs into `/opt/diluxone/fm`, not into the clone, and a second run prints `changed: 0`.
 
 6. **The secrets**, by hand as in "Going live on YouTube", steps 1 and 2: `sudo nano /etc/diluxone/secrets.env`, with `ANTHROPIC_API_KEY` (an API key: production never takes the subscription), `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN`, plus one more line:
 
-   - `YT_TEST_STREAM_KEY`: in YouTube Studio > Go live > Stream, a second reusable key (`fm-test`) that no live event uses. `verify.sh home` pushes its test pattern there, never to the live's key.
+   - `YT_TEST_STREAM_KEY`: in YouTube Studio > Go live > Stream, a second reusable key (`fm-test`) that no live event uses. `verify.sh home` pushes its test pattern there, never to the live's key, and only after its `bindings` check found no broadcast bound to it.
 
    Leave `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD` empty: there is no tunnel. A Windows administrator can read the WSL disk, and so this file: an accepted risk on one's own PC.
 
@@ -218,7 +228,7 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
    sudo bash /opt/diluxone/fm/infra/verify.sh home
    ```
 
-   Every line says `ok:`; a `FAIL:` names what to fix (`.wslconfig`, `powercfg`, the test key, or an upload under 4700 kbps, the output's 3128 kbps with a margin).
+   Every line says `ok:`; a `FAIL:` names what to fix (`.wslconfig`, `powercfg`, a broadcast bound to the wrong key, the test key, or an upload under 4700 kbps, the output's 3128 kbps with a margin).
 
 8. **On air.** `sudo systemctl restart fm-round fm-stream`, then the acceptance checks of "Going live on YouTube", step 4.
 
@@ -232,7 +242,7 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
 
    Then open `http://localhost:8083` in the Windows browser. Restarting `fm-round` does not stop `fm-stream`. The drop-in is under `/run`, so it is gone at the next WSL start; to close the door before its time, `sudo rm /run/systemd/system/fm-round.service.d/door.conf`, `daemon-reload` and restart `fm-round` again. Run the same commands to open it for another session.
 
-10. **Stopping for good.** `sudo systemctl disable --now fm-round fm-stream fm-browser fm-scene fm-audio fm-xvfb`, then disable the scheduled task of step 3. The VM, when it comes, is provisioned from scratch with `create-vm.sh` and `provision.sh`, without `--home`.
+10. **Stopping for good.** `sudo systemctl disable --now fm-browser-restart.path fm-round fm-stream fm-browser fm-scene fm-audio fm-xvfb`, then disable the scheduled task of step 3. The VM, when it comes, is provisioned from scratch with `create-vm.sh` and `provision.sh`, without `--home`.
 
 ## tunnel.sh: reaching the control center
 
@@ -297,7 +307,7 @@ At home the control center is reached from the maintainer's other devices throug
    ```
 
    For example `--https=443` or `--https=8443`. The control center is then at `https://<machine>.<tailnet>.ts.net:<port>` (`tailscale status` names the machine, the admin console the tailnet), from the tailnet only.
-2. Never enable Funnel (`tailscale funnel`) for this port: it would put the control center on the public internet.
+2. Never enable Funnel (`tailscale funnel`) for this port, nor for the scene's two below: it would put them on the public internet.
 3. In `/etc/diluxone/secrets.env` (mode 600), with no `FM_CF_ACCESS_TEAM_DOMAIN` or `FM_CF_ACCESS_AUD` (one identity source only):
 
    ```sh
@@ -307,6 +317,37 @@ At home the control center is reached from the maintainer's other devices throug
    ```
 
    `FM_TS_ALLOWED_LOGINS` is a comma-separated list of Tailscale logins (as the admin console shows them: an email, or `name@github` for a GitHub login), compared without case. `FM_PUBLIC_ORIGIN` is the URL's origin, for the CSRF check. Then `sudo systemctl restart fm-round`.
+
+### Showing the scene in Monitor
+
+Administración > Transmisión > Monitor frames the scene from the admin's own device, where `127.0.0.1` is not this machine and an `https` page cannot open a plain `ws://` socket. So `tailscale serve` publishes the scene and its socket on two more tailnet-only HTTPS ports (it proxies the WebSocket upgrade):
+
+1. On the Windows host (PowerShell), once:
+
+   ```sh
+   tailscale serve --bg --https=8444 http://127.0.0.1:8080
+   tailscale serve --bg --https=8445 http://127.0.0.1:8081
+   ```
+
+   Other ports work too: `verify.sh` then reads them from `FM_TS_SCENE_PORT` and `FM_TS_WS_PORT`. Never Funnel for either: the scene would be on the public internet.
+2. In `/etc/diluxone/secrets.env`, next to the lines above:
+
+   ```sh
+   FM_SCENE_PUBLIC_ORIGIN=https://<machine>.<tailnet>.ts.net:8444
+   FM_SCENE_PUBLIC_WS=wss://<machine>.<tailnet>.ts.net:8445
+   ```
+
+   `FM_SCENE_PUBLIC_ORIGIN` is where the page frames the scene from; `FM_SCENE_PUBLIC_WS` is the socket the framed scene is told to use (`?ws=`). It must be a bare `wss://host[:port]` origin, with no path, query or credentials; anything else is logged and ignored, and Monitor's scene then cannot connect.
+3. The scene server (`fm-scene`) never reads the secrets file, so it gets the socket's address on its own, for its Content-Security-Policy (`connect-src`): `sudo systemctl edit fm-scene` and add
+
+   ```ini
+   [Service]
+   Environment=FM_SCENE_PUBLIC_WS=wss://<machine>.<tailnet>.ts.net:8445
+   ```
+
+   The address is not a secret. Then `sudo systemctl restart fm-scene fm-round`.
+
+The scene and its socket answer any device of the tailnet without the admin's login: what they show is what goes on air publicly, never admin data. The socket still refuses with 403 any web page whose origin is not the scene's or the control center's (`controller/ws.ts`); a program on a tailnet device (no browser `Origin`) can read the scene's state, as a local process can.
 
 The control center refuses to start, and says why, when `FM_ADMIN_IDENTITY` is neither `cloudflare` (the default, the VM's) nor `tailscale`, when Tailscale has an empty allow-list, or when it is set together with the Cloudflare Access variables. At start it logs only how many logins are allowed, never which.
 
@@ -322,9 +363,9 @@ From WSL, with Tailscale's CLI reachable through interop:
 bash infra/verify.sh tailscale
 ```
 
-- **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, and Funnel is off. `FM_TAILSCALE_BIN` points at another CLI.
+- **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, `FM_TS_SCENE_PORT` (8444) to the scene on `http://127.0.0.1:8080` and `FM_TS_WS_PORT` (8445) to its socket on `http://127.0.0.1:8081` (`FM_CONTROL_PORT`, `FM_SCENE_PORT` and `FM_WS_PORT` move the local ones), each missing or misdirected port named; and Funnel is off, every port that has it on named. `FM_TAILSCALE_BIN` points at another CLI.
 - **no login, no entry**: `curl http://127.0.0.1:8083/api/config`, with no `Tailscale-User-Login`, answers 403.
 
-Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login.
+Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the scene moving (its clock ticking, Estelita and the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.

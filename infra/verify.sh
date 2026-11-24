@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, ports, secrets)
+# display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive upload ingest ports secrets)
-# keepalive reads .wslconfig and powercfg.exe and never writes them; upload and ingest push a test pattern to
-# YouTube with YT_TEST_STREAM_KEY, never the live's key, and only while fm-stream is stopped.
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display ports secrets)
+# keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
+# YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
+# that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
+# the live's key, only while fm-stream is stopped and only once bindings passed in the same run.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
-# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH, but cmd.exe and powercfg.exe
+# FM_PROVISION_ROOT points it at another root, FM_DISPLAY_WAIT at another wait for the page (seconds), and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
+# (tests, from the environment only, never secrets.env); every command comes from PATH, but cmd.exe and powercfg.exe
 # fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
 # directories WSL appends to PATH.
 set -euo pipefail
@@ -22,6 +26,10 @@ FAILED=0
 HOME_TARGET=0
 WINDIR_MNT="${FM_WINDIR:-/mnt/c/Windows}"
 WINDIR_MNT="${WINDIR_MNT%/}"
+TOKEN_URL="${FM_YOUTUBE_TOKEN_URL:-https://oauth2.googleapis.com/token}"
+API_BASE="${FM_YOUTUBE_API_BASE:-https://www.googleapis.com/youtube/v3}"
+API_BASE="${API_BASE%/}"
+BINDINGS= # "ok" or "failed" once check_bindings ran
 
 ok() {
   echo "ok: $*"
@@ -119,6 +127,76 @@ check_secrets() {
     ok "diluxone: no sudo"
   else
     bad "diluxone: sudo -l -U diluxone grants something"
+  fi
+}
+
+# The display the radio draws on: DISPLAY in display.env (provision.sh --home moves it off a held :99), else :99.
+radio_display() {
+  local display
+  display="$(sed -n 's/^DISPLAY=//p' "$R/etc/diluxone/display.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  printf '%s' "${display:-:99}"
+}
+
+# The last crop=W:H:X:Y one named cropdetect (cropdetect@<name>) printed in $2, negative values included.
+band_crop() {
+  grep -F "[cropdetect@$1 " <<<"$2" | grep -oE 'crop=-?[0-9]+:-?[0-9]+:-?[0-9]+:-?[0-9]+' | tail -n 1 | sed 's/^crop=//' || true
+}
+
+# One frame of the display, as fm-stream grabs it (no pointer), through cropdetect on two bands of it: the middle
+# third of the rows finds the left and right edges of the page, and the middle quarter of the columns its top and
+# bottom, so a browser bar across the top (not black) cannot hide the bars at the sides of a page it squeezed. CROP
+# is the page as W:H:X:Y, "black" when either band found nothing but black (no page at all), empty when cropdetect
+# printed nothing; GRAB_ERROR is ffmpeg's last line. skip=0: cropdetect skips 2 frames by default, and there is one.
+grab_crop() {
+  local out status=0 cd=limit=8:round=2:reset=0:skip=0 across down
+  out="$(ffmpeg -hide_banner -nostdin -nostats -loglevel info -f x11grab -draw_mouse 0 -video_size 1280x720 -i "$1" \
+    -filter_complex "[0:v]split[a][b];[a]crop=1280:240:0:240,cropdetect@across=${cd}[across];[b]crop=320:720:480:0,cropdetect@down=${cd}[down]" \
+    -map "[across]" -frames:v 1 -f null - -map "[down]" -frames:v 1 -f null - 2>&1)" || status=$?
+  GRAB_ERROR="$(tr -d '\r' <<<"$out" | grep -v '^$' | tail -n 1 || true)"
+  CROP=""
+  across="$(band_crop across "$out")"
+  down="$(band_crop down "$out")"
+  if [[ "$across" == -* || "$down" == -* ]]; then
+    CROP=black
+  elif [[ "$across" =~ ^([0-9]+):[0-9]+:([0-9]+):[0-9]+$ ]]; then
+    local w="${BASH_REMATCH[1]}" x="${BASH_REMATCH[2]}"
+    if [[ "$down" =~ ^[0-9]+:([0-9]+):[0-9]+:([0-9]+)$ ]]; then CROP="$w:${BASH_REMATCH[1]}:$x:${BASH_REMATCH[2]}"; fi
+  fi
+  return "$status"
+}
+
+# Issue #336: the frame on air is the page alone, edge to edge. The letterbox around a page smaller than the display
+# is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
+# up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
+check_display() {
+  local display until grabbed w h x y bars=() wait="${FM_DISPLAY_WAIT:-20}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=20
+  display="$(radio_display)"
+  until=$(($(now_ms) + wait * 1000))
+  while true; do
+    grabbed=0
+    grab_crop "$display" && grabbed=1
+    if [[ "$grabbed" == 1 && "$CROP" == 1280:720:0:0 ]]; then
+      ok "display: the page fills 1280x720"
+      return
+    fi
+    (($(now_ms) < until)) || break
+    sleep 2
+  done
+  if [[ "$grabbed" == 0 ]]; then
+    bad "display: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
+  elif [[ "$CROP" == black ]]; then
+    bad "display: the frame of $display is black: no page on it (is fm-browser up?)"
+  elif [[ "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
+    w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
+    ((x > 0)) && bars+=(left)
+    ((x + w < 1280)) && bars+=(right)
+    ((y > 0)) && bars+=(top)
+    ((y + h < 720)) && bars+=(bottom)
+    local IFS=/
+    bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
+  else
+    bad "display: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
   fi
 }
 
@@ -246,6 +324,149 @@ push() {
   return "$status"
 }
 
+# Form-encodes $1 (RFC 3986's unreserved characters stay), in bash only: no secret on a command line.
+urlencode() {
+  local text="$1" out="" c i
+  local LC_ALL=C
+  for ((i = 0; i < ${#text}; i++)); do
+    c="${text:i:1}"
+    if [[ "$c" == [A-Za-z0-9._~-] ]]; then out+="$c"; else out+="$(printf '%%%02X' "'$c")"; fi
+  done
+  printf '%s' "$out"
+}
+
+# $1 with every secret the bindings check holds masked, for an error line.
+mask_secrets() {
+  local text="$1" value
+  for value in "${MASK[@]}"; do
+    if [[ -n "$value" ]]; then text="${text//"$value"/***}"; fi
+  done
+  printf '%s' "$text"
+}
+
+# One YouTube Data API GET ($1 the path and query): the access token goes to curl in a header on stdin, never in
+# argv. The body on stdout; curl's last error line, masked, in API_ERROR.
+api_get() {
+  local errors body status=0
+  errors="$(mktemp)"
+  body="$(printf 'Authorization: Bearer %s\n' "$ACCESS" | curl -fsS --header @- "$API_BASE/$1" 2>"$errors")" || status=$?
+  API_ERROR="$(mask_secrets "$(tr -d '\r' <"$errors" | grep -v '^$' | tail -n 1 || true)")"
+  rm -f "$errors"
+  [[ "$status" == 0 ]] || return "$status"
+  printf '%s' "$body"
+}
+
+# The test push must never reach a public live (issue #343): with the YouTube credentials, no upcoming or active
+# broadcast may be bound to YT_TEST_STREAM_KEY's stream, and every one that is bound must use YT_STREAM_KEY's. It
+# fails closed: whatever it cannot read is a FAIL, and upload and ingest then push nothing. Keys are only compared,
+# never printed; the output names broadcasts and streams by title and id.
+check_bindings() {
+  BINDINGS=failed
+  local live test_key client_id client_secret refresh name missing=() errors body token_json status=0
+  live="$(secret YT_STREAM_KEY)"
+  test_key="$(secret YT_TEST_STREAM_KEY)"
+  client_id="$(secret YT_CLIENT_ID)"
+  client_secret="$(secret YT_CLIENT_SECRET)"
+  refresh="$(secret YT_REFRESH_TOKEN)"
+  for name in YT_STREAM_KEY YT_TEST_STREAM_KEY YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+    case "$name" in
+      YT_STREAM_KEY) [[ -n "$live" ]] || missing+=("$name") ;;
+      YT_TEST_STREAM_KEY) [[ -n "$test_key" ]] || missing+=("$name") ;;
+      YT_CLIENT_ID) [[ -n "$client_id" ]] || missing+=("$name") ;;
+      YT_CLIENT_SECRET) [[ -n "$client_secret" ]] || missing+=("$name") ;;
+      YT_REFRESH_TOKEN) [[ -n "$refresh" ]] || missing+=("$name") ;;
+    esac
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    printf -v name '%s, ' "${missing[@]}"
+    bad "bindings: ${name%, } empty in secrets.env: the check needs the stream keys and the YouTube credentials (infra/README.md, \"The secrets\")"
+    return
+  fi
+  MASK=("$live" "$test_key" "$client_id" "$client_secret" "$refresh")
+  if [[ "$test_key" == "$live" ]]; then
+    bad "bindings: YT_TEST_STREAM_KEY is the live's YT_STREAM_KEY: use a second key"
+    return
+  fi
+
+  # The access token: the form on stdin, never on a command line.
+  errors="$(mktemp)"
+  token_json="$(printf 'client_id=%s&client_secret=%s&refresh_token=%s&grant_type=refresh_token' \
+    "$(urlencode "$client_id")" "$(urlencode "$client_secret")" "$(urlencode "$refresh")" |
+    curl -fsS --data-binary @- "$TOKEN_URL" 2>"$errors")" || status=$?
+  API_ERROR="$(mask_secrets "$(tr -d '\r' <"$errors" | grep -v '^$' | tail -n 1 || true)")"
+  rm -f "$errors"
+  ACCESS=""
+  if [[ "$status" == 0 ]]; then ACCESS="$(jq -r '.access_token // empty' <<<"$token_json" 2>/dev/null || true)"; fi
+  if [[ -z "$ACCESS" ]]; then
+    bad "bindings: could not get an access token from $TOKEN_URL with YT_CLIENT_ID, YT_CLIENT_SECRET and YT_REFRESH_TOKEN: ${API_ERROR:-no token in the answer}"
+    return
+  fi
+  MASK+=("$ACCESS")
+
+  # The channel's streams: "<id> US <key> US <title>" each, the keys compared here and never printed.
+  local streams id key title test_id="" live_id=""
+  declare -A stream_title=()
+  if ! body="$(api_get "liveStreams?part=id,snippet,cdn&mine=true&maxResults=50")" ||
+    ! streams="$(jq -r "$FIELDS" --argjson paths '[["id"], ["cdn", "ingestionInfo", "streamName"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
+    bad "bindings: could not list the channel's streams: ${API_ERROR:-the answer is not JSON}"
+    return
+  fi
+  while IFS=$'\x1f' read -r id key title; do
+    [[ -n "$id" ]] || continue
+    stream_title["$id"]="$title"
+    if [[ "$key" == "$test_key" ]]; then test_id="$id"; fi
+    if [[ "$key" == "$live" ]]; then live_id="$id"; fi
+  done <<<"$streams"
+  if [[ -z "$test_id" ]]; then
+    bad "bindings: YT_TEST_STREAM_KEY is not one of the channel's streams: the credentials may be another channel's, or the key was deleted in YouTube Studio"
+    return
+  fi
+  if [[ -z "$live_id" ]]; then
+    bad "bindings: YT_STREAM_KEY is not one of the channel's streams: the credentials may be another channel's, or the key was deleted in YouTube Studio"
+    return
+  fi
+
+  # Every upcoming and active broadcast: "<id> US <bound stream id> US <title>" each.
+  local state broadcasts bound wrong=0 on_live=0
+  for state in upcoming active; do
+    if ! body="$(api_get "liveBroadcasts?part=id,snippet,contentDetails&broadcastStatus=$state&maxResults=50")" ||
+      ! broadcasts="$(jq -r "$FIELDS" --argjson paths '[["id"], ["contentDetails", "boundStreamId"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
+      bad "bindings: could not list the channel's $state broadcasts: ${API_ERROR:-the answer is not JSON}"
+      return
+    fi
+    while IFS=$'\x1f' read -r id bound title; do
+      [[ -n "$id" && -n "$bound" ]] || continue
+      if [[ "$bound" == "$test_id" ]]; then
+        bad "bindings: broadcast \"$title\" ($id) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing"
+        wrong=$((wrong + 1))
+      elif [[ "$bound" != "$live_id" ]]; then
+        bad "bindings: the radio's broadcast \"$title\" ($id) is bound to stream \"${stream_title[$bound]:-$bound}\", not YT_STREAM_KEY's"
+        wrong=$((wrong + 1))
+      else
+        on_live=$((on_live + 1))
+      fi
+    done <<<"$broadcasts"
+  done
+  if [[ "$wrong" != 0 ]]; then return 0; fi
+  BINDINGS=ok
+  if [[ "$on_live" == 0 ]]; then
+    ok "bindings: no broadcast bound yet; none to the test key's"
+  else
+    ok "bindings: $on_live broadcast(s) bound to YT_STREAM_KEY's stream, none to the test key's"
+  fi
+}
+
+# One line per item of an API list: the values at $paths, joined by the unit separator (US, never whitespace, so an
+# empty field stays a field for read), each with its control characters made spaces.
+# shellcheck disable=SC2016 # jq's own variables, not the shell's
+FIELDS='.items[]? as $item | [$paths[] as $path | ($item | getpath($path) // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\u001f")'
+
+# Whether the bindings passed in this run; it runs the check first when it has not run yet.
+bindings_passed() {
+  [[ -n "$BINDINGS" ]] || check_bindings
+  [[ "$BINDINGS" == ok ]]
+}
+
 # ffmpeg reaches YouTube's ingest and pushes 10 s at the output's bitrate.
 check_ingest() {
   local blocked
@@ -253,6 +474,8 @@ check_ingest() {
   blocked="$(push_blocked)"
   if [[ -n "$blocked" ]]; then
     bad "ingest: $blocked"
+  elif ! bindings_passed; then
+    bad "ingest: skipped: bindings failed"
   elif push 10 3000; then
     ok "ingest: ffmpeg pushed 10 s at 3128 kbps to $INGEST/***"
   else
@@ -270,6 +493,10 @@ check_upload() {
     bad "upload: $blocked"
     return
   fi
+  if ! bindings_passed; then
+    bad "upload: skipped: bindings failed"
+    return
+  fi
   if ! push 20 4572; then
     bad "upload: ffmpeg could not push to $INGEST/***: ${PUSH_ERROR:-no error printed}"
   elif [[ ! "$PUSH_SPEED" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
@@ -284,47 +511,93 @@ check_upload() {
   fi
 }
 
-# Home target (issue #325): Windows' `tailscale serve` maps HTTPS port FM_TS_SERVE_PORT (443) to the control
-# center on 127.0.0.1, Funnel is off, and a request without Tailscale's login header is refused. Tailscale runs on
-# the Windows host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
+# Home target (issue #325, #340): Windows' `tailscale serve` maps HTTPS port FM_TS_SERVE_PORT (443) to the control
+# center on 127.0.0.1, FM_TS_SCENE_PORT (8444) to the scene and FM_TS_WS_PORT (8445) to the scene's socket, Funnel
+# is off on every port, and a request without Tailscale's login header is refused. Tailscale runs on the Windows
+# host, so its CLI is FM_TAILSCALE_BIN (tailscale.exe, through WSL interop).
 check_tailscale() {
-  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" port="${FM_TS_SERVE_PORT:-443}" control="${FM_CONTROL_PORT:-8083}" status code
+  local bin="${FM_TAILSCALE_BIN:-tailscale.exe}" control="${FM_CONTROL_PORT:-8083}" status code funnel p
+  local -a maps=(
+    "${FM_TS_SERVE_PORT:-443}|$control|the control center"
+    "${FM_TS_SCENE_PORT:-8444}|${FM_SCENE_PORT:-8080}|the scene"
+    "${FM_TS_WS_PORT:-8445}|${FM_WS_PORT:-8081}|the scene's socket"
+  )
   if ! status="$("$bin" serve status --json 2>/dev/null)"; then
     bad "tailscale: $bin serve status --json failed, could not check"
   else
     status="$(tr -d ' \t\r\n' <<<"$status")"
-    if [[ "$status" == *":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:$control\"}"* ]]; then
-      ok "tailscale: serve maps https port $port to http://127.0.0.1:$control"
-    else
-      bad "tailscale: no serve mapping of https port $port to http://127.0.0.1:$control"
-    fi
-    if [[ "$status" == *'"AllowFunnel":{'*':true'* ]]; then bad "tailscale: Funnel is on, the control center would be public"; fi
+    local entry port local_port what
+    for entry in "${maps[@]}"; do
+      IFS='|' read -r port local_port what <<<"$entry"
+      if [[ "$status" == *":$port\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://127.0.0.1:$local_port\"}"* ]]; then
+        ok "tailscale: serve maps https port $port to http://127.0.0.1:$local_port ($what)"
+      else
+        bad "tailscale: no serve mapping of https port $port to http://127.0.0.1:$local_port ($what)"
+      fi
+    done
+    # Every port with Funnel on, named: none of them may be public.
+    funnel="$(sed -n 's/.*"AllowFunnel":{\([^}]*\)}.*/\1/p' <<<"$status")"
+    for p in $(grep -oE ':[0-9]+":true' <<<"$funnel" | tr -dc '0-9\n'); do
+      bad "tailscale: Funnel is on for port $p, it would be public"
+    done
   fi
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$control/api/config" || true)"
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
 }
 
+# The music watchdog's last resort (#347): the path unit enabled and watching, its service running only the fixed
+# restart of the browser and then the stream within its start limit (#347), and a stream that only Wants= the browser.
+check_music() {
+  local dir="$R/etc/systemd/system"
+  if systemctl is-enabled --quiet fm-browser-restart.path && systemctl is-active --quiet fm-browser-restart.path; then
+    ok "music: fm-browser-restart.path is enabled and watching"
+  else
+    bad "music: fm-browser-restart.path is not enabled and active: run provision.sh again"
+  fi
+  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
+    grep -qx 'StartLimitBurst=2' "$dir/fm-browser-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-browser-restart.service"; then
+    ok "music: fm-browser-restart.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes"
+  else
+    bad "music: fm-browser-restart.service is missing or not the repo's: run provision.sh again"
+  fi
+  if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
+    bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
+  else
+    ok "music: fm-stream.service only Wants= the browser"
+  fi
+  # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
+  if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&
+    grep -qx 'Environment=FM_ONAIR_DEVICE=fm.monitor' "$dir/fm-round.service"; then
+    ok "music: fm-round.service reads the on-air level from fm.monitor"
+  else
+    bad "music: fm-round.service does not read the on-air level (PULSE_SERVER, FM_ONAIR_DEVICE): run provision.sh again"
+  fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports secrets)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets music)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive upload ingest ports secrets); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets music); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
 for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
+    display) check_display ;;
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
+    bindings) check_bindings ;;
     upload) check_upload ;;
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
+    music) check_music ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

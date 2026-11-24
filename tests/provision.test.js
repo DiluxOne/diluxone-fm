@@ -57,14 +57,18 @@ function unit(name) {
 }
 const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
 const SECRETS = "/etc/diluxone/secrets.env";
+// The display, when provision.sh --home moved it off :99: optional ("-"), so the VM runs without it.
+const DISPLAY_ENV = "-/etc/diluxone/display.env";
 
 test("fm-stream streams the display and the sink with the key from secrets.env, after the browser (C1)", () => {
   const u = unit("fm-stream");
-  assert.deepEqual(u.EnvironmentFile, [SECRETS]);
+  assert.deepEqual(u.EnvironmentFile, [SECRETS, DISPLAY_ENV]);
   assert.deepEqual(u.ExecStart, ["/opt/diluxone/fm/infra/stream.sh"]);
   assert.ok(u.Environment.includes("DISPLAY=:99"));
   assert.ok(u.Environment.includes("PULSE_SERVER=unix:/run/diluxone-pulse/native"));
-  assert.deepEqual(u.Requires, ["fm-browser.service"]);
+  // Wants=, never Requires=: stopping the browser never stops the stream (the music watchdog restarts both, #347).
+  assert.deepEqual(u.Wants, ["fm-browser.service"]);
+  assert.equal(u.Requires, undefined);
   assert.ok(fs.statSync(path.join(__dirname, "..", "infra", "stream.sh")).mode & 0o111, "stream.sh is executable");
 });
 
@@ -76,7 +80,9 @@ test("fm-round reads the YouTube chat in production with the api engine and the 
     assert.ok(u.Environment.includes(env), env);
   }
   // Only the two that need them read the secrets: the display, the audio, the scene and the browser never do.
-  for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.equal(unit(name).EnvironmentFile, undefined, name);
+  for (const name of ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser"]) assert.ok(!(unit(name).EnvironmentFile || []).includes(SECRETS), name);
+  // The display's three read display.env, and only it.
+  for (const name of ["fm-xvfb", "fm-browser"]) assert.deepEqual(unit(name).EnvironmentFile, [DISPLAY_ENV], name);
 });
 
 test("the services never get FM_REPO_TOKEN: every unit that reads secrets.env unsets it (C4)", () => {
@@ -85,7 +91,7 @@ test("the services never get FM_REPO_TOKEN: every unit that reads secrets.env un
   assert.deepEqual(unit("fm-stream").UnsetEnvironment, ["FM_REPO_TOKEN"]);
   for (const name of UNITS) {
     const u = unit(name);
-    if (u.EnvironmentFile) assert.ok((u.UnsetEnvironment || []).join(" ").split(/\s+/).includes("FM_REPO_TOKEN"), name);
+    if ((u.EnvironmentFile || []).includes(SECRETS)) assert.ok((u.UnsetEnvironment || []).join(" ").split(/\s+/).includes("FM_REPO_TOKEN"), name);
     assert.ok(!(u.Environment || []).some((e) => e.startsWith("FM_REPO_TOKEN=")), name);
   }
 });

@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import * as stubs from "./helpers/infra-stubs.mjs";
 import { engineDefaults, validateEngineSettings } from "../controller/engine-settings.ts";
 import { requireMode } from "../controller/mode.ts";
@@ -125,9 +127,31 @@ test("provision.sh --home on a fresh machine with FM_REPO_TOKEN in secrets.env c
 const LIVE_KEY = "live-aaaa-bbbb-cccc-dddd";
 const TEST_KEY = "test-1111-2222-3333-4444";
 
-// A provisioned home machine: secrets.env with both keys, a good .wslconfig, powercfg at never, a fast line.
+// The YouTube credentials verify.sh's bindings check reads, and the access token the fake Google answers with.
+const CLIENT_SECRET = "client-secret-for-the-tests";
+const REFRESH_TOKEN = "refresh-token-for-the-tests";
+const ACCESS_TOKEN = "access-token-for-the-tests";
+const YOUTUBE_ENV = { FM_YOUTUBE_TOKEN_URL: "https://oauth.test/token", FM_YOUTUBE_API_BASE: "https://youtube.test/youtube/v3" };
+
+// A provisioned home machine: secrets.env with both keys and the YouTube credentials, a good .wslconfig, powercfg at
+// never, a fast line, and a channel whose one broadcast is bound to the live key's stream.
 // The secrets are one line each, so no fake value reads as a key to a secret scanner.
-const SECRETS = ["ANTHROPIC_API_KEY=x", `YT_STREAM_KEY=${LIVE_KEY}`, `YT_TEST_STREAM_KEY=${TEST_KEY}`, ""].join("\n");
+const SECRETS = ["ANTHROPIC_API_KEY=x", `YT_STREAM_KEY=${LIVE_KEY}`, `YT_TEST_STREAM_KEY=${TEST_KEY}`, "YT_CLIENT_ID=client-id-for-the-tests", `YT_CLIENT_SECRET=${CLIENT_SECRET}`, `YT_REFRESH_TOKEN=${REFRESH_TOKEN}`, ""].join("\n");
+
+// The channel's streams (each with its key) and its broadcasts, as the fake YouTube API answers them.
+function channel(broadcasts: { id: string; title: string; status: "upcoming" | "active"; boundStreamId?: string }[]) {
+  return {
+    refreshToken: REFRESH_TOKEN,
+    accessToken: ACCESS_TOKEN,
+    streams: [
+      { id: "stream-live", title: "Radio 24/7", key: LIVE_KEY },
+      { id: "stream-test", title: "Pruebas", key: TEST_KEY },
+      { id: "stream-other", title: "Otra clave", key: "other-5555-6666-7777-8888" },
+    ],
+    broadcasts,
+  };
+}
+const RADIO = { id: "bc-radio-1", title: "DiluxOne FM en vivo", status: "upcoming" as const, boundStreamId: "stream-live" };
 
 function home(t: test.TestContext, secrets = SECRETS) {
   const s = box(t);
@@ -136,12 +160,18 @@ function home(t: test.TestContext, secrets = SECRETS) {
   fs.writeFileSync(file, secrets, { mode: 0o600 });
   const wslconfig = path.join(s.dir, "wslconfig");
   fs.writeFileSync(wslconfig, "[wsl2]\r\nmemory=4GB\r\nvmIdleTimeout=-1\r\n");
+  // The units provision.sh --home installed, for the music check.
+  const units = path.join(s.root, "etc/systemd/system");
+  fs.mkdirSync(units, { recursive: true });
+  for (const unit of ["fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
   s.setState((st: any) => {
+    st.units["fm-browser-restart.path"] = { enabled: true, active: true };
     st.owners[file] = "root:root";
     st.users.diluxone = ["diluxone"];
     st.ss = ["tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::1]:8080 [::]:*"];
+    st.youtube = channel([RADIO]);
   });
-  const verify = (checks: string[], env: Record<string, string> = {}) => s.run("verify.sh", checks, { env: { FM_WSLCONFIG: wslconfig, ...env } });
+  const verify = (checks: string[], env: Record<string, string> = {}) => s.run("verify.sh", checks, { env: { FM_WSLCONFIG: wslconfig, ...YOUTUBE_ENV, ...env } });
   return { s, wslconfig, verify };
 }
 
@@ -161,7 +191,10 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.match(r.stdout, /^ok: ports: nothing listens outside 127\.0\.0\.1$/m);
   assert.match(r.stdout, /^ok: secrets\.env: 600 root:root$/m);
   assert.match(r.stdout, /\nfailed: 0\n$/);
-  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg "));
+  // home grabs one frame of the display too (#336), after the pushes and before ports.
+  assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
+  assert.match(r.stdout, /^ok: ingest: [^\n]*\nok: display: [^\n]*\nok: ports: /m);
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg ") && !c.includes(" x11grab "));
   assert.equal(pushes.length, 2);
   for (const push of pushes) {
     assert.ok(push.endsWith(` -f flv rtmp://a.rtmp.youtube.com/live2/${TEST_KEY}`), push);
@@ -209,7 +242,7 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.equal(live.status, 1);
   assert.equal(lines(live.stdout, "FAIL").length, 2);
   assert.match(live.stdout, /^FAIL: ingest: fm-stream is active/m);
-  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
   s.setState((st: any) => (st.units["fm-stream"] = { enabled: true, active: false }));
 
   // .wslconfig without vmIdleTimeout=-1, or with it outside [wsl2]; powercfg with sleep or hibernate on AC.
@@ -305,7 +338,7 @@ test("verify.sh home fails ingest and upload on an empty or live test key, and n
     assert.equal(r.status, 1, secrets);
     assert.match(r.stdout, new RegExp(`^FAIL: ingest: ${why.source}`, "m"));
     assert.match(r.stdout, new RegExp(`^FAIL: upload: ${why.source}`, "m"));
-    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push to the live");
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push to the live");
     assert.ok(!(r.stdout + r.stderr).includes(LIVE_KEY));
   }
 });
@@ -354,14 +387,17 @@ test("provision.sh without --home makes the VM's calls (apparmor_parser included
   const bare = box(t);
   fs.rmSync(path.join(bare.root, "run"), { recursive: true, force: true });
   assert.equal(bare.run("provision.sh").status, 0);
-  // Its calls are the home target's, call for call, plus the AppArmor profile only.
+  // Its calls are the home target's, call for call, plus the AppArmor profile, minus the home's display.env.
   const home = box(t);
   assert.equal(home.run("provision.sh", ["--home"]).status, 0);
   const strip = (list: string[], root: string) => list.map((c) => c.split(root).join("<root>").replace(/\/tmp\/tmp\.\w+/g, "<tmp>"));
   assert.deepEqual(
     strip(calls, vm.root).filter((c) => !/apparmor/.test(c)),
-    strip(home.calls(), home.root),
+    strip(home.calls(), home.root).filter((c) => !/display\.env/.test(c)),
   );
+  // The VM writes no display.env: its units keep :99.
+  assert.ok(!fs.existsSync(path.join(vm.root, "etc/diluxone/display.env")));
+  assert.doesNotMatch(fs.readFileSync(path.join(vm.root, "opt/diluxone/.fm-deployed"), "utf8"), /^display /m);
   // A ref is still checked, and --home is only a flag in the first place.
   for (const ref of ["--upload-pack=x", "-x", "main;rm"]) {
     const bad = vm.run("provision.sh", [ref]);
@@ -369,4 +405,216 @@ test("provision.sh without --home makes the VM's calls (apparmor_parser included
     assert.match(bad.stderr, /not a git ref/, ref);
   }
   assert.match(vm.run("provision.sh", ["main", "--home"]).stdout, /\nchanged: 0\n$/, "--home after the ref is not read");
+});
+
+// The environment systemd gives a unit's process: its Environment= lines, then each EnvironmentFile= on top (a
+// leading "-" makes the file optional), as systemd applies them.
+function unitEnv(root: string, unit: string) {
+  const text = fs.readFileSync(path.join(root, "etc/systemd/system", `${unit}.service`), "utf8");
+  const env: Record<string, string> = {};
+  for (const m of text.matchAll(/^Environment=([A-Za-z_]+)=(.*)$/gm)) env[m[1]] = m[2];
+  for (const m of text.matchAll(/^EnvironmentFile=(-?)(.*)$/gm)) {
+    const file = path.join(root, m[2]);
+    if (!fs.existsSync(file)) {
+      assert.equal(m[1], "-", `${unit}: ${m[2]} is required and missing`);
+      continue;
+    }
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      const kv = line.match(/^([A-Za-z_]+)=(.*)$/);
+      if (kv) env[kv[1]] = kv[2];
+    }
+  }
+  return { text, env };
+}
+
+// Another X server: its lock file under the root's /tmp, with a live pid (/proc/<pid>/comm under the root).
+function holdDisplay(root: string, n: number, pid: number, comm: string) {
+  fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
+  fs.writeFileSync(path.join(root, "tmp", `.X${n}-lock`), `${String(pid).padStart(10)}\n`);
+  fs.mkdirSync(path.join(root, "proc", String(pid)), { recursive: true });
+  fs.writeFileSync(path.join(root, "proc", String(pid), "comm"), `${comm}\n`);
+}
+
+// stream.sh run with the environment given, against an ffmpeg that records its arguments.
+function streamArgs(dir: string, env: Record<string, string>) {
+  const argsFile = path.join(dir, "ffmpeg-args");
+  const ffmpeg = path.join(dir, "ffmpeg-args.sh");
+  fs.writeFileSync(ffmpeg, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > ${JSON.stringify(argsFile)}\n`, { mode: 0o755 });
+  const r = spawnSync("bash", [fileURLToPath(new URL("../infra/stream.sh", import.meta.url))], { env: { PATH: process.env.PATH!, FFMPEG: ffmpeg, ...env }, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  return fs.readFileSync(argsFile, "utf8").trimEnd().split("\n");
+}
+
+test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", (t) => {
+  const s = box(t);
+  holdDisplay(s.root, 99, 4242, "Xvfb");
+  const r = s.run("provision.sh", ["--home"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^display: :99 is held by Xvfb \(pid 4242\), the radio uses :100$/m);
+  const file = path.join(s.root, "etc/diluxone/display.env");
+  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:100\n");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  assert.equal(s.state().owners[file], "root:root");
+  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) {
+    const { text, env } = unitEnv(s.root, unit);
+    assert.match(text, /^EnvironmentFile=-\/etc\/diluxone\/display\.env$/m, unit);
+    assert.equal(env.DISPLAY, ":100", unit);
+  }
+  assert.match(unitEnv(s.root, "fm-xvfb").text, /^ExecStart=\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/m);
+  // The stream grabs the radio's display, not the other app's.
+  const grab = streamArgs(s.dir, { DISPLAY: unitEnv(s.root, "fm-stream").env.DISPLAY });
+  assert.equal(grab[grab.indexOf("-i", grab.indexOf("x11grab")) + 1], ":100");
+
+  // The second run keeps :100 and changes nothing.
+  const before = snapshot(s.root);
+  s.reset();
+  const again = s.run("provision.sh", ["--home"]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.match(again.stdout, /\nchanged: 0\n$/);
+  assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
+  assert.deepEqual(snapshot(s.root), before);
+
+  // Another process takes :100 too: the radio moves to :101, and the three that use the display restart.
+  holdDisplay(s.root, 100, 5050, "Xvfb");
+  s.reset();
+  const moved = s.run("provision.sh", ["--home"]);
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.equal(fs.readFileSync(file, "utf8"), "DISPLAY=:101\n");
+  for (const unit of ["fm-xvfb", "fm-browser", "fm-stream"]) assert.ok(s.calls().includes(`systemctl restart ${unit}`), unit);
+  assert.ok(!s.calls().includes("systemctl restart fm-round"), "fm-round does not use the display");
+
+  // When the holder of :99 is fm-xvfb itself, the radio keeps :99.
+  const own = box(t);
+  holdDisplay(own.root, 99, 777, "Xvfb");
+  own.setState((st: any) => (st.mainPids = { "fm-xvfb": "777" }));
+  const kept = own.run("provision.sh", ["--home"]);
+  assert.equal(kept.status, 0, kept.stderr);
+  assert.doesNotMatch(kept.stdout, /is held by/);
+  assert.equal(fs.readFileSync(path.join(own.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
+  assert.equal(unitEnv(own.root, "fm-stream").env.DISPLAY, ":99");
+  const ours = streamArgs(own.dir, { DISPLAY: unitEnv(own.root, "fm-stream").env.DISPLAY });
+  assert.equal(ours[ours.indexOf("-i", ours.indexOf("x11grab")) + 1], ":99");
+
+  // A stale lock (its pid is gone) holds nothing; a socket alone does.
+  const stale = box(t);
+  fs.mkdirSync(path.join(stale.root, "tmp/.X11-unix"), { recursive: true });
+  fs.writeFileSync(path.join(stale.root, "tmp/.X99-lock"), "      5555\n");
+  fs.writeFileSync(path.join(stale.root, "tmp/.X11-unix/X100"), "");
+  assert.equal(stale.run("provision.sh", ["--home"]).status, 0);
+  assert.equal(fs.readFileSync(path.join(stale.root, "etc/diluxone/display.env"), "utf8"), "DISPLAY=:99\n");
+
+  // No display free from :99 to :199: it stops and names the holder of :99.
+  const full = box(t);
+  holdDisplay(full.root, 99, 4242, "code");
+  for (let n = 100; n <= 199; n++) fs.writeFileSync(path.join(full.root, "tmp", `.X${n}-lock`), "      4242\n");
+  const none = full.run("provision.sh", ["--home"]);
+  assert.notEqual(none.status, 0);
+  assert.match(none.stderr, /no free display from :99 to :199.*:99 is held by code \(pid 4242\)/);
+});
+
+// No secret ever printed, and none on a command line (the calls log is every stub's argv).
+function noSecretOut(s: ReturnType<typeof makeStubs>, r: { stdout: string; stderr: string }) {
+  for (const secret of [LIVE_KEY, TEST_KEY, CLIENT_SECRET, REFRESH_TOKEN, ACCESS_TOKEN]) {
+    assert.ok(!(r.stdout + r.stderr).includes(secret), `${secret} printed`);
+    assert.ok(!s.calls().some((c) => c.startsWith("curl") && c.includes(secret)), `${secret} on curl's command line`);
+  }
+}
+
+test("verify.sh home fails bindings before any push when a broadcast is bound to the test key's stream, naming it, and never prints a key or the token (C3)", (t) => {
+  const { s, verify } = home(t);
+  s.setState((st: any) => (st.youtube = channel([{ id: "bc-oops-42", title: "Prueba de señal", status: "upcoming", boundStreamId: "stream-test" }])));
+  s.reset();
+  const r = verify(["home"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing$/m);
+  assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+  assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push");
+  // bindings comes before the pushes, and it asked YouTube with the token, the refresh token never on a command line.
+  const out = r.stdout.split("\n");
+  assert.ok(out.findIndex((l) => l.startsWith("FAIL: bindings:")) < out.findIndex((l) => l.startsWith("FAIL: upload:")));
+  const urls = (s.state().youtube.requests as { url: string; auth: boolean }[]);
+  assert.ok(urls.some((u) => /\/liveStreams\?part=id,snippet,cdn&mine=true&maxResults=50$/.test(u.url) && u.auth), "liveStreams with the token");
+  for (const status of ["upcoming", "active"]) assert.ok(urls.some((u) => u.url.includes(`/liveBroadcasts?part=id,snippet,contentDetails&broadcastStatus=${status}&maxResults=50`) && u.auth), status);
+  noSecretOut(s, r);
+
+  // Run alone, a push still checks the bindings first.
+  s.reset();
+  const alone = verify(["ingest"]);
+  assert.equal(alone.status, 1);
+  assert.match(alone.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\)/m);
+  assert.match(alone.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
+  noSecretOut(s, alone);
+});
+
+test("verify.sh bindings fails closed, with no push, when it cannot tell: a credential missing, Google refusing the token, YouTube down, or a key that is not the channel's (C3)", (t) => {
+  // A missing credential is named, and nothing is asked.
+  const missing = home(t, SECRETS.replace(/^YT_CLIENT_SECRET=.*$/m, "YT_CLIENT_SECRET="));
+  const r = missing.verify(["bindings", "ingest"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^FAIL: bindings: YT_CLIENT_SECRET empty in secrets\.env/m);
+  const two = home(t, SECRETS.replace(/^YT_CLIENT_ID=.*$/m, "").replace(/^YT_REFRESH_TOKEN=.*$/m, "YT_REFRESH_TOKEN="));
+  assert.match(two.verify(["bindings"]).stdout, /^FAIL: bindings: YT_CLIENT_ID, YT_REFRESH_TOKEN empty in secrets\.env/m);
+  assert.deepEqual(missing.s.calls().filter((c) => /^(curl|ffmpeg)/.test(c)), []);
+
+  const { s, verify } = home(t);
+  const fails = (why: RegExp) => {
+    s.reset();
+    const out = verify(["bindings", "upload"]);
+    assert.equal(out.status, 1, out.stdout);
+    assert.match(out.stdout, why);
+    assert.match(out.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
+    noSecretOut(s, out);
+  };
+  s.setState((st: any) => (st.youtube.refreshToken = "another"));
+  fails(/^FAIL: bindings: could not get an access token from https:\/\/oauth\.test\/token/m);
+  s.setState((st: any) => (st.youtube = channel([RADIO])));
+  s.setState((st: any) => st.fail.push("curl -fsS --header @- https://youtube.test/youtube/v3/liveBroadcasts"));
+  fails(/^FAIL: bindings: could not list the channel's upcoming broadcasts/m);
+  s.setState((st: any) => (st.fail = []));
+  s.setState((st: any) => (st.youtube.streams = st.youtube.streams.filter((x: any) => x.id !== "stream-test")));
+  fails(/^FAIL: bindings: YT_TEST_STREAM_KEY is not one of the channel's streams/m);
+  s.setState((st: any) => (st.youtube = channel([RADIO])));
+  s.setState((st: any) => (st.youtube.streams = st.youtube.streams.filter((x: any) => x.id !== "stream-live")));
+  fails(/^FAIL: bindings: YT_STREAM_KEY is not one of the channel's streams/m);
+});
+
+test("verify.sh home fails bindings, with no push, when the radio's broadcast is bound to another stream than YT_STREAM_KEY's, naming it; with every broadcast on YT_STREAM_KEY's stream it passes and the pushes run (C4)", (t) => {
+  const { s, verify } = home(t);
+  s.setState((st: any) => (st.youtube = channel([{ id: "bc-live-7", title: "Radio en vivo", status: "active", boundStreamId: "stream-other" }])));
+  s.reset();
+  const r = verify(["home"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stdout, /^FAIL: bindings: the radio's broadcast "Radio en vivo" \(bc-live-7\) is bound to stream "Otra clave", not YT_STREAM_KEY's$/m);
+  assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
+  assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push");
+  noSecretOut(s, r);
+
+  // A stream the channel's list does not have is named by its id; each wrong broadcast gets its own line.
+  s.setState((st: any) => (st.youtube = channel([RADIO, { id: "bc-x", title: "Otra", status: "upcoming", boundStreamId: "stream-gone" }, { id: "bc-t", title: "Prueba", status: "active", boundStreamId: "stream-test" }])));
+  const two = verify(["bindings"]);
+  assert.equal(two.status, 1);
+  assert.match(two.stdout, /^FAIL: bindings: the radio's broadcast "Otra" \(bc-x\) is bound to stream "stream-gone", not YT_STREAM_KEY's$/m);
+  assert.match(two.stdout, /^FAIL: bindings: broadcast "Prueba" \(bc-t\) is bound to YT_TEST_STREAM_KEY's stream/m);
+  assert.match(two.stdout, /\nfailed: 2\n$/);
+
+  // Every broadcast on YT_STREAM_KEY's stream (an unbound one does not count): ok, and both pushes go to the test key.
+  s.setState((st: any) => (st.youtube = channel([RADIO, { id: "bc-radio-2", title: "Radio en vivo", status: "active", boundStreamId: "stream-live" }, { id: "bc-draft", title: "Borrador", status: "upcoming" }])));
+  s.reset();
+  const good = verify(["home"]);
+  assert.equal(good.status, 0, good.stdout);
+  assert.match(good.stdout, /^ok: bindings: 2 broadcast\(s\) bound to YT_STREAM_KEY's stream, none to the test key's$/m);
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg ") && !c.includes(" x11grab "));
+  assert.equal(pushes.length, 2);
+  for (const push of pushes) assert.ok(push.endsWith(`/live2/${TEST_KEY}`), push);
+  noSecretOut(s, good);
+
+  // No broadcast bound yet (the live event not created): nothing a push could reach, so it passes and says so.
+  s.setState((st: any) => (st.youtube = channel([])));
+  const none = verify(["bindings"]);
+  assert.equal(none.status, 0, none.stdout);
+  assert.match(none.stdout, /^ok: bindings: no broadcast bound yet; none to the test key's$/m);
 });

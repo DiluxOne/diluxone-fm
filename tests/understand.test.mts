@@ -12,7 +12,7 @@ const read = (t: string) => {
 
 test("the chat as viewers write it: slang, typos, emojis, caps", () => {
   assert.deepEqual(read("ponete algo re tranqui"), { intents: ["music"], music: { vibe: "chill" } });
-  assert.deepEqual(read("mandale cumbia papá"), { intents: ["music"], music: { genre: "cumbia" } });
+  assert.deepEqual(read("mandale cumbia papá"), { intents: ["music"], music: { genre: "cumbia", style: "clasica" } });
   assert.deepEqual(read("MÁS OLAS!!!"), { intents: ["scene"], scene: { waves: "up" } });
   assert.deepEqual(read("q duerma la perri"), { intents: ["scene"], scene: { estelita: "sleeping" } });
   assert.deepEqual(read("bajale un cambio"), { intents: ["music"], music: { bpm: "down" } });
@@ -21,7 +21,7 @@ test("the chat as viewers write it: slang, typos, emojis, caps", () => {
 });
 
 test("artists and songs map to a genre we play, with triggers for everyday words", () => {
-  assert.deepEqual(read("una de la gilda porfa 🙏"), { intents: ["music"], music: { genre: "cumbia" }, artist: "gilda" });
+  assert.deepEqual(read("una de la gilda porfa 🙏"), { intents: ["music"], music: { genre: "cumbia", style: "clasica" }, artist: "gilda" });
   assert.equal(read("algo tipo calamaro").artist, "andres_calamaro");
   assert.equal(read("algo parecido a cerrati de noche").artist, "gustavo_cerati"); // a typo
   assert.equal(read("chakira porfa").artist, "shakira"); // how it sounds

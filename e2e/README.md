@@ -23,6 +23,11 @@
   - A fresh-stream reset keeps the settings.
   - The "Ronda ahora" button.
 - **Retention** (`retention.spec.ts`): a production radio started over old data. Request labels derived from the chat and older than 30 days are pruned from the daily summary; counts stay. The security-events part is `test.fixme` until #56 persists them.
+- **Overlay** (`overlay.spec.ts`): the scene at 1280×720 with the weather line and the live vote showing at once (#320).
+  - The computed font sizes meet the floors that read on a phone: logo 34px, "radio con IA" 18px, the live pill 22px, the weather and attribution line 16px, the vote's labels and counts 17px.
+  - No two overlay elements overlap (the dev-only mute button included) and none of the corner ones crosses the screen's horizontal middle.
+  - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
+  - It attaches a screenshot of the overlay for the maintainer's review.
 - **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
   - the page scrolls to its end;

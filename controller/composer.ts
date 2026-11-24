@@ -17,7 +17,8 @@ const genres = require("../scene/genres.js");
 
 const HISTORY_KEPT = 4;
 
-export type MusicContext = { genre: string; vibe: string; bpm: number };
+// `style`: the genre's style ("villera"), whose preset the sheet plays (scene/genres.js get); none is the genre's.
+export type MusicContext = { genre: string; style?: string; vibe: string; bpm: number };
 export type Sheet = Record<string, unknown> & { title: string; genre: string; vibe: string };
 type SheetStyle = Pick<Style, "tempo" | "instruments">;
 export type Composition = {
@@ -30,9 +31,9 @@ export type Composition = {
   brief?: Record<string, unknown>; // what the composer was asked (trackBrief), for the Listening room
   model?: string; // the model that wrote it, when Claude did
 };
-// The rated tracks of a genre and vibe (the Listening room, controller/storage.ts ratedSheets).
+// The rated tracks of a genre, vibe and style (the Listening room, controller/storage.ts ratedSheets).
 export type Rated = { best: { sheet: any; bpm: number }[]; worst: { sheet: any; bpm: number }[] };
-export type Ratings = (genre: string, vibe: string) => Rated;
+export type Ratings = (genre: string, vibe: string, style?: string) => Rated;
 const RATED_KEPT = 3;
 export type Reference = ReturnType<typeof sheets.summary> & { bpm: number };
 export type Avoided = { key_mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
@@ -41,9 +42,9 @@ export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise
 // `style`: the artist profile (id) the music was asked as; its traits shape the piece, whoever writes it.
 export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean; style?: string }): Promise<Composition>; history(): unknown[] };
 
-// The genre's rules for the composer, from its preset (presets/genres): the composer varies inside them.
-export function genreRules(genre: string, vibe: string) {
-  const p = genres.get(genre);
+// The genre's rules for the composer, from its preset (presets/genres), or its style's: the composer varies inside them.
+export function genreRules(genre: string, vibe: string, style?: string) {
+  const p = genres.get(genre, style);
   return {
     name: p.name,
     description: p.description,
@@ -74,19 +75,22 @@ export function ratedInput(rated: Rated | null): { references: Reference[]; avoi
   return { references, avoid };
 }
 
-// `style`: an artist profile's traits (controller/artists.ts styleFor), never who it is. `learned`: ratedInput.
-export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string, style?: Style | null, learned?: { references: Reference[]; avoid: Avoided[] }) {
+// `artist`: an artist profile's traits (controller/artists.ts styleFor), never who it is. `learned`: ratedInput.
+// The genre's style (context.style, when the genre has it) gives the palette and the rules.
+export function composerInput(context: MusicContext, settings: MusicSettings, previous: unknown[], titleHint?: string, artist?: Style | null, learned?: { references: Reference[]; avoid: Avoided[] }) {
+  const style = genres.styleOf(context.genre, context.style);
   return {
     genre: context.genre,
+    ...(style ? { style } : {}),
     vibe: context.vibe,
     bpm: context.bpm,
     target_bars: sheets.targetBars(context.bpm, settings.trackMinutes),
     controls: { creativity: settings.creativity, repetition: settings.repetition, complexity: settings.complexity, surprises: settings.surprises },
-    palette: genres.get(context.genre).instruments,
-    rules: genreRules(context.genre, context.vibe),
+    palette: genres.get(context.genre, style).instruments,
+    rules: genreRules(context.genre, context.vibe, style),
     previous,
     ...(titleHint ? { title_hint: titleHint } : {}),
-    ...(style ? { style } : {}),
+    ...(artist ? { artist_style: artist } : {}),
     ...(learned?.references.length ? { references: learned.references } : {}),
     ...(learned?.avoid.length ? { avoid: learned.avoid } : {}),
   };
@@ -95,10 +99,10 @@ export function composerInput(context: MusicContext, settings: MusicSettings, pr
 // What the Listening room keeps of the composer's input: what it was asked, not the genre's rules, the last
 // tracks or the rated references (all derived), and never anything from the chat.
 export function trackBrief(input: ReturnType<typeof composerInput>): Record<string, unknown> {
-  return { genre: input.genre, vibe: input.vibe, bpm: input.bpm, target_bars: input.target_bars, controls: input.controls, ...(input.title_hint && { title_hint: input.title_hint }) };
+  return { genre: input.genre, ...(input.style && { style: input.style }), vibe: input.vibe, bpm: input.bpm, target_bars: input.target_bars, controls: input.controls, ...(input.title_hint && { title_hint: input.title_hint }) };
 }
 
-// `ratings`: the rated tracks of a genre and vibe (the Listening room); without it, or when it fails, nothing is learned.
+// `ratings`: the rated tracks of a genre, vibe and style (the Listening room); without it, or when it fails, nothing is learned.
 export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; ratings?: Ratings }): Composer {
   const now = deps.now || Date.now;
   const history: unknown[] = [];
@@ -112,7 +116,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
 
   function learn(context: MusicContext) {
     try {
-      return ratedInput(deps.ratings ? deps.ratings(context.genre, context.vibe) : null);
+      return ratedInput(deps.ratings ? deps.ratings(context.genre, context.vibe, context.style) : null);
     } catch {
       return ratedInput(null); // the records failing never stops a track
     }
@@ -120,7 +124,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
 
   function procedural(context: MusicContext, settings: MusicSettings, style: SheetStyle | null, learned: ReturnType<typeof ratedInput>): Sheet {
     const lean = { ...(learned.references.length && { references: learned.references }), ...(learned.avoid.length && { avoid: learned.avoid }) };
-    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history, ...(style && { style }), ...lean });
+    return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history, ...(style && { artist: style }), ...lean });
   }
 
   return {
@@ -128,7 +132,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
       const style = options?.style ? styleFor(options.style, asked.genre) : null;
-      const bpm = genres.clampBpm(asked.genre, asked.bpm); // reggae never at 94
+      const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.style); // reggae never at 94, villera never at 84
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
       // What the sheet must keep, whoever writes it: the style's tempo and its lead and comp instruments.
       const kept: SheetStyle | null = style && { tempo: style.tempo, instruments: style.instruments };
@@ -146,7 +150,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       calls.push(started);
       const result = await deps.brain(input, settings);
       if (result.ok) {
-        const sheet = sheets.validate(result.decision, { genre: context.genre, vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { style: kept }) });
+        const sheet = sheets.validate(result.decision, { genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { artist: kept }) });
         // A title with any word of the style's artist (a one-word song title too) is never played.
         if (sheet && !(style && options?.style && namesProfile(options.style, sheet.title))) {
           remember(sheet);

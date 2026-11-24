@@ -606,6 +606,78 @@ test("Inicio: the health cards, the preview toggle and the live updates", async 
   assert.match(p.text("home-cards"), /Sin escena/);
 });
 
+// The music on air (#347): from health.music, the kiosk's state and the last recovery, each with its time.
+test("C3: Inicio says whether the music is playing or silent since when, and the last recovery with its time", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
+  const health = (music) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, music });
+  const playing = await open({ state: { health: health({ state: "playing", since: NOW - 600_000, lastRecovery: null }) } });
+  await playing.show("inicio");
+  assert.ok(card(playing), "no music card");
+  assert.match(card(playing).textContent, /Sonando/);
+  assert.match(card(playing).textContent, /Sin recuperaciones/);
+  assert.ok(card(playing).querySelector(".badge.ok"));
+  const silentSince = NOW - 120_000;
+  const recoveredAt = NOW - 60_000;
+  const silent = await open({ state: { health: health({ state: "silent", since: silentSince, lastRecovery: { stage: "restart", at: recoveredAt } }) } });
+  await silent.show("inicio");
+  assert.ok(card(silent).textContent.includes(`En silencio desde ${hhmm(silentSince)}`), card(silent).textContent);
+  assert.ok(card(silent).textContent.includes(`Última recuperación: ${hhmm(recoveredAt)} · reinicio del motor`), card(silent).textContent);
+  assert.ok(card(silent).querySelector(".badge.danger"));
+  for (const [stage, label] of [["reload", "recarga de la página"], ["browser", "reinicio del navegador"], ["replay", "tema nuevo"]]) {
+    const p = await open({ state: { health: health({ state: "playing", since: NOW, lastRecovery: { stage, at: recoveredAt } }) } });
+    await p.show("inicio");
+    assert.ok(card(p).textContent.includes(`Última recuperación: ${hhmm(recoveredAt)} · ${label}`), card(p).textContent);
+  }
+  for (const music of [{ state: "unknown", since: null, lastRecovery: null }, undefined]) {
+    const p = await open({ state: { health: health(music) } });
+    await p.show("inicio");
+    assert.match(card(p).textContent, /Sin datos/);
+  }
+  // A new state from the controller redraws it.
+  silent.app.state.health = health({ state: "playing", since: NOW, lastRecovery: { stage: "restart", at: recoveredAt } });
+  silent.handlers.state();
+  assert.match(card(silent).textContent, /Sonando/);
+});
+
+// What goes on air (#359): the level the controller read from the sink's monitor, and the last browser restart with
+// its source, next to the page's own report.
+test("#359 C3: Inicio shows the on-air level, the last restart and a silent air while the page plays", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
+  const health = (music) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, music });
+  const base = { state: "playing", since: NOW - 600_000, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null };
+  const readAt = NOW - 20_000;
+  const loud = await open({ state: { health: health({ ...base, onAir: { db: -15.2, at: readAt } }) } });
+  await loud.show("inicio");
+  assert.ok(card(loud).textContent.includes(`Al aire: −15 dB (${hhmm(readAt)})`), card(loud).textContent);
+  assert.match(card(loud).textContent, /Sin reinicios/);
+  assert.ok(card(loud).querySelector(".badge.ok"));
+  for (const onAir of [null, { db: null, at: readAt }]) {
+    const p = await open({ state: { health: health({ ...base, onAir }) } });
+    await p.show("inicio");
+    assert.match(card(p).textContent, /Al aire: sin medición/);
+    assert.ok(card(p).querySelector(".badge.ok"), "no measurement is never a silence");
+  }
+  const restartAt = NOW - 300_000;
+  for (const [source, label] of [["on_air", "no salía sonido al aire"], ["page", "la escena dejó de sonar"]]) {
+    const p = await open({ state: { health: health({ ...base, onAir: { db: -15, at: readAt }, lastRestart: { at: restartAt, source } }) } });
+    await p.show("inicio");
+    assert.ok(card(p).textContent.includes(`Último reinicio: ${hhmm(restartAt)} · ${label}`), card(p).textContent);
+  }
+  // The page says it plays, but the air is silent: danger, since when.
+  const silentAt = NOW - 45_000;
+  const mute = await open({ state: { health: health({ ...base, onAir: { db: -91, at: readAt }, onAirSilentSince: silentAt }) } });
+  await mute.show("inicio");
+  assert.ok(card(mute).textContent.includes(`Sin sonido al aire desde ${hhmm(silentAt)}`), card(mute).textContent);
+  assert.ok(card(mute).querySelector(".badge.danger"));
+  assert.ok(card(mute).textContent.includes("Al aire: −91 dB"), card(mute).textContent);
+  // The waves alone are not a silence on air.
+  const waves = await open({ state: { health: health({ ...base, onAir: { db: -40, at: readAt } }) } });
+  await waves.show("inicio");
+  assert.ok(card(waves).querySelector(".badge.ok"));
+});
+
 test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
   const until = NOW + 3600_000;
   const p = await open({ state: { localDoor: { until } } });
@@ -621,6 +693,36 @@ test("C4: Inicio shows the emergency door open until its time, and nothing when 
     await q.show("inicio");
     assert.doesNotMatch(q.text("home-cards"), /Puerta local de emergencia/);
   }
+});
+
+// YouTube's quota (#357): the day's count against the limit, Google's reset in Argentina time, a warning above 80 %.
+test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 80 %", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Cuota de YouTube"));
+  const resetAt = Date.UTC(2026, 9, 21, 7, 0); // midnight in Los Angeles: 04:00 in Argentina
+  const youtube = (used, extra = {}) => ({ state: "live", transport: "stream", quota: { day: "2026-10-20", used, perDay: 10_000, resetAt, exhaustedUntil: null }, ...extra });
+
+  const high = await open({ state: { youtube: youtube(8_500) } });
+  await high.show("inicio");
+  assert.ok(card(high), "no quota card");
+  const text = card(high).textContent;
+  assert.ok(text.includes(`${(8_500).toLocaleString("es-AR")} / ${(10_000).toLocaleString("es-AR")} unidades (85 %)`), text);
+  assert.ok(text.includes(`se renueva a las ${hhmm(resetAt)}`), text);
+  assert.ok(card(high).querySelector(".badge.warn"), "no warning above 80 %");
+
+  const low = await open({ state: { youtube: youtube(4_000) } });
+  await low.show("inicio");
+  assert.ok(card(low).querySelector(".badge.ok"), "under 80 % it is fine");
+  assert.ok(!card(low).querySelector(".badge.warn"));
+
+  const out = await open({ state: { youtube: youtube(10_000, { state: "quota-exhausted", quota: { day: "2026-10-20", used: 10_000, perDay: 10_000, resetAt, exhaustedUntil: resetAt + 60_000 } }) } });
+  await out.show("inicio");
+  assert.ok(card(out).querySelector(".badge.danger"), "an exhausted quota is danger");
+  assert.ok(card(out).textContent.includes(`sin cuota hasta ${hhmm(resetAt + 60_000)}; la radio sigue sonando`), card(out).textContent);
+
+  const none = await open({ state: { youtube: null } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {

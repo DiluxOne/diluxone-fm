@@ -36,7 +36,25 @@ const LABELS: Record<Field, Record<string, string>> = {
   "scene.estelita": { sitting: "que se siente", watching_sea: "que mire el mar", trotting: "que pasee", chasing_foam: "que corra", sleeping: "que duerma" },
   "scene.time_of_day": { auto: "la hora real", day: "de día", dusk: "atardecer", night: "de noche" },
 };
-export const label = (field: Field, value: string) => LABELS[field][value] || value;
+// A genre vote's value: the genre, or "genre/style" for one of its styles other than its first ("cumbia/villera";
+// a bare "cumbia" is clásica, the first). An unknown style is the genre alone.
+export function genreValue(genre: string, style?: string): string {
+  const s = genres.styleOf(genre, style);
+  return s && s !== genres.STYLES[genre]?.[0] ? `${genre}/${s}` : genre;
+}
+export function splitGenre(value: string): { genre: string; style?: string } {
+  const [genre, style] = value.split("/");
+  const s = genres.styleOf(genre, style);
+  return s && s !== genres.STYLES[genre]?.[0] ? { genre, style: s } : { genre };
+}
+
+export const label = (field: Field, value: string) => {
+  if (field === "music.genre" && value.includes("/")) {
+    const { genre, style } = splitGenre(value);
+    return (style && genres.get(genre, style)?.name) || LABELS[field][genre] || genre;
+  }
+  return LABELS[field][value] || value;
+};
 
 // What one author asks for, read by the classifier (or resolved by the brain).
 // `artist`: the profile (id) the request named ("algo tipo Calamaro"); only the composer reads its style.
@@ -46,7 +64,8 @@ export type Ask = { author: string; channel?: string; text: string; values: Part
 export function readAsk(m: { author: string; channel?: string; text: string }): { ask: Ask; u: Understanding } {
   const u = understand(m.text);
   const values: Partial<Record<Field, string>> = {};
-  for (const [k, v] of Object.entries(u.music || {})) values[`music.${k}` as Field] = String(v);
+  for (const [k, v] of Object.entries(u.music || {})) if (k !== "style") values[`music.${k}` as Field] = String(v);
+  if (u.music?.genre) values["music.genre"] = genreValue(u.music.genre, u.music.style); // the style counts under its genre
   for (const [k, v] of Object.entries(u.scene || {})) values[`scene.${k}` as Field] = String(v);
   return { ask: { author: m.author, ...(m.channel && { channel: m.channel }), text: m.text, values, ...(u.visit && { visit: u.visit }), ...(u.artist && { artist: u.artist }) }, u };
 }
@@ -108,9 +127,36 @@ export type Weather = { code?: number; wind?: { speed: number } } | null;
 export type State = { round: number; scene: Scene; music: Music; screen: string; lastMusicChangeAt?: number; now: number; holdMinutes?: number; weather?: Weather };
 
 const current = (field: Field, s: State): string => {
+  if (field === "music.genre") return genreValue(s.music.genre, s.music.style);
   const [group, key] = field.split(".") as ["music" | "scene", string];
   return String((s[group] as Record<string, unknown>)[key]);
 };
+
+// A genre's votes added up over its styles ("cumbia/villera" and "cumbia" both count for cumbia), the most voted
+// first (the earlier one first on a tie, as the list came).
+function byGenre(list: Count[]): Count[] {
+  const out: Count[] = [];
+  for (const c of list) {
+    const { genre } = splitGenre(c.value);
+    let g = out.find((x) => x.value === genre);
+    if (!g) out.push((g = { value: genre, votes: 0, text: c.text, authors: [] }));
+    g.votes += c.votes;
+    for (const a of c.authors) if (g.authors.length < 3) g.authors.push(a);
+    for (const [artist, n] of Object.entries(c.artists || {})) (g.artists ||= {})[artist] = (g.artists[artist] || 0) + n;
+  }
+  return out.sort((a, b) => b.votes - a.votes);
+}
+
+// The style the winning genre plays: the most voted among its votes; a tie keeps the one on air, else the
+// genre's first (a bare "cumbia": clásica). The count keeps the genre's total.
+function withStyle(styled: Count[], won: Count, s: State): Count {
+  const own = styled.filter((c) => splitGenre(c.value).genre === won.value);
+  const top = Math.max(...own.map((c) => c.votes));
+  const tied = own.filter((c) => c.votes === top).map((c) => c.value);
+  const onAir = genreValue(s.music.genre, s.music.style);
+  const value = tied.length === 1 ? tied[0] : tied.includes(onAir) ? onAir : won.value;
+  return { ...won, value };
+}
 
 // `group`: only the music's fields (a block's close) or only the scene's (a pass); all of them when left out.
 export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
@@ -124,9 +170,11 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const winnerField = new Map<Count, Field>();
   const holding = s.lastMusicChangeAt !== undefined && s.now - s.lastMusicChangeAt < (s.holdMinutes ?? HOLD_MINUTES) * 60_000;
   for (const field of fields) {
-    const list = t[field];
+    const styled = field === "music.genre" ? t[field] : undefined;
+    const list = styled ? byGenre(styled) : t[field];
     if (!list?.length) continue;
-    const [first, second] = list;
+    const [genreFirst, second] = list;
+    const first = styled ? withStyle(styled, genreFirst, s) : genreFirst;
     if (field === "scene.time_of_day") {
       if (first.value !== "auto") realTime.push({ asked: first.value, votes: first.votes });
       continue;
@@ -142,9 +190,14 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     if (!isDirection && first.value === current(field, s)) continue; // already so
     if (holding && (field === "music.genre" || field === "music.vibe")) {
       const all = list.reduce((n, c) => n + c.votes, 0);
-      const keep = list.find((c) => c.value === current(field, s))?.votes || 0;
-      if (first.votes < HOLD_SHARE * all || first.votes < HOLD_RATIO * Math.max(1, keep)) {
-        held.push({ field, current: current(field, s), asked: first.value, votes: first.votes });
+      // Against the music on air: its genre's votes, or for another style of the same genre, that style's.
+      const sameGenre = styled && splitGenre(first.value).genre === s.music.genre;
+      const keep = (sameGenre ? styled.find((c) => c.value === current(field, s)) : list.find((c) => c.value === (styled ? s.music.genre : current(field, s))))?.votes || 0;
+      // A style is weighed by its own votes, as a share of its genre's: `first.votes` is the whole genre's total,
+      // the style on air included.
+      const asked = sameGenre ? styled.find((c) => c.value === first.value)?.votes || 0 : first.votes;
+      if (asked < HOLD_SHARE * (sameGenre ? first.votes : all) || asked < HOLD_RATIO * Math.max(1, keep)) {
+        held.push({ field, current: current(field, s), asked: first.value, votes: asked });
         continue;
       }
     }
@@ -153,13 +206,19 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   }
   const applied = winners.sort((a, b) => b.votes - a.votes).slice(0, CHANGES_MAX);
 
-  const music = { ...s.music };
+  const music: Music = { ...s.music };
   const scene = { ...s.scene };
   const changes: Change[] = [];
   for (const w of applied) {
     const field = winnerField.get(w)!;
-    const from = field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)];
-    if (field === "music.genre") music.genre = w.value;
+    const now = () => (field === "music.genre" ? genreValue(music.genre, music.style) : field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)]);
+    const from = now();
+    if (field === "music.genre") {
+      const { genre, style } = splitGenre(w.value);
+      music.genre = genre;
+      if (style) music.style = style;
+      else delete music.style;
+    }
     if (field === "music.vibe") music.vibe = w.value;
     if (field === "music.bpm") music.bpm += w.value === "up" ? BPM_STEP_MAX : -BPM_STEP_MAX;
     if (field === "scene.waves") scene.waves = weatherModel.clampWaves(Math.round(Math.min(1, Math.max(0, scene.waves + (w.value === "up" ? WAVES_STEP_MAX : -WAVES_STEP_MAX))) * 100) / 100, s.weather ?? null);
@@ -172,7 +231,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
     }
     const settled = genres.settle(music, s.music);
     music.bpm = settled.bpm;
-    const to = field.startsWith("music.") ? (music as any)[field.slice(6)] : (scene as any)[field.slice(6)];
+    const to = now();
     if (to !== from) changes.push({ field, from, to, value: w.value, votes: w.votes, authors: w.authors });
   }
   // A new genre asked as an artist's style lands inside that style's tempo.
@@ -185,7 +244,7 @@ export function decide(t: Tally, s: State, group?: "music" | "scene"): Outcome {
   const groups: Group[] = fields.flatMap((field) => (t[field] || []).map((c) => ({ field, c })))
     .sort((a, b) => b.c.votes - a.c.votes)
     .slice(0, GROUPS_MAX)
-    .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.includes(c) }));
+    .map(({ field, c }) => ({ request: label(field, c.value), votes: c.votes, applied: applied.some((a) => winnerField.get(a) === field && a.value === c.value) }));
   return { decision: { round: s.round, groups, scene, music, screen: s.screen, chat_reply: null }, changes, ties, held, realTime, sheltered, ...(style && { style }) };
 }
 
@@ -210,7 +269,8 @@ export function unclear(items: Request[]): Request[] {
 // ---- what the brain adds (schema/brain.schema.json) ----------------------------------------------------
 
 export type Item = Request & { id: number };
-export type Resolution = { id: number; genre?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
+// `style`: of the genre, one of its styles ("villera"); it counts under the genre (genreValue).
+export type Resolution = { id: number; genre?: string; style?: string; vibe?: string; bpm?: string; waves?: string; estelita?: string; time_of_day?: string; visit?: Interaction["kind"]; name?: string; uncovered?: string; asked?: string };
 export type BrainAnswer = { resolved?: Resolution[]; screen: string; chat_reply: string | null; track_title?: string; on_screen?: Decision["on_screen"] };
 export type Uncovered = { kind: string; name: string; mapped_to: string | null; votes: number; example: string };
 
@@ -226,7 +286,7 @@ export function withResolved(t: Tally, items: Item[], resolved: Resolution[]): T
     if (!item || seen.has(r.id)) continue;
     seen.add(r.id);
     for (const [key, field] of RESOLVED_FIELDS) {
-      const value = r[key];
+      const value = key === "genre" && typeof r.genre === "string" ? genreValue(r.genre, r.style) : r[key];
       if (typeof value !== "string") continue;
       const list = (out[field] ||= []);
       const c = list.find((x) => x.value === value);

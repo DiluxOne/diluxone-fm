@@ -1,6 +1,6 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
 // id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
-// ffmpeg, powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
+// ffmpeg (pushes and one-frame grabs), powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -44,15 +44,17 @@ const fresh = () => ({
   node: "",
   users: {}, // name -> groups
   units: {}, // name -> { enabled, active }
+  mainPids: {}, // unit -> its MainPID, what systemctl show -p MainPID --value prints (0 when missing)
   owners: {}, // path -> "user:group"
   remote: { main: REMOTE_COMMIT },
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
-  ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
+  ffmpeg: { speed: "1.00", connect: true, crop: "1280:720:0:0" }, // the speed ffmpeg keeps on the line, whether it reaches the ingest, and the page in an x11grab frame as W:H:X:Y ("black": no page; null: the grab fails)
   powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
+  youtube: null, // the channel behind FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE (youtubeAnswer); null: no fake
   repoToken: null, // the token the private repo answers to; null: none does
   git: [], // per clone or fetch: { call, askpass (its path), helperHoldsToken, tokenInArgs, tokenInEnv }
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
@@ -105,6 +107,37 @@ export function makeStubs() {
 }
 
 // --- the stub side: `node infra-stubs.mjs <command> <args...>` -------------------------------------------------
+
+// The fake Google and YouTube behind curl. yt is state().youtube: { refreshToken, accessToken, streams: [{ id, title,
+// key }], broadcasts: [{ id, title, status: "upcoming" | "active", boundStreamId? }], requests }. The token request
+// is the form on stdin, and answers only to the refresh token; an API request is answered only with the access token
+// in the "Authorization: Bearer" header on stdin. Each request goes to yt.requests as { url, auth }. null is a
+// refusal (curl -f's error 22).
+function youtubeAnswer(yt, url, stdin, apiPath) {
+  yt.requests ||= [];
+  if (apiPath === null) {
+    const form = new URLSearchParams(stdin.trim());
+    const ok = form.get("grant_type") === "refresh_token" && form.get("refresh_token") === yt.refreshToken && Boolean(form.get("client_id")) && Boolean(form.get("client_secret"));
+    yt.requests.push({ url, auth: ok });
+    return ok ? { access_token: yt.accessToken, token_type: "Bearer", expires_in: 3599 } : null;
+  }
+  const auth = stdin.split(/\r?\n/).includes(`Authorization: Bearer ${yt.accessToken}`);
+  yt.requests.push({ url, auth });
+  if (!auth) return null;
+  const query = new URL(url).searchParams;
+  if (apiPath.startsWith("/liveStreams?")) {
+    return { items: yt.streams.map((x) => ({ id: x.id, snippet: { title: x.title }, cdn: { ingestionInfo: { streamName: x.key, ingestionAddress: "rtmp://a.rtmp.youtube.com/live2" } } })) };
+  }
+  if (apiPath.startsWith("/liveBroadcasts?")) {
+    const status = query.get("broadcastStatus");
+    return {
+      items: yt.broadcasts
+        .filter((b) => b.status === status)
+        .map((b) => ({ id: b.id, snippet: { title: b.title }, contentDetails: b.boundStreamId ? { boundStreamId: b.boundStreamId } : {} })),
+    };
+  }
+  return null;
+}
 
 function stub(name, args) {
   const dir = process.env.FM_STUB_DIR;
@@ -188,6 +221,21 @@ function stub(name, args) {
       return 0;
     }
     case "curl": {
+      const url = args.find((a) => /^https?:\/\//.test(a)) || "";
+      const stdin = args.includes("@-") ? fs.readFileSync(0, "utf8") : "";
+      const tokenUrl = process.env.FM_YOUTUBE_TOKEN_URL;
+      const apiBase = process.env.FM_YOUTUBE_API_BASE;
+      // Google's token endpoint and the YouTube Data API, from state().youtube (see youtubeAnswer).
+      if (s.youtube && ((tokenUrl && url.startsWith(tokenUrl)) || (apiBase && url.startsWith(`${apiBase}/`)))) {
+        const answer = youtubeAnswer(s.youtube, url, stdin, url.startsWith(`${apiBase}/`) ? url.slice(apiBase.length) : null);
+        save();
+        if (answer === null) {
+          process.stderr.write(`curl: (22) The requested URL returned error: 401\n`);
+          return 22;
+        }
+        out(JSON.stringify(answer));
+        return 0;
+      }
       const file = opt("-o");
       if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
       if (opt("-w")) process.stdout.write(s.httpStatus);
@@ -246,6 +294,11 @@ function stub(name, args) {
     case "systemctl": {
       const units = args.filter((a) => !a.startsWith("-")).slice(1);
       const unit = (u) => (s.units[u] ||= { enabled: false, active: false });
+      // systemctl show -p MainPID --value <unit>: state().mainPids[unit], 0 when it is not running.
+      if (args[0] === "show") {
+        out(String(s.mainPids?.[units[units.length - 1]] ?? 0));
+        return 0;
+      }
       if (args[0] === "is-enabled") return units.every((u) => unit(u).enabled) ? 0 : 1;
       if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
       if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
@@ -313,6 +366,28 @@ function stub(name, args) {
       return 0;
     }
     case "ffmpeg": {
+      // One frame of the display through a cropdetect on each band the filter graph crops (crop=W:H:X:Y,cropdetect@name):
+      // the page (state().ffmpeg.crop, W:H:X:Y of the frame) as that band sees it, on stderr as ffmpeg prints it at
+      // -loglevel info; a band with no page in it, or crop "black", prints cropdetect's negative crop for nothing found.
+      if (args.includes("x11grab")) {
+        const display = args[args.indexOf("-i") + 1];
+        const crop = s.ffmpeg.crop === undefined ? "1280:720:0:0" : s.ffmpeg.crop;
+        if (crop === null) {
+          process.stderr.write(`[x11grab @ 0x5581] Cannot open display ${display}, error 1.\n[in#0 @ 0x5580] Error opening input: Input/output error\n`);
+          return 1;
+        }
+        const [pw, ph, px, py] = crop === "black" ? [0, 0, 0, 0] : crop.split(":").map(Number);
+        const graph = args[args.indexOf("-filter_complex") + 1] || "";
+        for (const m of graph.matchAll(/crop=(\d+):(\d+):(\d+):(\d+),cropdetect@(\w+)=/g)) {
+          const [bw, bh, bx, by] = m.slice(1, 5).map(Number);
+          const x1 = Math.max(px, bx) - bx, x2 = Math.min(px + pw, bx + bw) - bx - 1;
+          const y1 = Math.max(py, by) - by, y2 = Math.min(py + ph, by + bh) - by - 1;
+          const found = x2 >= x1 && y2 >= y1;
+          const [w, h, x, y] = found ? [x2 - x1 + 1, y2 - y1 + 1, x1, y1] : [2 - bw, 2 - bh, bw, bh];
+          process.stderr.write(`[cropdetect@${m[5]} @ 0x5582] x1:${x1} x2:${x2} y1:${y1} y2:${y2} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:8.000000 crop=${w}:${h}:${x}:${y}\n`);
+        }
+        return 0;
+      }
       const url = args[args.length - 1];
       if (s.ffmpeg.connect === false) {
         process.stderr.write(`[tcp @ 0x5581] Connection to tcp://a.rtmp.youtube.com:1935 failed: Connection timed out\n[out#0/flv @ 0x5582] Error opening output ${url}: Connection timed out\n`);

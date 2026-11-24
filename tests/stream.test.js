@@ -33,6 +33,7 @@ function run(t, opts = {}) {
   );
   const env = { PATH: process.env.PATH, FFMPEG: stub };
   if (key !== undefined) env.YT_STREAM_KEY = key;
+  if (opts.display !== undefined) env.DISPLAY = opts.display;
   const r = spawnSync("bash", [SCRIPT], { env, encoding: "utf8" });
   const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").trimEnd().split("\n") : [];
   return { ...r, args };
@@ -46,8 +47,8 @@ test("stream.sh runs SPEC 4.3's ffmpeg: the display at 1280x720 30 fps, the sink
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.args, [
     "-hide_banner", "-nostats", "-loglevel", "warning",
-    "-f", "x11grab", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
-    "-f", "pulse", "-i", "fm.monitor",
+    "-thread_queue_size", "64", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
+    "-thread_queue_size", "512", "-f", "pulse", "-i", "fm.monitor",
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
     "-pix_fmt", "yuv420p", "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
@@ -90,4 +91,17 @@ test("stream.sh never lets the stream key out: ffmpeg's messages reach the log w
   const r2 = run(t, { key: odd, code: 1 });
   assert.ok(!(r2.stdout + r2.stderr).includes(odd), r2.stderr);
   assert.match(r2.stderr, /live2\/<stream key>/);
+});
+
+test("stream.sh grabs the display in DISPLAY, the one fm-stream gets from display.env, and :99 when it is unset (C2)", (t) => {
+  const moved = run(t, { display: ":98" });
+  assert.equal(moved.status, 0, moved.stderr);
+  const grab = moved.args.indexOf("x11grab");
+  assert.ok(grab > 0, "-f x11grab");
+  assert.equal(moved.args[moved.args.indexOf("-i", grab) + 1], ":98");
+  assert.ok(!moved.args.includes(":99"), "never the fixed :99 another app may hold");
+  for (const display of [undefined, ""]) {
+    const r = run(t, { display });
+    assert.equal(r.args[r.args.indexOf("-i", r.args.indexOf("x11grab")) + 1], ":99", String(display));
+  }
 });

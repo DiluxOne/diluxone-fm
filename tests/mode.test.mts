@@ -59,6 +59,8 @@ test("the scene server is spawned with PATH and its port only, never a secret", 
   const env = sceneEnv(parent, 8080);
   assert.deepEqual(env, { PATH: process.env.PATH, FM_SCENE_PORT: "8080" });
   assert.deepEqual(sceneEnv({}, 1), { FM_SCENE_PORT: "1" });
+  // The scene's public socket on the home target is not a secret: it goes through, for the scene's CSP (C1).
+  assert.deepEqual(sceneEnv({ ...parent, FM_SCENE_PUBLIC_WS: "wss://home.ts.net:8445" }, 8080), { PATH: process.env.PATH, FM_SCENE_PORT: "8080", FM_SCENE_PUBLIC_WS: "wss://home.ts.net:8445" });
 
   // A real child spawned with it sees none of the secrets.
   const child = spawnSync(process.execPath, ["-e", "process.stdout.write(JSON.stringify(Object.keys(process.env)))"], { env, encoding: "utf8", timeout: 15000 });
@@ -209,7 +211,8 @@ test("the control server serves only the page's own files, and reports health fo
       assert.equal((await get(route)).status, 404, route);
     }
     const config = JSON.parse((await get("/api/config")).body);
-    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false } });
+    // The kiosk's music (#347): no kiosk has reported yet.
+    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false }, music: { state: "unknown", since: null, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null } });
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);

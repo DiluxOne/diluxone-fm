@@ -224,17 +224,17 @@ test("a block voted as an artist's style gives the composer that profile's trait
     const input = inputs.at(-1);
     assert.ok(input, "Claude composed the track for the block");
     assert.equal(input.genre, "rock");
-    assert.deepEqual(input.style, styleFor("andres_calamaro", "rock"));
-    assert.equal(input.style.descriptor, profile.onAirDescriptor);
-    for (const key of ["meter_feel", "key_mode", "harmony", "rhythm_section", "production", "tempo", "instruments"]) assert.ok(input.style[key], key);
-    assert.ok(input.bpm >= input.style.tempo[0] && input.bpm <= input.style.tempo[1]);
+    assert.deepEqual(input.artist_style, styleFor("andres_calamaro", "rock"));
+    assert.equal(input.artist_style.descriptor, profile.onAirDescriptor);
+    for (const key of ["meter_feel", "key_mode", "harmony", "rhythm_section", "production", "tempo", "instruments"]) assert.ok(input.artist_style[key], key);
+    assert.ok(input.bpm >= input.artist_style.tempo[0] && input.bpm <= input.artist_style.tempo[1]);
     const text = plain(JSON.stringify(input));
     for (const phrase of [profile.name, ...profile.aliases, ...profile.songKeywords]) assert.equal(text.includes(plain(phrase)), false, phrase);
 
     // The style holds for the next track of the same music.
     controller.composeNow();
     await settle();
-    assert.deepEqual(inputs.at(-1).style, input.style);
+    assert.deepEqual(inputs.at(-1).artist_style, input.artist_style);
   } finally {
     controller.close();
   }
