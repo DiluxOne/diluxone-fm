@@ -183,7 +183,7 @@ test.describe("Laboratorio controls", () => {
       await dev({ command: "music", vibe });
       await expect.poll(async () => (await target()).vibe, POLL).toBe(vibe);
     }
-    await dev({ command: "music", genre: "cumbia", vibe: "chill", bpm: 100 });
+    await dev({ command: "music", genre: "cumbia", vibe: "upbeat", bpm: 100 });
     await expect.poll(async () => (await target()).bpm, POLL).toBe(100);
     const since = Date.now();
     await dev({ command: "music", auto: true });
