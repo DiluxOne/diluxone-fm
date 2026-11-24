@@ -1,8 +1,9 @@
 // The rules that keep the radio from ever going quiet, shared by the scene (scene/main.js) and the tests:
 // - a new genre or vibe plays at once: a procedural bridge in the new music from the next bar, and the
 //   composer's sheet crossfades in when it arrives (if it is still for what plays; a stale one is dropped);
-// - a watchdog: if nothing is audible for 2 s while the audio runs and is not muted, the generator starts a
-//   track for the current music.
+// - a watchdog that climbs a ladder while nothing is audible (the audio running and not muted): at 2 s the
+//   generator replays a track for the current music; 10 s later, still silent, the music engine restarts (context,
+//   transport, the current sheet); 30 s after that the page reloads, at most once every 10 minutes (#347).
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
   const mod = factory(isNode ? require("./sheet.js") : root.FM.sheet);
@@ -10,7 +11,17 @@
   else (root.FM = root.FM || {}).director = mod;
 })(typeof self !== "undefined" ? self : this, function (sheets) {
   const SILENT_DB = -70; // the music bus under this is silence (the sea plays apart)
-  const WATCHDOG_SECONDS = 2;
+  const REPLAY_SECONDS = 2;
+  const WATCHDOG_SECONDS = REPLAY_SECONDS;
+  const RESTART_SECONDS = 10; // after a replay, still silent
+  const RELOAD_SECONDS = 30; // after a restart, still silent
+  const RELOAD_EVERY_MS = 10 * 60 * 1000; // a broken page never reloads in a loop
+
+  // The last reload's stamp (ms) and now: may the page reload again?
+  function reloadAllowed(last, now) {
+    const stamp = Number(last);
+    return last === null || last === undefined || !Number.isFinite(stamp) || now - stamp >= RELOAD_EVERY_MS;
+  }
 
   // A change of music needs a bridge when the genre, its style or the vibe changed (bpm alone moves inside the track).
   function needsBridge(previous, next) {
@@ -22,28 +33,54 @@
     return sheets.fits(sheet, playing) ? "play" : "skip";
   }
 
-  // Fed the music bus level every so often; says when it has been silent too long. A track that just started
-  // fades in from silence, so the watchdog holds while it comes in (else each rescue would trigger the next).
-  function watchdog() {
+  // Fed the music bus level every so often; says which step of the ladder to take ("replay", "restart",
+  // "reload"), or false. A track that just started fades in from silence, so the first step holds while it comes
+  // in (else each rescue would trigger the next); once the ladder has started, only sound coming back stops it.
+  // `canReload(at)`: whether the page may reload now (else the engine is restarted again).
+  function watchdog(options) {
+    const canReload = (options && options.canReload) || (() => true);
     let since = null;
     let heldUntil = 0;
+    let level = 0; // 0 nothing done, 1 replayed, 2 restarted, 3 reloading
+    let levelAt = 0;
     return {
       hold(at, ms) {
         heldUntil = Math.max(heldUntil, at + ms);
         since = null;
       },
       check({ at, db, running, muted }) {
-        if (!running || muted || db > SILENT_DB || at < heldUntil) {
+        if (!running || muted || db > SILENT_DB) {
           since = null;
+          level = 0;
           return false;
         }
-        if (since === null) since = at;
-        if (at - since < WATCHDOG_SECONDS * 1000) return false;
-        since = null; // one rescue, then it waits another 2 s
-        return true;
+        if (level === 0) {
+          if (at < heldUntil) {
+            since = null;
+            return false;
+          }
+          if (since === null) since = at;
+          if (at - since < REPLAY_SECONDS * 1000) return false;
+          since = null;
+          level = 1;
+          levelAt = at;
+          return "replay";
+        }
+        if (level === 1 && at - levelAt >= RESTART_SECONDS * 1000) {
+          level = 2;
+          levelAt = at;
+          return "restart";
+        }
+        if (level === 2 && at - levelAt >= RELOAD_SECONDS * 1000) {
+          levelAt = at;
+          if (!canReload(at)) return "restart";
+          level = 3;
+          return "reload";
+        }
+        return false;
       },
     };
   }
 
-  return { needsBridge, onSheet, watchdog, SILENT_DB, WATCHDOG_SECONDS };
+  return { needsBridge, onSheet, watchdog, reloadAllowed, SILENT_DB, WATCHDOG_SECONDS, REPLAY_SECONDS, RESTART_SECONDS, RELOAD_SECONDS, RELOAD_EVERY_MS };
 });

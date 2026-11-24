@@ -151,7 +151,8 @@
     const mono = (Voice, options, bus) => to(track(new Voice(options)), bus);
     return {
       rhodes: () => {
-        const trem = to(track(new Tone.Tremolo(3.2, 0.22).start()), "comp");
+        // Built inside the step loop: started on the audio clock's origin (already running), never "now".
+        const trem = to(track(new Tone.Tremolo(3.2, 0.22).start(0)), "comp");
         const p = track(new Tone.PolySynth(Tone.FMSynth, { harmonicity: 1, modulationIndex: 5, envelope: { attack: 0.003, decay: 2, sustain: 0.15, release: 0.8 }, modulationEnvelope: { attack: 0.002, decay: 0.35, sustain: 0.05, release: 0.4 }, volume: -15 }));
         p.maxPolyphony = 16;
         return p.connect(trem);
@@ -411,6 +412,15 @@
     return { total, notes: notes.map((n) => ({ ...n, step: (step += n.len) - n.len })).filter((n) => n.step < total) };
   }
 
+  // The next bar line as an explicit transport tick. Never "@1m": Tone 15 turns it into the next bar's
+  // AudioContext time read as transport seconds at the current bpm, which after an hour at another tempo is a tick
+  // minutes ahead of the transport (the night the music went quiet, #347).
+  function nextBarTicks(Tone, transport) {
+    const bar = transport.PPQ * 4;
+    const ticks = transport.getTicksAtTime(Tone.now());
+    return `${Math.ceil(ticks / bar - 1e-9) * bar}i`;
+  }
+
   function sheetEngine(Tone, sheet, opts) {
     const { bus, reverbIn, delayIn, bank } = opts;
     const preset = FM.genres.get(sheet.genre, sheet.style);
@@ -662,9 +672,10 @@
         if (near !== undefined) midi += near;
       }
       lead.play(midi, six * note.len * 0.92, t, vel(0.62));
-    }, "16n", "@1m");
+    }, "16n", nextBarTicks(Tone, transport));
 
     let fading = false;
+    let disposed = false;
     return {
       sheet,
       setVibe(next, time) {
@@ -693,15 +704,21 @@
         fader.gain.cancelScheduledValues(now);
         delay.gain.cancelScheduledValues(now);
         wet.gain.cancelScheduledValues(now);
-        fader.gain.linearRampTo(0, seconds);
-        delay.gain.linearRampTo(0, seconds);
-        wet.gain.linearRampTo(0, seconds);
-        setTimeout(() => {
-          transport.clear(id);
-          for (const node of nodes) node.dispose();
-        }, (seconds + 4) * 1000);
+        fader.gain.linearRampTo(0, seconds, now);
+        delay.gain.linearRampTo(0, seconds, now);
+        wet.gain.linearRampTo(0, seconds, now);
+        setTimeout(dispose, (seconds + 4) * 1000);
       },
+      dispose,
     };
+    // Its step loop and every node, once (a fade's timer and an engine restart may both ask).
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      fading = true;
+      transport.clear(id);
+      for (const node of nodes) node.dispose();
+    }
   }
 
   // `options.samples`: where scene/samples/ is served ("samples/" next to the scene; the control page's Listening
@@ -711,6 +728,7 @@
     let graph = null;
     let music = { genre: "bossa", vibe: "chill", bpm: 84 };
     let engine = null;
+    const retiring = new Set(); // tracks fading out, until they are disposed
     let pending = null;
     let pendingStart = null;
     let seed = 1;
@@ -780,12 +798,42 @@
       const seconds = bars * barSeconds(music.bpm);
       engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed });
       engine.fadeIn(seconds, onStart);
-      if (old) old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+      if (old) {
+        retiring.add(old);
+        old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+        setTimeout(() => retiring.delete(old), (seconds + barSeconds(music.bpm) + 5) * 1000);
+      }
       rampTempo();
     }
 
-    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
-    // the bar line a new track waits for never comes (silence). A change during a ramp waits for it to end.
+    // The watchdog's second step (scene/director.js): the context resumed if the browser suspended it, the
+    // transport stopped, cleared, back at bar 0 at the sheet's tempo and started again, every track disposed, and
+    // `sheet` played from the first bar. Whatever broke the transport's timeline is gone with it.
+    async function restart(sheet, onStart) {
+      if (!graph) return false;
+      const { Tone, transport } = graph;
+      const context = Tone.getContext();
+      if (context.state !== "running" && typeof context.resume === "function") {
+        await Promise.race([context.resume(), new Promise((r) => setTimeout(r, 500))]).catch(() => {});
+      }
+      transport.stop();
+      transport.cancel(0);
+      transport.position = 0;
+      for (const e of [engine, ...retiring]) if (e) e.dispose();
+      retiring.clear();
+      engine = null;
+      clearTimeout(rampLater);
+      rampEnds = 0;
+      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0));
+      transport.bpm.cancelScheduledValues(0);
+      transport.bpm.value = tempo;
+      transport.start();
+      play(sheet, 1, onStart);
+      return true;
+    }
+
+    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a change during a ramp
+    // waits for it to end. A new track's loop starts at an explicit tick (nextBarTicks), so a ramp never moves it.
     let tempo = music.bpm;
     let rampEnds = 0;
     let rampLater = null;
@@ -824,13 +872,16 @@
         play(sheet, 2, onStart);
       },
       current: () => (engine ? engine.sheet : pending),
+      restart,
+      // "started", "stopped" or "paused", for the scene's music report.
+      transportState: () => (graph ? graph.transport.state : "stopped"),
       // The audience's music: bpm and vibe apply inside the current track; a genre change needs a new sheet.
       set(next) {
         const previous = music;
         music = { ...next };
         if (!graph) return;
         if (next.bpm !== previous.bpm) rampTempo();
-        if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), "@1m");
+        if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), nextBarTicks(graph.Tone, graph.transport));
       },
       samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total() } : { ready: 0, total: 0 }),
       sea(level, waves) {

@@ -1,9 +1,10 @@
 # ffmpeg: the display and the sink, encoded as docs/SPEC.md 4.3 says, to YouTube once YT_STREAM_KEY is set
-# (infra/stream.sh). It only connects out.
+# (infra/stream.sh). It only connects out. It Wants= the browser, never Requires= it: ffmpeg reads the display and
+# the sink, which fm-xvfb and fm-audio own, so stopping the browser never stops the stream (the music watchdog restarts both, fm-browser-restart.service, #347).
 [Unit]
 Description=DiluxOne FM: ffmpeg stream
 After=fm-browser.service
-Requires=fm-browser.service
+Wants=fm-browser.service
 
 [Service]
 User=diluxone

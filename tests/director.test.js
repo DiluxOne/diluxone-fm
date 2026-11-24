@@ -1,5 +1,6 @@
-// Never silence: a change of music plays a bridge at once, a stale sheet is dropped, and the watchdog starts the
-// generator after 2 s without sound.
+// Never silence: a change of music plays a bridge at once, a stale sheet is dropped, and the watchdog climbs a
+// ladder while the music stays silent: a replay at 2 s, a restart of the music engine 10 s later, a page reload
+// 30 s after that (at most once every 10 minutes).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const director = require("../scene/director.js");
@@ -18,15 +19,15 @@ test("a sheet plays only if it is for what plays now", () => {
   assert.equal(director.onSheet(sheet, { genre: "cumbia", vibe: "upbeat" }), "skip");
 });
 
-test("the watchdog fires after 2 s of silence while the audio runs, and only then", () => {
+test("the watchdog replays after 2 s of silence while the audio runs, and only then", () => {
   const dog = director.watchdog();
   const quiet = { db: -90, running: true, muted: false };
   assert.equal(dog.check({ at: 0, ...quiet }), false);
   assert.equal(dog.check({ at: 1500, ...quiet }), false);
   assert.equal(dog.check({ at: 1600, ...quiet, db: -20 }), false, "sound resets it");
   assert.equal(dog.check({ at: 2000, ...quiet }), false);
-  assert.equal(dog.check({ at: 4000, ...quiet }), true);
-  assert.equal(dog.check({ at: 4100, ...quiet }), false, "one rescue, then another 2 s");
+  assert.equal(dog.check({ at: 4000, ...quiet }), "replay");
+  assert.equal(dog.check({ at: 4100, ...quiet }), false, "one rescue, then it waits for the next step");
   const muted = director.watchdog();
   assert.equal(muted.check({ at: 0, ...quiet, muted: true }), false);
   assert.equal(muted.check({ at: 5000, ...quiet, muted: true }), false, "muted is not silence");
@@ -35,7 +36,7 @@ test("the watchdog fires after 2 s of silence while the audio runs, and only the
   assert.equal(fresh.check({ at: 0, ...quiet }), false);
   assert.equal(fresh.check({ at: 7000, ...quiet }), false, "held while the new track fades in");
   assert.equal(fresh.check({ at: 8500, ...quiet }), false);
-  assert.equal(fresh.check({ at: 10600, ...quiet }), true);
+  assert.equal(fresh.check({ at: 10600, ...quiet }), "replay");
   const off = director.watchdog();
   assert.equal(off.check({ at: 0, ...quiet, running: false }), false);
   assert.equal(off.check({ at: 5000, ...quiet, running: false }), false, "audio not started yet");
@@ -103,4 +104,77 @@ test("rapid changes with a 40 s composer: the music never waits more than a bar"
 test("a new style of the same genre needs a bridge too (C4)", () => {
   assert.equal(director.needsBridge({ genre: "cumbia", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 98 }), true);
   assert.equal(director.needsBridge({ genre: "cumbia", style: "villera", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 99 }), false);
+});
+
+test("the ladder: replay at 2 s, the engine restarted 10 s later, the page reloaded 30 s after that", () => {
+  const dog = director.watchdog();
+  const quiet = { db: -90, running: true, muted: false };
+  const stages = [];
+  for (let at = 0; at <= 60_000; at += 250) {
+    const stage = dog.check({ at, ...quiet });
+    if (stage) stages.push([stage, at]);
+    if (stage === "replay") dog.hold(at, 8000); // the replay's fade-in hold does not stop the ladder
+  }
+  assert.deepEqual(stages, [["replay", 2000], ["restart", 12_000], ["reload", 42_000]]);
+  assert.equal(director.REPLAY_SECONDS, 2);
+  assert.equal(director.RESTART_SECONDS, 10);
+  assert.equal(director.RELOAD_SECONDS, 30);
+});
+
+test("sound coming back resets the ladder", () => {
+  const dog = director.watchdog();
+  const quiet = { db: -90, running: true, muted: false };
+  assert.equal(dog.check({ at: 0, ...quiet }), false);
+  assert.equal(dog.check({ at: 2000, ...quiet }), "replay");
+  assert.equal(dog.check({ at: 3000, ...quiet, db: -20 }), false, "the replay sounds");
+  assert.equal(dog.check({ at: 3250, ...quiet }), false);
+  assert.equal(dog.check({ at: 5250, ...quiet }), "replay", "a new silence starts from the first step");
+});
+
+test("a page reloads at most once every 10 minutes: else the engine is restarted again", () => {
+  assert.equal(director.reloadAllowed(null, 0), true);
+  assert.equal(director.reloadAllowed(1000, 1000 + 9 * 60_000), false);
+  assert.equal(director.reloadAllowed(1000, 1000 + director.RELOAD_EVERY_MS), true);
+  assert.equal(director.reloadAllowed("garbage", 5000), true, "an unreadable stamp does not block it");
+  const dog = director.watchdog({ canReload: () => false });
+  const quiet = { db: -90, running: true, muted: false };
+  const stages = [];
+  for (let at = 0; at <= 80_000; at += 250) {
+    const stage = dog.check({ at, ...quiet });
+    if (stage) stages.push([stage, at]);
+  }
+  assert.deepEqual(stages, [["replay", 2000], ["restart", 12_000], ["restart", 42_000], ["restart", 72_000]]);
+});
+
+// The engine itself, on the Tone stub: a transport stuck (paused, its ticks frozen) plays nothing, whatever the
+// replay does; restart() starts it again from bar 0 and the current sheet's notes play again.
+test("restart() on a stuck transport: the notes play again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { FM, withTone } = require("./helpers/music-sandbox.js");
+  const stub = withTone({ timeline: true, bpm: 88 });
+  const music = FM.music.create();
+  music.set({ genre: "cumbia", vibe: "chill", bpm: 88 });
+  await music.start();
+  const sheet = sheets.generate({ genre: "cumbia", vibe: "chill", bpm: 88, minutes: 2, seed: 3 });
+  music.playSheet(sheet);
+  stub.step(16);
+  assert.ok(stub.fired.length > 0, "it plays");
+  stub.transport.pause();
+  assert.equal(music.transportState(), "paused");
+  let before = stub.fired.length;
+  stub.step(32);
+  assert.equal(stub.fired.length, before, "stuck: nothing plays");
+  music.playSheet(sheet); // the replay goes through the same stuck transport
+  stub.step(32);
+  assert.equal(stub.fired.length, before, "the replay alone does not help");
+  stub.Tone.getContext().state = "suspended";
+  await music.restart(sheet);
+  assert.equal(stub.Tone.getContext().state, "running", "the context resumed");
+  assert.equal(music.transportState(), "started");
+  assert.equal(stub.transport.events.filter((e) => e.repeat).length, 1, "only the new loop: the old ones are gone");
+  before = stub.fired.length;
+  stub.step(32);
+  assert.ok(stub.fired.length - before >= 16, "the notes play again");
+  assert.equal(stub.transport.bpm.value, FM.genres.clampBpm("cumbia", 88 + (sheet.tempo_nudge || 0)), "at the sheet's tempo");
+  t.mock.timers.reset();
 });
