@@ -1,6 +1,7 @@
 // Builds everything that depends on the genre presets (presets/genres/*.json, validated by
 // presets/genre.schema.json), so the genres live in one place:
-// - scene/genre-data.js: what the scene and the controller play and check (FM.genreData);
+// - scene/genre-data.js: what the scene and the controller play and check (FM.genreData), the genres' styles
+//   too (presets/genres/<genre>_<style>.json with `styleOf`, listed under `styles` in index.json);
 // - the genre enums of schema/round.schema.json, schema/brain.schema.json and schema/track.schema.json;
 // - the catalog block of prompts/round.md (genres, the words people use, what maps to what).
 // The research bible (docs/music/research/genres.json) supplies the genres not enabled yet and the artists
@@ -20,19 +21,36 @@ const OUT = {
   prompt: path.join(ROOT, "prompts", "round.md"),
 };
 // What the scene and the controller use; the long texts stay in the preset files.
+// A style keeps its own engine fields; the ones it leaves out come from its genre (scene/genres.js get).
+const STYLE_FIELDS = ["style", "styleOf"];
 const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));
-  const { enabled, standIns } = JSON.parse(fs.readFileSync(path.join(DIR, "index.json"), "utf8"));
-  const presets = enabled.map((id) => {
+  const { enabled, standIns, styles = {} } = JSON.parse(fs.readFileSync(path.join(DIR, "index.json"), "utf8"));
+  const read = (id) => {
     const preset = JSON.parse(fs.readFileSync(path.join(DIR, `${id}.json`), "utf8"));
     if (!check(preset)) throw new Error(`${id}: ${check.errors.map((e) => `${e.instancePath} ${e.message}`).join("; ")}`);
     if (preset.id !== id) throw new Error(`${id}.json says id ${preset.id}`);
     return preset;
+  };
+  const presets = enabled.map((id) => {
+    const preset = read(id);
+    if (preset.styleOf) throw new Error(`${id}: a style preset is listed under styles, not enabled`);
+    return preset;
   });
+  // A genre's styles: presets/genres/<genre>_<style>.json, each a style of that enabled genre.
+  const styled = {};
+  for (const [genre, keys] of Object.entries(styles)) {
+    if (!enabled.includes(genre)) throw new Error(`styles of ${genre}: not an enabled genre`);
+    styled[genre] = keys.map((key) => {
+      const preset = read(`${genre}_${key}`);
+      if (preset.styleOf !== genre || preset.style !== key) throw new Error(`${genre}_${key}.json: styleOf ${preset.styleOf}, style ${preset.style}`);
+      return preset;
+    });
+  }
   const bible = JSON.parse(fs.readFileSync(path.join(ROOT, "docs", "music", "research", "genres.json"), "utf8")).genres;
-  return { presets, bible, standIns };
+  return { presets, styles: styled, bible, standIns };
 }
 
 // A bible genre not enabled yet plays as the closest enabled one: its own preset, a stand-in from
@@ -64,7 +82,7 @@ function artistNames(raw) {
 }
 
 function build() {
-  const { presets, bible, standIns } = load();
+  const { presets, styles, bible, standIns } = load();
   const enabledResearch = new Set(presets.map((p) => p.research));
   const others = bible.filter((g) => !enabledResearch.has(g.id)).map((g) => ({ id: g.id, name: g.name, genre: closest(g.id, bible, presets, standIns) }));
   const artists = new Map();
@@ -72,10 +90,13 @@ function build() {
     const genre = enabledResearch.has(g.id) ? presets.find((p) => p.research === g.id).id : closest(g.id, bible, presets, standIns);
     for (const raw of g.keywords.artists) for (const name of artistNames(raw)) if (!artists.has(name)) artists.set(name, genre);
   }
+  for (const [genre, list] of Object.entries(styles)) for (const p of list) for (const raw of p.keywords?.artists || []) for (const name of artistNames(raw)) if (!artists.has(name)) artists.set(name, genre);
+  const fields = (p, keys) => Object.fromEntries(keys.filter((k) => k in p).map((k) => [k, p[k]]));
 
   const data = {
     order: presets.map((p) => p.id),
-    presets: Object.fromEntries(presets.map((p) => [p.id, Object.fromEntries(ENGINE_FIELDS.filter((k) => k in p).map((k) => [k, p[k]]))])),
+    presets: Object.fromEntries(presets.map((p) => [p.id, fields(p, ENGINE_FIELDS)])),
+    styles: Object.fromEntries(Object.entries(styles).map(([genre, list]) => [genre, Object.fromEntries(list.map((p) => [p.style, fields(p, [...ENGINE_FIELDS, ...STYLE_FIELDS])]))])),
     others,
     artists: [...artists].map(([name, genre]) => ({ name, genre })),
   };
@@ -88,7 +109,13 @@ function build() {
 `;
 
   const ids = JSON.stringify(data.order).replace(/,/g, ", ");
-  const enumLine = (text) => text.replace(/"genre": \{ "enum": \[[^\]]*\] \}/, `"genre": { "enum": ${ids} }`);
+  // Every genre's style keys, in the order index.json lists them: the `style` enum next to `genre`.
+  const styleIds = [...new Set(Object.values(styles).flatMap((list) => list.map((p) => p.style)))];
+  const styleLine = (indent) => (styleIds.length ? `${indent}"style": { "enum": ${JSON.stringify(styleIds).replace(/,/g, ", ")} },\n` : "");
+  const enumLine = (text) =>
+    text.replace(/^([ \t]*)"genre": \{ "enum": \[[^\]]*\] \},\n(?:[ \t]*"style": \{ "enum": \[[^\]]*\] \},\n)?/m, (_, indent) => `${indent}"genre": { "enum": ${ids} },\n${styleLine(indent)}`);
+  // The bible's entries a style plays are no longer "styles we don't play yet".
+  const styleResearch = new Set(Object.values(styles).flatMap((list) => list.map((p) => p.research)));
 
   const lines = [
     "<!-- genres: generated by scripts/build-genres.js from presets/genres; do not edit by hand -->",
@@ -97,8 +124,14 @@ function build() {
       const words = [...new Set([...p.keywords.es, ...p.keywords.en, ...p.keywords.pt])].filter((w) => w !== p.id && w !== p.name).slice(0, 6);
       return `  - "${p.id}" (${p.name}): ${words.map((w) => `"${w}"`).join(", ")}.`;
     }),
+    ...(styleIds.length
+      ? [
+          "- music.style, only with its music.genre and only when the item asks for a style (the first one is what the genre alone means):",
+          ...Object.entries(styles).map(([genre, list]) => `  - "${genre}": ${list.map((p) => `"${p.style}" (${p.name})`).join(", ")}.`),
+        ]
+      : []),
     "- Styles we don't play yet, and the genre each one gets:",
-    `  ${others.map((o) => `${o.name} → ${o.genre}`).join("; ")}.`,
+    `  ${others.filter((o) => !styleResearch.has(o.id)).map((o) => `${o.name} → ${o.genre}`).join("; ")}.`,
     "<!-- /genres -->",
   ];
   const block = lines.join("\n");

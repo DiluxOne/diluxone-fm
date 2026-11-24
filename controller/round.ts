@@ -663,7 +663,7 @@ export class RoundRunner extends EventEmitter {
     if (!next || JSON.stringify(next.music) === JSON.stringify(this.music)) return null;
     const previous = this.music;
     this.music = next.music;
-    if (previous.genre !== next.music.genre || previous.vibe !== next.music.vibe) this.#musicChangedAt = this.#now();
+    if (previous.genre !== next.music.genre || previous.style !== next.music.style || previous.vibe !== next.music.vibe) this.#musicChangedAt = this.#now();
     this.#last = { type: "round", round: Math.max(1, this.#round), scene: this.scene, music: this.music, screen: blockScreen(this.music) };
     this.#deps.broadcast(this.#last);
     this.emit("vote");
@@ -759,7 +759,7 @@ export class RoundRunner extends EventEmitter {
     this.#pending = decision.groups.filter((g) => !g.applied).map((g) => g.request).slice(0, PENDING_KEPT);
     this.#last = { type: "round", round: decision.round, scene: decision.scene, music: decision.music, screen: decision.screen };
     this.#deps.broadcast(this.#last);
-    if (previous.genre !== decision.music.genre || previous.vibe !== decision.music.vibe) {
+    if (previous.genre !== decision.music.genre || previous.style !== decision.music.style || previous.vibe !== decision.music.vibe) {
       this.#musicChangedAt = this.#now();
       this.#deps.onMusic?.({ music: decision.music, previous, titleHint: decision.track_title, ...(style && { style }), round: decision.round, votes: musicVotes(this.tally) });
     }

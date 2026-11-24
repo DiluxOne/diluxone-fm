@@ -23,6 +23,7 @@ import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
+import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
 import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus } from "./music-health.ts";
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
@@ -53,6 +54,10 @@ export type ControllerOptions = {
   // The music watchdog's last resort: this file is written to ask systemd to restart the browser
   // (FM_DATA_DIR/browser-restart on the VM, watched by fm-browser-restart.path). Without it, only the event.
   browserRestartFile?: string;
+  // What goes on air (#359): the sink's monitor to read every 30 s (FM_ONAIR_DEVICE, fm.monitor on the VM). Without
+  // it the check is off; a test may inject its own reader.
+  onAirDevice?: string;
+  readOnAirLevel?: () => Promise<number | null>;
 };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -207,6 +212,21 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const checkMusic = () => {
     checkMusicNow();
     if (!closed) musicTimer = clock.setTimeout(checkMusic, MUSIC_CHECK_MS);
+  };
+  // The on-air read: one at a time, every 30 s, its level fed to the watchdog (a failed read is null, never silence).
+  const readOnAir = options.readOnAirLevel ?? (options.onAirDevice ? createOnAirReader({ device: options.onAirDevice, log }) : null);
+  let onAirTimer: unknown = null;
+  const checkOnAir = async () => {
+    let db: number | null = null;
+    try {
+      db = await readOnAir!();
+    } catch {
+      db = null;
+    }
+    if (closed) return;
+    musicHealth.onAir(db);
+    checkMusicNow();
+    onAirTimer = clock.setTimeout(() => void checkOnAir(), ON_AIR_CHECK_MS);
   };
   const socket = await startSceneSocket(
     options.wsPort,
@@ -583,6 +603,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   scheduleBlock();
   checkBrain();
   musicTimer = clock.setTimeout(checkMusic, MUSIC_CHECK_MS);
+  if (readOnAir) onAirTimer = clock.setTimeout(() => void checkOnAir(), ON_AIR_CHECK_MS);
   function useRealWeather() {
     weatherOverride = null;
     const reading = weather?.last();
@@ -675,6 +696,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     close() {
       closed = true;
       clock.clearTimeout(musicTimer);
+      if (onAirTimer) clock.clearTimeout(onAirTimer);
       clock.clearTimeout(timer);
       clock.clearTimeout(blockTimer);
       votes.stop();

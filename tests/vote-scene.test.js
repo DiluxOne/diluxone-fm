@@ -93,3 +93,10 @@ test("the scene page has the vote panel and loads its script before the overlay"
   assert.match(html, /<div id="vote" class="vote"><\/div>/);
   assert.ok(html.indexOf('src="vote.js"') < html.indexOf('src="overlay.js"'));
 });
+
+test("the round message keeps the music's style only when its genre has it (C4)", () => {
+  const round = (music) => messages.validate({ type: "round", round: 1, scene: { waves: 0.5, estelita: "sitting", time_of_day: "auto" }, music: { vibe: "chill", bpm: 90, ...music }, screen: "" });
+  assert.equal(round({ genre: "cumbia", style: "villera" }).music.style, "villera");
+  assert.ok(!("style" in round({ genre: "jazz", style: "villera" }).music));
+  assert.ok(!("style" in round({ genre: "cumbia", style: "<b>x</b>" }).music));
+});

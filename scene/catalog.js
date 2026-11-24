@@ -10,6 +10,8 @@
     ESTELITA: ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"],
     TIMES_OF_DAY: ["auto", "day", "dusk", "night"],
     GENRES: genres.ORDER,
+    // A genre's styles, the first being the genre alone ({ cumbia: ["clasica", "villera", …] }).
+    STYLES: genres.STYLES,
     VIBES: ["chill", "upbeat", "night"],
     // What people read on screen and write in the chat.
     GENRE_LABELS: Object.fromEntries(genres.ORDER.map((id) => [id, genres.get(id).name])),

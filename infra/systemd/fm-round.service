@@ -16,6 +16,10 @@ Environment=FM_MODE=production
 Environment=FM_SPAWN_SCENE=0
 Environment=FM_DATA_DIR=/var/lib/diluxone
 Environment=FM_BRAIN_ENGINE=api
+# What goes on air (#359): the controller reads the fm sink's monitor, the input fm-stream records, every 30 s
+# through the same PulseAudio socket, and restarts the browser and the stream when it stays silent.
+Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
+Environment=FM_ONAIR_DEVICE=fm.monitor
 ExecStart=/usr/bin/node controller/control.ts
 Restart=always
 RestartSec=5

@@ -60,7 +60,8 @@
     if (!isObject(m)) return null;
     if (!catalog.GENRES.includes(m.genre) || !catalog.VIBES.includes(m.vibe)) return null;
     if (!isInt(m.bpm, catalog.BPM_MIN, catalog.BPM_MAX)) return null;
-    return { genre: m.genre, vibe: m.vibe, bpm: m.bpm };
+    const style = typeof m.style === "string" && (catalog.STYLES[m.genre] || []).includes(m.style) ? m.style : null; // a style of another genre is none
+    return { genre: m.genre, ...(style && { style }), vibe: m.vibe, bpm: m.bpm };
   }
 
   const validators = {

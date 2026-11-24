@@ -88,13 +88,14 @@ const chat = youTubeOptions
   : new PendingYouTubeChat();
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
-const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
+const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
 // The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
 // The music watchdog's last resort writes FM_DATA_DIR/browser-restart; fm-browser-restart.path restarts the browser.
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart") });
+// FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart"), onAirDevice: env.FM_ONAIR_DEVICE || undefined });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
@@ -138,6 +139,8 @@ const control = startControlServer({
 });
 
 chat.on("status", () => control.push("state", control.state()));
+// The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
+if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
 
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 

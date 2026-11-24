@@ -5542,6 +5542,1935 @@
         }
       }
     },
+    "styles": {
+      "cumbia": {
+        "clasica": {
+          "id": "cumbia_clasica",
+          "name": "cumbia clásica",
+          "research": "cumbia_argentina",
+          "description": "La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.",
+          "tempo": {
+            "range": [
+              82,
+              104
+            ],
+            "sweet": 94,
+            "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+          },
+          "grooves": [
+            {
+              "name": "clásica",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tumba": "------oo------oo",
+                "conga": "----x-------x---"
+              },
+              "bass": "R~~~--8-5~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "con redoblante",
+              "percussion": {
+                "kick": "x-------x-------",
+                "snare": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "cowbellMuted": "o---o---o---o---"
+              },
+              "bass": "R~~~--R-5~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "tumbadoras",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--o---o---o---o-",
+                "congaSlap": "----x--o----x--o",
+                "tumba": "------o-------o-"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x~--x~--x~--x~"
+            },
+            {
+              "name": "bongó",
+              "percussion": {
+                "kick": "x-----o-x-----o-",
+                "guiroLong": "x-------x-------",
+                "guiroShort": "o-oo--ooo-oo--oo",
+                "bongoHigh": "--o---o---o---o-",
+                "bongoLow": "x-------x-------"
+              },
+              "bass": "R~5~R~5~R~5~R~5~",
+              "comp": "--x---x---x-x-x-"
+            },
+            {
+              "name": "cencerro",
+              "percussion": {
+                "kick": "x-------x-------",
+                "tambourine": "--o---o---o---o-",
+                "cowbell": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo"
+              },
+              "bass": "R~~~--8-5~~~--3-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "chill",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x-------x-------",
+                "guiroShort": "----o-o-----o-o-",
+                "conga": "------o-------o-"
+              },
+              "bass": "R~~~~~~~5~~~~~~~",
+              "comp": "--x~~~x~--x~~~x~"
+            }
+          ],
+          "fills": {
+            "conga": "--------xoxo----",
+            "tumba": "------------xoxx",
+            "kick": "--------x-------"
+          },
+          "harmony": {
+            "modes": [
+              "minor",
+              "major"
+            ],
+            "byVibe": {
+              "chill": [
+                "minor",
+                "minor",
+                "minor",
+                "major",
+                "major"
+              ],
+              "upbeat": [
+                "minor",
+                "minor",
+                "minor",
+                "major",
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "minor"
+              ],
+              "upbeat": [
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "i – iv – V7 – i",
+                "use": "la más típica en menor"
+              },
+              {
+                "roman": "I – IV – V7 – I",
+                "use": "mayor, alegre"
+              },
+              {
+                "roman": "i – VII – VI – V7",
+                "use": "cadencia andaluza, estribillos"
+              },
+              {
+                "roman": "i – VII – III – V7",
+                "use": "variante de puente"
+              }
+            ],
+            "extensions": [
+              "tríadas",
+              "V7",
+              "a lo sumo m7 en el i"
+            ],
+            "generator": [
+              [
+                0,
+                3,
+                4,
+                0
+              ],
+              [
+                0,
+                6,
+                5,
+                4
+              ],
+              [
+                0,
+                4,
+                4,
+                0
+              ],
+              [
+                0,
+                3,
+                0,
+                4
+              ],
+              [
+                0,
+                5,
+                3,
+                4
+              ],
+              [
+                0,
+                6,
+                0,
+                4
+              ]
+            ],
+            "color": {
+              "minLevel": 0,
+              "plainDominant": true,
+              "passingDim": true
+            },
+            "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
+            "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
+          },
+          "instruments": {
+            "comp": [
+              "stabs",
+              "piano"
+            ],
+            "lead": [
+              "accordion",
+              "clarinet",
+              "trumpet"
+            ],
+            "bass": [
+              "electric",
+              "punch"
+            ]
+          },
+          "melody": {
+            "range": "1.5 octavas (G4-C6)",
+            "cells": [
+              "x~~-x-x-x~~-x-x-",
+              "x-x-x~~~x-x-x~~~",
+              "-x-x-x~~-x-x-x~~"
+            ],
+            "ornaments": [
+              "terceras paralelas (acordeón)",
+              "mordentes",
+              "arrastre cromático a la nota larga"
+            ],
+            "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.65
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.7
+            },
+            {
+              "section": "break",
+              "bars": 4,
+              "layers": [
+                "perc"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "solo",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.85
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.9
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "outro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.5
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 88,
+              "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
+              "mute": [
+                "cowbellMuted"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 98,
+              "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 90,
+              "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
+              "mute": [
+                "cowbellMuted"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia",
+              "cumbia clásica",
+              "cumbia tradicional",
+              "cumbia de las clásicas",
+              "bailanta",
+              "tropical"
+            ],
+            "en": [
+              "argentine cumbia",
+              "classic cumbia"
+            ],
+            "pt": [
+              "cúmbia argentina"
+            ],
+            "artists": [
+              "Gilda",
+              "Rodrigo",
+              "Ráfaga",
+              "Antonio Ríos",
+              "Los Charros",
+              "Grupo Green",
+              "Amar Azul"
+            ]
+          },
+          "style": "clasica",
+          "styleOf": "cumbia"
+        },
+        "villera": {
+          "id": "cumbia_villera",
+          "name": "cumbia villera",
+          "research": "cumbia_villera",
+          "description": "La cumbia del conurbano de fines de los 90: teclado y keytar con sonidos de fábrica, batería electrónica con redoblante en 2 y 4, bajo sintético grave y timbal en los remates. Para la radio, sólo el sonido: instrumental y limpio.",
+          "tempo": {
+            "range": [
+              92,
+              104
+            ],
+            "sweet": 96,
+            "real": "♩ = 92-104"
+          },
+          "grooves": [
+            {
+              "name": "villera",
+              "percussion": {
+                "kick": "x-------x-------",
+                "snare": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tumba": "------oo------oo"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "con timbal",
+              "percussion": {
+                "kick": "x-------x-------",
+                "snare": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "timbaleta": "------------x-x-"
+              },
+              "bass": "R~~~--R-R~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "sólo raíz",
+              "percussion": {
+                "kick": "x---x---x---x---",
+                "snare": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--o---o---o---o-",
+                "tumba": "------o-------o-"
+              },
+              "bass": "R~~~--R-R~~~--R-",
+              "comp": "--x---x---x-x-x-"
+            },
+            {
+              "name": "teclado",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tumba": "------oo------oo"
+              },
+              "bass": "R~~~~~5~R~~~~~5~",
+              "comp": "--x~--x~--x~--x~"
+            }
+          ],
+          "fills": {
+            "timbaleta": "--------x-x-xxxx",
+            "snare": "------------x-x-",
+            "kick": "--------x-------"
+          },
+          "defining": [
+            "guiroLong",
+            "snare"
+          ],
+          "harmony": {
+            "modes": [
+              "minor",
+              "major"
+            ],
+            "byVibe": {
+              "chill": [
+                "minor",
+                "minor",
+                "major"
+              ],
+              "upbeat": [
+                "minor",
+                "minor",
+                "minor",
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "minor"
+              ],
+              "upbeat": [
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "i – iv – V7 – i",
+                "use": "la base, casi siempre en menor"
+              },
+              {
+                "roman": "i – VII – VI – V7",
+                "use": "cadencia andaluza del estribillo"
+              },
+              {
+                "roman": "i – iv",
+                "use": "vamp de dos acordes para el teclado"
+              }
+            ],
+            "extensions": [
+              "tríadas",
+              "V7"
+            ],
+            "generator": [
+              [
+                0,
+                3,
+                4,
+                0
+              ],
+              [
+                0,
+                6,
+                5,
+                4
+              ],
+              [
+                0,
+                3,
+                0,
+                3
+              ],
+              [
+                0,
+                0,
+                3,
+                4
+              ]
+            ],
+            "color": {
+              "minLevel": 0,
+              "plainDominant": true
+            },
+            "harmonicRhythm": "1 acorde cada 2 compases de 4/4; vamps de dos acordes",
+            "notes": "Menor, pocos acordes y sin extensiones: el color está en el sonido del teclado, no en la armonía."
+          },
+          "instruments": {
+            "comp": [
+              "stabs",
+              "organ"
+            ],
+            "lead": [
+              "pluck",
+              "accordion"
+            ],
+            "bass": [
+              "synth",
+              "punch"
+            ]
+          },
+          "melody": {
+            "range": "1 octava (A4-A5)",
+            "cells": [
+              "x-x-x-x-x~~~----",
+              "x~x~x~--x-x-x~~~",
+              "--x-x-x-x~~~--x-"
+            ],
+            "ornaments": [
+              "vibrato de keytar",
+              "bend corto hacia la nota larga"
+            ],
+            "notes": "Frases cortas y repetidas de teclado, notas repetidas en corcheas, poco rango.",
+            "eighths": 0.4
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 4,
+              "layers": [
+                "perc",
+                "lead"
+              ],
+              "energy": 0.55
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.7
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "break",
+              "bars": 2,
+              "layers": [
+                "perc",
+                "bass"
+              ],
+              "energy": 0.6
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.75
+            },
+            {
+              "section": "solo",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.85
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.9
+            },
+            {
+              "section": "outro",
+              "bars": 4,
+              "layers": [
+                "perc",
+                "lead"
+              ],
+              "energy": 0.5
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 92,
+              "changes": "Keytar con más vibrato y menos brillo, sin redoblante, pad de fondo.",
+              "mute": [
+                "snare",
+                "timbaleta"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 100,
+              "changes": "Redoblante en 2 y 4, timbal en los remates, teclado al frente.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 94,
+              "changes": "Teclado con delay y filtro, bajo más largo, sin timbal.",
+              "mute": [
+                "timbaleta"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia villera",
+              "villera",
+              "villerita",
+              "cumbia del conurbano"
+            ],
+            "en": [
+              "villera cumbia"
+            ],
+            "pt": [],
+            "artists": [
+              "Damas Gratis",
+              "Pablo Lescano",
+              "Yerba Brava",
+              "Flor de Piedra",
+              "Mala Fama"
+            ]
+          },
+          "style": "villera",
+          "styleOf": "cumbia"
+        },
+        "pop": {
+          "id": "cumbia_pop",
+          "name": "cumbia pop",
+          "research": "cumbia_pop",
+          "description": "Cumbia de producción limpia y estribillos pop, también la romántica: guitarra con chorus en contratiempo, sintes brillantes, palmas en 2 y 4 y bombo en negras en el estribillo.",
+          "tempo": {
+            "range": [
+              92,
+              106
+            ],
+            "sweet": 98,
+            "real": "♩ = 92-106"
+          },
+          "grooves": [
+            {
+              "name": "pop",
+              "percussion": {
+                "kick": "x---x---x---x---",
+                "clap": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "shakerDown": "o.o.o.o.o.o.o.o."
+              },
+              "bass": "R~~-R~5-R~~-5~8-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "estrofa",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tumba": "------oo------oo",
+                "shakerDown": "o.o.o.o.o.o.o.o."
+              },
+              "bass": "R~~~~~5~5~~~~~a~",
+              "comp": "X~~~~~~~X~~~~~~~"
+            },
+            {
+              "name": "romántica",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--o---o---o---o-",
+                "conga": "------o-------o-"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x~--x~--x~--x~"
+            },
+            {
+              "name": "estribillo",
+              "percussion": {
+                "kick": "x---x---x---x---",
+                "clap": "----x-------x---",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tambourine": "--o---o---o---o-"
+              },
+              "bass": "R~~-R~5-R~~-5~8-",
+              "comp": "--x---x---x-x-x-"
+            }
+          ],
+          "fills": {
+            "clap": "--------x-x-x-x-",
+            "tumba": "------------xoxx",
+            "kick": "--------x-------"
+          },
+          "harmony": {
+            "modes": [
+              "major",
+              "minor"
+            ],
+            "byVibe": {
+              "chill": [
+                "major",
+                "major",
+                "minor"
+              ],
+              "upbeat": [
+                "major",
+                "major",
+                "major",
+                "minor"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "minor"
+              ],
+              "upbeat": [
+                "minor"
+              ],
+              "night": [
+                "major"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "vi – IV – I – V",
+                "use": "estribillo pop"
+              },
+              {
+                "roman": "I – V – vi – IV",
+                "use": "estribillo"
+              },
+              {
+                "roman": "i – VI – III – VII",
+                "use": "menor pop, la romántica"
+              }
+            ],
+            "extensions": [
+              "add9",
+              "sus2"
+            ],
+            "generator": [
+              {
+                "degrees": [
+                  5,
+                  3,
+                  0,
+                  4
+                ],
+                "modes": [
+                  "major"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  4,
+                  5,
+                  3
+                ],
+                "modes": [
+                  "major"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  5,
+                  2,
+                  6
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  5,
+                  3,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              }
+            ],
+            "color": {
+              "minLevel": 0,
+              "sus": 0.2
+            },
+            "harmonicRhythm": "1 acorde por compás",
+            "notes": "Progresiones pop de 4 acordes, mayores y luminosas; la romántica va a la menor relativa."
+          },
+          "instruments": {
+            "comp": [
+              "guitar",
+              "pad",
+              "piano"
+            ],
+            "lead": [
+              "pluck",
+              "marimba",
+              "accordion"
+            ],
+            "bass": [
+              "synth",
+              "punch"
+            ]
+          },
+          "melody": {
+            "range": "1.5 octavas (G4-C6)",
+            "cells": [
+              "x~~-x-x~~~--x-x-",
+              "x-x-x~~~--x-x~~~",
+              "--x-x-x~~~~~----"
+            ],
+            "ornaments": [
+              "notas largas en el estribillo",
+              "arpegio punteado de guitarra"
+            ],
+            "notes": "Estribillo cantable de notas largas y estrofa de corcheas; gancho original, nunca citado."
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "A",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp"
+              ],
+              "energy": 0.55
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "A",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.6
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.85
+            },
+            {
+              "section": "break",
+              "bars": 4,
+              "layers": [
+                "comp",
+                "lead"
+              ],
+              "energy": 0.45
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.95
+            },
+            {
+              "section": "outro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.5
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 94,
+              "changes": "Sin bombo en negras ni palmas, marimba de lead, guitarra limpia.",
+              "mute": [
+                "clap"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 104,
+              "changes": "Bombo en negras, palmas, sinte brillante en el estribillo.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 96,
+              "changes": "Pad, delay en la guitarra, menor, sin palmas.",
+              "mute": [
+                "clap",
+                "tambourine"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia pop",
+              "cumbia romántica",
+              "romántica",
+              "cumbia nueva",
+              "cumbia moderna"
+            ],
+            "en": [
+              "cumbia pop"
+            ],
+            "pt": [],
+            "artists": [
+              "Ke Personajes",
+              "Agapornis",
+              "La K'onga",
+              "Rombai",
+              "Marama"
+            ]
+          },
+          "style": "pop",
+          "styleOf": "cumbia"
+        },
+        "santafesina": {
+          "id": "cumbia_santafesina",
+          "name": "cumbia santafesina",
+          "research": "cumbia_santafesina",
+          "description": "La cumbia de Santa Fe, heredera directa de la colombiana: acordeón y guitarra punteada al frente, guitarra rítmica chaca-chaca en semicorcheas, bajo cantado que camina y un tempo más vivo.",
+          "tempo": {
+            "range": [
+              96,
+              110
+            ],
+            "sweet": 102,
+            "real": "♩ = 96-110"
+          },
+          "grooves": [
+            {
+              "name": "santafesina",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "congaSlap": "----x-------x---",
+                "tumba": "------oo------oo"
+              },
+              "bass": "R~5~3~5~R~5~8~a~",
+              "comp": "--xx--xx--xx--xx"
+            },
+            {
+              "name": "tumbao",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "tumba": "------oo------oo",
+                "cowbellMuted": "o---o---o---o---"
+              },
+              "bass": "R~~-5~3~R~~-5~a~",
+              "comp": "--xx--xx--xx--xx"
+            },
+            {
+              "name": "acordeón",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--o---o---o---o-",
+                "conga": "----x-------x---"
+              },
+              "bass": "R~5~3~5~R~5~3~a~",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "bailable",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "congaSlap": "----x--o----x--o",
+                "tumba": "------o-------o-",
+                "cowbell": "x-------x-------"
+              },
+              "bass": "R~5~3~5~R~5~8~a~",
+              "comp": "--xx--xx--xx--xx"
+            }
+          ],
+          "fills": {
+            "conga": "--------xoxo----",
+            "tumba": "------------xoxx",
+            "kick": "--------x-------"
+          },
+          "harmony": {
+            "modes": [
+              "minor",
+              "major"
+            ],
+            "byVibe": {
+              "chill": [
+                "minor",
+                "major"
+              ],
+              "upbeat": [
+                "minor",
+                "minor",
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "major"
+              ],
+              "upbeat": [
+                "major"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "i – iv – V7 – i",
+                "use": "estrofa en menor"
+              },
+              {
+                "roman": "i – VII – III – V7",
+                "use": "pasa por la relativa mayor"
+              },
+              {
+                "roman": "I – IV – V7 – I",
+                "use": "mayor, romántica"
+              }
+            ],
+            "extensions": [
+              "tríadas",
+              "V7",
+              "terceras paralelas en el acordeón"
+            ],
+            "generator": [
+              [
+                0,
+                3,
+                4,
+                0
+              ],
+              [
+                0,
+                6,
+                2,
+                4
+              ],
+              [
+                0,
+                3,
+                6,
+                2
+              ],
+              {
+                "degrees": [
+                  0,
+                  3,
+                  4,
+                  4
+                ],
+                "modes": [
+                  "major"
+                ]
+              }
+            ],
+            "color": {
+              "minLevel": 0,
+              "plainDominant": true,
+              "passingDim": true
+            },
+            "harmonicRhythm": "1 acorde por compás de 4/4",
+            "notes": "Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde."
+          },
+          "instruments": {
+            "comp": [
+              "nylon",
+              "stabs"
+            ],
+            "lead": [
+              "accordion",
+              "guitar"
+            ],
+            "bass": [
+              "electric",
+              "upright"
+            ]
+          },
+          "melody": {
+            "range": "1.5 octavas (G4-C6)",
+            "cells": [
+              "x-x-x-x-x~~~x-x-",
+              "x-x-x~~-x-x-x~~-",
+              "-x-x-x-xx~~~----"
+            ],
+            "ornaments": [
+              "terceras paralelas de acordeón",
+              "guitarra punteada que dobla al acordeón",
+              "mordentes"
+            ],
+            "notes": "Frases de acordeón en corcheas, pregunta y respuesta con la guitarra punteada; el bajo es una segunda melodía.",
+            "eighths": 0.5
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.55
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.65
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.7
+            },
+            {
+              "section": "solo",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.85
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.9
+            },
+            {
+              "section": "outro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.55
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 98,
+              "changes": "Acordeón solo en la intro, guitarra limpia, sin cencerro.",
+              "mute": [
+                "cowbellMuted",
+                "cowbell"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 106,
+              "changes": "Bajo caminante todo el tema, cencerro en el estribillo, acordeón doblado.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 100,
+              "changes": "Menor, acordeón con delay, guitarra con trémolo, sin cencerro.",
+              "mute": [
+                "cowbellMuted",
+                "cowbell"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia santafesina",
+              "santafesina",
+              "cumbia de santa fe",
+              "cumbia con acordeón"
+            ],
+            "en": [
+              "santa fe cumbia"
+            ],
+            "pt": [],
+            "artists": [
+              "Los Palmeras",
+              "Grupo Cali",
+              "Leo Mattioli",
+              "Los Lamas",
+              "Grupo Santa Cecilia"
+            ]
+          },
+          "style": "santafesina",
+          "styleOf": "cumbia"
+        },
+        "peruana": {
+          "id": "cumbia_peruana",
+          "name": "cumbia peruana",
+          "research": "chicha",
+          "description": "La chicha: cumbia psicodélica peruana de los 60 y 70, guitarra eléctrica con reverb que canta melodías de huayno, órgano, timbales y güiro.",
+          "tempo": {
+            "range": [
+              86,
+              104
+            ],
+            "sweet": 92,
+            "real": "♩ = 86-104"
+          },
+          "grooves": [
+            {
+              "name": "chicha",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "timbaleta": "---x---x---x--x-",
+                "bongoHigh": "--o---o---o---o-"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "saltarina",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--oo--oo--oo--oo",
+                "bongoHigh": "--o---o---o---o-",
+                "tumba": "------oo------oo"
+              },
+              "bass": "R~~-5~~-R~~-5~a-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "amazónica",
+              "percussion": {
+                "kick": "x-------x-------",
+                "guiroLong": "x---x---x---x---",
+                "guiroShort": "--o---o---o---o-",
+                "timbaleta": "------------x-x-",
+                "bongoLow": "x-------x-------",
+                "bongoHigh": "--o---o---o-o-o-"
+              },
+              "bass": "R~~~--8-5~~~--3-",
+              "comp": "X~~~~~~~X~~~~~~~"
+            }
+          ],
+          "fills": {
+            "timbaleta": "--------xxx-x-x-",
+            "bongoHigh": "------------oooo",
+            "kick": "--------x-------"
+          },
+          "defining": [
+            "guiroLong",
+            "guiroShort"
+          ],
+          "harmony": {
+            "modes": [
+              "minor",
+              "dorian"
+            ],
+            "byVibe": {
+              "chill": [
+                "minor",
+                "minor",
+                "dorian"
+              ],
+              "upbeat": [
+                "minor"
+              ],
+              "night": [
+                "minor",
+                "dorian"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "dorian"
+              ],
+              "upbeat": [
+                "dorian"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "i – VII – VI – V7",
+                "use": "andaluza, la más típica"
+              },
+              {
+                "roman": "i – iv – V7 – i",
+                "use": "estrofa"
+              },
+              {
+                "roman": "i – III – VII – i",
+                "use": "huayno"
+              }
+            ],
+            "extensions": [
+              "tríadas",
+              "V7"
+            ],
+            "generator": [
+              [
+                0,
+                6,
+                5,
+                4
+              ],
+              [
+                0,
+                3,
+                4,
+                0
+              ],
+              [
+                0,
+                2,
+                6,
+                0
+              ],
+              [
+                0,
+                6,
+                0,
+                4
+              ]
+            ],
+            "color": {
+              "minLevel": 0,
+              "plainDominant": true
+            },
+            "harmonicRhythm": "1 acorde por compás",
+            "notes": "Menor, con la cadencia andaluza y giros de huayno; la melodía es pentatónica sobre armonía de cumbia."
+          },
+          "instruments": {
+            "comp": [
+              "guitar",
+              "organ"
+            ],
+            "lead": [
+              "guitar",
+              "pluck"
+            ],
+            "bass": [
+              "punch",
+              "electric"
+            ]
+          },
+          "melody": {
+            "range": "1.5 octavas (E4-A5)",
+            "cells": [
+              "x-x-x-x-x~~~----",
+              "x~x-x~x-x~~~x-x-",
+              "-x-x-x-xx~~~x~~~"
+            ],
+            "ornaments": [
+              "trémolo de guitarra",
+              "notas repetidas pentatónicas",
+              "glissando corto"
+            ],
+            "notes": "Melodías pentatónicas de huayno en la guitarra, frases que se repiten y terminan en la tónica.",
+            "eighths": 0.45
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.65
+            },
+            {
+              "section": "B",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.7
+            },
+            {
+              "section": "solo",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.85
+            },
+            {
+              "section": "break",
+              "bars": 4,
+              "layers": [
+                "perc"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.8
+            },
+            {
+              "section": "outro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "bass",
+                "lead"
+              ],
+              "energy": 0.5
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 88,
+              "changes": "Guitarra con mucha reverb, sin timbal.",
+              "mute": [
+                "timbaleta"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 100,
+              "changes": "Timbal, órgano al frente.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 90,
+              "changes": "Psicodelia: delay, trémolo y filtro, bongó más bajo.",
+              "mute": [
+                "bongoHigh"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia peruana",
+              "chicha",
+              "peruana",
+              "cumbia andina",
+              "cumbia amazónica",
+              "cumbia psicodélica"
+            ],
+            "en": [
+              "chicha",
+              "peruvian cumbia",
+              "psychedelic cumbia"
+            ],
+            "pt": [
+              "chicha"
+            ],
+            "artists": [
+              "Los Destellos",
+              "Juaneco y su Combo",
+              "Los Mirlos",
+              "Chacalón",
+              "Los Shapis",
+              "Los Hijos del Sol"
+            ]
+          },
+          "style": "peruana",
+          "styleOf": "cumbia"
+        },
+        "colombiana": {
+          "id": "cumbia_colombiana",
+          "name": "cumbia colombiana",
+          "research": "cumbia_colombiana",
+          "description": "La cumbia madre de la costa caribe: tambor alegre que improvisa, llamador en contratiempo, tambora y maracón; gaita, flauta o clarinete al frente. Lenta y cadenciosa.",
+          "tempo": {
+            "range": [
+              80,
+              100
+            ],
+            "sweet": 88,
+            "real": "♩ = 80-100"
+          },
+          "grooves": [
+            {
+              "name": "tambores",
+              "percussion": {
+                "congaSlap": "--x---x---x---x-",
+                "conga": "x.o.xo.ox.o.xo.o",
+                "bongoLow": "x-------x-------",
+                "rim": "----x-x-----x-x-",
+                "shakerDown": "x.oox.oox.oox.oo"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "orquesta",
+              "percussion": {
+                "kick": "x-------x-------",
+                "congaSlap": "--x---x---x---x-",
+                "conga": "x.o.x...x.o.x...",
+                "shakerDown": "x.oox.oox.oox.oo"
+              },
+              "bass": "R~~~--5-R~~~--5-",
+              "comp": "--x---x---x---x-"
+            },
+            {
+              "name": "cumbiamba",
+              "percussion": {
+                "congaSlap": "--x---x---x---x-",
+                "conga": "x.o.xo.ox.o.xo.o",
+                "rim": "----x-x-----x-x-",
+                "shakerDown": "x.oox.oox.oox.oo"
+              },
+              "bass": "R~~~~~~~R~~~--5-",
+              "comp": "--x~--x~--x~--x~"
+            }
+          ],
+          "fills": {
+            "conga": "--------xoxoxoxo",
+            "bongoLow": "------------x-xx"
+          },
+          "defining": [
+            "congaSlap",
+            "shakerDown"
+          ],
+          "harmony": {
+            "modes": [
+              "major",
+              "minor"
+            ],
+            "byVibe": {
+              "chill": [
+                "major",
+                "minor"
+              ],
+              "upbeat": [
+                "major",
+                "major",
+                "minor"
+              ],
+              "night": [
+                "minor"
+              ]
+            },
+            "colors": {
+              "chill": [
+                "minor"
+              ],
+              "upbeat": [
+                "minor"
+              ],
+              "night": [
+                "major"
+              ]
+            },
+            "progressions": [
+              {
+                "roman": "I – V7",
+                "use": "vamp"
+              },
+              {
+                "roman": "i – V7",
+                "use": "menor"
+              },
+              {
+                "roman": "I – IV – V7",
+                "use": "orquesta"
+              }
+            ],
+            "extensions": [
+              "tríadas",
+              "V7"
+            ],
+            "generator": [
+              [
+                0,
+                4,
+                0,
+                4
+              ],
+              [
+                0,
+                0,
+                4,
+                4
+              ],
+              [
+                0,
+                3,
+                4,
+                4
+              ],
+              [
+                0,
+                3,
+                4,
+                0
+              ]
+            ],
+            "color": {
+              "minLevel": 0,
+              "plainDominant": true,
+              "slow": true
+            },
+            "harmonicRhythm": "lento, 2 compases o más por acorde",
+            "notes": "Casi tónica y dominante: la cumbia madre se mueve en los tambores, no en los acordes."
+          },
+          "instruments": {
+            "comp": [
+              "piano",
+              "nylon"
+            ],
+            "lead": [
+              "clarinet",
+              "flute"
+            ],
+            "bass": [
+              "upright",
+              "punch"
+            ]
+          },
+          "melody": {
+            "range": "1.5 octavas (D4-G5)",
+            "cells": [
+              "x~~~x-x-x~~~----",
+              "x-x-x~~~x~~~----",
+              "--x-x-x~x~~~----"
+            ],
+            "ornaments": [
+              "trinos de gaita",
+              "notas largas con aire"
+            ],
+            "notes": "Frases de gaita o clarinete con aire entre ellas, pregunta y respuesta con el tambor alegre.",
+            "sparse": 0.2
+          },
+          "arrangement": [
+            {
+              "section": "intro",
+              "bars": 8,
+              "layers": [
+                "perc"
+              ],
+              "energy": 0.5
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.6
+            },
+            {
+              "section": "B",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.7
+            },
+            {
+              "section": "A",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.65
+            },
+            {
+              "section": "solo",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "lead"
+              ],
+              "energy": 0.75
+            },
+            {
+              "section": "B",
+              "bars": 16,
+              "layers": [
+                "perc",
+                "bass",
+                "comp",
+                "lead"
+              ],
+              "energy": 0.75
+            },
+            {
+              "section": "outro",
+              "bars": 8,
+              "layers": [
+                "perc",
+                "lead"
+              ],
+              "energy": 0.5
+            }
+          ],
+          "vibes": {
+            "chill": {
+              "bpm": 82,
+              "changes": "Gaita y tambores suaves, sin el aro de la tambora.",
+              "mute": [
+                "rim"
+              ],
+              "add": []
+            },
+            "upbeat": {
+              "bpm": 96,
+              "changes": "Orquesta: clarinete, piano y todos los tambores.",
+              "mute": [],
+              "add": []
+            },
+            "night": {
+              "bpm": 84,
+              "changes": "Flauta grave con delay, alegre sólo en los solos.",
+              "mute": [
+                "conga"
+              ],
+              "add": []
+            }
+          },
+          "keywords": {
+            "es": [
+              "cumbia colombiana",
+              "colombiana",
+              "cumbia de colombia",
+              "cumbia tradicional",
+              "gaita",
+              "cumbiamba"
+            ],
+            "en": [
+              "colombian cumbia"
+            ],
+            "pt": [
+              "cúmbia colombiana"
+            ],
+            "artists": [
+              "Lucho Bermúdez",
+              "Pacho Galán",
+              "Totó la Momposina",
+              "Los Gaiteros de San Jacinto",
+              "Andrés Landero"
+            ]
+          },
+          "style": "colombiana",
+          "styleOf": "cumbia"
+        }
+      }
+    },
     "others": [
       {
         "id": "cumbia_santafesina",
@@ -7004,6 +8933,14 @@
       {
         "name": "Alejandro Sanz",
         "genre": "bossa"
+      },
+      {
+        "name": "Rombai",
+        "genre": "cumbia"
+      },
+      {
+        "name": "Marama",
+        "genre": "cumbia"
       }
     ]
   };

@@ -36,13 +36,13 @@ Licencias: [Loyola IPBytes](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrighta
 | [Link & Wendland — Diagonal (UCR) 2013, tango rhythms](https://webarchive.ucr.edu/cilam.ucr.edu/diagonal/issues/2013/LinkandWendland.pdf) | consultada | `tango` |
 | [Link & Wendland — Tracing Tangueros: Argentine Tango Instrumental Music (OUP)](https://academic.oup.com/book/2271/chapter/142382572) | consultada | `tango` |
 | [Loyola Chicago IPBytes — Is a rhythm copyrightable? (caso dembow)](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrightable-bad-bunnys-unique-defense-to-copyright-infringement/) | consultada | `licencias` |
-| [MasterClass — Chicha music guide](https://www.masterclass.com/articles/chicha-music-guide) | consultada | `chicha` |
+| [MasterClass — Chicha music guide](https://www.masterclass.com/articles/chicha-music-guide) | consultada | `chicha`, `cumbia_peruana` (preset `presets/genres/cumbia_peruana.json`) |
 | [MasterClass — How to play cha-cha-chá rhythms on drums](https://www.masterclass.com/articles/how-to-play-cha-cha-cha-rhythms-on-a-drum) | consultada | `cha_cha_cha` |
 | [Mola, S. (2019) — Método de bombo legüero, 'eje rítmico estructural' (FBA-UNLP, JIDAP)](https://jornadassecyt.fba.unlp.edu.ar/JIDAP2019/jidap/eje1/eje1-07.pdf) | leída | `chacarera`, `zamba`, `folklore_fusion` |
 | [Movimiento Afrolatino — Tamborito (caja, pujador, repicador)](https://movimientoafrolatino.org/en/2022/08/18/tamborito/) | consultada | `tamborito` |
 | [Music Will / Jamzone — Cumbia lesson (güiro 'and-a', bombo en negras)](https://jamzone.musicwill.org/wp-content/uploads/2021/04/Cumbia-Print-Lessons-2.pdf) | consultada | `cumbia_argentina`, `cumbia_colombiana`, `chill_cumbia` |
 | [NPR — Across Latin America, making cumbia modern (2012)](https://www.npr.org/2012/07/28/156971427/across-latin-america-making-cumbia-modern) | consultada | `cumbia_argentina`, `cumbia_pop` |
-| [NPR/JPR — Peru's chicha, the electric pulse of cumbia (2025)](https://www.ijpr.org/npr-news/2025-10-10/peru-chicha-the-electric-pulse-of-cumbia) | consultada | `chicha` |
+| [NPR/JPR — Peru's chicha, the electric pulse of cumbia (2025)](https://www.ijpr.org/npr-news/2025-10-10/peru-chicha-the-electric-pulse-of-cumbia) | consultada | `chicha`, `cumbia_peruana` (preset `presets/genres/cumbia_peruana.json`) |
 | [Nunes, Rocamora, Jure, Biscainho — ISMIR 2015, candombe rhythm patterns](https://www.ismir2015.uma.es/articles/95_Paper.pdf) | consultada | `candombe` |
 | [Pedro Rossi (taller, Scribd) — acentuación 6/8 y 3/4 en chacarera/zamba](https://es.scribd.com/document/639884653/Untitled) | consultada | `chacarera` |
 | [Percussive Arts Society — artículo sobre clave/cáscara](https://pas.org/?p=33292) | consultada | `salsa` |
@@ -115,7 +115,7 @@ Licencias: [Loyola IPBytes](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrighta
 | [Wikipedia — Música popular brasileira](https://en.wikipedia.org/wiki/M%C3%BAsica_popular_brasileira) | contexto | `mpb` |
 | [Wikipedia — One drop rhythm](https://en.wikipedia.org/wiki/One_drop_rhythm) | consultada | `roots_reggae`, `reggae_argentino` |
 | [Wikipedia — Pablo Lescano](https://wikipedia.com/wiki/Pablo_Lescano) | consultada | `cumbia_villera` |
-| [Wikipedia — Peruvian cumbia](https://en.wikipedia.org/wiki/Peruvian_cumbia) | consultada | `huayno`, `chicha` |
+| [Wikipedia — Peruvian cumbia](https://en.wikipedia.org/wiki/Peruvian_cumbia) | consultada | `huayno`, `chicha`, `cumbia_peruana` (preset `presets/genres/cumbia_peruana.json`) |
 | [Wikipedia — Ranchera](https://en.wikipedia.org/wiki/Ranchera) | contexto | `ranchera` |
 | [Wikipedia — Reggae genres](https://en.wikipedia.org/wiki/Reggae_genres) | consultada | `roots_reggae`, `reggae_rockers`, `reggae_steppers`, `dub`, `ska`, `rocksteady` |
 | [Wikipedia — Ritmo sustancia (RKT)](https://en.wikipedia.org/wiki/Ritmo_sustancia) | consultada | `rkt` |

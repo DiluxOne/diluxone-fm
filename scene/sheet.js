@@ -77,22 +77,24 @@
 
   // An artist's style (controller/artists.ts styleFor) narrows a role to its instruments the palette has, in the
   // style's order; with none of them, the whole palette. It never widens the palette.
-  function allowed(palette, role, style) {
-    const wanted = style && style.instruments && Array.isArray(style.instruments[role]) ? style.instruments[role] : [];
+  function allowed(palette, role, artist) {
+    const wanted = artist && artist.instruments && Array.isArray(artist.instruments[role]) ? artist.instruments[role] : [];
     const both = wanted.filter((name) => palette[role].includes(name));
     return both.length ? both : palette[role];
   }
 
-  // The nudge that keeps bpm + nudge inside the style's tempo (or moves it toward it, 4 at most).
-  function styleNudge(nudge, style, bpm) {
-    const range = style && Array.isArray(style.tempo) ? style.tempo : null;
+  // The nudge that keeps bpm + nudge inside a tempo range (an artist's, or a genre style's), or moves it toward it,
+  // 4 at most.
+  function styleNudge(nudge, bounds, bpm) {
+    const range = bounds && Array.isArray(bounds.tempo) ? bounds.tempo : null;
     if (!range || !Number.isFinite(bpm) || !(range[0] <= range[1])) return nudge;
     return clamp(clamp(nudge, range[0] - bpm, range[1] - bpm), -4, 4);
   }
 
-  // A sheet plays only over the music it was written for: a sheet never changes the genre or the vibe.
+  // A sheet plays only over the music it was written for: a sheet never changes the genre, its style or the vibe
+  // (no style is the genre's first: a cumbia sheet without one is clásica).
   function fits(sheet, music) {
-    return Boolean(sheet && music) && sheet.genre === music.genre && sheet.vibe === music.vibe;
+    return Boolean(sheet && music) && sheet.genre === music.genre && sheet.vibe === music.vibe && genres.playing(sheet.genre, sheet.style) === genres.playing(music.genre, music.style);
   }
 
   function targetBars(bpm, minutes) {
@@ -230,13 +232,16 @@
     return "Estelita en la orilla";
   }
 
-  // `context.style` (optional): an artist's style; its tempo and lead and comp instruments bound the sheet.
+  // `context.style` (optional): the genre's style ("villera"), whose preset gives the grooves, instruments, modes and
+  // tempo; an unknown one is the genre's. `context.artist` (optional): an artist's style; its tempo and lead and comp
+  // instruments bound the sheet.
   // `context.references` and `context.avoid` (optional, controller/composer.ts ratedInput): the best-rated sheets of
   // this genre and vibe to lean to (their key, mode and groove, more the lower the creativity), and the traits of the
   // worst-rated to stay away from (key and mode, progression, grooves). Without them, the same seed gives the same sheet.
   function generate(context) {
     const { genre, vibe, bpm, minutes } = context;
-    const preset = genres.get(genre);
+    const style = genres.styleOf(genre, context.style);
+    const preset = genres.get(genre, style);
     const settings = { creativity: 0.5, repetition: 0.5, complexity: 0.5, surprises: 0.4, ...(context.settings || {}) };
     const history = context.history || [];
     const rnd = seeded((context.seed || 1) * 7919 + catalog.GENRES.indexOf(genre) * 101 + catalog.VIBES.indexOf(vibe) * 13);
@@ -347,16 +352,18 @@
 
     const palette = preset.instruments;
     const pick = (list) => (rnd() < 0.45 + (1 - settings.creativity) * 0.35 ? list[0] : list[Math.floor(rnd() * list.length)]);
-    const tempo = styleNudge(clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4), context.style, bpm);
+    let tempo = styleNudge(clamp(Math.round((rnd() * 2 - 1) * 4 * settings.creativity), -4, 4), context.artist, bpm);
+    if (style) tempo = styleNudge(tempo, { tempo: preset.tempo.range }, bpm);
 
     return {
       title: makeTitle(vibe, rnd, history),
       genre,
+      ...(style && { style }),
       vibe,
       key,
       mode,
       tempo_nudge: tempo === 0 ? 0 : tempo,
-      instruments: { comp: pick(allowed(palette, "comp", context.style)), lead: pick(allowed(palette, "lead", context.style)), bass: pick(palette.bass) },
+      instruments: { comp: pick(allowed(palette, "comp", context.artist)), lead: pick(allowed(palette, "lead", context.artist)), bass: pick(palette.bass) },
       motif: makeMotif(preset, settings, rnd),
       sections,
       surprises,
@@ -379,8 +386,9 @@
 
   // Normalizes a sheet from the controller or from Claude; null when it cannot be played. Its instruments and
   // mode stay inside the genre's preset (another mode only with creativity above 0.7); a title that names a
-  // real artist is never played. With `context.style` and `context.bpm`, its lead and comp come from the style's
-  // instruments and bpm + tempo_nudge stays inside the style's tempo.
+  // real artist is never played. Its genre style is the context's, else its own, kept only if the genre has it.
+  // With `context.artist` and `context.bpm`, its lead and comp come from the artist style's instruments and
+  // bpm + tempo_nudge stays inside its tempo; with a genre style, inside the style's tempo too.
   function validate(raw, context) {
     if (!isObject(raw)) return null;
     if (!catalog.GENRES.includes(raw.genre) || !catalog.VIBES.includes(raw.vibe)) return null;
@@ -388,13 +396,14 @@
     if (!KEYS.includes(raw.key) || !Object.hasOwn(MODES, raw.mode)) return null;
     const genre = context && context.genre ? context.genre : raw.genre;
     const vibe = context && context.vibe ? context.vibe : raw.vibe;
-    const preset = genres.get(genre);
+    const style = genres.styleOf(genre, context && context.style ? context.style : raw.style);
+    const preset = genres.get(genre, style);
     const mode = preset.harmony.modes.includes(raw.mode) || (context && context.creativity > 0.7) ? raw.mode : preset.harmony.modes[0];
     const palette = preset.instruments;
     const ins = isObject(raw.instruments) ? raw.instruments : {};
-    const style = context && context.style;
+    const artist = context && context.artist;
     const role = (r) => {
-      const list = allowed(palette, r, style);
+      const list = allowed(palette, r, artist);
       return list.includes(ins[r]) ? ins[r] : list[0];
     };
 
@@ -426,11 +435,13 @@
       .filter((x) => isObject(x) && Number.isInteger(x.bar) && x.bar >= 0 && x.bar < total && SURPRISES.includes(x.kind))
       .slice(0, 6)
       .map((x) => ({ bar: x.bar, kind: x.kind }));
-    const nudge = styleNudge(Number.isInteger(raw.tempo_nudge) ? clamp(raw.tempo_nudge, -4, 4) : 0, style, context && context.bpm);
+    let nudge = styleNudge(Number.isInteger(raw.tempo_nudge) ? clamp(raw.tempo_nudge, -4, 4) : 0, artist, context && context.bpm);
+    if (style) nudge = styleNudge(nudge, { tempo: preset.tempo.range }, context && context.bpm);
 
     return {
       title: raw.title.trim().slice(0, 48),
       genre,
+      ...(style && { style }),
       vibe,
       key: raw.key,
       mode,

@@ -1,0 +1,317 @@
+{
+  "id": "cumbia_peruana",
+  "styleOf": "cumbia",
+  "style": "peruana",
+  "name": "cumbia peruana",
+  "research": "chicha",
+  "description": "La chicha: cumbia psicodélica peruana de los 60 y 70, guitarra eléctrica con reverb que canta melodías de huayno, órgano, timbales y güiro.",
+  "tempo": {
+    "range": [
+      86,
+      104
+    ],
+    "sweet": 92,
+    "real": "♩ = 86-104"
+  },
+  "grooves": [
+    {
+      "name": "chicha",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "timbaleta": "---x---x---x--x-",
+        "bongoHigh": "--o---o---o---o-"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "saltarina",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "bongoHigh": "--o---o---o---o-",
+        "tumba": "------oo------oo"
+      },
+      "bass": "R~~-5~~-R~~-5~a-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "amazónica",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--o---o---o---o-",
+        "timbaleta": "------------x-x-",
+        "bongoLow": "x-------x-------",
+        "bongoHigh": "--o---o---o-o-o-"
+      },
+      "bass": "R~~~--8-5~~~--3-",
+      "comp": "X~~~~~~~X~~~~~~~"
+    }
+  ],
+  "fills": {
+    "timbaleta": "--------xxx-x-x-",
+    "bongoHigh": "------------oooo",
+    "kick": "--------x-------"
+  },
+  "defining": [
+    "guiroLong",
+    "guiroShort"
+  ],
+  "instruments": {
+    "comp": [
+      "guitar",
+      "organ"
+    ],
+    "lead": [
+      "guitar",
+      "pluck"
+    ],
+    "bass": [
+      "punch",
+      "electric"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "minor",
+      "dorian"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "minor",
+        "dorian"
+      ],
+      "upbeat": [
+        "minor"
+      ],
+      "night": [
+        "minor",
+        "dorian"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "dorian"
+      ],
+      "upbeat": [
+        "dorian"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – VII – VI – V7",
+        "use": "andaluza, la más típica"
+      },
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "estrofa"
+      },
+      {
+        "roman": "i – III – VII – i",
+        "use": "huayno"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7"
+    ],
+    "generator": [
+      [
+        0,
+        6,
+        5,
+        4
+      ],
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        2,
+        6,
+        0
+      ],
+      [
+        0,
+        6,
+        0,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true
+    },
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Menor, con la cadencia andaluza y giros de huayno; la melodía es pentatónica sobre armonía de cumbia."
+  },
+  "melody": {
+    "range": "1.5 octavas (E4-A5)",
+    "cells": [
+      "x-x-x-x-x~~~----",
+      "x~x-x~x-x~~~x-x-",
+      "-x-x-x-xx~~~x~~~"
+    ],
+    "ornaments": [
+      "trémolo de guitarra",
+      "notas repetidas pentatónicas",
+      "glissando corto"
+    ],
+    "notes": "Melodías pentatónicas de huayno en la guitarra, frases que se repiten y terminan en la tónica.",
+    "eighths": 0.45
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "perc"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 88,
+      "changes": "Guitarra con mucha reverb, sin timbal.",
+      "mute": [
+        "timbaleta"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 100,
+      "changes": "Timbal, órgano al frente.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 90,
+      "changes": "Psicodelia: delay, trémolo y filtro, bongó más bajo.",
+      "mute": [
+        "bongoHigh"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia peruana",
+      "chicha",
+      "peruana",
+      "cumbia andina",
+      "cumbia amazónica",
+      "cumbia psicodélica"
+    ],
+    "en": [
+      "chicha",
+      "peruvian cumbia",
+      "psychedelic cumbia"
+    ],
+    "pt": [
+      "chicha"
+    ],
+    "artists": [
+      "Los Destellos",
+      "Juaneco y su Combo",
+      "Los Mirlos",
+      "Chacalón",
+      "Los Shapis",
+      "Los Hijos del Sol"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "high",
+  "confidenceNotes": "Rasgos verificados (Wikipedia Peruvian cumbia, MasterClass, NPR 2025).",
+  "sources": [
+    "wiki_peruvian_cumbia",
+    "masterclass_chicha",
+    "npr_chicha_2025"
+  ]
+}

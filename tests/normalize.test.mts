@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { normalizeToSchema, truncateWords } from "../controller/normalize.ts";
 import { apiSchema } from "../controller/api-brain.ts";
+import { understand } from "../controller/understand.ts";
 
 const root = path.join(import.meta.dirname, "..");
 const roundSchema = JSON.parse(fs.readFileSync(path.join(root, "schema/round.schema.json"), "utf8"));
@@ -83,4 +84,53 @@ test("apiSchema states the stripped limits in the descriptions", () => {
   assert.match(s.properties.groups.items.properties.request.description, /at most 60 characters/i);
   assert.match(s.properties.screen.description, /at most 60 characters/i);
   assert.match(s.properties.music.properties.bpm.description, /from 60 to 130/i);
+});
+
+// C1: a cumbia style is read after the genre, and a style word alone asks for cumbia too.
+test("cumbia styles: villera, pop, santafesina, peruana and colombiana read as genre cumbia with their style", () => {
+  const cases: [string, string][] = [
+    ["pongan cumbia villera", "villera"],
+    ["cumbia pop", "pop"],
+    ["santafesina", "santafesina"],
+    ["peruana", "peruana"],
+    ["colombiana", "colombiana"],
+    ["una cumbia romántica porfa", "pop"],
+    ["algo de cumbia santafesina de noche", "santafesina"],
+    ["chicha!", "peruana"],
+    ["cumbia de colombia", "colombiana"],
+    ["villerita", "villera"],
+  ];
+  for (const [text, style] of cases) {
+    const u = understand(text);
+    assert.equal(u.music?.genre, "cumbia", text);
+    assert.equal(u.music?.style, style, text);
+    assert.ok(u.hints.includes(`genre_style=${style}`), text);
+  }
+  // "pop" alone stays the genre pop, with no style; "de santa fe" alone is where they write from; "chica" is no "chicha"
+  assert.deepEqual(understand("pop").music, { genre: "pop" });
+  assert.equal(understand("saludos de santa fe").music, undefined);
+  assert.equal(understand("una chica rubia quiere jugar").music, undefined);
+  // a style word that also says where someone is from votes only alone or next to music words
+  for (const text of ["soy peruana", "hola, soy peruana, saludos!", "saludos, una colombiana más", "la santafesina de mi barrio", "saludos de una santafesina", "mi vieja es villera"]) {
+    assert.equal(understand(text).music, undefined, text);
+  }
+  assert.deepEqual(understand("pongan villera").music, { genre: "cumbia", style: "villera" });
+  assert.deepEqual(understand("algo de peruana porfa").music, { genre: "cumbia", style: "peruana" });
+  assert.deepEqual(understand("santafesina!!").music, { genre: "cumbia", style: "santafesina" });
+  assert.deepEqual(understand("hola! chicha porfa").music, { genre: "cumbia", style: "peruana" });
+  // an artist profile that clearly is one style lends it
+  assert.deepEqual(understand("una de damas gratis porfa").music, { genre: "cumbia", style: "villera" });
+  assert.equal(understand("algo tipo los palmeras").music?.style, "santafesina");
+  // a negated cumbia carries no style
+  assert.equal(understand("no pongan cumbia villera").music?.style, undefined);
+});
+
+// C2: a genre with styles and no style word plays its first style.
+test("a bare cumbia reads as style clasica", () => {
+  assert.deepEqual(understand("cumbia").music, { genre: "cumbia", style: "clasica" });
+  assert.deepEqual(understand("mandale cumbia papá").music, { genre: "cumbia", style: "clasica" });
+  assert.ok(understand("cumbia").hints.includes("genre_style=clasica"));
+  // an artist with no style is the genre's first style too; a genre with no styles carries none
+  assert.equal(understand("una de la gilda porfa").music?.style, "clasica");
+  assert.deepEqual(understand("pongan rock").music, { genre: "rock" });
 });

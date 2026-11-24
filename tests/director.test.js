@@ -101,6 +101,11 @@ test("rapid changes with a 40 s composer: the music never waits more than a bar"
   assert.ok(stale >= 3, "the stale compositions were dropped");
 });
 
+test("a new style of the same genre needs a bridge too (C4)", () => {
+  assert.equal(director.needsBridge({ genre: "cumbia", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 98 }), true);
+  assert.equal(director.needsBridge({ genre: "cumbia", style: "villera", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 99 }), false);
+});
+
 test("the ladder: replay at 2 s, the engine restarted 10 s later, the page reloaded 30 s after that", () => {
   const dog = director.watchdog();
   const quiet = { db: -90, running: true, muted: false };

@@ -462,7 +462,7 @@
 
   function sheetEngine(Tone, sheet, opts) {
     const { bus, reverbIn, delayIn, bank } = opts;
-    const preset = FM.genres.get(sheet.genre);
+    const preset = FM.genres.get(sheet.genre, sheet.style);
     const fx = preset.fx;
     const rnd = seeded(opts.seed);
     const transport = Tone.getTransport();
@@ -901,7 +901,7 @@
     function rampTempo() {
       if (!graph || !engine) return;
       // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
-      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0), music.vibe);
+      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0), engine.sheet.style, music.vibe);
       if (target === tempo) return;
       const now = graph.Tone.now();
       if (now < rampEnds) {

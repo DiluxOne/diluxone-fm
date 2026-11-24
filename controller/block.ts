@@ -6,7 +6,7 @@
 // The scene shows the count as it goes (a throttled `vote` message: counts and labels only, never authors).
 import catalog from "../scene/catalog.js";
 import genres from "../scene/genres.js";
-import { label, RESOLVED_FIELDS, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
+import { genreValue, label, RESOLVED_FIELDS, splitGenre, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
 import { voterKey } from "./chat.ts";
 import type { Music, Scene } from "./validation.ts";
 
@@ -20,12 +20,19 @@ const AUTHORS_KEPT = 3; // a few handles per value, for the reply only (never in
 
 const DIRECTIONS = ["up", "down"];
 const ALLOWED: Record<string, readonly string[]> = {
-  "music.genre": catalog.GENRES,
+  "music.genre": catalog.GENRES, // with its styles: "cumbia/villera" (allowed())
   "music.vibe": catalog.VIBES,
   "music.bpm": DIRECTIONS,
   "scene.waves": DIRECTIONS,
   "scene.estelita": catalog.ESTELITA,
 };
+
+// A genre with one of its styles counts as its own value under music.genre; an unknown style is not counted.
+function allowed(field: Field, value: string): boolean {
+  if (field !== "music.genre" || !value.includes("/")) return Boolean(ALLOWED[field]?.includes(value));
+  const { genre, style } = splitGenre(value);
+  return catalog.GENRES.includes(genre) && genreValue(genre, style) === value;
+}
 
 type Vote = { value: string; at: number; author: string; text: string; artist?: string };
 
@@ -41,7 +48,7 @@ export class BlockTally {
     let changed = false;
     const voter = voterKey(ask);
     for (const [field, value] of Object.entries(ask.values) as [Field, string][]) {
-      if (!ALLOWED[field]?.includes(value)) continue; // the time of day (always real) and anything unknown
+      if (!allowed(field, value)) continue; // the time of day (always real) and anything unknown
       const votes = this.#votes.get(field) || this.#votes.set(field, new Map()).get(field)!;
       const before = votes.get(voter);
       if (before?.value === value) continue;
@@ -106,7 +113,7 @@ export function musicVotes(t: BlockTally): Record<string, Record<string, number>
 // The values of a brain resolution the live count takes (never the time of day: it is always the real one).
 export function resolvedValues(r: Resolution): Partial<Record<Field, string>> {
   const out: Partial<Record<Field, string>> = {};
-  for (const [key, field] of RESOLVED_FIELDS) if (typeof r[key] === "string" && field !== "scene.time_of_day") out[field] = r[key] as string;
+  for (const [key, field] of RESOLVED_FIELDS) if (typeof r[key] === "string" && field !== "scene.time_of_day") out[field] = key === "genre" ? genreValue(r.genre!, r.style) : (r[key] as string);
   return out;
 }
 
@@ -154,7 +161,7 @@ export function passReply(o: Outcome, visits: { names: string[]; tier: string },
 
 // The screen line when a block's new music goes on air.
 export function blockScreen(music: Music): string {
-  const genre = valueLabel("music.genre", music.genre);
+  const genre = valueLabel("music.genre", genreValue(music.genre, music.style));
   return `Arranca un bloque de ${genre} ${label("music.vibe", music.vibe)}`.slice(0, SCREEN_LINE_MAX);
 }
 
@@ -169,12 +176,18 @@ const ON_AIR_ESTELITA: Record<string, string> = {
 };
 
 function valueLabel(field: Field, value: string): string {
-  if (field === "music.genre") return genres.get(value)?.name || value;
+  if (field === "music.genre") {
+    const { genre, style } = splitGenre(value);
+    return genres.get(genre, style)?.name || value;
+  }
   return label(field, value);
 }
 
 function onAir(field: Field, music: Music, scene: Scene): { value: string; label: string } {
-  if (field === "music.genre") return { value: music.genre, label: valueLabel(field, music.genre) };
+  if (field === "music.genre") {
+    const value = genreValue(music.genre, music.style);
+    return { value, label: valueLabel(field, value) };
+  }
   if (field === "music.vibe") return { value: music.vibe, label: label(field, music.vibe) };
   if (field === "music.bpm") return { value: String(music.bpm), label: `${music.bpm} bpm` };
   if (field === "scene.waves") return { value: String(scene.waves), label: `olas ${Math.round(scene.waves * 100)} %` };

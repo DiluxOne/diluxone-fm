@@ -171,6 +171,11 @@
           },
           "description": "ids de genres.json; el primero es el principal."
         },
+        "style": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "The style of its genre this profile clearly is (presets/genres/index.json styles, e.g. villera); left out when it is not one."
+        },
         "onAirDescriptor": {
           "type": "string",
           "description": "Cómo se nombra el estilo al aire (es rioplatense), sin el nombre del artista."

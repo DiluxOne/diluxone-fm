@@ -1604,28 +1604,24 @@
         "progressions": [
           {
             "roman": "i – iv – V7 – i",
-            "use": "la más típica en menor"
-          },
-          {
-            "roman": "I – IV – V7 – I",
-            "use": "mayor, alegre"
-          },
-          {
-            "roman": "i – VII – VI – V7",
-            "use": "cadencia andaluza, estribillos"
+            "use": "estrofa en menor"
           },
           {
             "roman": "i – VII – III – V7",
-            "use": "variante de puente"
+            "use": "pasa por la relativa mayor"
+          },
+          {
+            "roman": "I – IV – V7 – I",
+            "use": "mayor, romántica"
           }
         ],
         "extensions": [
           "tríadas",
           "V7",
-          "a lo sumo m7 en el i"
+          "terceras paralelas en el acordeón"
         ],
-        "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
-        "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
+        "harmonicRhythm": "1 acorde por compás de 4/4",
+        "notes": "Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde."
       },
       "comping": [
         {
@@ -1693,7 +1689,7 @@
             "bass",
             "lead"
           ],
-          "energy": 0.5
+          "energy": 0.55
         },
         {
           "section": "A",
@@ -1729,14 +1725,6 @@
           "energy": 0.7
         },
         {
-          "section": "break",
-          "bars": 4,
-          "layers": [
-            "perc"
-          ],
-          "energy": 0.5
-        },
-        {
           "section": "solo",
           "bars": 16,
           "layers": [
@@ -1759,28 +1747,6 @@
           "energy": 0.9
         },
         {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.8
-        },
-        {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.7
-        },
-        {
           "section": "outro",
           "bars": 8,
           "layers": [
@@ -1788,11 +1754,11 @@
             "bass",
             "lead"
           ],
-          "energy": 0.5
+          "energy": 0.55
         }
       ],
-      "arrangementBars": 116,
-      "durationMinutesAtSweet": 4.55,
+      "arrangementBars": 80,
+      "durationMinutesAtSweet": 3.14,
       "vibes": {
         "chill": {
           "bpm": 98,
@@ -1915,34 +1881,28 @@
       "harmony": {
         "modes": [
           "minor",
-          "major",
-          "harmonic_minor"
+          "major"
         ],
         "progressions": [
           {
             "roman": "i – iv – V7 – i",
-            "use": "la más típica en menor"
-          },
-          {
-            "roman": "I – IV – V7 – I",
-            "use": "mayor, alegre"
+            "use": "la base, casi siempre en menor"
           },
           {
             "roman": "i – VII – VI – V7",
-            "use": "cadencia andaluza, estribillos"
+            "use": "cadencia andaluza del estribillo"
           },
           {
-            "roman": "i – VII – III – V7",
-            "use": "variante de puente"
+            "roman": "i – iv",
+            "use": "vamp de dos acordes para el teclado"
           }
         ],
         "extensions": [
           "tríadas",
-          "V7",
-          "a lo sumo m7 en el i"
+          "V7"
         ],
-        "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
-        "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
+        "harmonicRhythm": "1 acorde cada 2 compases de 4/4; vamps de dos acordes",
+        "notes": "Menor, pocos acordes y sin extensiones: el color está en el sonido del teclado, no en la armonía."
       },
       "comping": [
         {
@@ -1997,35 +1957,12 @@
       "arrangement": [
         {
           "section": "intro",
-          "bars": 8,
+          "bars": 4,
           "layers": [
             "perc",
-            "bass",
             "lead"
           ],
-          "energy": 0.5
-        },
-        {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.65
-        },
-        {
-          "section": "B",
-          "bars": 8,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.8
+          "energy": 0.55
         },
         {
           "section": "A",
@@ -2039,20 +1976,42 @@
           "energy": 0.7
         },
         {
-          "section": "break",
-          "bars": 4,
+          "section": "B",
+          "bars": 8,
           "layers": [
-            "perc"
+            "perc",
+            "bass",
+            "comp",
+            "lead"
           ],
-          "energy": 0.5
+          "energy": 0.8
         },
         {
-          "section": "solo",
+          "section": "break",
+          "bars": 2,
+          "layers": [
+            "perc",
+            "bass"
+          ],
+          "energy": 0.6
+        },
+        {
+          "section": "A",
           "bars": 16,
           "layers": [
             "perc",
             "bass",
             "comp",
+            "lead"
+          ],
+          "energy": 0.75
+        },
+        {
+          "section": "solo",
+          "bars": 8,
+          "layers": [
+            "perc",
+            "bass",
             "lead"
           ],
           "energy": 0.85
@@ -2069,40 +2028,17 @@
           "energy": 0.9
         },
         {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.8
-        },
-        {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.7
-        },
-        {
           "section": "outro",
-          "bars": 8,
+          "bars": 4,
           "layers": [
             "perc",
-            "bass",
             "lead"
           ],
           "energy": 0.5
         }
       ],
-      "arrangementBars": 116,
-      "durationMinutesAtSweet": 4.83,
+      "arrangementBars": 66,
+      "durationMinutesAtSweet": 2.75,
       "vibes": {
         "chill": {
           "bpm": 92,
@@ -2245,7 +2181,7 @@
           },
           {
             "roman": "i – VI – III – VII",
-            "use": "menor pop"
+            "use": "menor pop, la romántica"
           }
         ],
         "extensions": [
@@ -2253,7 +2189,7 @@
           "sus2"
         ],
         "harmonicRhythm": "1 acorde por compás",
-        "notes": "Progresiones pop de 4 acordes."
+        "notes": "Progresiones pop de 4 acordes, mayores y luminosas; la romántica va a la menor relativa."
       },
       "comping": [
         {
@@ -2320,21 +2256,20 @@
           "bars": 8,
           "layers": [
             "perc",
-            "bass",
+            "comp",
             "lead"
           ],
           "energy": 0.5
         },
         {
           "section": "A",
-          "bars": 16,
+          "bars": 8,
           "layers": [
             "perc",
             "bass",
-            "comp",
-            "lead"
+            "comp"
           ],
-          "energy": 0.65
+          "energy": 0.55
         },
         {
           "section": "B",
@@ -2349,26 +2284,18 @@
         },
         {
           "section": "A",
-          "bars": 16,
+          "bars": 8,
           "layers": [
             "perc",
             "bass",
             "comp",
             "lead"
           ],
-          "energy": 0.7
+          "energy": 0.6
         },
         {
-          "section": "break",
-          "bars": 4,
-          "layers": [
-            "perc"
-          ],
-          "energy": 0.5
-        },
-        {
-          "section": "solo",
-          "bars": 16,
+          "section": "B",
+          "bars": 8,
           "layers": [
             "perc",
             "bass",
@@ -2378,6 +2305,15 @@
           "energy": 0.85
         },
         {
+          "section": "break",
+          "bars": 4,
+          "layers": [
+            "comp",
+            "lead"
+          ],
+          "energy": 0.45
+        },
+        {
           "section": "B",
           "bars": 8,
           "layers": [
@@ -2386,43 +2322,21 @@
             "comp",
             "lead"
           ],
-          "energy": 0.9
-        },
-        {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.8
-        },
-        {
-          "section": "A",
-          "bars": 16,
-          "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
-          ],
-          "energy": 0.7
+          "energy": 0.95
         },
         {
           "section": "outro",
           "bars": 8,
           "layers": [
             "perc",
-            "bass",
+            "comp",
             "lead"
           ],
           "energy": 0.5
         }
       ],
-      "arrangementBars": 116,
-      "durationMinutesAtSweet": 4.73,
+      "arrangementBars": 60,
+      "durationMinutesAtSweet": 2.45,
       "vibes": {
         "chill": {
           "bpm": 94,
@@ -10999,7 +10913,7 @@
         "progressions": [
           {
             "roman": "i – VII – VI – V7",
-            "use": "andaluza (muy típica)"
+            "use": "andaluza, la más típica"
           },
           {
             "roman": "i – iv – V7 – i",
@@ -11015,7 +10929,7 @@
           "V7"
         ],
         "harmonicRhythm": "1 acorde por compás",
-        "notes": "Melodía pentatónica de huayno sobre armonía de cumbia."
+        "notes": "Menor, con la cadencia andaluza y giros de huayno; la melodía es pentatónica sobre armonía de cumbia."
       },
       "comping": [
         {
@@ -11116,14 +11030,6 @@
           "energy": 0.7
         },
         {
-          "section": "break",
-          "bars": 4,
-          "layers": [
-            "perc"
-          ],
-          "energy": 0.5
-        },
-        {
           "section": "solo",
           "bars": 16,
           "layers": [
@@ -11135,15 +11041,12 @@
           "energy": 0.85
         },
         {
-          "section": "B",
-          "bars": 8,
+          "section": "break",
+          "bars": 4,
           "layers": [
-            "perc",
-            "bass",
-            "comp",
-            "lead"
+            "perc"
           ],
-          "energy": 0.9
+          "energy": 0.5
         },
         {
           "section": "A",
@@ -11167,8 +11070,8 @@
           "energy": 0.5
         }
       ],
-      "arrangementBars": 100,
-      "durationMinutesAtSweet": 4.35,
+      "arrangementBars": 92,
+      "durationMinutesAtSweet": 4.0,
       "vibes": {
         "chill": {
           "bpm": 88,
