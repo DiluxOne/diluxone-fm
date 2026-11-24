@@ -12,7 +12,7 @@
 # the live's key, only while fm-stream is stopped and only once bindings passed in the same run.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
-# FM_PROVISION_ROOT points it at another root, and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
+# FM_PROVISION_ROOT points it at another root, FM_DISPLAY_WAIT at another wait for the page (seconds), and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
 # (tests, from the environment only, never secrets.env); every command comes from PATH, but cmd.exe and powercfg.exe
 # fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
 # directories WSL appends to PATH.
@@ -137,15 +137,31 @@ radio_display() {
   printf '%s' "${display:-:99}"
 }
 
-# One frame of the display, as fm-stream grabs it (no pointer), through cropdetect: CROP is the last crop=W:H:X:Y it
-# found, GRAB_ERROR ffmpeg's last error line when the grab failed.
+# The last crop=W:H:X:Y one named cropdetect (cropdetect@<name>) printed in $2, negative values included.
+band_crop() {
+  grep -F "[cropdetect@$1 " <<<"$2" | grep -oE 'crop=-?[0-9]+:-?[0-9]+:-?[0-9]+:-?[0-9]+' | tail -n 1 | sed 's/^crop=//' || true
+}
+
+# One frame of the display, as fm-stream grabs it (no pointer), through cropdetect on two bands of it: the middle
+# third of the rows finds the left and right edges of the page, and the middle quarter of the columns its top and
+# bottom, so a browser bar across the top (not black) cannot hide the bars at the sides of a page it squeezed. CROP
+# is the page as W:H:X:Y, "black" when either band found nothing but black (no page at all), empty when cropdetect
+# printed nothing; GRAB_ERROR is ffmpeg's last line. skip=0: cropdetect skips 2 frames by default, and there is one.
 grab_crop() {
-  local out status=0
-  out="$(ffmpeg -hide_banner -nostdin -loglevel info -f x11grab -draw_mouse 0 -video_size 1280x720 -i "$1" -frames:v 1 \
-    -vf cropdetect=limit=8:round=2:reset=0 -f null - 2>&1)" || status=$?
-  CROP="$(grep -o 'crop=[0-9]*:[0-9]*:[0-9]*:[0-9]*' <<<"$out" | tail -n 1 || true)"
-  CROP="${CROP#crop=}"
+  local out status=0 cd=limit=8:round=2:reset=0:skip=0 across down
+  out="$(ffmpeg -hide_banner -nostdin -nostats -loglevel info -f x11grab -draw_mouse 0 -video_size 1280x720 -i "$1" \
+    -filter_complex "[0:v]split[a][b];[a]crop=1280:240:0:240,cropdetect@across=${cd}[across];[b]crop=320:720:480:0,cropdetect@down=${cd}[down]" \
+    -map "[across]" -frames:v 1 -f null - -map "[down]" -frames:v 1 -f null - 2>&1)" || status=$?
   GRAB_ERROR="$(tr -d '\r' <<<"$out" | grep -v '^$' | tail -n 1 || true)"
+  CROP=""
+  across="$(band_crop across "$out")"
+  down="$(band_crop down "$out")"
+  if [[ "$across" == -* || "$down" == -* ]]; then
+    CROP=black
+  elif [[ "$across" =~ ^([0-9]+):[0-9]+:([0-9]+):[0-9]+$ ]]; then
+    local w="${BASH_REMATCH[1]}" x="${BASH_REMATCH[2]}"
+    if [[ "$down" =~ ^[0-9]+:([0-9]+):[0-9]+:([0-9]+)$ ]]; then CROP="$w:${BASH_REMATCH[1]}:$x:${BASH_REMATCH[2]}"; fi
+  fi
   return "$status"
 }
 
@@ -153,9 +169,10 @@ grab_crop() {
 # is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
 # up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
 check_display() {
-  local display until grabbed w h x y bars=()
+  local display until grabbed w h x y bars=() wait="${FM_DISPLAY_WAIT:-20}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=20
   display="$(radio_display)"
-  until=$(($(now_ms) + ${FM_DISPLAY_WAIT:-20} * 1000))
+  until=$(($(now_ms) + wait * 1000))
   while true; do
     grabbed=0
     grab_crop "$display" && grabbed=1
@@ -168,19 +185,19 @@ check_display() {
   done
   if [[ "$grabbed" == 0 ]]; then
     bad "display: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
-    return
+  elif [[ "$CROP" == black ]]; then
+    bad "display: the frame of $display is black: no page on it (is fm-browser up?)"
+  elif [[ "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
+    w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
+    ((x > 0)) && bars+=(left)
+    ((x + w < 1280)) && bars+=(right)
+    ((y > 0)) && bars+=(top)
+    ((y + h < 720)) && bars+=(bottom)
+    local IFS=/
+    bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
+  else
+    bad "display: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
   fi
-  if [[ ! "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
-    bad "display: could not grab $display with ffmpeg: cropdetect found no crop in the frame"
-    return
-  fi
-  w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
-  ((x > 0)) && bars+=(left)
-  ((x + w < 1280)) && bars+=(right)
-  ((y > 0)) && bars+=(top)
-  ((y + h < 720)) && bars+=(bottom)
-  local IFS=/
-  bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
 }
 
 # --- the home target (WSL2 on Windows) ------------------------------------------------------------------------

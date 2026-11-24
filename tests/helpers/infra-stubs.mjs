@@ -50,7 +50,7 @@ const fresh = () => ({
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
-  ffmpeg: { speed: "1.00", connect: true, crop: "1280:720:0:0" }, // the speed ffmpeg keeps on the line, whether it reaches the ingest, and the crop=W:H:X:Y cropdetect finds in an x11grab frame (null: the grab fails)
+  ffmpeg: { speed: "1.00", connect: true, crop: "1280:720:0:0" }, // the speed ffmpeg keeps on the line, whether it reaches the ingest, and the page in an x11grab frame as W:H:X:Y ("black": no page; null: the grab fails)
   powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
@@ -366,7 +366,9 @@ function stub(name, args) {
       return 0;
     }
     case "ffmpeg": {
-      // One frame of the display through cropdetect: its line on stderr, as ffmpeg prints it at -loglevel info.
+      // One frame of the display through a cropdetect on each band the filter graph crops (crop=W:H:X:Y,cropdetect@name):
+      // the page (state().ffmpeg.crop, W:H:X:Y of the frame) as that band sees it, on stderr as ffmpeg prints it at
+      // -loglevel info; a band with no page in it, or crop "black", prints cropdetect's negative crop for nothing found.
       if (args.includes("x11grab")) {
         const display = args[args.indexOf("-i") + 1];
         const crop = s.ffmpeg.crop === undefined ? "1280:720:0:0" : s.ffmpeg.crop;
@@ -374,8 +376,16 @@ function stub(name, args) {
           process.stderr.write(`[x11grab @ 0x5581] Cannot open display ${display}, error 1.\n[in#0 @ 0x5580] Error opening input: Input/output error\n`);
           return 1;
         }
-        const [w, h, x, y] = crop.split(":").map(Number);
-        process.stderr.write(`[Parsed_cropdetect_0 @ 0x5582] x1:${x} x2:${x + w - 1} y1:${y} y2:${y + h - 1} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:0.031373 crop=${crop}\n`);
+        const [pw, ph, px, py] = crop === "black" ? [0, 0, 0, 0] : crop.split(":").map(Number);
+        const graph = args[args.indexOf("-filter_complex") + 1] || "";
+        for (const m of graph.matchAll(/crop=(\d+):(\d+):(\d+):(\d+),cropdetect@(\w+)=/g)) {
+          const [bw, bh, bx, by] = m.slice(1, 5).map(Number);
+          const x1 = Math.max(px, bx) - bx, x2 = Math.min(px + pw, bx + bw) - bx - 1;
+          const y1 = Math.max(py, by) - by, y2 = Math.min(py + ph, by + bh) - by - 1;
+          const found = x2 >= x1 && y2 >= y1;
+          const [w, h, x, y] = found ? [x2 - x1 + 1, y2 - y1 + 1, x1, y1] : [2 - bw, 2 - bh, bw, bh];
+          process.stderr.write(`[cropdetect@${m[5]} @ 0x5582] x1:${x1} x2:${x2} y1:${y1} y2:${y2} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:8.000000 crop=${w}:${h}:${x}:${y}\n`);
+        }
         return 0;
       }
       const url = args[args.length - 1];

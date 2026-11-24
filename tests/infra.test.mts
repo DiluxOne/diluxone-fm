@@ -369,9 +369,10 @@ test("fm-browser shows the page alone over the whole display, with no info bar o
   for (const flag of [
     "--kiosk",
     "--start-fullscreen",
-    // Without a window manager a window of exactly the screen's size comes out 1279x719: one more pixel covers it.
-    "--window-size=1281,721",
-    "--window-position=0,0",
+    // Without a window manager a window of exactly the screen's size comes out 1279x719; 1280x722 one row up draws
+    // the centred 16:9 scene at scale 1 on rows 0 to 719.
+    "--window-size=1280,722",
+    "--window-position=0,-1",
     "--force-device-scale-factor=1",
     // The "Chrome for Testing ... is only for automated testing" bar.
     "--disable-infobars",
@@ -416,7 +417,7 @@ test("fm-browser starts every time on a fresh profile, with no first-run or rest
   const grab = calls.findIndex((c) => c.startsWith("ffmpeg ") && c.includes(" x11grab "));
   const ports = calls.findIndex((c) => c.startsWith("ss "));
   assert.ok(lastRestart >= 0 && grab > lastRestart && ports > grab, calls.join("\n"));
-  assert.match(calls[grab], / -draw_mouse 0 .* -i :99 -frames:v 1 /);
+  assert.match(calls[grab], / -draw_mouse 0 -video_size 1280x720 -i :99 /);
 });
 
 test("verify.sh display passes when the page fills 1280x720, and fails naming the black bars or the grab (#336, C3)", (t) => {
@@ -425,7 +426,13 @@ test("verify.sh display passes when the page fills 1280x720, and fails naming th
   const good = verify();
   assert.equal(good.status, 0, good.stdout + good.stderr);
   assert.match(good.stdout, /^ok: display: the page fills 1280x720$/m);
-  assert.match(s.calls().find((c) => c.includes(" x11grab "))!, / -f x11grab -draw_mouse 0 -video_size 1280x720 -i :99 -frames:v 1 -vf cropdetect=limit=8:round=2:reset=0 -f null -$/);
+  // One frame (one per band), without the pointer, through cropdetect on a band across the middle rows and one down
+  // the middle columns, with a low limit (the letterbox is pure black, the night sky is not) and no frame skipped.
+  const call = s.calls().find((c) => c.includes(" x11grab "))!;
+  assert.match(call, / -f x11grab -draw_mouse 0 -video_size 1280x720 -i :99 /);
+  assert.match(call, /crop=1280:240:0:240,cropdetect@across=limit=8:round=2:reset=0:skip=0\[across\]/);
+  assert.match(call, /crop=320:720:480:0,cropdetect@down=limit=8:round=2:reset=0:skip=0\[down\]/);
+  assert.equal(call.match(/ -frames:v 1 /g)?.length, 2);
 
   // Letterboxed in the middle: bars on every side, named.
   s.setState((st: any) => (st.ffmpeg.crop = "1088:612:96:54"));
@@ -438,6 +445,17 @@ test("verify.sh display passes when the page fills 1280x720, and fails naming th
   assert.match(verify().stdout, /^FAIL: display: the page fills only 1160x654 at 60,66 of 1280x720 \(black bars: left\/right\/top\)$/m);
   s.setState((st: any) => (st.ffmpeg.crop = "1278:718:0:0"));
   assert.match(verify().stdout, /\(black bars: right\/bottom\)$/m);
+  // A browser bar across the top is not black, so a box around the whole frame would take it for the page: the
+  // bands still see the bars at the sides of the page it squeezed.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  s.reset();
+  verify();
+  assert.ok(s.calls().some((c) => c.includes("split[a][b]")), "two bands of the same frame");
+  // Nothing but black: no page at all, never a full crop.
+  s.setState((st: any) => (st.ffmpeg.crop = "black"));
+  const black = verify();
+  assert.equal(black.status, 1);
+  assert.match(black.stdout, /^FAIL: display: the frame of :99 is black: no page on it/m);
 
   // ffmpeg cannot grab: a FAIL naming the display and ffmpeg's error, never "ok".
   s.setState((st: any) => (st.ffmpeg.crop = null));
