@@ -277,32 +277,25 @@ test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
   }
 });
 
-// A clock that runs with real time from `start`.
-function clockFrom(start: string) {
-  const began = Date.now();
-  return () => Date.parse(start) + Date.now() - began;
-}
-
 test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
+  t.after(() => fake.close());
   const cacheFile = tempCache(t);
-  const now = clockFrom("2026-10-25T06:59:59.000Z");
+  const clock = manualClock("2026-10-25T06:59:59.000Z");
   const midnight = Date.parse("2026-10-25T07:00:00.000Z");
-  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(now()).toISOString(), quota: { day: "2026-10-24", used: 10_000, replies: 12, exhaustedUntil: midnight } }));
-  const chat = chatFor(fake, { now, cacheFile, resetMarginMs: 0 });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(clock.now()).toISOString(), quota: { day: "2026-10-24", used: 10_000, replies: 12, exhaustedUntil: midnight } }));
+  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, resetMarginMs: 0 });
+  t.after(() => chat.stop());
   chat.start(() => {});
   assert.equal(chat.status().state, "quota-exhausted");
   assert.equal(chat.status().quota.used, 10_000);
   assert.equal(chat.status().nextPollAt, midnight);
+  assert.equal(clock.held(), 1, "the back-off waits on the test's clock, not on a real timer");
   await new Promise((r) => setTimeout(r, 200));
   const calls = fake.stats().calls;
   assert.equal(calls.token + calls.broadcasts + calls.stream + calls.list, 0, "no call while the quota is out");
-  await settle(() => chat.status().state === "live", 5000);
-  assert.equal(chat.status().state, "live");
+  clock.advance(1000); // midnight in Los Angeles
+  await until(() => chat.status().state === "live", 5000, "live after midnight");
   assert.equal(chat.status().quota.day, "2026-10-25");
   assert.equal(fake.stats().calls.broadcasts, 0, "the saved chat id is reused");
 });
