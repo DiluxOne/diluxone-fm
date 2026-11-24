@@ -217,9 +217,11 @@ test("no person stops under the umbrella, and nobody walks through its pole", ()
 
 // #117: on a full beach walkers met head-on, or held by the umbrella, froze for minutes. Whoever wants to walk
 // (people and loose dogs whose intended speed is above 0) gets past, takes a detour or turns back: still for 10 s
-// at most (turning on the spot is not standing still).
+// at most (turning on the spot is not standing still). Sixteen seeds, so a rarer jam cannot hide: a friend's
+// owner whose leashed dog is held behind them, or who is held under the umbrella's canopy (seeds 2, 6 and 14),
+// steps aside or walks on within seconds (#309).
 test("a full beach never jams: no walker stays still for more than 10 s", () => {
-  for (let seed = 1; seed <= 5; seed++) {
+  for (let seed = 1; seed <= 16; seed++) {
     const FM = load(["estelita.js", "human.js", "life.js"]);
     FM.beach.UMBRELLA = [1080, 548];
     const life = FM.life.create({ random: seeded(seed) });

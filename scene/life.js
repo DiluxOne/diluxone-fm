@@ -62,6 +62,9 @@
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
+  // A walker held back by their own dog on the leash (it is behind them, the rope taut, and it does not catch up)
+  // counts as held even turned up the beach, and gives up after PINNED_GIVE_UP_MS.
+  const PINNED_GIVE_UP_MS = 4000;
   // The swash reaching a walker's feet (#310): more than STEP_UP_M seaward of the row they must keep, they walk
   // up the beach, turned STEP_UP_RAD off the shore line toward the camera, at a walk up to a quick step.
   const STEP_UP_M = 0.25;
@@ -393,11 +396,12 @@
       let heldBy = null;
       let what = null;
       // Held too long and unable to turn back (a visit on its way), it squeezes past whoever is in the way: they
-      // step aside (separate). Only the umbrella and the piles still stop it. A dog on the leash squeezes with
-      // its person.
+      // step aside (separate). Only the umbrella and the piles still stop it, but under the canopy it walks on past
+      // the pole too (separate steps it round it). A dog on the leash squeezes with its person.
       const lead = e.leashed && e.owner ? e.owner : e;
       const squeeze = !lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead);
-      const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
+      const pastPole = squeeze && underShade(lead);
+      const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && (!o.static || pastPole)));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
       for (const o of bodies) {
@@ -444,7 +448,7 @@
       const facing = Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) > 0.95;
       const last = e.lastGround;
       e.lastGround = { X: me.X, Z: me.Z, t };
-      const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
+      const stalled = (facing || pinned(e)) && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
       if (k >= HELD && !stalled) {
         e.blockedSince = null;
         return false;
@@ -468,7 +472,21 @@
       return false;
     }
 
+    // Held back by their own dog on the leash this frame (pinnedBy, kept in updatePerson).
+    function pinned(e) {
+      return e.pinnedSince !== null && e.pinnedSince !== undefined;
+    }
+
+    // Held back by their dog: it is behind them, the leash at the length where leashed() stops them.
+    function pinnedBy(p, d) {
+      if (!d) return false;
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      return (b.X - a.X) * p.dir < 0 && ropeOf(p, d) > LEASH_M - 0.35;
+    }
+
     function giveUpAfter(e) {
+      if (pinned(e)) return PINNED_GIVE_UP_MS;
       return underShade(e) ? SHADE_GIVE_UP_MS : GIVE_UP_MS;
     }
 
@@ -887,6 +905,8 @@
       if (p.sitUntil && !seated && !p.chair) p.sitAt = null;
 
       p.want = speed; // a walker while above 0
+      if (!(speed > 0 && pinnedBy(p, dogOf(p)))) p.pinnedSince = null;
+      else if (p.pinnedSince === null || p.pinnedSince === undefined) p.pinnedSince = t;
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
       let k = 1;
       if (speed > 0) {
