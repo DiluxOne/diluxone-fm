@@ -86,9 +86,9 @@ test("a new genre or vibe starts at its typical bpm; the same one stays inside i
   if (reggae.ok) assert.deepEqual(reggae.decision.music, { genre: "reggae", vibe: "upbeat", bpm: 78 });
   const top = validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 102 } }, { ...context, music: { genre: "cumbia", vibe: "upbeat", bpm: 100 } });
   if (top.ok) assert.equal(top.decision.music.bpm, 102);
-  const over = validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 108 } }, { ...context, music: { genre: "cumbia", vibe: "upbeat", bpm: 102 } });
+  const over = validateDecision({ ...decision(), music: { genre: "cumbia", vibe: "upbeat", bpm: 120 } }, { ...context, music: { genre: "cumbia", vibe: "upbeat", bpm: 114 } });
   assert.ok(over.ok);
-  if (over.ok) assert.equal(over.decision.music.bpm, 104);
+  if (over.ok) assert.equal(over.decision.music.bpm, 115);
 });
 
 test("a real artist never goes on screen or in a title; the chat reply may answer the request", () => {

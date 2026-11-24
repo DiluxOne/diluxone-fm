@@ -42,7 +42,7 @@
   "engineConstraints": {
     "bpm": [
       60,
-      110
+      130
     ],
     "currentGenres": [
       "lofi",
@@ -1192,6 +1192,10 @@
     "lanacion_cumbia_pop": {
       "title": "La Nación — Explota la cumbia pop, cover, cheta",
       "url": "https://www.lanacion.com.ar/espectaculos/explota-la-cumbia-pop-cover-cheta-nid1829470"
+    },
+    "dilux_issue_349": {
+      "title": "DiluxOne FM — issue #349: la cumbia bailable argentina va a ♩ 95-115 (escucha al aire del responsable de la radio, 2026-11)",
+      "url": "https://github.com/DiluxOne/diluxone-fm/issues/349"
     }
   },
   "genres": [
@@ -1213,11 +1217,11 @@
       },
       "tempo": {
         "range": [
-          88,
-          104
+          95,
+          115
         ],
-        "sweet": 94,
-        "real": "♩ = 88-104"
+        "sweet": 104,
+        "real": "♩ = 95-115 (bailanta; la tranqui de la arena, 88-94)"
       },
       "swing": {
         "type": "straight",
@@ -1521,7 +1525,8 @@
         "jamzone_cumbia",
         "wiki_argentine_cumbia",
         "wiki_guiro",
-        "npr_cumbia_modern"
+        "npr_cumbia_modern",
+        "dilux_issue_349"
       ],
       "engine": {
         "mapsTo": "cumbia",
@@ -2504,11 +2509,11 @@
       },
       "tempo": {
         "range": [
-          100,
-          110
+          105,
+          130
         ],
-        "sweet": 106,
-        "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+        "sweet": 116,
+        "real": "♩ = 105-130"
       },
       "swing": {
         "type": "straight",

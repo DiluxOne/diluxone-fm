@@ -1006,11 +1006,11 @@
         },
         "tempo": {
           "range": [
-            82,
-            104
+            95,
+            115
           ],
-          "sweet": 94,
-          "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+          "sweet": 104,
+          "real": "♩ = 95-115 (la cumbia de bailanta; la tranqui de la arena baja a 88-94)"
         },
         "swing": {
           "type": "straight",
@@ -1477,7 +1477,11 @@
         "surprises": [],
         "vibes": {
           "chill": {
-            "bpm": 88,
+            "bpm": 90,
+            "tempo": [
+              88,
+              94
+            ],
             "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
             "mute": [
               "cowbellMuted"
@@ -1485,13 +1489,13 @@
             "add": []
           },
           "upbeat": {
-            "bpm": 98,
+            "bpm": 106,
             "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
             "mute": [],
             "add": []
           },
           "night": {
-            "bpm": 90,
+            "bpm": 98,
             "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
             "mute": [
               "cowbellMuted"
@@ -4068,11 +4072,11 @@
         },
         "tempo": {
           "range": [
-            100,
-            110
+            105,
+            130
           ],
-          "sweet": 106,
-          "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+          "sweet": 116,
+          "real": "♩ = 105-130"
         },
         "swing": {
           "type": "straight",
@@ -4512,7 +4516,7 @@
         "surprises": [],
         "vibes": {
           "chill": {
-            "bpm": 102,
+            "bpm": 108,
             "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
             "mute": [
               "timbaleta",
@@ -4522,13 +4526,13 @@
             "add": []
           },
           "upbeat": {
-            "bpm": 110,
+            "bpm": 122,
             "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
             "mute": [],
             "add": []
           },
           "night": {
-            "bpm": 104,
+            "bpm": 112,
             "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
             "mute": [
               "cowbell"

@@ -80,7 +80,9 @@ test("every preset is playable: lines, instruments, modes and tempo", () => {
     for (const vibe of catalog.VIBES) {
       for (const mode of [...p.harmony.byVibe[vibe], ...p.harmony.colors[vibe]]) assert.ok(p.harmony.modes.includes(mode), `${id} ${vibe} ${mode}`);
       const bpm = p.vibes[vibe].bpm;
-      assert.ok(bpm >= p.tempo.range[0] && bpm <= p.tempo.range[1], `${id} ${vibe} at ${bpm}`);
+      const [low, high] = genres.rangeOf(id, vibe); // the vibe's own tempo, else the genre's
+      assert.ok(bpm >= low && bpm <= high, `${id} ${vibe} at ${bpm}`);
+      if (p.vibes[vibe].tempo) assert.ok(low >= 60 && high <= catalog.BPM_MAX && low <= high, `${id} ${vibe} tempo`);
     }
     assert.ok(p.tempo.sweet >= p.tempo.range[0] && p.tempo.sweet <= p.tempo.range[1], id);
   }
@@ -202,4 +204,34 @@ test("folklore: 6/8 + 3/4 on the triplet grid, counted in dotted quarters, nothi
     assert.ok(p.instruments.lead.includes("violin") || p.instruments.lead.includes("flute"));
     assert.ok(p.grooves.some((g) => "bomboParche" in g.percussion));
   }
+});
+
+test("cumbia's tempo lies inside the range the research documents for Argentine cumbia, about 95-115 (C5)", () => {
+  const research = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "docs", "music", "research", "genres.json"), "utf8"));
+  const bible = research.genres.find((g) => g.id === "cumbia_argentina");
+  const [low, high] = bible.tempo.range;
+  assert.ok(Math.abs(low - 95) <= 3 && Math.abs(high - 115) <= 3, `the research says ${low}-${high}`);
+  assert.ok(bible.sources.some((id) => research.sources[id]), "with its source");
+  const cumbia = genres.get("cumbia");
+  assert.equal(cumbia.research, "cumbia_argentina");
+  assert.ok(cumbia.tempo.range[0] >= low && cumbia.tempo.range[1] <= high, `cumbia ${cumbia.tempo.range}`);
+  assert.ok(cumbia.tempo.sweet >= cumbia.tempo.range[0] && cumbia.tempo.sweet <= cumbia.tempo.range[1]);
+  // Cuarteto goes up to its real tempo too, and the global cap lets both through.
+  assert.deepEqual(genres.get("cuarteto").tempo.range, [105, 130]);
+  assert.equal(catalog.BPM_MAX, 130);
+  assert.equal(roundSchema.properties.music.properties.bpm.maximum, 130);
+});
+
+test("a vibe's own tempo: cumbia tranqui stays at 88-94 while the genre dances at 95-115", () => {
+  const chill = genres.get("cumbia").vibes.chill;
+  assert.deepEqual(chill.tempo, [88, 94]);
+  assert.ok(chill.bpm >= 88 && chill.bpm <= 94);
+  assert.equal(genres.clampBpm("cumbia", 120), 115);
+  assert.equal(genres.clampBpm("cumbia", 90), 95);
+  assert.equal(genres.clampBpm("cumbia", 120, "chill"), 94);
+  assert.equal(genres.clampBpm("cumbia", 80, "chill"), 88);
+  assert.equal(genres.clampBpm("cumbia", 100, "upbeat"), 100, "a vibe without its own tempo uses the genre's");
+  assert.equal(genres.settle({ genre: "cumbia", vibe: "chill", bpm: 110 }, { genre: "cumbia", vibe: "chill", bpm: 92 }).bpm, 94);
+  assert.equal(genres.settle({ genre: "cumbia", vibe: "upbeat", bpm: 110 }, { genre: "cumbia", vibe: "upbeat", bpm: 104 }).bpm, 110);
+  assert.equal(genres.settle({ genre: "cumbia", vibe: "chill", bpm: 110 }, null).bpm, chill.bpm);
 });

@@ -18,11 +18,11 @@
   },
   "tempo": {
     "range": [
-      100,
-      110
+      105,
+      130
     ],
-    "sweet": 106,
-    "real": "♩ = 105-130 (el arriba real pide double_time o tope 110)"
+    "sweet": 116,
+    "real": "♩ = 105-130"
   },
   "swing": {
     "type": "straight",
@@ -397,7 +397,7 @@
   "surprises": [],
   "vibes": {
     "chill": {
-      "bpm": 102,
+      "bpm": 108,
       "changes": "Cuarteto característico: piano tunga, acordeón y bajo; percusión mínima.",
       "mute": [
         "timbaleta",
@@ -407,13 +407,13 @@
       "add": []
     },
     "upbeat": {
-      "bpm": 110,
+      "bpm": 122,
       "changes": "Cuartetazo: metales en cada estribillo, timbaleta, cencerro y un tono arriba al final.",
       "mute": [],
       "add": []
     },
     "night": {
-      "bpm": 104,
+      "bpm": 112,
       "changes": "Menor, piano con reverb, menos metales, acordeón con eco.",
       "mute": [
         "cowbell"

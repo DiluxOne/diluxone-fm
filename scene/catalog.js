@@ -17,7 +17,7 @@
     GENRE_MOODS: Object.fromEntries(genres.ORDER.map((id) => [id, genres.get(id).mood])),
     VIBE_LABELS: { chill: "tranqui", upbeat: "arriba", night: "de noche" },
     BPM_MIN: 60,
-    BPM_MAX: 110,
+    BPM_MAX: 130,
     SCREEN_MAX: 60,
     TITLE_MAX: 48,
   };

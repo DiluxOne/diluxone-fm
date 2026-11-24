@@ -833,7 +833,7 @@
     function rampTempo() {
       if (!graph || !engine) return;
       // Each genre has its tempo range (reggae 64–80, house up to 110): the audience's bpm moves inside it.
-      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0));
+      const target = FM.genres.clampBpm(engine.sheet.genre, music.bpm + (engine.sheet.tempo_nudge || 0), music.vibe);
       if (target === tempo) return;
       const now = graph.Tone.now();
       if (now < rampEnds) {

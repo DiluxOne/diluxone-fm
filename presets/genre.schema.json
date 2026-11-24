@@ -75,7 +75,7 @@
           "items": {
             "type": "integer",
             "minimum": 60,
-            "maximum": 110
+            "maximum": 130
           },
           "minItems": 2,
           "maxItems": 2,
@@ -84,7 +84,7 @@
         "sweet": {
           "type": "integer",
           "minimum": 60,
-          "maximum": 110
+          "maximum": 130
         },
         "real": {
           "type": "string"
@@ -783,7 +783,14 @@
         "bpm": {
           "type": "integer",
           "minimum": 60,
-          "maximum": 110
+          "maximum": 130
+        },
+        "tempo": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 60, "maximum": 130 },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "This vibe's own engine bpm range, in place of the genre's (cumbia tranqui stays at 88-94 while the genre dances at 95-115)."
         },
         "changes": {
           "type": "string"

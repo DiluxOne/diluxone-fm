@@ -139,7 +139,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     async compose(asked, titleHint, options) {
       const settings = deps.settings();
       const style = options?.style ? styleFor(options.style, asked.genre) : null;
-      const bpm = genres.clampBpm(asked.genre, asked.bpm); // reggae never at 94
+      const bpm = genres.clampBpm(asked.genre, asked.bpm, asked.vibe); // reggae never at 94
       const context = { ...asked, bpm: style ? Math.max(style.tempo[0], Math.min(style.tempo[1], bpm)) : bpm };
       // What the sheet must keep, whoever writes it: the style's tempo and its lead and comp instruments.
       const kept: SheetStyle | null = style && { tempo: style.tempo, instruments: style.instruments };

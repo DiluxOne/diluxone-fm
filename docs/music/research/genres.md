@@ -8,11 +8,11 @@ Generado el 2026-10-25 · 63 presets · versión 1.0.0.
 
 | # | Preset | id | Región | Compás | BPM motor (punto dulce) | Playa (0-5) | Confianza | 1er set |
 |---|---|---|---|---|---|---|---|---|
-| 1 | [Cumbia argentina](#cumbia-argentina) | `cumbia_argentina` | Argentina (AMBA, Litoral, NOA) | 2/4 (escrito también en 4/4) | 88-104 (94) | 4 | alta | sí |
+| 1 | [Cumbia argentina](#cumbia-argentina) | `cumbia_argentina` | Argentina (AMBA, Litoral, NOA) | 2/4 (escrito también en 4/4) | 95-115 (104) | 4 | alta | sí |
 | 2 | [Cumbia santafesina](#cumbia-santafesina) | `cumbia_santafesina` | Santa Fe, Argentina | 2/4 (escrito también en 4/4) | 96-110 (102) | 4 | media |  |
 | 3 | [Cumbia villera](#cumbia-villera) | `cumbia_villera` | Conurbano bonaerense, Argentina | 2/4 (escrito también en 4/4) | 92-104 (96) | 2 | media |  |
 | 4 | [Cumbia pop](#cumbia-pop) | `cumbia_pop` | Argentina y Uruguay (2010s-2020s) | 2/4 (escrito también en 4/4) | 92-106 (98) | 3 | media |  |
-| 5 | [Cuarteto cordobés](#cuarteto) | `cuarteto` | Córdoba, Argentina | 2/4 | 100-110 (106) | 2 | media |  |
+| 5 | [Cuarteto cordobés](#cuarteto) | `cuarteto` | Córdoba, Argentina | 2/4 | 105-130 (116) | 2 | media |  |
 | 6 | [Chacarera](#chacarera) | `chacarera` | Santiago del Estero y NOA, Argentina | 6/8 + 3/4 (sesquiáltera) | 92-110 (100) | 3 | media | sí |
 | 7 | [Zamba](#zamba) | `zamba` | NOA (Salta, Tucumán), Argentina | 6/8 + 3/4 (sesquiáltera) | 60-76 (64) | 5 | media | sí |
 | 8 | [Chamamé](#chamame) | `chamame` | Corrientes y Litoral, Argentina (y Paraguay/sur de Brasil) | 6/8 con 3/4 (birritmia) | 76-100 (84) | 4 | media | sí |
@@ -214,7 +214,7 @@ Chequeo de idiomaticidad de lo que ya suena hoy. Resumen: **lofi, cumbia, electr
 La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.
 
 - **Compás:** 2/4 (escrito también en 4/4) · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
-- **Tempo motor:** 88-104, punto dulce **94** · real: ♩ = 88-104.
+- **Tempo motor:** 95-115, punto dulce **104** · real: ♩ = 95-115 (bailanta; la tranqui de la arena, 88-94, con el tempo propio de la vibra `chill`). Fuente: la escucha al aire de la issue #349 (`dilux_issue_349`); falta una transcripción publicada que lo confirme.
 - **Feel:** straight — Recto. El güiro va levemente adelantado en la 'a' (empuja).
 
 **Percusión** (definitorios: `guiroLong`, `guiroShort`)
@@ -556,7 +556,7 @@ célula 3  -x-x -x~~ -x-x -x~~
 El 'tunga-tunga': piano que hace de base percusiva (bajo en el tiempo, acorde en el contratiempo), herencia de pasodoble y tarantela; luego sumó percusión caribeña y metales. Patrimonio inmaterial UNESCO (2025).
 
 - **Compás:** 2/4 · 16 pasos por compás del motor (16n), el bpm cuenta la negra.
-- **Tempo motor:** 100-110, punto dulce **106** · real: ♩ = 105-130 (el arriba real pide double_time o tope 110).
+- **Tempo motor:** 105-130, punto dulce **116** · real: ♩ = 105-130 (el tope global del motor subió a 130 en la issue #349).
 - **Feel:** straight — Recto y marcado; el 'tun' cae exacto en el tiempo.
 
 **Percusión** (definitorios: `kick`, `congaSlap`)
