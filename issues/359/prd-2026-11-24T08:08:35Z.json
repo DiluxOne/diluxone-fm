@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 359,
+  "prd_sha256": "f92b029fb0f4c2365bd58fc96901a52a541a2da09819d2c8c850caea31aa0826",
+  "prd": "### Problem\n\nWith #347 live (`controller/music-health.ts`), the stream went fully silent at about 08:05 UTC: the `fm` sink's monitor measured \u221291 dB (not even the waves) for more than a minute, and nothing recovered it; no `music_recovery` or restart was logged. A manual `systemctl restart fm-browser` then `fm-stream` brought it back at \u221215 dB. The watchdog trusts the page's own report (the music bus level inside Web Audio), so when the sound is lost between the page and PulseAudio (Chromium's audio service, the sink), the page still says it is playing and the stream carries silence.\n\n### Scope\n\n- A check of what actually goes on air: measure the `fm` sink's monitor (the input `fm-stream` records) from a unit or the controller, for example a short level read every 30 s, and treat a full silence (no waves either) for 60 s as a failure that triggers the existing browser-then-stream restart, with the same 15-minute limit and a `high` event.\n- Inicio shows the on-air level alongside the page's report.\n- `infra/provision.sh` and `infra/systemd/` for whatever runs the check; tests in `tests/`.\n\n### Out of scope\n\n- Changing the page's own watchdog from #347.\n\n### Acceptance criteria\n\n- C1: Given the page reports it is playing but the sink's monitor is silent for 60 s, when the check runs, then the browser and then the stream are restarted and a `high` event is recorded.\n- C2: Given the sink carries only the waves (music silent, page reporting silent), when the check runs, then the #347 path handles it and this check does not double-restart.\n- C3: Given Inicio, when it is open, then it shows the on-air level and the last restart.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-24T08:08:35Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
