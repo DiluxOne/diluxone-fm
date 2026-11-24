@@ -103,3 +103,36 @@ test("every fm-* unit comes back on its own 5 s after it dies, fm-stream include
     assert.deepEqual(u.RestartSec, ["5"], name);
   }
 });
+
+const TARGET_DROP_IN = "etc/systemd/system/fm-round.service.d/target.conf";
+
+test("provision.sh --home installs the FM_TARGET=home drop-in for fm-round; a run without --home removes it; a second run changes nothing (C1)", async (t) => {
+  const stubs = await import("./helpers/infra-stubs.mjs");
+  const box = stubs.makeStubs();
+  t.after(box.cleanup);
+  stubs.seedToken(box);
+  const run = (args) => {
+    const r = box.run("provision.sh", args);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const file = path.join(box.root, TARGET_DROP_IN);
+  run(["--home"]);
+  assert.equal(fs.readFileSync(file, "utf8"), "[Service]\nEnvironment=FM_TARGET=home\n");
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644);
+  assert.equal(box.state().owners[file], "root:root");
+  assert.match(fs.readFileSync(path.join(box.root, "opt/diluxone/.fm-deployed"), "utf8"), /^target [0-9a-f]{64}$/m);
+  // A second run changes nothing.
+  box.reset();
+  assert.match(run(["--home"]), /\nchanged: 0\n$/);
+  assert.ok(!box.calls().some((c) => /^systemctl (daemon-reload|restart)/.test(c)), box.calls().join("\n"));
+  // Without --home it goes away, systemd reloads and fm-round restarts with the VM's defaults.
+  box.reset();
+  run([]);
+  assert.ok(!fs.existsSync(file));
+  assert.ok(box.calls().includes("systemctl daemon-reload"));
+  assert.ok(box.calls().includes("systemctl restart fm-round"));
+  assert.doesNotMatch(fs.readFileSync(path.join(box.root, "opt/diluxone/.fm-deployed"), "utf8"), /^target /m);
+  box.reset();
+  assert.match(run([]), /\nchanged: 0\n$/);
+});

@@ -19,6 +19,7 @@
    *   tokens: { in: number, out: number, cache_read: number, cache_write: number } },
    *   infra_usd: number, infra_source: "entered" | "estimated", hours_on_air: number, total_usd: number }} CostDay
    * @typedef {{ from: string, to: string, days: CostDay[], month_to_date_usd: number, projected_month_usd: number,
+   *   hours_on_air?: number, min_hours_for_rate?: number, cost_per_hour_usd?: number | null,
    *   budgets: { daily_usd: number, monthly_usd: number, stop_brain_at_budget: boolean },
    *   billing: "subscription" | "api" }} Costs
    * @typedef {{ id: number, at: number, time: string, number: number, title: string, genre: string, vibe: string, bpm: number,
