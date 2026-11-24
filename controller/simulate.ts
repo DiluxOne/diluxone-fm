@@ -16,7 +16,7 @@ import { CrowdEmulator } from "./crowd.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
-import { MUSIC_DEFAULTS, MUSIC_RANGES, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
+import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
@@ -76,7 +76,13 @@ useSecurityLog(storage.security); // recordSecurityEvent() from any module lands
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
 // Música tab; the procedural generator when Claude is off or fails.
-let musicSettings: MusicSettings = { ...MUSIC_DEFAULTS };
+// Starts from the music saved in Administración and re-bases when it changes; the Música tab overrides it for the session.
+let musicSettings: MusicSettings = musicFromSettings(settings.get().music);
+let savedMusic = settings.get().music;
+settings.on("change", (next) => {
+  musicSettings = rebaseMusic(musicSettings, savedMusic, next.music);
+  savedMusic = next.music;
+});
 const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
