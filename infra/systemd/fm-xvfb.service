@@ -1,11 +1,14 @@
-# The virtual display the scene is drawn on (docs/SPEC.md 4.3). No TCP: X clients connect through its socket.
+# The virtual display the scene is drawn on (docs/SPEC.md 4.3), :99 unless /etc/diluxone/display.env names another
+# (provision.sh --home writes it). No TCP: X clients connect through its socket.
 [Unit]
-Description=DiluxOne FM: virtual display :99
+Description=DiluxOne FM: virtual display
 After=network.target
 
 [Service]
 User=diluxone
-ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp
+Environment=DISPLAY=:99
+EnvironmentFile=-/etc/diluxone/display.env
+ExecStart=/usr/bin/Xvfb ${DISPLAY} -screen 0 1280x720x24 -nolisten tcp
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

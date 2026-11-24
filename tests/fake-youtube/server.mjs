@@ -123,6 +123,11 @@ export function startFakeYouTube(options = {}) {
     return addMessage(chatId(), name, text, `UC-${name.slice(1).replace(/[^a-z0-9_]/gi, "") || "viewer"}`);
   }
 
+  // A line typed by the person who owns the radio's channel (the broadcaster), not by the bot.
+  function injectOwner(author, text) {
+    return addMessage(chatId(), author, text, BOT_CHANNEL);
+  }
+
   // A queued failure for the next matching call: "quota", "unauthorized", "server-error" (list), "invalid-grant"
   // (token), "stream-unavailable" and "stream-drop" (when a stream opens: "stream-open").
   function takeFailure(kind) {
@@ -368,6 +373,7 @@ export function startFakeYouTube(options = {}) {
           credentials: { clientId: config.clientId, clientSecret: config.clientSecret, refreshToken: config.refreshToken },
           botChannel: BOT_CHANNEL,
           inject,
+          injectOwner,
           posts: () => state.posts.slice(),
           stats,
           fail,

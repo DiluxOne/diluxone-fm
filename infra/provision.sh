@@ -3,8 +3,14 @@
 # /etc/diluxone/secrets.env, the repo and the fm-* services. Runs on the VM as root:
 #   ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh            (main)
 #   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
+# Or on the home target, WSL2 Ubuntu with systemd (infra/README.md, "Home trial: WSL2 on Windows"):
+#   sudo bash infra/provision.sh --home [ref]
+# --home checks first that systemd is PID 1, skips the AppArmor profile (WSL2's kernel has no AppArmor) and picks the
+# X display (/etc/diluxone/display.env: another app may already hold :99); everything else is the VM's, call for call.
 # Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
 # runs the api engine (docs/security/audit-2026-10.md, F-16).
+# The repository is private: git gets FM_REPO_TOKEN (a fine-grained, read-only token) from secrets.env through a
+# GIT_ASKPASS helper, so the token is never on a command line, in an environment, in a remote URL or in .git/config.
 # FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH.
 set -euo pipefail
 
@@ -12,12 +18,18 @@ set -euo pipefail
 main() {
   R="${FM_PROVISION_ROOT:-}"
   R="${R%/}"
+  HOME_TARGET=0
+  if [[ "${1:-}" == --home ]]; then
+    HOME_TARGET=1
+    shift
+  fi
   REF="${1:-main}"
   REPO_URL=https://github.com/DiluxOne/diluxone-fm
   APP=/opt/diluxone/fm
   BROWSERS=/opt/diluxone/browsers
   DATA=/var/lib/diluxone
   SECRETS=/etc/diluxone/secrets.env
+  DISPLAY_ENV=/etc/diluxone/display.env
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
@@ -27,6 +39,9 @@ main() {
 
   [[ -n "$R" || "$EUID" -eq 0 ]] || fail "run it as root (sudo bash -s < infra/provision.sh)"
   [[ "$REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || fail "not a git ref: $REF"
+  if [[ "$HOME_TARGET" == 1 && ! -d "$R/run/systemd/system" ]]; then
+    fail "systemd is not running as PID 1: add \"[boot]\" and \"systemd=true\" to /etc/wsl.conf, run \"wsl.exe --shutdown\" in Windows, open Ubuntu again and run this again"
+  fi
 
   journald
   packages
@@ -35,6 +50,7 @@ main() {
   secrets
   repo
   chromium
+  if [[ "$HOME_TARGET" == 1 ]]; then display; fi
   units
   echo "changed: $CHANGED"
 }
@@ -181,20 +197,54 @@ secrets() {
   else
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
-      ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
+      FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
       FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
 
-# The repo at REF, owned by root and read-only for the services; npm ci only when the commit changed.
+# A key's value in secrets.env, read as data (never sourced), the last line winning, as verify.sh's secret().
+secret_value() {
+  sed -n "s/^$1=//p" "$R$SECRETS" | tail -n 1 | tr -d '\r'
+}
+
+# The GIT_ASKPASS helper: it holds no token and reads FM_REPO_TOKEN from secrets.env only when git asks, so the
+# token reaches git only through the helper's stdout. It lives in a fresh root-only directory, removed on exit.
+askpass_helper() {
+  local dir file
+  dir="$(mktemp -d)"
+  chmod 700 "$dir"
+  # shellcheck disable=SC2064 # the directory is known now, on purpose
+  trap "rm -rf '$dir'" EXIT
+  # The secrets file's path in single quotes for sh, any quote in it escaped.
+  file="'${R//\'/\'\\\'\'}$SECRETS'"
+  printf '%s\n' \
+    '#!/bin/sh' \
+    'case "$1" in' \
+    '  Username*) echo x-access-token ;;' \
+    "  *) sed -n 's/^FM_REPO_TOKEN=//p' $file | tail -n 1 | tr -d '\\r' ;;" \
+    'esac' >"$dir/askpass"
+  chmod 700 "$dir/askpass"
+  ASKPASS="$dir/askpass"
+}
+
+# git on the remote: the token through the helper, no prompt, and no credential store or cache that could keep it.
+remote_git() {
+  GIT_ASKPASS="$ASKPASS" GIT_TERMINAL_PROMPT=0 git -c credential.helper= "$@" </dev/null
+}
+
+# The repo at REF, owned by root and read-only for the services; npm ci only when the commit changed. It stops
+# before any git call while FM_REPO_TOKEN is empty: the repository is private.
 repo() {
+  [[ -n "$(secret_value FM_REPO_TOKEN)" ]] ||
+    fail "FM_REPO_TOKEN is empty in $SECRETS: add a fine-grained GitHub token with only \"Contents: read\" on DiluxOne/diluxone-fm (infra/README.md, \"The secrets\"), then run this again"
+  askpass_helper
   ensure_dir /opt/diluxone 755 root:root
   if [[ ! -d "$R$APP/.git" ]]; then
-    git clone --quiet "$REPO_URL" "$R$APP" </dev/null
+    remote_git clone --quiet "$REPO_URL" "$R$APP"
     changed "$APP: cloned"
   fi
-  git -C "$R$APP" fetch --quiet origin "$REF" </dev/null
+  remote_git -C "$R$APP" fetch --quiet origin "$REF"
   WANT="$(git -C "$R$APP" rev-parse FETCH_HEAD)"
   local want="$WANT"
   if [[ "$(git -C "$R$APP" rev-parse HEAD)" != "$want" ]]; then
@@ -229,6 +279,8 @@ chromium() {
     ln -sfn "$target" "$R/opt/diluxone/bin/chromium"
     changed "/opt/diluxone/bin/chromium: -> $target"
   fi
+  # WSL2's kernel ships without AppArmor, so the home target has no profile to load.
+  [[ "$HOME_TARGET" == 1 ]] && return
   install_text "$(printf '%s\n' \
     'abi <abi/4.0>,' \
     'include <tunables/global>' \
@@ -243,6 +295,62 @@ chromium() {
   fi
 }
 
+# Who holds X display :$1: nothing (free), "ours" (fm-xvfb's main process), or "<pid> <comm>" (another process; pid
+# and comm are "?" when only the socket is there). A lock file counts only while its pid is alive.
+display_holder() {
+  local n="$1" pid="" comm
+  if [[ -f "$R/tmp/.X$n-lock" ]]; then
+    pid="$(tr -dc '0-9' <"$R/tmp/.X$n-lock" | head -c 10)"
+    [[ -n "$pid" && -d "$R/proc/$pid" ]] || pid=""
+  fi
+  if [[ -n "$pid" ]]; then
+    if [[ "$pid" == "$(systemctl show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
+      echo ours
+      return
+    fi
+    comm="$(tr -dc 'A-Za-z0-9._+-' <"$R/proc/$pid/comm" 2>/dev/null || true)"
+    echo "$pid ${comm:-?}"
+  elif [[ -e "$R/tmp/.X11-unix/X$n" ]]; then
+    echo "? ?"
+  fi
+}
+
+# "<comm> (pid <pid>)" from display_holder's answer.
+holder_name() {
+  local pid="${1%% *}" comm="${1#* }"
+  echo "$comm (pid $pid)"
+}
+
+# The home target's X display, in display.env (read by fm-xvfb, fm-browser and fm-stream, :99 when it is missing):
+# the one it names while that one is free or the radio's own, else the first free from :99 up to :199.
+display() {
+  local current n holder first
+  current="$(sed -n 's/^DISPLAY=:\([0-9][0-9]*\)$/\1/p' "$R$DISPLAY_ENV" 2>/dev/null | tail -n 1 || true)"
+  if [[ -n "$current" ]]; then
+    holder="$(display_holder "$current")"
+    if [[ -z "$holder" || "$holder" == ours ]]; then
+      write_display "$current"
+      return
+    fi
+  fi
+  first="$(display_holder 99)"
+  for ((n = 99; n <= 199; n++)); do
+    holder="$(display_holder "$n")"
+    if [[ -z "$holder" || "$holder" == ours ]]; then
+      [[ "$n" == 99 ]] || echo "display: :99 is held by $(holder_name "$first"), the radio uses :$n"
+      write_display "$n"
+      return
+    fi
+  done
+  fail "no free display from :99 to :199, and :99 is held by $(holder_name "$first"): stop it, or free a display, then run this again"
+}
+
+write_display() {
+  [[ "$1" =~ ^[0-9]+$ ]] || fail "not a display number: $1"
+  install_text "DISPLAY=:$1" "$DISPLAY_ENV" 644 root:root
+  echo "display: :$1"
+}
+
 # The deployed state: the commit and each installed unit's checksum, one "<name> <value>" line each. It is written
 # only after systemd reloaded and every service runs it, so a run that fails in between leaves the old one and the
 # next run reloads and restarts again.
@@ -252,6 +360,10 @@ deployed_state() {
   for unit in "${UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
   done
+  # Only where display.env exists (the home target): the VM's state stays as it was.
+  if [[ -f "$R$DISPLAY_ENV" ]]; then
+    printf 'display %s\n' "$(sha256sum <"$R$DISPLAY_ENV" | cut -d' ' -f1)"
+  fi
 }
 
 # The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
@@ -265,6 +377,10 @@ units() {
   before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
   local commit_moved=0 reload=0 moved=()
   [[ "$(grep '^commit ' <<<"$before" || true)" == "commit $WANT" ]] || commit_moved=1
+  # A new display restarts the three units that use it.
+  if [[ "$(grep '^display ' <<<"$before" || true)" != "$(grep '^display ' <<<"$now" || true)" ]]; then
+    moved+=(fm-xvfb fm-browser fm-stream)
+  fi
   for unit in "${UNITS[@]}"; do
     if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
       moved+=("$unit")
