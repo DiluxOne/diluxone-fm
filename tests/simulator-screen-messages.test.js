@@ -29,7 +29,7 @@ test("each message becomes a card: toggle, text, and the every/stay times in the
   assert.equal(field(p, "ai", "enabled").checked, true);
   assert.equal(field(p, "custom-1", "enabled").checked, false);
   assert.equal(field(p, "ai", "text").value, "Música creada por una IA");
-  assert.equal(field(p, "ai", "text").maxLength, 90);
+  assert.equal(field(p, "ai", "text").maxLength, require("../scene/strip-messages.js").LIMITS.textMax);
   assert.equal(field(p, "tips", "text").value, "Escribí cumbia\nEscribí olas");
   assert.equal(field(p, "tips", "text").tagName, "TEXTAREA");
   // 300 s is 5 minutes, 8 s stays in seconds
@@ -128,4 +128,14 @@ test("Restaurar asks first; confirmed, it saves the factory messages and clears 
   assert.deepEqual(saved(p)[0].body, { screenMessages: { items: DEFAULTS } });
   assert.equal(p.$("sm-list").children.length, 1);
   assert.equal(field(p, "ai", "text").value, "Aviso de fábrica");
+});
+
+test("C2: the form limits a text to what the strip shows in two lines, and says so", async () => {
+  const { LIMITS } = require("../scene/strip-messages.js");
+  const p = await open();
+  const label = (id) => p.document.querySelector(`label[for="sm-${id}-text"]`).textContent;
+  assert.equal(field(p, "custom-1", "text").maxLength, LIMITS.textMax);
+  assert.equal(label("custom-1"), `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)`);
+  assert.equal(label("ai"), `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)`);
+  assert.equal(label("tips"), `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)`);
 });
