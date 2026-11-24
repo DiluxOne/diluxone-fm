@@ -41,3 +41,11 @@ test("scene/vendor/Tone.js is the locked tone package's build", () => {
     "scene/vendor/Tone.js differs from node_modules/tone/build/Tone.js",
   );
 });
+
+// The page's load has no 404 (#347): the source map Tone.js names is vendored next to it, the package's own.
+test("scene/vendor/Tone.js.map is the locked tone package's source map", () => {
+  assert.ok(
+    fs.readFileSync(path.join(DIR, "Tone.js.map")).equals(fs.readFileSync(path.join(ROOT, "node_modules", "tone", "build", "Tone.js.map"))),
+    "scene/vendor/Tone.js.map differs from node_modules/tone/build/Tone.js.map",
+  );
+});

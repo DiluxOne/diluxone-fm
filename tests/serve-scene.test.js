@@ -112,3 +112,41 @@ test("publicWsOrigin accepts only a bare wss:// origin (C1)", () => {
     assert.equal(publicWsOrigin(bad), null, String(bad));
   }
 });
+
+// C4 (#347): the scene's page loads with no 404. Every URL it requests answers 200 through serve-scene's own
+// handler: from index.html its scripts, stylesheet and icon (a page with no icon asks for /favicon.ico); from
+// styles.css its fonts; from samples/samples.js every sample; and every source map a vendored script names.
+test("every URL the scene's page requests answers 200 (C4)", async () => {
+  const fs = require("node:fs");
+  const { handle } = require(SCRIPT);
+  const SCENE = path.join(__dirname, "..", "scene");
+  const get = (url) =>
+    new Promise((resolve) => {
+      const res = { writeHead(status) { this.statusCode = status; return this; }, end() { resolve(this.statusCode); } };
+      handle({ url }, res);
+    });
+  const html = fs.readFileSync(path.join(SCENE, "index.html"), "utf8");
+  const urls = new Set();
+  for (const [, src] of html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)) urls.add(`/${src}`);
+  for (const [, href] of html.matchAll(/<link[^>]*\shref="([^"]+)"/g)) if (!href.startsWith("data:")) urls.add(`/${href}`);
+  const icon = /<link[^>]*rel="icon"[^>]*href="([^"]+)"/.exec(html);
+  assert.ok(icon, "index.html names its icon, so the browser never asks for /favicon.ico");
+  assert.ok(icon[1] === "data:," || urls.has(`/${icon[1]}`), "the icon is inline or served");
+  const css = fs.readFileSync(path.join(SCENE, "styles.css"), "utf8");
+  for (const [, href] of css.matchAll(/url\("?([^")]+)"?\)/g)) if (!href.startsWith("data:")) urls.add(`/${href}`);
+  const root = {};
+  new Function("self", fs.readFileSync(path.join(SCENE, "samples", "samples.js"), "utf8"))(root);
+  const files = [];
+  const walk = (v) => (typeof v === "string" ? files.push(v) : v && typeof v === "object" && Object.values(v).forEach(walk));
+  walk(root.FM.samples);
+  assert.ok(files.length > 50, "the sample map lists the samples");
+  for (const file of files) urls.add(`/samples/${file}`);
+  for (const name of fs.readdirSync(path.join(SCENE, "vendor")).filter((n) => n.endsWith(".js"))) {
+    const map = /\/\/# sourceMappingURL=(\S+)\s*$/.exec(fs.readFileSync(path.join(SCENE, "vendor", name), "utf8"));
+    if (map) urls.add(`/vendor/${map[1]}`);
+  }
+  assert.ok(urls.has("/vendor/Tone.js.map"), "Tone.js names its source map");
+  const missing = [];
+  for (const url of urls) if ((await get(url)) !== 200) missing.push(url);
+  assert.deepEqual(missing, []);
+});
