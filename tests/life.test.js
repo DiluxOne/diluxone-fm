@@ -598,6 +598,107 @@ test("rain: the few people out carry an umbrella or wear a hood", () => {
   assert.ok(gear({ precipitation: 0, temperature: 20 }).every((l) => !l.umbrella && l.hat !== "hood"), "none when dry");
 });
 
+// #309: a chair visitor on an empty beach, set to sit at x = sitAt.
+function chairBeach(seed, sitAt) {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(seed) });
+  FM.life.setDensity(0);
+  const dog = { x: 150, y: 560, asleep: true, speed: 0 };
+  const env = { period: "day", waves: 0.5, light: 1 };
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person" && e.style === "chair");
+  Object.assign(p, { sitAt, sitUntil: 0 });
+  const ctx = fakeContext();
+  const frame = (t) => {
+    life.update(1 / 30, t, env, dog);
+    life.draw(ctx, t, env, "back", dog.y);
+    life.draw(ctx, t, env, "front", dog.y);
+    return p.human.chairDrawn;
+  };
+  return { FM, life, p, frame };
+}
+
+test("a chair visitor walking to their spot is drawn with the folded chair in hand every frame", () => {
+  const { p, frame } = chairBeach(3, 640);
+  const x0 = p.x;
+  let t = FRAME;
+  let frames = 0;
+  for (; t < 60000 && !(p.chair && p.chair.settleAt !== null); t += FRAME) {
+    const drawn = frame(t);
+    if (p.chair && p.chair.settleAt !== null) break;
+    assert.deepEqual({ ...drawn }, { inHand: true, open: 0 }, `t=${Math.round(t)} ms`);
+    frames++;
+  }
+  assert.ok(Math.abs(p.x - x0) > 300, `walked ${Math.round(Math.abs(p.x - x0))} px`);
+  assert.ok(frames > 100, `frames walking: ${frames}`);
+  assert.ok(Math.abs(p.x - 640) < 40, `stopped at their spot (x ${Math.round(p.x)})`);
+  assert.equal(p.vx, 0, "standing still when they set the chair down");
+});
+
+test("on arriving, the chair visitor opens the chair over more than a second and only then sits", () => {
+  const { FM, p, frame } = chairBeach(3, 640);
+  let t = FRAME;
+  for (; t < 60000 && !(p.chair && p.chair.settleAt !== null); t += FRAME) frame(t);
+  assert.ok(p.chair && p.chair.settleAt !== null, "they stopped at their spot");
+  let prev = null;
+  let rising = null;
+  let opened = null;
+  let satAt = null;
+  for (const end = t + 8000; t < end; t += FRAME) {
+    const drawn = frame(t);
+    assert.ok(drawn, `t=${Math.round(t)}: the chair is drawn`);
+    if (!drawn.inHand) assert.equal(p.vx, 0, `t=${Math.round(t)}: the chair on the sand never slides with them`);
+    const open = drawn.inHand ? 0 : drawn.open;
+    if (prev !== null) assert.ok(Math.abs(open - prev) <= 0.1, `t=${Math.round(t)}: chair open ${prev.toFixed(2)} → ${open.toFixed(2)}`);
+    if (open > 0 && rising === null) rising = t;
+    if (open === 1 && opened === null) opened = t;
+    if (opened === null) assert.ok(p.sit < 0.05, `t=${Math.round(t)}: sitting ${p.sit.toFixed(2)} before the chair is open (${open.toFixed(2)})`);
+    if (p.sit > 0.9 && satAt === null) satAt = t;
+    prev = open;
+  }
+  assert.ok(opened !== null && rising !== null, "the chair opened");
+  assert.ok(opened - rising >= 1000, `opened over ${Math.round(opened - rising)} ms`);
+  assert.ok(satAt !== null && satAt > opened, "they sat once it was open");
+  assert.equal(FM.human.chairPose(p.chair, t).state, "open");
+  assert.equal(p.vx, 0, "they stay at their spot");
+});
+
+test("on leaving, the chair visitor stands, folds the chair and walks away with it, leaving nothing on the sand", () => {
+  const { life, p, frame } = chairBeach(3, 640);
+  let t = FRAME;
+  for (; t < 60000 && !(p.sit > 0.95); t += FRAME) frame(t);
+  assert.ok(p.sit > 0.95, "they sat on the open chair");
+  p.sitUntil = t + 1000;
+  const xSeated = p.x;
+  let prev = 1;
+  let folded = null;
+  let walkedWithIt = 0;
+  let gone = false;
+  for (const end = t + 120000; t < end; t += FRAME) {
+    const drawn = frame(t);
+    if (!life.entities.includes(p)) {
+      gone = true;
+      break;
+    }
+    assert.ok(drawn, `t=${Math.round(t)}: the chair is drawn with them`);
+    const open = drawn.inHand ? 0 : drawn.open;
+    assert.ok(prev - open <= 0.1 && open <= prev, `t=${Math.round(t)}: chair open ${prev.toFixed(2)} → ${open.toFixed(2)}`);
+    if (open < 1) assert.ok(p.sit < 0.05, `t=${Math.round(t)}: folding the chair while still sitting (${p.sit.toFixed(2)})`);
+    if (!drawn.inHand) assert.ok(Math.abs(p.x - xSeated) < 1, `t=${Math.round(t)}: the chair on the sand is left ${Math.round(Math.abs(p.x - xSeated))} px behind`);
+    if (open === 0 && folded === null && t > p.sitUntil) folded = t;
+    if (Math.abs(p.x - xSeated) > 1) {
+      assert.equal(drawn.inHand, true, `t=${Math.round(t)}: walking away without the chair in hand`);
+      walkedWithIt++;
+    }
+    prev = open;
+  }
+  assert.ok(folded !== null, "the chair folded");
+  assert.ok(walkedWithIt > 100, `frames walking away with it: ${walkedWithIt}`);
+  assert.ok(gone, "they left the beach");
+  assert.ok(!life.entities.some((e) => e.kind === "chair" || e.prop === "chair" || e.chair), "nothing of the chair is left");
+});
+
 // Issue #311: a group greeting her waves in short gestures (at most 3 s each), never a long waving.
 function groupGreeting(seed, onFrame) {
   const FM = load(["estelita.js", "human.js", "life.js"]);
@@ -779,5 +880,33 @@ test("someone in a chair whom the swash reaches gets up before stepping away", (
     if (sit >= 0.5) assert.ok(Math.hypot(g.X - before.X, g.Z - before.Z) < 1e-9, `frame ${i}: moved while seated (sit ${sit.toFixed(2)})`);
   }
   assert.ok(p.sit < 0.1, `got up (sit ${p.sit.toFixed(2)})`);
+  assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
+});
+
+// #309: the swash reaching someone in a beach chair: they get up, fold the chair and pick it up where it stands,
+// and only then step away with it. The chair on the sand never slides along with them.
+test("a beach chair the swash reaches is folded and picked up before stepping away, never dragged", () => {
+  const { FM, life, dog, env } = emptyBeach(52);
+  env.waves = 0;
+  FM.life.trigger("chair");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.find((e) => e.kind === "person");
+  const [x, y] = FM.space.fromGround(-3, FM.space.toGround(0, 505).Z);
+  Object.assign(p, { x, y, lane: y, dir: 1, heading: 0, vx: 0, sit: 1, sitAt: x, sitUntil: Infinity, greet: null });
+  let t = FRAME;
+  for (; t < 1000; t += FRAME) life.update(1 / 30, t, env, dog);
+  env.waves = 1;
+  let onSand = 0;
+  for (let i = 0; i < 30 * 10; i++, t += FRAME) {
+    const before = FM.space.toGround(p.x, p.y);
+    life.update(1 / 30, t, env, dog);
+    const g = FM.space.toGround(p.x, p.y);
+    if (FM.human.chairPose(p.chair, t).onSand) {
+      onSand++;
+      assert.ok(Math.hypot(g.X - before.X, g.Z - before.Z) < 1e-9, `frame ${i}: moved with the chair on the sand`);
+    }
+  }
+  assert.ok(onSand > 30, `frames with the chair on the sand: ${onSand}`);
+  assert.equal(p.chair, null, "the chair is back in the hand");
   assert.ok(FM.space.toGround(p.x, p.y).Z <= FM.space.toGround(0, FM.beach.SHORE + 10 + 46 + 8 + 6).Z + 0.25, "and stepped up the beach");
 });
