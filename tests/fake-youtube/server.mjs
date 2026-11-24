@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 
-const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5 };
+// As Google charges them (controller/youtube.ts COSTS): a streamList connection, and each response it pushes.
+const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
 const BOT_NAME = "DiluxOne FM (IA)";
@@ -146,10 +147,12 @@ export function startFakeYouTube(options = {}) {
     return true;
   }
 
-  function authorized(req, res) {
+  // A refused call (401) is charged like an answered one, as Google does.
+  function authorized(req, res, units) {
     const auth = req.headers.authorization || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     if (!state.tokens.has(token)) {
+      state.quotaUsed += units;
       apiError(res, 401, "authError", "Request had invalid authentication credentials.");
       return false;
     }
@@ -201,7 +204,7 @@ export function startFakeYouTube(options = {}) {
 
     // ---- YouTube Data API v3 -----------------------------------------------------------------------
     if (route === "GET /youtube/v3/liveBroadcasts") {
-      if (!authorized(req, res)) return;
+      if (!authorized(req, res, COSTS.broadcasts)) return;
       state.calls.broadcasts++;
       const failure = takeFailure("broadcasts");
       if (failure === "server-error") return apiError(res, 503, "backendError");
@@ -213,11 +216,12 @@ export function startFakeYouTube(options = {}) {
     }
 
     if (route === "GET /youtube/v3/liveChat/messages") {
-      if (!authorized(req, res)) return;
+      if (!authorized(req, res, COSTS.list)) return;
       state.calls.list++;
       const failure = takeFailure("list");
       if (failure === "unauthorized") {
         state.tokens.clear();
+        state.quotaUsed += COSTS.list;
         return apiError(res, 401, "authError", "Request had invalid authentication credentials.");
       }
       if (failure === "server-error") return apiError(res, 503, "backendError");
@@ -238,7 +242,7 @@ export function startFakeYouTube(options = {}) {
     }
 
     if (route === "POST /youtube/v3/liveChat/messages") {
-      if (!authorized(req, res)) return;
+      if (!authorized(req, res, COSTS.insert)) return;
       state.calls.insert++;
       const failure = takeFailure("insert");
       if (failure === "quota") return apiError(res, 403, "quotaExceeded");
@@ -305,31 +309,54 @@ export function startFakeYouTube(options = {}) {
     const fail = (code, details) => call.emit("error", { code, details });
     if (failure === "stream-unavailable") return fail(grpc.status.UNAVAILABLE, "The service is currently unavailable.");
     if (failure === "quota") return fail(grpc.status.RESOURCE_EXHAUSTED, "quotaExceeded");
-    if (!state.tokens.has(token)) return fail(grpc.status.UNAUTHENTICATED, "Request had invalid authentication credentials.");
+    if (!state.tokens.has(token)) {
+      state.quotaUsed += COSTS.stream; // refused, and charged
+      return fail(grpc.status.UNAUTHENTICATED, "Request had invalid authentication credentials.");
+    }
     const req = call.request;
     const chat = state.chats.get(req.liveChatId);
     if (!chat) return fail(grpc.status.NOT_FOUND, "liveChatNotFound");
     if (chat.ended) return fail(grpc.status.FAILED_PRECONDITION, "LIVE_CHAT_ENDED");
     if (state.quotaUsed + COSTS.stream > config.quotaPerDay) return fail(grpc.status.RESOURCE_EXHAUSTED, "quotaExceeded");
     state.quotaUsed += COSTS.stream;
+    // Every response pushed is charged; when the day's quota runs out the stream ends with quotaExceeded.
+    let open = true;
+    let entry = null;
+    const send = (response) => {
+      if (!open) return false;
+      if (state.quotaUsed + COSTS.streamResponse > config.quotaPerDay) {
+        open = false;
+        streams.delete(entry);
+        fail(grpc.status.RESOURCE_EXHAUSTED, "quotaExceeded");
+        return false;
+      }
+      state.quotaUsed += COSTS.streamResponse;
+      call.write(response);
+      return true;
+    };
 
     const first = page(chat, req.pageToken || null, req.pageToken ? 2000 : RECENT);
-    call.write({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${first.last}`, pollingIntervalMillis: config.pollingIntervalMillis, items: first.items.map((m) => toProto(m.item)) });
+    if (!send({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${first.last}`, pollingIntervalMillis: config.pollingIntervalMillis, items: first.items.map((m) => toProto(m.item)) })) return;
     if (failure === "stream-drop") return call.end();
 
-    const entry = {
+    entry = {
       liveChatId: req.liveChatId,
       push(seq, item) {
-        call.write({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${seq}`, items: [toProto(item)] });
+        send({ kind: "youtube#liveChatMessageListResponse", nextPageToken: `p${seq}`, items: [toProto(item)] });
       },
       end(offlineAt) {
         streams.delete(entry);
-        if (offlineAt) call.write({ kind: "youtube#liveChatMessageListResponse", offlineAt, items: [] });
+        if (!open) return;
+        if (offlineAt && !send({ kind: "youtube#liveChatMessageListResponse", offlineAt, items: [] })) return;
+        open = false;
         call.end();
       },
     };
     streams.add(entry);
-    call.on("cancelled", () => streams.delete(entry));
+    call.on("cancelled", () => {
+      open = false;
+      streams.delete(entry);
+    });
   }
 
   // The server closes every open stream (as YouTube may at any time).
