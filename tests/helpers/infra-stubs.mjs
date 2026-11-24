@@ -1,9 +1,15 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
-// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo and tailscale.exe. Each one is a shell shim
+// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
+// ffmpeg, powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
 // state().fail lists call prefixes that exit 1, to test what a script does when a command breaks.
+//
+// git clone and fetch behave like the private repository: they ask $GIT_ASKPASS for the password and fail with git's
+// "Authentication failed" unless it answers state().repoToken; state().git records, per call, the GIT_ASKPASS path
+// and whether the token showed up in the helper's file, an argument or an environment value. seedToken(stubs) writes a
+// secrets.env with FM_REPO_TOKEN set and gives the stubs the same token.
 //
 // makeStubs() gives { dir, root, bin, run(script, args, opts), calls(), stats(), state(), setState(fn), reset(), cleanup() }.
 import fs from "node:fs";
@@ -14,9 +20,23 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), "..", "..");
-const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "tailscale.exe"];
+const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
+// A fake fine-grained token for the tests' secrets.env: one plain word, so no scanner reads it as a real one.
+export const REPO_TOKEN = "repo-token-for-the-tests-0001";
+// The keys provision.sh creates secrets.env with, FM_REPO_TOKEN first.
+export const SECRET_KEYS = ["FM_REPO_TOKEN", "ANTHROPIC_API_KEY", "YT_STREAM_KEY", "YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "FM_CF_ACCESS_TEAM_DOMAIN", "FM_CF_ACCESS_AUD"];
+
+// secrets.env as provision.sh creates it, with FM_REPO_TOKEN filled in, and the stubs' private repo answering to it.
+export function seedToken(stubs, token = REPO_TOKEN) {
+  const file = path.join(stubs.root, "etc/diluxone/secrets.env");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lines = ["# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md).", ...SECRET_KEYS.map((k) => `${k}=${k === "FM_REPO_TOKEN" ? token : ""}`)];
+  fs.writeFileSync(file, lines.join("\n") + "\n", { mode: 0o600 });
+  stubs.setState((s) => (s.repoToken = token));
+  return token;
+}
 
 const fresh = () => ({
   az: {}, // "<kind> <name>" -> the flags it was created with
@@ -24,13 +44,19 @@ const fresh = () => ({
   node: "",
   users: {}, // name -> groups
   units: {}, // name -> { enabled, active }
+  mainPids: {}, // unit -> its MainPID, what systemctl show -p MainPID --value prints (0 when missing)
   owners: {}, // path -> "user:group"
   remote: { main: REMOTE_COMMIT },
   heads: {}, // clone dir -> commit
   ss: [],
   sudo: "User diluxone is not allowed to run sudo on vm-fm.",
+  ffmpeg: { speed: "1.00", connect: true }, // the speed ffmpeg keeps on the line, and whether it reaches the ingest
+  powercfg: { sleep: 0, hibernate: 0, locale: "en" }, // seconds on AC before Windows sleeps or hibernates; 0 is never, null hides the setting (Windows hides "Hibernate after" while hibernate is off); locale "es" prints Spanish labels
   tailscaleServe: {}, // what `tailscale.exe serve status --json` prints
   httpStatus: "403", // what `curl -w '%{http_code}'` prints
+  youtube: null, // the channel behind FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE (youtubeAnswer); null: no fake
+  repoToken: null, // the token the private repo answers to; null: none does
+  git: [], // per clone or fetch: { call, askpass (its path), helperHoldsToken, tokenInArgs, tokenInEnv }
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
 });
 
@@ -40,6 +66,8 @@ export function makeStubs() {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(root);
   fs.mkdirSync(bin);
+  // systemd runs as PID 1, as on the VM and on a WSL2 with systemd=true (provision.sh --home checks it).
+  fs.mkdirSync(path.join(root, "run", "systemd", "system"), { recursive: true });
   for (const name of COMMANDS) {
     fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${SELF}" ${name} "$@"\n`, { mode: 0o755 });
   }
@@ -79,6 +107,37 @@ export function makeStubs() {
 }
 
 // --- the stub side: `node infra-stubs.mjs <command> <args...>` -------------------------------------------------
+
+// The fake Google and YouTube behind curl. yt is state().youtube: { refreshToken, accessToken, streams: [{ id, title,
+// key }], broadcasts: [{ id, title, status: "upcoming" | "active", boundStreamId? }], requests }. The token request
+// is the form on stdin, and answers only to the refresh token; an API request is answered only with the access token
+// in the "Authorization: Bearer" header on stdin. Each request goes to yt.requests as { url, auth }. null is a
+// refusal (curl -f's error 22).
+function youtubeAnswer(yt, url, stdin, apiPath) {
+  yt.requests ||= [];
+  if (apiPath === null) {
+    const form = new URLSearchParams(stdin.trim());
+    const ok = form.get("grant_type") === "refresh_token" && form.get("refresh_token") === yt.refreshToken && Boolean(form.get("client_id")) && Boolean(form.get("client_secret"));
+    yt.requests.push({ url, auth: ok });
+    return ok ? { access_token: yt.accessToken, token_type: "Bearer", expires_in: 3599 } : null;
+  }
+  const auth = stdin.split(/\r?\n/).includes(`Authorization: Bearer ${yt.accessToken}`);
+  yt.requests.push({ url, auth });
+  if (!auth) return null;
+  const query = new URL(url).searchParams;
+  if (apiPath.startsWith("/liveStreams?")) {
+    return { items: yt.streams.map((x) => ({ id: x.id, snippet: { title: x.title }, cdn: { ingestionInfo: { streamName: x.key, ingestionAddress: "rtmp://a.rtmp.youtube.com/live2" } } })) };
+  }
+  if (apiPath.startsWith("/liveBroadcasts?")) {
+    const status = query.get("broadcastStatus");
+    return {
+      items: yt.broadcasts
+        .filter((b) => b.status === status)
+        .map((b) => ({ id: b.id, snippet: { title: b.title }, contentDetails: b.boundStreamId ? { boundStreamId: b.boundStreamId } : {} })),
+    };
+  }
+  return null;
+}
 
 function stub(name, args) {
   const dir = process.env.FM_STUB_DIR;
@@ -162,6 +221,21 @@ function stub(name, args) {
       return 0;
     }
     case "curl": {
+      const url = args.find((a) => /^https?:\/\//.test(a)) || "";
+      const stdin = args.includes("@-") ? fs.readFileSync(0, "utf8") : "";
+      const tokenUrl = process.env.FM_YOUTUBE_TOKEN_URL;
+      const apiBase = process.env.FM_YOUTUBE_API_BASE;
+      // Google's token endpoint and the YouTube Data API, from state().youtube (see youtubeAnswer).
+      if (s.youtube && ((tokenUrl && url.startsWith(tokenUrl)) || (apiBase && url.startsWith(`${apiBase}/`)))) {
+        const answer = youtubeAnswer(s.youtube, url, stdin, url.startsWith(`${apiBase}/`) ? url.slice(apiBase.length) : null);
+        save();
+        if (answer === null) {
+          process.stderr.write(`curl: (22) The requested URL returned error: 401\n`);
+          return 22;
+        }
+        out(JSON.stringify(answer));
+        return 0;
+      }
       const file = opt("-o");
       if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
       if (opt("-w")) process.stdout.write(s.httpStatus);
@@ -220,6 +294,11 @@ function stub(name, args) {
     case "systemctl": {
       const units = args.filter((a) => !a.startsWith("-")).slice(1);
       const unit = (u) => (s.units[u] ||= { enabled: false, active: false });
+      // systemctl show -p MainPID --value <unit>: state().mainPids[unit], 0 when it is not running.
+      if (args[0] === "show") {
+        out(String(s.mainPids?.[units[units.length - 1]] ?? 0));
+        return 0;
+      }
       if (args[0] === "is-enabled") return units.every((u) => unit(u).enabled) ? 0 : 1;
       if (args[0] === "is-active") return units.every((u) => unit(u).active) ? 0 : 3;
       if (args[0] === "enable") for (const u of units) Object.assign(unit(u), { enabled: true, active: args.includes("--now") || unit(u).active });
@@ -228,8 +307,29 @@ function stub(name, args) {
       return 0;
     }
     case "git": {
-      const cwd = args[0] === "-C" ? args[1] : process.cwd();
-      const rest = args[0] === "-C" ? args.slice(2) : args;
+      let rest = args;
+      while (rest[0] === "-c") rest = rest.slice(2);
+      const cwd = rest[0] === "-C" ? rest[1] : process.cwd();
+      if (rest[0] === "-C") rest = rest.slice(2);
+      if (rest[0] === "clone" || rest[0] === "fetch") {
+        // The private repository: git asks GIT_ASKPASS for the user and the password, and only the token gets in.
+        const token = s.repoToken;
+        const askpass = process.env.GIT_ASKPASS;
+        const leaks = (v) => Boolean(token) && String(v).includes(token);
+        const helper = askpass && fs.existsSync(askpass) ? fs.readFileSync(askpass, "utf8") : "";
+        s.git.push({ call, askpass: askpass || "", helperHoldsToken: leaks(helper), tokenInArgs: args.some(leaks), tokenInEnv: Object.values(process.env).some(leaks) });
+        save();
+        if (!askpass) {
+          process.stderr.write("fatal: could not read Username for 'https://github.com': terminal prompts disabled\n");
+          return 128;
+        }
+        const ask = (prompt) => spawnSync(askpass, [prompt], { encoding: "utf8" }).stdout.replace(/\n$/, "");
+        ask("Username for 'https://github.com': ");
+        if (!token || ask("Password for 'https://x-access-token@github.com': ") !== token) {
+          process.stderr.write("remote: Invalid username or token.\nfatal: Authentication failed for 'https://github.com/DiluxOne/diluxone-fm/'\n");
+          return 128;
+        }
+      }
       const checkout = (dest, commit) => {
         fs.mkdirSync(path.join(dest, ".git"), { recursive: true });
         fs.cpSync(path.join(process.env.FM_STUB_REPO, "infra"), path.join(dest, "infra"), { recursive: true });
@@ -263,6 +363,46 @@ function stub(name, args) {
     }
     case "sudo": {
       out(s.sudo);
+      return 0;
+    }
+    case "ffmpeg": {
+      const url = args[args.length - 1];
+      if (s.ffmpeg.connect === false) {
+        process.stderr.write(`[tcp @ 0x5581] Connection to tcp://a.rtmp.youtube.com:1935 failed: Connection timed out\n[out#0/flv @ 0x5582] Error opening output ${url}: Connection timed out\n`);
+        return 1;
+      }
+      out(`frame=300\nbitrate=3100.0kbits/s\nspeed=${s.ffmpeg.speed}x\nprogress=end`);
+      return 0;
+    }
+    case "powercfg.exe": {
+      const hex = (n) => "0x" + n.toString(16).padStart(8, "0");
+      // The labels as an English or a Spanish Windows prints them: only the GUIDs and the values stay the same.
+      const L = s.powercfg.locale === "es"
+        ? { scheme: "GUID del plan de energía", subgroup: "GUID del subgrupo", setting: "GUID de configuración de energía", min: "Configuración mínima posible", max: "Configuración máxima posible", inc: "Incremento de configuraciones posibles", units: "Unidades de configuraciones posibles", ac: "Índice de configuración de corriente alterna actual", dc: "Índice de configuración de corriente continua actual", index: "Índice de configuración posible", friendly: "Nombre descriptivo de configuración posible", balanced: "Equilibrado", sleepGroup: "Suspender", sleep: "Suspender tras", hybrid: "Permitir suspensión híbrida", hibernate: "Hibernar tras", off: "Desactivado", seconds: "Segundos" }
+        : { scheme: "Power Scheme GUID", subgroup: "Subgroup GUID", setting: "Power Setting GUID", min: "Minimum Possible Setting", max: "Maximum Possible Setting", inc: "Possible Settings increment", units: "Possible Settings units", ac: "Current AC Power Setting Index", dc: "Current DC Power Setting Index", index: "Possible Setting Index", friendly: "Possible Setting Friendly Name", balanced: "Balanced", sleepGroup: "Sleep", sleep: "Sleep after", hybrid: "Allow hybrid sleep", hibernate: "Hibernate after", off: "Off", seconds: "Seconds" };
+      const setting = (guid, label, ac) =>
+        ac === null ? [] : [`    ${L.setting}: ${guid}  (${label})`, `      ${L.min}:        0x00000000`, `      ${L.max}:        0xffffffff`, `      ${L.inc}:     0x00000001`, `      ${L.units}:         ${L.seconds}`, `    ${L.ac}: ${hex(ac)}`, `    ${L.dc}: 0x00000384`, ""];
+      const text = [
+        `${L.scheme}: 381b4222-f694-41f0-9685-ff5bb260df2e  (${L.balanced})`,
+        `  ${L.subgroup}: 238c9fa8-0aad-41ed-83f4-97be242c8f20  (${L.sleepGroup})`,
+        ...setting("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", L.sleep, s.powercfg.sleep),
+        `    ${L.setting}: 94ac6d29-73ce-41a6-809f-6363ba21b47e  (${L.hybrid})`,
+        `      ${L.index}: 000`,
+        `      ${L.friendly}: ${L.off}`,
+        `    ${L.ac}: 0x00000001`,
+        `    ${L.dc}: 0x00000001`,
+        "",
+        ...setting("9d7815a6-7ee4-497e-8888-515a05f02364", L.hibernate, s.powercfg.hibernate),
+      ];
+      process.stdout.write(text.join("\r\n") + "\r\n");
+      return 0;
+    }
+    case "cmd.exe": {
+      process.stdout.write("C:\\Users\\dilo\r\n");
+      return 0;
+    }
+    case "wslpath": {
+      out(path.join(dir, "winhome"));
       return 0;
     }
     default:

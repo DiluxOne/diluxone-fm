@@ -5,15 +5,16 @@
 // It listens on 127.0.0.1 only; on the VM it is reached through Cloudflare Tunnel + Access, and on the home target
 // through `tailscale serve` (FM_ADMIN_IDENTITY=tailscale, infra/README.md).
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { createAccessVerifier } from "./access.ts";
 import { adminIdentityFromEnv, createAdminGuard, localDoorUntil, type AdminIdentitySource } from "./admin-guard.ts";
 import { createConfiguredBrain } from "./brain.ts";
 import { engineDefaults } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
-import { sceneEnv } from "./scene-env.ts";
+import { sceneEnv, sceneOrigins } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
-import { YouTubeChat } from "./youtube.ts";
+import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
@@ -23,6 +24,8 @@ import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
+
+const { publicWsOrigin } = createRequire(import.meta.url)("../scripts/serve-scene.js") as { publicWsOrigin: (value: string) => string | null };
 
 // Production never reads .env.local: on the VM systemd loads secrets.env, and on a laptop the key is exported in the shell.
 loadEnvLocal(path.join(import.meta.dirname, ".."), process.env, "production");
@@ -75,29 +78,22 @@ storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
-const chat =
-  env.YT_CLIENT_ID && env.YT_CLIENT_SECRET && env.YT_REFRESH_TOKEN
-    ? new YouTubeChat({
-        clientId: env.YT_CLIENT_ID,
-        clientSecret: env.YT_CLIENT_SECRET,
-        refreshToken: env.YT_REFRESH_TOKEN,
-        apiBase: env.FM_YOUTUBE_API_BASE || undefined,
-        tokenUrl: env.FM_YOUTUBE_TOKEN_URL || undefined,
-        transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
-        grpcTarget: env.FM_YOUTUBE_GRPC_TARGET || undefined,
-        grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
-        cacheFile: path.join(dataDir, "youtube-chat.json"),
-        quotaPerDay: env.YT_QUOTA_PER_DAY ? Number(env.YT_QUOTA_PER_DAY) : undefined,
-        replyReserve: () => settings.get().rounds.repliesPerDay,
-      })
-    : new PendingYouTubeChat();
+const youTubeOptions = youTubeOptionsFromEnv(env);
+const chat = youTubeOptions
+  ? new YouTubeChat({
+      ...youTubeOptions,
+      cacheFile: path.join(dataDir, "youtube-chat.json"),
+      replyReserve: () => settings.get().rounds.repliesPerDay,
+    })
+  : new PendingYouTubeChat();
 // Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
 const musicSettings = () => MUSIC_DEFAULTS;
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
+// The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
+const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
+if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
-const sceneOrigins = [scenePort, controlPort].flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
-for (const origin of [env.FM_PUBLIC_ORIGIN, env.FM_SCENE_PUBLIC_ORIGIN]) if (origin) sceneOrigins.push(origin);
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins, settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
+const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
@@ -133,7 +129,8 @@ const control = startControlServer({
   chat,
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.
-  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null }),
+  // On the home target, also the scene's public wss:// socket, which the framed scene is told to use (`?ws=`).
+  extraConfig: () => ({ sceneOrigin: env.FM_SCENE_PUBLIC_ORIGIN || null, sceneWs }),
   // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,

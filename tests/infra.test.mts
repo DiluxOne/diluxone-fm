@@ -7,13 +7,25 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { makeStubs, PUBLIC_IP } from "./helpers/infra-stubs.mjs";
+import * as stubs from "./helpers/infra-stubs.mjs";
+
+const { makeStubs, PUBLIC_IP } = stubs;
+// The stubs' private repository (seedToken, REPO_TOKEN) comes with this change: looked up, never imported by name, so a
+// helper without it fails the tests on an assertion rather than on the import.
+const REPO_TOKEN: string = (stubs as unknown as Record<string, unknown>).REPO_TOKEN as string;
+function seedToken(s: ReturnType<typeof makeStubs>) {
+  const seed = (stubs as unknown as Record<string, unknown>).seedToken;
+  assert.equal(typeof seed, "function", "the infra stubs act like the private repository (seedToken)");
+  return (seed as (s: ReturnType<typeof makeStubs>) => string)(s);
+}
 
 const IP = "203.0.113.7";
 
+// A machine whose secrets.env already has FM_REPO_TOKEN, as after the first run and the owner filling it in.
 function box(t: test.TestContext) {
   const s = makeStubs();
   t.after(s.cleanup);
+  seedToken(s);
   return s;
 }
 
@@ -140,7 +152,7 @@ function snapshot(root: string) {
   return out;
 }
 
-const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
+const MUTATING = /^(apt-get (update|install)|useradd|gpasswd|loginctl enable-linger|chown|curl|git (-c \S+ )?(-C \S+ )?(clone|checkout)|npm (ci|rebuild)|npx|apparmor_parser|systemctl (daemon-reload|enable|restart|start))/;
 const UNITS = ["fm-xvfb", "fm-audio", "fm-scene", "fm-browser", "fm-stream", "fm-round"];
 
 test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
@@ -153,7 +165,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
   assert.ok(st.users.diluxone);
   assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
-  assert.ok(calls.some((c) => c.startsWith("git clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
+  assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
   assert.ok(calls.some((c) => / fetch --quiet origin main$/.test(c)));
   assert.ok(calls.includes("npm ci --omit=dev --ignore-scripts --no-audit --no-fund"));
   assert.ok(calls.includes("npm rebuild better-sqlite3"));
@@ -328,7 +340,8 @@ test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", ()
 const read = (rel: string) => fs.readFileSync(new URL(`../${rel}`, import.meta.url), "utf8");
 
 test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio without network modules (C4)", () => {
-  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb :99 -screen 0 1280x720x24 -nolisten tcp$/);
+  assert.match(unitFile("fm-xvfb").keys.ExecStart[0], /^\/usr\/bin\/Xvfb \$\{DISPLAY\} -screen 0 1280x720x24 -nolisten tcp$/);
+  assert.deepEqual(unitFile("fm-xvfb").keys.Environment, ["DISPLAY=:99"]);
   const pulse = unitFile("fm-audio").keys.ExecStart[0];
   assert.match(pulse, / -n /, "no default.pa: only the modules named here");
   assert.match(pulse, /--disallow-module-loading/, "no module loaded after start");
@@ -389,27 +402,106 @@ test("verify.sh ports passes loopback and SSH, and fails anything else listening
 const SECRETS = "etc/diluxone/secrets.env";
 
 test("provision.sh writes secrets.env mode 600, root:root, with every key empty (C5)", (t) => {
-  const s = box(t);
-  assert.equal(s.run("provision.sh").status, 0);
+  const s = makeStubs();
+  t.after(s.cleanup);
+  // A fresh machine: it writes the file, then stops for FM_REPO_TOKEN.
+  assert.notEqual(s.run("provision.sh").status, 0);
   const file = path.join(s.root, SECRETS);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   const lines = fs.readFileSync(file, "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
-  assert.deepEqual(lines, ["ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
+  assert.deepEqual(lines, ["FM_REPO_TOKEN=", "ANTHROPIC_API_KEY=", "YT_STREAM_KEY=", "YT_CLIENT_ID=", "YT_CLIENT_SECRET=", "YT_REFRESH_TOKEN=", "FM_CF_ACCESS_TEAM_DOMAIN=", "FM_CF_ACCESS_AUD="]);
   assert.equal(fs.statSync(path.join(s.root, "etc/diluxone")).mode & 0o777, 0o755);
   // Written at 600 from the start: never readable by others before its mode is set.
   assert.equal(s.stats().find((l) => l.startsWith(`${file} `)), `${file} 600`);
+});
+
+test("provision.sh with no FM_REPO_TOKEN creates secrets.env with the key empty and stops naming it, before any git call (C2)", (t) => {
+  const file = (s: ReturnType<typeof makeStubs>) => path.join(s.root, SECRETS);
+  const check = (s: ReturnType<typeof makeStubs>) => {
+    const r = s.run("provision.sh");
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /FM_REPO_TOKEN is empty in \/etc\/diluxone\/secrets\.env/);
+    assert.match(r.stderr, /Contents: read/);
+    assert.match(r.stderr, /run this again/);
+    assert.doesNotMatch(r.stdout + r.stderr, /fatal|Authentication failed|could not read/);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("git")), []);
+    assert.deepEqual(s.state().git, []);
+    assert.equal(fs.statSync(file(s)).mode & 0o777, 0o600);
+    assert.match(fs.readFileSync(file(s), "utf8"), /^FM_REPO_TOKEN=$/m);
+  };
+  // No secrets file: it is created with every key empty, then the run stops.
+  const fresh = makeStubs();
+  t.after(fresh.cleanup);
+  check(fresh);
+  const lines = fs.readFileSync(file(fresh), "utf8").split("\n").filter((l) => l && !l.startsWith("#"));
+  assert.ok(lines.length > 1 && lines.every((l) => /^[A-Z_]+=$/.test(l)), lines.join(" "));
+  // A file with the key empty, as the first run left it: it stops the same way and leaves the file alone.
+  const empty = makeStubs();
+  t.after(empty.cleanup);
+  fs.mkdirSync(path.dirname(file(empty)), { recursive: true });
+  fs.writeFileSync(file(empty), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  check(empty);
+  assert.equal(fs.readFileSync(file(empty), "utf8"), "FM_REPO_TOKEN=\nANTHROPIC_API_KEY=x\n");
+  // An older machine whose file has no such line at all stops the same way.
+  const older = makeStubs();
+  t.after(older.cleanup);
+  fs.mkdirSync(path.dirname(file(older)), { recursive: true });
+  fs.writeFileSync(file(older), "ANTHROPIC_API_KEY=x\n", { mode: 0o600 });
+  const r = older.run("provision.sh");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /FM_REPO_TOKEN is empty/);
+  assert.deepEqual(older.calls().filter((c) => c.startsWith("git")), []);
+});
+
+test("provision.sh keeps FM_REPO_TOKEN out of git's arguments and environment, the clone, its own output and the logs (C3)", (t) => {
+  const s = box(t);
+  const first = s.run("provision.sh");
+  assert.equal(first.status, 0, first.stderr);
+  const second = s.run("provision.sh");
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /\nchanged: 0\n$/);
+  // Each clone and fetch goes through a helper that holds no token, never with it on the command line or in the
+  // environment (what the process list would show), and the helper is gone once provisioning ends.
+  const git = s.state().git as { call: string; askpass: string; helperHoldsToken: boolean; tokenInArgs: boolean; tokenInEnv: boolean }[];
+  assert.equal(git.filter((g) => / fetch /.test(g.call)).length, 2);
+  for (const g of git) {
+    assert.ok(g.askpass, g.call);
+    assert.equal(g.helperHoldsToken, false, `${g.call}: the helper reads the token, never holds it`);
+    assert.equal(g.tokenInArgs, false, `${g.call}: no argument`);
+    assert.equal(g.tokenInEnv, false, `${g.call}: no environment value`);
+    assert.ok(!fs.existsSync(g.askpass), `${g.askpass} removed`);
+  }
+  assert.ok(!s.calls().some((c) => c.includes(REPO_TOKEN)), "in no recorded call");
+  // Nowhere under the root but secrets.env: not in the clone's .git/config or any other file of it.
+  const holders: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(file);
+      else if (entry.isFile() && fs.readFileSync(file, "utf8").includes(REPO_TOKEN)) holders.push(path.relative(s.root, file));
+    }
+  };
+  walk(s.root);
+  assert.deepEqual(holders, [SECRETS]);
+  assert.ok(fs.existsSync(path.join(s.root, "opt/diluxone/fm/.git")));
+  // Never in what provisioning prints.
+  assert.ok(!(first.stdout + first.stderr + second.stdout + second.stderr).includes(REPO_TOKEN));
+  // The README's check that no key reaches the services' logs looks for it too.
+  const check = read("infra/README.md").match(/journalctl -u "fm-\*" --no-pager \| grep -cF [^\n]*/)![0];
+  for (const key of ["YT_STREAM_KEY", "ANTHROPIC_API_KEY", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "FM_REPO_TOKEN"]) assert.ok(check.includes(`-e "$${key}"`), key);
 });
 
 test("provision.sh leaves an existing secrets.env as it is, and puts back its mode and owner (C5)", (t) => {
   const s = box(t);
   const file = path.join(s.root, SECRETS);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, "ANTHROPIC_API_KEY=sk-filled-in\n", { mode: 0o644 });
+  const filled = `FM_REPO_TOKEN=${REPO_TOKEN}\nANTHROPIC_API_KEY=sk-filled-in\n`;
+  fs.writeFileSync(file, filled, { mode: 0o644 });
   s.setState((st: any) => (st.owners[file] = "dilux:dilux"));
   const r = s.run("provision.sh");
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(fs.readFileSync(file, "utf8"), "ANTHROPIC_API_KEY=sk-filled-in\n");
+  assert.equal(fs.readFileSync(file, "utf8"), filled);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(s.state().owners[file], "root:root");
   assert.doesNotMatch(r.stdout + r.stderr, /sk-filled-in/);
@@ -453,31 +545,62 @@ test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C
   assert.equal(s.run("verify.sh", ["nope"]).status, 2);
 });
 
-test("verify.sh tailscale wants the serve mapping to the control center, no Funnel, and a 403 without the login (#325)", (t) => {
+test("verify.sh tailscale wants the serve mappings to the control center, the scene and its socket, no Funnel, and a 403 without the login (#325, C3)", (t) => {
   const s = box(t);
-  const web = (proxy: string, port = 443) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
-  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true } }, Web: web("http://127.0.0.1:8083") }));
+  const map = (port: number, proxy: string) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
+  // The three mappings infra/README.md sets up: the control center, the scene and the scene's socket.
+  const all = (control = 443, extra: Record<string, unknown> = {}) => ({ ...map(control, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081"), ...extra });
+  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true }, 8444: { HTTPS: true }, 8445: { HTTPS: true } }, Web: all() }));
   const good = s.run("verify.sh", ["tailscale"]);
   assert.equal(good.status, 0, good.stdout);
-  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
   assert.match(good.stdout, /^ok: tailscale: a request without the login header gets 403$/m);
   assert.ok(s.calls().includes("tailscale.exe serve status --json"));
   assert.ok(s.calls().includes("curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8083/api/config"));
-  // Another port, set by FM_TS_SERVE_PORT.
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083", 8443) }));
-  assert.equal(s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443" } }).status, 0);
+  // Other ports, set by FM_TS_SERVE_PORT, FM_TS_SCENE_PORT and FM_TS_WS_PORT, and other local ports.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(8443, "http://127.0.0.1:8083"), ...map(9444, "http://127.0.0.1:9080"), ...map(9445, "http://127.0.0.1:9081") } }));
+  const moved = s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443", FM_TS_SCENE_PORT: "9444", FM_TS_WS_PORT: "9445", FM_SCENE_PORT: "9080", FM_WS_PORT: "9081" } });
+  assert.equal(moved.status, 0, moved.stdout);
 
   // No mapping, a mapping elsewhere, Funnel on, or the request let in: FAIL.
   s.setState((st: any) => (st.tailscaleServe = {}));
   const none = s.run("verify.sh", ["tailscale"]);
   assert.equal(none.status, 1);
-  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:9999") }));
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:9999"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081") } }));
   assert.equal(s.run("verify.sh", ["tailscale"]).status, 1);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083"), AllowFunnel: { "home.tail1234.ts.net:443": true } }));
-  assert.match(s.run("verify.sh", ["tailscale"]).stdout, /^FAIL: tailscale: Funnel is on/m);
+  // Only the control center served (a home target set up before the scene's ports): FAIL, naming each missing port.
+  s.setState((st: any) => (st.tailscaleServe = { Web: map(443, "http://127.0.0.1:8083") }));
+  const old = s.run("verify.sh", ["tailscale"]);
+  assert.equal(old.status, 1);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 /m);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 /m);
+  // The scene's ports pointing elsewhere (swapped): FAIL, naming them.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8081"), ...map(8445, "http://127.0.0.1:8080") } }));
+  const swapped = s.run("verify.sh", ["tailscale"]);
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  assert.match(swapped.stdout, /^ok: tailscale: serve maps https port 443 /m);
+  // Funnel on any of the three: FAIL, naming each port, and only those.
+  for (const port of [443, 8444, 8445]) {
+    s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { [`home.tail1234.ts.net:${port}`]: true } }));
+    const funnel = s.run("verify.sh", ["tailscale"]);
+    assert.equal(funnel.status, 1, String(port));
+    assert.match(funnel.stdout, new RegExp(`^FAIL: tailscale: Funnel is on for port ${port}, it would be public$`, "m"));
+    assert.equal((funnel.stdout.match(/Funnel is on/g) || []).length, 1, String(port));
+  }
+  s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { "home.tail1234.ts.net:8444": true, "home.tail1234.ts.net:8445": true, "home.tail1234.ts.net:443": false } }));
+  const two = s.run("verify.sh", ["tailscale"]);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8444, it would be public$/m);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8445, it would be public$/m);
+  assert.doesNotMatch(two.stdout, /Funnel is on for port 443,/);
   s.setState((st: any) => {
-    st.tailscaleServe = { Web: web("http://127.0.0.1:8083") };
+    st.tailscaleServe = { Web: all() };
     st.httpStatus = "200";
   });
   const open = s.run("verify.sh", ["tailscale"]);

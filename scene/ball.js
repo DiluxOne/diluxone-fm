@@ -2,21 +2,26 @@
 // while Estelita carries it, it sits on her mouth point (mouthAnchor); at the pickup and the throw it is on the
 // person's hand (handAnchor). In between it follows a ballistic arc with a shadow on the ground.
 //
-//   flying  ──land──▶ ground ──grab──▶ grab ──▶ carried ──drop──▶ drop ──land──▶ ground ──lift──▶ lift ──▶ held
-//   (hand → sand)     (rests)         (sand → mouth)  (on mouth)   (mouth → sand)           (sand → hand)   (done)
+//   flying  ──land──▶ ground ──take──▶ carried ──drop──▶ drop ──land──▶ ground ──lift──▶ held
+//   (hand → sand)     (rests)  (mouth touches it)  (on mouth)  (mouth → sand)        (hand touches it)  (done)
+//
+// Contact is the only way to change anchor (#312): the ball leaves the sand only in the frame the mouth (take)
+// or the hand (lift) is within TOUCH_PX of it, and the throw and the drop start exactly on the hand and the mouth.
+// Nothing tweens it between two anchors, so it never jumps.
 //
 // Pure: create/step/pose take plain data (the dog's info() and the person's entity) and return plain data.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const lerp = (a, b, k) => a + (b - a) * k;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const ease = (k) => k * k * (3 - 2 * k);
 
   const R_M = 0.034; // a tennis ball is 6.7 cm across
   const APEX_M = 1.6; // how far above the straight line a throw rises
-  const GRAB_MS = 220;
-  const LIFT_MS = 600;
   const DROP_MS = 380;
+  const MAX_THROW_M = 10; // a strong casual throw, on the ground from the thrower's feet
+  const TOUCH_PX = 4; // two anchors this close on screen touch: the ball may go from one to the other
+  const DROP_REACH_M = 0.2; // a dropped ball lands under the mouth, at most this much toward the person's feet
+  const FEET_M = 0.35; // ... and never closer to their feet than this: in front of them, where a crouched hand reaches
 
   const radius = (row) => Math.max(2, R_M * FM.space.ppm(row));
 
@@ -29,14 +34,42 @@
     return { x: head[0] + Math.cos(dog.headHeading || 0) * reach, y: head[1] + 0.05 * FM.space.ppm(dog.y), row: dog.y };
   }
 
-  // The person's throwing hand, in screen pixels (the figure's own hand point, a chest-high guess before it is drawn).
+  // The person's throwing hand, in screen pixels (the figure's own hand point; before it is drawn, the point it
+  // reaches for, or a chest-high guess).
   function handAnchor(person) {
     if (person.hand) return { x: person.hand[0], y: person.hand[1], row: person.y };
+    if (person.reachingFor) return { x: person.reachingFor[0], y: person.reachingFor[1], row: person.y };
     const ppm = FM.space.ppm(person.y);
     return { x: person.x + (person.dir || 1) * 0.25 * ppm, y: person.y - 1.0 * ppm, row: person.y };
   }
 
-  const groundOf = (p) => FM.space.toGround(p.x, p.row);
+  // The point on the sand under an anchor ({ x, row }) or a pose ({ sx, sy }), in meters.
+  const groundOf = (p) => (p.sy !== undefined ? FM.space.toGround(p.sx, p.sy) : FM.space.toGround(p.x, p.row));
+
+  // Where a throw aimed at `target` lands (#312): within MAX_THROW_M of the thrower's feet `from` (ground meters)
+  // and on screen inside bounds { left, right, top, bottom } (pixels: x between left and right, the ground row
+  // between top, the dry sand above the foam, and bottom). A target already there is kept; one too far comes in
+  // along the line from the thrower's feet (pulled into the bounds) to it.
+  function aimThrow(from, target, bounds) {
+    const inside = (g) => {
+      const [x, y] = FM.space.fromGround(g.X, g.Z);
+      return FM.space.toGround(clamp(x, bounds.left, bounds.right), clamp(y, bounds.top, bounds.bottom));
+    };
+    const reach = (g) => Math.hypot(g.X - from.X, g.Z - from.Z);
+    const aim = inside(target);
+    if (reach(aim) <= MAX_THROW_M) return aim;
+    const start = inside(from);
+    if (reach(start) >= MAX_THROW_M) return start;
+    // The bounds are convex on the ground and the distance grows along the line: the farthest point within reach.
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const k = (lo + hi) / 2;
+      if (reach({ X: lerp(start.X, aim.X, k), Z: lerp(start.Z, aim.Z, k) }) <= MAX_THROW_M) lo = k;
+      else hi = k;
+    }
+    return { X: lerp(start.X, aim.X, lo), Z: lerp(start.Z, aim.Z, lo) };
+  }
 
   // Thrown from the hand to a spot on the sand.
   function release(person, target, t, by) {
@@ -47,31 +80,36 @@
     return { state: "flying", since: t, by, X0: from.X, Z0: from.Z, X: target.X, Z: target.Z, h0, dur: (0.9 + 0.1 * dist / 4) * 1000 };
   }
 
-  function grab(ball, t) {
-    return { ...ball, state: "grab", since: t, fromX: ball.X, fromZ: ball.Z };
+  const touching = (a, b) => Boolean(a && b) && Math.hypot(a.x - b.x, a.y - b.y) <= TOUCH_PX;
+
+  // The dog's mouth on the ball resting on the sand: from this frame it is carried. Otherwise it stays.
+  function take(ball, dog, at, t) {
+    return ball.state === "ground" && touching(mouthAnchor(dog), at) ? { ...ball, state: "carried", since: t } : ball;
   }
 
-  // She lets it go from her mouth: it falls to the sand between her and the person, at their feet.
+  // The person's hand on the ball resting on the sand: back in the hand (null). Otherwise it stays.
+  function lift(ball, person, at) {
+    return ball.state === "ground" && touching(handAnchor(person), at) ? null : ball;
+  }
+
+  // The dog lets it go from its mouth: it falls to the sand under it, a little toward the person, at their feet
+  // (in front of them, where their hand reaches it when they crouch).
   function drop(ball, dog, person, t) {
     const mouth = mouthAnchor(dog);
     const m = FM.space.toGround(mouth.x, mouth.row);
     const me = FM.space.toGround(person.x, person.y);
-    const X = lerp(m.X, me.X, 0.4);
-    const Z = lerp(m.Z, me.Z, 0.4);
+    const d = Math.hypot(m.X - me.X, m.Z - me.Z) || 1;
+    const k = Math.max(FEET_M, d - DROP_REACH_M) / d; // from their feet, toward the mouth
+    const X = lerp(me.X, m.X, k);
+    const Z = lerp(me.Z, m.Z, k);
     const h0 = Math.max(0, (mouth.row - mouth.y) / FM.space.ppm(mouth.row) - R_M);
     return { ...ball, state: "drop", since: t, X0: m.X, Z0: m.Z, X, Z, h0, dur: DROP_MS };
-  }
-
-  function lift(ball, t) {
-    return { ...ball, state: "lift", since: t, fromX: ball.X, fromZ: ball.Z };
   }
 
   // Time moves the machine along; returns the next ball, or null once it is back in the hand.
   function step(ball, t) {
     const age = t - ball.since;
     if ((ball.state === "flying" || ball.state === "drop") && age >= ball.dur) return { ...ball, state: "ground", since: t };
-    if (ball.state === "grab" && age >= GRAB_MS) return { ...ball, state: "carried", since: t };
-    if (ball.state === "lift" && age >= LIFT_MS) return null;
     return ball;
   }
 
@@ -83,11 +121,6 @@
       const r = radius(row);
       return { x, y: row - h * FM.space.ppm(row) - r, sx: x, sy: row, r };
     };
-    const toward = (from, anchor, k) => {
-      const row = from.sy;
-      const r = radius(row);
-      return { x: lerp(from.x, anchor.x, k), y: lerp(from.y, anchor.y, k), sx: lerp(from.sx, anchor.x, k), sy: lerp(row, anchor.row, k), r };
-    };
     switch (ball.state) {
       case "flying":
       case "drop": {
@@ -97,10 +130,6 @@
       }
       case "ground":
         return onSand(ball.X, ball.Z, 0);
-      case "grab":
-        return toward(onSand(ball.X, ball.Z, 0), mouthAnchor(dog), ease(clamp(age / GRAB_MS, 0, 1)));
-      case "lift":
-        return toward(onSand(ball.X, ball.Z, 0), handAnchor(person), ease(clamp(age / LIFT_MS, 0, 1)));
       default: {
         const m = mouthAnchor(dog);
         return { x: m.x, y: m.y, sx: m.x, sy: m.row, r: radius(m.row) };
@@ -108,5 +137,18 @@
     }
   }
 
-  FM.ball = { mouthAnchor, handAnchor, release, grab, drop, lift, step, pose, groundOf, GRAB_MS, LIFT_MS, DROP_MS, R_M };
+  // Draws it at its pose q (scene/human.js draws the ball itself); on its arc or on the sand, with its shadow
+  // under it, fainter the higher it is.
+  function paint(ctx, q, shadow, tint) {
+    if (shadow) {
+      const high = Math.max(0, q.sy - q.r - q.y) / (FM.space.ppm(q.sy) * 1.5);
+      ctx.fillStyle = `rgba(0,0,0,${(0.2 * (1 - 0.6 * Math.min(1, high))).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(q.sx, q.sy, q.r, q.r * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    FM.human.drawBall(ctx, q.x, q.y, q.r, tint);
+  }
+
+  FM.ball = { mouthAnchor, handAnchor, touching, aimThrow, release, take, drop, lift, step, pose, paint, groundOf, DROP_MS, R_M, TOUCH_PX, MAX_THROW_M };
 })(typeof self !== "undefined" ? self : this);

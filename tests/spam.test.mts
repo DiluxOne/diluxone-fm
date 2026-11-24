@@ -2,7 +2,7 @@
 // one over and over, no promotion, no quoting viewers verbatim, never a reply to a round without requests.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createReplyLimiter, REPLIES_PER_DAY } from "../controller/reply.ts";
+import { createReplyLimiter, nearlySame, REPLIES_PER_DAY } from "../controller/reply.ts";
 import { replyProblem, validateDecision } from "../controller/validation.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { Storage } from "../controller/storage.ts";
@@ -26,6 +26,20 @@ test("a reply nearly identical to one posted in the last hour is skipped", async
   clock += 51 * 60_000; // an hour after the first one
   assert.equal(await reply("Ronda 9: ganaron las olas, @nico."), true);
   assert.deepEqual(sent, ["Ronda 3: ganaron las olas, @mar_azul.", "Estelita se fue a dormir al médano, @sofi.", "Ronda 9: ganaron las olas, @nico."]);
+});
+
+test("two replies that differ only in the bot's prefix are the same reply", async () => {
+  assert.equal(nearlySame("🤖 DiluxOne FM (IA): Ganaron las olas", "Ganaron las olas"), true);
+  assert.equal(nearlySame("Ganaron las olas", "🤖 DiluxOne FM (IA): Ganaron las olas"), true);
+  // The prefix's own words never count toward the overlap.
+  assert.equal(nearlySame("🤖 DiluxOne FM (IA): Ganaron las olas", "🤖 DiluxOne FM (IA): Estelita duerme la siesta"), false);
+  const sent: string[] = [];
+  let clock = Date.parse("2026-10-24T20:00:00Z");
+  const reply = createReplyLimiter({ send: (t) => void sent.push(t) }, 300, () => clock);
+  assert.equal(await reply("🤖 DiluxOne FM (IA): Ganaron las olas"), true);
+  clock += 10 * 60_000;
+  assert.equal(await reply("Ganaron las olas"), false);
+  assert.equal(sent.length, 1);
 });
 
 const context = (messages: string[] = []) => ({

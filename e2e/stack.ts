@@ -40,8 +40,9 @@ async function freePorts(count: number): Promise<number[]> {
 
 export type Stack = Awaited<ReturnType<typeof startStack>>;
 
-// `seed` writes into the data directory before anything starts (what a radio that ran before left behind).
-export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void) {
+// `seed` writes into the data directory before anything starts (what a radio that ran before left behind); `extraEnv`
+// adds to the control center's environment, from the stack's ports (e.g. the home target's public scene addresses).
+export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
   const free = await freePorts(5);
   const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
@@ -104,6 +105,7 @@ export async function startStack(mode: Mode, settings: Record<string, unknown> =
       // Read with liveChatMessages.streamList, as in production, against the fake's gRPC server.
       FM_YOUTUBE_GRPC_TARGET: `127.0.0.1:${ports.grpc}`,
       FM_YOUTUBE_GRPC_INSECURE: "1",
+      ...(extraEnv?.(ports) ?? {}),
     });
   } else {
     run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), FM_PASS_MINUTES: "30", FM_SIM_RATE_PER_MINUTE: "100000" });

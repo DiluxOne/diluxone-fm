@@ -33,6 +33,7 @@ function run(t, opts = {}) {
   );
   const env = { PATH: process.env.PATH, FFMPEG: stub };
   if (key !== undefined) env.YT_STREAM_KEY = key;
+  if (opts.display !== undefined) env.DISPLAY = opts.display;
   const r = spawnSync("bash", [SCRIPT], { env, encoding: "utf8" });
   const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").trimEnd().split("\n") : [];
   return { ...r, args };
@@ -90,4 +91,17 @@ test("stream.sh never lets the stream key out: ffmpeg's messages reach the log w
   const r2 = run(t, { key: odd, code: 1 });
   assert.ok(!(r2.stdout + r2.stderr).includes(odd), r2.stderr);
   assert.match(r2.stderr, /live2\/<stream key>/);
+});
+
+test("stream.sh grabs the display in DISPLAY, the one fm-stream gets from display.env, and :99 when it is unset (C2)", (t) => {
+  const moved = run(t, { display: ":98" });
+  assert.equal(moved.status, 0, moved.stderr);
+  const grab = moved.args.indexOf("x11grab");
+  assert.ok(grab > 0, "-f x11grab");
+  assert.equal(moved.args[moved.args.indexOf("-i", grab) + 1], ":98");
+  assert.ok(!moved.args.includes(":99"), "never the fixed :99 another app may hold");
+  for (const display of [undefined, ""]) {
+    const r = run(t, { display });
+    assert.equal(r.args[r.args.indexOf("-i", r.args.indexOf("x11grab")) + 1], ":99", String(display));
+  }
 });

@@ -201,6 +201,19 @@ test("scene URL: local in development, public origin in production (or none)", a
   assert.equal(none.app.sceneUrl(), null);
 });
 
+// The home target (infra/README.md): the scene is framed from its tailnet origin and told its tailnet wss:// socket.
+test("scene URL: production passes the public WebSocket as ws= when sceneWs is set (C1)", async () => {
+  const wss = "wss://home.tail1234.ts.net:8445";
+  const prod = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "https://home.tail1234.ts.net:8444", sceneWs: wss } });
+  assert.equal(prod.app.sceneUrl("monitor"), `https://home.tail1234.ts.net:8444/?ws=${encodeURIComponent(wss)}&embed=monitor`);
+  assert.equal(prod.app.sceneUrl(), `https://home.tail1234.ts.net:8444/?ws=${encodeURIComponent(wss)}`);
+  // No public origin, no scene, whatever the socket says; no socket, the URL stays as on the VM.
+  const noOrigin = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: null, sceneWs: wss } });
+  assert.equal(noOrigin.app.sceneUrl("monitor"), null);
+  const vm = await open({ config: { ...CONFIG, mode: "production", sceneOrigin: "https://fm.example", sceneWs: null } });
+  assert.equal(vm.app.sceneUrl("monitor"), "https://fm.example/?embed=monitor");
+});
+
 test("the block and Claude status lines", async () => {
   // A fixed clock: 2026-10-20 15:00 UTC is Tuesday 12:00 in Argentina, so the label does not depend on the hour.
   const { app, window } = await open({ now: Date.UTC(2026, 9, 20, 15, 0) });
