@@ -2,12 +2,19 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/DiluxOne/diluxone-fm/presets/genre.schema.json",
   "title": "DiluxOne FM · genre preset",
-  "description": "One genre the engine can play: the research bible's preset (docs/music/research/genre-preset.schema.json) plus what the engine needs to play it (grooves, fills, the generator's progressions, chord color, fx). The research fields keep their names and meaning; the descriptive ones the engine does not use are optional here.",
+  "description": "One genre the engine can play: the research bible's preset (docs/music/research/genre-preset.schema.json) plus what the engine needs to play it (grooves, fills, the generator's progressions, chord color, fx). The research fields keep their names and meaning; the descriptive ones the engine does not use are optional here. A style preset (`styleOf`) is a style of an enabled genre: it carries its own engine fields, and the rest come from the genre.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"],
+  "if": { "required": ["styleOf"] },
+  "then": {
+    "description": "A style preset: a style of its genre (presets/genres/index.json `styles`); any engine field it leaves out comes from the genre.",
+    "required": ["id", "styleOf", "style", "name", "research", "sources", "confidence"]
+  },
+  "else": { "required": ["id", "name", "mood", "research", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "surprises", "vibes", "keywords", "fallback", "licensing", "sources", "engine"] },
   "properties": {
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "What the chat, the rounds, the sheets and the scene call it." },
+    "styleOf": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "A style preset only: the enabled genre it is a style of (\"cumbia\")." },
+    "style": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "A style preset only: its key inside the genre (\"villera\"), what the chat, the rounds and the sheets call it." },
     "name": { "type": "string", "minLength": 2, "maxLength": 24, "description": "On screen and in the chat, in Rioplatense Spanish." },
     "mood": { "type": "string", "minLength": 10, "maxLength": 120, "description": "One line in Rioplatense Spanish for the control center: what it sounds like and what it is for." },
     "research": { "type": "string", "description": "id of the bible preset this one comes from (docs/music/research/genres.json)." },

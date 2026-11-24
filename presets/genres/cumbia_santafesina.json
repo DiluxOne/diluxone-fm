@@ -1,0 +1,318 @@
+{
+  "id": "cumbia_santafesina",
+  "styleOf": "cumbia",
+  "style": "santafesina",
+  "name": "cumbia santafesina",
+  "research": "cumbia_santafesina",
+  "description": "La cumbia de Santa Fe, heredera directa de la colombiana: acordeón y guitarra punteada al frente, guitarra rítmica chaca-chaca en semicorcheas, bajo cantado que camina y un tempo más vivo.",
+  "tempo": {
+    "range": [
+      96,
+      110
+    ],
+    "sweet": 102,
+    "real": "♩ = 96-110"
+  },
+  "grooves": [
+    {
+      "name": "santafesina",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "congaSlap": "----x-------x---",
+        "tumba": "------oo------oo"
+      },
+      "bass": "R~5~3~5~R~5~8~a~",
+      "comp": "--xx--xx--xx--xx"
+    },
+    {
+      "name": "tumbao",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tumba": "------oo------oo",
+        "cowbellMuted": "o---o---o---o---"
+      },
+      "bass": "R~~-5~3~R~~-5~a~",
+      "comp": "--xx--xx--xx--xx"
+    },
+    {
+      "name": "acordeón",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--o---o---o---o-",
+        "conga": "----x-------x---"
+      },
+      "bass": "R~5~3~5~R~5~3~a~",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "bailable",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "congaSlap": "----x--o----x--o",
+        "tumba": "------o-------o-",
+        "cowbell": "x-------x-------"
+      },
+      "bass": "R~5~3~5~R~5~8~a~",
+      "comp": "--xx--xx--xx--xx"
+    }
+  ],
+  "fills": {
+    "conga": "--------xoxo----",
+    "tumba": "------------xoxx",
+    "kick": "--------x-------"
+  },
+  "instruments": {
+    "comp": [
+      "nylon",
+      "stabs"
+    ],
+    "lead": [
+      "accordion",
+      "guitar"
+    ],
+    "bass": [
+      "electric",
+      "upright"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "minor",
+      "major"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "major"
+      ],
+      "upbeat": [
+        "minor",
+        "minor",
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "major"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "estrofa en menor"
+      },
+      {
+        "roman": "i – VII – III – V7",
+        "use": "pasa por la relativa mayor"
+      },
+      {
+        "roman": "I – IV – V7 – I",
+        "use": "mayor, romántica"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7",
+      "terceras paralelas en el acordeón"
+    ],
+    "generator": [
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        6,
+        2,
+        4
+      ],
+      [
+        0,
+        3,
+        6,
+        2
+      ],
+      {
+        "degrees": [
+          0,
+          3,
+          4,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      }
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1 acorde por compás de 4/4",
+    "notes": "Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde."
+  },
+  "melody": {
+    "range": "1.5 octavas (G4-C6)",
+    "cells": [
+      "x-x-x-x-x~~~x-x-",
+      "x-x-x~~-x-x-x~~-",
+      "-x-x-x-xx~~~----"
+    ],
+    "ornaments": [
+      "terceras paralelas de acordeón",
+      "guitarra punteada que dobla al acordeón",
+      "mordentes"
+    ],
+    "notes": "Frases de acordeón en corcheas, pregunta y respuesta con la guitarra punteada; el bajo es una segunda melodía.",
+    "eighths": 0.5
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.55
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 98,
+      "changes": "Acordeón solo en la intro, guitarra limpia, sin cencerro.",
+      "mute": [
+        "cowbellMuted",
+        "cowbell"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 106,
+      "changes": "Bajo caminante todo el tema, cencerro en el estribillo, acordeón doblado.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 100,
+      "changes": "Menor, acordeón con delay, guitarra con trémolo, sin cencerro.",
+      "mute": [
+        "cowbellMuted",
+        "cowbell"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia santafesina",
+      "santafesina",
+      "cumbia de santa fe",
+      "cumbia con acordeón"
+    ],
+    "en": [
+      "santa fe cumbia"
+    ],
+    "pt": [],
+    "artists": [
+      "Los Palmeras",
+      "Grupo Cali",
+      "Leo Mattioli",
+      "Los Lamas",
+      "Grupo Santa Cecilia"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "medium",
+  "confidenceNotes": "Historia e instrumentación verificadas (HCDN 2022/2024); el bajo caminante es práctica de oído, no transcripción publicada.",
+  "sources": [
+    "hcdn_santafesina_2022",
+    "hcdn_santafesina_2024",
+    "wiki_argentine_cumbia"
+  ]
+}

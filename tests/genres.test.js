@@ -201,3 +201,74 @@ test("folklore: 6/8 + 3/4 on the triplet grid, counted in dotted quarters, nothi
     assert.ok(p.grooves.some((g) => "bomboParche" in g.percussion));
   }
 });
+
+// ---- styles: a preset layered over its genre (cumbia villera, pop, santafesina…) -------------------------------
+
+const STYLE_KEYS = ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"];
+
+test("C3: every style preset passes the preset schema, is listed under its genre and names its genre", () => {
+  const Ajv2020 = require("ajv/dist/2020.js").default;
+  const check = new Ajv2020({ allErrors: true, strict: false }).compile(require("../presets/genre.schema.json"));
+  const index = require("../presets/genres/index.json");
+  assert.deepEqual(index.styles.cumbia, STYLE_KEYS);
+  assert.deepEqual(genres.STYLES.cumbia, STYLE_KEYS);
+  for (const key of STYLE_KEYS) {
+    const preset = require(`../presets/genres/cumbia_${key}.json`);
+    assert.ok(check(preset), `cumbia_${key}: ${JSON.stringify(check.errors)}`);
+    assert.equal(preset.styleOf, "cumbia");
+    assert.equal(preset.style, key);
+    assert.ok(preset.sources.length >= 1, key);
+  }
+  // a style needs its genre and its key; a style shape without them is refused
+  const villera = require("../presets/genres/cumbia_villera.json");
+  const { style, ...noStyle } = villera;
+  assert.equal(check(noStyle), false, "a style preset needs its style key");
+});
+
+test("C3: a style's preset is its own grooves, tempo and instruments over the genre's other fields", () => {
+  const villera = genres.get("cumbia", "villera");
+  const clasica = genres.get("cumbia", "clasica");
+  const file = require("../presets/genres/cumbia_villera.json");
+  assert.deepEqual(villera.grooves, file.grooves);
+  assert.deepEqual(villera.tempo, file.tempo);
+  assert.deepEqual(villera.instruments, file.instruments);
+  assert.equal(villera.id, "cumbia");
+  assert.equal(villera.style, "villera");
+  assert.equal(villera.name, "cumbia villera");
+  // what the style leaves out comes from the genre
+  assert.deepEqual(villera.mix, genres.get("cumbia").mix);
+  assert.deepEqual(villera.meter, genres.get("cumbia").meter);
+  // villera is not clásica
+  assert.notDeepEqual(villera.grooves, clasica.grooves);
+  assert.notDeepEqual(villera.tempo.range, clasica.tempo.range);
+  assert.notDeepEqual(villera.instruments, clasica.instruments);
+  // an unknown style, or none, is the genre itself; a genre with no styles ignores one
+  assert.equal(genres.get("cumbia", "metal"), genres.get("cumbia"));
+  assert.equal(genres.get("rock", "villera"), genres.get("rock"));
+  // the tempo: inside the style's range; a new style starts at its typical bpm
+  assert.equal(genres.clampBpm("cumbia", 84, "villera"), 92);
+  assert.equal(genres.clampBpm("cumbia", 84, "clasica"), 84);
+  assert.equal(genres.settle({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 84 }, { genre: "cumbia", style: "clasica", vibe: "upbeat", bpm: 84 }).bpm, file.vibes.upbeat.bpm);
+  assert.equal(genres.settle({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 84 }, { genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 99 }).bpm, 92);
+});
+
+test("C3: generate for cumbia villera plays villera's grooves, tempo range and instruments, not clásica's", () => {
+  const villera = genres.get("cumbia", "villera");
+  const clasica = genres.get("cumbia", "clasica");
+  const leads = new Set();
+  for (let seed = 1; seed <= 40; seed++) {
+    for (const vibe of catalog.VIBES) {
+      const s = sheet.generate({ genre: "cumbia", style: "villera", vibe, bpm: villera.vibes[vibe].bpm, minutes: 4, seed, history: [] });
+      assert.equal(s.style, "villera");
+      for (const role of ["comp", "lead", "bass"]) assert.ok(villera.instruments[role].includes(s.instruments[role]), `${role} ${s.instruments[role]}`);
+      for (const sec of s.sections) assert.ok(sec.groove < villera.grooves.length, `groove ${sec.groove}`);
+      const bpm = villera.vibes[vibe].bpm + s.tempo_nudge;
+      assert.ok(bpm >= villera.tempo.range[0] && bpm <= villera.tempo.range[1], `bpm ${bpm}`);
+      leads.add(s.instruments.lead);
+    }
+  }
+  assert.ok([...leads].some((l) => !clasica.instruments.lead.includes(l)), "villera's keyboard lead is not clásica's");
+  // without a style the sheet is today's, with none in it
+  const plain = sheet.generate({ genre: "cumbia", vibe: "chill", bpm: 88, minutes: 4, seed: 3, history: [] });
+  assert.equal(plain.style, undefined);
+});

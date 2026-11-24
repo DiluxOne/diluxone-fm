@@ -203,7 +203,7 @@ test("the composer's input carries the style's traits and descriptor, never who 
   const p = profiles.find((x: any) => x.id === "andres_calamaro");
   const style = styleFor("andres_calamaro", "rock")!;
   const input = composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, style);
-  assert.deepEqual(input.style, style);
+  assert.deepEqual(input.artist_style, style);
   assert.deepEqual(namesOwn(p, JSON.stringify(input)), []);
   assert.equal("style" in composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, []), false);
 
@@ -211,9 +211,9 @@ test("the composer's input carries the style's traits and descriptor, never who 
   const inputs: any[] = [];
   const composer = createComposer({ brain: async (i: any) => (inputs.push(i), { ok: true, decision: good(i), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
   await composer.compose({ genre: "rock", vibe: "night", bpm: 110 }, undefined, { style: "andres_calamaro" });
-  assert.deepEqual(inputs[0].style, style);
+  assert.deepEqual(inputs[0].artist_style, style);
   assert.equal(inputs[0].bpm, 104, "the bpm inside the style's tempo");
-  for (const a of profiles) assert.deepEqual(namesOwn(a, values(composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, styleFor(a.id, "rock")).style).join(" | ")), [], a.id);
+  for (const a of profiles) assert.deepEqual(namesOwn(a, values(composerInput({ genre: "rock", vibe: "night", bpm: 90 }, MUSIC_DEFAULTS, [], undefined, styleFor(a.id, "rock")).artist_style).join(" | ")), [], a.id);
 });
 
 test("Claude's sheet for a style keeps its tempo and its lead and comp instruments (C2)", async () => {
@@ -340,4 +340,31 @@ test("C4: the track prompt explains references and avoid", () => {
   const prompt = fs.readFileSync(path.join(import.meta.dirname, "..", "prompts", "track.md"), "utf8");
   assert.match(prompt, /"references"/);
   assert.match(prompt, /"avoid"/);
+});
+
+test("C3: a cumbia villera track is composed with villera's palette, rules and tempo, by Claude or the generator", async () => {
+  const genres = require("../scene/genres.js");
+  const villera = genres.get("cumbia", "villera");
+  const input = composerInput({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 100 }, MUSIC_DEFAULTS, []);
+  assert.equal(input.style, "villera");
+  assert.deepEqual(input.palette, villera.instruments);
+  assert.equal(input.rules.name, "cumbia villera");
+  assert.equal(input.rules.grooves.length, villera.grooves.length);
+  // an unknown style is the genre's own
+  const plain = composerInput({ genre: "cumbia", style: "metal", vibe: "upbeat", bpm: 100 }, MUSIC_DEFAULTS, []);
+  assert.equal("style" in plain, false);
+  assert.deepEqual(plain.palette, genres.get("cumbia").instruments);
+  // Claude's sheet keeps the style; the bpm goes into villera's range
+  const inputs: any[] = [];
+  const composer = createComposer({ brain: async (i: any) => (inputs.push(i), { ok: true, decision: good(i), durationMs: 5 }), settings: () => MUSIC_DEFAULTS });
+  const byClaude = await composer.compose({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 84 });
+  assert.equal(inputs[0].bpm, villera.tempo.range[0]);
+  assert.equal(byClaude.source, "claude");
+  assert.equal(byClaude.sheet.style, "villera");
+  assert.ok(villera.instruments.lead.includes((byClaude.sheet as any).instruments.lead));
+  // the generator too
+  const off = await composer.compose({ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 100 }, undefined, { claude: false });
+  assert.equal(off.source, "procedural");
+  assert.equal(off.sheet.style, "villera");
+  assert.equal(off.brief?.style, "villera");
 });

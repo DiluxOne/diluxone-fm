@@ -1,0 +1,339 @@
+{
+  "id": "cumbia_pop",
+  "styleOf": "cumbia",
+  "style": "pop",
+  "name": "cumbia pop",
+  "research": "cumbia_pop",
+  "description": "Cumbia de producción limpia y estribillos pop, también la romántica: guitarra con chorus en contratiempo, sintes brillantes, palmas en 2 y 4 y bombo en negras en el estribillo.",
+  "tempo": {
+    "range": [
+      92,
+      106
+    ],
+    "sweet": 98,
+    "real": "♩ = 92-106"
+  },
+  "grooves": [
+    {
+      "name": "pop",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "bass": "R~~-R~5-R~~-5~8-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "estrofa",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tumba": "------oo------oo",
+        "shakerDown": "o.o.o.o.o.o.o.o."
+      },
+      "bass": "R~~~~~5~5~~~~~a~",
+      "comp": "X~~~~~~~X~~~~~~~"
+    },
+    {
+      "name": "romántica",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--o---o---o---o-",
+        "conga": "------o-------o-"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x~--x~--x~--x~"
+    },
+    {
+      "name": "estribillo",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "clap": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tambourine": "--o---o---o---o-"
+      },
+      "bass": "R~~-R~5-R~~-5~8-",
+      "comp": "--x---x---x-x-x-"
+    }
+  ],
+  "fills": {
+    "clap": "--------x-x-x-x-",
+    "tumba": "------------xoxx",
+    "kick": "--------x-------"
+  },
+  "instruments": {
+    "comp": [
+      "guitar",
+      "pad",
+      "piano"
+    ],
+    "lead": [
+      "pluck",
+      "marimba",
+      "accordion"
+    ],
+    "bass": [
+      "synth",
+      "punch"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "major",
+      "minor"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "major",
+        "minor"
+      ],
+      "upbeat": [
+        "major",
+        "major",
+        "major",
+        "minor"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "minor"
+      ],
+      "night": [
+        "major"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "vi – IV – I – V",
+        "use": "estribillo pop"
+      },
+      {
+        "roman": "I – V – vi – IV",
+        "use": "estribillo"
+      },
+      {
+        "roman": "i – VI – III – VII",
+        "use": "menor pop, la romántica"
+      }
+    ],
+    "extensions": [
+      "add9",
+      "sus2"
+    ],
+    "generator": [
+      {
+        "degrees": [
+          5,
+          3,
+          0,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          4,
+          5,
+          3
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          2,
+          6
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          3,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      }
+    ],
+    "color": {
+      "minLevel": 0,
+      "sus": 0.2
+    },
+    "harmonicRhythm": "1 acorde por compás",
+    "notes": "Progresiones pop de 4 acordes, mayores y luminosas; la romántica va a la menor relativa."
+  },
+  "melody": {
+    "range": "1.5 octavas (G4-C6)",
+    "cells": [
+      "x~~-x-x~~~--x-x-",
+      "x-x-x~~~--x-x~~~",
+      "--x-x-x~~~~~----"
+    ],
+    "ornaments": [
+      "notas largas en el estribillo",
+      "arpegio punteado de guitarra"
+    ],
+    "notes": "Estribillo cantable de notas largas y estrofa de corcheas; gancho original, nunca citado."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "comp",
+        "lead"
+      ],
+      "energy": 0.45
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.95
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 94,
+      "changes": "Sin bombo en negras ni palmas, marimba de lead, guitarra limpia.",
+      "mute": [
+        "clap"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 104,
+      "changes": "Bombo en negras, palmas, sinte brillante en el estribillo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 96,
+      "changes": "Pad, delay en la guitarra, menor, sin palmas.",
+      "mute": [
+        "clap",
+        "tambourine"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia pop",
+      "cumbia romántica",
+      "romántica",
+      "cumbia nueva",
+      "cumbia moderna"
+    ],
+    "en": [
+      "cumbia pop"
+    ],
+    "pt": [],
+    "artists": [
+      "Ke Personajes",
+      "Agapornis",
+      "La K'onga",
+      "Rombai",
+      "Marama"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "medium",
+  "confidenceNotes": "Estilo descrito por la producción actual (NPR 2012, Wikipedia); no hay musicología específica: cumbia argentina con forma y armonía de pop.",
+  "sources": [
+    "wiki_argentine_cumbia",
+    "npr_cumbia_modern"
+  ]
+}
