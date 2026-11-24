@@ -187,17 +187,34 @@ Node.js 20+ with TypeScript. Modules:
 - `youtube.ts`: the YouTube chat source and sink.
   - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
   - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`), once.
-    - It caches the id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses it without calling `liveBroadcasts.list`. The cache is dropped when that chat ended or after 30 days.
+    - It caches the id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses it without calling `liveBroadcasts.list`. When that chat ended the id is dropped (the day's quota count stays); the whole cache is dropped after 30 days.
     - With no broadcast live it looks again after 1 minute, doubling up to 30 minutes. It never loops.
   - Reads with `liveChatMessages.streamList`, which YouTube recommends for live chat.
     - It is a server-streaming gRPC call (`youtube.api.v3.V3DataLiveChatMessageService/StreamList` on `youtube.googleapis.com:443`, `controller/stream_list.proto` from the official guide), with the access token as `authorization: Bearer` metadata.
-    - A connection costs 5 units and stays open while YouTube pushes new messages. When the server closes it, it reconnects with the last `nextPageToken`, so nothing is lost; one that closes within 10 s is retried with backoff.
+    - A connection costs 5 units, plus 5 for each response it pushes, and stays open while YouTube pushes new messages. When the server closes it, it reconnects with the last `nextPageToken`, so nothing is lost; one that closes within 10 s is retried with backoff.
     - The first page of a fresh stream is the backlog and never votes, and the bot's own messages (the radio's channel with the prefix) are skipped. A line from the radio's channel without the prefix is the owner typing: it is listed in the control center as the owner's, but never votes, reaches the brain or goes on screen.
     - `UNAUTHENTICATED` refreshes the token. `FAILED_PRECONDITION` or `NOT_FOUND` (chat ended or gone) or `offlineAt` forgets the chat. `RESOURCE_EXHAUSTED` for quota waits for the reset.
     - After three other failures in a row it falls back to `liveChatMessages.list` polling for 30 minutes, then tries the stream again.
   - The `list` fallback follows `nextPageToken` and honors `pollingIntervalMillis`, paced by the quota: the day's replies are reserved first and the remaining list calls are spread until the reset. With the default quota that is about one poll every 3.6 minutes. `FM_YOUTUBE_TRANSPORT=list` forces it.
   - Replies with `liveChatMessages.insert`, the text being `withBotPrefix(text, 200)`: the prefix `🤖 DiluxOne FM (IA): ` plus the reply, shortened at a word so the whole message is at most 200 code points (YouTube's limit). The simulator posts the same.
-  - Quota costs 1 (broadcasts list), 5 (stream connection or chat list) and 20 (insert) units out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight Pacific. On `quotaExceeded` it waits for the reset. Other errors back off from 2 s to 5 minutes.
+  - Quota (issue #357), counted as Google charges it, out of `YT_QUOTA_PER_DAY` (10,000 by default), which resets at midnight in Los Angeles (not the Argentina day):
+
+    | Call | Units |
+    |---|---|
+    | `liveBroadcasts.list` (the lookup) | 1 |
+    | `liveChatMessages.list` (one page) | 5 |
+    | `liveChatMessages.insert` (one reply) | 20 |
+    | `streamList` connection | 5 |
+    | each response a `streamList` pushes (`COSTS.streamResponse`) | 5 |
+    | a call refused with 401 (its retry is charged again) | its cost |
+    | a `quotaExceeded` answer | 0 |
+
+    - The day's count is kept in `FM_DATA_DIR/youtube-chat.json` with the chat id (written at most every 30 s, on stop and on exhaustion), so a restart on the same Pacific day continues it; an ended chat drops only the id.
+    - When the stream's spend so far today (measured over at least 10 minutes), carried on to the reset, would eat the replies still to come, it closes the stream and polls with `list`, paced, until the reset.
+    - On `quotaExceeded` (or with no units left) it stops calling YouTube until the reset plus a minute, saved in the cache so a restart waits too, and then resumes by itself; replies are skipped meanwhile. Other errors back off from 2 s to 5 minutes.
+    - Inicio shows the count against the limit, the reset time in Argentina time, a warning above 80 % and the end of a back-off.
+    - Budget per hour on air, default settings: replies up to 12 an hour (one a pass) = 240 units, capped at `repliesPerDay` (300, 6,000 a day); the stream about 5 per connection (a few an hour) plus 5 per response, so a chat with a message a minute plus the bot's own echoes is about 72 responses = 360 units; the `list` fallback is paced into what is left (about 33 polls an hour = 165 units with the full reply reserve); lookups about 1 a broadcast, 0 after a restart with a cached chat id. A full day at that pace is about 6,000 (replies) + 9,000 (stream) = 15,000 units: more than 10,000, which is why the stream gives way to paced polling.
+    - When 10,000 a day is not enough: ask Google for more with the YouTube API Services quota extension form (https://support.google.com/youtube/contact/yt_api_form, after the API compliance audit), asking for 20,000 units a day (the 15,000 above plus a margin for busy hours and restarts), then set `YT_QUOTA_PER_DAY` to what Google grants. That is a manual step for Dilo.
   - `FM_YOUTUBE_API_BASE`, `FM_YOUTUBE_TOKEN_URL` and `FM_YOUTUBE_GRPC_TARGET` (with `FM_YOUTUBE_GRPC_INSECURE=1`) point it at the fake YouTube in `tests/fake-youtube/`, which serves the REST calls and the gRPC stream.
 - `filter.ts`: drops, before anything reaches the model:
   - messages with URLs or domains;
