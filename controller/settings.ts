@@ -304,9 +304,30 @@ export function brainStatus(settings: Settings, now: number): BrainStatus {
   return { on, reason: "schedule" };
 }
 
+// ---- the target: the VM (the default) or the home trial ----------------------------------------------
+
+// Where the radio runs, from FM_TARGET (infra/provision.sh --home installs FM_TARGET=home for fm-round). Anything
+// but unset, "vm" or "home" is a mistake: it throws, and the control center refuses to start with the reason.
+export type Target = "vm" | "home";
+export function targetFromEnv(env: Record<string, string | undefined>): Target {
+  const value = env.FM_TARGET;
+  if (value === undefined || value === "" || value === "vm") return "vm";
+  if (value === "home") return "home";
+  throw new RangeError(`FM_TARGET: "vm" (the default) or "home", not ${JSON.stringify(value).slice(0, 40)}`);
+}
+
+// The home target pays no VM, egress, disk or IP: its default infra rates are 0. The VM keeps DEFAULTS.
+const ZERO_RATES: Settings["infra"]["rates"] = { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 };
+export function targetDefaults(env: Record<string, string | undefined>): SettingsPatch {
+  return targetFromEnv(env) === "home" ? { infra: { rates: { ...ZERO_RATES } } } : {};
+}
+
+const sameRates = (a: Settings["infra"]["rates"], b: Settings["infra"]["rates"]) =>
+  (Object.keys(ZERO_RATES) as (keyof Settings["infra"]["rates"])[]).every((k) => a[k] === b[k]);
+
 // ---- the store -----------------------------------------------------------------------------------------
 
-export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; log?: (line: string) => void; now?: () => number };
+export type SettingsStoreOptions = { file?: string; defaults?: SettingsPatch; target?: Target; log?: (line: string) => void; now?: () => number };
 
 // Settings from before backups were capped at 29 copies: more is brought down to 29.
 function olderStorage<T extends SettingsPatch | undefined>(patch: T): T {
@@ -331,12 +352,17 @@ export class SettingsStore extends EventEmitter {
         // A file from before blocks still loads: its retired round keys are left behind, the defaults fill in.
         const saved = olderStorage(JSON.parse(fs.readFileSync(this.#file, "utf8")));
         const merged = mergeSettings(defaults, saved);
+        // On the home target, rates exactly the VM's built-in defaults were never entered (the whole object is
+        // saved on any change): they become the home's zeros. Any other figure is the admin's and stays.
+        const reset = options.target === "home" && sameRates(merged.infra.rates, DEFAULTS.infra.rates);
+        if (reset) merged.infra.rates = { ...ZERO_RATES };
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
           // Authors saved without a date start their days now, and keep that date across restarts.
           const dated = (x: Settings) => JSON.stringify([x.moderation.blockedSince, x.moderation.blockedChannelsSince]);
-          if (dated(check.settings) !== dated(merged)) this.#save();
+          if (reset) options.log?.("settings: home target, default VM rates reset to 0");
+          if (reset || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

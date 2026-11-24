@@ -172,6 +172,8 @@ Both pushes use `YT_TEST_STREAM_KEY`, never the live's key (auto-start is on the
 
 A first trial on air from Dilo's Windows PC, before paying for the VM: the same services, user, secrets file, journald limits and production mode, in the WSL2 Ubuntu 24.04 that runs on the PC. `create-vm.sh` and `tunnel.sh` are not used: there is no cloud firewall and no SSH to open, and the admin opens the control center from the same PC. The VM stays the reference: everything else in this README applies to it.
 
+Costs: there is no VM, egress, disk or IP to pay at home, so `provision.sh --home` gives fm-round `FM_TARGET=home` (the drop-in `/etc/systemd/system/fm-round.service.d/target.conf`, removed by a run without `--home`) and the control center starts with zero infra rates; a saved `settings.json` holding exactly the VM's default rates is reset to 0 at start, and any figure an admin entered in Costos stays. The cost per hour on air shows only from 1 hour on air in the period.
+
 What the PC adds is its own ways to go off air: Windows sleeping or restarting for an update, WSL shutting the distro down when no terminal is open, and the home upload. The steps below cover each, and `verify.sh home` checks them before going live.
 
 1. **systemd in WSL.** In Ubuntu, `sudo nano /etc/wsl.conf` and add:
