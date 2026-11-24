@@ -15,6 +15,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Locator, type Page } from "./fixtures";
 import known from "./ux-known.json";
 import { startStack, type Mode, type Stack } from "./stack";
+import { walkKeyboard } from "./helpers/keyboard-walk";
 
 const SIZES = [
   { name: "laptop 1366×768", width: 1366, height: 768 },
@@ -65,6 +66,9 @@ async function open(page: Page, area: Area): Promise<Locator> {
 
 for (const mode of ["production", "development"] as Mode[]) {
   test.describe(`control center UX · ${mode}`, () => {
+    // The slowest file of the suite (over 6 minutes on one worker): its tests only read the stack, each in its own
+    // browser context, so they spread over every worker, and each worker boots and seeds its own stack below.
+    test.describe.configure({ mode: "parallel" });
     let stack: Stack;
 
     test.beforeAll(async () => {
@@ -138,15 +142,17 @@ for (const mode of ["production", "development"] as Mode[]) {
         for (const area of starts) {
           await open(page, area);
           const expected: string[] = await page.evaluate(focusableControls);
-          const reached = new Set<string>();
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
           await page.locator("body").focus();
-          for (let i = 0; i < expected.length * 2 + 40; i++) {
-            await page.keyboard.press("Tab");
-            const id = await page.evaluate(() => (document.activeElement ? (window as any).__describe(document.activeElement) : ""));
-            if (id) reached.add(id);
-          }
-          const missed = expected.filter((e) => !reached.has(e));
+          await page.evaluate(recordFocus);
+          // Tab in batches of 10, reading what got focus once per batch; it stops once every control was reached.
+          const missed = await walkKeyboard({
+            expected,
+            press: () => page.keyboard.press("Tab"),
+            reached: () => page.evaluate(() => [...(window as any).__reached]),
+            cap: expected.length * 2 + 40,
+            batch: 10,
+          });
           expect.soft(missed, `[${area.name}] controls the Tab key never reaches`).toEqual([]);
         }
         await context.close();
@@ -374,4 +380,23 @@ function focusableControls() {
       return r.width > 0 && r.height > 0 && el.checkVisibility({ visibilityProperty: true }) && !box.disabled && el.getAttribute("tabindex") !== "-1" && tabStop(el);
     })
     .map((el) => (window as any).__describe(el));
+}
+
+// Records every element that gets focus from now on, described like focusableControls describes them. Focus that
+// moves into a frame leaves the frame element as the document's active element, with the window losing focus.
+function recordFocus() {
+  const w = window as any;
+  const reached = new Set<string>();
+  w.__reached = reached;
+  if (w.__stopRecordingFocus) w.__stopRecordingFocus();
+  const add = (event: Event) => {
+    const el = event.type === "focusin" ? (event.target as Element | null) : document.activeElement;
+    if (el instanceof Element && el !== document.body) reached.add(w.__describe(el));
+  };
+  document.addEventListener("focusin", add, true);
+  window.addEventListener("blur", add);
+  w.__stopRecordingFocus = () => {
+    document.removeEventListener("focusin", add, true);
+    window.removeEventListener("blur", add);
+  };
 }

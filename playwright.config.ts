@@ -1,12 +1,22 @@
 // End-to-end suite (npm run e2e): the whole radio on an emulated YouTube stream. See e2e/README.md.
+import os from "node:os";
 import { defineConfig } from "@playwright/test";
 
 const realBrain = process.env.FM_E2E_REAL_BRAIN === "1";
 
+// How many spec files run at once: FM_E2E_WORKERS when it is a positive whole number, else three quarters of the
+// cores, at least 2 and at most 4 (3 on CI's 4-vCPU runner).
+export function e2eWorkers(env: Record<string, string | undefined>, cores: number): number {
+  const asked = Number(env.FM_E2E_WORKERS);
+  if (Number.isInteger(asked) && asked > 0) return asked;
+  return Math.min(4, Math.max(2, Math.floor((cores * 3) / 4)));
+}
+
 export default defineConfig({
   testDir: "e2e",
-  // One stack at a time: the scene renders in a real Chromium and the rounds share the machine.
-  workers: 1,
+  // Whole spec files run on different workers, each file booting its own stack (e2e/stack.ts: its own ports, data
+  // directory and fake brain); the tests inside a file stay serial on that one stack.
+  workers: e2eWorkers(process.env, os.availableParallelism()),
   fullyParallel: false,
   timeout: realBrain ? 300_000 : 90_000,
   expect: { timeout: realBrain ? 60_000 : 20_000 },
