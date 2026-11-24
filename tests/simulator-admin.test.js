@@ -657,6 +657,36 @@ test("C4: Inicio shows the emergency door open until its time, and nothing when 
   }
 });
 
+// YouTube's quota (#357): the day's count against the limit, Google's reset in Argentina time, a warning above 80 %.
+test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 80 %", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Cuota de YouTube"));
+  const resetAt = Date.UTC(2026, 9, 21, 7, 0); // midnight in Los Angeles: 04:00 in Argentina
+  const youtube = (used, extra = {}) => ({ state: "live", transport: "stream", quota: { day: "2026-10-20", used, perDay: 10_000, resetAt, exhaustedUntil: null }, ...extra });
+
+  const high = await open({ state: { youtube: youtube(8_500) } });
+  await high.show("inicio");
+  assert.ok(card(high), "no quota card");
+  const text = card(high).textContent;
+  assert.ok(text.includes(`${(8_500).toLocaleString("es-AR")} / ${(10_000).toLocaleString("es-AR")} unidades (85 %)`), text);
+  assert.ok(text.includes(`se renueva a las ${hhmm(resetAt)}`), text);
+  assert.ok(card(high).querySelector(".badge.warn"), "no warning above 80 %");
+
+  const low = await open({ state: { youtube: youtube(4_000) } });
+  await low.show("inicio");
+  assert.ok(card(low).querySelector(".badge.ok"), "under 80 % it is fine");
+  assert.ok(!card(low).querySelector(".badge.warn"));
+
+  const out = await open({ state: { youtube: youtube(10_000, { state: "quota-exhausted", quota: { day: "2026-10-20", used: 10_000, perDay: 10_000, resetAt, exhaustedUntil: resetAt + 60_000 } }) } });
+  await out.show("inicio");
+  assert.ok(card(out).querySelector(".badge.danger"), "an exhausted quota is danger");
+  assert.ok(card(out).textContent.includes(`sin cuota hasta ${hhmm(resetAt + 60_000)}; la radio sigue sonando`), card(out).textContent);
+
+  const none = await open({ state: { youtube: null } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "no card without the YouTube chat");
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
