@@ -131,7 +131,7 @@ export class QuotaBudget {
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
+export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -151,6 +151,50 @@ function streamClient(target: string, insecure: boolean): any {
     streamService = (grpc.loadPackageDefinition(definition) as any).youtube.api.v3.V3DataLiveChatMessageService;
   }
   return new streamService(target, insecure ? grpc.credentials.createInsecure() : grpc.credentials.createSsl());
+}
+
+// The options over their defaults. An option whose value is `undefined` (an unset override) keeps its default,
+// never replaces it: the real install has no FM_YOUTUBE_* overrides (issue #337).
+export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions {
+  const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as YouTubeOptions;
+  const reserve = given.replyReserve ?? REPLIES_PER_DAY;
+  return {
+    apiBase: API_BASE,
+    tokenUrl: TOKEN_URL,
+    transport: "stream",
+    grpcTarget: GRPC_TARGET,
+    grpcInsecure: false,
+    quotaPerDay: QUOTA_PER_DAY,
+    backoffMs: 2000,
+    maxBackoffMs: 300_000,
+    idlePollMs: 60_000,
+    idleMaxMs: 30 * 60_000,
+    streamRetryMs: 30 * 60_000,
+    pageSize: 500,
+    now: Date.now,
+    log: (line: string) => console.log(line),
+    ...given,
+    cacheFile: given.cacheFile ?? null,
+    replyReserve: typeof reserve === "function" ? reserve : () => reserve,
+  } as ResolvedOptions;
+}
+
+// The client's options from the service environment: the three credentials (null unless all are set) and only
+// the overrides that are set (non-empty), so an unset FM_YOUTUBE_* never reaches the client as `undefined`.
+export function youTubeOptionsFromEnv(env: Record<string, string | undefined>): YouTubeOptions | null {
+  if (!env.YT_CLIENT_ID || !env.YT_CLIENT_SECRET || !env.YT_REFRESH_TOKEN) return null;
+  const options: YouTubeOptions = {
+    clientId: env.YT_CLIENT_ID,
+    clientSecret: env.YT_CLIENT_SECRET,
+    refreshToken: env.YT_REFRESH_TOKEN,
+    transport: env.FM_YOUTUBE_TRANSPORT === "list" ? "list" : "stream",
+    grpcInsecure: env.FM_YOUTUBE_GRPC_INSECURE === "1", // only for the fake YouTube in the E2E suite
+  };
+  if (env.FM_YOUTUBE_API_BASE) options.apiBase = env.FM_YOUTUBE_API_BASE;
+  if (env.FM_YOUTUBE_TOKEN_URL) options.tokenUrl = env.FM_YOUTUBE_TOKEN_URL;
+  if (env.FM_YOUTUBE_GRPC_TARGET) options.grpcTarget = env.FM_YOUTUBE_GRPC_TARGET;
+  if (env.YT_QUOTA_PER_DAY) options.quotaPerDay = Number(env.YT_QUOTA_PER_DAY);
+  return options;
 }
 
 // Message types that carry something a viewer wrote (REST camelCase, gRPC enum names).
@@ -181,26 +225,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   constructor(options: YouTubeOptions) {
     super();
-    const reserve = options.replyReserve ?? REPLIES_PER_DAY;
-    this.#o = {
-      apiBase: API_BASE,
-      tokenUrl: TOKEN_URL,
-      transport: "stream",
-      grpcTarget: GRPC_TARGET,
-      grpcInsecure: false,
-      quotaPerDay: QUOTA_PER_DAY,
-      backoffMs: 2000,
-      maxBackoffMs: 300_000,
-      idlePollMs: 60_000,
-      idleMaxMs: 30 * 60_000,
-      streamRetryMs: 30 * 60_000,
-      pageSize: 500,
-      now: Date.now,
-      log: (line: string) => console.log(line),
-      ...options,
-      cacheFile: options.cacheFile ?? null,
-      replyReserve: typeof reserve === "function" ? reserve : () => reserve,
-    } as ResolvedOptions;
+    this.#o = resolveYouTubeOptions(options);
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
     this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0 };
   }
