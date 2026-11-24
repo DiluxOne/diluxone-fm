@@ -50,9 +50,16 @@ test("C3: \"radio con IA\" and the Open-Meteo attribution are at least 0.85 opaq
   }
 });
 
+// A line box with the default `line-height: normal` is about 1.2 times its font size.
+const LINE_BOX = 1.2;
+
+// A proxy over the stylesheet's values only: the real overlap and middle checks are e2e/overlay.spec.ts.
 test("C2: \"radio con IA\" sits under the bigger logo and the mute button under it", () => {
+  const safe = px(":root", "--safe");
   const top = /calc\(var\(--safe\) \+ (\d+)px\)/.exec(declarations(".ai-note").top);
   assert.ok(top, ".ai-note top is not under the logo");
-  assert.ok(Number(top[1]) >= px(".logo", "font-size"), ".ai-note overlaps the logo");
-  assert.ok(px(".mute", "top") >= Number(top[1]) + 24 + px(".ai-note", "font-size"), ".mute overlaps \"radio con IA\"");
+  const aiNoteTop = safe + Number(top[1]);
+  assert.ok(aiNoteTop >= safe + px(".logo", "font-size") * LINE_BOX, ".ai-note overlaps the logo");
+  const aiNoteBottom = aiNoteTop + px(".ai-note", "font-size") * LINE_BOX;
+  assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"radio con IA\"");
 });
