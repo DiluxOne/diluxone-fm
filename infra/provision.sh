@@ -30,6 +30,8 @@ main() {
   DATA=/var/lib/diluxone
   SECRETS=/etc/diluxone/secrets.env
   DISPLAY_ENV=/etc/diluxone/display.env
+  # The home target's drop-in for fm-round: FM_TARGET=home, so its default infra rates are 0 (#339).
+  TARGET_DROP_IN=/etc/systemd/system/fm-round.service.d/target.conf
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
@@ -53,6 +55,7 @@ main() {
   repo
   chromium
   if [[ "$HOME_TARGET" == 1 ]]; then display; fi
+  target
   units
   echo "changed: $CHANGED"
 }
@@ -353,6 +356,16 @@ write_display() {
   echo "display: :$1"
 }
 
+# FM_TARGET=home for fm-round on the home target, in a drop-in; on the VM no drop-in (the default, vm).
+target() {
+  if [[ "$HOME_TARGET" == 1 ]]; then
+    install_text $'[Service]\nEnvironment=FM_TARGET=home' "$TARGET_DROP_IN" 644 root:root
+  elif [[ -e "$R$TARGET_DROP_IN" ]]; then
+    rm -f "$R$TARGET_DROP_IN"
+    changed "$TARGET_DROP_IN: removed"
+  fi
+}
+
 # The deployed state: the commit and each installed unit's checksum, one "<name> <value>" line each. It is written
 # only after systemd reloaded and every service runs it, so a run that fails in between leaves the old one and the
 # next run reloads and restarts again.
@@ -368,6 +381,10 @@ deployed_state() {
   # Only where display.env exists (the home target): the VM's state stays as it was.
   if [[ -f "$R$DISPLAY_ENV" ]]; then
     printf 'display %s\n' "$(sha256sum <"$R$DISPLAY_ENV" | cut -d' ' -f1)"
+  fi
+  # Only where the target drop-in exists (the home target), likewise.
+  if [[ -f "$R$TARGET_DROP_IN" ]]; then
+    printf 'target %s\n' "$(sha256sum <"$R$TARGET_DROP_IN" | cut -d' ' -f1)"
   fi
 }
 
@@ -388,6 +405,11 @@ units() {
   # A new display restarts the three units that use it.
   if [[ "$(grep '^display ' <<<"$before" || true)" != "$(grep '^display ' <<<"$now" || true)" ]]; then
     moved+=(fm-xvfb fm-browser fm-stream)
+  fi
+  # A new, changed or removed target drop-in reloads systemd and restarts fm-round.
+  if [[ "$(grep '^target ' <<<"$before" || true)" != "$(grep '^target ' <<<"$now" || true)" ]]; then
+    moved+=(fm-round)
+    reload=1
   fi
   for unit in "${UNITS[@]}" "${WATCH_UNITS[@]}"; do
     if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then

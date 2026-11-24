@@ -495,7 +495,7 @@ On the VM the control center is reached only through **Cloudflare Tunnel + Acces
 **Infra** (setting `infra`):
 
 - `monthly`: the month's real figures, `{ month, vmUsd, egressUsd, diskIpUsd }`, spread evenly over its days.
-- `rates`: used when a month has no figures: hours on air (the daily summary's minutes) × (`vmPerHour` + `egressGbPerHour` × `egressPerGb`) + `diskIpPerMonth` / the month's days. The defaults are 0.068, 1.4, 0.08 and 6, from section 2.
+- `rates`: used when a month has no figures: hours on air (the daily summary's minutes) × (`vmPerHour` + `egressGbPerHour` × `egressPerGb`) + `diskIpPerMonth` / the month's days, only on a day with minutes on air (a day off air, or before the radio was installed, costs nothing without real figures). The defaults are 0.068, 1.4, 0.08 and 6, from section 2; on the home target (`FM_TARGET=home`, from `provision.sh --home`) they are 0, and a saved file holding exactly the VM's defaults is reset to 0 at start. The cost per hour on air is shown only from 1 hour on air in the period (`MIN_HOURS_FOR_RATE`).
 
 **Budgets** (setting `budget`, USD; 0 means none): `dailyUsd` 2 and `monthlyUsd` 30 by default, over the billable Claude cost. After every call, `budget_daily_80`/`_100` and `budget_monthly_80`/`_100` security events, each once per day or month. With `stopAtMonthly` (the one stop flag for both budgets, on by default: a hard cap), reaching the daily budget switches Claude off until the next Argentina midnight (a `budget_daily_stop` event) and reaching the monthly one until the next month (a `budget_stop` event); when both are reached the later wins (`brain.reason: "budget"` until then, and Claude comes back on its own); the autopilot keeps the radio going. A settings file that already has `budget` keeps its own values; only missing keys take the defaults.
 
@@ -507,6 +507,8 @@ GET /api/costs?from&to|month   (+ /api/costs.csv: one row per day)
                        tokens: { in, out, cache_read, cache_write } },
              infra_usd, infra_source: "entered"|"estimated", hours_on_air, total_usd }],
     month_to_date_usd, projected_month_usd,          // Claude billable + infra; projected at the month's pace so far
+    hours_on_air, min_hours_for_rate,                // the range's hours on air; 1 (MIN_HOURS_FOR_RATE)
+    cost_per_hour_usd,                               // total ÷ hours on air; null under min_hours_for_rate (Costos shows "—" and a note)
     budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing: "api"|"subscription" }
 
 POST /api/costs/budgets { daily_usd?, monthly_usd?, stop_brain_at_budget? } → the budgets   (audited: costs.budgets)

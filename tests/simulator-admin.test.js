@@ -580,6 +580,25 @@ test("Costos: API billing, budget thresholds, no hours, and a failed read", asyn
   assert.match(bad.text("costs-note"), /No se pudo cargar: c/);
 });
 
+test("Costos: under 1 hour on air the cost per hour is a dash with a note, never a US$ figure (C3)", async () => {
+  const card = (p) => [...p.$("costs-cards").children].find((c) => /Costo por hora al aire/.test(c.textContent)).textContent;
+  const note = "Menos de 1 hora al aire en el período: todavía no hay un promedio";
+  // The report says so (null), and an older report without the field falls back to the same rule.
+  for (const report of [costs({ days: [cday(today(), { hours_on_air: 0.5 })], hours_on_air: 0.5, min_hours_for_rate: 1, cost_per_hour_usd: null }), costs({ days: [cday(today(), { hours_on_air: 0.5 })] })]) {
+    const p = await open({ routes: { "GET /api/costs": report } });
+    await p.show("costos");
+    const text = card(p);
+    assert.match(text, /—/);
+    assert.match(text, new RegExp(note));
+    assert.doesNotMatch(text, /US\$/);
+  }
+  // From 1 hour, the report's figure and the hours.
+  const p = await open({ routes: { "GET /api/costs": costs({ hours_on_air: 12, min_hours_for_rate: 1, cost_per_hour_usd: 0.25 }) } });
+  await p.show("costos");
+  assert.match(card(p), /US\$ 0,25/);
+  assert.match(card(p), /12 horas al aire en el período/);
+});
+
 test("Inicio: the health cards, the preview toggle and the live updates", async () => {
   const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
   await p.show("inicio");

@@ -1012,6 +1012,15 @@
     if (detail) card.append(el("span", "muted", detail));
     return card;
   }
+  // The cost per hour on air: the report's figure, none under its minimum of hours (an older report without the
+  // field: the same rule here), so a few minutes on air never read as a large hourly cost.
+  function perHourCard(c, hours, total) {
+    const min = c.min_hours_for_rate ?? 1;
+    const perHour = "cost_per_hour_usd" in c ? c.cost_per_hour_usd : hours >= min ? total / hours : null;
+    if (perHour !== null && perHour !== undefined) return costCard("Costo por hora al aire", usd(perHour, 3), `${n(Math.round(hours))} horas al aire en el período`);
+    const note = hours > 0 ? `Menos de ${n(min)} hora${min === 1 ? "" : "s"} al aire en el período: todavía no hay un promedio` : "Sin horas al aire en el período";
+    return costCard("Costo por hora al aire", "—", note);
+  }
   async function loadCosts(range) {
     let month;
     try {
@@ -1040,7 +1049,7 @@
         : costCard("Avisos de límite", n(warnings), "Por API no hay límites del plan"),
       costCard("Infraestructura", usd(infra, 2), "VM, tráfico, disco e IP"),
       costCard("Mes hasta hoy", usd(c.month_to_date_usd, 2), `Proyección a fin de mes: ${usd(c.projected_month_usd, 2)}`),
-      costCard("Costo por hora al aire", hours ? usd(total / hours, 3) : "—", hours ? `${n(Math.round(hours))} horas al aire en el período` : "Sin horas al aire en el período"),
+      perHourCard(c, hours, total),
     );
     const b = c.budgets || {};
     const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);

@@ -20,7 +20,7 @@ import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
-import { SettingsStore } from "./settings.ts";
+import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
 import { UsageLog } from "./usage.ts";
@@ -49,6 +49,15 @@ try {
   process.exit(1);
 }
 
+// Where it runs (FM_TARGET, from provision.sh --home's drop-in): the home target starts with zero infra rates.
+let target: Target;
+try {
+  target = targetFromEnv(process.env);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+
 const HOST = "127.0.0.1";
 const ROOT = path.join(import.meta.dirname, "..");
 const env = process.env;
@@ -71,7 +80,7 @@ const brain = createConfiguredBrain({
   mode,
   config: () => ({ engine: engine.engine, billing: engine.billing, model: engine.roundModel, effort: engine.roundEffort, thinking: engine.thinking }),
 });
-const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), log: console.log });
+const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), defaults: targetDefaults(env), target, log: console.log });
 // Records in SQLite (controller/storage.ts); the daily summary's older JSON files are imported once.
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
