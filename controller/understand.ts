@@ -503,10 +503,9 @@ function read(text: string): Understanding {
     weakest(0.7);
   }
   if (artist && !out.artist) out.artist = artist.id;
-  // The style, after the genre: its words, else the artist's.
+  // The style, after the genre: its words, else the artist's, else the genre's first ("cumbia" is clásica).
   if (music.genre && STYLES[music.genre] && !music.style) {
-    const style = styleIn(words, music.genre) ?? (artist?.genre === music.genre ? artist.style : undefined);
-    if (style) music.style = style;
+    music.style = styleIn(words, music.genre) ?? (artist?.genre === music.genre ? artist.style : undefined) ?? STYLES[music.genre][0][0];
   }
 
   // "de noche" is a vibe next to music ("jazz de noche", "algo de noche") and the time of day otherwise.

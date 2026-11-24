@@ -116,3 +116,13 @@ test("cumbia styles: villera, pop, santafesina, peruana and colombiana read as g
   // a negated cumbia carries no style
   assert.equal(understand("no pongan cumbia villera").music?.style, undefined);
 });
+
+// C2: a genre with styles and no style word plays its first style.
+test("a bare cumbia reads as style clasica", () => {
+  assert.deepEqual(understand("cumbia").music, { genre: "cumbia", style: "clasica" });
+  assert.deepEqual(understand("mandale cumbia papá").music, { genre: "cumbia", style: "clasica" });
+  assert.ok(understand("cumbia").hints.includes("genre_style=clasica"));
+  // an artist with no style is the genre's first style too; a genre with no styles carries none
+  assert.equal(understand("una de la gilda porfa").music?.style, "clasica");
+  assert.deepEqual(understand("pongan rock").music, { genre: "rock" });
+});
