@@ -68,6 +68,8 @@ export type YouTubeOptions = {
   resetMarginMs?: number; // after quotaExceeded, how long past Google's reset to resume
   pageSize?: number; // maxResults, 200 to 2000
   now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown; // the client's timers, setTimeout unless a test drives them
+  clearTimer?: (timer: unknown) => void; // clearTimeout unless a test drives them
   log?: (line: string) => void;
 };
 
@@ -238,6 +240,8 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     resetMarginMs: 60_000,
     pageSize: 500,
     now: Date.now,
+    setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimer: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     log: (line: string) => console.log(line),
     ...given,
     cacheFile: given.cacheFile ?? null,
@@ -280,7 +284,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
   #pageToken: string | null = null;
   #primed = false;
-  #timer: ReturnType<typeof setTimeout> | undefined;
+  #timer: unknown;
   #backoff = 0;
   #idle = 0; // consecutive looks for a broadcast that found none
   #client: any = null;
@@ -315,7 +319,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   stop(): void {
-    clearTimeout(this.#timer);
+    this.#o.clearTimer(this.#timer);
     if (this.#onMessage) this.#saveCache(true);
     this.#onMessage = null;
     this.#closeStream();
@@ -353,10 +357,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   #schedule(ms: number) {
-    clearTimeout(this.#timer);
+    this.#o.clearTimer(this.#timer);
     if (!this.#onMessage) return;
     this.#status.nextPollAt = this.#o.now() + ms;
-    this.#timer = setTimeout(() => void this.#tick(), ms);
+    this.#timer = this.#o.setTimer(() => void this.#tick(), ms);
   }
 
   // Reads with the stream when it can, with list polling when it cannot (or when told to).

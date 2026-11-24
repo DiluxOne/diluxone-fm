@@ -184,44 +184,104 @@ test("C2: a count saved on another Pacific day starts over; an ended chat drops 
   assert.ok(cached.quota.used >= COSTS.stream + COSTS.streamResponse);
 });
 
+// A clock that stands still until the test moves it (issue #361). The client's timers go through it: the short
+// ones (its own backoff, retries and `schedule(0)`, under a second) run on the next macrotask without moving the
+// clock; the longer ones (the quota back-off) wait until `advance` reaches their due time. No wait depends on the
+// wall clock passing midnight in Los Angeles, however slow the runner is.
+const SHORT_MS = 1000;
+function manualClock(start: string) {
+  let at = Date.parse(start);
+  let seq = 0;
+  const held = new Map<number, { due: number; fn: () => void }>();
+  const quick = new Map<number, ReturnType<typeof setImmediate>>();
+  return {
+    now: () => at,
+    setTimer(fn: () => void, ms = 0) {
+      const id = ++seq;
+      if (ms < SHORT_MS) {
+        quick.set(id, setImmediate(() => {
+          quick.delete(id);
+          fn();
+        }));
+      } else held.set(id, { due: at + ms, fn });
+      return id;
+    },
+    clearTimer(id: unknown) {
+      if (typeof id !== "number") return;
+      held.delete(id);
+      const q = quick.get(id);
+      if (q) clearImmediate(q);
+      quick.delete(id);
+    },
+    held: () => held.size,
+    advance(ms: number) {
+      at += ms;
+      for (const [id, timer] of [...held].sort((a, b) => a[1].due - b[1].due)) {
+        if (timer.due > at) continue;
+        held.delete(id);
+        timer.fn();
+      }
+    },
+  };
+}
+
+// Two seconds before midnight in Los Angeles (PDT, UTC−7) on 2026-10-24: the chat runs out of quota, the clock
+// passes midnight and the chat resumes on the new day.
+async function midnightResume(fake: Fake) {
+  const clock = manualClock("2026-10-25T06:59:58.000Z");
+  const got: ChatMessage[] = [];
+  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, resetMarginMs: 0 });
+  try {
+    chat.start((m) => got.push(m));
+    await until(() => chat.status().state === "live", 5000, "live");
+    fake.fail("quota", 1, "stream-open");
+    fake.dropStreams();
+    await until(() => chat.status().state === "quota-exhausted", 5000, "quota-exhausted");
+    const exhausted = chat.status();
+    assert.equal(exhausted.quota.day, "2026-10-24");
+    assert.ok(exhausted.quota.used > 0);
+    assert.equal(exhausted.quota.exhaustedUntil, Date.parse("2026-10-25T07:00:00.000Z"));
+    assert.equal(exhausted.quota.resetAt, Date.parse("2026-10-25T07:00:00.000Z"));
+    assert.equal(clock.held(), 1, "the back-off waits on the test's clock, not on a real timer");
+
+    // Midnight passes: nobody touches anything but the clock.
+    clock.advance(1999);
+    assert.equal(chat.status().state, "quota-exhausted", "a millisecond before midnight the back-off holds");
+    clock.advance(1);
+    await until(() => chat.status().state === "live", 5000, "live after midnight");
+    const resumed = chat.status();
+    assert.equal(resumed.quota.day, "2026-10-25");
+    assert.equal(resumed.quota.used, COSTS.stream + COSTS.streamResponse, "the new day counts only its own calls");
+    assert.equal(resumed.quota.exhaustedUntil, null);
+    fake.inject("@a", "volvió el chat");
+    await until(() => got.length === 1, 5000, "the message after the resume");
+    assert.deepEqual(got.map((m) => m.text), ["volvió el chat"]);
+  } finally {
+    chat.stop();
+  }
+}
+
+test("C3: at midnight in Los Angeles the counter resets, the quotaExceeded back-off ends and the chat resumes", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000, quotaPerDay: 1_000_000 });
+  t.after(() => fake.close());
+  await midnightResume(fake);
+});
+
+test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000, quotaPerDay: 1_000_000 });
+  t.after(() => fake.close());
+  for (let run = 1; run <= 200; run++) {
+    await midnightResume(fake).catch((err) => {
+      throw new Error(`run ${run} of 200: ${err.message}`);
+    });
+  }
+});
+
 // A clock that runs with real time from `start`.
 function clockFrom(start: string) {
   const began = Date.now();
   return () => Date.parse(start) + Date.now() - began;
 }
-
-test("C3: at midnight in Los Angeles the counter resets, the quotaExceeded back-off ends and the chat resumes", async (t) => {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
-  // Two seconds before midnight in Los Angeles (PDT, UTC−7) on 2026-10-24.
-  const now = clockFrom("2026-10-25T06:59:58.000Z");
-  const got: ChatMessage[] = [];
-  const chat = chatFor(fake, { now, resetMarginMs: 0 });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
-  chat.start((m) => got.push(m));
-  await until(() => chat.status().state === "live");
-  fake.fail("quota", 1, "stream-open");
-  fake.dropStreams();
-  await until(() => chat.status().state === "quota-exhausted");
-  const exhausted = chat.status();
-  assert.equal(exhausted.quota.day, "2026-10-24");
-  assert.ok(exhausted.quota.used > 0);
-  assert.equal(exhausted.quota.exhaustedUntil, Date.parse("2026-10-25T07:00:00.000Z"));
-  assert.equal(exhausted.quota.resetAt, Date.parse("2026-10-25T07:00:00.000Z"));
-
-  // Midnight passes: nobody touches anything.
-  await settle(() => chat.status().state === "live", 5000);
-  const resumed = chat.status();
-  assert.equal(resumed.state, "live");
-  assert.equal(resumed.quota.day, "2026-10-25");
-  assert.equal(resumed.quota.used, COSTS.stream + COSTS.streamResponse, "the new day counts only its own calls");
-  assert.equal(resumed.quota.exhaustedUntil, null);
-  fake.inject("@a", "volvió el chat");
-  await settle(() => got.length === 1);
-  assert.deepEqual(got.map((m) => m.text), ["volvió el chat"]);
-});
 
 test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
