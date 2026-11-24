@@ -1,0 +1,51 @@
+// The bottom strip shows every message whole (#318): no single line forced with an ellipsis, a width bounded to
+// the left two thirds of the frame, and the default messages short enough for one line in it.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { RIGHT_MAX, rule, strip } = require("./helpers/strip-layout");
+const stripMessages = require("../scene/strip-messages.js");
+
+test("C1: the strip never cuts its text with an ellipsis or forces a single line", () => {
+  const s = rule(".strip");
+  assert.notEqual(s["white-space"], "nowrap", "the strip may wrap");
+  assert.equal(s["box-sizing"], "border-box", "max-width counts the padding and the border");
+  assert.match(s["line-height"] || "", /^\d+px$/, "a fixed line height, so two lines have a definite height");
+  const text = rule(".strip #strip-text");
+  assert.ok(text, "the text has its own rule");
+  assert.notEqual(text["text-overflow"], "ellipsis");
+  assert.notEqual(text.overflow, "hidden");
+  assert.equal(text["white-space"], "normal");
+  assert.equal(rule(".strip .extra")["white-space"], "nowrap", "the countdown stays on one line");
+});
+
+test("C1: the strip's right edge stays within the left two thirds, and every default message fits on one line", () => {
+  const s = strip();
+  assert.ok(s.right <= RIGHT_MAX, `right edge ${s.right} > ${RIGHT_MAX}`);
+  assert.ok(s.oneLine >= 64, `one line holds ${s.oneLine} characters`);
+  for (const item of stripMessages.defaults()) {
+    for (const text of item.texts) assert.ok(text.length <= s.oneLine, `${item.id}: "${text}" (${text.length}) > ${s.oneLine}`);
+  }
+  const ai = stripMessages.defaults().find((m) => m.kind === "ai").texts[0];
+  assert.equal(ai, "Esta música es creada con inteligencia artificial en tiempo real");
+});
+
+test("C3: the strip stays in the bottom-left corner, right edge within the left two thirds, away from the pill", () => {
+  const s = rule(".strip");
+  assert.equal(s.left, "var(--safe)");
+  assert.match(s.bottom || "", /^\d+px$/, "anchored to the bottom");
+  assert.equal(s.top, undefined);
+  assert.equal(s.right, undefined);
+  const { right } = strip();
+  assert.ok(right <= RIGHT_MAX, `right edge ${right} > ${RIGHT_MAX}`);
+  // A long word wraps inside the box instead of pushing it wider or spilling out of it.
+  const text = rule(".strip #strip-text");
+  assert.equal(text["overflow-wrap"], "anywhere");
+  assert.equal(text["min-width"], "0");
+  assert.equal(text.flex, "1 1 auto");
+  assert.equal(rule(".strip .extra").flex, "none");
+  // The pill and the weather line under it stay at the top right.
+  const top = rule(".top");
+  assert.equal(top.right, "var(--safe)");
+  assert.equal(top.top, "var(--safe)");
+  assert.equal(top.left, undefined);
+});
