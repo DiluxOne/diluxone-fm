@@ -10,7 +10,16 @@ Environment=DISPLAY=:99
 EnvironmentFile=-/etc/diluxone/display.env
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 Environment=PULSE_SINK=fm
-ExecStart=/opt/diluxone/bin/chromium --kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs http://127.0.0.1:8080
+# Only the page, over the whole display (issue #336). With no window manager on Xvfb a window of exactly the screen's
+# size comes out 1279x719, so it is 1280x722 at 0,-1: the scene (16:9, centred) fills it at scale 1 from y 0 to 719,
+# and the extra row above and below is off screen. --disable-infobars hides Chrome for Testing's bar; the UI language
+# matches the page's (on Linux from LANGUAGE, not --lang), so Translate offers nothing.
+Environment=LANGUAGE=es_AR:es
+# A profile of its own, in a directory systemd creates on start and removes on every stop and restart: no old
+# session to restore, crash flag or first-run state (issue #336).
+RuntimeDirectory=diluxone-browser
+RuntimeDirectoryMode=0700
+ExecStart=/opt/diluxone/bin/chromium --kiosk --start-fullscreen --window-size=1280,722 --window-position=0,-1 --force-device-scale-factor=1 --disable-infobars --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --hide-crash-restore-bubble --password-store=basic --disable-features=Translate,TranslateUI --lang=es-AR --accept-lang=es-AR,es --user-data-dir=/run/diluxone-browser --noerrdialogs http://127.0.0.1:8080
 Restart=always
 RestartSec=5
 
