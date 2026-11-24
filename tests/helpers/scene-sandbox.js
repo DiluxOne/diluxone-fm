@@ -34,9 +34,17 @@ function fakeContext(calls = {}) {
   );
 }
 
+// The globals scene code calls in its per-frame loops.
+const FAST_GLOBALS = ["Math", "Object", "Array", "Number", "Boolean"];
+
 function load(files) {
   const sandbox = { Math, console, setTimeout: () => 0 };
   sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  // A bare global in a vm context (Math.max, Object.keys…) is looked up through the sandbox's interceptor, about a
+  // hundred times slower than in a page (#364). Script-scope bindings of the same objects are found first, so the
+  // scene's hot loops run at their real speed; they are the very objects the sandbox holds (the test's own Math).
+  vm.runInContext(`const ${FAST_GLOBALS.map((g) => `${g} = globalThis.${g}`).join(", ")};`, sandbox);
   sandbox.FM = {
     beach: {
       SHORE: 468,
@@ -58,7 +66,7 @@ function load(files) {
 
 // The real file path is the script name, so coverage counts the scene file.
 function run(filename, sandbox) {
-  vm.runInNewContext(fs.readFileSync(filename, "utf8"), sandbox, { filename });
+  vm.runInContext(fs.readFileSync(filename, "utf8"), sandbox, { filename });
 }
 
 module.exports = { load, seeded, fakeContext };
