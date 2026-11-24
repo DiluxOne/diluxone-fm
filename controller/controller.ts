@@ -650,7 +650,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       } else {
         const { genre = before.genre, vibe = before.vibe, bpm } = change as { genre?: string; vibe?: string; bpm?: number };
         // A new genre or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
-        manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm, vibe) };
+        manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm, undefined, vibe) };
         socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       }
       const after = currentMusic();
