@@ -178,7 +178,7 @@ System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with 
 | `fm-browser` | Chromium kiosk | fm-xvfb, fm-audio, fm-scene |
 | `fm-stream` | ffmpeg to YouTube | wants fm-browser |
 | `fm-round` | round controller | fm-scene |
-| `fm-browser-restart.path` | watches the music watchdog's trigger file, starts `fm-browser-restart.service` (root oneshot: `systemctl restart fm-browser.service`) | |
+| `fm-browser-restart.path` | watches the music watchdog's trigger file, starts `fm-browser-restart.service` (root oneshot: `systemctl restart fm-browser.service fm-stream.service`) | |
 
 ### 4.4 Block controller (`controller/`)
 
