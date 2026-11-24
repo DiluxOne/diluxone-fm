@@ -342,7 +342,7 @@ test("YouTube hiccups: an expired token and a dropped stream do not lose message
   expect(yt.transport).toBe("stream");
 });
 
-test("YouTube quota exhausted: the control center says so and the radio keeps playing", async () => {
+test("YouTube quota exhausted: the control center says so and the radio keeps playing", async ({ browser }) => {
   await stack.youtube.fail("quota", 1, "stream-open");
   await stack.youtube.dropStreams();
   await until(async () => (await stack.config()).youtube.state === "quota-exhausted");
@@ -350,6 +350,17 @@ test("YouTube quota exhausted: the control center says so and the radio keeps pl
   // The scene still runs on its own: its clock keeps ticking.
   const before = await scene.locator("#clock").textContent();
   expect(before).toMatch(/\d/);
+  // Inicio says until when, with the day's count (#357).
+  const admin = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  try {
+    await admin.goto(`${stack.controlUrl}/#/inicio`);
+    const card = admin.locator("#home-cards .card", { hasText: "Cuota de YouTube" });
+    await expect(card).toContainText("Sin cuota");
+    await expect(card).toContainText(/unidades \(\d+ %\)/);
+    await expect(card).toContainText(/sin cuota hasta \d{2}:\d{2}; la radio sigue sonando/);
+  } finally {
+    await admin.close();
+  }
 });
 
 // The home target (infra/README.md): `tailscale serve` publishes the scene and its socket on tailnet-only HTTPS ports.

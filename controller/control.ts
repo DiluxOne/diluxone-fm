@@ -138,6 +138,8 @@ const control = startControlServer({
 });
 
 chat.on("status", () => control.push("state", control.state()));
+// The day's YouTube quota moves with every call: Inicio gets it fresh every minute.
+if (chat instanceof YouTubeChat) setInterval(() => control.push("state", control.state()), 60_000).unref();
 
 console.log(`control center (production) on http://${HOST}:${controlPort} · scene :${scenePort} · ws :${wsPort} · data ${dataDir}`);
 

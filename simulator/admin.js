@@ -43,6 +43,16 @@
     if (m.state === "silent") return healthCard("Música", `En silencio desde ${ui.clockTime(m.since)}`, last, "danger", "#/seguridad");
     return healthCard("Música", "Sonando", last, "ok", "#/monitor");
   }
+  // YouTube's quota (controller/youtube.ts, #357): the day's count against Google's limit, the reset (midnight in Los
+  // Angeles) in Argentina time, a warning above 80 % and danger while YouTube refuses for quota.
+  function quotaCard(yt) {
+    const q = yt.quota;
+    const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
+    const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
+    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.`, "danger", "#/monitor");
+    const over = q.used > q.perDay * 0.8;
+    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -57,6 +67,7 @@
     cards.push(musicCard(h.music));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
+    if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
     const b = s.brain;
     const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
     cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));
