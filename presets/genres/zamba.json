@@ -240,7 +240,12 @@
       "hemiola al final de frase",
       "terceras"
     ],
-    "notes": "Frases largas y cantabiles, cadencias suspendidas."
+    "notes": "Frases largas y cantabiles, cadencias suspendidas.",
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 0.5
+    }
   },
   "arrangement": [
     {

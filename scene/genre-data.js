@@ -1371,7 +1371,12 @@
             "mordentes",
             "arrastre cromático a la nota larga"
           ],
-          "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+          "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 1
+          }
         },
         "arrangement": [
           {
@@ -4367,7 +4372,12 @@
             "contestación de metales"
           ],
           "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
-          "eighths": 0.5
+          "eighths": 0.5,
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.9
+          }
         },
         "arrangement": [
           {
@@ -4855,7 +4865,12 @@
             "apoyaturas",
             "terceras de violín"
           ],
-          "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+          "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.35
+          }
         },
         "arrangement": [
           {
@@ -5347,7 +5362,12 @@
             "hemiola al final de frase",
             "terceras"
           ],
-          "notes": "Frases largas y cantabiles, cadencias suspendidas."
+          "notes": "Frases largas y cantabiles, cadencias suspendidas.",
+          "secondVoice": {
+            "interval": "third",
+            "below": true,
+            "prob": 0.5
+          }
         },
         "arrangement": [
           {

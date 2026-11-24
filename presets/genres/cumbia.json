@@ -383,7 +383,12 @@
       "mordentes",
       "arrastre cromático a la nota larga"
     ],
-    "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+    "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas.",
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 1
+    }
   },
   "arrangement": [
     {

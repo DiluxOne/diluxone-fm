@@ -278,3 +278,63 @@ test("named fills: each section end plays one of the genre's fills, picked in tu
     FM.instruments.create = saved;
   }
 });
+
+// Whether a node's output reaches `target` through its connections (the stub connects its proxies, while the
+// log and the node list keep the nodes themselves: a node is known by a mark set on it).
+let marks = 0;
+function reaches(node, target, seen = new Set()) {
+  target.mark ||= `node${++marks}`;
+  if (!node || typeof node !== "object" || seen.has(node)) return false;
+  if (node.mark === target.mark) return true;
+  seen.add(node);
+  return (node.connected || []).some((next) => reaches(next, target, seen));
+}
+const midiOf = (f) => Math.round(69 + 12 * Math.log2(f / 440));
+
+// The notes that reached the lead bus, grouped by the instant they start: [[midi, ...], ...].
+async function leadChords(genreId, instruments) {
+  const saved = FM.instruments.create;
+  FM.instruments.create = laneBank;
+  try {
+    const stub = withTone({ bpm: 90 });
+    const music = FM.music.create();
+    music.set({ genre: genreId, vibe: "chill", bpm: 90 });
+    await music.start();
+    const motif = [{ degree: 0, len: 2 }, { degree: 2, len: 2 }, { degree: 4, len: 4 }, { degree: 5, len: 2 }, { degree: 7, len: 2 }, { degree: null, len: 2 }, { degree: 3, len: 2 }];
+    music.playSheet({ ...sheetOf(genreId, { bars: 4, chords: ["Am", "Dm", "E7", "Am"], energy: 0.9, melody: "motif" }, { instruments }), key: "A", mode: "minor", motif });
+    const leadBus = stub.nodes.filter((n) => n.type === "EQ3")[3]; // the buses: drums, bass, comp, lead
+    stub.step(64);
+    const byTime = new Map();
+    for (const e of stub.log) {
+      if (e.method !== "triggerAttackRelease" || !reaches(e.node, leadBus)) continue;
+      const key = e.args[2].toFixed(6);
+      byTime.set(key, [...(byTime.get(key) || []), ...[].concat(e.args[0]).map(midiOf)]);
+    }
+    return { stub, chords: [...byTime.values()] };
+  } finally {
+    FM.instruments.create = saved;
+  }
+}
+
+test("cumbia's second voice: every lead note has another a third or a sixth under it, at the same time (C4)", async () => {
+  const preset = FM.genres.get("cumbia");
+  assert.equal(preset.melody.secondVoice.interval, "third");
+  assert.equal(preset.melody.secondVoice.below, true);
+  const { chords } = await leadChords("cumbia", { comp: "piano", lead: "clarinet", bass: "electric" });
+  assert.ok(chords.length >= 16, `${chords.length} lead notes`);
+  for (const notes of chords) {
+    const top = Math.max(...notes);
+    const under = notes.filter((m) => m !== top).map((m) => top - m);
+    assert.ok(under.some((d) => [3, 4, 8, 9].includes(d)), `lead ${top} with ${JSON.stringify(notes)}`);
+  }
+});
+
+test("a genre without a second voice plays its lead alone, and a sixth sounds 8 or 9 semitones under", async () => {
+  const alone = await leadChords("reggae", { comp: "piano", lead: "melodica", bass: "electric" });
+  assert.ok(alone.chords.length > 0);
+  for (const notes of alone.chords) assert.equal(notes.length, 1, JSON.stringify(notes));
+  genre("sixths", preset({ melody: { ...base.melody, sparse: 0, secondVoice: { interval: "sixth", below: true, prob: 1 } } }));
+  const { chords } = await leadChords("sixths", { comp: "piano", lead: "flute", bass: "electric" });
+  assert.ok(chords.length >= 16);
+  for (const notes of chords) assert.ok([8, 9].includes(Math.max(...notes) - Math.min(...notes)), JSON.stringify(notes));
+});

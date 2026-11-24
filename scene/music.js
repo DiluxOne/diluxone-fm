@@ -485,6 +485,7 @@
     const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
     const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+    let harmony = null; // the second lead voice, built when the genre first asks for it
     const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
@@ -525,6 +526,15 @@
     function power(chord) {
       const r = bassRoot(chord) + 12;
       return [r, r + 7, r + 12];
+    }
+
+    // The note a diatonic third (3 or 4 semitones) or sixth (8 or 9) under `midi`: the one in the key, else
+    // the one in the bar's chord, else the minor one.
+    function under(midi, interval, bar) {
+      const options = interval === "sixth" ? [8, 9] : [3, 4];
+      const tones = QUALITIES[bar.chord.quality].map((i) => (bar.chord.pc + i) % 12);
+      const pick = options.find((d) => scale.includes(mod(midi - d - key - bar.shift, 12))) ?? options.find((d) => tones.includes(mod(midi - d, 12))) ?? options[0];
+      return midi - pick;
     }
 
     function degreeToMidi(degree, shift) {
@@ -686,6 +696,12 @@
         if (near !== undefined) midi += near;
       }
       lead.play(midi, six * note.len * 0.92, t, vel(0.62));
+      // The second voice (the accordion's terceras paralelas): the same note a diatonic third or sixth under, softer.
+      const second = preset.melody.secondVoice;
+      if (second && rnd() < second.prob) {
+        if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+        harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
+      }
     }, "16n", "@1m");
 
     let fading = false;

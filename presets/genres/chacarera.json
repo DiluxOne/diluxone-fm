@@ -242,7 +242,12 @@
       "apoyaturas",
       "terceras de violín"
     ],
-    "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía."
+    "notes": "Frases que cruzan la barra; el violín santiagueño o la voz llevan la melodía.",
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 0.35
+    }
   },
   "arrangement": [
     {

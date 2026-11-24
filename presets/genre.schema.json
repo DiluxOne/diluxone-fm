@@ -546,6 +546,17 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Chance a generated motif note is an even eighth."
+        },
+        "secondVoice": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["interval", "below", "prob"],
+          "properties": {
+            "interval": { "enum": ["third", "sixth"], "description": "The diatonic interval the second voice keeps from the lead." },
+            "below": { "const": true, "description": "Under the lead." },
+            "prob": { "type": "number", "minimum": 0, "maximum": 1, "description": "Chance each motif note is doubled." }
+          },
+          "description": "A second, quieter lead voice in parallel thirds or sixths under the motif (the accordion's terceras paralelas), through the same lead bus."
         }
       }
     },

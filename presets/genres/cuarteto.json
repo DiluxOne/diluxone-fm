@@ -257,7 +257,12 @@
       "contestación de metales"
     ],
     "notes": "Melodía cantable en corcheas; los metales contestan cada frase.",
-    "eighths": 0.5
+    "eighths": 0.5,
+    "secondVoice": {
+      "interval": "third",
+      "below": true,
+      "prob": 0.9
+    }
   },
   "arrangement": [
     {
