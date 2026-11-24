@@ -133,3 +133,25 @@ test("C3: the state's usage carries today's composer calls (count and cost) for 
     p.close();
   }
 });
+
+// Development (the maintainer's option A): the Laboratorio's music settings start from the saved Administración
+// section and are re-based when it changes; the Música tab may still override them for the session.
+test("development: the Laboratorio's music re-bases on a saved music change and keeps its own overrides otherwise", async () => {
+  const { rebaseMusic } = await import("../controller/music-settings.ts");
+  const saved = { creativity: 0.7, repetition: 0.4, complexity: 0.6, model: "sonnet" as const };
+  const start = musicFromSettings(saved);
+  // The Música tab overrides the creativity and a switch Administración does not tune.
+  const lab = { ...start, creativity: 0.2, surprises: !start.surprises };
+  // Another settings change (the music section the same) keeps the session's overrides.
+  assert.deepEqual(rebaseMusic(lab, saved, { ...saved }), lab);
+  // A saved music change re-bases the admin keys and keeps the Laboratorio's other switches.
+  const next = { ...saved, creativity: 0.9, model: "haiku" as const };
+  const rebased = rebaseMusic(lab, saved, next);
+  assert.equal(rebased.creativity, 0.9);
+  assert.equal(rebased.model, "haiku");
+  assert.equal(rebased.repetition, 0.4);
+  assert.equal(rebased.surprises, lab.surprises);
+  // A file with no music section loads as the defaults.
+  const { ADMIN_MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
+  assert.deepEqual(rebaseMusic(lab, saved, undefined), { ...lab, ...ADMIN_MUSIC_DEFAULTS });
+});

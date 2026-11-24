@@ -83,8 +83,16 @@ export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
 });
 
 // The saved section laid over MUSIC_DEFAULTS: the composer's settings in production. Only the admin keys are read.
-export function musicFromSettings(saved: Partial<AdminMusicSettings> | null | undefined): MusicSettings {
-  const out: Record<string, unknown> = { ...MUSIC_DEFAULTS };
+// `base` is what the rest comes from (the Laboratorio's session settings in development).
+export function musicFromSettings(saved: Partial<AdminMusicSettings> | null | undefined, base: MusicSettings = MUSIC_DEFAULTS): MusicSettings {
+  const out: Record<string, unknown> = { ...base, ...ADMIN_MUSIC_DEFAULTS };
   for (const key of ADMIN_MUSIC_KEYS) if (saved?.[key] !== undefined) out[key] = saved[key];
   return out as MusicSettings;
+}
+
+// Development: the Laboratorio's session settings re-based on a saved change of the Administración section (the
+// admin keys of `after` laid over `current`); any other settings change keeps the Música tab's overrides.
+export function rebaseMusic(current: MusicSettings, before: Partial<AdminMusicSettings> | null | undefined, after: Partial<AdminMusicSettings> | null | undefined): MusicSettings {
+  const changed = ADMIN_MUSIC_KEYS.some((key) => musicFromSettings(before)[key] !== musicFromSettings(after)[key]);
+  return changed ? musicFromSettings(after, current) : current;
 }
