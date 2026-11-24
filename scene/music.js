@@ -151,7 +151,8 @@
     const mono = (Voice, options, bus) => to(track(new Voice(options)), bus);
     return {
       rhodes: () => {
-        const trem = to(track(new Tone.Tremolo(3.2, 0.22).start()), "comp");
+        // Built inside the step loop: started on the audio clock's origin (already running), never "now".
+        const trem = to(track(new Tone.Tremolo(3.2, 0.22).start(0)), "comp");
         const p = track(new Tone.PolySynth(Tone.FMSynth, { harmonicity: 1, modulationIndex: 5, envelope: { attack: 0.003, decay: 2, sustain: 0.15, release: 0.8 }, modulationEnvelope: { attack: 0.002, decay: 0.35, sustain: 0.05, release: 0.4 }, volume: -15 }));
         p.maxPolyphony = 16;
         return p.connect(trem);
@@ -411,6 +412,15 @@
     return { total, notes: notes.map((n) => ({ ...n, step: (step += n.len) - n.len })).filter((n) => n.step < total) };
   }
 
+  // The next bar line as an explicit transport tick. Never "@1m": Tone 15 turns it into the next bar's
+  // AudioContext time read as transport seconds at the current bpm, which after an hour at another tempo is a tick
+  // minutes ahead of the transport (the night the music went quiet, #347).
+  function nextBarTicks(Tone, transport) {
+    const bar = transport.PPQ * 4;
+    const ticks = transport.getTicksAtTime(Tone.now());
+    return `${Math.ceil(ticks / bar - 1e-9) * bar}i`;
+  }
+
   function sheetEngine(Tone, sheet, opts) {
     const { bus, reverbIn, delayIn, bank } = opts;
     const preset = FM.genres.get(sheet.genre);
@@ -662,7 +672,7 @@
         if (near !== undefined) midi += near;
       }
       lead.play(midi, six * note.len * 0.92, t, vel(0.62));
-    }, "16n", "@1m");
+    }, "16n", nextBarTicks(Tone, transport));
 
     let fading = false;
     return {
@@ -784,8 +794,8 @@
       rampTempo();
     }
 
-    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a ramp that starts while another runs corrupts the transport's tick timeline, and then
-    // the bar line a new track waits for never comes (silence). A change during a ramp waits for it to end.
+    // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a change during a ramp
+    // waits for it to end. A new track's loop starts at an explicit tick (nextBarTicks), so a ramp never moves it.
     let tempo = music.bpm;
     let rampEnds = 0;
     let rampLater = null;
@@ -830,7 +840,7 @@
         music = { ...next };
         if (!graph) return;
         if (next.bpm !== previous.bpm) rampTempo();
-        if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), "@1m");
+        if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), nextBarTicks(graph.Tone, graph.transport));
       },
       samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total() } : { ready: 0, total: 0 }),
       sea(level, waves) {
