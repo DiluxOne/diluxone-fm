@@ -150,3 +150,17 @@ test("every URL the scene's page requests answers 200 (C4)", async () => {
   for (const url of urls) if ((await get(url)) !== 200) missing.push(url);
   assert.deepEqual(missing, []);
 });
+
+// C4 (#347): the vendored source map is served as JSON, not as an unknown octet stream the browser's tools refuse.
+test("the vendored source map answers as JSON (C4)", async () => {
+  const { handle } = require(SCRIPT);
+  const answer = await new Promise((resolve) => {
+    const res = {
+      writeHead(status, headers) { this.status = status; this.headers = headers; return this; },
+      end() { resolve(this); },
+    };
+    handle({ url: "/vendor/Tone.js.map" }, res);
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(answer.headers["content-type"], "application/json; charset=utf-8");
+});
