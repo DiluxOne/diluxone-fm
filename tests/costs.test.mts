@@ -163,6 +163,23 @@ test("C2: a day with no minutes on air gets no infra cost on either target, unle
   assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source, e.days[0].hours_on_air], [3.2, "entered", 0]);
 });
 
+test("C3: the cost per hour on air is null under 1 hour on air in the range, and the total over the hours from 1 hour", () => {
+  const { s, call } = storageWithCalls();
+  call("2026-10-10T20:00:00"); // 0.1
+  const settings = mergeSettings(DEFAULTS, { infra: { rates: { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 } } } as any);
+  const now = ar("2026-10-11T12:00:00");
+  const report = (minutes: number) => {
+    s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: minutes, brainOffMinutes: 0 } as any);
+    return s.costs({ from: "2026-10-01", to: "2026-10-11" }, settings, "api", now) as any;
+  };
+  const few = report(45);
+  assert.deepEqual([few.hours_on_air, few.min_hours_for_rate, few.cost_per_hour_usd], [0.75, 1, null]);
+  assert.equal(report(0).cost_per_hour_usd, null);
+  const hour = report(60);
+  assert.deepEqual([hour.hours_on_air, hour.cost_per_hour_usd], [1, 0.1]);
+  assert.equal(report(240).cost_per_hour_usd, 0.025);
+});
+
 test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {
   const { s, call } = storageWithCalls();
   // A model without a price: the recorded cost counts.
@@ -359,7 +376,7 @@ test("costs API and budgets: GET /api/costs (+ CSV), POST /api/costs/budgets", a
   const dev = await server("development");
   try {
     const c = await dev.call("GET", "/api/costs");
-    assert.deepEqual(Object.keys(c.body).sort(), ["billing", "budgets", "days", "from", "month_to_date_usd", "projected_month_usd", "to"]);
+    assert.deepEqual(Object.keys(c.body).sort(), ["billing", "budgets", "cost_per_hour_usd", "days", "from", "hours_on_air", "min_hours_for_rate", "month_to_date_usd", "projected_month_usd", "to"]);
     assert.equal(c.body.billing, "subscription");
     const b = await dev.call("POST", "/api/costs/budgets", { daily_usd: 1.5, monthly_usd: 40, stop_brain_at_budget: true });
     assert.deepEqual(b.body, { daily_usd: 1.5, monthly_usd: 40, stop_brain_at_budget: true });

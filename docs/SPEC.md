@@ -507,6 +507,8 @@ GET /api/costs?from&to|month   (+ /api/costs.csv: one row per day)
                        tokens: { in, out, cache_read, cache_write } },
              infra_usd, infra_source: "entered"|"estimated", hours_on_air, total_usd }],
     month_to_date_usd, projected_month_usd,          // Claude billable + infra; projected at the month's pace so far
+    hours_on_air, min_hours_for_rate,                // the range's hours on air; 1 (MIN_HOURS_FOR_RATE)
+    cost_per_hour_usd,                               // total ÷ hours on air; null under min_hours_for_rate (Costos shows "—" and a note)
     budgets: { daily_usd, monthly_usd, stop_brain_at_budget }, billing: "api"|"subscription" }
 
 POST /api/costs/budgets { daily_usd?, monthly_usd?, stop_brain_at_budget? } → the budgets   (audited: costs.budgets)

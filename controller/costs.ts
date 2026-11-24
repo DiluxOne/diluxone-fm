@@ -28,7 +28,10 @@ export type CallRow = {
 };
 
 const round4 = (n: number) => Math.round(n * 1e4) / 1e4;
-const MIN_ELAPSED_DAYS = 1 / 24; // an hour into the month, so a projection never divides by almost nothing
+const MIN_ELAPSED_DAYS = 1 / 24;
+// Under this many hours on air in the range, the cost per hour is no figure (null): a few minutes would divide the
+// day's costs into a large, meaningless rate.
+export const MIN_HOURS_FOR_RATE = 1; // an hour into the month, so a projection never divides by almost nothing
 
 export function callCost(c: Pick<CallRow, "at" | "model" | "inputTokens" | "outputTokens" | "cacheCreationTokens" | "cacheReadTokens" | "costUsd">): number {
   const price = priceFor(c.model, c.at);
@@ -68,6 +71,9 @@ export type CostsReport = {
   days: CostsDay[];
   month_to_date_usd: number;
   projected_month_usd: number;
+  hours_on_air: number;
+  min_hours_for_rate: number;
+  cost_per_hour_usd: number | null; // the range's total over its hours on air; null under min_hours_for_rate
   budgets: { daily_usd: number; monthly_usd: number; stop_brain_at_budget: boolean };
   billing: Billing;
 };
@@ -124,6 +130,8 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
 export function computeCosts(storage: Storage, settings: Settings, billing: Billing, q: { from?: string; to?: string; month?: string }, now: number): CostsReport {
   const range = parseRange(q, now);
   const days = costDays(storage, settings, range.startMs, range.endMs);
+  const hours = round4(days.reduce((n, d) => n + d.hours_on_air, 0));
+  const total = days.reduce((n, d) => n + d.total_usd, 0);
 
   // This month so far, and at the same pace to its end (entered infra figures are the month's real ones).
   const month = monthOf(now);
@@ -139,6 +147,9 @@ export function computeCosts(storage: Storage, settings: Settings, billing: Bill
     days,
     month_to_date_usd: round4(claudeSoFar + infraSoFar),
     projected_month_usd: round4(monthProjection(claudeSoFar, now).projectedUsd + projectedInfra),
+    hours_on_air: hours,
+    min_hours_for_rate: MIN_HOURS_FOR_RATE,
+    cost_per_hour_usd: hours >= MIN_HOURS_FOR_RATE ? round4(total / hours) : null,
     budgets: { daily_usd: settings.budget.dailyUsd, monthly_usd: settings.budget.monthlyUsd, stop_brain_at_budget: settings.budget.stopAtMonthly },
     billing,
   };
