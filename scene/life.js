@@ -419,6 +419,8 @@
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
       const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
       const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
+      const ownDog = e.kind === "person" ? dogOf(e) : null;
+      const rope = ownDog ? FM.space.toGround(ownDog.x, ownDog.y) : null; // where their own dog on the leash is
       let keep = null; // the lane already taken, while whoever it goes round is not yet past
       let chosen = null;
       for (const o of bodies) {
@@ -431,7 +433,11 @@
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
         if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need && ahead <= reach) keep = e.swerve;
-        if (ahead <= (o.static ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
+        // Two people with their dogs on the leash, head-on, each dog already past the other person: their ropes
+        // cross. Level with each other or past, walking on only opens the gap; held, both would stand pressed
+        // together, each leash pulling its owner into the other.
+        const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
+        if (ahead <= (o.static || crossed ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
         let k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
@@ -618,6 +624,10 @@
         if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3, dog: dogOf(e) });
         else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
         else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
+        // A friend at play is not walking anywhere: like her, it steps aside any way, along the beach too. Pressed
+        // between a person at the end of a taut leash and another dog, stepping only in depth it was squeezed into
+        // the dog.
+        if (e.kind === "dog" && e.friendSession && !e.leashed) bodies[bodies.length - 1].wx = 0.8;
       }
       const u = umbrella();
       if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0, fixed: true }); // it never moves; whoever touches it steps away
@@ -1022,8 +1032,10 @@
       if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is (the rising
-      // swash is walked away from, above).
-      const row = rowStep(p.y, lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dt);
+      // swash is walked away from, above). A passer-by's swerve never jumps (rowStep); a friend's owner, who does
+      // not swerve, keeps up with the friends' play as before.
+      const eased = lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6));
+      const row = p.friendSession ? eased : rowStep(p.y, eased, dt);
       setRow(p, leashRow(p, dog, clamp(row, dryLine(env) + 4, LANE_BOTTOM)));
       // The legs keep pace with the ground covered, small corrections in depth included.
       p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);

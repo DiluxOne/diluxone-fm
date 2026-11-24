@@ -552,6 +552,33 @@ test("a person waits behind their own dog while it is held, never walks into it"
   }
 });
 
+// The merge of #313 with #317 (seed 12 of the overlap run): two people walking dogs head-on, each dog past the other
+// person on the far side, so the ropes cross. Level with each other (just past), each still held the other: both
+// stood still, each leash pulling its owner into the other, 0.18 m deep. Level or past, they walk on.
+test("two people whose leashes cross head-on walk on past each other, never pressed together", () => {
+  for (const seed of [97, 98, 99]) {
+    const beach = bareBeach(seed, 0);
+    const { FM, life, dog, env } = beach;
+    const Z0 = 10;
+    const a = placeLeash(beach, 0.01, Z0 + 0.25, 1, 1.3, Z0 - 0.9);
+    const b = placeLeash(beach, -0.01, Z0 - 0.25, -1, -1.3, Z0 + 0.9);
+    const R = 2 * FM.space.FOOTPRINT.person;
+    let worst = -Infinity;
+    let held = 0;
+    for (let t = 0; t < 4000; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      const ga = FM.space.toGround(a.p.x, a.p.y);
+      const gb = FM.space.toGround(b.p.x, b.p.y);
+      worst = Math.max(worst, R - Math.hypot(ga.X - gb.X, ga.Z - gb.Z));
+      if (a.p.heldBy || b.p.heldBy) held++;
+    }
+    assert.equal(held, 0, `seed ${seed}: held ${held} frames by the other, already level`);
+    const apart = FM.space.toGround(a.p.x, a.p.y).X - FM.space.toGround(b.p.x, b.p.y).X;
+    assert.ok(apart > 4, `seed ${seed}: only ${apart.toFixed(2)} m past each other`);
+    assert.ok(worst < 0.1, `seed ${seed}: pressed ${worst.toFixed(2)} m into each other`);
+  }
+});
+
 // The merge of #313 with #315 (seed 2 of the jam run): a dog on the leash held by the umbrella's pole went round
 // it on the side away from its person, the rope wrapped round the pole and both stood still for a minute.
 test("a dog on the leash goes round the umbrella's pole on its person's side", () => {
