@@ -41,7 +41,16 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~55~~~R~~55~~~",
-      "comp": "X--xb-x-b-x-bx--"
+      "comp": "X--xb-x-b-x-bx--",
+      "variations": [
+        {
+          "bass": "R~~55~~~R~~5~~8-",
+          "comp": "X--x--x-b-x--x--"
+        },
+        {
+          "bass": "R~~55~~~R~~5~-N-"
+        }
+      ]
     },
     {
       "name": "batida caminando",
@@ -52,7 +61,15 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~5~~R~5~~R~~a~",
-      "comp": "X--xb-x-b-x-bx--"
+      "comp": "X--xb-x-b-x-bx--",
+      "variations": [
+        {
+          "bass": "R~~5~~R~5~~R~8a~"
+        },
+        {
+          "bass": "R~~5~~R~5~~R~-N-"
+        }
+      ]
     },
     {
       "name": "piano",
@@ -63,7 +80,16 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~55~~~R~~55~~~",
-      "comp": "--x--x----x--x--"
+      "comp": "--x--x----x--x--",
+      "variations": [
+        {
+          "bass": "R~~55~~~R~~5~~8-",
+          "comp": "--x--x---x---x--"
+        },
+        {
+          "bass": "R~~55~~~R~~5~-N-"
+        }
+      ]
     },
     {
       "name": "escobillas",
@@ -73,12 +99,31 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~5~~R~5~~R~~a~",
-      "comp": "X--xb-x-b-x-bx--"
+      "comp": "X--xb-x-b-x-bx--",
+      "variations": [
+        {
+          "bass": "R~~5~~R~5~~R~8a~"
+        },
+        {
+          "bass": "R~~5~~R~5~~R~-N-"
+        }
+      ]
     }
   ],
-  "fills": {
-    "rim": "--------x-xx-x-x"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "rim": "--------x-xx-x-x"
+      }
+    },
+    {
+      "name": "rim corto",
+      "lines": {
+        "rim": "--------x--x-xx-"
+      }
+    }
+  ],
   "defining": [
     "rim",
     "kick"

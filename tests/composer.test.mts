@@ -39,7 +39,7 @@ test("the composer's input carries the controls, the palette, the genre's rules 
   assert.deepEqual(input.palette, sheet.PALETTES.cumbia);
   // The preset's rules: grooves by id and name, the defining lanes, modes, the bible's progressions, cells.
   assert.equal(input.rules.grooves.length, sheet.GROOVES.cumbia);
-  assert.deepEqual(input.rules.grooves[0], { id: 0, name: "clásica", percussion: genres.get("cumbia").grooves[0].percussion, bass: "R~~~--8-5~~~--5-", comp: "--x---x---x---x-" });
+  assert.deepEqual(input.rules.grooves[0], { id: 0, name: "clásica", percussion: genres.get("cumbia").grooves[0].percussion, bass: "R~~~--8-5~~~--5-", comp: "--x---x---x---x-", variations: genres.get("cumbia").grooves[0].variations });
   assert.deepEqual(input.rules.defining, ["guiroLong", "guiroShort"]);
   assert.ok(input.rules.modes.includes("minor"));
   assert.ok(input.rules.progressions.some((p: string) => p.startsWith("i – iv – V7")));

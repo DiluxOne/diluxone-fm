@@ -40,7 +40,15 @@
         "kick": "o---o---o---o---"
       },
       "bass": "walk",
-      "comp": "x-----x---------"
+      "comp": "x-----x---------",
+      "variations": [
+        {
+          "comp": "x-----x---x-----"
+        },
+        {
+          "comp": "x-------x-----x-"
+        }
+      ]
     },
     {
       "name": "escobillas",
@@ -49,7 +57,15 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~~~~~~5~~~~~~~",
-      "comp": "X~~~~~~~--x~~~~~"
+      "comp": "X~~~~~~~--x~~~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~5~~~~~a~"
+        },
+        {
+          "bass": "R~~~~~~~5~~~~~N~"
+        }
+      ]
     },
     {
       "name": "latin",
@@ -63,7 +79,15 @@
       "swing": {
         "type": "straight",
         "amount": 0
-      }
+      },
+      "variations": [
+        {
+          "bass": "R~~~~~5~5~~~5~R~"
+        },
+        {
+          "bass": "R~~~~~5~5~~~~~N~"
+        }
+      ]
     },
     {
       "name": "ghost",
@@ -73,7 +97,15 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "walk",
-      "comp": "--x-------x-x---"
+      "comp": "--x-------x-x---",
+      "variations": [
+        {
+          "comp": "--x-----x---x---"
+        },
+        {
+          "comp": "--x-------x---x-"
+        }
+      ]
     },
     {
       "name": "dos",
@@ -82,13 +114,33 @@
         "hatPedal": "----x-------x---"
       },
       "bass": "R~~~~~~~5~~~~~~~",
-      "comp": "------x-------x-"
+      "comp": "------x-------x-",
+      "variations": [
+        {
+          "bass": "R~~~~~~~5~~~~~d~"
+        },
+        {
+          "bass": "R~~~~~~~5~~~~~N~"
+        }
+      ]
     }
   ],
-  "fills": {
-    "snare": "--------o-.-x-ox",
-    "kick": "--------------x-"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "snare": "--------o-.-x-ox",
+        "kick": "--------------x-"
+      }
+    },
+    {
+      "name": "corto",
+      "lines": {
+        "snare": "----------.-o-x-",
+        "kick": "------------x---"
+      }
+    }
+  ],
   "defining": [
     "ride",
     "hatPedal"

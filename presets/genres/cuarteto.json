@@ -39,7 +39,16 @@
         "tumba": "------o-------o-"
       },
       "bass": "R~--5~--R~--5~--",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~--5~--R~-35~--",
+          "comp": "b-x-b-xxb-x-b-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5~N-"
+        }
+      ]
     },
     {
       "name": "cuartetazo",
@@ -51,7 +60,16 @@
         "timbaleta": "--------------xx"
       },
       "bass": "R~--5~--R~--3~a-",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~--5~-5R~--3~a-",
+          "comp": "b-x-b-x-b-xxb-x-"
+        },
+        {
+          "bass": "R~--5~--R~--3-N-"
+        }
+      ]
     },
     {
       "name": "característico",
@@ -60,7 +78,16 @@
         "guira": "x-o-x-o-x-o-x-o-"
       },
       "bass": "R~--5~--R~--5~--",
-      "comp": "--x---x---x---x-"
+      "comp": "--x---x---x---x-",
+      "variations": [
+        {
+          "bass": "R~--5~-8R~--5~--",
+          "comp": "--x---x---x-x-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5~N-"
+        }
+      ]
     },
     {
       "name": "con redoblante",
@@ -71,13 +98,34 @@
         "guira": "x.o.x.o.x.o.x.o."
       },
       "bass": "R~--5~--R~--5~a-",
-      "comp": "b-x-b-x-b-x-b-x-"
+      "comp": "b-x-b-x-b-x-b-x-",
+      "variations": [
+        {
+          "bass": "R~-35~--R~--5~a-",
+          "comp": "b-x-b-xxb-x-b-x-"
+        },
+        {
+          "bass": "R~--5~--R~--5-N-"
+        }
+      ]
     }
   ],
-  "fills": {
-    "timbaleta": "--------x-x-xxxx",
-    "kick": "--------x---x---"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "timbaleta": "--------x-x-xxxx",
+        "kick": "--------x---x---"
+      }
+    },
+    {
+      "name": "timbaleta corrida",
+      "lines": {
+        "timbaleta": "--------xx-xx-xx",
+        "kick": "--------x-x-x---"
+      }
+    }
+  ],
   "defining": [
     "kick",
     "guira"

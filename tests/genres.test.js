@@ -174,7 +174,8 @@ test("rock has a real kit and an overdriven guitar; pop a clean kit, keys and a 
   assert.ok(rock.grooves.some((g) => "snare" in g.percussion && "hat" in g.percussion));
   assert.equal(rock.instruments.comp[0], "drive");
   assert.ok(rock.instruments.comp.includes("guitar") && rock.instruments.lead.includes("guitar"));
-  assert.ok(rock.fills.snareHard, "a snare fill");
+  assert.ok(rock.fills.every((f) => f.lines.snareHard), "every fill on the snare");
+  assert.ok(rock.fills.length >= 2, "more than one fill");
   const pop = genres.get("pop");
   assert.ok(pop.instruments.comp.includes("piano") && pop.instruments.comp.includes("pad"));
   assert.ok(!pop.instruments.comp.includes("drive"), "nothing overdriven");
@@ -195,7 +196,8 @@ test("folklore: 6/8 + 3/4 on the triplet grid, counted in dotted quarters, nothi
       for (const [lane, line] of Object.entries(g.percussion)) assert.ok(!onFourth(line), `${id} ${g.name} ${lane}`);
       assert.ok(!onFourth(g.bass, true) && !onFourth(g.comp, true), `${id} ${g.name}`);
     }
-    for (const line of Object.values(p.fills)) assert.ok(!onFourth(line), `${id} fill`);
+    for (const fill of p.fills) for (const line of Object.values(fill.lines)) assert.ok(!onFourth(line), `${id} fill ${fill.name}`);
+    for (const g of p.grooves) for (const v of g.variations || []) assert.ok(!onFourth(v.bass || "", true) && !onFourth(v.comp || "", true), `${id} ${g.name} variation`);
     for (const cell of p.melody.cells) assert.ok(!onFourth(cell, true), `${id} cell ${cell}`);
     assert.ok(p.instruments.lead.includes("violin") || p.instruments.lead.includes("flute"));
     assert.ok(p.grooves.some((g) => "bomboParche" in g.percussion));

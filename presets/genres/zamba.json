@@ -39,7 +39,15 @@
         "bomboAro": "----ooo-----ooo-"
       },
       "bass": "R~~~5~~~R~~~5~~~",
-      "comp": "xmx-xmx-xmx-xmx-"
+      "comp": "xmx-xmx-xmx-xmx-",
+      "variations": [
+        {
+          "bass": "R~~~5~~~R~5~5~~~"
+        },
+        {
+          "bass": "R~~~5~~~R~~~5~N~"
+        }
+      ]
     },
     {
       "name": "arpegiada",
@@ -47,7 +55,15 @@
         "bomboParche": "x-------x-------"
       },
       "bass": "R~~~~~~~5~~~~~~~",
-      "comp": "x~~~x~~~x~~~x~~~"
+      "comp": "x~~~x~~~x~~~x~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~5~~~5~~~"
+        },
+        {
+          "bass": "R~~~~~~~5~~~~~N~"
+        }
+      ]
     },
     {
       "name": "3/4",
@@ -56,7 +72,15 @@
         "bomboAro": "-----o-------o--"
       },
       "bass": "R~5-~3~~R~5-~3~~",
-      "comp": "x-x--x--x-x--x--"
+      "comp": "x-x--x--x-x--x--",
+      "variations": [
+        {
+          "bass": "R~5-~3~~R~5-5~~~"
+        },
+        {
+          "bass": "R~5-~3~~R~5-~3N~"
+        }
+      ]
     },
     {
       "name": "sin bombo",
@@ -64,13 +88,33 @@
         "bomboAro": "------o-------o-"
       },
       "bass": "R~~~~~~~R~~~~~~~",
-      "comp": "X~~~~~~~X~~~~~~~"
+      "comp": "X~~~~~~~X~~~~~~~",
+      "variations": [
+        {
+          "bass": "R~~~~~~~R~~~5~~~"
+        },
+        {
+          "bass": "R~~~~~~~R~~~~~N~"
+        }
+      ]
     }
   ],
-  "fills": {
-    "bomboParche": "--------x-o--x--",
-    "bomboAro": "---------o--o-o-"
-  },
+  "fills": [
+    {
+      "name": "remate",
+      "lines": {
+        "bomboParche": "--------x-o--x--",
+        "bomboAro": "---------o--o-o-"
+      }
+    },
+    {
+      "name": "bombo",
+      "lines": {
+        "bomboParche": "--------x---x-x-",
+        "bomboAro": "---------o---o--"
+      }
+    }
+  ],
   "defining": [
     "bomboParche"
   ],

@@ -51,6 +51,25 @@
   // a walking bass. Comp lines: "X" long chord, "x" short chord, "b" the low note alone, "m" a muted chop, "~"
   // hold, "-" rest.
 
+  // The line a role ("bass" or "comp") plays on bar `bar` of its section, in 4-bar phrases shaped A A' A A'':
+  // the groove's own grid on bars 1 and 3, its first variation on bar 2 (the first two in turn when it has
+  // three) and its last on bar 4, which carries the anticipation into the next phrase. A variation without
+  // that role, or a groove without variations, plays the base; a walking bass stays a walk.
+  function phraseLine(groove, role, bar) {
+    const base = groove[role];
+    const variations = groove.variations || [];
+    const pos = bar % 4;
+    if (!variations.length || pos % 2 === 0 || (role === "bass" && base === "walk")) return base;
+    const second = variations.length > 2 ? Math.floor(bar / 4) % (variations.length - 1) : 0;
+    const pick = pos === 3 ? variations[variations.length - 1] : variations[second];
+    return pick[role] || base;
+  }
+
+  // A preset's fills as a list of named fills; an older preset's single table is a list of one.
+  function fillsOf(preset) {
+    return Array.isArray(preset.fills) ? preset.fills : [{ name: "fill", lines: preset.fills || {} }];
+  }
+
   // How late the weak steps fall, in steps: swing16 moves every odd step, swing8 the third step of each beat;
   // triplet plays 12/8 on the 16 steps (folklore): steps 1-3 of each beat are its three triplet eighths.
   const TRIPLET = [0, 1 / 3, 2 / 3, 0];
@@ -476,6 +495,8 @@
     const key = KEY_PC[sheet.key];
     const scale = FM.sheet.MODES[sheet.mode];
     const grooves = preset.grooves;
+    const fills = fillsOf(preset);
+    let fillLines = fills[0].lines;
     let V = VIBES[opts.vibe];
     let muted = new Set(preset.vibes[opts.vibe].mute);
     let step = 0;
@@ -519,6 +540,8 @@
       const section = bar.section;
       const next = barAt(n + 1);
       const groove = grooves[section.groove % grooves.length];
+      const bassLine = phraseLine(groove, "bass", bar.inSection);
+      const compLine = phraseLine(groove, "comp", bar.inSection);
       const swing = groove.swing || preset.swing;
       const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
       const six = Tone.Time("16n").toSeconds();
@@ -543,6 +566,7 @@
       // Drums: the groove, its feel, the fill at the end of the section, a crash into a new one.
       const drumsIn = plays(section, "perc");
       const fill = section.fill && bar.last && s >= 8;
+      if (fill && s === 8) fillLines = fills[Math.floor(rnd() * fills.length)].lines; // one of the genre's fills
       const g = bar.feel === "half_time" ? (n % 2) * 8 + Math.floor(s / 2) : bar.feel === "double_time" ? (s * 2) % 16 : s;
       const onGrid = bar.feel !== "half_time" || s % 2 === 0;
       if (drumsIn && s === 0 && bar.inSection === 0 && n > 0 && energy > 0.5 && rnd() < 0.8) drums.hit("crash", t, vel(0.7));
@@ -552,9 +576,9 @@
           drums.hit("crash", t, vel(0.8));
         }
       } else if (onGrid && (drumsIn || fill)) {
-        const lines = fill ? { ...groove.percussion, ...preset.fills } : groove.percussion;
+        const lines = fill ? { ...groove.percussion, ...fillLines } : groove.percussion;
         for (const [voiceName, line] of Object.entries(lines)) {
-          if (muted.has(voiceName) && !(fill && voiceName in preset.fills)) continue; // the vibe leaves it out
+          if (muted.has(voiceName) && !(fill && voiceName in fillLines)) continue; // the vibe leaves it out
           const mark = at(line, voiceName === "rim" && line.length === 32 ? (n % 2) * 16 + g : g);
           if (mark === "-") continue;
           if (mark === "." && energy < 0.4) continue;
@@ -586,10 +610,10 @@
           walk = clamp(target, 28, 52);
           bassVoice.play(walk, six * 3.6, t, vel(0.8));
         } else if (groove.bass !== "walk") {
-          const mark = at(groove.bass, s);
+          const mark = at(bassLine, s);
           if (mark !== "-" && mark !== "~") {
             let len = 1;
-            while (len < 16 - s && at(groove.bass, s + len) === "~") len++;
+            while (len < 16 - s && at(bassLine, s + len) === "~") len++;
             const tones = QUALITIES[bar.chord.quality];
             const third = tones.includes(3) ? 3 : 4;
             const seventh = tones.includes(10) ? 10 : 11;
@@ -603,11 +627,11 @@
       }
 
       // Comping: hits from the groove; electronic plays an arpeggio over the pad.
-      const compMark = at(groove.comp, groove.comp.length === 32 ? (n % 2) * 16 + s : s);
+      const compMark = at(compLine, compLine.length === 32 ? (n % 2) * 16 + s : s);
       const compIn = plays(section, "comp");
       if (compIn && compMark !== "-" && compMark !== "~" && (!stop || s === 0)) {
         let len = 1;
-        while (len < 16 - s && at(groove.comp, s + len) === "~") len++;
+        while (len < 16 - s && at(compLine, s + len) === "~") len++;
         const tc = straight("comp");
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
         else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
@@ -842,5 +866,5 @@
     };
   }
 
-  FM.music = { create, VIBES };
+  FM.music = { create, VIBES, phraseLine, fillsOf };
 })(typeof self !== "undefined" ? self : this);
