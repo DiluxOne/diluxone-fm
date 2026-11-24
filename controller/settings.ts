@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { screenMessageDefaults, validateScreenMessages, type ScreenMessages } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
+import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
 export type Settings = {
@@ -44,6 +45,8 @@ export type Settings = {
   storage: { warnMb: number; backupsKept: number };
   // Claude's budget in USD (0 = none): alerts at 80% and 100%, and Claude off at either one (`stopAtMonthly`, the one stop flag, on by default).
   budget: { dailyUsd: number; monthlyUsd: number; stopAtMonthly: boolean };
+  // The music's creative controls and the composer model, tuned in Administración (controller/music-settings.ts).
+  music: AdminMusicSettings;
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -64,6 +67,7 @@ export type SettingsPatch = {
   review?: Partial<Settings["review"]>;
   storage?: Partial<Settings["storage"]>;
   budget?: Partial<Settings["budget"]>;
+  music?: Partial<Settings["music"]>;
   engine?: EngineSettings | null;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
@@ -99,6 +103,7 @@ export const DEFAULTS: Settings = Object.freeze({
   review: { enabled: false, days: 30 },
   storage: { warnMb: 1500, backupsKept: 14 },
   budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
+  music: { ...ADMIN_MUSIC_DEFAULTS },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -132,6 +137,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.review) Object.assign(out.review, p.review);
   if (p.storage) Object.assign(out.storage, p.storage);
   if (p.budget) Object.assign(out.budget, p.budget);
+  if (p.music) Object.assign(out.music, p.music);
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -152,6 +158,16 @@ const isDates = (v: unknown, keyMax: number) =>
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MONEY_MAX = 100_000;
 const isMoney = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MONEY_MAX;
+
+// The music section: an object with exactly the admin keys, each checked by the music module's own ranges and choices.
+function musicErrors(music: unknown): string[] {
+  if (!music || typeof music !== "object" || Array.isArray(music)) return ["music: an object"];
+  const errors = Object.keys(music).filter((k) => !(ADMIN_MUSIC_KEYS as readonly string[]).includes(k)).map((k) => `music.${k}: not a setting`);
+  for (const key of ADMIN_MUSIC_KEYS) if ((music as Record<string, unknown>)[key] === undefined) errors.push(`music.${key}: missing`);
+  const check = validateMusicSettings(music);
+  if (!check.ok) errors.push(...check.errors.map((e) => `music.${e}`));
+  return errors;
+}
 
 export function validateSettings(s: any): { ok: true; settings: Settings } | { ok: false; errors: string[] } {
   const errors: string[] = [];
@@ -208,6 +224,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   const budget = s.budget || {};
   for (const key of ["dailyUsd", "monthlyUsd"]) if (!isMoney(budget[key])) errors.push(`budget.${key}: USD from 0 (no budget) to ${MONEY_MAX}`);
   if (!isBool(budget.stopAtMonthly)) errors.push("budget.stopAtMonthly: true or false");
+  errors.push(...musicErrors(s.music));
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else

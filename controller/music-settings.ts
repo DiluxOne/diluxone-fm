@@ -70,3 +70,21 @@ export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_
   }
   return errors.length ? { ok: false, errors } : { ok: true, settings: settings as MusicSettings };
 }
+
+// What an admin tunes in Administración (settings.json's `music` section, controller/settings.ts): the three
+// creative controls and the composer model. The rest stays at its default in production.
+export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model"] as const;
+export type AdminMusicSettings = Pick<MusicSettings, (typeof ADMIN_MUSIC_KEYS)[number]>;
+export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
+  creativity: MUSIC_DEFAULTS.creativity,
+  repetition: MUSIC_DEFAULTS.repetition,
+  complexity: MUSIC_DEFAULTS.complexity,
+  model: MUSIC_DEFAULTS.model,
+});
+
+// The saved section laid over MUSIC_DEFAULTS: the composer's settings in production. Only the admin keys are read.
+export function musicFromSettings(saved: Partial<AdminMusicSettings> | null | undefined): MusicSettings {
+  const out: Record<string, unknown> = { ...MUSIC_DEFAULTS };
+  for (const key of ADMIN_MUSIC_KEYS) if (saved?.[key] !== undefined) out[key] = saved[key];
+  return out as MusicSettings;
+}

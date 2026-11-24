@@ -19,7 +19,7 @@ import { startControlServer } from "./control-server.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
-import { MUSIC_DEFAULTS } from "./music-settings.ts";
+import { musicFromSettings } from "./music-settings.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
@@ -86,8 +86,8 @@ const chat = youTubeOptions
       replyReserve: () => settings.get().rounds.repliesPerDay,
     })
   : new PendingYouTubeChat();
-// Claude composes each track with the default creative controls (the dev center's Música tab tunes them).
-const musicSettings = () => MUSIC_DEFAULTS;
+// Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
+const musicSettings = () => musicFromSettings(settings.get().music);
 const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe) => storage.ratedSheets(genre, vibe)); // learns from the Sala de escucha's ratings
 // The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
