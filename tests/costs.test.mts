@@ -1,12 +1,16 @@
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { BudgetWatch, callCost, monthProjection } from "../controller/costs.ts";
 import { engineDefaults, type EngineSettings } from "../controller/engine-settings.ts";
+import * as settingsModule from "../controller/settings.ts";
 import { DEFAULTS, SettingsStore, mergeSettings, validateSettings } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
@@ -80,6 +84,63 @@ test("costs per day in the backoffice's shape: Claude by kind, API-equivalent, i
   const entered = mergeSettings(settings, { infra: { monthly: [{ month: "2026-10", vmUsd: 31, egressUsd: 62, diskIpUsd: 6.2 }] } } as any);
   const e = s.costs({ from: "2026-10-11", to: "2026-10-11" }, entered, "api", ar("2026-10-11T12:00:00"));
   assert.deepEqual([e.days[0].infra_usd, e.days[0].infra_source], [3.2, "entered"]);
+});
+
+// The home target's helpers (#339), looked up so a module without them fails on an assertion rather than the import.
+function targetHelpers() {
+  const m = settingsModule as unknown as Record<string, any>;
+  assert.equal(typeof m.targetDefaults, "function", "settings.ts exports targetDefaults(env)");
+  assert.equal(typeof m.targetFromEnv, "function", "settings.ts exports targetFromEnv(env)");
+  return { targetDefaults: m.targetDefaults as (env: Record<string, string | undefined>) => object, targetFromEnv: m.targetFromEnv as (env: Record<string, string | undefined>) => string };
+}
+
+test("C1: on the home target with no figures entered, infra is US$ 0 and the projection counts only Claude", () => {
+  const { targetDefaults, targetFromEnv } = targetHelpers();
+  assert.equal(targetFromEnv({}), "vm");
+  assert.equal(targetFromEnv({ FM_TARGET: "vm" }), "vm");
+  assert.equal(targetFromEnv({ FM_TARGET: "home" }), "home");
+  assert.throws(() => targetFromEnv({ FM_TARGET: "laptop" }), /FM_TARGET/);
+  assert.deepEqual(targetDefaults({}), {});
+  const home = new SettingsStore({ defaults: targetDefaults({ FM_TARGET: "home" }) as any, target: "home" } as any).get();
+  assert.deepEqual(home.infra.rates, { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 });
+
+  const { s, call } = storageWithCalls();
+  call("2026-10-10T20:00:00"); // 0.1
+  call("2026-10-11T09:00:00"); // 0.1
+  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
+  s.dailyStore().save({ date: "2026-10-11", brainOnMinutes: 300, brainOffMinutes: 0 } as any);
+  const now = ar("2026-10-11T12:00:00");
+  const c = s.costs({ from: "2026-10-01", to: "2026-10-11" }, home, "api", now);
+  for (const d of c.days) assert.equal(d.infra_usd, 0, d.date);
+  assert.equal(c.month_to_date_usd, 0.2);
+  assert.equal(c.projected_month_usd, monthProjection(0.2, now).projectedUsd);
+});
+
+test("C1: on the home target a saved settings.json with the VM's default rates loads as zero rates; zeros and real figures stay; the VM keeps them", (t) => {
+  const { targetDefaults } = targetHelpers();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-target-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const load = (rates: object, env: Record<string, string>) => {
+    const file = path.join(dir, `${Math.random()}.json`);
+    fs.writeFileSync(file, JSON.stringify(mergeSettings(DEFAULTS, { infra: { rates } } as any)));
+    const lines: string[] = [];
+    const store = new SettingsStore({ file, defaults: targetDefaults(env) as any, target: env.FM_TARGET || "vm", log: (l: string) => lines.push(l) } as any);
+    return { rates: store.get().infra.rates, lines, saved: JSON.parse(fs.readFileSync(file, "utf8")).infra.rates };
+  };
+  const zero = { vmPerHour: 0, egressGbPerHour: 0, egressPerGb: 0, diskIpPerMonth: 0 };
+  const vmDefaults = { ...DEFAULTS.infra.rates };
+  const reset = load(vmDefaults, { FM_TARGET: "home" });
+  assert.deepEqual(reset.rates, zero);
+  assert.deepEqual(reset.lines, ["settings: home target, default VM rates reset to 0"]);
+  // The install that reported it had its rates set to 0 by hand: they load as they are, with nothing to say.
+  const zeros = load(zero, { FM_TARGET: "home" });
+  assert.deepEqual([zeros.rates, zeros.lines], [zero, []]);
+  // A figure an admin really typed is kept.
+  const typed = { ...vmDefaults, vmPerHour: 0.05 };
+  assert.deepEqual(load(typed, { FM_TARGET: "home" }).rates, typed);
+  // The VM keeps its defaults.
+  const vm = load(vmDefaults, {});
+  assert.deepEqual([vm.rates, vm.lines], [vmDefaults, []]);
 });
 
 test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {

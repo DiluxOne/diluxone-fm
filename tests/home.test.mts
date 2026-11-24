@@ -387,13 +387,14 @@ test("provision.sh without --home makes the VM's calls (apparmor_parser included
   const bare = box(t);
   fs.rmSync(path.join(bare.root, "run"), { recursive: true, force: true });
   assert.equal(bare.run("provision.sh").status, 0);
-  // Its calls are the home target's, call for call, plus the AppArmor profile, minus the home's display.env.
+  // Its calls are the home target's, call for call, plus the AppArmor profile, minus the home's display.env and its
+  // FM_TARGET drop-in for fm-round.
   const home = box(t);
   assert.equal(home.run("provision.sh", ["--home"]).status, 0);
   const strip = (list: string[], root: string) => list.map((c) => c.split(root).join("<root>").replace(/\/tmp\/tmp\.\w+/g, "<tmp>"));
   assert.deepEqual(
     strip(calls, vm.root).filter((c) => !/apparmor/.test(c)),
-    strip(home.calls(), home.root).filter((c) => !/display\.env/.test(c)),
+    strip(home.calls(), home.root).filter((c) => !/display\.env|fm-round\.service\.d\/target\.conf/.test(c)),
   );
   // The VM writes no display.env: its units keep :99.
   assert.ok(!fs.existsSync(path.join(vm.root, "etc/diluxone/display.env")));
