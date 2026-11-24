@@ -320,6 +320,58 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #313: already beside the pole along the beach, the other side is across the pole's row: the detour stays on the
+// walker's own side, even with someone standing past it there, never one it could only reach through the pole.
+test("a walker beside the umbrella's pole keeps its detour on its own side", () => {
+  for (const side of [1, -1]) {
+    const { FM, life, dog, env, place } = emptyBeach(47);
+    const pole = FM.space.toGround(1080, 548);
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole + 0.1;
+    Object.assign(place(pole.X - need - 0.3, pole.Z + side * need, -1), { speed: 1e-6, vx: 0 }); // standing past it on that side, facing away
+    const p = place(pole.X + 0.3, pole.Z + side * 0.3, -1);
+    const [x0, y0] = [p.x, p.y];
+    for (let t = 0; t < 2200; t += FRAME) {
+      Object.assign(p, { x: x0, y: y0 }); // held there
+      life.update(1 / 30, t, env, dog);
+    }
+    assert.ok(p.detour, `side ${side}: a detour waypoint after 2 s`);
+    assert.ok((p.detour.Z - pole.Z) * side > 0, `side ${side}: the detour is across the pole (${(p.detour.Z - pole.Z).toFixed(2)} m)`);
+  }
+});
+
+// #313: boxed in under the canopy (people standing ahead on its row and on both lanes beside it, the pole at its
+// side), a walker does not stand there until it turns back: after a moment it squeezes past, the others stepping
+// aside, and walks on its way out of the shade, never into the pole.
+test("a walker boxed in under the umbrella squeezes past whoever holds it, never stands there", () => {
+  for (const seed of [43, 44, 45]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    const pole = FM.space.toGround(1080, 548);
+    const Z0 = pole.Z + 0.5;
+    const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
+    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(pole.X + 1, Z, -1), { speed: 1e-6, vx: 0 }); // standing there
+    const p = place(pole.X + 0.1, Z0, 1);
+    let still = 0;
+    let longest = 0;
+    let closest = Infinity;
+    let out = false;
+    for (let t = 0; t < 8000 && !out; t += FRAME) {
+      const [x0, y0] = [p.x, p.y];
+      life.update(1 / 30, t, env, dog);
+      const g = FM.space.toGround(p.x, p.y);
+      const d = Math.hypot(g.X - pole.X, g.Z - pole.Z);
+      closest = Math.min(closest, d);
+      still = d < FM.space.FOOTPRINT.umbrellaShade && Math.hypot(p.x - x0, p.y - y0) <= 0.05 ? still + FRAME : 0;
+      longest = Math.max(longest, still);
+      out = d > FM.space.FOOTPRINT.umbrellaShade + 0.5;
+    }
+    assert.ok(longest < 3000, `seed ${seed}: stood still under the umbrella for ${(longest / 1000).toFixed(1)} s`);
+    assert.ok(out, `seed ${seed}: never got out of the shade`);
+    assert.equal(p.dir, 1, `seed ${seed}: it turned back instead of squeezing past`);
+    // As "no person stops under the umbrella": passing it, nobody goes 0.1 m or more into the pole.
+    assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.1, `seed ${seed}: ${closest.toFixed(2)} m from the pole`);
+  }
+});
+
 // #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
 // into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
 // apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.

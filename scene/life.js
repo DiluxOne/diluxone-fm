@@ -60,6 +60,10 @@
   const DETOUR_MS = 2000;
   const GIVE_UP_MS = 9500; // with the turn itself, nobody stands still more than 10 s
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
+  // Boxed in under the canopy (held both ways, turning back gets them nowhere), a walker held SHADE_SQUEEZE_MS
+  // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
+  const SHADE_SQUEEZE_MS = 1500;
+  const SQUEEZE_MS = 2000;
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
   // A person who sees someone in the way swerves to a free lane beside them, still walking: they look SWERVE_S
@@ -412,7 +416,7 @@
       // step aside (separate). Only the umbrella and the piles still stop it. A dog on the leash squeezes with
       // its person.
       const lead = e.leashed && e.owner ? e.owner : e;
-      const squeeze = !lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead);
+      const squeeze = (!lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead)) || lead.squeezeUntil > t;
       const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
@@ -543,6 +547,8 @@
       if (!what && underShade(e)) what = umbrella(); // stopped under the canopy: the umbrella is what to go round
       // Still held on its detour: someone stood there, so look again.
       if (what && held > DETOUR_MS && (!e.detour || t - e.detour.at > DETOUR_MS)) e.detour = detourPast(e, what, env, t);
+      // Under the canopy a free walker held by people does not wait them out: it squeezes past (giveWay).
+      if (free && e.kind === "person" && underShade(e) && held > SHADE_SQUEEZE_MS && !(e.squeezeUntil > t)) e.squeezeUntil = t + SQUEEZE_MS;
       if (held <= giveUpAfter(e)) return false;
       if (free) {
         turnBack(e, t);
@@ -611,6 +617,10 @@
       const a = room(nearer);
       const b = room(farther);
       if (a === -2 && b === -2) return { X, Z: clamp(me.Z, zLo, zHi), at: t };
+      // Already beside it along the beach, the other side is across its row, through the pole: it keeps to its own
+      // side and waits there for whoever stands on it to move on.
+      const own = me.Z >= g.Z ? b : a;
+      if (Math.abs(me.X - g.X) < need && own !== -2) return { X, Z: me.Z >= g.Z ? farther : nearer, at: t };
       return { X, Z: a > b || (a === b && Math.abs(nearer - me.Z) < Math.abs(farther - me.Z)) ? nearer : farther, at: t };
     }
 
