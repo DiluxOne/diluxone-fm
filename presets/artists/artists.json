@@ -1985,6 +1985,7 @@
       "basePresets": [
         "cumbia_santafesina"
       ],
+      "style": "santafesina",
       "onAirDescriptor": "cumbia santafesina con acordeón y guitarra punteada",
       "overlay": {
         "tempo": [
@@ -2065,6 +2066,7 @@
       "basePresets": [
         "cumbia_villera"
       ],
+      "style": "villera",
       "onAirDescriptor": "cumbia de teclado del conurbano",
       "overlay": {
         "tempo": [
@@ -5296,6 +5298,7 @@
       "basePresets": [
         "cumbia_pop"
       ],
+      "style": "pop",
       "onAirDescriptor": "cumbia pop uruguaya (plancha) juvenil",
       "overlay": {
         "tempo": [
@@ -5371,6 +5374,7 @@
       "basePresets": [
         "cumbia_pop"
       ],
+      "style": "pop",
       "onAirDescriptor": "cumbia pop uruguaya fiestera",
       "overlay": {
         "tempo": [
@@ -5447,6 +5451,7 @@
       "basePresets": [
         "cumbia_pop"
       ],
+      "style": "pop",
       "onAirDescriptor": "cumbia pop uruguaya con toques electrónicos",
       "overlay": {
         "tempo": [
@@ -8849,6 +8854,7 @@
       "basePresets": [
         "cumbia_pop"
       ],
+      "style": "pop",
       "onAirDescriptor": "cumbia pop de versiones bailables",
       "overlay": {
         "tempo": [
@@ -8924,6 +8930,7 @@
       "basePresets": [
         "cumbia_pop"
       ],
+      "style": "pop",
       "onAirDescriptor": "cumbia pop actual",
       "overlay": {
         "tempo": [
@@ -9076,6 +9083,7 @@
       "basePresets": [
         "cumbia_santafesina"
       ],
+      "style": "santafesina",
       "onAirDescriptor": "cumbia santafesina romántica",
       "overlay": {
         "tempo": [
@@ -12388,6 +12396,7 @@
       "basePresets": [
         "cumbia_santafesina"
       ],
+      "style": "santafesina",
       "onAirDescriptor": "cumbia santafesina de baile",
       "overlay": {
         "tempo": [
@@ -12461,6 +12470,7 @@
       "basePresets": [
         "cumbia_santafesina"
       ],
+      "style": "santafesina",
       "onAirDescriptor": "cumbia santafesina con acordeón",
       "overlay": {
         "tempo": [
@@ -12539,6 +12549,7 @@
       "basePresets": [
         "cumbia_santafesina"
       ],
+      "style": "santafesina",
       "onAirDescriptor": "cumbia santafesina romántica",
       "overlay": {
         "tempo": [
@@ -12917,6 +12928,7 @@
       "basePresets": [
         "cumbia_colombiana"
       ],
+      "style": "colombiana",
       "onAirDescriptor": "cumbia tradicional de tambores y gaitas",
       "overlay": {
         "tempo": [

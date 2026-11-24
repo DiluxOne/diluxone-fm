@@ -23,9 +23,9 @@
     return last === null || last === undefined || !Number.isFinite(stamp) || now - stamp >= RELOAD_EVERY_MS;
   }
 
-  // A change of music needs a bridge when the genre or the vibe changed (bpm alone moves inside the track).
+  // A change of music needs a bridge when the genre, its style or the vibe changed (bpm alone moves inside the track).
   function needsBridge(previous, next) {
-    return !previous || previous.genre !== next.genre || previous.vibe !== next.vibe;
+    return !previous || previous.genre !== next.genre || (previous.style || null) !== (next.style || null) || previous.vibe !== next.vibe;
   }
 
   // A sheet from the controller: play it if it is for what plays now, drop it otherwise.

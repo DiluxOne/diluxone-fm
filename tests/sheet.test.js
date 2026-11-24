@@ -181,40 +181,59 @@ test("folklore motifs stay on the triplet grid: no note starts on the 4th sixtee
 // An artist's style (controller/artists.ts styleFor): tempo inside the genre's, lead and comp from the palette.
 const ROCK_STYLE = { tempo: [76, 104], instruments: { lead: ["guitar", "piano"], comp: ["piano", "guitar"] } };
 
-test("validate with a style: bpm + nudge inside its tempo, lead and comp from its instruments (C2)", () => {
+test("validate with an artist style: bpm + nudge inside its tempo, lead and comp from its instruments (C2)", () => {
   const raw = { ...sheet.generate({ ...base, genre: "rock", vibe: "night", bpm: 100 }), instruments: { comp: "organ", lead: "sax", bass: "round" }, tempo_nudge: 4 };
-  const v = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102, style: ROCK_STYLE });
+  const v = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102, artist: ROCK_STYLE });
   assert.equal(v.tempo_nudge, 2, "102 + 4 would leave 76–104");
   assert.deepEqual(v.instruments, { comp: "piano", lead: "guitar", bass: "round" }, "off-style instruments go to the style's first, the bass stays");
   // In-style choices stay; a nudge already inside stays.
-  const ok = sheet.validate({ ...raw, instruments: { comp: "guitar", lead: "piano", bass: "punch" }, tempo_nudge: -3 }, { genre: "rock", vibe: "night", bpm: 90, style: ROCK_STYLE });
+  const ok = sheet.validate({ ...raw, instruments: { comp: "guitar", lead: "piano", bass: "punch" }, tempo_nudge: -3 }, { genre: "rock", vibe: "night", bpm: 90, artist: ROCK_STYLE });
   assert.deepEqual(ok.instruments, { comp: "guitar", lead: "piano", bass: "punch" });
   assert.equal(ok.tempo_nudge, -3);
   // A bpm below the range: the nudge pulls toward it, 4 at most.
-  assert.equal(sheet.validate({ ...raw, tempo_nudge: -2 }, { genre: "rock", vibe: "night", bpm: 70, style: ROCK_STYLE }).tempo_nudge, 4);
+  assert.equal(sheet.validate({ ...raw, tempo_nudge: -2 }, { genre: "rock", vibe: "night", bpm: 70, artist: ROCK_STYLE }).tempo_nudge, 4);
   // A style whose instruments the palette lacks never widens it: the palette as without a style.
-  const none = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 90, style: { tempo: [76, 104], instruments: { lead: ["melodica"], comp: [] } } });
+  const none = sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 90, artist: { tempo: [76, 104], instruments: { lead: ["melodica"], comp: [] } } });
   assert.deepEqual(none.instruments, sheet.validate(raw, { genre: "rock", vibe: "night" }).instruments);
   // Without a style nothing changes.
   assert.equal(sheet.validate(raw, { genre: "rock", vibe: "night", bpm: 102 }).tempo_nudge, 4);
   assert.equal(checkSchema(v), true);
 });
 
-test("generate with a style stays in its tempo and its instruments over many seeds (C3)", () => {
+test("generate with an artist style stays in its tempo and its instruments over many seeds (C3)", () => {
   for (const settings of SETTINGS) {
     for (let seed = 1; seed <= 60; seed++) {
       for (const bpm of [76, 90, 104]) {
-        const s = sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm, seed, settings, style: ROCK_STYLE });
+        const s = sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm, seed, settings, artist: ROCK_STYLE });
         assert.ok(bpm + s.tempo_nudge >= 76 && bpm + s.tempo_nudge <= 104, `seed ${seed} bpm ${bpm} nudge ${s.tempo_nudge}`);
         assert.ok(ROCK_STYLE.instruments.lead.includes(s.instruments.lead), s.instruments.lead);
         assert.ok(ROCK_STYLE.instruments.comp.includes(s.instruments.comp), s.instruments.comp);
         assert.ok(sheet.PALETTES.rock.bass.includes(s.instruments.bass));
-        assert.deepEqual(sheet.validate(s, { genre: "rock", vibe: "upbeat", bpm, style: ROCK_STYLE }), s);
+        assert.deepEqual(sheet.validate(s, { genre: "rock", vibe: "upbeat", bpm, artist: ROCK_STYLE }), s);
       }
     }
   }
   // Without a style, the same seed writes the same sheet as ever.
-  assert.deepEqual(sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100, style: undefined }), sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100 }));
+  assert.deepEqual(sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100, artist: undefined }), sheet.generate({ ...base, genre: "rock", vibe: "upbeat", bpm: 100 }));
+});
+
+test("C3: validate keeps a cumbia villera sheet inside villera's tempo and instruments", () => {
+  const genres = require("../scene/genres.js");
+  const villera = genres.get("cumbia", "villera");
+  const raw = { ...sheet.generate({ ...base, genre: "cumbia", vibe: "upbeat", bpm: 98 }), instruments: { comp: "piano", lead: "trumpet", bass: "electric" }, tempo_nudge: -4 };
+  raw.sections = raw.sections.map((s) => ({ ...s, groove: 5 }));
+  const v = sheet.validate(raw, { genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 94 });
+  assert.equal(v.style, "villera");
+  assert.deepEqual(v.instruments, { comp: villera.instruments.comp[0], lead: villera.instruments.lead[0], bass: villera.instruments.bass[0] }, "clásica's instruments go to villera's first");
+  assert.ok(v.sections.every((s) => s.groove < villera.grooves.length), "grooves inside villera's");
+  assert.equal(94 + v.tempo_nudge, villera.tempo.range[0], "bpm + nudge stays inside villera's range");
+  // the sheet's own style is read when the context has none; an unknown one is dropped
+  assert.equal(sheet.validate({ ...raw, style: "villera" }, { genre: "cumbia", vibe: "upbeat" }).style, "villera");
+  assert.equal(sheet.validate({ ...raw, style: "metal" }, { genre: "cumbia", vibe: "upbeat" }).style, undefined);
+  assert.equal(sheet.validate({ ...raw, style: "villera" }, { genre: "cumbia", style: "pop", vibe: "upbeat" }).style, "pop", "the context wins");
+  // a sheet fits only its style
+  assert.equal(sheet.fits(v, { genre: "cumbia", style: "villera", vibe: "upbeat" }), true);
+  assert.equal(sheet.fits(v, { genre: "cumbia", style: "pop", vibe: "upbeat" }), false);
 });
 
 // ---- the ratings (the Listening room): references to lean to, traits to avoid (C4) ------------------------------

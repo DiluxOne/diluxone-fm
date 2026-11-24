@@ -1,0 +1,296 @@
+{
+  "id": "cumbia_colombiana",
+  "styleOf": "cumbia",
+  "style": "colombiana",
+  "name": "cumbia colombiana",
+  "research": "cumbia_colombiana",
+  "description": "La cumbia madre de la costa caribe: tambor alegre que improvisa, llamador en contratiempo, tambora y maracón; gaita, flauta o clarinete al frente. Lenta y cadenciosa.",
+  "tempo": {
+    "range": [
+      80,
+      100
+    ],
+    "sweet": 88,
+    "real": "♩ = 80-100"
+  },
+  "grooves": [
+    {
+      "name": "tambores",
+      "percussion": {
+        "congaSlap": "--x---x---x---x-",
+        "conga": "x.o.xo.ox.o.xo.o",
+        "bongoLow": "x-------x-------",
+        "rim": "----x-x-----x-x-",
+        "shakerDown": "x.oox.oox.oox.oo"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "orquesta",
+      "percussion": {
+        "kick": "x-------x-------",
+        "congaSlap": "--x---x---x---x-",
+        "conga": "x.o.x...x.o.x...",
+        "shakerDown": "x.oox.oox.oox.oo"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "cumbiamba",
+      "percussion": {
+        "congaSlap": "--x---x---x---x-",
+        "conga": "x.o.xo.ox.o.xo.o",
+        "rim": "----x-x-----x-x-",
+        "shakerDown": "x.oox.oox.oox.oo"
+      },
+      "bass": "R~~~~~~~R~~~--5-",
+      "comp": "--x~--x~--x~--x~"
+    }
+  ],
+  "fills": {
+    "conga": "--------xoxoxoxo",
+    "bongoLow": "------------x-xx"
+  },
+  "defining": [
+    "congaSlap",
+    "shakerDown"
+  ],
+  "instruments": {
+    "comp": [
+      "piano",
+      "nylon"
+    ],
+    "lead": [
+      "clarinet",
+      "flute"
+    ],
+    "bass": [
+      "upright",
+      "punch"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "major",
+      "minor"
+    ],
+    "byVibe": {
+      "chill": [
+        "major",
+        "minor"
+      ],
+      "upbeat": [
+        "major",
+        "major",
+        "minor"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "minor"
+      ],
+      "night": [
+        "major"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "I – V7",
+        "use": "vamp"
+      },
+      {
+        "roman": "i – V7",
+        "use": "menor"
+      },
+      {
+        "roman": "I – IV – V7",
+        "use": "orquesta"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7"
+    ],
+    "generator": [
+      [
+        0,
+        4,
+        0,
+        4
+      ],
+      [
+        0,
+        0,
+        4,
+        4
+      ],
+      [
+        0,
+        3,
+        4,
+        4
+      ],
+      [
+        0,
+        3,
+        4,
+        0
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true,
+      "slow": true
+    },
+    "harmonicRhythm": "lento, 2 compases o más por acorde",
+    "notes": "Casi tónica y dominante: la cumbia madre se mueve en los tambores, no en los acordes."
+  },
+  "melody": {
+    "range": "1.5 octavas (D4-G5)",
+    "cells": [
+      "x~~~x-x-x~~~----",
+      "x-x-x~~~x~~~----",
+      "--x-x-x~x~~~----"
+    ],
+    "ornaments": [
+      "trinos de gaita",
+      "notas largas con aire"
+    ],
+    "notes": "Frases de gaita o clarinete con aire entre ellas, pregunta y respuesta con el tambor alegre.",
+    "sparse": 0.2
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "B",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "lead"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 82,
+      "changes": "Gaita y tambores suaves, sin el aro de la tambora.",
+      "mute": [
+        "rim"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 96,
+      "changes": "Orquesta: clarinete, piano y todos los tambores.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 84,
+      "changes": "Flauta grave con delay, alegre sólo en los solos.",
+      "mute": [
+        "conga"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia colombiana",
+      "colombiana",
+      "cumbia de colombia",
+      "cumbia tradicional",
+      "gaita",
+      "cumbiamba"
+    ],
+    "en": [
+      "colombian cumbia"
+    ],
+    "pt": [
+      "cúmbia colombiana"
+    ],
+    "artists": [
+      "Lucho Bermúdez",
+      "Pacho Galán",
+      "Totó la Momposina",
+      "Los Gaiteros de San Jacinto",
+      "Andrés Landero"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "medium",
+  "confidenceNotes": "Roles de tambores por fuentes generales; la grilla del alegre es una improvisación tipo.",
+  "sources": [
+    "wiki_cumbia_colombia",
+    "jamzone_cumbia"
+  ]
+}

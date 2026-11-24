@@ -7,6 +7,10 @@
 // restarted: the controller writes a trigger file that a systemd path unit watches (infra/systemd/
 // fm-browser-restart.path), at most once every 15 minutes; that unit restarts the browser and then the stream. The
 // controller itself never restarts or signals the stream.
+// What actually goes on air (#359, controller/on-air-level.ts) comes in through onAir(): when the sink's monitor has
+// been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
+// PulseAudio, and the same browser restart is asked for, sharing the same 15-minute limit. When the page itself
+// reports silent or stops reporting, the page's path above owns the case and this one never fires.
 import fs from "node:fs";
 import type { MusicState, RecoveryStage } from "./scene-report.ts";
 import type { SecurityInput } from "./security.ts";
@@ -15,15 +19,21 @@ export const SILENT_RESTART_MS = 90_000;
 export const QUIET_RESTART_MS = 60_000;
 export const BROWSER_RESTART_EVERY_MS = 15 * 60_000;
 export const MUSIC_CHECK_MS = 5_000;
+export const ON_AIR_SILENT_DB = -70; // below this the air is fully silent: the waves alone are well above it
+export const ON_AIR_SILENT_RESTART_MS = 60_000;
 
 export type MusicStage = RecoveryStage | "browser";
 export type MusicHealthStatus = {
   state: "playing" | "silent" | "unknown";
   since: number | null; // when it started playing or went silent
   lastRecovery: { stage: MusicStage; at: number } | null;
+  onAir: { db: number | null; at: number } | null; // the last read of the sink's monitor (null db: no measurement)
+  onAirSilentSince: number | null; // since when every read was a full silence
+  lastRestart: { at: number; source: "page" | "on_air" } | null;
 };
 export type MusicHealth = {
   report(report: MusicState): void;
+  onAir(db: number | null): void;
   check(): void;
   status(): MusicHealthStatus;
 };
@@ -40,7 +50,9 @@ export function createMusicHealth(deps: {
   let lastDb: number | null = null;
   let lastRecovery: MusicHealthStatus["lastRecovery"] = null;
   let seen: string | null = null; // the last page recovery recorded
-  let lastRestart: number | null = null;
+  let lastRestart: MusicHealthStatus["lastRestart"] = null;
+  let onAir: MusicHealthStatus["onAir"] = null;
+  let airSilentSince: number | null = null;
 
   const silentSeconds = (now: number) => (state === "silent" && since !== null ? Math.round((now - since) / 1000) : 0);
 
@@ -64,20 +76,30 @@ export function createMusicHealth(deps: {
         }
       }
     },
+    onAir(db) {
+      const now = deps.now();
+      onAir = { db, at: now };
+      // Only a measured silence counts; a failed read (null) breaks the streak, so it can never cause a restart.
+      if (db !== null && db < ON_AIR_SILENT_DB) airSilentSince ??= now;
+      else airSilentSince = null;
+    },
     check() {
       if (lastReportAt === null) return; // no kiosk ever reported
       const now = deps.now();
       const silent = state === "silent" && since !== null && now - since >= SILENT_RESTART_MS;
       const quiet = deps.connected() && now - lastReportAt >= QUIET_RESTART_MS;
-      if (!silent && !quiet) return;
-      if (lastRestart !== null && now - lastRestart < BROWSER_RESTART_EVERY_MS) return;
-      lastRestart = now;
+      // The page says it plays, and the reads of what goes on air were all fully silent for 60 s.
+      const air = !silent && !quiet && state === "playing" && airSilentSince !== null && now - airSilentSince >= ON_AIR_SILENT_RESTART_MS;
+      if (!silent && !quiet && !air) return;
+      if (lastRestart !== null && now - lastRestart.at < BROWSER_RESTART_EVERY_MS) return;
+      lastRestart = { at: now, source: air ? "on_air" : "page" };
       lastRecovery = { stage: "browser", at: now };
-      deps.record({ type: "music_browser_restart", severity: "high", details: { stage: "browser", db: quiet && !silent ? null : lastDb, silentSeconds: silent ? silentSeconds(now) : Math.round((now - lastReportAt) / 1000) } });
+      if (air) deps.record({ type: "music_onair_restart", severity: "high", details: { db: onAir?.db ?? null, silentSeconds: Math.round((now - airSilentSince!) / 1000), pageState: state } });
+      else deps.record({ type: "music_browser_restart", severity: "high", details: { stage: "browser", db: quiet && !silent ? null : lastDb, silentSeconds: silent ? silentSeconds(now) : Math.round((now - lastReportAt) / 1000) } });
       deps.requestBrowserRestart();
     },
     status() {
-      return { state, since, lastRecovery };
+      return { state, since, lastRecovery, onAir, onAirSilentSince: airSilentSince, lastRestart };
     },
   };
 }

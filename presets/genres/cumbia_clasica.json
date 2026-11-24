@@ -1,0 +1,382 @@
+{
+  "id": "cumbia_clasica",
+  "styleOf": "cumbia",
+  "style": "clasica",
+  "name": "cumbia clásica",
+  "research": "cumbia_argentina",
+  "description": "La cumbia tropical argentina de bailanta: güiro 'ch-chiki', bombo en 1 y 3, bajo saltarín, teclado o guitarra en contratiempo y acordeón o teclado cantando la melodía.",
+  "tempo": {
+    "range": [
+      82,
+      104
+    ],
+    "sweet": 94,
+    "real": "♩ = 82-104 (de la cumbia chill de la arena a la de bailanta)"
+  },
+  "grooves": [
+    {
+      "name": "clásica",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tumba": "------oo------oo",
+        "conga": "----x-------x---"
+      },
+      "bass": "R~~~--8-5~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "con redoblante",
+      "percussion": {
+        "kick": "x-------x-------",
+        "snare": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "cowbellMuted": "o---o---o---o---"
+      },
+      "bass": "R~~~--R-5~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "tumbadoras",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--o---o---o---o-",
+        "congaSlap": "----x--o----x--o",
+        "tumba": "------o-------o-"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x~--x~--x~--x~"
+    },
+    {
+      "name": "bongó",
+      "percussion": {
+        "kick": "x-----o-x-----o-",
+        "guiroLong": "x-------x-------",
+        "guiroShort": "o-oo--ooo-oo--oo",
+        "bongoHigh": "--o---o---o---o-",
+        "bongoLow": "x-------x-------"
+      },
+      "bass": "R~5~R~5~R~5~R~5~",
+      "comp": "--x---x---x-x-x-"
+    },
+    {
+      "name": "cencerro",
+      "percussion": {
+        "kick": "x-------x-------",
+        "tambourine": "--o---o---o---o-",
+        "cowbell": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo"
+      },
+      "bass": "R~~~--8-5~~~--3-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "chill",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x-------x-------",
+        "guiroShort": "----o-o-----o-o-",
+        "conga": "------o-------o-"
+      },
+      "bass": "R~~~~~~~5~~~~~~~",
+      "comp": "--x~~~x~--x~~~x~"
+    }
+  ],
+  "fills": {
+    "conga": "--------xoxo----",
+    "tumba": "------------xoxx",
+    "kick": "--------x-------"
+  },
+  "instruments": {
+    "comp": [
+      "stabs",
+      "piano"
+    ],
+    "lead": [
+      "accordion",
+      "clarinet",
+      "trumpet"
+    ],
+    "bass": [
+      "electric",
+      "punch"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "minor",
+      "major"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "minor",
+        "minor",
+        "major",
+        "major"
+      ],
+      "upbeat": [
+        "minor",
+        "minor",
+        "minor",
+        "major",
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "la más típica en menor"
+      },
+      {
+        "roman": "I – IV – V7 – I",
+        "use": "mayor, alegre"
+      },
+      {
+        "roman": "i – VII – VI – V7",
+        "use": "cadencia andaluza, estribillos"
+      },
+      {
+        "roman": "i – VII – III – V7",
+        "use": "variante de puente"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7",
+      "a lo sumo m7 en el i"
+    ],
+    "generator": [
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        6,
+        5,
+        4
+      ],
+      [
+        0,
+        4,
+        4,
+        0
+      ],
+      [
+        0,
+        3,
+        0,
+        4
+      ],
+      [
+        0,
+        5,
+        3,
+        4
+      ],
+      [
+        0,
+        6,
+        0,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true,
+      "passingDim": true
+    },
+    "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
+    "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
+  },
+  "melody": {
+    "range": "1.5 octavas (G4-C6)",
+    "cells": [
+      "x~~-x-x-x~~-x-x-",
+      "x-x-x~~~x-x-x~~~",
+      "-x-x-x~~-x-x-x~~"
+    ],
+    "ornaments": [
+      "terceras paralelas (acordeón)",
+      "mordentes",
+      "arrastre cromático a la nota larga"
+    ],
+    "notes": "Frases de 2 compases pregunta/respuesta, muchas corcheas y notas repetidas; terceras paralelas."
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.65
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "break",
+      "bars": 4,
+      "layers": [
+        "perc"
+      ],
+      "energy": 0.5
+    },
+    {
+      "section": "solo",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "outro",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 88,
+      "changes": "Sin timbal, tumbadoras con menos golpes, acordeón con musette suave, teclado en vibráfono o marimba.",
+      "mute": [
+        "cowbellMuted"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 98,
+      "changes": "Timbal en remates, cencerro, bajo saltarín, metales en el estribillo.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 90,
+      "changes": "Menor, delay en el acordeón, bajo redondo, güiro más bajo y reverb larga.",
+      "mute": [
+        "cowbellMuted"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia",
+      "cumbia clásica",
+      "cumbia tradicional",
+      "cumbia de las clásicas",
+      "bailanta",
+      "tropical"
+    ],
+    "en": [
+      "argentine cumbia",
+      "classic cumbia"
+    ],
+    "pt": [
+      "cúmbia argentina"
+    ],
+    "artists": [
+      "Gilda",
+      "Rodrigo",
+      "Ráfaga",
+      "Antonio Ríos",
+      "Los Charros",
+      "Grupo Green",
+      "Amar Azul"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "high",
+  "confidenceNotes": "Güiro y bombo verificados (Jamzone); bajo y comp por práctica común, varían mucho por banda.",
+  "sources": [
+    "jamzone_cumbia",
+    "wiki_argentine_cumbia",
+    "wiki_guiro",
+    "npr_cumbia_modern"
+  ]
+}

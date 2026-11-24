@@ -640,6 +640,44 @@ test("C3: Inicio says whether the music is playing or silent since when, and the
   assert.match(card(silent).textContent, /Sonando/);
 });
 
+// What goes on air (#359): the level the controller read from the sink's monitor, and the last browser restart with
+// its source, next to the page's own report.
+test("#359 C3: Inicio shows the on-air level, the last restart and a silent air while the page plays", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
+  const health = (music) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, music });
+  const base = { state: "playing", since: NOW - 600_000, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null };
+  const readAt = NOW - 20_000;
+  const loud = await open({ state: { health: health({ ...base, onAir: { db: -15.2, at: readAt } }) } });
+  await loud.show("inicio");
+  assert.ok(card(loud).textContent.includes(`Al aire: −15 dB (${hhmm(readAt)})`), card(loud).textContent);
+  assert.match(card(loud).textContent, /Sin reinicios/);
+  assert.ok(card(loud).querySelector(".badge.ok"));
+  for (const onAir of [null, { db: null, at: readAt }]) {
+    const p = await open({ state: { health: health({ ...base, onAir }) } });
+    await p.show("inicio");
+    assert.match(card(p).textContent, /Al aire: sin medición/);
+    assert.ok(card(p).querySelector(".badge.ok"), "no measurement is never a silence");
+  }
+  const restartAt = NOW - 300_000;
+  for (const [source, label] of [["on_air", "no salía sonido al aire"], ["page", "la escena dejó de sonar"]]) {
+    const p = await open({ state: { health: health({ ...base, onAir: { db: -15, at: readAt }, lastRestart: { at: restartAt, source } }) } });
+    await p.show("inicio");
+    assert.ok(card(p).textContent.includes(`Último reinicio: ${hhmm(restartAt)} · ${label}`), card(p).textContent);
+  }
+  // The page says it plays, but the air is silent: danger, since when.
+  const silentAt = NOW - 45_000;
+  const mute = await open({ state: { health: health({ ...base, onAir: { db: -91, at: readAt }, onAirSilentSince: silentAt }) } });
+  await mute.show("inicio");
+  assert.ok(card(mute).textContent.includes(`Sin sonido al aire desde ${hhmm(silentAt)}`), card(mute).textContent);
+  assert.ok(card(mute).querySelector(".badge.danger"));
+  assert.ok(card(mute).textContent.includes("Al aire: −91 dB"), card(mute).textContent);
+  // The waves alone are not a silence on air.
+  const waves = await open({ state: { health: health({ ...base, onAir: { db: -40, at: readAt } }) } });
+  await waves.show("inicio");
+  assert.ok(card(waves).querySelector(".badge.ok"));
+});
+
 test("C4: Inicio shows the emergency door open until its time, and nothing when it is closed or past", async () => {
   const until = NOW + 3600_000;
   const p = await open({ state: { localDoor: { until } } });

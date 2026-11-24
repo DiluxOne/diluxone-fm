@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 
 const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
 
+const NO_AIR = { onAir: null, onAirSilentSince: null, lastRestart: null }; // no on-air reader (#359), no restart yet
 const kiosk = { id: "k1", embed: "standalone" } as const;
 const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -22.5, playing: true, ...over });
 
@@ -58,9 +59,9 @@ test("a music report: validated field by field, in both modes, anything malforme
 test("only the kiosk counts: Monitor, the preview and the lab can neither hide nor fake a silence", () => {
   const w = world();
   for (const embed of ["monitor", "preview", "lab"] as const) w.health.report(validateSceneReport(state({ scene: { id: "m1", embed }, playing: false })) as any);
-  assert.deepEqual(w.health.status(), { state: "unknown", since: null, lastRecovery: null });
+  assert.deepEqual(w.health.status(), { state: "unknown", since: null, lastRecovery: null, ...NO_AIR });
   w.health.report(validateSceneReport(state()) as any);
-  assert.deepEqual(w.health.status(), { state: "playing", since: w.now(), lastRecovery: null });
+  assert.deepEqual(w.health.status(), { state: "playing", since: w.now(), lastRecovery: null, ...NO_AIR });
 });
 
 test("every recovery the page reports is recorded once, with only levels and times", () => {
@@ -75,7 +76,7 @@ test("every recovery the page reports is recorded once, with only levels and tim
   w.health.report(state({ playing: false, db: null, recovery }) as any); // the same recovery, sent again
   assert.equal(w.events.length, 1);
   assert.deepEqual(w.events[0], { type: "music_recovery", severity: "info", details: { stage: "restart", db: null, silentSeconds: 10 } });
-  assert.deepEqual(w.health.status(), { state: "silent", since: silentAt, lastRecovery: recovery });
+  assert.deepEqual(w.health.status(), { state: "silent", since: silentAt, lastRecovery: recovery, ...NO_AIR });
   w.health.report(state({ recovery }) as any);
   assert.equal(w.health.status().state, "playing", "the music is back");
   assert.equal(w.events.length, 1);
@@ -179,7 +180,7 @@ test("in production the controller hears the kiosk, records its recoveries and r
     ws.send(JSON.stringify(state({ playing: false, db: null, recovery: { stage: "reload", at: now - 2000 } })));
     ws.send(JSON.stringify({ type: "activity", kind: "dog", text: "Pasa un perro" })); // still development only
     await settle();
-    assert.deepEqual(controller.musicHealth(), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 } });
+    assert.deepEqual(controller.musicHealth(), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 }, ...NO_AIR });
     assert.deepEqual(recorded.map((e) => e.type), ["music_recovery"]);
     assert.deepEqual(changes, ["silent"], "Inicio hears the change once");
     // 90 s later, still silent: the browser restart is asked for through the file.
@@ -222,4 +223,161 @@ test("the page's ladder failing again and again still reaches the browser restar
   assert.ok(s.named("music.restart").length >= 3, "the page kept restarting its engine");
   assert.equal(restarts, 1, "the controller asked for the browser restart");
   assert.ok(s.time.now - start <= SILENT_RESTART_MS + 10_000, `asked within about 90 s, not ${s.time.now - start} ms`);
+});
+
+// What actually goes on air (#359): the controller reads the `fm` sink's monitor every 30 s. The page can say it
+// plays while the sound is lost between Chromium and PulseAudio; a full silence on air for 60 s (no waves either)
+// while the page says "playing" restarts the browser and then the stream, through the same trigger and the same
+// 15-minute limit as the page's own watchdog.
+const ON_AIR_STEP_MS = 30_000;
+const onAir = (health: unknown, db: number | null) => (health as { onAir?: (db: number | null) => void }).onAir?.(db);
+
+test("the page plays but the air is silent for 60 s: one browser restart, a high music_onair_restart event, then none for 15 minutes (C1)", () => {
+  const w = world();
+  // The page keeps reporting that it plays, every 5 s, all along; the monitor reads −91 dB every 30 s.
+  const run = (ms: number) => {
+    for (let t = 0; t < ms; t += 5000) {
+      w.advance(5000);
+      w.health.report(state() as any);
+      if ((w.now() - start) % ON_AIR_STEP_MS === 0) onAir(w.health, -91);
+      w.health.check();
+    }
+  };
+  const start = w.now();
+  w.health.report(state() as any);
+  onAir(w.health, -91); // 0 s
+  w.health.check();
+  run(ON_AIR_STEP_MS); // 30 s
+  assert.equal(w.restarts(), 0, "one silent read 30 s ago is not yet 60 s");
+  run(ON_AIR_STEP_MS); // 60 s
+  assert.equal(w.restarts(), 1, "silent on air for 60 s while the page says it plays");
+  assert.equal(w.events.length, 1);
+  assert.deepEqual(w.events[0], { type: "music_onair_restart", severity: "high", details: { db: -91, silentSeconds: 60, pageState: "playing" } });
+  const status = w.health.status() as any;
+  assert.deepEqual(status.lastRestart, { at: w.now(), source: "on_air" });
+  assert.deepEqual(status.onAir, { db: -91, at: w.now() });
+  assert.equal(status.lastRecovery?.stage, "browser");
+  run(BROWSER_RESTART_EVERY_MS - 5000);
+  assert.equal(w.restarts(), 1, "a second silence within 15 minutes does not restart again");
+  assert.ok((EVENT_TYPES as any).music_onair_restart?.severity === "high", "it has a high label on Seguridad");
+});
+
+test("music on air, or no measurement at all, never restarts (C1)", () => {
+  const w = world();
+  w.health.report(state() as any);
+  for (let i = 0; i < 20; i++) {
+    w.advance(ON_AIR_STEP_MS);
+    w.health.report(state() as any);
+    onAir(w.health, i % 2 ? -15 : null); // the music, or a read that failed: never a silence
+    w.health.check();
+  }
+  assert.equal(w.restarts(), 0);
+  assert.deepEqual((w.health.status() as any).onAir, { db: -15, at: w.now() }, "the last reading, for Inicio");
+  // A failed read between two silent ones breaks the streak: the reads must be consecutive.
+  const gap = world();
+  gap.health.report(state() as any);
+  for (const db of [-91, null, -91]) {
+    onAir(gap.health, db);
+    gap.health.check();
+    gap.advance(ON_AIR_STEP_MS);
+    gap.health.report(state() as any);
+  }
+  gap.health.check();
+  assert.equal(gap.restarts(), 0, "silent, no reading, silent: not 60 s of measured silence");
+});
+
+test("in production the controller reads the air every 30 s and asks for the browser restart when it stays silent (C1)", async () => {
+  const [port] = await freePorts(1);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
+  const trigger = path.join(dir, "browser-restart");
+  const recorded: any[] = [];
+  useSecurityLog({ record: (e) => recorded.push(e) });
+  let now = Date.UTC(2026, 10, 24, 8, 5);
+  const timers: { at: number; fn: () => void }[] = [];
+  const clock = {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => {
+      const t = { at: now + ms, fn };
+      timers.push(t);
+      return t;
+    },
+    clearTimeout: (h: unknown) => {
+      const i = timers.indexOf(h as any);
+      if (i >= 0) timers.splice(i, 1);
+    },
+  };
+  let reads = 0;
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, browserRestartFile: trigger, readOnAirLevel: async () => (reads++ === 0 ? null : -91) });
+  try {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    sockets.add(ws);
+    await new Promise((r) => ws.once("open", r));
+    for (let i = 0; i < 24 && !fs.existsSync(trigger); i++) {
+      ws.send(JSON.stringify(state()));
+      await settle();
+      now += 5000;
+      for (const t of timers.filter((x) => x.at <= now)) {
+        timers.splice(timers.indexOf(t), 1);
+        t.fn();
+      }
+      await settle();
+    }
+    assert.ok(fs.existsSync(trigger), "the trigger file is written");
+    assert.deepEqual(recorded.map((e) => e.type), ["music_onair_restart"]);
+    const status = controller.musicHealth();
+    assert.equal(status.state, "playing");
+    assert.equal(status.onAir?.db, -91);
+    assert.equal(status.lastRestart?.source, "on_air");
+    assert.ok(reads >= 3 && reads <= 4, `one read every 30 s, not ${reads}`);
+  } finally {
+    useSecurityLog(null);
+    controller.close();
+  }
+});
+
+// C2: the waves alone on air (the music silent, and the page says so): the page's own path (#347) owns it, and the
+// on-air check never restarts a second time, even when the air then goes fully silent too.
+test("only the waves on air and the page silent: one restart, the page's music_browser_restart, never music_onair_restart (C2)", () => {
+  for (const airDb of [-40, -91]) {
+    const w = world();
+    w.health.report(state({ playing: false, db: null }) as any);
+    for (let t = 0; t < BROWSER_RESTART_EVERY_MS - 5000; t += 5000) {
+      if (t % ON_AIR_STEP_MS === 0) onAir(w.health, airDb);
+      w.health.check();
+      w.advance(5000);
+      w.health.report(state({ playing: false, db: null }) as any);
+    }
+    w.health.check();
+    assert.equal(w.restarts(), 1, `exactly one restart within 15 minutes, the air at ${airDb} dB`);
+    assert.deepEqual(w.events.map((e) => e.type), ["music_browser_restart"], `the #347 path, the air at ${airDb} dB`);
+    assert.equal(w.events[0].details.silentSeconds, 90, "after the page's 90 s");
+    const status = w.health.status() as any;
+    assert.equal(status.lastRestart?.source, "page", "Inicio says the scene stopped sounding");
+    assert.equal(status.onAir?.db, airDb);
+  }
+});
+
+test("a restart from either path holds the other off for 15 minutes (C2)", () => {
+  const w = world();
+  // The air goes silent while the page plays: the on-air restart at 60 s.
+  w.health.report(state() as any);
+  for (let t = 0; t <= 60_000; t += ON_AIR_STEP_MS) {
+    onAir(w.health, -91);
+    w.health.check();
+    if (t < 60_000) {
+      w.advance(ON_AIR_STEP_MS);
+      w.health.report(state() as any);
+    }
+  }
+  assert.equal(w.restarts(), 1);
+  // Then the page goes silent too, for well over 90 s: no second restart within the 15 minutes.
+  for (let t = 0; t < BROWSER_RESTART_EVERY_MS - 60_000; t += 5000) {
+    w.advance(5000);
+    w.health.report(state({ playing: false, db: null }) as any);
+    if (t % ON_AIR_STEP_MS === 0) onAir(w.health, -91);
+    w.health.check();
+  }
+  assert.equal(w.restarts(), 1, "the 15-minute limit is shared");
+  assert.deepEqual(w.events.map((e) => e.type), ["music_onair_restart"]);
 });

@@ -19,6 +19,7 @@
             "minimum": 0
           },
           "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"] },
+          "style": { "enum": ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"] },
           "vibe": { "enum": ["chill", "upbeat", "night"] },
           "bpm": { "enum": ["up", "down"] },
           "waves": { "enum": ["up", "down"] },
