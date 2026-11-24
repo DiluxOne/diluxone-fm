@@ -338,3 +338,31 @@ test("a genre without a second voice plays its lead alone, and a sixth sounds 8 
   assert.ok(chords.length >= 16);
   for (const notes of chords) assert.ok([8, 9].includes(Math.max(...notes) - Math.min(...notes)), JSON.stringify(notes));
 });
+
+test("the accordion, the keyboard stabs and the second voice reach the master through the 4.5 kHz shelf and the 10 kHz low-pass (C6)", async () => {
+  const preset = FM.genres.get("cumbia");
+  assert.ok(preset.instruments.comp.includes("keyStabs") && preset.instruments.lead.includes("accordion"));
+  assert.ok(FM.genres.get("cuarteto").instruments.comp.includes("keyStabs"));
+  const { stub } = await leadChords("cumbia", { comp: "keyStabs", lead: "accordion", bass: "electric" });
+  const of = (type) => stub.nodes.filter((n) => n.type === type);
+  const shelf = of("Filter").find((f) => f.options.type === "highshelf" && f.options.frequency === 4500 && f.options.gain === -6);
+  const air = of("Filter").find((f) => f.options.type === "lowpass" && f.options.frequency === 10000);
+  assert.ok(shelf && air, "the master's tone shaping");
+  assert.ok(reaches(shelf, air) && reaches(air, of("WaveShaper").find((n) => n.connected.includes("destination"))), "shelf → low-pass → the speakers");
+  const [, , compBus, leadBus] = of("EQ3");
+  const sources = (bus) => [...new Set(stub.log.filter((e) => e.method === "triggerAttackRelease" && reaches(e.node, bus)).map((e) => e.node))];
+  // The accordion: an FM reed and a musette saw layered, through its formants, a low-pass at 3.2 kHz at most and the bellows' tremolo.
+  const lead = sources(leadBus);
+  const fm = lead.filter((n) => n.type === "FMSynth");
+  assert.ok(fm.length >= 2, `the accordion's FM layer, for the lead and its second voice (${fm.length})`);
+  assert.ok(lead.some((n) => n.type === "Synth" && n.options.oscillator.type === "fatsawtooth"), "the musette layer");
+  const formant = of("Filter").find((f) => f.options.type === "peaking" && f.options.frequency === 850);
+  const reedLow = of("Filter").find((f) => f.options.type === "lowpass" && f.options.frequency <= 3200 && reaches(f, leadBus) && lead.some((n) => reaches(n, f)));
+  assert.ok(formant && reedLow && of("Tremolo").some((t) => reaches(t, leadBus)), "formants, low-pass and tremolo");
+  // The keyboard stabs: a short FM chord.
+  const comp = sources(compBus);
+  const stabs = comp.filter((n) => n.type === "PolySynth" && n.args[0] === stub.Tone.FMSynth);
+  assert.equal(stabs.length, 1, "the keyboard stabs played");
+  assert.ok(stabs[0].args[1].envelope.sustain === 0 && stabs[0].args[1].envelope.decay <= 0.3, "short");
+  for (const node of [...lead, ...comp]) assert.ok(reaches(node, shelf) && reaches(node, air), `${node.type} goes through the tone shaping`);
+});

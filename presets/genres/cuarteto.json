@@ -232,6 +232,7 @@
   "instruments": {
     "comp": [
       "piano",
+      "keyStabs",
       "organ"
     ],
     "lead": [

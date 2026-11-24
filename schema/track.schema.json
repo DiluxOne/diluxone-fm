@@ -17,7 +17,7 @@
       "additionalProperties": false,
       "required": ["comp", "lead", "bass"],
       "properties": {
-        "comp": { "enum": ["piano", "rhodes", "vibes", "marimba", "harp", "nylon", "stabs", "skank", "organ", "pad", "kalimba", "guitar", "drive"] },
+        "comp": { "enum": ["piano", "rhodes", "vibes", "marimba", "harp", "nylon", "stabs", "keyStabs", "skank", "organ", "pad", "kalimba", "guitar", "drive"] },
         "lead": { "enum": ["flute", "clarinet", "trumpet", "sax", "vibes", "marimba", "kalimba", "accordion", "melodica", "pluck", "piano", "guitar", "violin"] },
         "bass": { "enum": ["upright", "electric", "round", "punch", "synth"] }
       }

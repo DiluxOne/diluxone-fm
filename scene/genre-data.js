@@ -1346,6 +1346,7 @@
         },
         "instruments": {
           "comp": [
+            "keyStabs",
             "stabs",
             "piano"
           ],
@@ -4351,6 +4352,7 @@
         "instruments": {
           "comp": [
             "piano",
+            "keyStabs",
             "organ"
           ],
           "lead": [

@@ -358,6 +358,7 @@
   },
   "instruments": {
     "comp": [
+      "keyStabs",
       "stabs",
       "piano"
     ],

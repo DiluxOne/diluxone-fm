@@ -96,7 +96,7 @@
   // ---- instruments -----------------------------------------------------------------------------------------
 
   const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], keyStabs: [57, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
   const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
   const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -13, release: 0.25, strum: 0.012 } };
@@ -191,6 +191,27 @@
         return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.016)) };
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
+      // Keyboard stabs (cumbia, cuarteto): a short FM chord, bright at the attack and gone within a sixteenth or
+      // two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf.
+      keyStabs: () => poly(Tone.FMSynth, { harmonicity: 3, modulationIndex: 6, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.08 }, modulationEnvelope: { attack: 0.001, decay: 0.08, sustain: 0, release: 0.05 }, volume: -22 }, "comp", ["lowpass", 3200]),
+      // The accordion (docs/music/research/genres.md): an FM reed and a musette pair of detuned saws, with a soft
+      // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows' tremolo.
+      accordion: () => {
+        const bellows = to(track(new Tone.Tremolo(5.5, 0.18).start()), "lead");
+        const low = track(new Tone.Filter({ type: "lowpass", frequency: 3200, Q: 0.7 })).connect(bellows);
+        const upper = track(new Tone.Filter({ type: "peaking", frequency: 2600, Q: 2, gain: 3 })).connect(low);
+        const body = track(new Tone.Filter({ type: "peaking", frequency: 850, Q: 1.2, gain: 5 })).connect(upper);
+        const reed = track(new Tone.FMSynth({ harmonicity: 1, modulationIndex: 1.4, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, modulationEnvelope: { attack: 0.02, decay: 0.3, sustain: 0.6, release: 0.15 }, volume: -27 })).connect(body);
+        const musette = track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 20 }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.85, release: 0.15 }, volume: -27 })).connect(body);
+        const bass = track(new Tone.Synth({ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.8, release: 0.15 }, volume: -41 })).connect(body);
+        return {
+          triggerAttackRelease(note, d, t, v) {
+            reed.triggerAttackRelease(note, d, t, v);
+            musette.triggerAttackRelease(note, d, t, v);
+            bass.triggerAttackRelease(note / 2, d, t, v);
+          },
+        };
+      },
       skank: () => {
         const pan = to(track(new Tone.Panner(0.25)), "comp");
         const low = track(new Tone.Filter({ type: "lowpass", frequency: 3500, Q: 0.5 })).connect(pan);
@@ -242,7 +263,6 @@
           clarinet: [{ oscillator: { type: "square" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.3 }, volume: -24 }, 4.5, 0.03, 1800],
           trumpet: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.04, 2200],
           sax: [{ oscillator: { type: "sawtooth" }, envelope: { attack: 0.04, decay: 0.2, sustain: 0.7, release: 0.25 }, volume: -25 }, 5, 0.05, 1600],
-          accordion: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 16 }, envelope: { attack: 0.025, decay: 0.2, sustain: 0.85, release: 0.18 }, volume: -24 }, 5.5, 0.06, 2300],
           melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
           pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
           violin: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.8, release: 0.3 }, volume: -26 }, 5.6, 0.07, 2600],
@@ -481,9 +501,9 @@
     }
     const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
     const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
-    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead }[leadName] || (() => make.lead(leadName));
+    const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead, accordion: make.accordion }[leadName] || (() => make.lead(leadName));
     const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
     let harmony = null; // the second lead voice, built when the genre first asks for it
     const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
@@ -646,7 +666,7 @@
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
         else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
         else {
-          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" ? voicing.slice(-3) : voicing;
+          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" || compName === "keyStabs" ? voicing.slice(-3) : voicing;
           comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
         }
       }
