@@ -198,7 +198,7 @@
       // The accordion (docs/music/research/genres.md): an FM reed and a musette pair of detuned saws, with a soft
       // square an octave under, through two formant peaks, a 3.2 kHz low-pass and the bellows' tremolo.
       accordion: () => {
-        const bellows = to(track(new Tone.Tremolo(5.5, 0.18).start()), "lead");
+        const bellows = to(track(new Tone.Tremolo(5.5, 0.18).start(0)), "lead");
         const low = track(new Tone.Filter({ type: "lowpass", frequency: 3200, Q: 0.7 })).connect(bellows);
         const upper = track(new Tone.Filter({ type: "peaking", frequency: 2600, Q: 2, gain: 3 })).connect(low);
         const body = track(new Tone.Filter({ type: "peaking", frequency: 850, Q: 1.2, gain: 5 })).connect(upper);
