@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 364,
+  "prd_sha256": "447b4fdf1ba439fc90bf83fa3ec76a41579569f8c7173fce3ede9de69cbc11fa",
+  "prd": "### Problem\n\nCI's `test` job now takes 27 to 30 minutes on main (for example 14:34-15:05 and 13:28-13:57 UTC on 2026-11-24) against its 30-minute limit (`timeout-minutes: 30` in `.github/workflows/ci.yml`), so runs are cancelled at random: #352 (16:16-16:46), #354 (14:40-15:10) and the merge queue entries for #363 (12:27-12:57, 13:07-13:38) all ended `cancelled`, and coverage then fails for the missing artifact. Every cancellation costs another 30 minutes and blocks merges. Playwright runs the 115 E2E tests with 1 worker, and `e2e/ux.spec.ts` alone takes over 6 minutes (keyboard walks of 1.6 minutes per viewport in development).\n\n### Scope\n\n- `playwright.config.*` and the E2E helpers: run the E2E suite with more than one worker where the tests are independent (each worker with its own controller and scene ports), or otherwise split it, so the job ends well under the limit.\n- `e2e/ux.spec.ts`: make the keyboard walk faster (for example, fewer redundant viewports in development, or a cheaper way to reach every control) without losing what it checks.\n- The unit tests' slowest files if they matter (report the top ones).\n- No change to `.github/workflows/` (the time limit stays as it is).\n\n### Out of scope\n\n- Raising the job's time limit.\n- Removing tests.\n\n### Acceptance criteria\n\n- C1: Given CI on main, when the `test` job runs, then it ends in under 20 minutes.\n- C2: Given the E2E suite, when it runs with the new setup, then every test that passed before still passes, and none depends on another's state.\n- C3: Given `e2e/ux.spec.ts`, when it runs, then it still checks that the keyboard reaches every visible control in each mode.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-24T16:48:13Z",
+  "policy": "DiluxOne/.github@7fde4533f38b"
+}
