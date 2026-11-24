@@ -565,6 +565,13 @@ check_music() {
   else
     ok "music: fm-stream.service only Wants= the browser"
   fi
+  # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
+  if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&
+    grep -qx 'Environment=FM_ONAIR_DEVICE=fm.monitor' "$dir/fm-round.service"; then
+    ok "music: fm-round.service reads the on-air level from fm.monitor"
+  else
+    bad "music: fm-round.service does not read the on-air level (PULSE_SERVER, FM_ONAIR_DEVICE): run provision.sh again"
+  fi
 }
 
 checks=("$@")

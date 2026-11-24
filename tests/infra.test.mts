@@ -386,6 +386,26 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display ports secrets music\)/);
 });
 
+// What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket
+// fm-stream records from, and verify.sh music says so.
+test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh music reports it (#359, C1)", (t) => {
+  const round = fs.readFileSync(new URL("../infra/systemd/fm-round.service", import.meta.url), "utf8");
+  const env = round.split("\n").filter((l) => l.startsWith("Environment=")).map((l) => l.slice("Environment=".length));
+  assert.ok(env.includes("PULSE_SERVER=unix:/run/diluxone-pulse/native"), "the same socket as fm-stream");
+  assert.ok(env.includes("FM_ONAIR_DEVICE=fm.monitor"), "the input fm-stream records");
+  assert.match(round, /^User=diluxone$/m, "the sink's own user, no new privilege");
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-round\.service reads the on-air level from fm\.monitor$/m);
+  const file = path.join(s.root, "etc/systemd/system/fm-round.service");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("Environment=FM_ONAIR_DEVICE=fm.monitor\n", ""));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-round\.service does not read the on-air level \(PULSE_SERVER, FM_ONAIR_DEVICE\): run provision\.sh again$/m);
+});
+
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
   const text = fs.readFileSync(new URL("../infra/verify.sh", import.meta.url), "utf8");
   assert.match(text, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));

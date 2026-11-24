@@ -163,7 +163,7 @@ function home(t: test.TestContext, secrets = SECRETS) {
   // The units provision.sh --home installed, for the music check.
   const units = path.join(s.root, "etc/systemd/system");
   fs.mkdirSync(units, { recursive: true });
-  for (const unit of ["fm-browser-restart.service", "fm-stream.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
+  for (const unit of ["fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
   s.setState((st: any) => {
     st.units["fm-browser-restart.path"] = { enabled: true, active: true };
     st.owners[file] = "root:root";
