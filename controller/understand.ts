@@ -161,6 +161,9 @@ const STYLE_ALONE: [{ genre: string; style: string }, string[]][] = [
   [{ genre: "cumbia", style: "peruana" }, ["peruana", "chicha"]],
   [{ genre: "cumbia", style: "colombiana" }, ["colombiana", "vallenata"]],
 ];
+// The ones that also say where someone is from ("soy peruana", "una santafesina más"): they ask for music only as
+// the whole message or next to music words; "chicha" and "vallenata" are music anywhere.
+const STYLE_ORIGIN = new Set(["villera", "villerita", "santafesina", "santafecina", "peruana", "colombiana"]);
 
 // The style a genre's words ask for: a long word may take a typo, a short one ("chicha", "pop") only exactly.
 function styleIn(words: string[], genre: string): string | undefined {
@@ -483,7 +486,9 @@ function read(text: string): Understanding {
   // A band whose name holds a genre word ("el cuarteto de nos") is the band, not the genre.
   const inArtist = genre && found && found.at < genre.hit.end && genre.hit.at < found.at + found.len;
   const alone = first(words, STYLE_ALONE);
-  const styleAlone = alone && alone.hit.score === 1 && !NEGATION.test(words.slice(Math.max(0, alone.hit.at - 4), alone.hit.at).join(" ")) ? alone.value : null;
+  const styleWord = alone ? words.slice(alone.hit.at, alone.hit.end).join(" ") : "";
+  const styleAsked = !STYLE_ORIGIN.has(styleWord) || words.length === 1 || musicContext || WISH.test(t);
+  const styleAlone = alone && alone.hit.score === 1 && styleAsked && !NEGATION.test(words.slice(Math.max(0, alone.hit.at - 4), alone.hit.at).join(" ")) ? alone.value : null;
   if (genre && negated) weakest(0.4);
   else if (genre && !inArtist) {
     music.genre = genre.value;

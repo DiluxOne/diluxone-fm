@@ -110,6 +110,14 @@ test("cumbia styles: villera, pop, santafesina, peruana and colombiana read as g
   assert.deepEqual(understand("pop").music, { genre: "pop" });
   assert.equal(understand("saludos de santa fe").music, undefined);
   assert.equal(understand("una chica rubia quiere jugar").music, undefined);
+  // a style word that also says where someone is from votes only alone or next to music words
+  for (const text of ["soy peruana", "hola, soy peruana, saludos!", "saludos, una colombiana más", "la santafesina de mi barrio", "saludos de una santafesina", "mi vieja es villera"]) {
+    assert.equal(understand(text).music, undefined, text);
+  }
+  assert.deepEqual(understand("pongan villera").music, { genre: "cumbia", style: "villera" });
+  assert.deepEqual(understand("algo de peruana porfa").music, { genre: "cumbia", style: "peruana" });
+  assert.deepEqual(understand("santafesina!!").music, { genre: "cumbia", style: "santafesina" });
+  assert.deepEqual(understand("hola! chicha porfa").music, { genre: "cumbia", style: "peruana" });
   // an artist profile that clearly is one style lends it
   assert.deepEqual(understand("una de damas gratis porfa").music, { genre: "cumbia", style: "villera" });
   assert.equal(understand("algo tipo los palmeras").music?.style, "santafesina");
