@@ -66,6 +66,9 @@ async function open(page: Page, area: Area): Promise<Locator> {
 
 for (const mode of ["production", "development"] as Mode[]) {
   test.describe(`control center UX · ${mode}`, () => {
+    // The slowest file of the suite (over 6 minutes on one worker): its tests only read the stack, each in its own
+    // browser context, so they spread over every worker, and each worker boots and seeds its own stack below.
+    test.describe.configure({ mode: "parallel" });
     let stack: Stack;
 
     test.beforeAll(async () => {

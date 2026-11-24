@@ -90,3 +90,18 @@ test("C2: a start that failed on a taken port is retried; any other failure is n
   assert.equal(ports.retryOnPortClash!(["[control] Error: Cannot find module 'x'"]), false);
   assert.equal(ports.retryOnPortClash!([]), false);
 });
+
+// C1: e2e/ux.spec.ts took over 6 minutes on one worker, last of the run, while the other workers sat idle (run
+// 45454517275). Its tests only read the stack, each in its own browser context, so each mode's describe runs them
+// in parallel, every worker booting and seeding its own stack in beforeAll.
+test("C1: the UX spec spreads each mode's tests over the workers, each worker with its own stack", () => {
+  const source = fs.readFileSync(path.join(E2E, "ux.spec.ts"), "utf8");
+  const lines = source.split("\n");
+  const describe = lines.findIndex((l) => /^\s*test\.describe\(`control center UX · \$\{mode\}`/.test(l));
+  assert.ok(describe >= 0, "ux.spec.ts has one describe per mode");
+  const inside = lines.slice(describe + 1).filter((l) => indent(l) === indent(lines[describe]) + 2);
+  const configure = inside.findIndex((l) => /^\s*test\.describe\.configure\(\{ mode: "parallel" \}\);/.test(l));
+  const before = inside.findIndex((l) => /^\s*test\.beforeAll\(/.test(l));
+  assert.ok(configure >= 0, "each mode's describe runs its tests in parallel");
+  assert.ok(before > configure, "and boots its stack in beforeAll, once per worker");
+});
