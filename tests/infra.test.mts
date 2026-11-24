@@ -419,6 +419,123 @@ test("the services listen on 127.0.0.1 only: Xvfb without TCP, PulseAudio withou
   for (const unit of UNITS) assert.doesNotMatch(unitFile(unit).text, /0\.0\.0\.0|::\]|HOST=/, unit);
 });
 
+// Issue #336: the frame on air is the scene alone. Each flag below was checked against a grab of Xvfb with
+// Playwright's Chrome for Testing 159.
+test("fm-browser shows the page alone over the whole display, with no info bar or Translate bubble, and stream.sh grabs no pointer (#336, C1)", () => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of [
+    "--kiosk",
+    "--start-fullscreen",
+    // Without a window manager a window of exactly the screen's size comes out 1279x719; 1280x722 one row up draws
+    // the centred 16:9 scene at scale 1 on rows 0 to 719.
+    "--window-size=1280,722",
+    "--window-position=0,-1",
+    "--force-device-scale-factor=1",
+    // The "Chrome for Testing ... is only for automated testing" bar.
+    "--disable-infobars",
+    "--disable-features=Translate,TranslateUI",
+    "--lang=es-AR",
+    "--accept-lang=es-AR,es",
+    "--no-default-browser-check",
+    "--password-store=basic",
+  ]) {
+    assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  }
+  assert.ok(!flags.some((f) => /^--disable-features=Translate$/.test(f)), "one --disable-features");
+  // On Linux Chromium takes its UI language from the environment, not --lang: without it Translate offers English.
+  assert.ok((keys.Environment || []).includes("LANGUAGE=es_AR:es"), "LANGUAGE=es_AR:es");
+  // Its profile lives under its own RuntimeDirectory.
+  assert.ok(flags.includes("--user-data-dir=/run/diluxone-browser"), "the profile under /run/diluxone-browser");
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  // ffmpeg draws the pointer into x11grab's frames unless told not to.
+  const stream = read("infra/stream.sh");
+  assert.match(stream, /-f x11grab -draw_mouse 0 /);
+});
+
+test("fm-browser starts every time on a fresh profile, with no first-run or restore bubble, and the default verify run grabs the frame after the restarts (#336, C2)", (t) => {
+  const { keys } = unitFile("fm-browser");
+  const flags = keys.ExecStart[0].split(/\s+/);
+  for (const flag of ["--no-first-run", "--hide-crash-restore-bubble", "--user-data-dir=/run/diluxone-browser"]) assert.ok(flags.includes(flag), `fm-browser has ${flag}`);
+  // systemd creates the directory on start and removes it on every stop: no old session, crash flag or first-run state.
+  assert.deepEqual(keys.RuntimeDirectory, ["diluxone-browser"]);
+  assert.deepEqual(keys.RuntimeDirectoryMode, ["0700"]);
+  assert.equal(keys.RuntimeDirectoryPreserve, undefined, "removed on restart too");
+
+  // verify.sh with no check: restart, then display, then ports and secrets.
+  const s = box(t);
+  s.setState((st: any) => {
+    for (const unit of UNITS) st.units[unit] = { enabled: true, active: true };
+    st.ffmpeg.crop = "1280:720:0:0";
+  });
+  const r = s.run("verify.sh", [], { env: { FM_DISPLAY_WAIT: "0" } });
+  assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
+  const calls = s.calls();
+  const lastRestart = calls.findLastIndex((c) => c.startsWith("systemctl show -p MainPID --value "));
+  const grab = calls.findIndex((c) => c.startsWith("ffmpeg ") && c.includes(" x11grab "));
+  const ports = calls.findIndex((c) => c.startsWith("ss "));
+  assert.ok(lastRestart >= 0 && grab > lastRestart && ports > grab, calls.join("\n"));
+  assert.match(calls[grab], / -draw_mouse 0 -video_size 1280x720 -i :99 /);
+});
+
+test("verify.sh display passes when the page fills 1280x720, and fails naming the black bars or the grab (#336, C3)", (t) => {
+  const s = box(t);
+  const verify = () => s.run("verify.sh", ["display"], { env: { FM_DISPLAY_WAIT: "0" } });
+  const good = verify();
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /^ok: display: the page fills 1280x720$/m);
+  // One frame (one per band), without the pointer, through cropdetect on a band across the middle rows and one down
+  // the middle columns, with a low limit (the letterbox is pure black, the night sky is not) and no frame skipped.
+  const call = s.calls().find((c) => c.includes(" x11grab "))!;
+  assert.match(call, / -f x11grab -draw_mouse 0 -video_size 1280x720 -i :99 /);
+  assert.match(call, /crop=1280:240:0:240,cropdetect@across=limit=8:round=2:reset=0:skip=0\[across\]/);
+  assert.match(call, /crop=320:720:480:0,cropdetect@down=limit=8:round=2:reset=0:skip=0\[down\]/);
+  assert.equal(call.match(/ -frames:v 1 /g)?.length, 2);
+
+  // Letterboxed in the middle: bars on every side, named.
+  s.setState((st: any) => (st.ffmpeg.crop = "1088:612:96:54"));
+  const boxed = verify();
+  assert.equal(boxed.status, 1);
+  assert.match(boxed.stdout, /^FAIL: display: the page fills only 1088x612 at 96,54 of 1280x720 \(black bars: left\/right\/top\/bottom\)$/m);
+  assert.doesNotMatch(boxed.stdout, /^ok: display/m);
+  // An info bar's worth of height: the page is narrower, bars on the left and right only, and on top.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  assert.match(verify().stdout, /^FAIL: display: the page fills only 1160x654 at 60,66 of 1280x720 \(black bars: left\/right\/top\)$/m);
+  s.setState((st: any) => (st.ffmpeg.crop = "1278:718:0:0"));
+  assert.match(verify().stdout, /\(black bars: right\/bottom\)$/m);
+  // A browser bar across the top is not black, so a box around the whole frame would take it for the page: the
+  // bands still see the bars at the sides of the page it squeezed.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  s.reset();
+  verify();
+  assert.ok(s.calls().some((c) => c.includes("split[a][b]")), "two bands of the same frame");
+  // Nothing but black: no page at all, never a full crop.
+  s.setState((st: any) => (st.ffmpeg.crop = "black"));
+  const black = verify();
+  assert.equal(black.status, 1);
+  assert.match(black.stdout, /^FAIL: display: the frame of :99 is black: no page on it/m);
+
+  // ffmpeg cannot grab: a FAIL naming the display and ffmpeg's error, never "ok".
+  s.setState((st: any) => (st.ffmpeg.crop = null));
+  const broken = verify();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /^FAIL: display: could not grab :99 with ffmpeg: .*Input\/output error$/m);
+  assert.doesNotMatch(broken.stdout, /^ok: display/m);
+
+  // display.env moved the radio's display: the grab follows it.
+  fs.mkdirSync(path.join(s.root, "etc/diluxone"), { recursive: true });
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/display.env"), "DISPLAY=:100\n");
+  s.setState((st: any) => (st.ffmpeg.crop = "1280:720:0:0"));
+  s.reset();
+  assert.equal(verify().status, 0);
+  assert.match(s.calls().find((c) => c.includes(" x11grab "))!, / -i :100 /);
+
+  // The usage line lists it.
+  const unknown = s.run("verify.sh", ["nope"]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /\(restart, display, ports, /);
+});
+
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
   const text = read("infra/create-vm.sh");
   assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);
