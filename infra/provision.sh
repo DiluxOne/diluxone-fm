@@ -33,6 +33,8 @@ main() {
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
+  # The music watchdog's browser restart (#347): a path unit, enabled, and the root oneshot it starts.
+  WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service)
   DEPLOYED=/opt/diluxone/.fm-deployed
   CHANGED=0
   WANT=
@@ -360,6 +362,9 @@ deployed_state() {
   for unit in "${UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
   done
+  for unit in "${WATCH_UNITS[@]}"; do
+    printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit" | cut -d' ' -f1)"
+  done
   # Only where display.env exists (the home target): the VM's state stays as it was.
   if [[ -f "$R$DISPLAY_ENV" ]]; then
     printf 'display %s\n' "$(sha256sum <"$R$DISPLAY_ENV" | cut -d' ' -f1)"
@@ -373,6 +378,9 @@ units() {
   for unit in "${UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
   done
+  for unit in "${WATCH_UNITS[@]}"; do
+    install_file "$R$APP/infra/systemd/$unit" "/etc/systemd/system/$unit" 644 root:root
+  done
   now="$(deployed_state)"
   before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
   local commit_moved=0 reload=0 moved=()
@@ -381,7 +389,7 @@ units() {
   if [[ "$(grep '^display ' <<<"$before" || true)" != "$(grep '^display ' <<<"$now" || true)" ]]; then
     moved+=(fm-xvfb fm-browser fm-stream)
   fi
-  for unit in "${UNITS[@]}"; do
+  for unit in "${UNITS[@]}" "${WATCH_UNITS[@]}"; do
     if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
       moved+=("$unit")
       reload=1
@@ -402,6 +410,16 @@ units() {
       echo "$unit: running"
     fi
   done
+  # The watcher: enabled and started once; a changed path unit is restarted. Its service only runs when asked.
+  if ! systemctl is-enabled --quiet fm-browser-restart.path || ! systemctl is-active --quiet fm-browser-restart.path; then
+    systemctl enable --now --quiet fm-browser-restart.path
+    changed "fm-browser-restart.path: enabled and started"
+  elif [[ " ${moved[*]} " == *" fm-browser-restart.path "* ]]; then
+    systemctl restart fm-browser-restart.path
+    changed "fm-browser-restart.path: restarted"
+  else
+    echo "fm-browser-restart.path: watching"
+  fi
   if [[ "$now" != "$before" ]]; then
     (umask 022 && printf '%s\n' "$now" >"$R$DEPLOYED")
   fi

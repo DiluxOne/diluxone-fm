@@ -58,8 +58,10 @@ The services are system units that run as `diluxone`, all with `Restart=always` 
 | `fm-audio` | PulseAudio with the null sink `fm`, socket in `/run/diluxone-pulse` | |
 | `fm-scene` | `scripts/serve-scene.js` on 127.0.0.1:8080 | |
 | `fm-browser` | Chromium kiosk on `http://127.0.0.1:8080` | fm-xvfb, fm-audio, fm-scene |
-| `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | fm-browser |
+| `fm-stream` | `infra/stream.sh`: ffmpeg, to YouTube once `YT_STREAM_KEY` is set and to nowhere until then | wants fm-browser (`Wants=`, not `Requires=`: a browser restart never stops it) |
 | `fm-round` | `controller/control.ts` (production, `api` engine, data in `/var/lib/diluxone`) | fm-scene |
+
+The music has its own watchdog (#347). The scene climbs a ladder while its music is silent (a new track at 2 s, a restart of its music engine 10 s later, a page reload 30 s after that, at most one every 10 minutes) and reports its music to the controller every 5 s. When the kiosk stays silent for 90 s, or reports nothing for 60 s while a scene is connected, the controller records a `high` event and writes `/var/lib/diluxone/browser-restart`, at most once every 15 minutes. `fm-browser-restart.path` (enabled) watches that file (`PathModified=`) and starts `fm-browser-restart.service`, a root oneshot that runs only `systemctl restart fm-browser.service`, at most 2 times in 15 minutes (`StartLimitIntervalSec=900`, `StartLimitBurst=2`). It never reads the file, so `diluxone` gains no other power and still has no sudo, and `fm-stream` keeps streaming through it.
 
 The X display is set in one place. `fm-xvfb`, `fm-browser` and `fm-stream` have `DISPLAY=:99` and read the optional `/etc/diluxone/display.env` (`DISPLAY=:N`, mode 644, root) on top of it, and `stream.sh` grabs the display it is given (`${DISPLAY:-:99}`), never a fixed one. On the VM nothing writes that file, so everything runs on `:99`. On the home target `provision.sh --home` writes it: the display it already names while that one is free or held by the radio's own Xvfb (`fm-xvfb`'s main PID), else the first free one from `:99` up to `:199`, a display being held when `/tmp/.X<N>-lock` names a live process or `/tmp/.X11-unix/X<N>` exists. When it moves off `:99` it says who holds it (`display: :99 is held by Xvfb (pid 1234), the radio uses :100`; on a PC with an IDE, often its `xvfb-run -a`), and a new display restarts the three units. With nothing free up to `:199` it stops and names the holder of `:99`. Drop-ins or an `FFMPEG` wrapper made by hand for another display are no longer needed: remove them and run `provision.sh --home` again.
 
@@ -147,13 +149,14 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. With no argument it runs `restart ports secrets music`. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check. `verify.sh tailscale` is for the home target only and never part of the default run (below).
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
+- **music**: `fm-browser-restart.path` is enabled and active, the installed `fm-browser-restart.service` runs only `systemctl restart fm-browser.service` within its start limit, and the installed `fm-stream.service` does not `Requires=` the browser.
 
-On the home target, `verify.sh home` runs `keepalive bindings upload ingest ports secrets` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
+On the home target, `verify.sh home` runs `keepalive bindings upload ingest ports secrets music` instead, with `ports` allowing no SSH either (see "Home trial: WSL2 on Windows"):
 
 - **keepalive**: the Windows `.wslconfig` (found through `cmd.exe` and `wslpath`; `cmd.exe` and `powercfg.exe` come from `PATH`, else from `/mnt/c/Windows/System32`, since `sudo` drops the Windows directories from `PATH`; set `FM_WINDIR` when Windows is not on `C:`) has `vmIdleTimeout=-1` under `[wsl2]`, and `powercfg.exe /query SCHEME_CURRENT SUB_SLEEP` shows sleep and hibernate on AC at 0 (never); it finds them by their GUIDs, so a Windows in Spanish or any other language reads the same, and a hidden "Hibernate after" (Windows hides it while hibernate is off) counts as no hibernate. It only reads them; each `FAIL` names the fix.
 - **bindings**: before any push, it asks the YouTube Data API which stream each upcoming and active broadcast is bound to, with `YT_CLIENT_ID`, `YT_CLIENT_SECRET` and `YT_REFRESH_TOKEN` from `secrets.env` (read as data; the form and the access token reach `curl` on its stdin, never on a command line). It fails, naming the broadcast by title and id, when one is bound to `YT_TEST_STREAM_KEY`'s stream (the test push would go out on it as a public live), and when one is bound to any stream but `YT_STREAM_KEY`'s. It also fails when a credential is empty, Google refuses the token, the API does not answer, or either key is not among the channel's streams (credentials of another channel, or a deleted key). It passes with the count of broadcasts on `YT_STREAM_KEY`'s stream, or with "no broadcast bound yet" before the live event exists. To fix a binding: YouTube Studio > Go live > Manage, open the broadcast, and in its stream settings pick the live's key (the one in `YT_STREAM_KEY`), never `fm-test`. The keys are only compared, never printed.
@@ -236,7 +239,7 @@ What the PC adds is its own ways to go off air: Windows sleeping or restarting f
 
    Then open `http://localhost:8083` in the Windows browser. Restarting `fm-round` does not stop `fm-stream`. The drop-in is under `/run`, so it is gone at the next WSL start; to close the door before its time, `sudo rm /run/systemd/system/fm-round.service.d/door.conf`, `daemon-reload` and restart `fm-round` again. Run the same commands to open it for another session.
 
-10. **Stopping for good.** `sudo systemctl disable --now fm-round fm-stream fm-browser fm-scene fm-audio fm-xvfb`, then disable the scheduled task of step 3. The VM, when it comes, is provisioned from scratch with `create-vm.sh` and `provision.sh`, without `--home`.
+10. **Stopping for good.** `sudo systemctl disable --now fm-browser-restart.path fm-round fm-stream fm-browser fm-scene fm-audio fm-xvfb`, then disable the scheduled task of step 3. The VM, when it comes, is provisioned from scratch with `create-vm.sh` and `provision.sh`, without `--home`.
 
 ## tunnel.sh: reaching the control center
 

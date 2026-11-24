@@ -307,25 +307,82 @@ const DEPENDS: Record<string, string[]> = {
   "fm-audio": [],
   "fm-scene": [],
   "fm-browser": ["fm-audio.service", "fm-scene.service", "fm-xvfb.service"],
-  "fm-stream": ["fm-browser.service"],
+  "fm-stream": [], // Wants= the browser (below), so a browser restart never stops the stream (#347)
   "fm-round": ["fm-scene.service"],
 };
+const WATCH_UNITS = ["fm-browser-restart.path", "fm-browser-restart.service"];
 
 test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
-  assert.deepEqual(files, UNITS.map((u) => `${u}.service`).sort());
+  assert.deepEqual(files, [...UNITS.map((u) => `${u}.service`), ...WATCH_UNITS].sort());
   for (const unit of UNITS) {
     const { keys, deps } = unitFile(unit);
     assert.deepEqual(keys.Restart, ["always"], unit);
     assert.deepEqual(keys.RestartSec, ["5"], unit);
     assert.deepEqual(keys.User, ["diluxone"], unit);
     assert.deepEqual(keys.WantedBy, ["multi-user.target"], unit);
-    assert.deepEqual(deps("After"), DEPENDS[unit], `${unit} After`);
+    assert.deepEqual(deps("After"), unit === "fm-stream" ? ["fm-browser.service"] : DEPENDS[unit], `${unit} After`);
     assert.deepEqual(deps("Requires"), DEPENDS[unit], `${unit} Requires`);
   }
+  assert.deepEqual(unitFile("fm-stream").deps("Wants"), ["fm-browser.service"]);
   // provision.sh installs exactly these.
   const provision = fs.readFileSync(new URL("../infra/provision.sh", import.meta.url), "utf8");
   assert.match(provision, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
+});
+
+// The music watchdog's last resort (#347): the controller writes a file, a path unit sees it and a root oneshot
+// restarts the browser, one fixed command, at most 2 times in 15 minutes; the stream is never part of it.
+test("the browser restart for the music watchdog: a path unit, a rate-limited root oneshot, never the stream (C2)", (t) => {
+  const keys = (file: string) => {
+    const out: Record<string, string[]> = {};
+    for (const line of fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8").split("\n")) {
+      const m = line.match(/^([A-Za-z]+)=(.*)$/);
+      if (m) (out[m[1]] ||= []).push(m[2]);
+    }
+    return out;
+  };
+  const watch = keys("fm-browser-restart.path");
+  assert.deepEqual(watch.PathModified, ["/var/lib/diluxone/browser-restart"]);
+  assert.deepEqual(watch.Unit, ["fm-browser-restart.service"]);
+  assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
+  const restart = keys("fm-browser-restart.service");
+  assert.deepEqual(restart.Type, ["oneshot"]);
+  assert.deepEqual(restart.ExecStart, ["/usr/bin/systemctl restart fm-browser.service"], "one fixed command");
+  assert.deepEqual(restart.StartLimitIntervalSec, ["900"]);
+  assert.deepEqual(restart.StartLimitBurst, ["2"]);
+  assert.equal(restart.User, undefined, "root, so diluxone needs no sudo");
+  assert.equal(restart.EnvironmentFile, undefined, "no secrets");
+  const text = fs.readFileSync(new URL("../infra/systemd/fm-browser-restart.service", import.meta.url), "utf8");
+  assert.ok(!/fm-stream/.test(text.split("\n").filter((l) => !l.startsWith("#")).join("\n")), "the stream is never restarted");
+  // provision.sh installs both, enables the path unit and leaves the oneshot to it; a second run changes nothing.
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  for (const unit of WATCH_UNITS) {
+    const installed = fs.readFileSync(path.join(s.root, "etc/systemd/system", unit), "utf8");
+    assert.equal(installed, fs.readFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), "utf8"), unit);
+  }
+  assert.deepEqual(s.state().units["fm-browser-restart.path"], { enabled: true, active: true });
+  assert.equal(s.state().units["fm-browser-restart.service"], undefined, "started only by the path unit");
+  s.reset();
+  const again = s.run("provision.sh");
+  assert.match(again.stdout, /\nfm-browser-restart\.path: watching\n/);
+  assert.match(again.stdout, /\nchanged: 0\n$/);
+  // verify.sh music: ok once provisioned, FAIL for a stream that Requires= the browser.
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-browser-restart\.path is enabled and watching$/m);
+  assert.match(ok.stdout, /^ok: music: a browser restart leaves fm-stream running$/m);
+  const stream = path.join(s.root, "etc/systemd/system/fm-stream.service");
+  fs.writeFileSync(stream, fs.readFileSync(stream, "utf8").replace("Wants=fm-browser.service", "Requires=fm-browser.service"));
+  fs.rmSync(path.join(s.root, "etc/systemd/system/fm-browser-restart.service"));
+  s.setState((st: any) => (st.units["fm-browser-restart.path"].active = false));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
+  // The default run includes it, on the VM and on the home target.
+  const verify = read("infra/verify.sh");
+  assert.match(verify, /checks=\(restart ports secrets music\)/);
+  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest ports secrets music\)/);
 });
 
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {

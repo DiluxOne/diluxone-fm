@@ -316,6 +316,10 @@ function createTone(options = {}) {
   const context = {
     sampleRate: 8000,
     state: options.contextState ?? "running",
+    resume() {
+      this.state = "running";
+      return Promise.resolve();
+    },
     createBuffer(channels, length, rate) {
       const data = Array.from({ length: channels }, () => new Float32Array(length));
       return { numberOfChannels: channels, length, sampleRate: rate, getChannelData: (c) => data[c] };
@@ -355,7 +359,7 @@ function createTone(options = {}) {
     }
   }
   // With the timeline, a repeat fires only once the transport has reached its start tick.
-  const due = (e, time) => !timeline || transport.getTicksAtTime(time) >= e.startTick - 1e-6;
+  const due = (e, time) => !timeline || (transport.state === "started" && transport.getTicksAtTime(time) >= e.startTick - 1e-6);
 
   // Runs the repeating events step by step: `steps` sixteenths from `from` seconds.
   function step(steps, from = clock.now) {

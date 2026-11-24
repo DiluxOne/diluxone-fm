@@ -66,7 +66,9 @@ test("fm-stream streams the display and the sink with the key from secrets.env, 
   assert.deepEqual(u.ExecStart, ["/opt/diluxone/fm/infra/stream.sh"]);
   assert.ok(u.Environment.includes("DISPLAY=:99"));
   assert.ok(u.Environment.includes("PULSE_SERVER=unix:/run/diluxone-pulse/native"));
-  assert.deepEqual(u.Requires, ["fm-browser.service"]);
+  // Wants=, never Requires=: a browser restart (the music watchdog's, #347) never stops the stream.
+  assert.deepEqual(u.Wants, ["fm-browser.service"]);
+  assert.equal(u.Requires, undefined);
   assert.ok(fs.statSync(path.join(__dirname, "..", "infra", "stream.sh")).mode & 0o111, "stream.sh is executable");
 });
 

@@ -675,6 +675,7 @@
     }, "16n", nextBarTicks(Tone, transport));
 
     let fading = false;
+    let disposed = false;
     return {
       sheet,
       setVibe(next, time) {
@@ -703,15 +704,21 @@
         fader.gain.cancelScheduledValues(now);
         delay.gain.cancelScheduledValues(now);
         wet.gain.cancelScheduledValues(now);
-        fader.gain.linearRampTo(0, seconds);
-        delay.gain.linearRampTo(0, seconds);
-        wet.gain.linearRampTo(0, seconds);
-        setTimeout(() => {
-          transport.clear(id);
-          for (const node of nodes) node.dispose();
-        }, (seconds + 4) * 1000);
+        fader.gain.linearRampTo(0, seconds, now);
+        delay.gain.linearRampTo(0, seconds, now);
+        wet.gain.linearRampTo(0, seconds, now);
+        setTimeout(dispose, (seconds + 4) * 1000);
       },
+      dispose,
     };
+    // Its step loop and every node, once (a fade's timer and an engine restart may both ask).
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      fading = true;
+      transport.clear(id);
+      for (const node of nodes) node.dispose();
+    }
   }
 
   // `options.samples`: where scene/samples/ is served ("samples/" next to the scene; the control page's Listening
@@ -721,6 +728,7 @@
     let graph = null;
     let music = { genre: "bossa", vibe: "chill", bpm: 84 };
     let engine = null;
+    const retiring = new Set(); // tracks fading out, until they are disposed
     let pending = null;
     let pendingStart = null;
     let seed = 1;
@@ -790,8 +798,38 @@
       const seconds = bars * barSeconds(music.bpm);
       engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed });
       engine.fadeIn(seconds, onStart);
-      if (old) old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+      if (old) {
+        retiring.add(old);
+        old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
+        setTimeout(() => retiring.delete(old), (seconds + barSeconds(music.bpm) + 5) * 1000);
+      }
       rampTempo();
+    }
+
+    // The watchdog's second step (scene/director.js): the context resumed if the browser suspended it, the
+    // transport stopped, cleared, back at bar 0 at the sheet's tempo and started again, every track disposed, and
+    // `sheet` played from the first bar. Whatever broke the transport's timeline is gone with it.
+    async function restart(sheet, onStart) {
+      if (!graph) return false;
+      const { Tone, transport } = graph;
+      const context = Tone.getContext();
+      if (context.state !== "running" && typeof context.resume === "function") {
+        await Promise.race([context.resume(), new Promise((r) => setTimeout(r, 500))]).catch(() => {});
+      }
+      transport.stop();
+      transport.cancel(0);
+      transport.position = 0;
+      for (const e of [engine, ...retiring]) if (e) e.dispose();
+      retiring.clear();
+      engine = null;
+      clearTimeout(rampLater);
+      rampEnds = 0;
+      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0));
+      transport.bpm.cancelScheduledValues(0);
+      transport.bpm.value = tempo;
+      transport.start();
+      play(sheet, 1, onStart);
+      return true;
     }
 
     // The sheet may nudge the tempo a little around the audience's bpm. One ramp at a time: a change during a ramp
@@ -834,6 +872,9 @@
         play(sheet, 2, onStart);
       },
       current: () => (engine ? engine.sheet : pending),
+      restart,
+      // "started", "stopped" or "paused", for the scene's music report.
+      transportState: () => (graph ? graph.transport.state : "stopped"),
       // The audience's music: bpm and vibe apply inside the current track; a genre change needs a new sheet.
       set(next) {
         const previous = music;

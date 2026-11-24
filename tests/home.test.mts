@@ -160,7 +160,12 @@ function home(t: test.TestContext, secrets = SECRETS) {
   fs.writeFileSync(file, secrets, { mode: 0o600 });
   const wslconfig = path.join(s.dir, "wslconfig");
   fs.writeFileSync(wslconfig, "[wsl2]\r\nmemory=4GB\r\nvmIdleTimeout=-1\r\n");
+  // The units provision.sh --home installed, for the music check.
+  const units = path.join(s.root, "etc/systemd/system");
+  fs.mkdirSync(units, { recursive: true });
+  for (const unit of ["fm-browser-restart.service", "fm-stream.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
   s.setState((st: any) => {
+    st.units["fm-browser-restart.path"] = { enabled: true, active: true };
     st.owners[file] = "root:root";
     st.users.diluxone = ["diluxone"];
     st.ss = ["tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::1]:8080 [::]:*"];
