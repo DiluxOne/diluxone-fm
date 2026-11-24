@@ -351,33 +351,36 @@ test("the accordion, the keyboard stabs and the second voice reach the master th
   assert.ok(reaches(shelf, air) && reaches(air, of("WaveShaper").find((n) => n.connected.includes("destination"))), "shelf → low-pass → the speakers");
   const [, , compBus, leadBus] = of("EQ3");
   const sources = (bus) => [...new Set(stub.log.filter((e) => e.method === "triggerAttackRelease" && reaches(e.node, bus)).map((e) => e.node))];
-  // The accordion: an FM reed and a musette saw layered, through its formants, a low-pass at 3.2 kHz at most and the bellows' tremolo.
+  // The accordion: an FM reed and a musette saw layered, through its formants, a low-pass at 3.2 kHz at most and the bellows (an LFO on a gain).
   const lead = sources(leadBus);
-  const fm = lead.filter((n) => n.type === "PolySynth" && n.args[0] === stub.Tone.FMSynth);
-  assert.equal(fm.length, 1, "the accordion's FM layer, for the lead and its second voice");
-  assert.ok(lead.some((n) => n.type === "PolySynth" && n.args[0] === stub.Tone.Synth && n.args[1].oscillator.type === "fatsawtooth"), "the musette layer");
+  const fm = lead.filter((n) => n.type === "FMSynth");
+  assert.equal(fm.length, 2, "the accordion's FM reed: one for the lead, one for its second voice");
+  assert.ok(lead.some((n) => n.type === "Synth" && n.options.oscillator.type === "fatsawtooth"), "the musette layer");
   const formant = of("Filter").find((f) => f.options.type === "peaking" && f.options.frequency === 850);
   const reedLow = of("Filter").find((f) => f.options.type === "lowpass" && f.options.frequency <= 3200 && reaches(f, leadBus) && lead.some((n) => reaches(n, f)));
-  assert.ok(formant && reedLow && of("Tremolo").some((t) => reaches(t, leadBus)), "formants, low-pass and tremolo");
+  const bellows = of("Gain").find((g) => reaches(g, leadBus) && of("LFO").some((l) => l.connected.includes(g.params.gain)));
+  assert.ok(formant && reedLow && bellows && reaches(reedLow, bellows), "formants, low-pass and the bellows");
   // The keyboard stabs: a short FM chord.
   const comp = sources(compBus);
-  const stabs = comp.filter((n) => n.type === "PolySynth" && n.args[0] === stub.Tone.FMSynth);
-  assert.equal(stabs.length, 1, "the keyboard stabs played");
-  assert.ok(stabs[0].args[1].envelope.sustain === 0 && stabs[0].args[1].envelope.decay <= 0.3, "short");
+  const stabs = comp.filter((n) => n.type === "FMSynth");
+  assert.ok(stabs.length >= 1 && stabs.length <= 6, `the keyboard stabs played (${stabs.length} voices)`);
+  for (const stab of stabs) assert.ok(stab.options.envelope.sustain === 0 && stab.options.envelope.decay <= 0.3, "short");
   for (const node of [...lead, ...comp]) assert.ok(reaches(node, shelf) && reaches(node, air), `${node.type} goes through the tone shaping`);
 });
 
-// A second accordion for the second voice doubled every note's work on the page's main thread, enough to stall
-// the scene when the page runs slower (the end-to-end suite under coverage): the third under the lead plays on
-// the lead's own accordion, whose layers are polyphonic.
-test("the accordion's second voice plays on the lead's own accordion: one bellows, one set of formants", async () => {
+// A second accordion for the second voice doubled every note's work on the page's main thread, and polyphonic
+// layers built and connected a voice every few notes (each connection walks the whole graph): either stalled the
+// scene when the page runs slower (the end-to-end suite under coverage). The lead and the third under it each
+// play their own mono reeds, built once, into the lead's one accordion body.
+test("the accordion's second voice plays on the lead's own accordion: one bellows, one set of formants, mono reeds", async () => {
   const { stub, chords } = await leadChords("cumbia", { comp: "piano", lead: "accordion", bass: "electric" });
   const of = (type) => stub.nodes.filter((n) => n.type === type);
   const leadBus = of("EQ3")[3];
-  assert.equal(of("Tremolo").filter((t) => reaches(t, leadBus)).length, 1, "one bellows");
+  assert.equal(of("LFO").length, 1, "one bellows");
   assert.equal(of("Filter").filter((f) => f.options.type === "peaking" && f.options.frequency === 850).length, 1, "one body formant");
   const layers = [...new Set(stub.log.filter((e) => e.method === "triggerAttackRelease" && reaches(e.node, leadBus)).map((e) => e.node))];
-  assert.ok(layers.length > 0 && layers.every((n) => n.type === "PolySynth"), `polyphonic layers (${layers.map((n) => n.type)})`);
+  assert.ok(layers.length > 0 && layers.length <= 6 && layers.every((n) => n.type === "FMSynth" || n.type === "Synth"), `mono reeds, three a part (${layers.map((n) => n.type)})`);
+  assert.equal(of("PolySynth").filter((n) => reaches(n, leadBus)).length, 0, "no polyphonic layer");
   const withThird = chords.filter((notes) => {
     const top = Math.max(...notes);
     return notes.some((m) => [3, 4].includes(top - m));

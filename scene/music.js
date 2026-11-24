@@ -526,7 +526,6 @@
     }
     const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    console.log("PROBE", sheet.genre, JSON.stringify(sheet.instruments)); // PROBE
     const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
     const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
     let accordion = null; // one a track: the lead and its second voice each play a part of it
@@ -745,7 +744,7 @@
       lead.play(midi, six * note.len * 0.92, t, vel(0.62));
       // The second voice (the accordion's terceras paralelas): the same note a diatonic third or sixth under, softer.
       const second = preset.melody.secondVoice;
-      if (second && rnd() < second.prob && false) { // PROBE
+      if (second && rnd() < second.prob) {
         if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
         harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
       }
