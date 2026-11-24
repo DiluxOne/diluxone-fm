@@ -1,7 +1,7 @@
 // The bottom strip's geometry as scene/styles.css writes it, and the character budgets that follow from it
 // (#318). Measured in Chromium with Figtree 600 at 20px: ordinary Rioplatense sentences (accents, capitals,
 // commas) average under 9px a character, and the countdown on the right ("la música cambia en 29:59", 15px)
-// is about 160px. e2e/strip.spec.ts checks the same thing rendered.
+// is about 182px. e2e/strip.spec.ts checks the same thing rendered.
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -9,7 +9,7 @@ const CSS = fs.readFileSync(path.join(__dirname, "..", "..", "scene", "styles.cs
 const FRAME = { width: 1280, height: 720 };
 const RIGHT_MAX = Math.floor((FRAME.width * 2) / 3); // 853: the strip stays in the left two thirds
 const CHAR_PX = 9;
-const EXTRA_PX = 160;
+const EXTRA_PX = 182;
 
 // The declarations of the rule whose selector is exactly `selector`.
 function rule(selector) {

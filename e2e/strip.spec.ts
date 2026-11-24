@@ -67,3 +67,17 @@ test("C1: every default message shows whole, on one line, at 1280×720", async (
     for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, 1);
   }
 });
+
+test("C2: a custom message at the form's maximum length shows whole, in at most two lines", async ({ page }) => {
+  await openScene(page);
+  const max = stripMessages.LIMITS.textMax;
+  const texts = [
+    "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche en la playa",
+    "¡Hola, Córdoba, Rosario y Montevideo! Estelita les manda un lengüetazo; pedile que juegue, que corra o que mire el mar",
+  ].map((t) => t.padEnd(max, ".").slice(0, max));
+  for (const text of texts) {
+    expect(text.length).toBe(max);
+    // A message from the control center rotates as a tip, and the nap note's weight is the heavier one: try both.
+    for (const kind of ["tip", "nap"]) wholeIn(await show(page, text, kind), text, 2);
+  }
+});

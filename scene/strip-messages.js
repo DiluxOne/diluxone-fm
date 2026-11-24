@@ -9,7 +9,9 @@
   else (root.FM = root.FM || {}).stripMessages = mod;
 })(typeof self !== "undefined" ? self : this, function (help) {
   const LIMITS = {
-    textMax: 90, // characters of one message: the strip is a single line
+    // Characters of one message: what the strip (scene/styles.css) shows in two lines of ordinary text at 1280×720,
+    // about 64 a line beside the countdown (#318). The default messages fit on one line.
+    textMax: 110,
     textsMax: 60, // lines of the tips item
     itemsMax: 30,
     everySec: [10, 86_400],
