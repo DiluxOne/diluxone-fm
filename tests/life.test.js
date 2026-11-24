@@ -320,6 +320,58 @@ test("a walker held by the umbrella's pole takes a detour on its free side and g
   assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.05, `${closest.toFixed(2)} m from the pole`);
 });
 
+// #313: already beside the pole along the beach, the other side is across the pole's row: the detour stays on the
+// walker's own side, even with someone standing past it there, never one it could only reach through the pole.
+test("a walker beside the umbrella's pole keeps its detour on its own side", () => {
+  for (const side of [1, -1]) {
+    const { FM, life, dog, env, place } = emptyBeach(47);
+    const pole = FM.space.toGround(1080, 548);
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole + 0.1;
+    Object.assign(place(pole.X - need - 0.3, pole.Z + side * need, -1), { speed: 1e-6, vx: 0 }); // standing past it on that side, facing away
+    const p = place(pole.X + 0.3, pole.Z + side * 0.3, -1);
+    const [x0, y0] = [p.x, p.y];
+    for (let t = 0; t < 2200; t += FRAME) {
+      Object.assign(p, { x: x0, y: y0 }); // held there
+      life.update(1 / 30, t, env, dog);
+    }
+    assert.ok(p.detour, `side ${side}: a detour waypoint after 2 s`);
+    assert.ok((p.detour.Z - pole.Z) * side > 0, `side ${side}: the detour is across the pole (${(p.detour.Z - pole.Z).toFixed(2)} m)`);
+  }
+});
+
+// #313: boxed in under the canopy (people standing ahead on its row and on both lanes beside it, the pole at its
+// side), a walker does not stand there until it turns back: after a moment it squeezes past, the others stepping
+// aside, and walks on its way out of the shade, never into the pole.
+test("a walker boxed in under the umbrella squeezes past whoever holds it, never stands there", () => {
+  for (const seed of [43, 44, 45]) {
+    const { FM, life, dog, env, place } = emptyBeach(seed);
+    const pole = FM.space.toGround(1080, 548);
+    const Z0 = pole.Z + 0.5;
+    const lane = FM.space.FOOTPRINT.person * 2 + 0.2 + 0.05;
+    for (const Z of [Z0, Z0 - lane, Z0 + lane]) Object.assign(place(pole.X + 1, Z, -1), { speed: 1e-6, vx: 0 }); // standing there
+    const p = place(pole.X + 0.1, Z0, 1);
+    let still = 0;
+    let longest = 0;
+    let closest = Infinity;
+    let out = false;
+    for (let t = 0; t < 8000 && !out; t += FRAME) {
+      const [x0, y0] = [p.x, p.y];
+      life.update(1 / 30, t, env, dog);
+      const g = FM.space.toGround(p.x, p.y);
+      const d = Math.hypot(g.X - pole.X, g.Z - pole.Z);
+      closest = Math.min(closest, d);
+      still = d < FM.space.FOOTPRINT.umbrellaShade && Math.hypot(p.x - x0, p.y - y0) <= 0.05 ? still + FRAME : 0;
+      longest = Math.max(longest, still);
+      out = d > FM.space.FOOTPRINT.umbrellaShade + 0.5;
+    }
+    assert.ok(longest < 3000, `seed ${seed}: stood still under the umbrella for ${(longest / 1000).toFixed(1)} s`);
+    assert.ok(out, `seed ${seed}: never got out of the shade`);
+    assert.equal(p.dir, 1, `seed ${seed}: it turned back instead of squeezing past`);
+    // As "no person stops under the umbrella": passing it, nobody goes 0.1 m or more into the pole.
+    assert.ok(closest > FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.umbrellaPole - 0.1, `seed ${seed}: ${closest.toFixed(2)} m from the pole`);
+  }
+});
+
 // #312 with #315: two bodies pressed together at the swash were pushed apart in depth, the seaward one further
 // into it every frame (with leashes taut, a whole cluster drifted to the sea and the ropes stretched). Stepping
 // apart never takes a person more than STEP_UP_M (0.25 m) seaward of the row they keep: the other one steps aside.
@@ -370,6 +422,237 @@ test("two walkers head-on keep to their own side and get past each other", () =>
     }
   }
   assert.equal(passings, 3, "on an open lane they all get past each other");
+});
+
+// #313: two walkers head-on on an empty beach, placed in the middle of the lane band and left to walk; every
+// frame's rows, scales, speeds and draw order are kept for the checks.
+function headOnSwerve(seed) {
+  const { FM, life, dog, env, place } = emptyBeach(seed);
+  FM.beach.UMBRELLA = null; // nothing else on the sand: no pole, and Estelita far off the frame
+  dog.x = -3000;
+  const Z0 = 9.4;
+  const a = place(-6, Z0, 1);
+  const b = place(6, Z0, -1);
+  const frames = [];
+  let abreast = null; // how far each had moved in depth when they came abreast
+  for (let t = 0; t < 14000; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    const ga = FM.space.toGround(a.x, a.y);
+    const gb = FM.space.toGround(b.x, b.y);
+    const order = life.entities.filter((e) => e.kind === "person").sort((p, q) => p.y - q.y).map((e) => e.id);
+    frames.push({ a: { y: a.y, vx: a.vx, Z: ga.Z }, b: { y: b.y, vx: b.vx, Z: gb.Z }, gap: Math.hypot(ga.X - gb.X, ga.Z - gb.Z), order: [order.indexOf(a.id), order.indexOf(b.id)] });
+    if (!abreast && ga.X >= gb.X) abreast = [Math.abs(ga.Z - Z0), Math.abs(gb.Z - Z0)];
+    if (ga.X - gb.X > 2) break;
+  }
+  return { FM, a, b, frames, abreast };
+}
+
+// #313 C1: they swerve to a free lane instead of stopping, and never overlap.
+test("two walkers head-on swerve to a free lane and never stop", () => {
+  for (const seed of [61, 62, 63, 64]) {
+    const { FM, a, b, frames, abreast } = headOnSwerve(seed);
+    const R = 2 * FM.space.FOOTPRINT.person;
+    assert.ok(abreast, `seed ${seed}: they never came abreast`);
+    assert.ok(Math.max(...abreast) > R, `seed ${seed}: depth change by then ${abreast.map((d) => d.toFixed(2)).join(", ")} m`);
+    const slowest = [Math.min(...frames.map((f) => f.a.vx)), Math.min(...frames.map((f) => f.b.vx))];
+    assert.ok(slowest[0] >= a.speed / 2, `seed ${seed}: dir 1 slowed to ${(slowest[0] / a.speed).toFixed(2)} of its pace`);
+    assert.ok(slowest[1] >= b.speed / 2, `seed ${seed}: dir -1 slowed to ${(slowest[1] / b.speed).toFixed(2)} of its pace`);
+    const closest = Math.min(...frames.map((f) => f.gap));
+    assert.ok(closest >= R, `seed ${seed}: ${closest.toFixed(2)} m apart at the closest`);
+  }
+});
+
+// #313 C2: the same swerve, frame by frame: the row, the scale and the draw order follow one smooth path.
+test("a swerve changes depth, scale and draw order smoothly, never in a jump", () => {
+  for (const seed of [61, 62, 63, 64]) {
+    const { FM, frames, abreast } = headOnSwerve(seed);
+    assert.ok(abreast && Math.max(...abreast) > 2 * FM.space.FOOTPRINT.person, `seed ${seed}: no swerve to check`);
+    let worstY = 0;
+    let worstScale = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const [f0, f1] = [frames[i - 1], frames[i]];
+      for (const k of ["a", "b"]) {
+        worstY = Math.max(worstY, Math.abs(f1[k].y - f0[k].y));
+        const s0 = FM.estelita.scaleAt(f0[k].y);
+        worstScale = Math.max(worstScale, Math.abs(FM.estelita.scaleAt(f1[k].y) - s0) / s0);
+      }
+      // The order swaps only on the frame their rows cross.
+      const swapped = f1.order[0] !== f0.order[0];
+      const crossed = Math.sign(f1.a.y - f1.b.y) !== Math.sign(f0.a.y - f0.b.y);
+      assert.equal(swapped, crossed, `seed ${seed} frame ${i}: draw order swapped ${swapped}, rows crossed ${crossed}`);
+    }
+    assert.ok(worstY < 1.5, `seed ${seed}: a row moved ${worstY.toFixed(2)} px in one frame`);
+    assert.ok(worstScale < 0.01, `seed ${seed}: a scale changed ${(worstScale * 100).toFixed(2)} % in one frame`);
+  }
+});
+
+// #313: an empty beach with nothing on the sand but people placed by hand; sit(X, Z) seats one there for good.
+function bareBeach(seed, waves) {
+  const beach = emptyBeach(seed);
+  beach.FM.beach.UMBRELLA = null;
+  beach.dog.x = -3000;
+  beach.env.waves = waves;
+  beach.sit = (X, Z) => Object.assign(beach.place(X, Z, 1), { sitUntil: Infinity, sit: 1, vx: 0, sitAt: null });
+  return beach;
+}
+
+// Walks p for ms; returns whether it came to a stop held by someone (under 5 % of its pace: giveWay's HELD, which
+// holdOn counts as standing still), and the deepest overlap with anyone.
+function walkInto(beach, p, ms) {
+  const { FM, life, dog, env } = beach;
+  let stopped = false;
+  let overlap = -Infinity;
+  const rows = [];
+  for (let t = 0; t < ms && p.dir === p.startDir; t += FRAME) {
+    life.update(1 / 30, t, env, dog);
+    if (p.vx < p.speed * 0.05 && p.heldBy) stopped = true;
+    const g = FM.space.toGround(p.x, p.y);
+    rows.push(p.y);
+    for (const o of life.obstacles()) {
+      if (o.id === p.id) continue;
+      const q = FM.space.toGround(o.x, o.y);
+      overlap = Math.max(overlap, FM.space.FOOTPRINT.person + o.r - Math.hypot(g.X - q.X, g.Z - q.Z));
+    }
+  }
+  return { stopped, overlap, rows };
+}
+
+// #313 C3: someone in the way and both lanes beside them taken: the walker stops short of them, as before.
+test("with both lanes beside the way blocked, the walker stops short of them", () => {
+  for (const seed of [71, 72, 73]) {
+    const beach = bareBeach(seed, 0); // calm sea: a lane band wide enough for both lanes beside the one ahead
+    const { FM, place, sit } = beach;
+    const Z0 = 10;
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+    sit(0, Z0);
+    sit(0, Z0 - need - 0.05); // on the nearer lane beside them
+    sit(0, Z0 + need + 0.05); // and on the farther one
+    const p = place(-5, Z0, 1);
+    p.startDir = 1;
+    const { stopped, overlap } = walkInto(beach, p, 12000);
+    assert.ok(stopped, `seed ${seed}: the walker never stopped (vx ${p.vx.toFixed(2)}, heldBy ${p.heldBy})`);
+    assert.ok(FM.space.toGround(p.x, p.y).X < -need + 0.05, `seed ${seed}: it stopped at ${FM.space.toGround(p.x, p.y).X.toFixed(2)} m, not short of them`);
+    assert.ok(overlap <= 0, `seed ${seed}: ${overlap.toFixed(2)} m into someone`);
+  }
+});
+
+// #313 C4: the only free side is in the swash, or below the lane band (out of the beach): it is never used, and the
+// walker stops instead.
+test("a walker never swerves into the swash or out of the beach: it stops instead", () => {
+  const cases = [
+    { edge: "sea", Z0: 10, blocked: -1 }, // near the dry line: the camera side is taken, the free one is the sea's
+    { edge: "camera", Z0: 8.9, blocked: 1 }, // near LANE_BOTTOM: the sea side is taken, the free one is the camera's
+  ];
+  for (const { edge, Z0, blocked } of cases) {
+    for (const seed of [81, 82]) {
+      const beach = bareBeach(seed, 0.5);
+      const { FM, env, place, sit } = beach;
+      const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+      sit(0, Z0);
+      sit(0, Z0 + blocked * (need + 0.05));
+      const p = place(-5, Z0, 1);
+      p.startDir = 1;
+      const free = FM.space.fromGround(0, Z0 - blocked * (need + 0.05))[1];
+      const dry = FM.beach.SHORE + 10 + 46 * env.waves + 8; // dryLine(env)
+      assert.ok(edge === "sea" ? free < dry : free > FM.life.LANE_BOTTOM, `${edge}: the free lane is not outside the band (row ${free.toFixed(0)})`);
+      const { stopped, overlap, rows } = walkInto(beach, p, 12000);
+      assert.ok(Math.min(...rows) >= dry, `${edge} seed ${seed}: took row ${Math.min(...rows).toFixed(1)}, past the dry line ${dry}`);
+      assert.ok(Math.max(...rows) <= FM.life.LANE_BOTTOM, `${edge} seed ${seed}: took row ${Math.max(...rows).toFixed(1)}, below LANE_BOTTOM`);
+      assert.ok(stopped, `${edge} seed ${seed}: the walker never stopped (vx ${p.vx.toFixed(2)}, heldBy ${p.heldBy})`);
+      assert.ok(overlap <= 0, `${edge} seed ${seed}: ${overlap.toFixed(2)} m into someone`);
+    }
+  }
+});
+
+// A person walking a dog, placed by hand: the person at (X, Z) going dir, the dog at (dogX, dogZ), on the ground.
+function placeLeash(beach, X, Z, dir, dogX, dogZ) {
+  const { FM, life, dog, env } = beach;
+  FM.life.trigger("leash");
+  life.update(1 / 30, 0, env, dog);
+  const p = life.entities.filter((e) => e.kind === "person").pop();
+  const d = life.entities.find((e) => e.kind === "dog" && e.owner === p);
+  const heading = dir === 1 ? 0 : Math.PI;
+  const [x, y] = FM.space.fromGround(X, Z);
+  Object.assign(p, { x, y, lane: y, dir, heading, vx: p.speed, avoidY: undefined });
+  const [dx, dy] = FM.space.fromGround(dogX, dogZ);
+  Object.assign(d, { x: dx, y: dy, lane: dy, dir, heading, vx: 0, avoidY: undefined });
+  return { p, d };
+}
+
+// The merge of #313 with #315 (seed 12 of the overlap run): a person walking a dog that was stopped short of a
+// jam walked on into their own dog and pushed it into whoever held it. Their own dog, held, holds them too.
+test("a person waits behind their own dog while it is held, never walks into it", () => {
+  for (const seed of [91, 92, 93]) {
+    const beach = bareBeach(seed, 0);
+    const { FM, life, dog, env, sit } = beach;
+    const Z0 = 10;
+    const need = FM.space.FOOTPRINT.person + FM.space.FOOTPRINT.personSitting + 0.2;
+    sit(0, Z0); // whoever holds the dog, with both lanes beside them taken
+    sit(0, Z0 - need - 0.05);
+    sit(0, Z0 + need + 0.05);
+    const { p, d } = placeLeash(beach, -2.4, Z0, 1, -0.75, Z0);
+    let worst = -Infinity;
+    for (let t = 0; t < 4000; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      const a = FM.space.toGround(p.x, p.y);
+      const b = FM.space.toGround(d.x, d.y);
+      worst = Math.max(worst, FM.space.FOOTPRINT.person + d.breed.withers * 0.7 - Math.hypot(a.X - b.X, a.Z - b.Z));
+    }
+    assert.ok(d.heldBy, `seed ${seed}: the dog is not held (the test's premise)`);
+    assert.ok(worst <= 0, `seed ${seed}: the person walked ${worst.toFixed(2)} m into their dog`);
+    assert.ok(p.vx < p.speed * 0.05, `seed ${seed}: still walking (vx ${p.vx.toFixed(1)})`);
+  }
+});
+
+// The merge of #313 with #317 (seed 12 of the overlap run): two people walking dogs head-on, each dog past the other
+// person on the far side, so the ropes cross. Level with each other (just past), each still held the other: both
+// stood still, each leash pulling its owner into the other, 0.18 m deep. Level or past, they walk on.
+test("two people whose leashes cross head-on walk on past each other, never pressed together", () => {
+  for (const seed of [97, 98, 99]) {
+    const beach = bareBeach(seed, 0);
+    const { FM, life, dog, env } = beach;
+    const Z0 = 10;
+    const a = placeLeash(beach, 0.01, Z0 + 0.25, 1, 1.3, Z0 - 0.9);
+    const b = placeLeash(beach, -0.01, Z0 - 0.25, -1, -1.3, Z0 + 0.9);
+    const R = 2 * FM.space.FOOTPRINT.person;
+    let worst = -Infinity;
+    let held = 0;
+    for (let t = 0; t < 4000; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      const ga = FM.space.toGround(a.p.x, a.p.y);
+      const gb = FM.space.toGround(b.p.x, b.p.y);
+      worst = Math.max(worst, R - Math.hypot(ga.X - gb.X, ga.Z - gb.Z));
+      if (a.p.heldBy || b.p.heldBy) held++;
+    }
+    assert.equal(held, 0, `seed ${seed}: held ${held} frames by the other, already level`);
+    const apart = FM.space.toGround(a.p.x, a.p.y).X - FM.space.toGround(b.p.x, b.p.y).X;
+    assert.ok(apart > 4, `seed ${seed}: only ${apart.toFixed(2)} m past each other`);
+    assert.ok(worst < 0.1, `seed ${seed}: pressed ${worst.toFixed(2)} m into each other`);
+  }
+});
+
+// The merge of #313 with #315 (seed 2 of the jam run): a dog on the leash held by the umbrella's pole went round
+// it on the side away from its person, the rope wrapped round the pole and both stood still for a minute.
+test("a dog on the leash goes round the umbrella's pole on its person's side", () => {
+  for (const side of [1, -1]) {
+    const beach = emptyBeach(95);
+    beach.dog.x = -3000;
+    const { FM, life, dog, env } = beach;
+    FM.beach.UMBRELLA = [1080, 536]; // room for a dog on both sides of the pole, inside the lane band
+    const pole = FM.space.toGround(1080, 536);
+    // The person past the pole on one side, the dog right behind it, a little on the other side.
+    const { p, d } = placeLeash(beach, pole.X + 0.9, pole.Z + side * 0.6, 1, pole.X - 0.55, pole.Z - side * 0.05);
+    let past = false;
+    let t = 0;
+    for (; t < 200; t += FRAME) life.update(1 / 30, t, env, dog);
+    const aim = FM.space.toGround(d.x, d.avoidY ?? d.y).Z;
+    assert.ok((aim - pole.Z) * side > 0, `side ${side}: the dog heads for the other side (${(aim - pole.Z).toFixed(2)} m)`);
+    for (; t < 8000 && !past; t += FRAME) {
+      life.update(1 / 30, t, env, dog);
+      past = FM.space.toGround(d.x, d.y).X > pole.X + 0.5;
+    }
+    assert.ok(past, `side ${side}: the dog never got past the pole (person ${p.heldBy}, dog ${d.heldBy})`);
+  }
 });
 
 // Pablo: birds and people near the water went up and down with the waves. Anyone standing stays put on the sand;
