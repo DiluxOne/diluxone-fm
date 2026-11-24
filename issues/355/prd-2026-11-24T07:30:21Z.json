@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 355,
+  "prd_sha256": "cd13da8341cab74dc96fa514c63823544c7f5b2e32ba564e54366331d3bac49e",
+  "prd": "### Problem\n\nThe reproduction way `node` in `.github/review-policy.yml`, which \"Test first\" also uses (#326), downloads Node v24.11.0. The packages in package-lock.json now need `^22.22.2 || ^24.15.0 || >=26.0.0` (npm warns EBADENGINE on every test of the check), so a test can break under that Node and pass in CI and on a developer's machine. On #354 (music quality) \"Test first\" fails with `tests/genres.test.js` \"broken\" at the base and at the head (run 45343756073, job 138278890503), while the same tests pass in CI, which runs Node 22. Every pull request whose tests load one of those packages fails the same way.\n\n### Scope\n\n- The way's `setup` downloads a Node that meets every engine in package-lock.json: v24.22.3, the latest of the 24 line.\n\n### Out of scope\n\n- CI's Node version (.github/workflows/ci.yml).\n- The tests themselves.\n\n### Acceptance criteria\n\n- C1: Given the way's setup, when it runs, then `npm ci` prints no EBADENGINE warning.\n- C2: Given #354's tests, when \"Test first\" runs after this change merges and #354 is brought in step, then `tests/genres.test.js` is not reported broken at the head.\n- C3: Given the file after the change, when it is read, then only the Node version in the way's setup (the download URL and the folder it moves) changed.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-24T07:30:21Z",
+  "policy": "DiluxOne/.github@7fde4533f38b"
+}
