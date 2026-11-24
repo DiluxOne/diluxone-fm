@@ -193,21 +193,22 @@
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
       // Keyboard stabs (cumbia, cuarteto): a layered chord, a square body and a sawtooth bite that dies first, gone
-      // within a sixteenth or two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf. Plain synths:
-      // FM voices on the comp's busy grid (an FMSynth bank, an FM oscillator) froze a slow page.
+      // within a sixteenth or two, under a 3.2 kHz low-pass so the bite stays below the radio's shelf. A fixed bank
+      // of plain mono synths, two chords of three per layer, built once: FM voices on the comp's busy grid froze a
+      // slow page, and a PolySynth's voices come and go, each new connection walking the whole graph.
       keyStabs: () => {
         const filter = filtered("lowpass", 3200, 0.7, "comp");
-        const layer = (options) => {
-          const p = track(new Tone.PolySynth(Tone.Synth, options));
-          p.maxPolyphony = 6;
-          return p.connect(filter);
-        };
-        const body = layer({ oscillator: { type: "square" }, envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.08 }, volume: -25 });
-        const bite = layer({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 }, volume: -27 });
+        const bank = (options) => Array.from({ length: 6 }, () => track(new Tone.Synth(options)).connect(filter));
+        const body = bank({ oscillator: { type: "square" }, envelope: { attack: 0.003, decay: 0.16, sustain: 0, release: 0.08 }, volume: -25 });
+        const bite = bank({ oscillator: { type: "sawtooth" }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.04 }, volume: -27 });
+        let i = 0;
         return {
           triggerAttackRelease(notes, d, t, v) {
-            body.triggerAttackRelease(notes, d, t, v);
-            bite.triggerAttackRelease(notes, d, t, v);
+            for (const f of [].concat(notes)) {
+              body[i % body.length].triggerAttackRelease(f, d, t, v);
+              bite[i % bite.length].triggerAttackRelease(f, d, t, v);
+              i++;
+            }
           },
         };
       },

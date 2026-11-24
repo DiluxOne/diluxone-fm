@@ -360,11 +360,13 @@ test("the accordion, the keyboard stabs and the second voice reach the master th
   const reedLow = of("Filter").find((f) => f.options.type === "lowpass" && f.options.frequency <= 3200 && reaches(f, leadBus) && lead.some((n) => reaches(n, f)));
   const bellows = of("Gain").find((g) => reaches(g, leadBus) && of("LFO").some((l) => l.connected.includes(g.params.gain)));
   assert.ok(formant && reedLow && bellows && reaches(reedLow, bellows), "formants, low-pass and the bellows");
-  // The keyboard stabs: a short FM chord.
+  // The keyboard stabs: a short layered chord (a square body and a sawtooth bite) on a fixed bank of mono synths,
+  // built once: no FM voice and no polyphonic layer on the comp's busy grid.
   const comp = sources(compBus);
-  const stabs = comp.filter((n) => n.type === "FMSynth");
-  assert.ok(stabs.length >= 1 && stabs.length <= 6, `the keyboard stabs played (${stabs.length} voices)`);
-  for (const stab of stabs) assert.ok(stab.options.envelope.sustain === 0 && stab.options.envelope.decay <= 0.3, "short");
+  assert.ok(comp.length >= 2 && comp.length <= 12 && comp.every((n) => n.type === "Synth"), `the keyboard stabs played (${comp.map((n) => n.type)})`);
+  assert.ok(comp.some((n) => n.options.oscillator.type === "square") && comp.some((n) => n.options.oscillator.type === "sawtooth"), "a body and a bite");
+  for (const stab of comp) assert.ok(stab.options.envelope.sustain === 0 && stab.options.envelope.decay <= 0.3, "short");
+  assert.equal(of("PolySynth").filter((n) => reaches(n, compBus)).length, 0, "no polyphonic layer");
   for (const node of [...lead, ...comp]) assert.ok(reaches(node, shelf) && reaches(node, air), `${node.type} goes through the tone shaping`);
 });
 
