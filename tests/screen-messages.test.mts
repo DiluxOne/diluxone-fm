@@ -46,6 +46,20 @@ test("text shape: length limit, no empty text, no line breaks, one text except f
   assert.ok(errors({ texts: [] }).length);
 });
 
+test("C2: a custom text is limited to what the strip shows in two lines, and that length is accepted", async () => {
+  const { strip } = (await import("./helpers/strip-layout.js")).default;
+  const { twoLines } = strip();
+  // One line holds about 64 characters of ordinary text; a wrap at a word boundary loses up to a word (12).
+  assert.ok(SCREEN_LIMITS.textMax > 90, "longer than the old single-line limit");
+  assert.ok(SCREEN_LIMITS.textMax <= twoLines - 12, `${SCREEN_LIMITS.textMax} fits two lines of ${twoLines / 2}`);
+  assert.ok(SCREEN_LIMITS.textMax >= twoLines - 24, "not far below what two lines hold");
+  assert.equal(SCREEN_LIMITS.textMax % 10, 0, "a round number");
+  const errors = (text: string) => validateScreenMessages(withItem(custom({ texts: [text] })));
+  const sentence = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche, che";
+  assert.deepEqual(errors(sentence.padEnd(SCREEN_LIMITS.textMax, ".").slice(0, SCREEN_LIMITS.textMax)), []);
+  assert.ok(errors("a".repeat(SCREEN_LIMITS.textMax + 1)).some((e) => new RegExp(`at most ${SCREEN_LIMITS.textMax}`).test(e)));
+});
+
 test("timing: how often and how long, in whole seconds within range", () => {
   const errors = (over: Partial<ScreenMessage>) => validateScreenMessages(withItem(custom(over)));
   assert.deepEqual(errors({ everySec: 10, showSec: 3 }), []);

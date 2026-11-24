@@ -12,7 +12,8 @@
     tips: "Un consejo por vez, rotando; uno por línea.",
     nap: "Sale solo cuando Claude está apagado y la radio sigue sola.",
   };
-  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
+  // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
+  const LIMITS = { textMax: 110, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
 
   let app = null;
@@ -99,7 +100,7 @@
       note();
     });
     const field = el("div", "field");
-    field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno)` : `Texto (hasta ${LIMITS.textMax} caracteres)` }), text);
+    field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
     const row = el("div", "form-row");
     row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
     c.append(field, row);
