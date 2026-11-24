@@ -15,6 +15,9 @@ import { validateSceneReport } from "../controller/scene-report.ts";
 import { EVENT_TYPES } from "../controller/security.ts";
 import { useSecurityLog } from "../controller/store/events.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
+import { createRequire } from "node:module";
+
+const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
 
 const kiosk = { id: "k1", embed: "standalone" } as const;
 const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -22.5, playing: true, ...over });
@@ -194,4 +197,29 @@ test("in production the controller hears the kiosk, records its recoveries and r
     useSecurityLog(null);
     controller.close();
   }
+});
+
+test("the page's ladder failing again and again still reaches the browser restart within about 90 s", () => {
+  // The real page (scene/main.js) with a watchdog that restarts the engine every 30 s and never brings the sound
+  // back: each rescue fades a track in over a silent bus, and that must not read as music to the controller.
+  const s = mainSandbox();
+  s.link.onConnection(true);
+  s.link.onMessage({ type: "hello", mode: "production" });
+  s.music.running = true;
+  s.music.level = -Infinity;
+  s.link.reported.length = 0;
+  let restarts = 0;
+  const health = createMusicHealth({ now: () => s.time.now, record: () => {}, requestBrowserRestart: () => restarts++, connected: () => true });
+  const start = s.time.now;
+  let fed = 0;
+  for (let t = 0; t < 120_000 && restarts === 0; t += 250) {
+    s.watchdog.silent = t % 30_000 === 0 ? "restart" : null;
+    s.advance(250);
+    for (const r of s.link.reported.slice(fed)) if (r.type === "music_state") health.report(validateSceneReport(JSON.parse(JSON.stringify(r))) as any);
+    fed = s.link.reported.length;
+    if (t % 5000 === 0) health.check();
+  }
+  assert.ok(s.named("music.restart").length >= 3, "the page kept restarting its engine");
+  assert.equal(restarts, 1, "the controller asked for the browser restart");
+  assert.ok(s.time.now - start <= SILENT_RESTART_MS + 10_000, `asked within about 90 s, not ${s.time.now - start} ms`);
 });

@@ -57,7 +57,6 @@
   let recovery = null; // the last step the watchdog took: { stage, at }, for the controller
   const reloadedAt = Number(reloadStamp());
   if (reloadStamp() !== null && Number.isFinite(reloadedAt) && Date.now() - reloadedAt < FM.director.RELOAD_EVERY_MS) recovery = { stage: "reload", at: reloadedAt };
-  let fadeUntil = 0; // a new track comes in from silence until then: that is not a silence
 
   function fit() {
     const s = Math.min(innerWidth / beach.W, innerHeight / beach.H);
@@ -157,7 +156,6 @@
   function holdForFadeIn() {
     const ms = 3 * (240 / state.target.bpm) * 1000;
     watchdog.hold(Date.now(), ms);
-    fadeUntil = Date.now() + ms;
   }
 
   // What started the track, for the dev center's feed.
@@ -395,7 +393,8 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states and times. `playing`: above silence, or a new track still fading in.
+  // levels, states and times. `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
+  // watchdog: every rescue re-arms it, so reporting it would hide a ladder that keeps failing from the controller.
   function reportMusic() {
     const db = music.level();
     link.report({
@@ -404,7 +403,7 @@
       running: music.running(),
       transport: music.transportState(),
       db: FM.activity.roundDb(db),
-      playing: db > FM.director.SILENT_DB || Date.now() < fadeUntil,
+      playing: db > FM.director.SILENT_DB,
       ...(recovery && { recovery }),
     });
   }

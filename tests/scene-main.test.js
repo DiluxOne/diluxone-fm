@@ -618,9 +618,9 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.advance(5000);
   assert.equal(s.link.reported.at(-1).playing, true);
   assert.equal(s.link.reported.at(-1).db, -20);
-  // A track fading in is not a silence.
+  // `playing` is the meter alone: a track fading in over a silent bus is reported silent (the hold is the page's).
   s.music.level = -Infinity;
   s.link.onMessage({ type: "track_sheet", number: 13, sheet: SHEET });
   s.advance(5000);
-  assert.equal(s.link.reported.at(-1).playing, true);
+  assert.equal(s.link.reported.at(-1).playing, false);
 });
