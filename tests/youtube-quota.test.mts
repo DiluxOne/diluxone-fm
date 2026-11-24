@@ -119,6 +119,7 @@ test("C1: a stream whose spend would eat the reply reserve gives way to paced li
   chat.start((m) => got.push(m));
   await settle(() => chat.status().transport === "list" && chat.status().state === "live");
   assert.equal(chat.status().transport, "list");
+  await settle(() => fake.stats().streams === 0); // the cancel reaches the server
   assert.equal(fake.stats().streams, 0);
 });
 
@@ -181,4 +182,67 @@ test("C2: a count saved on another Pacific day starts over; an ended chat drops 
   assert.equal(cached.liveChatId, undefined);
   assert.equal(cached.quota.day, pacificDay(now));
   assert.ok(cached.quota.used >= COSTS.stream + COSTS.streamResponse);
+});
+
+// A clock that runs with real time from `start`.
+function clockFrom(start: string) {
+  const began = Date.now();
+  return () => Date.parse(start) + Date.now() - began;
+}
+
+test("C3: at midnight in Los Angeles the counter resets, the quotaExceeded back-off ends and the chat resumes", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
+  // Two seconds before midnight in Los Angeles (PDT, UTC−7) on 2026-10-24.
+  const now = clockFrom("2026-10-25T06:59:58.000Z");
+  const got: ChatMessage[] = [];
+  const chat = chatFor(fake, { now, resetMarginMs: 0 });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start((m) => got.push(m));
+  await until(() => chat.status().state === "live");
+  fake.fail("quota", 1, "stream-open");
+  fake.dropStreams();
+  await until(() => chat.status().state === "quota-exhausted");
+  const exhausted = chat.status();
+  assert.equal(exhausted.quota.day, "2026-10-24");
+  assert.ok(exhausted.quota.used > 0);
+  assert.equal(exhausted.quota.exhaustedUntil, Date.parse("2026-10-25T07:00:00.000Z"));
+  assert.equal(exhausted.quota.resetAt, Date.parse("2026-10-25T07:00:00.000Z"));
+
+  // Midnight passes: nobody touches anything.
+  await settle(() => chat.status().state === "live", 5000);
+  const resumed = chat.status();
+  assert.equal(resumed.state, "live");
+  assert.equal(resumed.quota.day, "2026-10-25");
+  assert.equal(resumed.quota.used, COSTS.stream + COSTS.streamResponse, "the new day counts only its own calls");
+  assert.equal(resumed.quota.exhaustedUntil, null);
+  fake.inject("@a", "volvió el chat");
+  await settle(() => got.length === 1);
+  assert.deepEqual(got.map((m) => m.text), ["volvió el chat"]);
+});
+
+test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
+  const cacheFile = tempCache(t);
+  const now = clockFrom("2026-10-25T06:59:59.000Z");
+  const midnight = Date.parse("2026-10-25T07:00:00.000Z");
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(now()).toISOString(), quota: { day: "2026-10-24", used: 10_000, replies: 12, exhaustedUntil: midnight } }));
+  const chat = chatFor(fake, { now, cacheFile, resetMarginMs: 0 });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start(() => {});
+  assert.equal(chat.status().state, "quota-exhausted");
+  assert.equal(chat.status().quota.used, 10_000);
+  assert.equal(chat.status().nextPollAt, midnight);
+  await new Promise((r) => setTimeout(r, 200));
+  const calls = fake.stats().calls;
+  assert.equal(calls.token + calls.broadcasts + calls.stream + calls.list, 0, "no call while the quota is out");
+  await settle(() => chat.status().state === "live", 5000);
+  assert.equal(chat.status().state, "live");
+  assert.equal(chat.status().quota.day, "2026-10-25");
+  assert.equal(fake.stats().calls.broadcasts, 0, "the saved chat id is reused");
 });
