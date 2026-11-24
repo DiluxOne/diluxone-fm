@@ -4,12 +4,15 @@
 #   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive upload ingest ports secrets)
-# keepalive reads .wslconfig and powercfg.exe and never writes them; upload and ingest push a test pattern to
-# YouTube with YT_TEST_STREAM_KEY, never the live's key, and only while fm-stream is stopped.
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest ports secrets)
+# keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
+# YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
+# that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
+# the live's key, only while fm-stream is stopped and only once bindings passed in the same run.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
-# FM_PROVISION_ROOT points it at another root (tests); every command comes from PATH, but cmd.exe and powercfg.exe
+# FM_PROVISION_ROOT points it at another root, and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
+# (tests, from the environment only, never secrets.env); every command comes from PATH, but cmd.exe and powercfg.exe
 # fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
 # directories WSL appends to PATH.
 set -euo pipefail
@@ -22,6 +25,10 @@ FAILED=0
 HOME_TARGET=0
 WINDIR_MNT="${FM_WINDIR:-/mnt/c/Windows}"
 WINDIR_MNT="${WINDIR_MNT%/}"
+TOKEN_URL="${FM_YOUTUBE_TOKEN_URL:-https://oauth2.googleapis.com/token}"
+API_BASE="${FM_YOUTUBE_API_BASE:-https://www.googleapis.com/youtube/v3}"
+API_BASE="${API_BASE%/}"
+BINDINGS= # "ok" or "failed" once check_bindings ran
 
 ok() {
   echo "ok: $*"
@@ -246,6 +253,149 @@ push() {
   return "$status"
 }
 
+# Form-encodes $1 (RFC 3986's unreserved characters stay), in bash only: no secret on a command line.
+urlencode() {
+  local text="$1" out="" c i
+  local LC_ALL=C
+  for ((i = 0; i < ${#text}; i++)); do
+    c="${text:i:1}"
+    if [[ "$c" == [A-Za-z0-9._~-] ]]; then out+="$c"; else out+="$(printf '%%%02X' "'$c")"; fi
+  done
+  printf '%s' "$out"
+}
+
+# $1 with every secret the bindings check holds masked, for an error line.
+mask_secrets() {
+  local text="$1" value
+  for value in "${MASK[@]}"; do
+    if [[ -n "$value" ]]; then text="${text//"$value"/***}"; fi
+  done
+  printf '%s' "$text"
+}
+
+# One YouTube Data API GET ($1 the path and query): the access token goes to curl in a header on stdin, never in
+# argv. The body on stdout; curl's last error line, masked, in API_ERROR.
+api_get() {
+  local errors body status=0
+  errors="$(mktemp)"
+  body="$(printf 'Authorization: Bearer %s\n' "$ACCESS" | curl -fsS --header @- "$API_BASE/$1" 2>"$errors")" || status=$?
+  API_ERROR="$(mask_secrets "$(tr -d '\r' <"$errors" | grep -v '^$' | tail -n 1 || true)")"
+  rm -f "$errors"
+  [[ "$status" == 0 ]] || return "$status"
+  printf '%s' "$body"
+}
+
+# The test push must never reach a public live (issue #343): with the YouTube credentials, no upcoming or active
+# broadcast may be bound to YT_TEST_STREAM_KEY's stream, and every one that is bound must use YT_STREAM_KEY's. It
+# fails closed: whatever it cannot read is a FAIL, and upload and ingest then push nothing. Keys are only compared,
+# never printed; the output names broadcasts and streams by title and id.
+check_bindings() {
+  BINDINGS=failed
+  local live test_key client_id client_secret refresh name missing=() errors body token_json status=0
+  live="$(secret YT_STREAM_KEY)"
+  test_key="$(secret YT_TEST_STREAM_KEY)"
+  client_id="$(secret YT_CLIENT_ID)"
+  client_secret="$(secret YT_CLIENT_SECRET)"
+  refresh="$(secret YT_REFRESH_TOKEN)"
+  for name in YT_STREAM_KEY YT_TEST_STREAM_KEY YT_CLIENT_ID YT_CLIENT_SECRET YT_REFRESH_TOKEN; do
+    case "$name" in
+      YT_STREAM_KEY) [[ -n "$live" ]] || missing+=("$name") ;;
+      YT_TEST_STREAM_KEY) [[ -n "$test_key" ]] || missing+=("$name") ;;
+      YT_CLIENT_ID) [[ -n "$client_id" ]] || missing+=("$name") ;;
+      YT_CLIENT_SECRET) [[ -n "$client_secret" ]] || missing+=("$name") ;;
+      YT_REFRESH_TOKEN) [[ -n "$refresh" ]] || missing+=("$name") ;;
+    esac
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    printf -v name '%s, ' "${missing[@]}"
+    bad "bindings: ${name%, } empty in secrets.env: the check needs the stream keys and the YouTube credentials (infra/README.md, \"The secrets\")"
+    return
+  fi
+  MASK=("$live" "$test_key" "$client_id" "$client_secret" "$refresh")
+  if [[ "$test_key" == "$live" ]]; then
+    bad "bindings: YT_TEST_STREAM_KEY is the live's YT_STREAM_KEY: use a second key"
+    return
+  fi
+
+  # The access token: the form on stdin, never on a command line.
+  errors="$(mktemp)"
+  token_json="$(printf 'client_id=%s&client_secret=%s&refresh_token=%s&grant_type=refresh_token' \
+    "$(urlencode "$client_id")" "$(urlencode "$client_secret")" "$(urlencode "$refresh")" |
+    curl -fsS --data-binary @- "$TOKEN_URL" 2>"$errors")" || status=$?
+  API_ERROR="$(mask_secrets "$(tr -d '\r' <"$errors" | grep -v '^$' | tail -n 1 || true)")"
+  rm -f "$errors"
+  ACCESS=""
+  if [[ "$status" == 0 ]]; then ACCESS="$(jq -r '.access_token // empty' <<<"$token_json" 2>/dev/null || true)"; fi
+  if [[ -z "$ACCESS" ]]; then
+    bad "bindings: could not get an access token from $TOKEN_URL with YT_CLIENT_ID, YT_CLIENT_SECRET and YT_REFRESH_TOKEN: ${API_ERROR:-no token in the answer}"
+    return
+  fi
+  MASK+=("$ACCESS")
+
+  # The channel's streams: "<id> US <key> US <title>" each, the keys compared here and never printed.
+  local streams id key title test_id="" live_id=""
+  declare -A stream_title=()
+  if ! body="$(api_get "liveStreams?part=id,snippet,cdn&mine=true&maxResults=50")" ||
+    ! streams="$(jq -r "$FIELDS" --argjson paths '[["id"], ["cdn", "ingestionInfo", "streamName"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
+    bad "bindings: could not list the channel's streams: ${API_ERROR:-the answer is not JSON}"
+    return
+  fi
+  while IFS=$'\x1f' read -r id key title; do
+    [[ -n "$id" ]] || continue
+    stream_title["$id"]="$title"
+    if [[ "$key" == "$test_key" ]]; then test_id="$id"; fi
+    if [[ "$key" == "$live" ]]; then live_id="$id"; fi
+  done <<<"$streams"
+  if [[ -z "$test_id" ]]; then
+    bad "bindings: YT_TEST_STREAM_KEY is not one of the channel's streams: the credentials may be another channel's, or the key was deleted in YouTube Studio"
+    return
+  fi
+  if [[ -z "$live_id" ]]; then
+    bad "bindings: YT_STREAM_KEY is not one of the channel's streams: the credentials may be another channel's, or the key was deleted in YouTube Studio"
+    return
+  fi
+
+  # Every upcoming and active broadcast: "<id> US <bound stream id> US <title>" each.
+  local state broadcasts bound wrong=0 on_live=0
+  for state in upcoming active; do
+    if ! body="$(api_get "liveBroadcasts?part=id,snippet,contentDetails&broadcastStatus=$state&maxResults=50")" ||
+      ! broadcasts="$(jq -r "$FIELDS" --argjson paths '[["id"], ["contentDetails", "boundStreamId"], ["snippet", "title"]]' <<<"$body" 2>/dev/null)"; then
+      bad "bindings: could not list the channel's $state broadcasts: ${API_ERROR:-the answer is not JSON}"
+      return
+    fi
+    while IFS=$'\x1f' read -r id bound title; do
+      [[ -n "$id" && -n "$bound" ]] || continue
+      if [[ "$bound" == "$test_id" ]]; then
+        bad "bindings: broadcast \"$title\" ($id) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing"
+        wrong=$((wrong + 1))
+      elif [[ "$bound" != "$live_id" ]]; then
+        bad "bindings: the radio's broadcast \"$title\" ($id) is bound to stream \"${stream_title[$bound]:-$bound}\", not YT_STREAM_KEY's"
+        wrong=$((wrong + 1))
+      else
+        on_live=$((on_live + 1))
+      fi
+    done <<<"$broadcasts"
+  done
+  if [[ "$wrong" != 0 ]]; then return 0; fi
+  BINDINGS=ok
+  if [[ "$on_live" == 0 ]]; then
+    ok "bindings: no broadcast bound yet; none to the test key's"
+  else
+    ok "bindings: $on_live broadcast(s) bound to YT_STREAM_KEY's stream, none to the test key's"
+  fi
+}
+
+# One line per item of an API list: the values at $paths, joined by the unit separator (US, never whitespace, so an
+# empty field stays a field for read), each with its control characters made spaces.
+# shellcheck disable=SC2016 # jq's own variables, not the shell's
+FIELDS='.items[]? as $item | [$paths[] as $path | ($item | getpath($path) // "" | tostring | gsub("[[:cntrl:]]"; " "))] | join("\u001f")'
+
+# Whether the bindings passed in this run; it runs the check first when it has not run yet.
+bindings_passed() {
+  [[ -n "$BINDINGS" ]] || check_bindings
+  [[ "$BINDINGS" == ok ]]
+}
+
 # ffmpeg reaches YouTube's ingest and pushes 10 s at the output's bitrate.
 check_ingest() {
   local blocked
@@ -253,6 +403,8 @@ check_ingest() {
   blocked="$(push_blocked)"
   if [[ -n "$blocked" ]]; then
     bad "ingest: $blocked"
+  elif ! bindings_passed; then
+    bad "ingest: skipped: bindings failed"
   elif push 10 3000; then
     ok "ingest: ffmpeg pushed 10 s at 3128 kbps to $INGEST/***"
   else
@@ -268,6 +420,10 @@ check_upload() {
   blocked="$(push_blocked)"
   if [[ -n "$blocked" ]]; then
     bad "upload: $blocked"
+    return
+  fi
+  if ! bindings_passed; then
+    bad "upload: skipped: bindings failed"
     return
   fi
   if ! push 20 4572; then
@@ -310,7 +466,7 @@ if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive upload ingest ports secrets); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest ports secrets); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
@@ -320,11 +476,12 @@ for check in "${checks[@]}"; do
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
+    bindings) check_bindings ;;
     upload) check_upload ;;
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

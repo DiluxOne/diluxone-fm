@@ -5,8 +5,8 @@
 #   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
 # Or on the home target, WSL2 Ubuntu with systemd (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash infra/provision.sh --home [ref]
-# --home only checks first that systemd is PID 1 and skips the AppArmor profile (WSL2's kernel has no AppArmor);
-# everything else is the VM's, call for call.
+# --home checks first that systemd is PID 1, skips the AppArmor profile (WSL2's kernel has no AppArmor) and picks the
+# X display (/etc/diluxone/display.env: another app may already hold :99); everything else is the VM's, call for call.
 # Idempotent: a second run changes nothing and ends with "changed: 0". It never installs Claude Code: production
 # runs the api engine (docs/security/audit-2026-10.md, F-16).
 # The repository is private: git gets FM_REPO_TOKEN (a fine-grained, read-only token) from secrets.env through a
@@ -29,6 +29,7 @@ main() {
   BROWSERS=/opt/diluxone/browsers
   DATA=/var/lib/diluxone
   SECRETS=/etc/diluxone/secrets.env
+  DISPLAY_ENV=/etc/diluxone/display.env
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
@@ -49,6 +50,7 @@ main() {
   secrets
   repo
   chromium
+  if [[ "$HOME_TARGET" == 1 ]]; then display; fi
   units
   echo "changed: $CHANGED"
 }
@@ -293,6 +295,62 @@ chromium() {
   fi
 }
 
+# Who holds X display :$1: nothing (free), "ours" (fm-xvfb's main process), or "<pid> <comm>" (another process; pid
+# and comm are "?" when only the socket is there). A lock file counts only while its pid is alive.
+display_holder() {
+  local n="$1" pid="" comm
+  if [[ -f "$R/tmp/.X$n-lock" ]]; then
+    pid="$(tr -dc '0-9' <"$R/tmp/.X$n-lock" | head -c 10)"
+    [[ -n "$pid" && -d "$R/proc/$pid" ]] || pid=""
+  fi
+  if [[ -n "$pid" ]]; then
+    if [[ "$pid" == "$(systemctl show -p MainPID --value fm-xvfb 2>/dev/null || true)" ]]; then
+      echo ours
+      return
+    fi
+    comm="$(tr -dc 'A-Za-z0-9._+-' <"$R/proc/$pid/comm" 2>/dev/null || true)"
+    echo "$pid ${comm:-?}"
+  elif [[ -e "$R/tmp/.X11-unix/X$n" ]]; then
+    echo "? ?"
+  fi
+}
+
+# "<comm> (pid <pid>)" from display_holder's answer.
+holder_name() {
+  local pid="${1%% *}" comm="${1#* }"
+  echo "$comm (pid $pid)"
+}
+
+# The home target's X display, in display.env (read by fm-xvfb, fm-browser and fm-stream, :99 when it is missing):
+# the one it names while that one is free or the radio's own, else the first free from :99 up to :199.
+display() {
+  local current n holder first
+  current="$(sed -n 's/^DISPLAY=:\([0-9][0-9]*\)$/\1/p' "$R$DISPLAY_ENV" 2>/dev/null | tail -n 1 || true)"
+  if [[ -n "$current" ]]; then
+    holder="$(display_holder "$current")"
+    if [[ -z "$holder" || "$holder" == ours ]]; then
+      write_display "$current"
+      return
+    fi
+  fi
+  first="$(display_holder 99)"
+  for ((n = 99; n <= 199; n++)); do
+    holder="$(display_holder "$n")"
+    if [[ -z "$holder" || "$holder" == ours ]]; then
+      [[ "$n" == 99 ]] || echo "display: :99 is held by $(holder_name "$first"), the radio uses :$n"
+      write_display "$n"
+      return
+    fi
+  done
+  fail "no free display from :99 to :199, and :99 is held by $(holder_name "$first"): stop it, or free a display, then run this again"
+}
+
+write_display() {
+  [[ "$1" =~ ^[0-9]+$ ]] || fail "not a display number: $1"
+  install_text "DISPLAY=:$1" "$DISPLAY_ENV" 644 root:root
+  echo "display: :$1"
+}
+
 # The deployed state: the commit and each installed unit's checksum, one "<name> <value>" line each. It is written
 # only after systemd reloaded and every service runs it, so a run that fails in between leaves the old one and the
 # next run reloads and restarts again.
@@ -302,6 +360,10 @@ deployed_state() {
   for unit in "${UNITS[@]}"; do
     printf '%s %s\n' "$unit" "$(sha256sum <"$R/etc/systemd/system/$unit.service" | cut -d' ' -f1)"
   done
+  # Only where display.env exists (the home target): the VM's state stays as it was.
+  if [[ -f "$R$DISPLAY_ENV" ]]; then
+    printf 'display %s\n' "$(sha256sum <"$R$DISPLAY_ENV" | cut -d' ' -f1)"
+  fi
 }
 
 # The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
@@ -315,6 +377,10 @@ units() {
   before="$(cat "$R$DEPLOYED" 2>/dev/null || true)"
   local commit_moved=0 reload=0 moved=()
   [[ "$(grep '^commit ' <<<"$before" || true)" == "commit $WANT" ]] || commit_moved=1
+  # A new display restarts the three units that use it.
+  if [[ "$(grep '^display ' <<<"$before" || true)" != "$(grep '^display ' <<<"$now" || true)" ]]; then
+    moved+=(fm-xvfb fm-browser fm-stream)
+  fi
   for unit in "${UNITS[@]}"; do
     if [[ "$(grep "^$unit " <<<"$before" || true)" != "$(grep "^$unit " <<<"$now")" ]]; then
       moved+=("$unit")

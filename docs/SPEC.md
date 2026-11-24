@@ -153,7 +153,7 @@ Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per tr
 
 ### 4.3 Streamer (`infra/`)
 
-- `Xvfb :99 -screen 0 1280x720x24`
+- `Xvfb :99 -screen 0 1280x720x24`. The display is `:99` unless `/etc/diluxone/display.env` names another (`provision.sh --home` writes it when another app holds `:99`); `fm-xvfb`, `fm-browser` and `fm-stream` read it and `stream.sh` grabs `$DISPLAY`.
 - PulseAudio with a null sink `fm`, used as Chromium's default output.
 - Chromium (Playwright's, at the repo's `@playwright/test` version, with an AppArmor profile for its sandbox): `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, pointing at `http://127.0.0.1:8080`. Not the snap, which misbehaves under systemd.
 - ffmpeg:
