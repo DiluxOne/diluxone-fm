@@ -27,7 +27,7 @@ async function openScene(page: Page) {
   await page.evaluate(() => document.fonts.ready);
 }
 
-type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: number; ellipsis: string; lineHeight: number; left: number; right: number; top: number; bottom: number; font: boolean };
+type Shown = { scrollW: number; clientW: number; scrollH: number; clientH: number; ellipsis: string; lineHeight: number; left: number; right: number; top: number; bottom: number; textRight: number; font: boolean };
 
 async function show(page: Page, text: string, kind: string): Promise<Shown> {
   return page.evaluate(
@@ -45,6 +45,7 @@ async function show(page: Page, text: string, kind: string): Promise<Shown> {
         scrollW: t.scrollWidth, clientW: t.clientWidth, scrollH: t.scrollHeight, clientH: t.clientHeight,
         ellipsis: css.textOverflow, lineHeight: parseFloat(getComputedStyle(strip).lineHeight),
         left: box.left - stage.left, right: box.right - stage.left, top: box.top - stage.top, bottom: box.bottom - stage.top,
+        textRight: Math.max(t.getBoundingClientRect().right, t.getBoundingClientRect().left + t.scrollWidth) - stage.left,
         font: document.fonts.check(`600 20px Figtree`),
       };
     },
@@ -79,5 +80,25 @@ test("C2: a custom message at the form's maximum length shows whole, in at most 
     expect(text.length).toBe(max);
     // A message from the control center rotates as a tip, and the nap note's weight is the heavier one: try both.
     for (const kind of ["tip", "nap"]) wholeIn(await show(page, text, kind), text, 2);
+  }
+});
+
+test("C3: whatever it shows, the strip stays in the bottom-left corner, within the left two thirds", async ({ page }) => {
+  await openScene(page);
+  const max = stripMessages.LIMITS.textMax;
+  const texts = [
+    ...stripMessages.defaults().flatMap((m: { texts: string[] }) => m.texts),
+    "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar".padEnd(max, ".").slice(0, max),
+    // One long word: it must wrap inside the box, never push it past the corner.
+    "Saludos".padEnd(max, "o"),
+  ];
+  for (const text of texts) {
+    const shown = await show(page, text, "tip");
+    expect(shown.scrollW, `${text}: not cut sideways`).toBeLessThanOrEqual(shown.clientW);
+    expect(shown.left, `${text}: left`).toBeGreaterThanOrEqual(0);
+    expect(shown.right, `${text}: right edge`).toBeLessThanOrEqual(853);
+    expect(shown.textRight, `${text}: the text stays inside the strip`).toBeLessThanOrEqual(shown.right);
+    expect(shown.top, `${text}: bottom half`).toBeGreaterThanOrEqual(360);
+    expect(shown.bottom, `${text}: on screen`).toBeLessThanOrEqual(720);
   }
 });

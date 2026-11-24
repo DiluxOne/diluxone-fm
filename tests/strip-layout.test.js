@@ -28,3 +28,24 @@ test("C1: the strip's right edge stays within the left two thirds, and every def
   const ai = stripMessages.defaults().find((m) => m.kind === "ai").texts[0];
   assert.equal(ai, "Esta música es creada con inteligencia artificial en tiempo real");
 });
+
+test("C3: the strip stays in the bottom-left corner, right edge within the left two thirds, away from the pill", () => {
+  const s = rule(".strip");
+  assert.equal(s.left, "var(--safe)");
+  assert.match(s.bottom || "", /^\d+px$/, "anchored to the bottom");
+  assert.equal(s.top, undefined);
+  assert.equal(s.right, undefined);
+  const { right } = strip();
+  assert.ok(right <= RIGHT_MAX, `right edge ${right} > ${RIGHT_MAX}`);
+  // A long word wraps inside the box instead of pushing it wider or spilling out of it.
+  const text = rule(".strip #strip-text");
+  assert.equal(text["overflow-wrap"], "anywhere");
+  assert.equal(text["min-width"], "0");
+  assert.equal(text.flex, "1 1 auto");
+  assert.equal(rule(".strip .extra").flex, "none");
+  // The pill and the weather line under it stay at the top right.
+  const top = rule(".top");
+  assert.equal(top.right, "var(--safe)");
+  assert.equal(top.top, "var(--safe)");
+  assert.equal(top.left, undefined);
+});

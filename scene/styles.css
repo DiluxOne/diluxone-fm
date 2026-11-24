@@ -118,7 +118,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip.round { border-left-color: var(--sun); }
 .strip.tip { font-weight: 500; }
 .strip.nap { border-left-color: #9ecbff; }
-.strip #strip-text { white-space: normal; }
+.strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .strip .extra { flex: none; white-space: nowrap; font-size: 15px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
 /* Greetings: one small bubble at a time at the bottom right, like a stream chat; nothing when nobody greets. */
