@@ -180,6 +180,20 @@ test("C3: the cost per hour on air is null under 1 hour on air in the range, and
   assert.equal(report(240).cost_per_hour_usd, 0.025);
 });
 
+test("C4: on the VM with no figures entered (no FM_TARGET), a day on air is estimated as before: hours × (0.068 + 1.4 × 0.08) + 6 / days in month", () => {
+  const { targetDefaults, targetFromEnv } = targetHelpers();
+  const env = {};
+  const settings = new SettingsStore({ defaults: targetDefaults(env) as any, target: targetFromEnv(env) } as any).get();
+  assert.deepEqual(settings.infra.rates, { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 });
+  const { s } = storageWithCalls();
+  s.dailyStore().save({ date: "2026-10-10", brainOnMinutes: 600, brainOffMinutes: 120 } as any);
+  s.dailyStore().save({ date: "2026-02-10", brainOnMinutes: 90, brainOffMinutes: 0 } as any);
+  const day = (date: string) => s.costs({ from: date, to: date }, settings, "api", ar("2026-10-11T12:00:00")).days[0];
+  const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
+  assert.deepEqual([day("2026-10-10").infra_usd, day("2026-10-10").infra_source], [r4(12 * (0.068 + 1.4 * 0.08) + 6 / 31), "estimated"]);
+  assert.equal(day("2026-02-10").infra_usd, r4(1.5 * (0.068 + 1.4 * 0.08) + 6 / 28));
+});
+
 test("budget alerts at 80% and 100%, once per day or month; optional stop at the daily and the monthly budget", () => {
   const { s, call } = storageWithCalls();
   // A model without a price: the recorded cost counts.
