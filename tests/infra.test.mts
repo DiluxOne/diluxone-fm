@@ -545,31 +545,62 @@ test("verify.sh secrets passes 600 root:root and no sudo, and fails otherwise (C
   assert.equal(s.run("verify.sh", ["nope"]).status, 2);
 });
 
-test("verify.sh tailscale wants the serve mapping to the control center, no Funnel, and a 403 without the login (#325)", (t) => {
+test("verify.sh tailscale wants the serve mappings to the control center, the scene and its socket, no Funnel, and a 403 without the login (#325, C3)", (t) => {
   const s = box(t);
-  const web = (proxy: string, port = 443) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
-  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true } }, Web: web("http://127.0.0.1:8083") }));
+  const map = (port: number, proxy: string) => ({ [`home.tail1234.ts.net:${port}`]: { Handlers: { "/": { Proxy: proxy } } } });
+  // The three mappings infra/README.md sets up: the control center, the scene and the scene's socket.
+  const all = (control = 443, extra: Record<string, unknown> = {}) => ({ ...map(control, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081"), ...extra });
+  s.setState((st: any) => (st.tailscaleServe = { TCP: { 443: { HTTPS: true }, 8444: { HTTPS: true }, 8445: { HTTPS: true } }, Web: all() }));
   const good = s.run("verify.sh", ["tailscale"]);
   assert.equal(good.status, 0, good.stdout);
-  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(good.stdout, /^ok: tailscale: serve maps https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
   assert.match(good.stdout, /^ok: tailscale: a request without the login header gets 403$/m);
   assert.ok(s.calls().includes("tailscale.exe serve status --json"));
   assert.ok(s.calls().includes("curl -s -o /dev/null -w %{http_code} http://127.0.0.1:8083/api/config"));
-  // Another port, set by FM_TS_SERVE_PORT.
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083", 8443) }));
-  assert.equal(s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443" } }).status, 0);
+  // Other ports, set by FM_TS_SERVE_PORT, FM_TS_SCENE_PORT and FM_TS_WS_PORT, and other local ports.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(8443, "http://127.0.0.1:8083"), ...map(9444, "http://127.0.0.1:9080"), ...map(9445, "http://127.0.0.1:9081") } }));
+  const moved = s.run("verify.sh", ["tailscale"], { env: { FM_TS_SERVE_PORT: "8443", FM_TS_SCENE_PORT: "9444", FM_TS_WS_PORT: "9445", FM_SCENE_PORT: "9080", FM_WS_PORT: "9081" } });
+  assert.equal(moved.status, 0, moved.stdout);
 
   // No mapping, a mapping elsewhere, Funnel on, or the request let in: FAIL.
   s.setState((st: any) => (st.tailscaleServe = {}));
   const none = s.run("verify.sh", ["tailscale"]);
   assert.equal(none.status, 1);
-  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083$/m);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:9999") }));
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 443 to http:\/\/127\.0\.0\.1:8083 \(the control center\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(none.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:9999"), ...map(8444, "http://127.0.0.1:8080"), ...map(8445, "http://127.0.0.1:8081") } }));
   assert.equal(s.run("verify.sh", ["tailscale"]).status, 1);
-  s.setState((st: any) => (st.tailscaleServe = { Web: web("http://127.0.0.1:8083"), AllowFunnel: { "home.tail1234.ts.net:443": true } }));
-  assert.match(s.run("verify.sh", ["tailscale"]).stdout, /^FAIL: tailscale: Funnel is on/m);
+  // Only the control center served (a home target set up before the scene's ports): FAIL, naming each missing port.
+  s.setState((st: any) => (st.tailscaleServe = { Web: map(443, "http://127.0.0.1:8083") }));
+  const old = s.run("verify.sh", ["tailscale"]);
+  assert.equal(old.status, 1);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 /m);
+  assert.match(old.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 /m);
+  // The scene's ports pointing elsewhere (swapped): FAIL, naming them.
+  s.setState((st: any) => (st.tailscaleServe = { Web: { ...map(443, "http://127.0.0.1:8083"), ...map(8444, "http://127.0.0.1:8081"), ...map(8445, "http://127.0.0.1:8080") } }));
+  const swapped = s.run("verify.sh", ["tailscale"]);
+  assert.equal(swapped.status, 1);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8444 to http:\/\/127\.0\.0\.1:8080 \(the scene\)$/m);
+  assert.match(swapped.stdout, /^FAIL: tailscale: no serve mapping of https port 8445 to http:\/\/127\.0\.0\.1:8081 \(the scene's socket\)$/m);
+  assert.match(swapped.stdout, /^ok: tailscale: serve maps https port 443 /m);
+  // Funnel on any of the three: FAIL, naming each port, and only those.
+  for (const port of [443, 8444, 8445]) {
+    s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { [`home.tail1234.ts.net:${port}`]: true } }));
+    const funnel = s.run("verify.sh", ["tailscale"]);
+    assert.equal(funnel.status, 1, String(port));
+    assert.match(funnel.stdout, new RegExp(`^FAIL: tailscale: Funnel is on for port ${port}, it would be public$`, "m"));
+    assert.equal((funnel.stdout.match(/Funnel is on/g) || []).length, 1, String(port));
+  }
+  s.setState((st: any) => (st.tailscaleServe = { Web: all(), AllowFunnel: { "home.tail1234.ts.net:8444": true, "home.tail1234.ts.net:8445": true, "home.tail1234.ts.net:443": false } }));
+  const two = s.run("verify.sh", ["tailscale"]);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8444, it would be public$/m);
+  assert.match(two.stdout, /^FAIL: tailscale: Funnel is on for port 8445, it would be public$/m);
+  assert.doesNotMatch(two.stdout, /Funnel is on for port 443,/);
   s.setState((st: any) => {
-    st.tailscaleServe = { Web: web("http://127.0.0.1:8083") };
+    st.tailscaleServe = { Web: all() };
     st.httpStatus = "200";
   });
   const open = s.run("verify.sh", ["tailscale"]);
