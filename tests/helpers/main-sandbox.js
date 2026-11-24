@@ -57,8 +57,19 @@ function mainSandbox(options = {}) {
     }
   }
 
+  const storage = new Map(Object.entries(options.sessionStorage || {}));
+  const sessionStorage = options.noStorage
+    ? undefined
+    : {
+        getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+        setItem: (k, v) => {
+          if (options.storageFull) throw new Error("QuotaExceededError");
+          storage.set(k, String(v));
+        },
+      };
   const globals = {
-    location: { search: options.search || "" },
+    location: { search: options.search || "", reload: record("location.reload") },
+    sessionStorage,
     URLSearchParams,
     document: doc,
     innerWidth: 1280,
@@ -80,7 +91,7 @@ function mainSandbox(options = {}) {
   const PALETTES = { day: { light: 1, name: "day" }, night: { light: 0.2, name: "night" }, dawn: { light: 0.6, name: "dawn" }, dusk: { light: 0.5, name: "dusk" } };
   const sun = {};
   const proposal = options.proposal || { scene: { waves: 0.4, estelita: "watching_sea", time_of_day: "auto" }, music: { genre: "lofi", vibe: "chill", bpm: 80 } };
-  const watchdog = { silent: false };
+  const watchdog = { silent: false, options: null };
   const director = { sheet: "play", bridge: false };
   const music = { running: false, level: -20 };
   const estelita = { info: { asleep: false, still: "standing", speed: 0, x: 600, y: 500 }, position: [600, 500] };
@@ -105,7 +116,10 @@ function mainSandbox(options = {}) {
     currentBlock: () => "block",
   };
   FM.director = {
-    watchdog: () => ({ hold: record("watchdog.hold"), check: record("watchdog.check", () => watchdog.silent) }),
+    watchdog: (o) => ((watchdog.options = o), { hold: record("watchdog.hold"), check: record("watchdog.check", () => (watchdog.silent === true ? "replay" : watchdog.silent)) }),
+    reloadAllowed: (last, now) => last === null || now - Number(last) >= 600_000,
+    SILENT_DB: -70,
+    RELOAD_EVERY_MS: 600_000,
     needsBridge: (before, after) => director.bridge || before.genre !== after.genre || before.vibe !== after.vibe,
     onSheet: record("director.onSheet", () => director.sheet),
   };
@@ -152,6 +166,8 @@ function mainSandbox(options = {}) {
     create: () => ({
       set: record("music.set"),
       playSheet: record("music.playSheet"),
+      restart: record("music.restart", async () => true),
+      transportState: () => music.transport || "started",
       level: () => music.level,
       running: () => music.running,
       start: record("music.start", async () => {
@@ -173,12 +189,12 @@ function mainSandbox(options = {}) {
   };
 
   // The controller link: captured, unless the test wants the real ws-client.js over a fake WebSocket.
-  const link = { url: null, onMessage: null, onConnection: null, dev: null, sent: [] };
+  const link = { url: null, onMessage: null, onConnection: null, dev: null, sent: [], reported: [] };
   if (!options.realSocket) {
     FM.wsClient = {
       connect(url, onMessage, onConnection, opts) {
         Object.assign(link, { url, onMessage, onConnection, dev: opts.dev });
-        return { send: (m) => link.sent.push(m) };
+        return { send: (m) => link.sent.push(m), report: (m) => link.reported.push(m) };
       },
     };
   }
@@ -212,7 +228,7 @@ function mainSandbox(options = {}) {
   const flush = () => new Promise((resolve) => setImmediate(resolve));
 
   return {
-    ctx, FM, calls, named, time, timers, advance, frames, flush, link, sockets, doc,
+    ctx, FM, calls, named, time, timers, advance, frames, flush, link, sockets, doc, storage,
     stage: doc.nodes.stage.dataset, mute: doc.nodes.mute, muteListeners, windowListeners,
     music, watchdog, director, estelita, life, PALETTES,
     get panelApi() {

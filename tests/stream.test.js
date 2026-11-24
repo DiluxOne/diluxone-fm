@@ -47,8 +47,8 @@ test("stream.sh runs SPEC 4.3's ffmpeg: the display at 1280x720 30 fps, the sink
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.args, [
     "-hide_banner", "-nostats", "-loglevel", "warning",
-    "-f", "x11grab", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
-    "-f", "pulse", "-i", "fm.monitor",
+    "-thread_queue_size", "64", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
+    "-thread_queue_size", "512", "-f", "pulse", "-i", "fm.monitor",
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
     "-pix_fmt", "yuv420p", "-g", "60",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100",

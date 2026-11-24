@@ -41,7 +41,7 @@ repro:
       test: tests/repro/issue-{n}.test.mts
       needs: [package.json, controller/]
       setup:
-        - mkdir -p build && curl -fsSL https://nodejs.org/dist/v24.11.0/node-v24.11.0-linux-x64.tar.xz | tar -xJ -C build && mv build/node-v24.11.0-linux-x64 build/node
+        - mkdir -p build && curl -fsSL https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz | tar -xJ -C build && mv build/node-v24.22.3-linux-x64 build/node
         - PATH="$PWD/build/node/bin:$PATH" npm ci --no-audit --no-fund
       run: PATH="$PWD/build/node/bin:$PATH" node --test --test-reporter=junit --test-reporter-destination=build/dx-repro-junit.xml {test}
       junit: build/dx-repro-junit.xml

@@ -8,6 +8,7 @@
   "properties": {
     "title": { "type": "string", "minLength": 3, "maxLength": 48 },
     "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"] },
+    "style": { "enum": ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"] },
     "vibe": { "enum": ["chill", "upbeat", "night"] },
     "key": { "enum": ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] },
     "mode": { "enum": ["major", "minor", "dorian", "mixolydian", "lydian"] },

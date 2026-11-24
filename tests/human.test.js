@@ -211,6 +211,123 @@ test("crouched to pet her, one hand reaches her head and the other rests on the 
   }
 });
 
+// #309: the chair visitor's beach chair, as a timeline: carried, set on the sand, opened, folded, picked up.
+function chairWalker(FM) {
+  const p = person(FM);
+  const speed = 1.2 / FM.estelita.UNIT_M;
+  for (let i = 0; i < 30; i++) p.step(1 / 30, speed, "walk");
+  return { p, speed };
+}
+
+test("a chair visitor walking carries the folded chair, drawn in the hand every frame", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  assert.equal(typeof FM.human.chairPose, "function", "FM.human.chairPose");
+  for (const chair of [null, { settleAt: null, standAt: null }, { settleAt: 5000, standAt: null }]) {
+    const pose = FM.human.chairPose(chair, 1000);
+    assert.equal(pose.state, "carried");
+    assert.equal(pose.inHand, true);
+    assert.equal(pose.onSand, false);
+    assert.equal(pose.open, 0);
+    assert.equal(pose.canWalk, true);
+    assert.equal(pose.canSit, false);
+  }
+  const { p, speed } = chairWalker(FM);
+  for (let i = 0; i < 90; i++) {
+    p.step(1 / 30, speed, "walk");
+    const o = { heading: 0.4, light: 1, time: i / 30, prop: "chair", chairInHand: true, chairOpen: 0 };
+    p.draw(fakeContext(), o);
+    assert.deepEqual({ ...p.chairDrawn }, { inHand: true, open: 0 }, `frame ${i}`);
+    assert.equal(p.arms(o).find((c) => c.side === -1).holds, "foldedChair", `frame ${i}`);
+  }
+});
+
+test("on arriving, the chair is set on the sand and opens over more than a second before they sit", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  assert.equal(typeof FM.human.chairPose, "function", "FM.human.chairPose");
+  const settleAt = 10000;
+  const chair = { settleAt, standAt: null };
+  const order = ["carried", "setting", "unfolding", "open"];
+  const states = [];
+  let last = null;
+  let rising = null;
+  let opened = null;
+  for (let t = settleAt - 500; t < settleAt + 4000; t += 1000 / 30) {
+    const pose = FM.human.chairPose(chair, t);
+    if (states[states.length - 1] !== pose.state) states.push(pose.state);
+    if (last) {
+      assert.ok(pose.open >= last.open, `t=${Math.round(t - settleAt)} ms: open ${last.open} → ${pose.open}`);
+      assert.ok(pose.open - last.open <= 0.1, `t=${Math.round(t - settleAt)} ms: open jumps ${last.open.toFixed(2)} → ${pose.open.toFixed(2)}`);
+    }
+    if (pose.open > 0 && rising === null) rising = t;
+    if (pose.open === 1 && opened === null) opened = t;
+    assert.equal(pose.canSit, pose.open === 1, `t=${Math.round(t - settleAt)} ms: canSit with open ${pose.open}`);
+    assert.equal(pose.canWalk, pose.state === "carried");
+    assert.equal(pose.onSand, !pose.inHand);
+    last = pose;
+  }
+  assert.deepEqual(states, order);
+  assert.ok(opened - rising >= 1000, `opened over ${Math.round(opened - rising)} ms`);
+  assert.ok(opened - settleAt <= 2500, `open ${Math.round(opened - settleAt)} ms after stopping`);
+  // While it is set down and opening it is on the sand, in the hand only at first.
+  assert.equal(FM.human.chairPose(chair, settleAt + 50).inHand, true);
+  assert.equal(FM.human.chairPose(chair, settleAt + FM.human.CHAIR_MS.set + 10).onSand, true);
+});
+
+test("a chair on the sand is drawn whole at every opening, never faded in", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  const { fakeContext } = require("./helpers/scene-sandbox.js");
+  const p = person(FM);
+  // The chair adds no transparency of its own: the same alpha changes as the person drawn without it.
+  const alphaSets = (o) => {
+    const sets = [];
+    let alpha = 1;
+    const ctx = fakeContext();
+    const spy = new Proxy({}, {
+      get: (_, key) => (key === "globalAlpha" ? alpha : ctx[key]),
+      set(_, key, v) {
+        if (key === "globalAlpha") sets.push((alpha = v));
+        return true;
+      },
+    });
+    p.draw(spy, { heading: 0.4, light: 1, time: 1, ...o });
+    return sets;
+  };
+  const bare = alphaSets({});
+  for (const open of [0, 0.25, 0.5, 1]) {
+    const o = { prop: "chair", chairInHand: false, chairOpen: open };
+    assert.deepEqual(alphaSets(o), bare, `open ${open}`);
+    assert.deepEqual({ ...p.chairDrawn }, { inHand: false, open });
+    assert.equal(p.arms({ heading: 0.4, ...o }).find((c) => c.side === -1).holds, null);
+  }
+});
+
+test("on leaving, the chair is folded, picked up and carried, and only then do they walk", () => {
+  const FM = load(["estelita.js", "human.js"]);
+  assert.equal(typeof FM.human.chairPose, "function", "FM.human.chairPose");
+  const chair = { settleAt: 0, standAt: 60000 };
+  const states = [];
+  let last = null;
+  let closed = null;
+  for (let t = chair.standAt - 500; t < chair.standAt + 4000; t += 1000 / 30) {
+    const pose = FM.human.chairPose(chair, t);
+    if (states[states.length - 1] !== pose.state) states.push(pose.state);
+    if (last) {
+      assert.ok(pose.open <= last.open, `t=${Math.round(t - chair.standAt)} ms: open ${last.open} → ${pose.open}`);
+      assert.ok(last.open - pose.open <= 0.1, `t=${Math.round(t - chair.standAt)} ms: open drops ${last.open.toFixed(2)} → ${pose.open.toFixed(2)}`);
+    }
+    if (pose.open === 0 && closed === null) closed = t;
+    assert.equal(pose.canWalk, pose.state === "carried", `t=${Math.round(t - chair.standAt)} ms: canWalk in ${pose.state}`);
+    if (t >= chair.standAt) assert.equal(pose.canSit, false);
+    assert.equal(pose.onSand, !pose.inHand);
+    last = pose;
+  }
+  assert.deepEqual(states, ["open", "folding", "picking", "carried"]);
+  assert.ok(closed - chair.standAt >= 1000, `folded over ${Math.round(closed - chair.standAt)} ms`);
+  assert.equal(last.inHand, true);
+  assert.equal(last.open, 0);
+});
+
 // Issue #311: a greeting is a short gesture (1–3 s), never a long waving.
 test("a greeting gesture lasts at most 3 s and then stops", () => {
   const FM = load(["estelita.js", "human.js"]);

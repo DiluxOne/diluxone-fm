@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, ports, secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, ports, secrets)
+# display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display ports secrets)
 # keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
 # YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
 # that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
 # the live's key, only while fm-stream is stopped and only once bindings passed in the same run.
 # restart kills each fm-* service's main process, so the stream drops for a few seconds: run it before going live.
 # It prints one "ok:" or "FAIL:" line per check and exits 1 when any failed.
-# FM_PROVISION_ROOT points it at another root, and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
+# FM_PROVISION_ROOT points it at another root, FM_DISPLAY_WAIT at another wait for the page (seconds), and FM_YOUTUBE_TOKEN_URL and FM_YOUTUBE_API_BASE at another Google
 # (tests, from the environment only, never secrets.env); every command comes from PATH, but cmd.exe and powercfg.exe
 # fall back to Windows' System32 under FM_WINDIR (/mnt/c/Windows by default): sudo's secure_path drops the Windows
 # directories WSL appends to PATH.
@@ -126,6 +127,76 @@ check_secrets() {
     ok "diluxone: no sudo"
   else
     bad "diluxone: sudo -l -U diluxone grants something"
+  fi
+}
+
+# The display the radio draws on: DISPLAY in display.env (provision.sh --home moves it off a held :99), else :99.
+radio_display() {
+  local display
+  display="$(sed -n 's/^DISPLAY=//p' "$R/etc/diluxone/display.env" 2>/dev/null | tail -n 1 | tr -d '\r' || true)"
+  printf '%s' "${display:-:99}"
+}
+
+# The last crop=W:H:X:Y one named cropdetect (cropdetect@<name>) printed in $2, negative values included.
+band_crop() {
+  grep -F "[cropdetect@$1 " <<<"$2" | grep -oE 'crop=-?[0-9]+:-?[0-9]+:-?[0-9]+:-?[0-9]+' | tail -n 1 | sed 's/^crop=//' || true
+}
+
+# One frame of the display, as fm-stream grabs it (no pointer), through cropdetect on two bands of it: the middle
+# third of the rows finds the left and right edges of the page, and the middle quarter of the columns its top and
+# bottom, so a browser bar across the top (not black) cannot hide the bars at the sides of a page it squeezed. CROP
+# is the page as W:H:X:Y, "black" when either band found nothing but black (no page at all), empty when cropdetect
+# printed nothing; GRAB_ERROR is ffmpeg's last line. skip=0: cropdetect skips 2 frames by default, and there is one.
+grab_crop() {
+  local out status=0 cd=limit=8:round=2:reset=0:skip=0 across down
+  out="$(ffmpeg -hide_banner -nostdin -nostats -loglevel info -f x11grab -draw_mouse 0 -video_size 1280x720 -i "$1" \
+    -filter_complex "[0:v]split[a][b];[a]crop=1280:240:0:240,cropdetect@across=${cd}[across];[b]crop=320:720:480:0,cropdetect@down=${cd}[down]" \
+    -map "[across]" -frames:v 1 -f null - -map "[down]" -frames:v 1 -f null - 2>&1)" || status=$?
+  GRAB_ERROR="$(tr -d '\r' <<<"$out" | grep -v '^$' | tail -n 1 || true)"
+  CROP=""
+  across="$(band_crop across "$out")"
+  down="$(band_crop down "$out")"
+  if [[ "$across" == -* || "$down" == -* ]]; then
+    CROP=black
+  elif [[ "$across" =~ ^([0-9]+):[0-9]+:([0-9]+):[0-9]+$ ]]; then
+    local w="${BASH_REMATCH[1]}" x="${BASH_REMATCH[2]}"
+    if [[ "$down" =~ ^[0-9]+:([0-9]+):[0-9]+:([0-9]+)$ ]]; then CROP="$w:${BASH_REMATCH[1]}:$x:${BASH_REMATCH[2]}"; fi
+  fi
+  return "$status"
+}
+
+# Issue #336: the frame on air is the page alone, edge to edge. The letterbox around a page smaller than the display
+# is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
+# up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
+check_display() {
+  local display until grabbed w h x y bars=() wait="${FM_DISPLAY_WAIT:-20}"
+  [[ "$wait" =~ ^[0-9]+$ ]] || wait=20
+  display="$(radio_display)"
+  until=$(($(now_ms) + wait * 1000))
+  while true; do
+    grabbed=0
+    grab_crop "$display" && grabbed=1
+    if [[ "$grabbed" == 1 && "$CROP" == 1280:720:0:0 ]]; then
+      ok "display: the page fills 1280x720"
+      return
+    fi
+    (($(now_ms) < until)) || break
+    sleep 2
+  done
+  if [[ "$grabbed" == 0 ]]; then
+    bad "display: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
+  elif [[ "$CROP" == black ]]; then
+    bad "display: the frame of $display is black: no page on it (is fm-browser up?)"
+  elif [[ "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
+    w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
+    ((x > 0)) && bars+=(left)
+    ((x + w < 1280)) && bars+=(right)
+    ((y > 0)) && bars+=(top)
+    ((y + h < 720)) && bars+=(bottom)
+    local IFS=/
+    bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
+  else
+    bad "display: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
   fi
 }
 
@@ -474,19 +545,49 @@ check_tailscale() {
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
 }
 
+# The music watchdog's last resort (#347): the path unit enabled and watching, its service running only the fixed
+# restart of the browser and then the stream within its start limit (#347), and a stream that only Wants= the browser.
+check_music() {
+  local dir="$R/etc/systemd/system"
+  if systemctl is-enabled --quiet fm-browser-restart.path && systemctl is-active --quiet fm-browser-restart.path; then
+    ok "music: fm-browser-restart.path is enabled and watching"
+  else
+    bad "music: fm-browser-restart.path is not enabled and active: run provision.sh again"
+  fi
+  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
+    grep -qx 'StartLimitBurst=2' "$dir/fm-browser-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-browser-restart.service"; then
+    ok "music: fm-browser-restart.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes"
+  else
+    bad "music: fm-browser-restart.service is missing or not the repo's: run provision.sh again"
+  fi
+  if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
+    bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
+  else
+    ok "music: fm-stream.service only Wants= the browser"
+  fi
+  # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
+  if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&
+    grep -qx 'Environment=FM_ONAIR_DEVICE=fm.monitor' "$dir/fm-round.service"; then
+    ok "music: fm-round.service reads the on-air level from fm.monitor"
+  else
+    bad "music: fm-round.service does not read the on-air level (PULSE_SERVER, FM_ONAIR_DEVICE): run provision.sh again"
+  fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart ports secrets)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets music)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest ports secrets); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets music); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
 for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
+    display) check_display ;;
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
@@ -494,8 +595,9 @@ for check in "${checks[@]}"; do
     upload) check_upload ;;
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
+    music) check_music ;;
     *)
-      echo "verify.sh: unknown check $check (restart, ports, secrets, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

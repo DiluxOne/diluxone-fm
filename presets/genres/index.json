@@ -1,5 +1,8 @@
 {
   "enabled": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"],
+  "styles": {
+    "cumbia": ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana"]
+  },
   "standIns": {
     "pop_electro": "pop",
     "chamame": "cumbia",

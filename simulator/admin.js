@@ -35,6 +35,34 @@
     return a;
   }
   const MODEL_NAMES = { haiku: "Haiku", sonnet: "Sonnet" };
+  // The music on air (the kiosk's watchdog, controller/music-health.ts): playing, or silent since when, and the
+  // last recovery with its time.
+  const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", browser: "reinicio del navegador" };
+  // What goes on air (#359): the level read from the stream's sink, and the last browser restart with its source.
+  const ON_AIR_SILENT_DB = -70; // controller/music-health.ts: below it the air is fully silent, no waves either
+  const RESTART_SOURCES = { page: "la escena dejó de sonar", on_air: "no salía sonido al aire" };
+  const dbText = (db) => `${Math.round(db) < 0 ? "−" : ""}${Math.abs(Math.round(db))} dB`;
+  function musicCard(m) {
+    const recovery = m && m.lastRecovery ? `Última recuperación: ${ui.clockTime(m.lastRecovery.at)} · ${RECOVERY_LABELS[m.lastRecovery.stage] || m.lastRecovery.stage}.` : "Sin recuperaciones.";
+    const air = m && m.onAir && typeof m.onAir.db === "number" ? m.onAir : null;
+    const airLine = air ? `Al aire: ${dbText(air.db)} (${ui.clockTime(air.at)}).` : "Al aire: sin medición.";
+    const restart = m && m.lastRestart ? `Último reinicio: ${ui.clockTime(m.lastRestart.at)} · ${RESTART_SOURCES[m.lastRestart.source] || m.lastRestart.source}.` : "Sin reinicios.";
+    const last = `${airLine} ${restart} ${recovery}`;
+    if (!m || m.state === "unknown") return healthCard("Música", "Sin datos", `La escena del stream todavía no informó su música. ${last}`, "warn", "#/monitor");
+    if (m.state === "silent") return healthCard("Música", `En silencio desde ${ui.clockTime(m.since)}`, last, "danger", "#/seguridad");
+    if (air && air.db < ON_AIR_SILENT_DB) return healthCard("Música", `Sin sonido al aire desde ${ui.clockTime(m.onAirSilentSince || air.at)}`, `La escena dice que suena, pero no sale sonido al stream. ${last}`, "danger", "#/seguridad");
+    return healthCard("Música", "Sonando", last, "ok", "#/monitor");
+  }
+  // YouTube's quota (controller/youtube.ts, #357): the day's count against Google's limit, the reset (midnight in Los
+  // Angeles) in Argentina time, a warning above 80 % and danger while YouTube refuses for quota.
+  function quotaCard(yt) {
+    const q = yt.quota;
+    const pct = q.perDay > 0 ? Math.round((q.used / q.perDay) * 100) : 0;
+    const used = `${n(q.used)} / ${n(q.perDay)} unidades (${pct} %)`;
+    if (yt.state === "quota-exhausted") return healthCard("Cuota de YouTube", "Sin cuota", `${used} · sin cuota hasta ${ui.clockTime(q.exhaustedUntil || q.resetAt)}; la radio sigue sonando.`, "danger", "#/monitor");
+    const over = q.used > q.perDay * 0.8;
+    return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -46,8 +74,10 @@
     if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Sacá FM_ALLOW_LOCAL_UNTIL cuando termines.", "danger", "#/seguridad"));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
+    cards.push(musicCard(h.music));
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
+    if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
     const b = s.brain;
     const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
     cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));

@@ -1,0 +1,149 @@
+// The overlay's text must read on a phone watching the 720p stream (#320): the scene at 1280×720, with the weather
+// line and the live vote showing at the same time, read through getComputedStyle and getBoundingClientRect.
+import { test, expect, type Page } from "./fixtures";
+import { startStack, type Stack } from "./stack";
+
+let stack: Stack;
+let scene: Page;
+
+test.describe.configure({ mode: "serial" });
+
+// Floors at 1280×720, in CSS pixels.
+const FLOORS: Record<string, number> = {
+  ".logo": 34,
+  ".ai-note": 18,
+  ".live": 22,
+  "#weather-line": 16,
+  ".vote-label": 17,
+  ".vote-count": 17,
+};
+
+test.beforeAll(async ({ browser }) => {
+  stack = await startStack("production");
+  scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  await scene.goto(stack.sceneUrl);
+  await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
+  // The weather and a vote, through the scene's own modules, as the scene receives them.
+  await scene.evaluate(() => {
+    const FM = (window as any).FM;
+    const now = Date.now();
+    const vote = FM.messages.validate({
+      type: "vote",
+      endsAt: now + 20 * 60_000,
+      closesAt: now + 15 * 60_000,
+      fields: [
+        {
+          field: "music.genre",
+          onAir: { value: "lofi", label: "lofi" },
+          values: [
+            { value: "cumbia", label: "cumbia", votes: 12, share: 0.6 },
+            { value: "electronica", label: "electrónica", votes: 8, share: 0.4 },
+          ],
+        },
+        {
+          field: "music.vibe",
+          onAir: { value: "chill", label: "tranqui" },
+          values: [{ value: "night", label: "de noche", votes: 5, share: 1 }],
+        },
+      ],
+    });
+    if (!vote) throw new Error("the vote message did not validate");
+    FM.vote.create(document, document.getElementById("vote")).render(vote);
+    FM.overlay.create(document).weather({ temperature: 11, description: "nublado" });
+  });
+  await expect(scene.locator("#weather-line")).toBeVisible();
+  await expect(scene.locator(".vote-label").first()).toBeVisible();
+});
+
+test.afterAll(async () => {
+  await scene?.close();
+  await stack?.stop();
+});
+
+test.afterEach(async ({}, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+  // For the maintainer's review: the overlay with the weather and the vote showing.
+  await testInfo.attach("overlay-1280x720.png", { body: await scene.screenshot(), contentType: "image/png" });
+});
+
+async function fontSizes(): Promise<Record<string, number>> {
+  return scene.evaluate((selectors) => {
+    const out: Record<string, number> = {};
+    for (const s of selectors) {
+      const nodes = [...document.querySelectorAll(s)];
+      if (!nodes.length) throw new Error(`${s} is not on the page`);
+      out[s] = Math.min(...nodes.map((n) => parseFloat(getComputedStyle(n).fontSize)));
+    }
+    return out;
+  }, Object.keys(FLOORS));
+}
+
+async function expectFloors() {
+  const sizes = await fontSizes();
+  for (const [selector, floor] of Object.entries(FLOORS)) {
+    expect(sizes[selector], `${selector} font size`).toBeGreaterThanOrEqual(floor);
+  }
+}
+
+test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
+  await expectFloors();
+});
+
+test("with the bigger text, the weather and the vote showing, no overlay elements overlap or cross the middle (C2)", async () => {
+  // Given the bigger text.
+  await expectFloors();
+  const boxes = await scene.evaluate(() => {
+    // The development-only mute button is hidden on air; show it while measuring, so the check holds whenever it shows.
+    const mute = document.getElementById("mute")!;
+    const muteHidden = mute.hidden;
+    mute.hidden = false;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const pick: Array<[string, string, "left" | "right" | null]> = [
+      ["logo", ".logo", "left"],
+      ["ai-note", ".ai-note", "left"],
+      ["live", ".live", "right"],
+      ["weather", "#weather-line", "right"],
+      ["vote", "#vote", "left"],
+      ["mute", "#mute", "left"],
+      ["strip", "#strip.on", null],
+    ];
+    const out: Array<{ name: string; side: "left" | "right" | null; x: number; y: number; w: number; h: number }> = [];
+    for (const [name, selector, side] of pick) {
+      const node = document.querySelector(selector) as HTMLElement | null;
+      if (!node || node.hidden || node.offsetParent === null) continue;
+      const r = node.getBoundingClientRect();
+      out.push({ name, side, x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale });
+    }
+    mute.hidden = muteHidden;
+    return out;
+  });
+  const names = boxes.map((b) => b.name);
+  for (const required of ["logo", "ai-note", "live", "weather", "vote", "mute"]) expect(names).toContain(required);
+
+  for (const b of boxes) {
+    if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
+    if (b.side === "right") expect(b.x, `${b.name} stays right of the middle`).toBeGreaterThanOrEqual(640);
+    expect(b.x, `${b.name} inside the screen`).toBeGreaterThanOrEqual(0);
+    expect(b.y + b.h, `${b.name} inside the screen`).toBeLessThanOrEqual(720);
+  }
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
+    }
+  }
+});
+
+test("'radio con IA' and the Open-Meteo attribution show at 0.85 opacity or more (C3)", async () => {
+  const opacity = await scene.evaluate(() => ({
+    aiNote: parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity),
+    credit: parseFloat(getComputedStyle(document.getElementById("weather-line")!).opacity),
+  }));
+  expect(opacity.aiNote, '"radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
+  expect(opacity.credit, "Open-Meteo attribution opacity").toBeGreaterThanOrEqual(0.85);
+  await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
+  await expect(scene.locator(".ai-note")).toHaveText("radio con IA");
+});

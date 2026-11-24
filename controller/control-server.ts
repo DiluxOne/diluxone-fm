@@ -182,7 +182,7 @@ export function startControlServer(o: ControlServerOptions) {
     block: controller.block(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
-    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false } },
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth() },
     sceneState,
     ...(o.extraState?.() || {}),
   });
@@ -195,6 +195,8 @@ export function startControlServer(o: ControlServerOptions) {
   };
   o.chat?.on("message", chatLine);
   o.chat?.on("reply", chatLine);
+  // The kiosk's music changed (playing, silent, a recovery): Inicio redraws.
+  controller.on("music", () => push("state", state()));
   controller.on("report", (r: RoundReport) => {
     keep(reports, r, REPORTS);
     push("report", r);

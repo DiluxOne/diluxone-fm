@@ -14,6 +14,7 @@ export type ArtistProfile = {
   songs: string[]; // song titles, only to recognize a request, never quoted
   preset: string; // the research genre it points to (basePresets[0])
   genre: string; // the enabled genre we play for it
+  style?: string; // the genre's style it clearly is ("villera"), when the profile sets one
   descriptor: string; // how to say it on air without the name
 };
 
@@ -74,6 +75,7 @@ export function loadArtists(file = process.env.FM_ARTISTS_FILE || path.join(root
       songs: (p.songKeywords || []).map(String),
       preset,
       genre: genreFor(preset)!,
+      ...(typeof p.style === "string" && p.style ? { style: p.style } : {}),
       descriptor: String(p.onAirDescriptor || ""),
     });
   }

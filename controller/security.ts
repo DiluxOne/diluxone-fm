@@ -51,6 +51,10 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   budget_stop: { severity: "high", label: "Claude se apagó por el presupuesto del mes" },
   budget_daily_stop: { severity: "high", label: "Claude se apagó por el presupuesto del día" },
   budget_slowdown: { severity: "info", label: "Rondas más espaciadas por el presupuesto" },
+  // from the music watchdog (controller/music-health.ts)
+  music_recovery: { severity: "info", label: "La música se cortó y la escena la recuperó" },
+  music_browser_restart: { severity: "high", label: "La música no volvió: se reinició el navegador" },
+  music_onair_restart: { severity: "high", label: "No salía sonido al aire: se reinició el navegador" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };

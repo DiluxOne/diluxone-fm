@@ -60,8 +60,17 @@
   const DETOUR_MS = 2000;
   const GIVE_UP_MS = 9500; // with the turn itself, nobody stands still more than 10 s
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
+  // Boxed in under the canopy (held both ways, turning back gets them nowhere), a walker held SHADE_SQUEEZE_MS
+  // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
+  const SHADE_SQUEEZE_MS = 1500;
+  const SQUEEZE_MS = 2000;
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
+  // A person who sees someone in the way swerves to a free lane beside them, still walking: they look SWERVE_S
+  // of closing ahead (time to finish the lane change at their pace), and their row moves at most ROW_MS in depth.
+  const SWERVE_S = 2.5;
+  const SWERVE_LATERAL_MS = 0.6; // m/s in depth, the pace giveWay counts on to clear someone's footprint
+  const ROW_MS = 0.9; // m/s in depth: a row never jumps, however far the lane
   // The swash reaching a walker's feet (#310): more than STEP_UP_M seaward of the row they must keep, they walk
   // up the beach, turned STEP_UP_RAD off the shore line toward the camera, at a walk up to a quick step.
   const STEP_UP_M = 0.25;
@@ -341,6 +350,14 @@
       e.x = FM.space.fromGround(X, FM.space.toGround(e.x, y).Z)[0];
     }
 
+    // The row from y toward y1, moving at most ROW_MS in ground depth this frame.
+    function rowStep(y, y1, dt) {
+      const Z = FM.space.toGround(0, y).Z;
+      const Z1 = FM.space.toGround(0, y1).Z;
+      const max = ROW_MS * dt;
+      return Math.abs(Z1 - Z) <= max ? y1 : FM.space.fromGround(0, Z + Math.sign(Z1 - Z) * max)[1];
+    }
+
     function radius(e) {
       if (e.kind === "person") return e.sit > 0.5 ? FM.space.FOOTPRINT.personSitting : e.crouch > 0.3 ? FM.space.FOOTPRINT.personCrouching : FM.space.FOOTPRINT.person;
       return e.breed.withers * 0.7;
@@ -351,7 +368,7 @@
     function obstacles() {
       const out = [];
       for (const e of entities) {
-        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0 });
+        if (e.kind === "person" || e.kind === "dog") out.push({ id: e.id, x: e.x, y: e.y, r: radius(e), owner: e.owner, dir: e.dir, walker: (e.want || 0) > 0, vx: e.vx || 0 });
       }
       const u = umbrella();
       if (u) out.push({ ...u, static: true });
@@ -385,6 +402,9 @@
     // the camera, dir -1 toward the sea), so the two never mirror each other. The umbrella's pole and the piles
     // are static: held by one for a while, the walker takes a detour (holdOn). Returns the speed factor and
     // leaves in e.heldBy what limits it most ("walker", "static" or "body").
+    // A person (#313) looks further ahead, as far as their closing speed takes them in SWERVE_S, and swerves to a
+    // lane beside whoever is in the way that is inside the lane band and free (laneFree) without slowing down,
+    // keeping it until past them (e.swerve); only with no free lane do they slow to a stop as above.
     function giveWay(e, dt, t, env, dogInfo, ignoreEstelita) {
       const me = FM.space.toGround(e.x, e.y);
       const r = radius(e);
@@ -396,34 +416,90 @@
       // step aside (separate). Only the umbrella and the piles still stop it. A dog on the leash squeezes with
       // its person.
       const lead = e.leashed && e.owner ? e.owner : e;
-      const squeeze = !lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead);
+      const squeeze = (!lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead)) || lead.squeezeUntil > t;
       const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
       if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
+      // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
+      const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
+      const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
+      const ownDog = e.kind === "person" ? dogOf(e) : null;
+      const rope = ownDog ? FM.space.toGround(ownDog.x, ownDog.y) : null; // where their own dog on the leash is
+      let keep = null; // the lane already taken, while whoever it goes round is not yet past
+      let chosen = null;
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
         const ahead = (g.X - me.X) * e.dir;
         const side = g.Z - me.Z;
         // The umbrella's pole and the piles can be passed close, and once beside them they hold nobody.
         const need = r + o.r + (o.static ? STATIC_GAP : 0.2);
-        if (ahead <= (o.static ? 0 : -0.2) || ahead > need + 2.2 || Math.abs(side) >= need) continue;
+        const headOn = o.walker && o.dir === -e.dir;
+        const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
+        const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
+        if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need && ahead <= reach) keep = e.swerve;
+        // Two people with their dogs on the leash, head-on, each dog already past the other person: their ropes
+        // cross. Level with each other or past, walking on only opens the gap; held, both would stand pressed
+        // together, each leash pulling its owner into the other.
+        const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
+        if (ahead <= (o.static || crossed ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
-        const headOn = o.walker && o.dir === -e.dir;
-        if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
-        else if (o.static && e.detour) shiftZ = e.detour.Z;
-        else {
-          // Go around on the side with more room (people keep to the lane band above the overlay cards).
-          const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
-          shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
+        let k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
+        let lane = null;
+        if (swerves) {
+          // The lane already taken round them if it is still free, else their right side when head-on (the side
+          // with more room otherwise), else the other.
+          const first = headOn ? (e.dir === 1 ? nearer : farther) : Math.abs(nearer - me.Z) <= Math.abs(farther - me.Z) ? nearer : farther;
+          const lanes = [first, first === nearer ? farther : nearer];
+          if (e.swerve && e.swerve.id === o.id) lanes.unshift(e.swerve.Z);
+          const X1 = g.X + e.dir * need;
+          lane = lanes.find((Z) => Z >= zLo && Z <= zHi && laneFree(e, Z, me.X, X1, bodies, o)) ?? null;
         }
-        const k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
+        if (lane !== null) {
+          // Free: walk on, unless the depth still to clear cannot be covered before contact.
+          const lateral = (need - Math.abs(side)) / SWERVE_LATERAL_MS;
+          const contact = Math.max(0, ahead - r - o.r) / closing;
+          k = lateral <= contact ? 1 : Math.max(k, contact / lateral);
+          shiftZ = lane;
+          chosen = { id: o.id, Z: lane };
+          if (k >= 1) continue;
+        } else {
+          if (ahead > need + 2.2) continue; // nowhere to go yet: only slow down when close, as before
+          if (headOn) shiftZ = clamp(e.dir === 1 ? nearer : farther, zLo, zHi);
+          else if (o.static && e.detour) shiftZ = e.detour.Z;
+          // A dog on the leash goes round the pole or the piles on its person's side: the other way, the rope
+          // would wrap round it and hold them both.
+          else if (o.static && e.leashed && e.owner) shiftZ = clamp(FM.space.toGround(e.owner.x, e.owner.y).Z >= g.Z ? farther : nearer, zLo, zHi);
+          else {
+            // Go around on the side with more room (people keep to the lane band above the overlay cards).
+            const nearerY = FM.space.fromGround(me.X, Math.max(1, nearer))[1];
+            shiftZ = nearerY <= LANE_BOTTOM && (side >= 0 || FM.space.fromGround(me.X, farther)[1] < FM.beach.shoreline(t, env.waves, e.x) + 14) ? nearer : farther;
+          }
+        }
         if (k < slow || heldBy === null) {
           heldBy = headOn ? "walker" : o.static ? "static" : "body";
           what = o;
         }
         slow = Math.min(slow, k);
       }
+      // Their own dog on the leash never makes them swerve, but stopped short of someone ahead it holds them
+      // too: they wait behind it rather than walk into it and push it into whoever holds it. (A friend's owner
+      // walks to their spot by her as the friend's session leads them.)
+      const pet = e.kind === "person" && !squeeze && !e.friendSession ? dogOf(e) : null;
+      if (pet && pet.heldBy) {
+        const g = FM.space.toGround(pet.x, pet.y);
+        const ahead = (g.X - me.X) * e.dir;
+        const need = r + radius(pet) + 0.2;
+        const k = Math.max(0, (ahead - need) / 1.4);
+        if (ahead > -0.2 && ahead <= need + 2.2 && Math.abs(g.Z - me.Z) < need && k < slow) {
+          slow = k;
+          heldBy = "body";
+          what = { id: pet.id, x: pet.x, y: pet.y, r: radius(pet) };
+        }
+      }
+      e.swerve = chosen || keep;
+      // A free lane wins over the fallback's drift round someone else; beside them, stay in it until past.
+      if (chosen || (shiftZ === null && keep)) shiftZ = e.swerve.Z;
       if (e.detour) shiftZ = e.detour.Z;
       e.heldBy = heldBy;
       e.heldWhat = what;
@@ -433,6 +509,21 @@
       return slow;
     }
 
+    // Is the lane at depth Z free from X0 to X1 along the beach (ground meters)? Nobody among bodies but the
+    // one it goes round (skip) may stand within a footprint of that stretch, as detourPast's room check.
+    function laneFree(e, Z, X0, X1, bodies, skip) {
+      const r = radius(e);
+      const lo = Math.min(X0, X1);
+      const hi = Math.max(X0, X1);
+      for (const b of bodies) {
+        if (b === skip) continue;
+        const q = FM.space.toGround(b.x, b.y);
+        const dx = Math.max(0, lo - q.X, q.X - hi);
+        if (Math.hypot(dx, q.Z - Z) - b.r - r < 0.05) return false;
+      }
+      return true;
+    }
+
     // Held still by what giveWay found ahead (or not getting anywhere): a static obstacle for more than 2 s gives
     // a detour past it on the free side; held by anything for about 10 s (4 s under the umbrella), the walker
     // turns back and leaves. Visits and a friend's owner on their way in cannot: the walker coming the other way
@@ -440,8 +531,9 @@
     function holdOn(e, k, t, env, free) {
       const me = FM.space.toGround(e.x, e.y);
       if (e.detour && (me.X - e.detour.X) * e.dir >= 0) e.detour = null; // past it
-      // Facing its way and not getting anywhere (a taut leash, a push back) holds it as much as a body ahead.
-      const facing = Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) > 0.95;
+      // Facing its way (or stepping up from the swash, turned STEP_UP_RAD off it) and not getting anywhere (a taut
+      // leash, a push back) holds it as much as a body ahead.
+      const facing = Math.cos(e.heading - (e.dir === 1 ? 0 : Math.PI)) > (e.climb ? Math.cos(STEP_UP_RAD) - 0.01 : 0.95);
       const last = e.lastGround;
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
@@ -455,6 +547,8 @@
       if (!what && underShade(e)) what = umbrella(); // stopped under the canopy: the umbrella is what to go round
       // Still held on its detour: someone stood there, so look again.
       if (what && held > DETOUR_MS && (!e.detour || t - e.detour.at > DETOUR_MS)) e.detour = detourPast(e, what, env, t);
+      // Under the canopy a free walker held by people does not wait them out: it squeezes past (giveWay).
+      if (free && e.kind === "person" && underShade(e) && held > SHADE_SQUEEZE_MS && !(e.squeezeUntil > t)) e.squeezeUntil = t + SQUEEZE_MS;
       if (held <= giveUpAfter(e)) return false;
       if (free) {
         turnBack(e, t);
@@ -464,8 +558,21 @@
       // are free to.
       let other = e.heldWhat && entities.find((o) => o.id === e.heldWhat.id);
       if (other && other.leashed) other = other.owner; // a dog on the leash goes where its person goes
-      if (other && other.free && other.dir === -e.dir && (other.want || 0) > 0 && !(t - other.turnedAt < GIVE_UP_MS)) turnBack(other, t);
+      const canTurn = (o) => o && o.free && (o.want || 0) > 0 && !(t - o.turnedAt < GIVE_UP_MS);
+      if (canTurn(other) && other.dir === -e.dir) turnBack(other, t);
+      else if (e.heldBy === "static" || !other) {
+        // Held by the pole or the piles with its way round taken: the nearest free walker boxing it in leaves.
+        const near = entities.filter((o) => o.kind === "person" && o !== e && canTurn(o) && ground(o, e) < 1.5).sort((a, b) => ground(a, e) - ground(b, e))[0];
+        if (near) turnBack(near, t);
+      }
       return false;
+    }
+
+    // Distance on the ground between two bodies, in meters.
+    function ground(a, b) {
+      const p = FM.space.toGround(a.x, a.y);
+      const q = FM.space.toGround(b.x, b.y);
+      return Math.hypot(p.X - q.X, p.Z - q.Z);
     }
 
     function giveUpAfter(e) {
@@ -510,6 +617,10 @@
       const a = room(nearer);
       const b = room(farther);
       if (a === -2 && b === -2) return { X, Z: clamp(me.Z, zLo, zHi), at: t };
+      // Already beside it along the beach, the other side is across its row, through the pole: it keeps to its own
+      // side and waits there for whoever stands on it to move on.
+      const own = me.Z >= g.Z ? b : a;
+      if (Math.abs(me.X - g.X) < need && own !== -2) return { X, Z: me.Z >= g.Z ? farther : nearer, at: t };
       return { X, Z: a > b || (a === b && Math.abs(nearer - me.Z) < Math.abs(farther - me.Z)) ? nearer : farther, at: t };
     }
 
@@ -524,6 +635,10 @@
         if (e.kind === "person") bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: e.sit > 0.5 ? 0 : 0.3, dog: dogOf(e) });
         else if ((e.vx || 0) < 5) bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.25 });
         else bodies.push({ e, x: e.x, y: e.y, r: radius(e), wx: 0, wz: 0.8 }); // walking: steps aside, never back
+        // A friend at play is not walking anywhere: like her, it steps aside any way, along the beach too. Pressed
+        // between a person at the end of a taut leash and another dog, stepping only in depth it was squeezed into
+        // the dog.
+        if (e.kind === "dog" && e.friendSession && !e.leashed) bodies[bodies.length - 1].wx = 0.8;
       }
       const u = umbrella();
       if (u) bodies.push({ x: u.x, y: u.y, r: u.r, wx: 0, wz: 0, fixed: true }); // it never moves; whoever touches it steps away
@@ -599,6 +714,16 @@
             move(b, gb, k * b.wx * nx, zb);
           }
         }
+      }
+      // The last pass may have pushed an owner and their dog apart: the person steps back toward the dog's row,
+      // never into the umbrella's pole (the pass just stepped them out of it).
+      for (const body of bodies) {
+        if (!body.dog) continue;
+        const y = leashRow(body.e, body.dog, body.e.y);
+        if (y === body.e.y) continue;
+        const was = { x: body.e.x, y: body.e.y };
+        setRow(body.e, y);
+        if (u && ground(body.e, u) < u.r + body.r) Object.assign(body.e, was);
       }
     }
 
@@ -864,11 +989,27 @@
       // Chair: stop, sit a while with the mate, go on.
       if (p.sitAt !== null && Math.abs(p.x - p.sitAt) < 6 && !p.sitUntil) {
         if (underShade(p)) p.sitAt += p.dir * 40; // not under the umbrella: a little further on
-        else p.sitUntil = t + 40000 + rnd() * 50000;
+        else {
+          p.sitUntil = t + 40000 + rnd() * 50000;
+          if (p.prop === "chair") p.chair = { settleAt: null, standAt: null }; // set up once they stand still (#309)
+        }
       }
-      if (p.sitUntil && t < p.sitUntil) speed = 0;
-      p.sit = lerp(p.sit, p.sitUntil && t < p.sitUntil ? 1 : 0, 1 - Math.exp(-dt * 1.5));
-      if (p.sitUntil && t >= p.sitUntil) p.sitAt = null;
+      const seated = Boolean(p.sitUntil) && t < p.sitUntil;
+      // The beach chair (#309): set on the sand once they stand still and opened before they sit; on leaving,
+      // they stand up, fold it and pick it up before they walk on with it. Someone placed already seated (no
+      // chair record) has it open.
+      if (p.prop === "chair" && !p.chair && p.sit > 0.5) p.chair = { settleAt: -Infinity, standAt: null };
+      if (p.chair && p.chair.settleAt === null && p.vx === 0) p.chair.settleAt = t;
+      let chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
+      if (seated) speed = 0;
+      p.sit = lerp(p.sit, seated && (!chair || chair.canSit) ? 1 : 0, 1 - Math.exp(-dt * 1.5));
+      if (p.sitUntil && !seated && p.chair) {
+        if (p.chair.standAt === null && chair.state === "open" && p.sit < 0.05) p.chair.standAt = t;
+        chair = FM.human.chairPose(p.chair, t);
+        if (p.chair.standAt !== null && chair.canWalk) p.chair = null; // back in the hand: off they go
+        else speed = 0;
+      }
+      if (p.sitUntil && !seated && !p.chair) p.sitAt = null;
 
       p.want = speed; // a walker while above 0
       const withHer = (g && g.state !== "done") || (p.visit && p.visit.state !== "leaving") || (p.friendSession && p.friendState !== "leaving");
@@ -897,7 +1038,9 @@
       const up = p.climb && p.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       const omega = steer(p, up ? upHeading(p.dir) : goal, 2.4, dt);
       if (p.climb) {
-        climbPerson(p, dt, env, speed > 0 ? k : 1);
+        // A beach chair still on the sand is folded and picked up first: it never slides along with them (#309).
+        const chairDown = p.chair && !FM.human.chairPose(p.chair, t).canWalk;
+        climbPerson(p, dt, env, chairDown ? 0 : speed > 0 ? k : 1);
         if (!up && Math.cos(p.heading - goal) > 0.995) {
           p.climb = false;
           p.lane = clamp(p.y, dryLine(env) + 6, LANE_BOTTOM);
@@ -918,8 +1061,11 @@
       if (dog && ropeOf(p, dog) > LEASH_M - 0.2) p.lane = lerp(p.lane, dog.y - 8, 1 - Math.exp(-dt * 2)); // taut: toward the dog's row
       p.lane = clamp(p.lane, dryLine(env) + 6, LANE_BOTTOM);
       // Their row comes from where they walk and whom they step around, never from where the foam is (the rising
-      // swash is walked away from, above).
-      setRow(p, leashRow(p, dog, clamp(lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6)), dryLine(env) + 4, LANE_BOTTOM)));
+      // swash is walked away from, above). A passer-by's swerve never jumps (rowStep); a friend's owner, who does
+      // not swerve, keeps up with the friends' play as before.
+      const eased = lerp(p.y, p.avoidY !== undefined ? p.avoidY : p.lane, 1 - Math.exp(-dt * 1.6));
+      const row = p.friendSession ? eased : rowStep(p.y, eased, dt);
+      setRow(p, leashRow(p, dog, clamp(row, dryLine(env) + 4, LANE_BOTTOM)));
       // The legs keep pace with the ground covered, small corrections in depth included.
       p.human.step(dt, Math.max(p.vx, covered(from, p) / dt), p.style, omega);
       if ((p.dir === 1 && p.x > W + 90) || (p.dir === -1 && p.x < -90)) p.gone = true;
@@ -1719,7 +1865,9 @@
         ctx.ellipse(ahead, 0, 0.6 * H, 0.1 * H, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+      const chair = p.prop === "chair" ? FM.human.chairPose(p.chair, t) : null;
       p.human.draw(ctx, {
+        chairInHand: chair ? chair.inHand : undefined, chairOpen: chair ? chair.open : undefined,
         heading: p.heading, light: env.light, crouch: p.crouch, wave: p.wave, gesture: p.gesture || p.lastGesture || null, sit: p.sit, pet: p.pet,
         waveT: t / 1000, time: t / 1000, prop: p.prop, holdOut: p.style === "leash" && (!p.friendSession || p.friendState !== "standing"), dogNear: p.dogNear,
         offer: p.offer || 0, ball: Boolean(p.ball), throwK: p.throwK || 0, clap: p.clap || 0,

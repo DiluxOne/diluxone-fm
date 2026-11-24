@@ -14,7 +14,7 @@ export type Look = Partial<{ hair: string; hair_length: string; hat: string; gla
 
 export type Understanding = {
   intents: Intent[];
-  music?: { genre?: string; vibe?: string; bpm?: Direction };
+  music?: { genre?: string; style?: string; vibe?: string; bpm?: Direction };
   artist?: string;
   offCatalog?: string; // what they asked for outside the catalog ("rock")
   scene?: { waves?: Direction; estelita?: string; time_of_day?: string };
@@ -128,7 +128,7 @@ function first<T>(words: string[], table: [T, string[]][]): { value: T; hit: Hit
 // ---- lexicon ------------------------------------------------------------------------------------------------
 
 const GENRES: [string, string[]][] = [
-  ["cumbia", ["cumbia*", "cumbion", "tropical", "tropi", "cumbiambera", "cumbiancha"]],
+  ["cumbia", ["cumbia*", "cumbion", "tropical", "tropi", "cumbiambera", "cumbiancha", "cumbia pop", "cumbia romantica", "cumbia andina"]],
   ["reggae", ["reggae", "rege", "regue", "reggea", "regae", "reggie", "ska", "dub", "rastafari", "raggae"]],
   ["bossa", ["bossa nova", "bossa", "bosa", "bosanova", "bossanova", "bosa nova", "samba"]],
   ["lofi", ["lofi*", "lo fi", "low fi", "lowfi", "chillhop", "beats para estudiar", "beats para laburar", "lofi beats"]],
@@ -140,6 +140,39 @@ const GENRES: [string, string[]][] = [
   ["chacarera", ["chacarera*", "chaca", "folklore*", "folclore*", "folclor", "folklor", "folk", "malambo"]],
   ["zamba", ["zamba*", "zambita"]],
 ];
+
+// A genre's styles (presets/genres/index.json `styles`), read after the genre: "cumbia villera", "cumbia pop". The
+// first one is what the genre alone means ("cumbia" is clásica).
+export const STYLES: Record<string, [string, string[]][]> = {
+  cumbia: [
+    ["clasica", ["clasica", "clasico", "de las clasicas", "tradicional"]],
+    ["villera", ["villera", "villerita", "villeras"]],
+    ["pop", ["cumbia pop", "pop", "romantica", "romanticas", "romantico", "cumbia romantica"]],
+    ["santafesina", ["santafesina", "santafecina", "santafesinas", "de santa fe"]],
+    ["peruana", ["peruana", "chicha", "cumbia andina", "andina", "peruanas"]],
+    ["colombiana", ["colombiana", "vallenata", "cumbia de colombia", "de colombia", "colombianas"]],
+  ],
+};
+// The style words that ask for their genre on their own ("santafesina!", "chicha"), matched exactly: "chica" is
+// not "chicha" and "pop" stays the genre pop.
+const STYLE_ALONE: [{ genre: string; style: string }, string[]][] = [
+  [{ genre: "cumbia", style: "villera" }, ["villera", "villerita"]],
+  [{ genre: "cumbia", style: "santafesina" }, ["santafesina", "santafecina"]],
+  [{ genre: "cumbia", style: "peruana" }, ["peruana", "chicha"]],
+  [{ genre: "cumbia", style: "colombiana" }, ["colombiana", "vallenata"]],
+];
+// The ones that also say where someone is from ("soy peruana", "una santafesina más"): they ask for music only as
+// the whole message or next to music words; "chicha" and "vallenata" are music anywhere.
+const STYLE_ORIGIN = new Set(["villera", "villerita", "santafesina", "santafecina", "peruana", "colombiana"]);
+
+// The style a genre's words ask for: a long word may take a typo, a short one ("chicha", "pop") only exactly.
+function styleIn(words: string[], genre: string): string | undefined {
+  const table = STYLES[genre];
+  if (!table) return undefined;
+  const hit = first(words, table.map(([style, phrases]) => [style, phrases.filter((p) => p !== genre)] as [string, string[]]));
+  if (hit && (hit.hit.score === 1 || words.slice(hit.hit.at, hit.hit.end).join(" ").length >= 8)) return hit.value;
+  return undefined;
+}
 
 // Outside the catalog: the closest of ours (the prompt's rule), and the word for the reply.
 // Styles we don't play, by research genre id: the genre we play for each comes from scene/genres.js (stand-ins,
@@ -452,6 +485,10 @@ function read(text: string): Understanding {
   const negated = genre && (NEGATION.test(words.slice(Math.max(0, genre.hit.at - 4), genre.hit.at).join(" ")) || /^(no|nada|never)$/.test(words[genre.hit.end] || ""));
   // A band whose name holds a genre word ("el cuarteto de nos") is the band, not the genre.
   const inArtist = genre && found && found.at < genre.hit.end && genre.hit.at < found.at + found.len;
+  const alone = first(words, STYLE_ALONE);
+  const styleWord = alone ? words.slice(alone.hit.at, alone.hit.end).join(" ") : "";
+  const styleAsked = !STYLE_ORIGIN.has(styleWord) || words.length === 1 || musicContext || WISH.test(t);
+  const styleAlone = alone && alone.hit.score === 1 && styleAsked && !NEGATION.test(words.slice(Math.max(0, alone.hit.at - 4), alone.hit.at).join(" ")) ? alone.value : null;
   if (genre && negated) weakest(0.4);
   else if (genre && !inArtist) {
     music.genre = genre.value;
@@ -459,7 +496,11 @@ function read(text: string): Understanding {
   } else if (artist) {
     out.artist = artist.id;
     music.genre = artist.genre;
+    if (artist.style) music.style = artist.style;
     weakest(0.9);
+  } else if (styleAlone) {
+    music.genre = styleAlone.genre;
+    music.style = styleAlone.style;
   } else if (off) {
     out.offCatalog = off.value.style;
     music.genre = off.value.genre;
@@ -467,6 +508,10 @@ function read(text: string): Understanding {
     weakest(0.7);
   }
   if (artist && !out.artist) out.artist = artist.id;
+  // The style, after the genre: its words, else the artist's, else the genre's first ("cumbia" is clásica).
+  if (music.genre && STYLES[music.genre] && !music.style) {
+    music.style = styleIn(words, music.genre) ?? (artist?.genre === music.genre ? artist.style : undefined) ?? STYLES[music.genre][0][0];
+  }
 
   // "de noche" is a vibe next to music ("jazz de noche", "algo de noche") and the time of day otherwise.
   // "que sea de noche" is the time of day even next to music
@@ -566,6 +611,7 @@ function read(text: string): Understanding {
   // Hints for the brain: what this item most likely asks for, and how sure the matcher is.
   const h: string[] = [];
   if (out.music?.genre) h.push(`genre=${out.music.genre}`);
+  if (out.music?.style) h.push(`genre_style=${out.music.style}`);
   if (out.music?.vibe) h.push(`vibe=${out.music.vibe}`);
   if (out.music?.bpm) h.push(`bpm=${out.music.bpm}`);
   if (out.artist) {

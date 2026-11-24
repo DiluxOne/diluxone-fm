@@ -1,0 +1,320 @@
+{
+  "id": "cumbia_villera",
+  "styleOf": "cumbia",
+  "style": "villera",
+  "name": "cumbia villera",
+  "research": "cumbia_villera",
+  "description": "La cumbia del conurbano de fines de los 90: teclado y keytar con sonidos de fábrica, batería electrónica con redoblante en 2 y 4, bajo sintético grave y timbal en los remates. Para la radio, sólo el sonido: instrumental y limpio.",
+  "tempo": {
+    "range": [
+      92,
+      104
+    ],
+    "sweet": 96,
+    "real": "♩ = 92-104"
+  },
+  "grooves": [
+    {
+      "name": "villera",
+      "percussion": {
+        "kick": "x-------x-------",
+        "snare": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tumba": "------oo------oo"
+      },
+      "bass": "R~~~--5-R~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "con timbal",
+      "percussion": {
+        "kick": "x-------x-------",
+        "snare": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "timbaleta": "------------x-x-"
+      },
+      "bass": "R~~~--R-R~~~--5-",
+      "comp": "--x---x---x---x-"
+    },
+    {
+      "name": "sólo raíz",
+      "percussion": {
+        "kick": "x---x---x---x---",
+        "snare": "----x-------x---",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--o---o---o---o-",
+        "tumba": "------o-------o-"
+      },
+      "bass": "R~~~--R-R~~~--R-",
+      "comp": "--x---x---x-x-x-"
+    },
+    {
+      "name": "teclado",
+      "percussion": {
+        "kick": "x-------x-------",
+        "guiroLong": "x---x---x---x---",
+        "guiroShort": "--oo--oo--oo--oo",
+        "tumba": "------oo------oo"
+      },
+      "bass": "R~~~~~5~R~~~~~5~",
+      "comp": "--x~--x~--x~--x~"
+    }
+  ],
+  "fills": {
+    "timbaleta": "--------x-x-xxxx",
+    "snare": "------------x-x-",
+    "kick": "--------x-------"
+  },
+  "defining": [
+    "guiroLong",
+    "snare"
+  ],
+  "instruments": {
+    "comp": [
+      "stabs",
+      "organ"
+    ],
+    "lead": [
+      "pluck",
+      "accordion"
+    ],
+    "bass": [
+      "synth",
+      "punch"
+    ]
+  },
+  "harmony": {
+    "modes": [
+      "minor",
+      "major"
+    ],
+    "byVibe": {
+      "chill": [
+        "minor",
+        "minor",
+        "major"
+      ],
+      "upbeat": [
+        "minor",
+        "minor",
+        "minor",
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "colors": {
+      "chill": [
+        "minor"
+      ],
+      "upbeat": [
+        "major"
+      ],
+      "night": [
+        "minor"
+      ]
+    },
+    "progressions": [
+      {
+        "roman": "i – iv – V7 – i",
+        "use": "la base, casi siempre en menor"
+      },
+      {
+        "roman": "i – VII – VI – V7",
+        "use": "cadencia andaluza del estribillo"
+      },
+      {
+        "roman": "i – iv",
+        "use": "vamp de dos acordes para el teclado"
+      }
+    ],
+    "extensions": [
+      "tríadas",
+      "V7"
+    ],
+    "generator": [
+      [
+        0,
+        3,
+        4,
+        0
+      ],
+      [
+        0,
+        6,
+        5,
+        4
+      ],
+      [
+        0,
+        3,
+        0,
+        3
+      ],
+      [
+        0,
+        0,
+        3,
+        4
+      ]
+    ],
+    "color": {
+      "minLevel": 0,
+      "plainDominant": true
+    },
+    "harmonicRhythm": "1 acorde cada 2 compases de 4/4; vamps de dos acordes",
+    "notes": "Menor, pocos acordes y sin extensiones: el color está en el sonido del teclado, no en la armonía."
+  },
+  "melody": {
+    "range": "1 octava (A4-A5)",
+    "cells": [
+      "x-x-x-x-x~~~----",
+      "x~x~x~--x-x-x~~~",
+      "--x-x-x-x~~~--x-"
+    ],
+    "ornaments": [
+      "vibrato de keytar",
+      "bend corto hacia la nota larga"
+    ],
+    "notes": "Frases cortas y repetidas de teclado, notas repetidas en corcheas, poco rango.",
+    "eighths": 0.4
+  },
+  "arrangement": [
+    {
+      "section": "intro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "lead"
+      ],
+      "energy": 0.55
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.7
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.8
+    },
+    {
+      "section": "break",
+      "bars": 2,
+      "layers": [
+        "perc",
+        "bass"
+      ],
+      "energy": 0.6
+    },
+    {
+      "section": "A",
+      "bars": 16,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.75
+    },
+    {
+      "section": "solo",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "lead"
+      ],
+      "energy": 0.85
+    },
+    {
+      "section": "B",
+      "bars": 8,
+      "layers": [
+        "perc",
+        "bass",
+        "comp",
+        "lead"
+      ],
+      "energy": 0.9
+    },
+    {
+      "section": "outro",
+      "bars": 4,
+      "layers": [
+        "perc",
+        "lead"
+      ],
+      "energy": 0.5
+    }
+  ],
+  "vibes": {
+    "chill": {
+      "bpm": 92,
+      "changes": "Keytar con más vibrato y menos brillo, sin redoblante, pad de fondo.",
+      "mute": [
+        "snare",
+        "timbaleta"
+      ],
+      "add": []
+    },
+    "upbeat": {
+      "bpm": 100,
+      "changes": "Redoblante en 2 y 4, timbal en los remates, teclado al frente.",
+      "mute": [],
+      "add": []
+    },
+    "night": {
+      "bpm": 94,
+      "changes": "Teclado con delay y filtro, bajo más largo, sin timbal.",
+      "mute": [
+        "timbaleta"
+      ],
+      "add": []
+    }
+  },
+  "keywords": {
+    "es": [
+      "cumbia villera",
+      "villera",
+      "villerita",
+      "cumbia del conurbano"
+    ],
+    "en": [
+      "villera cumbia"
+    ],
+    "pt": [],
+    "artists": [
+      "Damas Gratis",
+      "Pablo Lescano",
+      "Yerba Brava",
+      "Flor de Piedra",
+      "Mala Fama"
+    ]
+  },
+  "licensing": "Los ritmos, formas y géneros no son protegibles por sí mismos; lo protegible es la melodía y la letra (y, en litigios recientes como el del dembow, se discute si un riddim concreto lo es). Nunca citar melodías, letras, riffs ni hooks famosos; motivos siempre originales.",
+  "confidence": "medium",
+  "confidenceNotes": "Sonido (teclados, keytar, batería electrónica) verificado en Wikipedia y en la nota de Lescano; las grillas son cumbia argentina con redoblante en 2 y 4, de oído.",
+  "sources": [
+    "wiki_cumbia_villera",
+    "wiki_lescano",
+    "wiki_argentine_cumbia"
+  ]
+}

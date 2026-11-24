@@ -25,6 +25,7 @@
     controllerTracks: false, // the controller's composer is sending the sheets
     roundSeen: false, // before the first round the controller composes for the autopilot's hour, so the scene plays it
     history: [], // summaries of the last sheets, so a new one does not repeat them
+    controllerSheet: null, // the controller's last sheet that played ({ sheet, number }), for an engine restart
     // Dev center only: a state or music chosen "a mano" holds until "auto"; null means rounds and autopilot decide.
     manual: { estelita: null, music: null },
     external: { scene: null, music: null }, // the latest from rounds or the autopilot, to go back to
@@ -42,7 +43,20 @@
   const life = FM.life.create({ sfx, announce: (text) => overlay.visit(text) });
   const estelita = FM.estelita.create({ sfx });
   const music = FM.music.create();
-  const watchdog = FM.director.watchdog(); // never silence (see the watchdog below)
+  // Never silence (see the watchdog below). A page reload, its last step, is stamped in sessionStorage: at most one
+  // every 10 minutes, and the reloaded page tells the controller it came from one.
+  const RELOAD_KEY = "fm.musicReload";
+  function reloadStamp() {
+    try {
+      return root.sessionStorage ? root.sessionStorage.getItem(RELOAD_KEY) : null;
+    } catch (err) {
+      return null;
+    }
+  }
+  const watchdog = FM.director.watchdog({ canReload: (at) => FM.director.reloadAllowed(reloadStamp(), at) });
+  let recovery = null; // the last step the watchdog took: { stage, at }, for the controller
+  const reloadedAt = Number(reloadStamp());
+  if (reloadStamp() !== null && Number.isFinite(reloadedAt) && Date.now() - reloadedAt < FM.director.RELOAD_EVERY_MS) recovery = { stage: "reload", at: reloadedAt };
 
   function fit() {
     const s = Math.min(innerWidth / beach.W, innerHeight / beach.H);
@@ -99,8 +113,9 @@
       state.target.time_of_day = change.scene.time_of_day;
     }
     if (change.music) {
-      const before = { genre: state.target.genre, vibe: state.target.vibe };
+      const before = { genre: state.target.genre, style: state.target.style, vibe: state.target.vibe };
       state.target.genre = change.music.genre;
+      state.target.style = change.music.style; // none: the genre's first (a bare cumbia is clásica)
       state.target.vibe = change.music.vibe;
       state.target.bpm = change.music.bpm;
       music.set(change.music);
@@ -125,19 +140,31 @@
 
   function localSheet() {
     const t = state.target;
-    return FM.sheet.generate({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
+    return FM.sheet.generate({ genre: t.genre, ...(t.style && { style: t.style }), vibe: t.vibe, bpm: t.bpm, minutes: TRACK_MINUTES, seed: (Date.now() % 1e6) + state.track.number, history: state.history });
   }
 
   // `number`: a controller's track; the dev center hears when it really starts (on the bar it crossfades in).
   // `number`: a controller's track; `bridge`: ours, while the composer writes. The dev center hears when it
   // really starts (on the bar it crossfades in).
   function playSheet(sheet, number, bridge) {
-    const line = { title: sheet.title, genre: sheet.genre, vibe: sheet.vibe };
-    const started = number !== undefined ? () => FM.activity.emit({ kind: "track_started", track: number, ...line }) : bridge ? () => FM.activity.emit({ kind: "track_bridge", ...line }) : undefined;
+    const started = startLine(sheet, number, bridge);
     music.playSheet(sheet, started);
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
-    watchdog.hold(Date.now(), 3 * (240 / state.target.bpm) * 1000);
+    holdForFadeIn();
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
+  }
+
+  function holdForFadeIn() {
+    const ms = 3 * (240 / state.target.bpm) * 1000;
+    watchdog.hold(Date.now(), ms);
+  }
+
+  // What started the track, for the dev center's feed.
+  function startLine(sheet, number, bridge) {
+    const line = { title: sheet.title, genre: sheet.genre, vibe: sheet.vibe };
+    if (number !== undefined) return () => FM.activity.emit({ kind: "track_started", track: number, ...line });
+    if (bridge) return () => FM.activity.emit({ kind: "track_bridge", ...line });
+    return undefined;
   }
 
   function nextLocalTrack() {
@@ -177,8 +204,10 @@
       // fit what plays is dropped, and the dev center hears why.
       state.controllerTracks = true;
       const t = state.target;
-      if (FM.director.onSheet(m.sheet, t) === "play") playSheet(m.sheet, m.number);
-      else FM.activity.emit({ kind: "track_skipped", track: m.number, title: m.sheet.title, genre: m.sheet.genre, vibe: m.sheet.vibe, playing: { genre: t.genre, vibe: t.vibe } });
+      if (FM.director.onSheet(m.sheet, t) === "play") {
+        state.controllerSheet = { sheet: m.sheet, number: m.number };
+        playSheet(m.sheet, m.number);
+      } else FM.activity.emit({ kind: "track_skipped", track: m.number, title: m.sheet.title, genre: m.sheet.genre, vibe: m.sheet.vibe, playing: { genre: t.genre, vibe: t.vibe } });
     } else if (m.type === "hello") {
       // The controller's mode decides dev mode; production turns it off even with ?panel=1.
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
@@ -323,18 +352,63 @@
 
   // ---- the watchdog: never silence ------------------------------------------------------------------------
 
-  // If the music is not heard for 2 s while the audio runs and is not muted, the generator starts a track for
-  // what should be playing, and the dev center hears it.
+  // While the music is not heard (the audio running and not muted) the watchdog climbs its ladder
+  // (scene/director.js): at 2 s the generator starts a track for what should be playing; 10 s later the music
+  // engine restarts with the controller's sheet if it still fits (else ours); 30 s after that the page reloads.
+  // The dev center hears each step, and the controller hears it in the music report.
   setInterval(() => {
     const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
     const db = music.level();
     const running = music.running();
-    if (!watchdog.check({ at: Date.now(), db, running, muted })) return;
+    const stage = watchdog.check({ at: Date.now(), db, running, muted });
+    if (!stage) return;
     const t = state.target;
     // Every connected scene runs its own watchdog: the line says which one went quiet and where it is embedded.
-    FM.activity.emit({ kind: "watchdog", genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(db), running });
-    playSheet(localSheet());
+    FM.activity.emit({ kind: "watchdog", stage, genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(db), running });
+    recovery = { stage, at: Date.now() };
+    if (stage === "restart") restartMusic();
+    else if (stage === "reload") reloadPage();
+    else playSheet(localSheet());
+    reportMusic();
   }, 250);
+
+  function restartMusic() {
+    const fits = state.controllerSheet && FM.director.onSheet(state.controllerSheet.sheet, state.target) === "play";
+    const sheet = fits ? state.controllerSheet.sheet : localSheet();
+    Promise.resolve(music.restart(sheet, startLine(sheet, fits ? state.controllerSheet.number : undefined))).catch(() => {});
+    holdForFadeIn();
+  }
+
+  // The last step: a fresh page is in effect a fresh browser, and the stream never stops for it. The stamp goes
+  // first, so the new page knows; the report has a moment to leave before the page goes.
+  function reloadPage() {
+    try {
+      root.sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    } catch (err) {
+      // No storage: the guard cannot hold, so no reload (the engine restarts again instead).
+      recovery = { stage: "restart", at: Date.now() };
+      restartMusic();
+      return;
+    }
+    setTimeout(() => location.reload(), 300);
+  }
+
+  // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
+  // levels, states and times. `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
+  // watchdog: every rescue re-arms it, so reporting it would hide a ladder that keeps failing from the controller.
+  function reportMusic() {
+    const db = music.level();
+    link.report({
+      type: "music_state",
+      scene: FM.activity.source,
+      running: music.running(),
+      transport: music.transportState(),
+      db: FM.activity.roundDb(db),
+      playing: db > FM.director.SILENT_DB,
+      ...(recovery && { recovery }),
+    });
+  }
+  setInterval(reportMusic, 5000);
 
   // ---- panel and demo ----------------------------------------------------------------------------------
 

@@ -7,6 +7,8 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const files = [
   ["node_modules/tone/build/Tone.js", "scene/vendor/Tone.js"],
+  // Tone.js names its source map: without it the page's load has a 404 (#347).
+  ["node_modules/tone/build/Tone.js.map", "scene/vendor/Tone.js.map"],
   ["node_modules/tone/build/Tone.js.LICENSE.txt", "scene/vendor/Tone.js.LICENSE.txt"],
   ["node_modules/tone/LICENSE.md", "scene/vendor/Tone.LICENSE.md"],
 ];
