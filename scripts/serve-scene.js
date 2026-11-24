@@ -14,6 +14,7 @@ const TYPES = {
   ".ogg": "audio/ogg",
   ".txt": "text/plain; charset=utf-8",
   ".md": "text/plain; charset=utf-8",
+  ".map": "application/json; charset=utf-8",
 };
 
 // The file a request path names, or null when the path cannot be decoded

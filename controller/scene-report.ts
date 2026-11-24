@@ -1,5 +1,7 @@
 // What the scene sends back, only in dev mode (inside the dev center's iframe): its activity lines and who
-// controls Estelita, the music and the clock. Anything else, or anything malformed, is dropped.
+// controls Estelita, the music and the clock. In both modes, every 5 s, its music state (`music_state`, for the
+// music watchdog, controller/music-health.ts): only levels, states and times. Anything else, or anything
+// malformed, is dropped.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
 // −∞) and whether its audio was running.
@@ -13,7 +15,19 @@ export type SceneState = {
   clock: { forced: boolean; hour: number | null; speed: number };
   mode: string;
 };
-export type SceneReport = SceneActivity | SceneState;
+export const TRANSPORT_STATES = ["started", "stopped", "paused"] as const;
+export const RECOVERY_STAGES = ["replay", "restart", "reload"] as const;
+export type RecoveryStage = (typeof RECOVERY_STAGES)[number];
+export type MusicState = {
+  type: "music_state";
+  scene: SceneSource;
+  running: boolean; // the audio context runs
+  transport: (typeof TRANSPORT_STATES)[number];
+  db: number | null; // the music bus level (null for −∞)
+  playing: boolean; // above silence, or inside a new track's fade-in
+  recovery?: { stage: RecoveryStage; at: number }; // the page's last recovery
+};
+export type SceneReport = SceneActivity | SceneState | MusicState;
 
 const TEXT_MAX = 120;
 const WORD_MAX = 30;
@@ -40,6 +54,22 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.scene !== undefined && { scene: { id: m.scene.id, embed: m.scene.embed } }),
       ...(m.db !== undefined && { db: m.db }),
       ...(m.running !== undefined && { running: m.running }),
+    };
+  }
+  if (m.type === "music_state") {
+    if (!isSource(m.scene) || !isBool(m.running) || !isBool(m.playing)) return null;
+    if (!(TRANSPORT_STATES as readonly unknown[]).includes(m.transport)) return null;
+    if (!(m.db === null || isNum(m.db))) return null;
+    const r = m.recovery;
+    if (r !== undefined && !(isObject(r) && (RECOVERY_STAGES as readonly unknown[]).includes(r.stage) && Number.isSafeInteger(r.at) && r.at >= 0)) return null;
+    return {
+      type: "music_state",
+      scene: { id: m.scene.id, embed: m.scene.embed },
+      running: m.running,
+      transport: m.transport,
+      db: m.db,
+      playing: m.playing,
+      ...(r !== undefined && { recovery: { stage: r.stage, at: r.at } }),
     };
   }
   if (m.type === "scene_state") {

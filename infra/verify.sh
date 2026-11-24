@@ -545,13 +545,35 @@ check_tailscale() {
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
 }
 
+# The music watchdog's last resort (#347): the path unit enabled and watching, its service running only the fixed
+# restart of the browser and then the stream within its start limit (#347), and a stream that only Wants= the browser.
+check_music() {
+  local dir="$R/etc/systemd/system"
+  if systemctl is-enabled --quiet fm-browser-restart.path && systemctl is-active --quiet fm-browser-restart.path; then
+    ok "music: fm-browser-restart.path is enabled and watching"
+  else
+    bad "music: fm-browser-restart.path is not enabled and active: run provision.sh again"
+  fi
+  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
+    grep -qx 'StartLimitBurst=2' "$dir/fm-browser-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-browser-restart.service"; then
+    ok "music: fm-browser-restart.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes"
+  else
+    bad "music: fm-browser-restart.service is missing or not the repo's: run provision.sh again"
+  fi
+  if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
+    bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
+  else
+    ok "music: fm-stream.service only Wants= the browser"
+  fi
+}
+
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets music)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets music); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
@@ -566,8 +588,9 @@ for check in "${checks[@]}"; do
     upload) check_upload ;;
     ingest) check_ingest ;;
     tailscale) check_tailscale ;;
+    music) check_music ;;
     *)
-      echo "verify.sh: unknown check $check (restart, display, ports, secrets, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

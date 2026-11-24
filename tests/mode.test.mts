@@ -211,7 +211,8 @@ test("the control server serves only the page's own files, and reports health fo
       assert.equal((await get(route)).status, 404, route);
     }
     const config = JSON.parse((await get("/api/config")).body);
-    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false } });
+    // The kiosk's music (#347): no kiosk has reported yet.
+    assert.deepEqual(config.health, { sceneConnected: false, chat: { source: "youtube", connected: false }, music: { state: "unknown", since: null, lastRecovery: null } });
     // Each genre with its Argentine name and its mood, for the music panel.
     assert.equal(config.catalog.genreLabels.rock, "rock");
     assert.match(config.catalog.genreMoods.cuarteto, /tunga/);
