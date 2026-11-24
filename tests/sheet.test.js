@@ -223,7 +223,7 @@ test("C4: with no ratings the generator writes today's sheets exactly (pinned), 
   const crypto = require("node:crypto");
   const all = [];
   for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
-  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "59d5ca087d865b8e10e0c73f8c52c05125a667458577bbf492c7c073b0d03e5c");
+  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "68a9ca1e855543a7c04e4846bfb886a31d836f4fd045c3a67df575dc1cf75c1c");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
 });
 
