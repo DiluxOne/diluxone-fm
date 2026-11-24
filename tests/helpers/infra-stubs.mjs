@@ -369,12 +369,13 @@ function stub(name, args) {
       // One frame of the display through cropdetect: its line on stderr, as ffmpeg prints it at -loglevel info.
       if (args.includes("x11grab")) {
         const display = args[args.indexOf("-i") + 1];
-        if (s.ffmpeg.crop === null) {
+        const crop = s.ffmpeg.crop === undefined ? "1280:720:0:0" : s.ffmpeg.crop;
+        if (crop === null) {
           process.stderr.write(`[x11grab @ 0x5581] Cannot open display ${display}, error 1.\n[in#0 @ 0x5580] Error opening input: Input/output error\n`);
           return 1;
         }
-        const [w, h, x, y] = s.ffmpeg.crop.split(":").map(Number);
-        process.stderr.write(`[Parsed_cropdetect_0 @ 0x5582] x1:${x} x2:${x + w - 1} y1:${y} y2:${y + h - 1} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:0.031373 crop=${s.ffmpeg.crop}\n`);
+        const [w, h, x, y] = crop.split(":").map(Number);
+        process.stderr.write(`[Parsed_cropdetect_0 @ 0x5582] x1:${x} x2:${x + w - 1} y1:${y} y2:${y + h - 1} w:${w} h:${h} x:${x} y:${y} pts:0 t:0.000000 limit:0.031373 crop=${crop}\n`);
         return 0;
       }
       const url = args[args.length - 1];

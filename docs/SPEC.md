@@ -155,11 +155,11 @@ Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per tr
 
 - `Xvfb :99 -screen 0 1280x720x24`. The display is `:99` unless `/etc/diluxone/display.env` names another (`provision.sh --home` writes it when another app holds `:99`); `fm-xvfb`, `fm-browser` and `fm-stream` read it and `stream.sh` grabs `$DISPLAY`.
 - PulseAudio with a null sink `fm`, used as Chromium's default output.
-- Chromium (Playwright's, at the repo's `@playwright/test` version, with an AppArmor profile for its sandbox): `--kiosk --window-size=1280,720 --window-position=0,0 --autoplay-policy=no-user-gesture-required --no-first-run --disable-features=Translate --noerrdialogs`, pointing at `http://127.0.0.1:8080`. Not the snap, which misbehaves under systemd.
+- Chromium (Playwright's, at the repo's `@playwright/test` version, with an AppArmor profile for its sandbox): `--kiosk --start-fullscreen --window-size=1281,721 --window-position=0,0 --force-device-scale-factor=1 --disable-infobars --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --hide-crash-restore-bubble --password-store=basic --disable-features=Translate,TranslateUI --lang=es-AR --accept-lang=es-AR,es --user-data-dir=/run/diluxone-browser --noerrdialogs` with `LANGUAGE=es_AR:es`, pointing at `http://127.0.0.1:8080`. The frame shows the page alone, edge to edge: with no window manager a window of exactly the screen's size comes out 1279x719, so it asks for one pixel more; `--disable-infobars` hides Chrome for Testing's bar; the UI language (on Linux from `LANGUAGE`, not `--lang`) matches the page's, so Translate offers nothing. The profile is the unit's `RuntimeDirectory` (mode 0700), removed on every stop, so a restart shows no restore or first-run bubble. Not the snap, which misbehaves under systemd.
 - ffmpeg:
 
 ```bash
-ffmpeg -f x11grab -framerate 30 -video_size 1280x720 -i :99 \
+ffmpeg -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 -i :99 \
   -f pulse -i fm.monitor \
   -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
   -pix_fmt yuv420p -g 60 \
@@ -167,7 +167,7 @@ ffmpeg -f x11grab -framerate 30 -video_size 1280x720 -i :99 \
   -f flv "rtmp://a.rtmp.youtube.com/live2/$YT_STREAM_KEY"
 ```
 
-System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty, masks the key in everything ffmpeg writes and ends with ffmpeg's exit code. `fm-round` runs `controller/control.ts` with `FM_MODE=production` and the `api` engine. `infra/verify.sh` checks the restarts, the ports and the secrets on the VM.
+System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty, masks the key in everything ffmpeg writes and ends with ffmpeg's exit code. `fm-round` runs `controller/control.ts` with `FM_MODE=production` and the `api` engine. ffmpeg grabs without the pointer (`-draw_mouse 0`). `infra/verify.sh` checks the restarts, the frame on the display (the page fills 1280x720), the ports and the secrets on the VM.
 
 | Service | What it runs | Depends on |
 |---|---|---|

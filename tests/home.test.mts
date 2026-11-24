@@ -186,7 +186,10 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.match(r.stdout, /^ok: ports: nothing listens outside 127\.0\.0\.1$/m);
   assert.match(r.stdout, /^ok: secrets\.env: 600 root:root$/m);
   assert.match(r.stdout, /\nfailed: 0\n$/);
-  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg "));
+  // home grabs one frame of the display too (#336), after the pushes and before ports.
+  assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
+  assert.match(r.stdout, /^ok: ingest: [^\n]*\nok: display: [^\n]*\nok: ports: /m);
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg ") && !c.includes(" x11grab "));
   assert.equal(pushes.length, 2);
   for (const push of pushes) {
     assert.ok(push.endsWith(` -f flv rtmp://a.rtmp.youtube.com/live2/${TEST_KEY}`), push);
@@ -234,7 +237,7 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.equal(live.status, 1);
   assert.equal(lines(live.stdout, "FAIL").length, 2);
   assert.match(live.stdout, /^FAIL: ingest: fm-stream is active/m);
-  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
   s.setState((st: any) => (st.units["fm-stream"] = { enabled: true, active: false }));
 
   // .wslconfig without vmIdleTimeout=-1, or with it outside [wsl2]; powercfg with sleep or hibernate on AC.
@@ -330,7 +333,7 @@ test("verify.sh home fails ingest and upload on an empty or live test key, and n
     assert.equal(r.status, 1, secrets);
     assert.match(r.stdout, new RegExp(`^FAIL: ingest: ${why.source}`, "m"));
     assert.match(r.stdout, new RegExp(`^FAIL: upload: ${why.source}`, "m"));
-    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push to the live");
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push to the live");
     assert.ok(!(r.stdout + r.stderr).includes(LIVE_KEY));
   }
 });
@@ -521,7 +524,7 @@ test("verify.sh home fails bindings before any push when a broadcast is bound to
   assert.match(r.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\) is bound to YT_TEST_STREAM_KEY's stream: unbind it in YouTube Studio before pushing$/m);
   assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
   assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
-  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push");
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push");
   // bindings comes before the pushes, and it asked YouTube with the token, the refresh token never on a command line.
   const out = r.stdout.split("\n");
   assert.ok(out.findIndex((l) => l.startsWith("FAIL: bindings:")) < out.findIndex((l) => l.startsWith("FAIL: upload:")));
@@ -536,7 +539,7 @@ test("verify.sh home fails bindings before any push when a broadcast is bound to
   assert.equal(alone.status, 1);
   assert.match(alone.stdout, /^FAIL: bindings: broadcast "Prueba de señal" \(bc-oops-42\)/m);
   assert.match(alone.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
-  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
   noSecretOut(s, alone);
 });
 
@@ -557,7 +560,7 @@ test("verify.sh bindings fails closed, with no push, when it cannot tell: a cred
     assert.equal(out.status, 1, out.stdout);
     assert.match(out.stdout, why);
     assert.match(out.stdout, /^FAIL: upload: skipped: bindings failed$/m);
-    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), []);
+    assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), []);
     noSecretOut(s, out);
   };
   s.setState((st: any) => (st.youtube.refreshToken = "another"));
@@ -582,7 +585,7 @@ test("verify.sh home fails bindings, with no push, when the radio's broadcast is
   assert.match(r.stdout, /^FAIL: bindings: the radio's broadcast "Radio en vivo" \(bc-live-7\) is bound to stream "Otra clave", not YT_STREAM_KEY's$/m);
   assert.match(r.stdout, /^FAIL: upload: skipped: bindings failed$/m);
   assert.match(r.stdout, /^FAIL: ingest: skipped: bindings failed$/m);
-  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg")), [], "no push");
+  assert.deepEqual(s.calls().filter((c) => c.startsWith("ffmpeg") && !c.includes(" x11grab ")), [], "no push");
   noSecretOut(s, r);
 
   // A stream the channel's list does not have is named by its id; each wrong broadcast gets its own line.
@@ -599,7 +602,7 @@ test("verify.sh home fails bindings, with no push, when the radio's broadcast is
   const good = verify(["home"]);
   assert.equal(good.status, 0, good.stdout);
   assert.match(good.stdout, /^ok: bindings: 2 broadcast\(s\) bound to YT_STREAM_KEY's stream, none to the test key's$/m);
-  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg "));
+  const pushes = s.calls().filter((c) => c.startsWith("ffmpeg ") && !c.includes(" x11grab "));
   assert.equal(pushes.length, 2);
   for (const push of pushes) assert.ok(push.endsWith(`/live2/${TEST_KEY}`), push);
   noSecretOut(s, good);

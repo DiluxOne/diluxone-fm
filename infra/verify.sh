@@ -5,7 +5,7 @@
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display ports secrets)
 # keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
 # YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
 # that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
@@ -153,18 +153,34 @@ grab_crop() {
 # is pure black and the scene's night sky is not, so cropdetect with a low limit finds the page. It grabs again for
 # up to FM_DISPLAY_WAIT seconds (20) while the page loads after a restart.
 check_display() {
-  local display until
+  local display until grabbed w h x y bars=()
   display="$(radio_display)"
   until=$(($(now_ms) + ${FM_DISPLAY_WAIT:-20} * 1000))
   while true; do
-    if grab_crop "$display" && [[ "$CROP" == 1280:720:0:0 ]]; then
+    grabbed=0
+    grab_crop "$display" && grabbed=1
+    if [[ "$grabbed" == 1 && "$CROP" == 1280:720:0:0 ]]; then
       ok "display: the page fills 1280x720"
       return
     fi
     (($(now_ms) < until)) || break
     sleep 2
   done
-  bad "display: the page does not fill 1280x720"
+  if [[ "$grabbed" == 0 ]]; then
+    bad "display: could not grab $display with ffmpeg: ${GRAB_ERROR:-no error printed}"
+    return
+  fi
+  if [[ ! "$CROP" =~ ^([0-9]+):([0-9]+):([0-9]+):([0-9]+)$ ]]; then
+    bad "display: could not grab $display with ffmpeg: cropdetect found no crop in the frame"
+    return
+  fi
+  w="${BASH_REMATCH[1]}" h="${BASH_REMATCH[2]}" x="${BASH_REMATCH[3]}" y="${BASH_REMATCH[4]}"
+  ((x > 0)) && bars+=(left)
+  ((x + w < 1280)) && bars+=(right)
+  ((y > 0)) && bars+=(top)
+  ((y + h < 720)) && bars+=(bottom)
+  local IFS=/
+  bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
 }
 
 # --- the home target (WSL2 on Windows) ------------------------------------------------------------------------
@@ -518,7 +534,7 @@ if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest ports secrets); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi

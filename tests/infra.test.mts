@@ -419,6 +419,47 @@ test("fm-browser starts every time on a fresh profile, with no first-run or rest
   assert.match(calls[grab], / -draw_mouse 0 .* -i :99 -frames:v 1 /);
 });
 
+test("verify.sh display passes when the page fills 1280x720, and fails naming the black bars or the grab (#336, C3)", (t) => {
+  const s = box(t);
+  const verify = () => s.run("verify.sh", ["display"], { env: { FM_DISPLAY_WAIT: "0" } });
+  const good = verify();
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /^ok: display: the page fills 1280x720$/m);
+  assert.match(s.calls().find((c) => c.includes(" x11grab "))!, / -f x11grab -draw_mouse 0 -video_size 1280x720 -i :99 -frames:v 1 -vf cropdetect=limit=8:round=2:reset=0 -f null -$/);
+
+  // Letterboxed in the middle: bars on every side, named.
+  s.setState((st: any) => (st.ffmpeg.crop = "1088:612:96:54"));
+  const boxed = verify();
+  assert.equal(boxed.status, 1);
+  assert.match(boxed.stdout, /^FAIL: display: the page fills only 1088x612 at 96,54 of 1280x720 \(black bars: left\/right\/top\/bottom\)$/m);
+  assert.doesNotMatch(boxed.stdout, /^ok: display/m);
+  // An info bar's worth of height: the page is narrower, bars on the left and right only, and on top.
+  s.setState((st: any) => (st.ffmpeg.crop = "1160:654:60:66"));
+  assert.match(verify().stdout, /^FAIL: display: the page fills only 1160x654 at 60,66 of 1280x720 \(black bars: left\/right\/top\)$/m);
+  s.setState((st: any) => (st.ffmpeg.crop = "1278:718:0:0"));
+  assert.match(verify().stdout, /\(black bars: right\/bottom\)$/m);
+
+  // ffmpeg cannot grab: a FAIL naming the display and ffmpeg's error, never "ok".
+  s.setState((st: any) => (st.ffmpeg.crop = null));
+  const broken = verify();
+  assert.equal(broken.status, 1);
+  assert.match(broken.stdout, /^FAIL: display: could not grab :99 with ffmpeg: .*Input\/output error$/m);
+  assert.doesNotMatch(broken.stdout, /^ok: display/m);
+
+  // display.env moved the radio's display: the grab follows it.
+  fs.mkdirSync(path.join(s.root, "etc/diluxone"), { recursive: true });
+  fs.writeFileSync(path.join(s.root, "etc/diluxone/display.env"), "DISPLAY=:100\n");
+  s.setState((st: any) => (st.ffmpeg.crop = "1280:720:0:0"));
+  s.reset();
+  assert.equal(verify().status, 0);
+  assert.match(s.calls().find((c) => c.includes(" x11grab "))!, / -i :100 /);
+
+  // The usage line lists it.
+  const unknown = s.run("verify.sh", ["nope"]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /\(restart, display, ports, /);
+});
+
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {
   const text = read("infra/create-vm.sh");
   assert.deepEqual([...text.matchAll(/--destination-port-ranges (\S+)/g)].map((m) => m[1]), ["22"]);
