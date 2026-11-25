@@ -255,7 +255,7 @@
       // Hammond-like organ for the bubble: short, round, under everything.
       bubble: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.9, 0.7, 0, 0.45, 0, 0.2] }, envelope: { attack: 0.004, decay: 0.08, sustain: 0, release: 0.05 }, volume: -29 }, "comp", ["lowpass", 2500]),
       organ: () => poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, 0.6, 0.35, 0, 0.2, 0, 0.1] }, envelope: { attack: 0.01, decay: 0.1, sustain: 0.8, release: 0.08 }, volume: -24 }, "comp", ["lowpass", 3000]),
-      pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "pumped", ["lowpass", 1400]),
+      pad: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.6, decay: 0.5, sustain: 0.7, release: 1.6 }, volume: -28 }, "comp", ["lowpass", 1400]),
       // Clean electric guitar (rock ballads, pop): plucked strings through a chorus, strummed.
       guitar: () => {
         const filter = filtered("lowpass", 3800, 0.6, "comp");
@@ -519,7 +519,13 @@
       sends.push([reverbSend, m.reverb]);
       if (m.delay) level.connect(track(new Tone.Gain(m.delay)).connect(delay));
     }
-    const c = { Tone, track, bank, player: opts.player, outFor: (name) => buses[name || "comp"] };
+    // A voice connects only to one of these buses, built above in a fixed order before any voice: any other name
+    // is a bug, never an undefined node handed to the audio library (#366). The pad's pump is the mix's sidechain.
+    const outFor = (name = "comp") => {
+      if (!Object.hasOwn(buses, name)) throw new Error(`unknown bus "${name}"`);
+      return buses[name];
+    };
+    const c = { Tone, track, bank, player: opts.player, outFor };
 
     const make = synths(c);
     // Reggae extras: the organ bubble and a dub delay for the throws at phrase ends.
