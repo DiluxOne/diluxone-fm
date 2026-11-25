@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 366,
+  "prd_sha256": "46dda31b917b485b93415025cd92549ed5aa157ae11878894beb5cd98eefdd09",
+  "prd": "### Problem\n\nAfter #354 went live (main 2bb2830), the scene page throws `Cannot connect to undefined node` 26 times in its first 45 seconds (a fresh page on the home install, Chromium 159, read through Playwright's `pageerror`). It looks like a voice or bus added by #354 is connected before it exists (or under a name the engine does not create for some genres), so that voice may be silent. The stream also played full silence (\u221291 dB on the `fm` sink) for about a minute right after the deploy before the music started.\n\n### Scope\n\n- `scene/music.js` (and the new voices, the second lead, the accordion and keyboard patches): find every `connect` to an undefined node and make each voice connect only to a node that exists, created in a fixed order.\n- A test in `tests/` that builds the engine for every genre and style preset and fails on any connect to an undefined node.\n- Check the first track starts within a few seconds of a fresh page (no long silence at start).\n\n### Out of scope\n\n- Changing the music design from #349.\n\n### Acceptance criteria\n\n- C1: Given a fresh scene page, when it plays for a minute through a genre change, then it throws no `Cannot connect to undefined node` (no page error at all).\n- C2: Given every preset in `presets/genres/`, when the engine builds its voices in the test, then every connection targets an existing node.\n- C3: Given a fresh page, when the first track starts, then the music bus sounds within 10 seconds.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-25T00:12:00Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
