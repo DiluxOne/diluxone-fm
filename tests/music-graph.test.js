@@ -131,3 +131,66 @@ test("C2: every preset, vibe and instrument builds and plays its voices on nodes
   assert.ok(seen.dub > 0 && seen.bubble > 0, `reggae's dub throw and bubble (${JSON.stringify(seen)})`);
   assert.ok(seen.accordionParts > 0, `the accordion's second voice (${JSON.stringify(seen)})`);
 });
+
+// Whether `node` reaches `target` through the connections made since `from` (a param leads to its node).
+function reaches(node, target, from) {
+  const out = new Map();
+  for (const c of fake.connections.slice(from)) {
+    if (!c.live || c.to === "destination") continue;
+    const to = fake.nodeOf(c.to);
+    if (!out.has(c.from)) out.set(c.from, []);
+    out.get(c.from).push(to);
+  }
+  const seen = new Set();
+  const queue = [node];
+  while (queue.length) {
+    const n = queue.shift();
+    if (n === target) return true;
+    if (seen.has(n)) continue;
+    seen.add(n);
+    queue.push(...(out.get(n) || []));
+  }
+  return false;
+}
+
+test("C3: on a fresh page the first track fades in and sounds into the music bus within 10 seconds", async () => {
+  for (const pending of [true, false]) {
+    for (const preset of PRESETS) {
+      const what = `${label(preset)}${pending ? " (pending until start)" : ""}`;
+      const connectionsFrom = fake.connections.length;
+      const builtFrom = fake.built.length;
+      const playedFrom = fake.played.length;
+      const automationFrom = fake.automation.length;
+      const repeatFrom = fake.repeats.length;
+      const music = FM.music.create();
+      const vibe = "chill";
+      const sheet = sheetFor(preset, vibe);
+      music.set({ genre: preset.genre, style: preset.style, vibe, bpm: bpmOf(preset.genre, preset.style, vibe) });
+      // The scene may hand the first sheet over before the audio starts: it waits and plays at start.
+      const playedAt = fake.clock.now;
+      if (pending) music.playSheet(sheet);
+      await music.start();
+      if (!pending) music.playSheet(sheet);
+      assert.equal(music.current(), sheet, what);
+      assert.doesNotThrow(() => run(fake.clock.now, 16 * 16, repeatFrom), what);
+      assert.deepEqual(dangling(connectionsFrom), [], what);
+
+      const built = fake.built.slice(builtFrom);
+      const glue = built.find((n) => n.type === "Compressor" && n.options.threshold === -20).proxy;
+      const bus = fake.connections.slice(connectionsFrom).find((c) => c.to === glue && c.from.type === "Gain").from;
+      const fader = fake.connections.slice(connectionsFrom).find((c) => c.to === bus && c.from.type === "Gain" && c.from.args[0] === 0).from;
+      const fade = fake.automation.slice(automationFrom).find((a) => a.node === fader && a.path === "gain.linearRampTo" && a.args[0] === 1);
+      assert.ok(fade, `${what}: the track fades in`);
+      assert.ok(fade.args[2] - playedAt <= 10, `${what}: the fade starts within 10 s (${fade.args[2]})`);
+
+      const notes = fake.played.slice(playedFrom).filter((p) => reaches(p.node.proxy, bus, connectionsFrom));
+      assert.ok(notes.length > 0, `${what}: notes reach the music bus`);
+      const first = Math.min(...notes.map((p) => p.time));
+      assert.ok(first - playedAt <= 10, `${what}: the first note at ${first.toFixed(2)} s`);
+      // Every part of the first sheet sounds through its own bus (built drums, bass, comp, lead, in that order).
+      const heads = built.filter((n) => n.type === "EQ3").map((n) => n.proxy);
+      assert.equal(heads.length, 4, what);
+      ["drums", "bass", "comp", "lead"].forEach((part, i) => assert.ok(notes.some((p) => reaches(p.node.proxy, heads[i], connectionsFrom)), `${what}: the ${part} sounds`));
+    }
+  }
+});
