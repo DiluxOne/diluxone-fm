@@ -10,16 +10,22 @@ const sheets = require("../scene/sheet.js");
 const { createFakeTone } = require("./helpers/fake-tone.js");
 
 const fake = createFakeTone({ strict: true });
-// The sample bank: empty until `bank.loaded`, then every kit lane, hit, pitched and layered instrument is there.
+// The sample bank: empty until `bank.loaded`, then every kit lane, hit, pitched and layered instrument is there;
+// which instruments are layered is the real map's (scene/samples/samples.js), as in scene/instruments.js.
 const bank = { loaded: false };
 const sample = () => (bank.loaded ? { sample: true } : null);
+const LAYERED = (() => {
+  const root = { FM: {} };
+  new Function("self", require("node:fs").readFileSync(require.resolve("../scene/samples/samples.js"), "utf8")).call(root, root);
+  return root.FM.samples.layered;
+})();
 globalThis.self = {
   FM: {
     genres,
     catalog,
     sheet: sheets,
     multisample: { create: () => ({ note() {}, hit() {} }) },
-    instruments: { create: () => ({ load() {}, pitched: sample, layered: sample, hasLayered: () => bank.loaded, kit: sample, hit: sample, ready: () => 0, total: () => 0 }) },
+    instruments: { create: () => ({ load() {}, pitched: sample, layered: sample, hasLayered: (name) => Object.hasOwn(LAYERED, name), kit: sample, hit: sample, ready: () => 0, total: () => 0 }) },
   },
   Tone: fake.Tone,
 };
@@ -47,12 +53,13 @@ const label = ({ genre, style }) => (style ? `${genre}/${style}` : genre);
 const bpmOf = (genre, style, vibe) => genres.clampBpm(genre, genres.get(genre, style).vibes[vibe].bpm, style, vibe);
 const sheetFor = ({ genre, style }, vibe, seed = 1) => sheets.generate({ genre, style, vibe, bpm: bpmOf(genre, style, vibe), minutes: 1, seed });
 
-// Steps every live track's loop (the ones the engine has not cleared) from `from` for `steps` sixteenths.
-function run(from, steps) {
+// Steps every live track's loop (the ones the engine has not cleared, from the `first` one on) from `from` for
+// `steps` sixteenths.
+function run(from, steps, first = 0) {
   for (let i = 0; i < steps; i++) {
     const time = from + i * STEP;
     advance(time);
-    fake.repeats.forEach((tick, k) => fake.cleared.has(k + 1) || tick(time));
+    for (let k = first; k < fake.repeats.length; k++) if (!fake.cleared.has(k + 1)) fake.repeats[k](time);
   }
   return from + steps * STEP;
 }
@@ -75,4 +82,52 @@ test("C1: a fresh page plays through a genre change in every genre with no error
   }
   assert.ok(time >= 60, `at least a minute of transport time (${time.toFixed(1)} s)`);
   assert.deepEqual(dangling(connectionsFrom), []);
+});
+
+// A sheet that plays every groove of the preset for two bars each (its variations, a fill and a phrase end each),
+// every part in, then a solo bar; on the given instruments.
+function everyGroove(preset, vibe, instruments) {
+  const base = sheetFor(preset, vibe);
+  const grooves = genres.get(preset.genre, preset.style).grooves;
+  const sections = grooves.map((g, groove) => ({ name: "full", bars: 2, chords: ["C", "Am", "F", "G7"], groove, energy: 0.95, melody: "motif", fill: true }));
+  sections.push({ name: "full", bars: 1, chords: ["Dm7"], groove: 0, energy: 0.9, melody: "solo", fill: false });
+  return { ...base, instruments, sections, surprises: [] };
+}
+
+test("C2: every preset, vibe and instrument builds and plays its voices on nodes that exist, before and after the samples load", async () => {
+  const seen = { dub: 0, bubble: 0, accordionParts: 0 };
+  for (const loaded of [false, true]) {
+    bank.loaded = loaded;
+    for (const preset of PRESETS) {
+      const p = genres.get(preset.genre, preset.style);
+      // Every vibe with every comp, lead and bass the preset allows.
+      const runs = catalog.VIBES.flatMap((vibe) =>
+        p.instruments.comp.flatMap((comp) => p.instruments.lead.flatMap((lead) => p.instruments.bass.map((bass) => ({ vibe, instruments: { comp, lead, bass } })))),
+      );
+      for (const { vibe, instruments } of runs) {
+        const what = `${label(preset)} ${vibe} ${JSON.stringify(instruments)}${loaded ? " sampled" : ""}`;
+        const connectionsFrom = fake.connections.length;
+        const builtFrom = fake.built.length;
+        const playedFrom = fake.played.length;
+        const repeatFrom = fake.repeats.length;
+        const music = FM.music.create();
+        await music.start();
+        music.set({ genre: preset.genre, style: preset.style, vibe, bpm: bpmOf(preset.genre, preset.style, vibe) });
+        const sheet = everyGroove(preset, vibe, instruments);
+        assert.doesNotThrow(() => music.playSheet(sheet), what);
+        const bars = sheet.sections.reduce((n, s) => n + s.bars, 0);
+        assert.doesNotThrow(() => run(fake.clock.now, bars * 16, repeatFrom), what);
+        assert.deepEqual(dangling(connectionsFrom), [], `${what}: every connection lands on a node`);
+        assert.ok(fake.played.length - playedFrom > 20, `${what}: it plays`);
+        const built = fake.built.slice(builtFrom);
+        if (built.some((n) => n.type === "FeedbackDelay" && n.options.feedback === 0.55)) seen.dub++;
+        if (built.some((n) => n.type === "PolySynth" && n.args[1]?.oscillator?.type === "custom" && n.args[1].volume === -29)) seen.bubble++;
+        if (instruments.lead === "accordion" && built.filter((n) => n.type === "FMSynth" && n.options.volume === -27).length === 2) seen.accordionParts++;
+      }
+    }
+  }
+  bank.loaded = false;
+  // The extras built only on their cue were built too: reggae's dub throw and bubble, the accordion's second part.
+  assert.ok(seen.dub > 0 && seen.bubble > 0, `reggae's dub throw and bubble (${JSON.stringify(seen)})`);
+  assert.ok(seen.accordionParts > 0, `the accordion's second voice (${JSON.stringify(seen)})`);
 });
