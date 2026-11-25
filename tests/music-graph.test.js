@@ -64,10 +64,21 @@ function run(from, steps, first = 0) {
   return from + steps * STEP;
 }
 
+// Every test runs on a fake Tone that checks the graph as Tone.js does: a connection to an undefined node throws,
+// and every connection, param ramp and cleared loop is recorded. Asserted first, so that on a fake that checks
+// nothing the test fails here rather than passing on a graph it never looked at.
+function assertStrictGraph() {
+  assert.throws(() => new fake.Tone.Gain(1).connect(undefined), /Cannot connect to undefined node/, "the fake Tone throws on an undefined node");
+  for (const key of ["connections", "automation"]) assert.ok(Array.isArray(fake[key]), `the fake Tone records its ${key}`);
+  assert.ok(fake.cleared instanceof Set, "the fake Tone records the cleared loops");
+  assert.equal(typeof fake.clock?.now, "number", "the fake Tone has a clock the test moves");
+}
+
 // The connections that, when made, did not land on a live node the fake built (or one of its params).
 const dangling = (from = 0) => fake.connections.slice(from).filter((c) => !c.live);
 
 test("C1: a fresh page plays through a genre change in every genre with no error and no dangling connection", async () => {
+  assertStrictGraph();
   const connectionsFrom = fake.connections.length;
   const music = FM.music.create();
   await music.start();
@@ -95,6 +106,7 @@ function everyGroove(preset, vibe, instruments) {
 }
 
 test("C2: every preset, vibe and instrument builds and plays its voices on nodes that exist, before and after the samples load", async () => {
+  assertStrictGraph();
   const seen = { dub: 0, bubble: 0, accordionParts: 0 };
   for (const loaded of [false, true]) {
     bank.loaded = loaded;
@@ -154,6 +166,7 @@ function reaches(node, target, from) {
 }
 
 test("C3: on a fresh page the first track fades in and sounds into the music bus within 10 seconds", async () => {
+  assertStrictGraph();
   for (const pending of [true, false]) {
     for (const preset of PRESETS) {
       const what = `${label(preset)}${pending ? " (pending until start)" : ""}`;
