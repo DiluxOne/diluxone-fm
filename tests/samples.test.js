@@ -58,6 +58,7 @@ test("everything the scene loads is in the inventory", () => {
     ...Object.values(map.hits),
     ...Object.values(map.kits).flatMap((lanes) => Object.values(lanes).flat(2)),
     ...Object.values(map.layered).flatMap((notes) => Object.values(notes).flat(2)),
+    ...Object.values(map.barks || {}).flat(),
   ];
   const listed = new Set(inventory.files.map((f) => f.file));
   for (const file of loaded) assert.ok(listed.has(file), file);
@@ -135,6 +136,37 @@ test("every Freesound sample is CC0, by its uploader, pinned by the sound's id, 
     assert.equal(f.source.sha256, sound.sha256, `${f.file}: the preview it was cut from`);
     assert.match(f.source.preview, new RegExp(`^https://cdn\\.freesound\\.org/previews/\\d+/${sound.id}_\\d+-hq\\.mp3$`), f.file);
     assert.equal(f.source.licenseChecked, freesound.licenseChecked, f.file);
+  }
+});
+
+// Estelita's barks (#371): recorded takes, each cut from a CC0 recording pinned by its Freesound id, its page and
+// the checksum of the preview it was cut from, and listed in LICENSES.md.
+test("every bark take is CC0, by its author, from a pinned source with checksums, and credited in LICENSES.md (C2)", () => {
+  const sandbox = {};
+  sandbox.self = sandbox;
+  vm.runInNewContext(fs.readFileSync(path.join(DIR, "samples.js"), "utf8"), sandbox, { filename: path.join(DIR, "samples.js") });
+  const { barks } = sandbox.FM.samples;
+  assert.ok(barks, "samples.js maps the barks");
+  for (const set of ["single", "double", "yip", "soft"]) assert.ok(Array.isArray(barks[set]) && barks[set].length >= 1, `a ${set} take`);
+  assert.ok(barks.single.length >= 2, "at least two single barks");
+  const byFile = new Map(inventory.files.map((f) => [f.file, f]));
+  const sounds = new Map(inventory.freesound.sounds.map((s) => [s.id, s]));
+  const licenses = fs.readFileSync(path.join(DIR, "LICENSES.md"), "utf8");
+  for (const file of Object.values(barks).flat()) {
+    assert.match(file, /^barks\/[a-z0-9]+\.ogg$/, file);
+    const entry = byFile.get(file);
+    assert.ok(entry, `${file} is in the inventory`);
+    assert.ok(["CC0-1.0", "PDM-1.0", "public-domain"].includes(entry.license), `${file}: CC0 or public domain`);
+    assert.ok(entry.author, `${file}: its author`);
+    assert.match(entry.sha256, /^[0-9a-f]{64}$/, `${file}: the shipped file's checksum`);
+    assert.match(entry.source.sha256, /^[0-9a-f]{64}$/, `${file}: the source's checksum`);
+    assert.equal(entry.source.library, "Freesound", file);
+    const sound = sounds.get(entry.source.sound);
+    assert.ok(sound, `${file}: its sound is pinned`);
+    assert.equal(entry.source.url, `https://freesound.org/people/${entry.author}/sounds/${entry.source.sound}/`, `${file}: its page`);
+    assert.equal(entry.source.sha256, sound.sha256, `${file}: the preview it was cut from`);
+    assert.match(entry.source.preview, new RegExp(`^https://cdn\\.freesound\\.org/previews/\\d+/${sound.id}_\\d+-hq\\.mp3$`), file);
+    assert.ok(licenses.includes(String(sound.id)), `${file}: sound ${sound.id} is credited in LICENSES.md`);
   }
 });
 

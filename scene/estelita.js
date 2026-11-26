@@ -1593,7 +1593,10 @@
       for (const b of dog.barks) {
         if (!b.fired && t >= b.at) {
           b.fired = true;
-          if (sfx && !asleep) sfx.bark("estelita", { pan: (dog.x - 640) / 640 });
+          // The take fits the moment: a playful yip at play (the foam, the fetch ball), a soft one at night.
+          const playing = Boolean(dog.play || dog.picking || (interest && interest.pickup));
+          const mood = playing ? "play" : env.period === "night" ? "night" : undefined;
+          if (sfx && !asleep) sfx.bark("estelita", { pan: (dog.x - 640) / 640, mood });
           if (!asleep && b.first) report({ kind: "bark" }); // once per burst of barks
         }
         bark += barkEnvelope(t, b.at);

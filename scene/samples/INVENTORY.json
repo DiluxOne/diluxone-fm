@@ -99,11 +99,32 @@
     "licenseChecked": "2026-11-26",
     "sounds": [
       {
+        "id": 155309,
+        "title": "Dog Double Bark",
+        "author": "Jace",
+        "url": "https://freesound.org/people/Jace/sounds/155309/",
+        "sha256": "879e9e2f1c7a51d59bc67aa703ce5f09d1ea9aed7b35288f94ccbe3a26d8a15f"
+      },
+      {
+        "id": 420447,
+        "title": "Barking 4.wav",
+        "author": "Mrthenoronha",
+        "url": "https://freesound.org/people/Mrthenoronha/sounds/420447/",
+        "sha256": "880bb6a77eae6488acb8a9dfa3061fb9a34058847fd16441e398d7aa0391e544"
+      },
+      {
         "id": 496968,
         "title": "guiro metal 2",
         "author": "PhonosUPF",
         "url": "https://freesound.org/people/PhonosUPF/sounds/496968/",
         "sha256": "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f"
+      },
+      {
+        "id": 502655,
+        "title": "Single Dog Bark (King Charles Spaniel)",
+        "author": "JovianSounds",
+        "url": "https://freesound.org/people/JovianSounds/sounds/502655/",
+        "sha256": "784a9ba51453d30f0ea9fc52bbf15f0444a53a96f27fc3d4e05648f4bc3410b9"
       },
       {
         "id": 533089,
@@ -125,6 +146,27 @@
         "author": "Sassaby",
         "url": "https://freesound.org/people/Sassaby/sounds/533095/",
         "sha256": "13c34f3b8d60ddf9d0f53feb0f822b4105a3cace8b5559300f4a5f54c2130376"
+      },
+      {
+        "id": 535457,
+        "title": "Single bark of a dog",
+        "author": "exe2be",
+        "url": "https://freesound.org/people/exe2be/sounds/535457/",
+        "sha256": "080c24eec8eca155087e54e51ec48c4a2576501e51ae7278b86daeae816b4f9a"
+      },
+      {
+        "id": 630648,
+        "title": "single bark - small to medium dog",
+        "author": "haulaway",
+        "url": "https://freesound.org/people/haulaway/sounds/630648/",
+        "sha256": "b96d8cc6c8a3636ad0e8f27238ae604688a1c4d3e05dd8366f7804ab895711f0"
+      },
+      {
+        "id": 699822,
+        "title": "Dog Bark.wav",
+        "author": "8bitmyketison",
+        "url": "https://freesound.org/people/8bitmyketison/sounds/699822/",
+        "sha256": "f206c60d7f796ccba85773d42f6f96f6b7b53384ebcfbfb65b2ea1cd497504d0"
       },
       {
         "id": 754166,
@@ -239,6 +281,108 @@
         "sha256": "2e5875bf952fdacea75f6e62401c3968badd67bd3cc72903dfc9a401a32f015a"
       },
       "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/double1.ogg",
+      "sha256": "45295b43957c1e62500977cc5f8f7920f4b3f0f606973a6ff663a066e533c43e",
+      "bytes": 7514,
+      "license": "CC0-1.0",
+      "author": "Jace",
+      "source": {
+        "library": "Freesound",
+        "sound": 155309,
+        "title": "Dog Double Bark",
+        "url": "https://freesound.org/people/Jace/sounds/155309/",
+        "preview": "https://cdn.freesound.org/previews/155/155309_60285-hq.mp3",
+        "sha256": "879e9e2f1c7a51d59bc67aa703ce5f09d1ea9aed7b35288f94ccbe3a26d8a15f",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.06 s for 0.95 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 5000 Hz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/single1.ogg",
+      "sha256": "139de67e012b7478b91e1b7c4eb9c7f8077329027e9a717aed3a19a6171a9e1a",
+      "bytes": 6090,
+      "license": "CC0-1.0",
+      "author": "exe2be",
+      "source": {
+        "library": "Freesound",
+        "sound": 535457,
+        "title": "Single bark of a dog",
+        "url": "https://freesound.org/people/exe2be/sounds/535457/",
+        "preview": "https://cdn.freesound.org/previews/535/535457_2587400-hq.mp3",
+        "sha256": "080c24eec8eca155087e54e51ec48c4a2576501e51ae7278b86daeae816b4f9a",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 0.42 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 5000 Hz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/single2.ogg",
+      "sha256": "0c19c3dd1333c4bfb821a0ed1e198ec81d1c48dfb2928b6140cdbc4c8339e94b",
+      "bytes": 6376,
+      "license": "CC0-1.0",
+      "author": "Mrthenoronha",
+      "source": {
+        "library": "Freesound",
+        "sound": 420447,
+        "title": "Barking 4.wav",
+        "url": "https://freesound.org/people/Mrthenoronha/sounds/420447/",
+        "preview": "https://cdn.freesound.org/previews/420/420447_2402876-hq.mp3",
+        "sha256": "880bb6a77eae6488acb8a9dfa3061fb9a34058847fd16441e398d7aa0391e544",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 0.45 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 5000 Hz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/single3.ogg",
+      "sha256": "cfee26160f0254d848d52902a8fab2d9abcf5de5697e229b5d551c437ebcffa4",
+      "bytes": 6620,
+      "license": "CC0-1.0",
+      "author": "haulaway",
+      "source": {
+        "library": "Freesound",
+        "sound": 630648,
+        "title": "single bark - small to medium dog",
+        "url": "https://freesound.org/people/haulaway/sounds/630648/",
+        "preview": "https://cdn.freesound.org/previews/630/630648_7228277-hq.mp3",
+        "sha256": "b96d8cc6c8a3636ad0e8f27238ae604688a1c4d3e05dd8366f7804ab895711f0",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.7 s for 0.55 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 5000 Hz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/soft1.ogg",
+      "sha256": "d921ffd8147180b46b68b270218e3b30ef0af8b92c4bcbd2c56a55a394404f5b",
+      "bytes": 4835,
+      "license": "CC0-1.0",
+      "author": "8bitmyketison",
+      "source": {
+        "library": "Freesound",
+        "sound": 699822,
+        "title": "Dog Bark.wav",
+        "url": "https://freesound.org/people/8bitmyketison/sounds/699822/",
+        "preview": "https://cdn.freesound.org/previews/699/699822_15173053-hq.mp3",
+        "sha256": "f206c60d7f796ccba85773d42f6f96f6b7b53384ebcfbfb65b2ea1cd497504d0",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 0.3 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 3000 Hz, peak-normalized to -9 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "barks/yip1.ogg",
+      "sha256": "c325074458599b4aff70ced1a6fbd33c569ef5f8d9a143078b4b01473d61fcbb",
+      "bytes": 5643,
+      "license": "CC0-1.0",
+      "author": "JovianSounds",
+      "source": {
+        "library": "Freesound",
+        "sound": 502655,
+        "title": "Single Dog Bark (King Charles Spaniel)",
+        "url": "https://freesound.org/people/JovianSounds/sounds/502655/",
+        "preview": "https://cdn.freesound.org/previews/502/502655_9561949-hq.mp3",
+        "sha256": "784a9ba51453d30f0ea9fc52bbf15f0444a53a96f27fc3d4e05648f4bc3410b9",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.04 s for 0.42 s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass 5000 Hz, peak-normalized to -5 dBFS, OGG Vorbis q3"
     },
     {
       "file": "clarinet/As3.ogg",
