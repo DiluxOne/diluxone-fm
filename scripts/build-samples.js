@@ -6,9 +6,15 @@
 // It downloads the chosen WAVs (pinned to a commit of each library), trims them, makes them mono OGG and writes
 // scene/samples/samples.js, the map Tone.Sampler reads, and scene/samples/INVENTORY.json, the license record of
 // every file (source URL, license, author, checksums) kept as evidence against false copyright claims.
-// Usage: node scripts/build-samples.js [--check] [--inventory]   (needs ffmpeg with libvorbis)
+// The Latin instruments (#372) come from more FreePats banks (button accordion, fingered electric bass, clean
+// electric guitar, and a square synth lead turned into the cumbia/cuarteto keyboard patch here), VSCO's solo
+// violin, and Freesound for what no CC0 library has (timbales, güira, bombo legüero): each Freesound sound
+// pinned by its id, its uploader, its page and the sha256 of the preview downloaded, which the build checks.
+// Usage: node scripts/build-samples.js [--check] [--inventory] [--force]   (needs ffmpeg with libvorbis)
 //   --check      verifies each pitched sample's pitch against its note name
 //   --inventory  only rewrites INVENTORY.json for the files already built
+//   --force      rebuilds every file; without it a file already shipped and matching its inventory entry is
+//                kept as is (an ffmpeg of another version would encode the same source to other bytes)
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -59,6 +65,34 @@ const LIBRARIES = {
     author: "Roberto Gordo Saez (FreePats project)",
     licenseFile: "LICENSE",
   },
+  accordion: {
+    name: "FreePats Button Accordion HN",
+    repo: "https://github.com/freepats/button-accordion-HN",
+    commit: "d70d16456fd99305d1c24c612b205ab38846eb0f",
+    author: "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+    licenseFile: "LICENSE.txt",
+  },
+  fingerBass: {
+    name: "FreePats Finger Bass YR",
+    repo: "https://github.com/freepats/electric-bass-YR",
+    commit: "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+    author: "Andrea Biasior (FreePats project)",
+    licenseFile: "LICENSE.txt",
+  },
+  cleanGuitar: {
+    name: "FreePats Electric Guitar FSBS (clean)",
+    repo: "https://github.com/freepats/electric-guitar-FSBS-clean",
+    commit: "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
+    author: "FreePats project",
+    licenseFile: "LICENSE.txt",
+  },
+  square: {
+    name: "FreePats Synth Lead Square",
+    repo: "https://github.com/freepats/synth-square",
+    commit: "6d204b085af42f023770a3add2eeea9f9dbc5f14",
+    author: "Roberto Gordo Saez (FreePats project)",
+    licenseFile: "LICENSE.txt",
+  },
   swag: {
     name: "Swagbass",
     repo: "https://github.com/sfzinstruments/karoryfer.swagbass",
@@ -68,6 +102,22 @@ const LIBRARIES = {
   },
 };
 const LICENSE = { id: "CC0-1.0", url: "https://creativecommons.org/publicdomain/zero/1.0/" };
+// Freesound sounds, each CC0 on its page when it was built (`checked`): the public HQ preview (no credential),
+// pinned by the sound's id and the preview's sha256. A preview whose bytes differ stops the build.
+const FREESOUND = {
+  name: "Freesound",
+  site: "https://freesound.org",
+  checked: "2026-11-26",
+  sounds: {
+    533095: { user: "Sassaby", userId: 2771755, title: "Timbales - High (Macho)", sha256: "13c34f3b8d60ddf9d0f53feb0f822b4105a3cace8b5559300f4a5f54c2130376" },
+    533094: { user: "Sassaby", userId: 2771755, title: "Timbales Low (Hembra)", sha256: "0a3904e6108937e47342b4a4ca81231040436708b6c4d2b504bae1395027708c" },
+    533089: { user: "Sassaby", userId: 2771755, title: "Timbales High Rimshot (Macho)", sha256: "84263112754d80ab92b93025f110648ded9765a6b1684dd708fca93c9d14bc49" },
+    496968: { user: "PhonosUPF", userId: 10350281, title: "guiro metal 2", sha256: "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f" },
+    754166: { user: "Patitodilluvio_", userId: 15920725, title: "bombo_legüero_3/4_processed", sha256: "1dcb55795f9aee74813453b461a746947be0b338f80f0deaf3eb06c72fffc1ec" },
+  },
+};
+const soundPage = (id) => `${FREESOUND.site}/people/${FREESOUND.sounds[id].user}/sounds/${id}/`;
+const soundPreview = (id) => `https://cdn.freesound.org/previews/${Math.floor(id / 1000)}/${id}_${FREESOUND.sounds[id].userId}-hq.mp3`;
 const encodePath = (file) => file.split("/").map(encodeURIComponent).join("/");
 const rawUrl = (lib, file) => `${LIBRARIES[lib].repo.replace("https://github.com/", "https://raw.githubusercontent.com/")}/${LIBRARIES[lib].commit}/${encodePath(file)}`;
 const blobUrl = (lib, file) => `${LIBRARIES[lib].repo}/blob/${LIBRARIES[lib].commit}/${encodePath(file)}`;
@@ -85,6 +135,28 @@ const PITCHED = {
   trumpet: { seconds: 2.5, files: Object.fromEntries(["C3", "D3", "G3", "A#3", "D4", "F4", "A4"].map((n) => [n, ["vsco", `Brass/Trumpet/straightM-sus/Sum_SHTrumpet_straightM-sus_${n}_v1_rr1.wav`]])) },
   sax: { seconds: 2.5, files: { C3: ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_C3_var1.wav"], E3: ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_E3_var3.wav"], "A#3": ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_A#3_var3.wav"], D4: ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_D4_var1.wav"], G4: ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_G4_var3.wav"], C5: ["vcsl", "Aerophones/Reed Aerophones/Tenor Saxophone/Vibrato/BrettTenor_Vib_Main_C5_var2.wav"] } },
   harp: { seconds: 3, octave: 0, files: Object.fromEntries(["A2", "C3", "E3", "G3", "B3", "D4", "F4", "A4", "C5", "E5"].map((n) => [n, ["vsco", `Strings/Harp/KSHarp_${n}_mf.wav`]])) },
+  // The Latin instruments (#372), named in scientific pitch (checked with --check). The button accordion (cumbia
+  // clásica, colombiana, santafesina, cuarteto), the fingered electric bass (one octave recorded: the rest is
+  // repitched), the clean electric guitar on its bridge pickup (chicha, pop), VSCO's solo violin (the violín
+  // santiagueño's role in chacarera and zamba) and the cumbia keyboard ("teclado"): a square lead through a
+  // light chorus, a slow vibrato and a band-limited brassy filter (`process`).
+  // The accordion's files are named an octave above what sounds (its sfz plays "B3" on MIDI 47) and run about
+  // 17 cents sharp (the sfz tunes them down): `process` brings them back to A = 440.
+  accordion: {
+    seconds: 2.5,
+    octave: -1,
+    process: "aresample=44100,asetrate=44100*0.99023,aresample=44100",
+    files: Object.fromEntries(["F#4", "A4", "C5", "E5", "G5", "C6", "E6", "G6"].map((n) => [n, ["accordion", `Button Accordion HN ${n}.flac`]])),
+  },
+  finger: { seconds: 2, octave: 0, files: Object.fromEntries([["E1", "E"], ["G1", "G"], ["A#1", "A#"], ["B1", "B"], ["C#2", "C#"], ["D#2", "D#"]].map(([n, f]) => [n, ["fingerBass", `samples/finger/${f}.flac`]])) },
+  guitar: { seconds: 2.4, octave: 0, files: Object.fromEntries(["C3_s2_02", "E3_s3_01", "G3_s4_01", "B3_s5_01", "E4_s6_01", "G4_s6_01", "B4_s6_01", "D5_s6_01"].map((f) => [f.split("_")[0], ["cleanGuitar", `samples/bridge/small/${f}.flac`]])) },
+  violin: { seconds: 2.5, octave: 0, files: Object.fromEntries(["G3", "C4", "E4", "A4", "C5", "E5", "G5"].map((n) => [n, ["vsco", `Strings/Solo Violin/Arco Vib/LLVln_ArcoVib_${n}_f.wav`]])) },
+  keyboard: {
+    seconds: 2,
+    octave: 0,
+    process: "chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400",
+    files: Object.fromEntries(["C3", "E3", "G#3", "C4", "E4", "G#4", "C5", "E5"].map((n) => [n, ["square", `samples/${n}.flac`]])),
+  },
   kalimba: { seconds: 2, files: Object.fromEntries([["B2", "k8"], ["D#3", "k6"], ["F#3", "k5"], ["B3", "k3"], ["D#4", "k13"], ["F#4", "k14"], ["B4", "k15"]].map(([n, k]) => [n, ["vcsl", `Idiophones/Plucked Idiophones/Kalimba, Kenya/Mbira6_Normal_MainSpirit_${n}_${k}_vl3_rr2.wav`]])) },
 };
 
@@ -109,6 +181,20 @@ const HITS = {
   tambourine: ["vcsl", `${S}Tambourine 1/Tamb1_Hit_v2_rr1_Mid.wav`, 0.6],
   cajonBass: ["vcsl", `${S}Cajon/Cajon_hit1_f_rr1.wav`, 0.6],
   cajonSlap: ["vcsl", `${S}Cajon/Cajon_hit3_f_rr1.wav`, 0.5],
+};
+// Hits cut from Freesound recordings: name → [sound id, seconds, where the hit starts in the recording (s),
+// "left" to keep the left channel alone]. The timbales are one player's pair (the macho, the hembra and the
+// macho's rimshot); the güira is a metal scraper played in slow swelling strokes, cut around a stroke's peak
+// into a long and a short one (its channels are out of phase, so summing them to mono cancels it: the left
+// alone); the bombo legüero's skin (parche) and its wooden rim (aro) are single hits from a played pattern.
+const FREESOUND_HITS = {
+  timbaleta: [533095, 0.8, 0],
+  timbaletaLow: [533094, 1.2, 0],
+  timbalRim: [533089, 0.8, 0],
+  guiraLong: [496968, 0.32, 0.8, "left"],
+  guiraShort: [496968, 0.12, 0.86, "left"],
+  bomboParche: [754166, 0.4, 0.38],
+  bomboAro: [754166, 0.18, 1.83],
 };
 
 // Multisampled kits and basses: velocity layers (soft → hard), each with its round robins. A group keeps its
@@ -198,11 +284,36 @@ function encodeLayer(input, output, seconds, gainDb) {
 }
 
 // Mono, onset trimmed, cut to `seconds` with a short fade, peak-normalized, OGG Vorbis.
-function encode(input, output, seconds) {
+// `process`: an ffmpeg filter chain applied after the trim (the keyboard's patch).
+function encode(input, output, seconds, process) {
   const fade = Math.min(0.25, seconds / 4);
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", input, "-ac", "1", "-ar", "44100",
-    "-af", `silenceremove=start_periods=1:start_threshold=-48dB,atrim=0:${seconds},afade=t=out:st=${seconds - fade}:d=${fade},loudnorm=I=-18:TP=-2:LRA=11,alimiter=limit=0.89`,
+    "-af", `silenceremove=start_periods=1:start_threshold=-48dB,atrim=0:${seconds},${process ? `${process},` : ""}afade=t=out:st=${seconds - fade}:d=${fade},loudnorm=I=-18:TP=-2:LRA=11,alimiter=limit=0.89`,
     "-c:a", "libvorbis", "-q:a", "3", output]);
+}
+
+// A hit cut out of a longer recording at `start`, with a 4 ms attack (the güira's strokes start inside a scrape),
+// peak-normalized to -3 dBFS: a cut is too short for the loudness filter's window.
+function encodeCut(input, output, start, seconds, channel) {
+  const fade = Math.min(0.25, seconds / 4);
+  const range = ["-ss", String(start), "-t", String(seconds), "-i", input];
+  const mono = channel === "left" ? "pan=mono|c0=c0," : "";
+  const peak = Number(/max_volume: (-?[\d.]+) dB/.exec(spawnSync("ffmpeg", ["-v", "info", ...range, "-ac", "1", "-af", `${mono}volumedetect`, "-f", "null", "-"], { encoding: "utf8" }).stderr)[1]);
+  execFileSync("ffmpeg", ["-v", "error", "-y", ...range, "-ac", "1", "-ar", "44100",
+    "-af", `${mono}afade=t=in:d=0.004,afade=t=out:st=${seconds - fade}:d=${fade},volume=${(-3 - peak).toFixed(2)}dB,alimiter=limit=0.89`,
+    "-c:a", "libvorbis", "-q:a", "3", output]);
+}
+
+async function downloadSound(id) {
+  const local = path.join(CACHE, "freesound", `${id}.mp3`);
+  if (!fs.existsSync(local)) {
+    fs.mkdirSync(path.dirname(local), { recursive: true });
+    const res = await fetch(soundPreview(id));
+    if (!res.ok) throw new Error(`${res.status} ${soundPreview(id)}`);
+    fs.writeFileSync(local, Buffer.from(await res.arrayBuffer()));
+  }
+  if (sha256(local) !== FREESOUND.sounds[id].sha256) throw new Error(`Freesound ${id}: the preview changed since it was pinned (${sha256(local)})`);
+  return local;
 }
 
 // Fundamental with YIN (cumulative mean normalized difference, first dip under 0.15) over 0.1–0.6 s,
@@ -262,11 +373,25 @@ function inventoryEntry(shipped, lib, file, src, seconds, processing) {
   };
 }
 
+function soundEntry(shipped, id, src, seconds, start, channel) {
+  const sound = FREESOUND.sounds[id];
+  return {
+    file: shipped,
+    sha256: sha256(path.join(OUT, shipped)),
+    bytes: fs.statSync(path.join(OUT, shipped)).size,
+    license: LICENSE.id,
+    author: sound.user,
+    source: { library: FREESOUND.name, sound: Number(id), title: sound.title, url: soundPage(id), preview: soundPreview(id), sha256: src ? sha256(src) : sound.sha256, licenseChecked: FREESOUND.checked },
+    processing: `cut at ${start} s for ${seconds} s from the HQ preview, mono 44.1 kHz${channel === "left" ? " (the left channel)" : ""}, peak-normalized to -3 dBFS, OGG Vorbis q3`,
+  };
+}
+
 function writeInventory(entries) {
   const inventory = {
     note: "Every audio file in scene/samples/. All of them are CC0 1.0 (public domain); kept as evidence against false copyright claims. Generated by scripts/build-samples.js.",
     license: LICENSE,
     libraries: Object.values(LIBRARIES).map(({ licenseFile, ...l }) => ({ ...l, license: LICENSE.id, ...(licenseFile && { licenseText: `${l.repo}/blob/${l.commit}/${licenseFile}` }) })),
+    freesound: { name: FREESOUND.name, site: FREESOUND.site, license: LICENSE.id, licenseChecked: FREESOUND.checked, sounds: Object.keys(FREESOUND.sounds).map((id) => ({ id: Number(id), title: FREESOUND.sounds[id].title, author: FREESOUND.sounds[id].user, url: soundPage(id), sha256: FREESOUND.sounds[id].sha256 })) },
     files: entries.sort((a, b) => a.file.localeCompare(b.file)),
   };
   fs.writeFileSync(path.join(OUT, "INVENTORY.json"), JSON.stringify(inventory, null, 2) + "\n");
@@ -275,11 +400,25 @@ function writeInventory(entries) {
 (async () => {
   const check = process.argv.includes("--check");
   const onlyInventory = process.argv.includes("--inventory");
+  const force = process.argv.includes("--force");
   const inventory = [];
+  // The entries of the files already shipped, kept as they are unless --force (or --inventory) rebuilds them.
+  const before = fs.existsSync(path.join(OUT, "INVENTORY.json")) ? JSON.parse(fs.readFileSync(path.join(OUT, "INVENTORY.json"), "utf8")).files : [];
+  const previous = new Map(before.map((e) => [e.file, e]));
+  const kept = (shipped) => {
+    const entry = previous.get(shipped);
+    const file = path.join(OUT, shipped);
+    return !force && !onlyInventory && entry && fs.existsSync(file) && sha256(file) === entry.sha256 ? entry : null;
+  };
   fs.mkdirSync(OUT, { recursive: true });
   const map = { pitched: {}, hits: {}, kits: {}, layered: {} };
   // One group (a kit lane or a bass): downloaded, one shared gain, encoded as name/<layer>-<rr>.ogg.
   async function group(dir, lib, seconds, layers) {
+    const names = layers.map((layer, l) => layer.map((file, r) => `${dir}/${l + 1}-${r + 1}.ogg`));
+    if (names.flat().every(kept)) {
+      for (const shipped of names.flat()) inventory.push(kept(shipped));
+      return names;
+    }
     const sources = [];
     for (const layer of layers) {
       const row = [];
@@ -302,12 +441,16 @@ function writeInventory(entries) {
     fs.mkdirSync(path.join(OUT, instrument), { recursive: true });
     map.pitched[instrument] = {};
     for (const [note, [lib, file]] of Object.entries(def.files)) {
-      const src = await download(lib, file);
       const name = `${note.replace("#", "s")}.ogg`;
-      if (!onlyInventory) encode(src, path.join(OUT, instrument, name), def.seconds);
-      inventory.push(inventoryEntry(`${instrument}/${name}`, lib, file, src, def.seconds));
       const sounding = shift(note, def.octave ?? 1);
       map.pitched[instrument][sounding] = `${instrument}/${name}`;
+      if (kept(`${instrument}/${name}`)) {
+        inventory.push(kept(`${instrument}/${name}`));
+        continue;
+      }
+      const src = await download(lib, file);
+      if (!onlyInventory) encode(src, path.join(OUT, instrument, name), def.seconds, def.process);
+      inventory.push(inventoryEntry(`${instrument}/${name}`, lib, file, src, def.seconds, def.process && `trimmed to ${def.seconds} s from the onset, mono 44.1 kHz, processed (${def.process}), loudness-normalized, OGG Vorbis q3`));
       if (check) {
         const found = detectMidi(src);
         const off = found - midiOf(sounding);
@@ -318,10 +461,24 @@ function writeInventory(entries) {
   }
   fs.mkdirSync(path.join(OUT, "hits"), { recursive: true });
   for (const [name, [lib, file, seconds]] of Object.entries(HITS)) {
+    map.hits[name] = `hits/${name}.ogg`;
+    if (kept(`hits/${name}.ogg`)) {
+      inventory.push(kept(`hits/${name}.ogg`));
+      continue;
+    }
     const src = await download(lib, file);
     if (!onlyInventory) encode(src, path.join(OUT, "hits", `${name}.ogg`), seconds);
     inventory.push(inventoryEntry(`hits/${name}.ogg`, lib, file, src, seconds));
+  }
+  for (const [name, [id, seconds, start, channel]] of Object.entries(FREESOUND_HITS)) {
     map.hits[name] = `hits/${name}.ogg`;
+    if (kept(`hits/${name}.ogg`)) {
+      inventory.push(kept(`hits/${name}.ogg`));
+      continue;
+    }
+    const src = await downloadSound(id);
+    if (!onlyInventory) encodeCut(src, path.join(OUT, "hits", `${name}.ogg`), start, seconds, channel);
+    inventory.push(soundEntry(`hits/${name}.ogg`, id, src, seconds, start, channel));
   }
   for (const [kit, lanes] of Object.entries(KITS)) {
     map.kits[kit] = {};

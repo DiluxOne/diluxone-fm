@@ -516,6 +516,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "percussion": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "description": "The sampled percussion instruments the genre plays (scene/music.js PERCUSSION: each is one or more hits of scene/samples/). \"guira\" makes the scraper lanes (guiroLong, guiroShort, guira) play the metal güira; \"guiro\" keeps the wooden güiro.",
+          "items": {
+            "enum": ["guira", "guiro", "timbales", "bombo", "congas", "bongos", "cowbell", "shaker", "tambourine", "claves"]
+          }
         }
       }
     },

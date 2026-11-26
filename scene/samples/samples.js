@@ -83,6 +83,53 @@
         "C5": "harp/C5.ogg",
         "E5": "harp/E5.ogg"
       },
+      "accordion": {
+        "F#3": "accordion/Fs4.ogg",
+        "A3": "accordion/A4.ogg",
+        "C4": "accordion/C5.ogg",
+        "E4": "accordion/E5.ogg",
+        "G4": "accordion/G5.ogg",
+        "C5": "accordion/C6.ogg",
+        "E5": "accordion/E6.ogg",
+        "G5": "accordion/G6.ogg"
+      },
+      "finger": {
+        "E1": "finger/E1.ogg",
+        "G1": "finger/G1.ogg",
+        "A#1": "finger/As1.ogg",
+        "B1": "finger/B1.ogg",
+        "C#2": "finger/Cs2.ogg",
+        "D#2": "finger/Ds2.ogg"
+      },
+      "guitar": {
+        "C3": "guitar/C3.ogg",
+        "E3": "guitar/E3.ogg",
+        "G3": "guitar/G3.ogg",
+        "B3": "guitar/B3.ogg",
+        "E4": "guitar/E4.ogg",
+        "G4": "guitar/G4.ogg",
+        "B4": "guitar/B4.ogg",
+        "D5": "guitar/D5.ogg"
+      },
+      "violin": {
+        "G3": "violin/G3.ogg",
+        "C4": "violin/C4.ogg",
+        "E4": "violin/E4.ogg",
+        "A4": "violin/A4.ogg",
+        "C5": "violin/C5.ogg",
+        "E5": "violin/E5.ogg",
+        "G5": "violin/G5.ogg"
+      },
+      "keyboard": {
+        "C3": "keyboard/C3.ogg",
+        "E3": "keyboard/E3.ogg",
+        "G#3": "keyboard/Gs3.ogg",
+        "C4": "keyboard/C4.ogg",
+        "E4": "keyboard/E4.ogg",
+        "G#4": "keyboard/Gs4.ogg",
+        "C5": "keyboard/C5.ogg",
+        "E5": "keyboard/E5.ogg"
+      },
       "kalimba": {
         "B3": "kalimba/B2.ogg",
         "D#4": "kalimba/Ds3.ogg",
@@ -110,7 +157,14 @@
       "shakerUp": "hits/shakerUp.ogg",
       "tambourine": "hits/tambourine.ogg",
       "cajonBass": "hits/cajonBass.ogg",
-      "cajonSlap": "hits/cajonSlap.ogg"
+      "cajonSlap": "hits/cajonSlap.ogg",
+      "timbaleta": "hits/timbaleta.ogg",
+      "timbaletaLow": "hits/timbaletaLow.ogg",
+      "timbalRim": "hits/timbalRim.ogg",
+      "guiraLong": "hits/guiraLong.ogg",
+      "guiraShort": "hits/guiraShort.ogg",
+      "bomboParche": "hits/bomboParche.ogg",
+      "bomboAro": "hits/bomboAro.ogg"
     },
     "kits": {
       "studio": {

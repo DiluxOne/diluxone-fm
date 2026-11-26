@@ -95,16 +95,43 @@
 
   // ---- instruments -----------------------------------------------------------------------------------------
 
-  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67 };
-  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], keyStabs: [57, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
-  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9 };
+  const LEAD_OCTAVE = { flute: 72, clarinet: 62, trumpet: 62, sax: 55, vibes: 67, marimba: 67, kalimba: 67, accordion: 64, melodica: 64, pluck: 72, piano: 72, guitar: 62, violin: 67, keyboard: 67 };
+  const COMP_RANGE = { piano: [55, 74], rhodes: [55, 74], vibes: [57, 76], marimba: [60, 79], harp: [55, 79], nylon: [52, 70], stabs: [60, 76], keyStabs: [57, 76], keyboard: [57, 76], skank: [62, 79], organ: [55, 74], pad: [55, 74], kalimba: [60, 79], guitar: [52, 71] };
+  // The sampled pitched instruments and their level (dB). The Latin ones (#372): the button accordion, the cumbia
+  // keyboard ("teclado"), the fingered electric bass, the clean electric guitar and the solo violin.
+  const PITCHED_VOLUME = { piano: -8, vibes: -9, marimba: -9, flute: -10, clarinet: -10, trumpet: -14, sax: -11, harp: -9, kalimba: -9, accordion: -11, keyboard: -13, finger: -6, guitar: -10, violin: -12 };
   // Layered basses (scene/multisample.js): their level, and how long a note rings after it ends.
   const LAYERED = { upright: { volume: -7, release: 0.12 }, electric: { volume: -6, release: 0.08 }, nylon: { volume: -13, release: 0.25, strum: 0.012 } };
   const HIT_VOLUME = {
     kick: -6, hat: -16, hatSoft: -16, hatOpen: -20, hatPedal: -18, snare: -11, snareHard: -11, snareGhost: -11, rim: -13, ride: -16, rideBell: -19, crash: -20, brush: -13,
     conga: -11, congaSlap: -12, quinto: -12, tumba: -11, bongoHigh: -13, bongoLow: -13, guiroShort: -16, guiroLong: -16, claves: -17,
     cowbell: -21, cowbellMuted: -19, clap: -13, shakerDown: -20, shakerUp: -20, tambourine: -19, cajonBass: -9, cajonSlap: -11,
+    // Bright ones (the güira, the timbal's rimshot) sit low, under the radio's shelf and its loudness steering.
+    guiraLong: -19, guiraShort: -18, timbaleta: -15, timbaletaLow: -14, timbalRim: -18, bomboParche: -9, bomboAro: -15,
   };
+  // The sampled percussion a preset can list (instruments.percussion): each instrument and the hits it plays.
+  const PERCUSSION = {
+    guira: ["guiraLong", "guiraShort"],
+    guiro: ["guiroLong", "guiroShort"],
+    timbales: ["timbaleta", "timbaletaLow", "timbalRim"],
+    bombo: ["bomboParche", "bomboAro"],
+    congas: ["conga", "congaSlap", "quinto", "tumba"],
+    bongos: ["bongoHigh", "bongoLow"],
+    cowbell: ["cowbell", "cowbellMuted"],
+    shaker: ["shakerDown", "shakerUp"],
+    tambourine: ["tambourine"],
+    claves: ["claves"],
+  };
+  // The groove lanes each one plays: the güira takes the scraper lanes (the grooves of #354 stay as they are).
+  const PERCUSSION_LANES = { ...PERCUSSION, guira: ["guiroLong", "guiroShort", "guira"], timbales: ["timbaleta"] };
+  // Which hit a lane plays. With the güira listed, the scrapes are the metal güira's; the cuarteto's own "guira"
+  // lane is always the güira. A timbal lane plays the macho, an accent on a beat the rimshot, and in a fill the
+  // last beat rolls down to the hembra.
+  function hitFor(lane, mark, percussion, fill, s) {
+    if (lane === "guira" || (percussion.has("guira") && (lane === "guiroLong" || lane === "guiroShort"))) return lane === "guiroLong" || (lane === "guira" && mark === "x") ? "guiraLong" : "guiraShort";
+    if (lane === "timbaleta") return fill && s >= 12 ? "timbaletaLow" : mark === "x" && s % 4 === 0 ? "timbalRim" : "timbaleta";
+    return lane;
+  }
 
   // A one-voice synth needs each start strictly after the last: two parts on the same instant (a hat and a foot
   // hat on the same stand-in) would throw and cut the rest of the step.
@@ -126,6 +153,7 @@
         const time = at <= last ? last + 0.003 : at;
         last = time;
         const zones = c.bank.layered(name);
+        c.heard(options.part, name, zones ? LAYERED[name].volume : null, options.bus);
         if (!zones) return (synth || (synth = makeSynth())).triggerAttackRelease(Array.isArray(notes) ? notes.map(mtof) : mtof(notes), duration, time, velocity);
         if (!out) out = c.track(new c.Tone.Gain(c.Tone.dbToGain(LAYERED[name].volume))).connect(c.outFor(options.bus));
         const list = Array.isArray(notes) ? notes : [notes];
@@ -135,7 +163,9 @@
     };
   }
 
-  // A pitched voice that uses its samples once they are loaded and its synth until then.
+  // A pitched voice that uses its samples once they are loaded and its synth until then: once they are, its synth
+  // is never built. `options.chain` (optional) builds the node the samples go through instead of the bus (the
+  // guitar's chorus, its amp or its tremolo).
   function pitchedVoice(c, name, makeSynth, options) {
     let synth = null;
     let sampler = null;
@@ -147,8 +177,9 @@
         last = time;
         if (!sampler && PITCHED_VOLUME[name] !== undefined) {
           const buffers = c.bank.pitched(name);
-          if (buffers) sampler = c.track(new c.Tone.Sampler({ urls: buffers, release: (options && options.release) || 0.6, volume: PITCHED_VOLUME[name] })).connect(c.outFor(options && options.bus));
+          if (buffers) sampler = c.track(new c.Tone.Sampler({ urls: buffers, release: (options && options.release) || 0.6, volume: PITCHED_VOLUME[name] })).connect(options && options.chain ? options.chain() : c.outFor(options && options.bus));
         }
+        c.heard(options && options.part, name, sampler ? PITCHED_VOLUME[name] : null, options && options.bus);
         const instrument = sampler || synth || (synth = makeSynth());
         const pitches = Array.isArray(notes) ? notes.map(mtof) : mtof(notes);
         instrument.triggerAttackRelease(pitches, duration, time, velocity);
@@ -276,6 +307,14 @@
         p.connect(amp);
         return { triggerAttackRelease: (notes, d, t, v) => p.triggerAttackRelease(notes, d < 0.08 ? 0.06 : d, t, d < 0.08 ? v * 0.8 : v) };
       },
+      // What the sampled clean guitar goes through: the comp's chorus; rock's lead through an amp like the synth's;
+      // any other lead (the chicha's) through a tremolo and a short dark echo, a spring reverb's color.
+      guitarChain: (part, genre) => {
+        if (part === "comp") return track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filtered("lowpass", 3800, 0.6, "comp"));
+        if (genre === "rock") return track(new Tone.Distortion({ distortion: 0.55, oversample: "4x", wet: 1 })).connect(filtered("lowpass", 2800, 0.9, "lead"));
+        const spring = track(new Tone.FeedbackDelay({ delayTime: 0.032, feedback: 0.45, wet: 0.22 })).connect(filtered("lowpass", 3000, 0.7, "lead"));
+        return track(new Tone.Tremolo(6, 0.35).start(0)).connect(spring);
+      },
       // Overdriven lead guitar: a sustained line with vibrato through the same kind of amp.
       guitarLead: () => {
         const cabinet = filtered("lowpass", 2800, 0.9, "lead");
@@ -292,6 +331,8 @@
           melodica: [{ oscillator: { type: "square" }, envelope: { attack: 0.03, decay: 0.2, sustain: 0.7, release: 0.2 }, volume: -25 }, 5, 0.05, 1500],
           pluck: [{ oscillator: { type: "square" }, envelope: { attack: 0.002, decay: 0.16, sustain: 0, release: 0.1 }, volume: -21 }, 0.1, 0, 3200],
           violin: [{ oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: 0.09, decay: 0.2, sustain: 0.8, release: 0.3 }, volume: -26 }, 5.6, 0.07, 2600],
+          // The cumbia keyboard until its samples load: a square lead with a slow vibrato.
+          keyboard: [{ oscillator: { type: "square" }, envelope: { attack: 0.01, decay: 0.2, sustain: 0.7, release: 0.15 }, volume: -25 }, 5.2, 0.05, 3200],
         };
         const [options, rate, depth, cutoff] = presets[kind] || presets.flute;
         const filter = filtered("lowpass", cutoff, 0.7, "lead");
@@ -306,7 +347,8 @@
           punch: { oscillator: { type: "square" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.35, release: 0.12 }, filterEnvelope: { attack: 0.002, decay: 0.15, sustain: 0.2, release: 0.2, baseFrequency: 160, octaves: 2.2 }, volume: -11 },
           synth: { oscillator: { type: "sawtooth" }, envelope: { attack: 0.004, decay: 0.2, sustain: 0.25, release: 0.1 }, filterEnvelope: { attack: 0.002, decay: 0.18, sustain: 0.1, release: 0.2, baseFrequency: 90, octaves: 3.4 }, volume: -12 },
         };
-        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...presets[kind] }, "bass");
+        // The fingered electric bass plays the electric's synth until its samples load.
+        return mono(Tone.MonoSynth, { filter: { type: "lowpass", rolloff: -24, Q: 1 }, ...(presets[kind] || presets.electric) }, "bass");
       },
     };
   }
@@ -320,15 +362,17 @@
     const { Tone, track } = c;
     const out = c.outFor("drums");
     const lanes = {};
-    const laneOut = (name) =>
-      lanes[name] ||
-      (lanes[name] = track(new Tone.Gain(Tone.dbToGain((HIT_VOLUME[name] ?? -14) + PAN_LAW + ((mix.levels && mix.levels[name]) || 0)))).connect(track(new Tone.Panner((mix.pan && mix.pan[name]) || 0)).connect(out)));
+    // A hit's level (dB): its own, the pan law given back and the mix's level for its lane.
+    const hitDb = (name, lane = name) => (HIT_VOLUME[name] ?? -14) + PAN_LAW + ((mix.levels && (mix.levels[lane] ?? mix.levels[name])) || 0);
+    const laneOut = (name, lane = name) =>
+      lanes[name] || (lanes[name] = track(new Tone.Gain(Tone.dbToGain(hitDb(name, lane)))).connect(track(new Tone.Panner((mix.pan && (mix.pan[lane] ?? mix.pan[name])) || 0)).connect(out)));
     function sampled(name, t, v) {
       const [lane, scale] = KIT_ALIAS[name] || [name, 1];
       const from = (mix.lanes && mix.lanes[lane]) || mix.kit;
       const layers = c.bank.kit(from, lane) || c.bank.kit("studio", lane);
       if (!layers) return false;
       c.player.hit(layers, laneOut(name), t, Math.min(1, v * scale));
+      c.heard("perc", c.instrumentOf(name), hitDb(name), "drums");
       return true;
     }
     const samplers = {};
@@ -364,23 +408,27 @@
       cajonBass: "drum", cajonSlap: "drum", rim: "click", claves: "click", cowbell: "click", cowbellMuted: "click",
       // Folklore's bombo legüero (the skin, and the wooden rim), cuarteto's güira and timbaleta.
       bomboParche: "bombo", bomboAro: "click", guira: "guiro", timbaleta: "timbal",
+      guiraLong: "guiro", guiraShort: "guiro", timbaletaLow: "timbal", timbalRim: "click",
     };
-    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2", bomboParche: "D2", timbaleta: "E4" };
-    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560, bomboAro: 1150 };
+    const DRUM_PITCH = { conga: "D3", congaSlap: "F3", quinto: "G3", tumba: "A2", bongoHigh: "D4", bongoLow: "A3", cajonBass: "C2", cajonSlap: "G2", bomboParche: "D2", timbaleta: "E4", timbaletaLow: "B3" };
+    const CLICK_PITCH = { rim: 1650, claves: 2500, cowbell: 800, cowbellMuted: 560, bomboAro: 1150, timbalRim: 2100 };
 
     return {
       kick(t, v, note) {
         if (mix.kick === "sample" && sampled("kick", t, v)) return;
+        c.heard("perc", "kick", null, "drums");
         kick.triggerAttackRelease(note || "C1", "8n", later(kick, t), v);
       },
-      hit(name, t, v) {
+      // `lane`: the groove's lane the hit comes from (its pan and level), when it plays another hit's samples.
+      hit(name, t, v, lane) {
         if (sampled(name, t, v)) return;
         if (name === "brush") return stand.brush().triggerAttackRelease(0.1, later(stand.brush(), t), v);
         if (name === "crackle") return stand.crackle().triggerAttackRelease(0.003, later(stand.crackle(), t), v);
         if (!samplers[name]) {
           const buffer = c.bank.hit(name);
-          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4 })).connect(laneOut(name));
+          if (buffer) samplers[name] = track(new Tone.Sampler({ urls: { C4: buffer }, release: 0.4 })).connect(laneOut(name, lane));
         }
+        c.heard("perc", c.instrumentOf(name), samplers[name] ? hitDb(name, lane) : null, "drums");
         if (samplers[name]) return samplers[name].triggerAttack("C4", t, v);
         const f = FALLBACK[name];
         if (!f) return;
@@ -525,7 +573,17 @@
       if (!Object.hasOwn(buses, name)) throw new Error(`unknown bus "${name}"`);
       return buses[name];
     };
-    const c = { Tone, track, bank, player: opts.player, outFor };
+    // What sounded lately (activeVoices): each part's instrument, from its samples or its synth, and its level
+    // after the mix (the voice's own, its bus's and the genre's bus level; null for a synth stand-in).
+    const percussion = new Set((preset.instruments && preset.instruments.percussion) || []);
+    const heardVoices = new Map();
+    let step = 0;
+    const busDb = (name) => BUS_LEVEL[name] + mix.buses[name].level + (name === "drums" ? 0 : PAN_LAW);
+    const instrumentOf = (hit) => [...percussion].find((p) => PERCUSSION[p].includes(hit)) || hit;
+    const heard = (part, instrument, db, busName) => {
+      heardVoices.set(`${part}:${instrument}`, { part, instrument, source: db === null ? "synth" : "sample", gainDb: db === null ? null : db + busDb(busName || "comp"), step });
+    };
+    const c = { Tone, track, bank, player: opts.player, outFor, heard, instrumentOf };
 
     const make = synths(c);
     // Reggae extras: the organ bubble and a dub delay for the throws at phrase ends.
@@ -542,13 +600,19 @@
     }
     const drums = kit(c, mix);
     const { comp: compName, lead: leadName, bass: bassName } = sheet.instruments;
-    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
-    const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp" });
+    const compSynth = { rhodes: make.rhodes, piano: () => make.piano("comp"), vibes: () => make.vibes("comp"), marimba: () => make.marimba("comp"), harp: () => make.harp("comp"), kalimba: () => make.kalimba("comp"), nylon: make.nylon, stabs: make.stabs, keyStabs: make.keyStabs, keyboard: make.keyStabs, skank: make.skank, organ: make.organ, pad: make.pad, guitar: make.guitar, drive: make.drive }[compName];
+    // The sampled guitar's chain, one per part, built with its sampler.
+    const guitarChain = (part) => {
+      let node = null;
+      return () => node || (node = make.guitarChain(part, sheet.genre));
+    };
+    const comp = (bank.hasLayered(compName) ? layeredVoice : pitchedVoice)(c, compName, compSynth, { bus: "comp", part: "comp", chain: compName === "guitar" ? guitarChain("comp") : null });
     let accordion = null; // one a track: the lead and its second voice each play a part of it
     const leadSynth = { piano: () => make.piano("lead"), vibes: () => make.vibes("lead"), marimba: () => make.marimba("lead"), kalimba: () => make.kalimba("lead"), guitar: make.guitarLead, accordion: () => (accordion || (accordion = make.accordion())).part() }[leadName] || (() => make.lead(leadName));
-    const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+    const leadChain = leadName === "guitar" ? guitarChain("lead") : null;
+    const lead = pitchedVoice(c, leadName, leadSynth, { bus: "lead", part: "lead", release: 0.3, chain: leadChain });
     let harmony = null; // the second lead voice, built when the genre first asks for it
-    const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", release: 0.2 });
+    const bassVoice = (bank.hasLayered(bassName) ? layeredVoice : pitchedVoice)(c, bassName, () => make.bass(bassName), { bus: "bass", part: "bass", release: 0.2 });
 
     const plan = planOf(sheet);
     // Which parts play in each kind of section (the preset's arrangement); a section it does not list plays all.
@@ -562,7 +626,6 @@
     let fillLines = fills[0].lines;
     let V = VIBES[opts.vibe];
     let muted = new Set(preset.vibes[opts.vibe].mute);
-    let step = 0;
     let voicing = null;
     let walk = null;
     let arp = 0;
@@ -663,7 +726,7 @@
               duck.gain.setValueAtTime(1 - mix.sidechain.depth, t);
               duck.gain.linearRampToValueAtTime(1, t + beat * 0.75);
             }
-          } else drums.hit(voiceName, t, v);
+          } else drums.hit(hitFor(voiceName, mark, percussion, fill, g), t, v, voiceName);
         }
         if (fx.crackle && rnd() < fx.crackle) drums.hit("crackle", t + rnd() * six * 0.5, 0.2 + rnd() * 0.5);
         // Now and then a hi-hat triplet on beat 4 (reggae).
@@ -708,7 +771,7 @@
         if (compMark === "b") comp.play([bassRoot(bar.chord) + 12], six * Math.max(1, len) * 0.9, tc, vel(0.5)); // the thumb: the low note alone
         else if (compMark === "m") comp.play(compName === "drive" ? power(bar.chord) : voicing.slice(-3), 0.03, tc, vel(0.3)); // a muted chop
         else {
-          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" || compName === "keyStabs" ? voicing.slice(-3) : voicing;
+          const notes = compName === "drive" ? power(bar.chord) : compName === "skank" || compName === "stabs" || compName === "keyStabs" || compName === "keyboard" ? voicing.slice(-3) : voicing;
           comp.play(notes, compMark === "X" ? six * Math.max(len, 8) : six * Math.max(1, len) * 0.9, tc, vel(compName === "pad" ? 0.45 : 0.55));
         }
       }
@@ -761,7 +824,7 @@
       // The second voice (the accordion's terceras paralelas): the same note a diatonic third or sixth under, softer.
       const second = preset.melody.secondVoice;
       if (second && rnd() < second.prob) {
-        if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", release: 0.3 });
+        if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", part: "lead", release: 0.3, chain: leadChain });
         harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
       }
     }, "16n", nextBarTicks(Tone, transport));
@@ -770,6 +833,10 @@
     let disposed = false;
     return {
       sheet,
+      // The voices that sounded in the last `bars` bars (4 by default): { part, instrument, source, gainDb }.
+      activeVoices(bars = 4) {
+        return [...heardVoices.values()].filter((v) => v.step >= step - bars * 16).map(({ step: _, ...v }) => v);
+      },
       setVibe(next, time) {
         V = VIBES[next];
         muted = new Set(preset.vibes[next].mute);
@@ -964,6 +1031,8 @@
         play(sheet, 2, onStart);
       },
       current: () => (engine ? engine.sheet : pending),
+      // What the current track sounded with lately (scene/music.js sheetEngine activeVoices).
+      activeVoices: (bars) => (engine ? engine.activeVoices(bars) : []),
       restart,
       // "started", "stopped" or "paused", for the scene's music report.
       transportState: () => (graph ? graph.transport.state : "stopped"),
@@ -985,5 +1054,5 @@
     };
   }
 
-  FM.music = { create, VIBES, phraseLine, fillsOf };
+  FM.music = { create, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
 })(typeof self !== "undefined" ? self : this);

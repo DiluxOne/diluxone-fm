@@ -222,11 +222,14 @@
     ],
     "lead": [
       "flute",
-      "clarinet",
-      "violin"
+      "violin",
+      "clarinet"
     ],
     "bass": [
       "upright"
+    ],
+    "percussion": [
+      "bombo"
     ]
   },
   "melody": {
