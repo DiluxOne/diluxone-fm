@@ -139,9 +139,10 @@ const ACTIONS: Record<string, string> = {
   "POST /api/review": "review.add",
   "POST /api/review/delete": "review.delete",
   "POST /api/tracks/rate": "track.rate",
+  "POST /api/demos/rate": "demo.rate",
 };
 // Audited by their own handler, with what changed.
-const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate"]);
+const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate"]);
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -347,6 +348,19 @@ export function startControlServer(o: ControlServerOptions) {
         }
         if (!rated) return json(404, { error: "no such track" });
         o.guard?.audit(who, ACTIONS[route], { target: `track ${rated.id}`, details: { id: rated.id, old: rated.old, rating: rated.rating } });
+        return json(200, rated);
+      }
+      // Sala de escucha: a demo's rating (#372), 1 to 5 or null, for a demo of the list; audited with what changed.
+      case "POST /api/demos/rate": {
+        if (!o.storage) break;
+        const { genre, style, rating } = await body();
+        let rated;
+        try {
+          rated = o.storage.rateDemo(genre, style, rating === undefined ? undefined : rating);
+        } catch (err) {
+          return json(400, { error: (err as Error).message });
+        }
+        o.guard?.audit(who, ACTIONS[route], { target: `demo ${rated.genre}${rated.style ? `/${rated.style}` : ""}`, details: rated });
         return json(200, rated);
       }
       case "POST /api/backlog/status": {

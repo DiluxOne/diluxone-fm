@@ -41,6 +41,7 @@
   let engine = null;
   let loading = null;
   let demoTimer = null; // the demo's 30-second stop
+  let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -148,6 +149,7 @@
     $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
   }
 
+  // Each demo with its player and its 1 to 5 (its own, never the composer's: a demo is not a track that played).
   function paintDemos() {
     const list = $("listening-demos");
     list.replaceChildren();
@@ -157,9 +159,37 @@
       b.dataset.demo = demoKey(demo);
       b.setAttribute("aria-label", `Escuchar la demo de ${demo[2]}`);
       b.setAttribute("aria-pressed", "false");
-      item.append(el("strong", "", demo[2]), b);
+      const group = el("div", "rating");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", `Puntaje de la demo de ${demo[2]}`);
+      const current = demoRatings[demoKey(demo)] || null;
+      for (const value of STARS) {
+        const star = ui.button(String(value), () => rateDemo(demo, current === value ? null : value), { className: "btn sm" });
+        star.dataset.rating = String(value);
+        star.setAttribute("aria-pressed", String(current === value));
+        star.title = current === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
+        group.append(star);
+      }
+      item.append(el("strong", "", demo[2]), b, group);
       list.append(item);
     }
+    paintButtons();
+  }
+
+  async function loadDemoRatings() {
+    try {
+      const data = await api.demos();
+      demoRatings = Object.fromEntries(data.items.map((r) => [r.style ? `${r.genre}/${r.style}` : r.genre, r.rating]));
+    } catch {
+      return; // the demos still play; their stars wait for the next read
+    }
+    paintDemos();
+  }
+
+  async function rateDemo([genre, style], rating) {
+    const r = await api.rateDemo(genre, style, rating);
+    if (r.error) return;
+    await loadDemoRatings();
   }
 
   // ---- what each track shows ---------------------------------------------------------------------------------
@@ -237,6 +267,7 @@
 
   async function load(p = 1) {
     page = p;
+    loadDemoRatings();
     let data;
     try {
       data = await api.tracks({ page });

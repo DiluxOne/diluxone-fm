@@ -277,3 +277,48 @@ test("C3: one sound at a time: a demo stops the track that sounds and another de
   assert.equal(p.window.FMListening.isPlaying(), null);
   assert.equal(p.timers.pending(), 0, "no timer left behind");
 });
+
+test("the demos' ratings: each demo shows its stars, a click posts it with its genre and style and reloads them, the chosen one again clears it", async () => {
+  const ratings = { "cumbia/villera": 4 };
+  const p = open({
+    "GET /api/demos": () => ({ samples: "abc123", items: Object.entries(ratings).map(([k, rating]) => ({ genre: k.split("/")[0], style: k.split("/")[1] || null, rating, ratedAt: 1 })) }),
+    "POST /api/demos/rate": (_url, _init, body) => {
+      const key = body.style ? `${body.genre}/${body.style}` : body.genre;
+      if (body.rating === null) delete ratings[key];
+      else ratings[key] = body.rating;
+      return { ...body, old: null, samples: "abc123" };
+    },
+  });
+  p.window.FMListening.load(1);
+  await settle();
+  const item = (key) => p.$("listening-demos").querySelector(`[data-demo="${key}"]`).closest("li");
+  const group = item("cumbia/villera").querySelector(".rating");
+  assert.equal(group.getAttribute("aria-label"), "Puntaje de la demo de Cumbia villera");
+  assert.equal(group.querySelectorAll("[data-rating]").length, 5);
+  assert.equal(group.querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "true");
+  assert.equal(item("zamba").querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+  p.click(item("zamba").querySelector('[data-rating="2"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/demos/rate").map((c) => c.body), [{ genre: "zamba", style: null, rating: 2 }]);
+  assert.equal(p.sent("GET", "/api/demos").length, 2, "reloaded");
+  assert.equal(item("zamba").querySelector('[data-rating="2"]').getAttribute("aria-pressed"), "true");
+  p.click(item("cumbia/villera").querySelector('[data-rating="4"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/demos/rate")[1].body, { genre: "cumbia", style: "villera", rating: null });
+  assert.equal(item("cumbia/villera").querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+});
+
+test("the demos' ratings: a refused one or a failed read changes nothing, and the demos still play", async () => {
+  const p = open({ "GET /api/demos": { status: 500, body: { error: "boom" } }, "POST /api/demos/rate": { status: 400, body: { error: "no such demo" } } });
+  p.window.FMListening.load(1);
+  await settle();
+  const zamba = p.$("listening-demos").querySelector('[data-demo="zamba"]').closest("li");
+  p.click(zamba.querySelector('[data-rating="5"]'));
+  await settle();
+  assert.equal(p.sent("GET", "/api/demos").length, 1, "no reload");
+  assert.equal(zamba.querySelector('[data-rating="5"]').getAttribute("aria-pressed"), "false");
+  p.click(zamba.querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:zamba");
+});
