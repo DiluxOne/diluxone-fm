@@ -47,10 +47,11 @@ test("stream.sh runs SPEC 4.3's ffmpeg: the display at 1280x720 30 fps, the sink
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.args, [
     "-hide_banner", "-nostats", "-loglevel", "warning",
-    "-thread_queue_size", "64", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
-    "-thread_queue_size", "512", "-f", "pulse", "-i", "fm.monitor",
+    "-thread_queue_size", "1024", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
+    "-thread_queue_size", "1024", "-f", "pulse", "-i", "fm.monitor",
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
     "-pix_fmt", "yuv420p", "-g", "60",
+    "-af", "aresample=async=1:first_pts=0",
     "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
     "-f", "flv", `rtmp://a.rtmp.youtube.com/live2/${KEY}`,
   ]);
@@ -104,4 +105,22 @@ test("stream.sh grabs the display in DISPLAY, the one fm-stream gets from displa
     const r = run(t, { display });
     assert.equal(r.args[r.args.indexOf("-i", r.args.indexOf("x11grab")) + 1], ":99", String(display));
   }
+});
+
+test("C3: both inputs have a raised thread queue and the audio goes through a resampler that keeps its timestamps monotonic; the output is unchanged", (t) => {
+  const { args } = run(t);
+  const grab = args.indexOf("x11grab");
+  const pulse = args.indexOf("pulse");
+  const queues = args.flatMap((a, i) => (a === "-thread_queue_size" ? [i] : []));
+  assert.equal(queues.length, 2, "one per input");
+  assert.ok(queues[0] < grab && queues[1] > grab && queues[1] < pulse, "before each input's -f");
+  for (const i of queues) assert.ok(Number(args[i + 1]) >= 1024, `thread_queue_size ${args[i + 1]}`);
+  const filter = after(args, "-af");
+  assert.match(filter || "", /^aresample=async=1(:|$)/, "the audio is resampled to keep its timestamps monotonic");
+  assert.ok(args.indexOf("-af") > args.indexOf("fm.monitor"), "an output option, after the inputs");
+  // The output format stays: 1280x720 at 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps at 44.1 kHz.
+  const output = args.slice(args.indexOf("-c:v")).filter((a, i, all) => a !== "-af" && all[i - 1] !== "-af");
+  assert.deepEqual(output.slice(0, -3), ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k", "-pix_fmt", "yuv420p", "-g", "60", "-c:a", "aac", "-b:a", "128k", "-ar", "44100"]);
+  assert.equal(after(args, "-video_size"), "1280x720");
+  assert.equal(after(args, "-framerate"), "30");
 });

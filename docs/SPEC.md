@@ -160,15 +160,16 @@ Tone.js in the browser, playing **track sheets** (section 6.4): one sheet per tr
 - ffmpeg:
 
 ```bash
-ffmpeg -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 -i :99 \
-  -f pulse -i fm.monitor \
+ffmpeg -thread_queue_size 1024 -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 -i :99 \
+  -thread_queue_size 1024 -f pulse -i fm.monitor \
   -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
   -pix_fmt yuv420p -g 60 \
+  -af aresample=async=1:first_pts=0 \
   -c:a aac -b:a 128k -ar 44100 \
   -f flv "rtmp://a.rtmp.youtube.com/live2/$YT_STREAM_KEY"
 ```
 
-System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty, masks the key in everything ffmpeg writes and ends with ffmpeg's exit code. `fm-round` runs `controller/control.ts` with `FM_MODE=production` and the `api` engine. ffmpeg grabs without the pointer (`-draw_mouse 0`). `fm-stream` only `Wants=` the browser, so stopping the browser never stops the stream. The music watchdog's last resort: `fm-browser-restart.path` watches `/var/lib/diluxone/browser-restart` and starts `fm-browser-restart.service`, a root oneshot that runs only `systemctl restart fm-browser.service fm-stream.service`, at most 2 times in 15 minutes: a browser restart alone sends ffmpeg's PulseAudio timestamps backward ("Non-monotonic DTS") and the live stutters until the stream restarts too (#347). `stream.sh` gives each input its own thread queue (64 frames for the display, 512 packets for the sink). `infra/verify.sh` checks the restarts, the frame on the display (the page fills 1280x720), the ports, the secrets and the music watcher on the VM.
+System units in `infra/systemd/` that run as the `diluxone` user (no sudo, with `loginctl enable-linger`), installed by `infra/provision.sh`, all with `Restart=always` and `RestartSec=5`. systemd reads `/etc/diluxone/secrets.env` (root, mode 600) and hands its values to the process, which a user unit could not. Everything binds to `127.0.0.1`; Xvfb runs with `-nolisten tcp` and PulseAudio with only its unix socket (in `/run/diluxone-pulse`). `fm-stream` runs `infra/stream.sh`, which encodes to null while `YT_STREAM_KEY` is empty, masks the key in everything ffmpeg writes and ends with ffmpeg's exit code. `fm-round` runs `controller/control.ts` with `FM_MODE=production` and the `api` engine. ffmpeg grabs without the pointer (`-draw_mouse 0`). `fm-stream` only `Wants=` the browser, so stopping the browser never stops the stream. The music watchdog's last resort: `fm-browser-restart.path` watches `/var/lib/diluxone/browser-restart` and starts `fm-browser-restart.service`, a root oneshot that runs only `systemctl restart fm-browser.service fm-stream.service`, at most 2 times in 15 minutes: a browser restart alone sends ffmpeg's PulseAudio timestamps backward ("Non-monotonic DTS") and the live stutters until the stream restarts too (#347). `stream.sh` gives each input its own thread queue of 1024 packets, so a slow stretch of encoding never blocks the grab or the sink, and passes the audio through `aresample=async=1`, which keeps its timestamps monotonic ("Queue input is backward in time", #370). `infra/verify.sh` checks the restarts, the frame on the display (the page fills 1280x720), the ports, the secrets and the music watcher on the VM.
 
 | Service | What it runs | Depends on |
 |---|---|---|
