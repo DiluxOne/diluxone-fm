@@ -1,8 +1,11 @@
-// The barks (scene/sfx.js) on a Tone stub: under the music, each voice its own size, farther is softer and
-// darker, and every node is freed afterwards.
+// The sound effects (scene/sfx.js) on a Tone stub. A bark is a recorded take (scene/samples/barks/), never a
+// synth: under the music, each voice its own size, farther is softer and darker, never the same take at the same
+// pitch twice in a row, nothing before the takes load, and every node is freed afterwards.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { FM, root, withTone } = require("./helpers/music-sandbox.js");
+const fs = require("node:fs");
+const path = require("node:path");
+const { FM, root, withTone, played, ROOT } = require("./helpers/music-sandbox.js");
 require("../scene/sfx.js");
 
 test.beforeEach((t) => t.mock.timers.enable({ apis: ["setTimeout"] }));
@@ -18,35 +21,69 @@ test("no bark before the audio runs, or without Tone", () => {
   root.Tone = saved;
 });
 
-test("a bark: under the music, a voiced burst with breath, panned, and freed when it ends", (t) => {
+// The recorded takes the scene ships (scene/samples/samples.js, built by scripts/build-samples.js).
+const TAKES = () => FM.samples.barks || {};
+const takeFiles = () => Object.values(TAKES()).flat();
+const loads = () => new Promise((resolve) => setImmediate(resolve));
+const of = (stub, type) => stub.nodes.filter((n) => n.type === type);
+
+test("a bark plays a recorded take from scene/samples, never an oscillator, panned and freed when it ends (C1)", async (t) => {
   const stub = withTone();
   const sfx = FM.sfx.create();
+  await loads();
   sfx.bark("estelita", { pan: 2, distance: 0 });
-  const of = (type) => stub.nodes.filter((n) => n.type === type);
-  assert.deepEqual(of("Volume")[0].args, [-13], "under the music");
-  assert.deepEqual(of("Panner")[0].args, [1], "the pan is clamped");
-  const osc = of("Oscillator")[0];
-  assert.equal(osc.params.frequency.events.length, 2, "the pitch jumps up and falls");
-  assert.ok(stub.log.some((e) => e.type === "AmplitudeEnvelope" && e.method === "triggerAttackRelease"));
-  t.mock.timers.tick(1000);
-  assert.ok(osc.disposed && of("Noise")[0].disposed && of("Panner")[0].disposed);
+  const takes = played(stub);
+  assert.equal(takes.length, 1, "one take plays");
+  const file = takes[0].url.replace(/^samples\//, "");
+  assert.ok(takes[0].url.startsWith("samples/barks/"), `${takes[0].url}: served from scene/samples`);
+  assert.ok(takeFiles().includes(file), `${file} is one of the takes`);
+  assert.ok(fs.existsSync(path.join(ROOT, "scene", "samples", file)), `${file} is shipped`);
+  for (const type of ["Oscillator", "Noise", "Distortion", "AmplitudeEnvelope"]) assert.equal(of(stub, type).length, 0, `no ${type}`);
+  assert.deepEqual(of(stub, "Volume")[0].args, [-13], "under the music");
+  assert.deepEqual(of(stub, "Panner")[0].args, [1], "the pan is clamped");
+  const [air] = of(stub, "Filter");
+  assert.equal(air.args[1], "lowpass");
+  assert.ok(air.args[0] <= 5000, "nothing harsh above 5 kHz");
+  t.mock.timers.tick(5000);
+  assert.ok(takes[0].node.disposed && of(stub, "Panner")[0].disposed && air.disposed, "freed when it ends");
   // The master volume is made once.
   sfx.bark("small");
-  assert.equal(of("Volume").length, 1);
+  assert.equal(of(stub, "Volume").length, 1);
 });
 
-test("farther is softer and darker; an unknown voice barks like a medium dog", () => {
+test("the takes: singles and a double, a playful yip and a soft one for the night, each from its own set (C1)", async () => {
+  const takes = TAKES();
+  assert.ok(takes.single && takes.single.length >= 2, "at least two single barks");
+  for (const set of ["double", "yip", "soft"]) assert.ok(takes[set] && takes[set].length >= 1, set);
   const stub = withTone();
-  const sfx = FM.sfx.create();
+  const sfx = FM.sfx.create({ baseUrl: "fm/" });
+  await loads();
+  sfx.bark("estelita", { mood: "play" });
+  sfx.bark("estelita", { mood: "night" });
+  for (let i = 0; i < 12; i++) sfx.bark("estelita");
+  const urls = played(stub).map((p) => p.url.replace(/^fm\//, ""));
+  assert.ok(takes.yip.includes(urls[0]), "at play, the yip");
+  assert.ok(takes.soft.includes(urls[1]), "at night, the soft one");
+  for (const url of urls.slice(2)) assert.ok([...takes.single, ...takes.double].includes(url), `${url}: a single or a double`);
+});
+
+test("farther is softer and darker; an unknown voice barks like a medium dog; the size shifts the pitch", async () => {
+  const stub = withTone();
+  const sfx = FM.sfx.create({ random: () => 0.5 });
+  await loads();
   sfx.bark("big", { distance: 0 });
   sfx.bark("big", { distance: 5 });
   sfx.bark("nobody");
-  const gains = stub.nodes.filter((n) => n.type === "Gain").map((g) => g.args[0]);
+  const gains = of(stub, "Gain").map((g) => g.args[0]);
   assert.ok(gains[1] < gains[0], "farther is softer");
-  assert.equal(gains[1], FM.sfx.VOICES.big.level * 0.25, "distance is clamped to 1");
-  assert.equal(gains[2], FM.sfx.VOICES.medium.level);
-  const air = stub.nodes.filter((n) => n.type === "Filter" && typeof n.args[0] === "number").map((f) => f.args[0]);
+  assert.ok(Math.abs(gains[1] - FM.sfx.VOICES.big.level * 0.25) < 1e-9, "distance is clamped to 1");
+  assert.ok(Math.abs(gains[2] - FM.sfx.VOICES.medium.level) < 1e-9);
+  for (const g of gains) assert.ok(g <= 1, "never over the bus");
+  const air = of(stub, "Filter").map((f) => f.args[0]);
   assert.ok(air[1] < air[0], "farther is darker");
+  const rates = played(stub).map((p) => p.node.options.playbackRate);
+  assert.ok(rates[0] < 1 && rates[2] > rates[0], "a big dog sounds lower");
+  assert.ok(FM.sfx.VOICES.small.semitones > 0 && FM.sfx.VOICES.big.semitones < 0);
 });
 
 test("a thunder: louder with a stronger flash, never over the bus under the music, and freed when it ends", (t) => {

@@ -363,3 +363,23 @@ test("sheltering from the rain: ears down, never wet, no shaking", () => {
   assert.ok(dog.info().sheltered > 0.9, "settled in the shelter");
   assert.ok(dog.sample().ears < upEars - 0.3, `ears went down (${upEars.toFixed(2)} to ${dog.sample().ears.toFixed(2)})`);
 });
+
+// Her bark's take fits the moment (#371): a playful yip at play, a soft one at night, else a plain bark.
+test("her bark asks for a yip at play, a soft take at night and a plain one otherwise", () => {
+  const moods = (state, period) => {
+    const FM = load(["genre-data.js", "genres.js", "catalog.js", "activity.js", "estelita.js"]);
+    const barks = [];
+    const dog = FM.estelita.create({ random: seeded(11), sfx: { bark: (kind, opts) => barks.push([kind, opts.mood]) } });
+    const env = { estelita: state, waves: 0.4, bpm: 84, light: 1, period };
+    let t = 0;
+    for (let i = 0; i < 30 * 30; i++) dog.update(1 / 30, (t += FRAME), env);
+    FM.estelita.act("bark");
+    for (let i = 0; i < 30 * 8; i++) dog.update(1 / 30, (t += FRAME), env);
+    assert.ok(barks.length > 0, `${state} at ${period}: she barked`);
+    assert.ok(barks.every(([kind]) => kind === "estelita"));
+    return new Set(barks.map(([, mood]) => mood));
+  };
+  assert.deepEqual([...moods("chasing_foam", "day")], ["play"]);
+  assert.deepEqual([...moods("watching_sea", "night")], ["night"]);
+  assert.deepEqual([...moods("watching_sea", "day")], [undefined]);
+});
