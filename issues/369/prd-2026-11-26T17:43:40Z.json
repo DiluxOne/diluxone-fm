@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 369,
+  "prd_sha256": "b50438d8a900124d4a32336bec78b5b7b728be663589e98ac1535d970460dd4a",
+  "prd": "### Problem\n\nThe mouse pointer shows in the middle of the live stream (an arrow at about 640\u00d7370 of the 1280\u00d7720 frame, seen on YouTube 2026-11-26). Chromium runs in kiosk on Xvfb (`fm-browser.service`) and ffmpeg grabs the display with x11grab; the pointer sits where Xvfb puts it, and either ffmpeg draws it or the page does not hide it.\n\n### Scope\n\n- The pointer never appears in the stream: ffmpeg's x11grab runs with `-draw_mouse 0`, and the scene hides the cursor on air (`cursor: none` on the page outside the development tools).\n- `infra/verify.sh` (home and VM) checks that the grab is configured without the pointer.\n\n### Out of scope\n\n- The control center's pages, which are not on air.\n\n### Acceptance criteria\n\n- C1: Given the stream running, when a frame of the output is examined, then no mouse pointer is drawn in it.\n- C2: Given the scene in production mode, when it loads, then the document's cursor style is `none`.\n- C3: Given `infra/verify.sh`, when the stream's ffmpeg command line lacks `-draw_mouse 0`, then the check fails.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-26T17:43:40Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
