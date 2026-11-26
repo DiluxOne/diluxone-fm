@@ -10,6 +10,7 @@
 // electric guitar, and a square synth lead turned into the cumbia/cuarteto keyboard patch here), VSCO's solo
 // violin, and Freesound for what no CC0 library has (timbales, güira, bombo legüero): each Freesound sound
 // pinned by its id, its uploader, its page and the sha256 of the preview downloaded, which the build checks.
+// Estelita's barks (#371) are Freesound recordings too, CC0 on their pages: short takes cut from them (BARKS).
 // Usage: node scripts/build-samples.js [--check] [--inventory] [--force]   (needs ffmpeg with libvorbis)
 //   --check      verifies each pitched sample's pitch against its note name
 //   --inventory  only rewrites INVENTORY.json for the files already built
@@ -114,6 +115,13 @@ const FREESOUND = {
     533089: { user: "Sassaby", userId: 2771755, title: "Timbales High Rimshot (Macho)", sha256: "84263112754d80ab92b93025f110648ded9765a6b1684dd708fca93c9d14bc49" },
     496968: { user: "PhonosUPF", userId: 10350281, title: "guiro metal 2", sha256: "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f" },
     754166: { user: "Patitodilluvio_", userId: 15920725, title: "bombo_legüero_3/4_processed", sha256: "1dcb55795f9aee74813453b461a746947be0b338f80f0deaf3eb06c72fffc1ec" },
+    // Estelita's barks (#371): medium-sized dogs, a spaniel's playful bark for the yip, a low one for the night.
+    535457: { user: "exe2be", userId: 2587400, title: "Single bark of a dog", sha256: "080c24eec8eca155087e54e51ec48c4a2576501e51ae7278b86daeae816b4f9a" },
+    420447: { user: "Mrthenoronha", userId: 2402876, title: "Barking 4.wav", sha256: "880bb6a77eae6488acb8a9dfa3061fb9a34058847fd16441e398d7aa0391e544" },
+    630648: { user: "haulaway", userId: 7228277, title: "single bark - small to medium dog", sha256: "b96d8cc6c8a3636ad0e8f27238ae604688a1c4d3e05dd8366f7804ab895711f0" },
+    155309: { user: "Jace", userId: 60285, title: "Dog Double Bark", sha256: "879e9e2f1c7a51d59bc67aa703ce5f09d1ea9aed7b35288f94ccbe3a26d8a15f" },
+    502655: { user: "JovianSounds", userId: 9561949, title: "Single Dog Bark (King Charles Spaniel)", sha256: "784a9ba51453d30f0ea9fc52bbf15f0444a53a96f27fc3d4e05648f4bc3410b9" },
+    699822: { user: "8bitmyketison", userId: 15173053, title: "Dog Bark.wav", sha256: "f206c60d7f796ccba85773d42f6f96f6b7b53384ebcfbfb65b2ea1cd497504d0" },
   },
 };
 const soundPage = (id) => `${FREESOUND.site}/people/${FREESOUND.sounds[id].user}/sounds/${id}/`;
@@ -195,6 +203,18 @@ const FREESOUND_HITS = {
   guiraShort: [496968, 0.12, 0.86, "left"],
   bomboParche: [754166, 0.4, 0.38],
   bomboAro: [754166, 0.18, 1.83],
+};
+// Estelita's barks (scene/sfx.js), cut from Freesound recordings: take → [sound id, set, seconds, where the bark
+// starts (s), peak (dBFS), low-pass (Hz)]. The sets: single barks, a double bark, a playful yip (fetch) and a soft,
+// low one for the night (quieter and darker). Each is band-limited (a high-pass at 250 Hz, a low-pass at 5 kHz or
+// less: nothing harsh above 5 kHz) and peak-normalized: a bark is too short for the loudness filter's window.
+const BARKS = {
+  single1: [535457, "single", 0.42, 0, -3, 5000],
+  single2: [420447, "single", 0.45, 0, -3, 5000],
+  single3: [630648, "single", 0.55, 0.7, -3, 5000],
+  double1: [155309, "double", 0.95, 0.06, -3, 5000],
+  yip1: [502655, "yip", 0.42, 0.04, -5, 5000],
+  soft1: [699822, "soft", 0.3, 0, -9, 3000],
 };
 
 // Multisampled kits and basses: velocity layers (soft → hard), each with its round robins. A group keeps its
@@ -373,7 +393,18 @@ function inventoryEntry(shipped, lib, file, src, seconds, processing) {
   };
 }
 
-function soundEntry(shipped, id, src, seconds, start, channel) {
+// A bark cut out of a recording at `start`: mono 44.1 kHz, a 4 ms attack, band-limited, peak-normalized.
+function encodeBark(input, output, start, seconds, peakDbfs, lowpass) {
+  const fade = Math.min(0.12, seconds / 4);
+  const range = ["-ss", String(start), "-t", String(seconds), "-i", input];
+  const band = `highpass=f=250,lowpass=f=${lowpass},lowpass=f=${lowpass}`;
+  const peak = Number(/max_volume: (-?[\d.]+) dB/.exec(spawnSync("ffmpeg", ["-v", "info", ...range, "-ac", "1", "-af", `${band},volumedetect`, "-f", "null", "-"], { encoding: "utf8" }).stderr)[1]);
+  execFileSync("ffmpeg", ["-v", "error", "-y", ...range, "-ac", "1", "-ar", "44100",
+    "-af", `${band},afade=t=in:d=0.004,afade=t=out:st=${seconds - fade}:d=${fade},volume=${(peakDbfs - peak).toFixed(2)}dB,alimiter=limit=0.89`,
+    "-c:a", "libvorbis", "-q:a", "3", output]);
+}
+
+function soundEntry(shipped, id, src, seconds, start, channel, processing) {
   const sound = FREESOUND.sounds[id];
   return {
     file: shipped,
@@ -382,7 +413,7 @@ function soundEntry(shipped, id, src, seconds, start, channel) {
     license: LICENSE.id,
     author: sound.user,
     source: { library: FREESOUND.name, sound: Number(id), title: sound.title, url: soundPage(id), preview: soundPreview(id), sha256: src ? sha256(src) : sound.sha256, licenseChecked: FREESOUND.checked },
-    processing: `cut at ${start} s for ${seconds} s from the HQ preview, mono 44.1 kHz${channel === "left" ? " (the left channel)" : ""}, peak-normalized to -3 dBFS, OGG Vorbis q3`,
+    processing: processing || `cut at ${start} s for ${seconds} s from the HQ preview, mono 44.1 kHz${channel === "left" ? " (the left channel)" : ""}, peak-normalized to -3 dBFS, OGG Vorbis q3`,
   };
 }
 
@@ -411,7 +442,7 @@ function writeInventory(entries) {
     return !force && !onlyInventory && entry && fs.existsSync(file) && sha256(file) === entry.sha256 ? entry : null;
   };
   fs.mkdirSync(OUT, { recursive: true });
-  const map = { pitched: {}, hits: {}, kits: {}, layered: {} };
+  const map = { pitched: {}, hits: {}, kits: {}, layered: {}, barks: {} };
   // One group (a kit lane or a bass): downloaded, one shared gain, encoded as name/<layer>-<rr>.ogg.
   async function group(dir, lib, seconds, layers) {
     const names = layers.map((layer, l) => layer.map((file, r) => `${dir}/${l + 1}-${r + 1}.ogg`));
@@ -497,8 +528,20 @@ function writeInventory(entries) {
       }
     }
   }
+  fs.mkdirSync(path.join(OUT, "barks"), { recursive: true });
+  for (const [name, [id, set, seconds, start, peak, lowpass]] of Object.entries(BARKS)) {
+    const shipped = `barks/${name}.ogg`;
+    (map.barks[set] = map.barks[set] || []).push(shipped);
+    if (kept(shipped)) {
+      inventory.push(kept(shipped));
+      continue;
+    }
+    const src = await downloadSound(id);
+    if (!onlyInventory) encodeBark(src, path.join(OUT, shipped), start, seconds, peak, lowpass);
+    inventory.push(soundEntry(shipped, id, src, seconds, start, null, `cut at ${start} s for ${seconds} s from the HQ preview, mono 44.1 kHz, high-pass 250 Hz, low-pass ${lowpass} Hz, peak-normalized to ${peak} dBFS, OGG Vorbis q3`));
+  }
   const js = `// Generated by scripts/build-samples.js: which file the engine loads for each note, each hit, each kit lane
-// (velocity layers × round robins) and each layered bass note.
+// (velocity layers × round robins), each layered bass note and each of Estelita's barks (scene/sfx.js).
 (function (root) {
   (root.FM = root.FM || {}).samples = ${JSON.stringify(map, null, 2).replace(/\n/g, "\n  ")};
 })(typeof self !== "undefined" ? self : this);

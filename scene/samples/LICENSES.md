@@ -21,6 +21,15 @@ Three Latin percussion instruments no CC0 library has come from **Freesound** (h
 - **Güira** (a metal güiro), by PhonosUPF — sound 496968: `hits/guiraLong.ogg` and `hits/guiraShort.ogg`, two strokes cut from it.
 - **Bombo legüero**, by Patitodilluvio_ — sound 754166: `hits/bomboParche.ogg` (the skin) and `hits/bomboAro.ogg` (the wooden rim), single hits cut from it.
 
+## Barks
+
+Estelita's barks (`barks/`, played by `scene/sfx.js`) are short takes cut from **Freesound** recordings of medium-sized dogs, each sound marked CC0 on its page when it was built and pinned by its id and the SHA-256 of the HQ preview, band-limited (high-pass 250 Hz, low-pass 5 kHz or less) and peak-normalized:
+
+- **Single barks**: sound 535457, "Single bark of a dog", by exe2be (`barks/single1.ogg`); sound 420447, "Barking 4.wav", by Mrthenoronha (`barks/single2.ogg`); sound 630648, "single bark - small to medium dog", by haulaway (`barks/single3.ogg`).
+- **Double bark**: sound 155309, "Dog Double Bark", by Jace (`barks/double1.ogg`).
+- **Playful yip** (at play): sound 502655, "Single Dog Bark (King Charles Spaniel)", by JovianSounds (`barks/yip1.ogg`).
+- **Soft bark** (at night, quieter and darker): sound 699822, "Dog Bark.wav", by 8bitmyketison (`barks/soft1.ogg`).
+
 The kits and the basses keep velocity layers (soft → hard) and round robins: each lane or note is a folder of `<layer>-<round robin>.ogg`, all with one shared gain so the layers keep their real dynamics (scene/multisample.js plays them).
 
 `scripts/build-samples.js` rebuilds this folder: it downloads the chosen WAVs (and the Freesound previews), trims them, converts them to mono OGG Vorbis and writes `samples.js` (the note → file map). The source libraries name notes with middle C = C3; the map uses scientific pitch (middle C = C4), checked with `node scripts/build-samples.js --check`. A file already shipped that still matches its inventory entry is kept as is; `--force` rebuilds everything.

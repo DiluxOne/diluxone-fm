@@ -36,7 +36,8 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
-  const sfx = FM.sfx.create();
+  // The barks are recorded takes from scene/samples/ (scene/sfx.js), loaded in the background.
+  const sfx = FM.sfx.create({ baseUrl: "samples/" });
   // The storm's thunder, a couple of seconds after each flash (scene/sky-weather.js).
   FM.weather.onThunder((e) => sfx.thunder(e.strength));
   // A greeting to the whole audience shows on the strip ("Estelita saluda a Rogelio, Ana, Leo y 34 más").
