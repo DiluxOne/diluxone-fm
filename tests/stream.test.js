@@ -47,7 +47,7 @@ test("stream.sh runs SPEC 4.3's ffmpeg: the display at 1280x720 30 fps, the sink
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.args, [
     "-hide_banner", "-nostats", "-loglevel", "warning",
-    "-thread_queue_size", "1024", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
+    "-thread_queue_size", "128", "-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99",
     "-thread_queue_size", "1024", "-f", "pulse", "-i", "fm.monitor",
     "-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k",
     "-pix_fmt", "yuv420p", "-g", "60",
@@ -107,14 +107,19 @@ test("stream.sh grabs the display in DISPLAY, the one fm-stream gets from displa
   }
 });
 
-test("C3: both inputs have a raised thread queue and the audio goes through a resampler that keeps its timestamps monotonic; the output is unchanged", (t) => {
+test("C3: both inputs have a raised thread queue, the video's kept small (a raw frame is 3.7 MB), and the audio goes through a resampler that keeps its timestamps monotonic; the output is unchanged", (t) => {
   const { args } = run(t);
   const grab = args.indexOf("x11grab");
   const pulse = args.indexOf("pulse");
   const queues = args.flatMap((a, i) => (a === "-thread_queue_size" ? [i] : []));
   assert.equal(queues.length, 2, "one per input");
   assert.ok(queues[0] < grab && queues[1] > grab && queues[1] < pulse, "before each input's -f");
-  for (const i of queues) assert.ok(Number(args[i + 1]) >= 1024, `thread_queue_size ${args[i + 1]}`);
+  // The queue counts packets: a pulse packet is bytes, an x11grab packet is a raw 1280x720 bgr0 frame (3.69 MB).
+  const video = Number(args[queues[0] + 1]);
+  const audio = Number(args[queues[1] + 1]);
+  assert.ok(video > 64 && video <= 128, `video thread_queue_size ${video}: raised from 64, at most 128 (about 470 MB)`);
+  assert.ok(video * 1280 * 720 * 4 <= 500e6, "the video queue holds at most 500 MB of raw frames");
+  assert.ok(audio >= 1024, `audio thread_queue_size ${audio}`);
   const filter = after(args, "-af");
   assert.match(filter || "", /^aresample=async=1(:|$)/, "the audio is resampled to keep its timestamps monotonic");
   assert.ok(args.indexOf("-af") > args.indexOf("fm.monitor"), "an output option, after the inputs");
