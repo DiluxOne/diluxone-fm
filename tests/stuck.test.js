@@ -30,8 +30,8 @@ function busyDay(seed, hours) {
 
 // The 2026-11-26 case: a friend's dog comes while Estelita stands at the left edge by the pier's first pile on
 // the sand, and people, leashed dogs and joggers walk both ways through the piles. onFrame(sim, friendDog) runs
-// every frame.
-function byThePier(seed, seconds, onFrame) {
+// every frame. x: where she stands (screen px), by default a step right of the pile.
+function byThePier(seed, seconds, onFrame, x = null) {
   let pile = null;
   return simulate({
     seconds,
@@ -42,7 +42,7 @@ function byThePier(seed, seconds, onFrame) {
       pile = piles[piles.length - 1];
     },
     schedule: [
-      { at: 1, run: (sim) => (place(sim, pile.x + 40, pile.y + 10), sim.FM.life.trigger("friend")) },
+      { at: 1, run: (sim) => (place(sim, x === null ? pile.x + 40 : x, pile.y + 10), sim.FM.life.trigger("friend")) },
       ...[5, 20, 40, 60, 90, 120, 200, 300].map((at) => ({ at, run: (sim) => ["person", "person", "leash", "dog", "jogger"].forEach((k) => sim.FM.life.trigger(k)) })),
     ],
     onFrame: (sim) => {
@@ -84,5 +84,33 @@ test("C1: six hours of visits, friends' dogs and fetch: nobody stands still a mi
     assert.deepEqual(out.stuck, [], `seed ${seed}: stuck ${JSON.stringify(out.stuck)} (longest ${JSON.stringify(out.longest)})`);
     // The holds are broken where they happen: the watchdog is a last resort, rare.
     assert.ok((out.sim.life.stuck || 0) < 6, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} in 6 h`);
+  }
+});
+
+test("C2: Estelita and a friend's dog meeting by the left edge and the pier: never on top of each other for 2 s, and both move on", () => {
+  // At the pile, and between it and the screen's left edge.
+  const cases = [[6], [17], [19], [2, 70], [8, 70], [19, 70]];
+  for (const [seed, x] of cases) {
+    let overlap = 0;
+    let longest = 0;
+    let routines = 0;
+    let stand = null; // the friend at play, short of its spot: where and since when
+    let stood = 0;
+    const out = byThePier(seed, 600, (sim, fr) => {
+      if (!fr) return void (overlap = 0);
+      if (!(fr.goalFar > 0.25) || !stand || Math.hypot(fr.x - stand.x, fr.y - stand.y) > 6) stand = { x: fr.x, y: fr.y, t: sim.t };
+      stood = Math.max(stood, (sim.t - stand.t) / 1000);
+      // Their bodies: her footprint and the friend's (scene/life.js radius), center to center on the ground.
+      const apart = meters(sim.FM, [fr.x, fr.y], [sim.her.x, sim.her.y]);
+      const bodies = (sim.her.r || sim.FM.space.FOOTPRINT.estelita) + fr.breed.withers * 0.7;
+      overlap = apart < bodies - 0.02 ? overlap + sim.step : 0;
+      longest = Math.max(longest, overlap);
+    }, x);
+    routines = out.events.filter((e) => e.kind === "friend" && e.phase === "routine").length;
+    assert.ok(longest <= 2, `seed ${seed}: on top of each other for ${longest.toFixed(1)} s`);
+    assert.ok(routines >= 3, `seed ${seed}: only ${routines} routines`);
+    // Both move on: neither stands short of where the game sends it for long.
+    assert.ok(stood < 10, `seed ${seed}: the friend stood ${stood.toFixed(0)} s short of its spot`);
+    assert.ok((out.longest.estelita || 0) < 15, `seed ${seed}: she stood ${(out.longest.estelita || 0).toFixed(0)} s short of her spot`);
   }
 });

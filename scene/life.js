@@ -811,6 +811,7 @@
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
+        friend.otherLoose = entities.some((e) => e.kind === "dog" && !e.leashed && !e.friendSession);
         friend.update(dt, t, env, dogInfo);
         if (friend.done) {
           report({ kind: "friend", phase: "gone", name: friend.name });
