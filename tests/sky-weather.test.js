@@ -138,6 +138,19 @@ test("rain falls from a bounded pool, splashes, wets the sand with puddles, and 
   assert.ok(after.wetness > 0.3 && after.wetness < wet, "the sand dries slowly");
 });
 
+test("a lean frame (the frame budget) draws half the rain and no splashes; the rain never vanishes", () => {
+  const { FM, t } = scene(reading("tormenta"), 60);
+  const P = FM.skyWeather.adjust(FM.beach.PALETTES.day);
+  const full = paintContext();
+  FM.skyWeather.drawFront(full, t, P);
+  const lean = paintContext();
+  FM.skyWeather.drawFront(lean, t, P, { lean: true });
+  const streaks = (ctx) => ctx.ops.find((o) => o.op === "stroke" && o.path.length > 100);
+  assert.ok(streaks(lean), "rain streaks still");
+  assert.ok(Math.abs(streaks(lean).path.length - streaks(full).path.length / 2) <= 2, "half the drops");
+  assert.ok(!lean.ops.some((o) => o.op === "stroke" && o.path.some((p) => p.kind === "curve")), "no splashes");
+});
+
 test("snow falls as short flakes", () => {
   const { FM, t } = scene(reading("nublado", { description: "nieve", code: 73, precipitation: { rain: 0, showers: 0, snow: 2 } }));
   assert.ok(FM.weather.current().snow > 0.3);

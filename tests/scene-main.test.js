@@ -473,6 +473,30 @@ test("the frame loop skips early frames, eases toward the targets and throttles 
   assert.ok(Math.abs(state.bpm - 96) < 0.1);
 });
 
+test("the frame budget: after a long frame the next ones skip the shadows, half the rain and every other sea update, then come back", () => {
+  const s = connected();
+  s.frames(1, 40);
+  const shadows = () => s.named("life.draw").filter((c) => c[3] === "shadows").length;
+  const leanFronts = () => s.named("skyWeather.drawFront").filter((c) => c[3] && c[3].lean).length;
+  assert.equal(shadows(), 1, "a cheap frame draws everything");
+  assert.equal(leanFronts(), 0);
+  s.time.drawMs = 30; // over the 20 ms budget
+  s.frames(1, 40);
+  s.time.drawMs = 0;
+  s.clear();
+  s.frames(10, 110); // every frame past the sea's 100 ms
+  assert.equal(s.named("beach.draw").length, 10, "the beach, Estelita and the people always draw");
+  assert.equal(s.named("estelita.draw").length, 10);
+  assert.equal(shadows(), 0, "no shadows while lean");
+  assert.equal(leanFronts(), 10, "the rain's particles lean");
+  assert.equal(s.named("music.sea").length, 5, "every other sea update");
+  s.frames(30, 40); // back under the budget long enough
+  s.clear();
+  s.frames(1, 40);
+  assert.equal(shadows(), 1, "full again");
+  assert.equal(leanFronts(), 0);
+});
+
 test("the sky fades between periods: auto follows the real daylight, a forced time of day skips it", () => {
   const s = connected();
   s.frames(1, 40);

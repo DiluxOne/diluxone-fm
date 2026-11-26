@@ -604,7 +604,10 @@
       return base + key + shift + scale[mod(degree, 7)] + 12 * Math.floor(degree / 7);
     }
 
+    const late = opts.late;
     const id = transport.scheduleRepeat((time) => {
+      // A step whose time has already passed on the audio clock is a late note (scene/music-timing.js).
+      if (late) late.noteAt(time, Tone.immediate());
       const s = step % 16;
       const n = Math.floor(step / 16);
       step++;
@@ -824,6 +827,8 @@
     let pending = null;
     let pendingStart = null;
     let seed = 1;
+    // The late notes of every track, over the last minute (null without scene/music-timing.js).
+    const late = FM.musicTiming ? FM.musicTiming.lateCounter() : null;
 
     function build() {
       const Tone = root.Tone;
@@ -896,7 +901,7 @@
       }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
-      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed });
+      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed, late });
       engine.fadeIn(seconds, onStart);
       if (old) {
         retiring.add(old);
@@ -967,6 +972,8 @@
       },
       // How loud the music is right now (dBFS, the sea apart), for the watchdog.
       level: () => (graph ? graph.meter.getValue() : -Infinity),
+      // Late notes in the last minute, for the scene's music report (0 before the music starts).
+      lateNotes: () => (graph && late ? late.perMinute(graph.Tone.immediate()) : 0),
       // A new track: crossfades on the next bar into the sheet; onStart runs when it really starts.
       playSheet(sheet, onStart) {
         play(sheet, 2, onStart);
