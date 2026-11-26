@@ -117,6 +117,38 @@ test("until the takes load, a bark is skipped: no node, no synth, and a set that
   for (const type of ["Oscillator", "Noise"]) assert.equal(of(stub, type).length, 0, `never a synth: ${type}`);
 });
 
+test("ten barks in a row: never the same take at the same pitch twice, each within ±1 semitone and about ±2 dB (C4)", async () => {
+  let seed = 7;
+  const seeded = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  // A seeded random, a stuck one and one that always lands on the same take and step.
+  for (const random of [seeded, () => 0, () => 0.5, () => 0.999]) {
+    const stub = withTone();
+    const sfx = FM.sfx.create({ random });
+    await loads();
+    for (let i = 0; i < 10; i++) sfx.bark("estelita");
+    const takes = played(stub).map((p) => ({ url: p.url, rate: p.node.options.playbackRate }));
+    assert.equal(takes.length, 10, "ten barks play");
+    for (let i = 1; i < takes.length; i++) {
+      const same = takes[i].url === takes[i - 1].url && Math.abs(takes[i].rate - takes[i - 1].rate) < 1e-9;
+      assert.ok(!same, `bark ${i + 1} repeats bark ${i}: ${takes[i].url} at ${takes[i].rate}`);
+    }
+    for (const { rate } of takes) assert.ok(rate >= 2 ** (-1 / 12) - 1e-9 && rate <= 2 ** (1 / 12) + 1e-9, `pitch within ±1 semitone: ${rate}`);
+    const level = FM.sfx.VOICES.estelita.level;
+    for (const g of of(stub, "Gain")) {
+      const db = 20 * Math.log10(g.args[0] / level);
+      assert.ok(db >= -2 - 1e-9 && db <= 2 + 1e-9, `gain within ±2 dB: ${db}`);
+    }
+  }
+  // With a fair random, the barks vary: several takes and several pitches.
+  seed = 3;
+  const stub = withTone();
+  const sfx = FM.sfx.create({ random: seeded });
+  await loads();
+  for (let i = 0; i < 10; i++) sfx.bark("estelita");
+  assert.ok(new Set(played(stub).map((p) => p.url)).size >= 2, "more than one take");
+  assert.ok(new Set(played(stub).map((p) => p.node.options.playbackRate)).size >= 2, "more than one pitch");
+});
+
 test("a thunder: louder with a stronger flash, never over the bus under the music, and freed when it ends", (t) => {
   const stub = withTone();
   const sfx = FM.sfx.create();
