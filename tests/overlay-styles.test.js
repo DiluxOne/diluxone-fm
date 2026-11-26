@@ -75,3 +75,17 @@ test("C2: the vote clears a two-line strip and stays left of the screen's middle
   assert.equal(declarations(".vote").left, "var(--safe)");
   assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
 });
+
+// #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the
+// scene hides the page's own cursor on air; e2e/production.spec.ts checks the computed style.
+test("C1 (#369): nothing on air draws a pointer", () => {
+  const stream = fs.readFileSync(path.join(__dirname, "..", "infra", "stream.sh"), "utf8");
+  assert.match(stream, /-f x11grab -draw_mouse 0 /, "stream.sh grabs the display with the pointer");
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  const tag = /<html\b[^>]*>/.exec(html);
+  assert.ok(tag, "scene/index.html has no <html> tag");
+  assert.match(tag[0], /\bclass="[^"]*\bon-air\b[^"]*"/, "the scene's <html> does not start on air");
+  for (const selector of [".on-air", ".on-air *"]) {
+    assert.equal(declarations(selector).cursor, "none !important", `${selector} does not hide the cursor`);
+  }
+});
