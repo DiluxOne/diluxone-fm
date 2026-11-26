@@ -114,3 +114,121 @@ test("C2: Estelita and a friend's dog meeting by the left edge and the pier: nev
     assert.ok((out.longest.estelita || 0) < 15, `seed ${seed}: she stood ${(out.longest.estelita || 0).toFixed(0)} s short of her spot`);
   }
 });
+
+// Holds someone where they are, frame after frame, until the watchdog frees them (its "stuck" event). The runs
+// that pin someone take short frames (PIN_STEP), so a frame's step stays under the watchdog's 6 px.
+const PIN_STEP = 1 / 120;
+function pinned(sim, who, at) {
+  if (sim.events.some((e) => e.kind === "stuck")) return;
+  if (who === "estelita") return place(sim, at[0], at[1]);
+  who.x = at[0];
+  who.y = at[1];
+}
+
+// Clear of everyone, the piles and the umbrella's shade, inside the screen, on dry sand above LANE_BOTTOM.
+function assertFree(sim, x, y, r, skip) {
+  const { FM, life, her } = sim;
+  const W = 1280;
+  assert.ok(x >= 90 && x <= W - 90, `x ${x.toFixed(0)} inside the screen`);
+  assert.ok(y <= FM.life.LANE_BOTTOM, `y ${y.toFixed(0)} above the lane's bottom`);
+  for (const e of life.entities) {
+    if ((e.kind !== "person" && e.kind !== "dog") || skip.includes(e)) continue;
+    const other = e.kind === "person" ? FM.space.FOOTPRINT.person : e.breed.withers * 0.7;
+    assert.ok(meters(FM, [x, y], [e.x, e.y]) >= r + other, `on top of ${e.kind} ${e.id}`);
+  }
+  if (!skip.includes("estelita")) assert.ok(meters(FM, [x, y], [her.x, her.y]) >= r + FM.space.FOOTPRINT.estelita, "on top of her");
+  for (const p of FM.pier.near()) assert.ok(meters(FM, [x, y], [p.x, p.y]) >= r + p.r, "in a pile");
+  const u = FM.beach.UMBRELLA;
+  if (u) assert.ok(meters(FM, [x, y], u) >= r + FM.space.FOOTPRINT.umbrellaShade, "under the umbrella");
+}
+
+test("C3: a walker held in place for 60 s is moved to a free spot, walks on, and a stuck count is reported", () => {
+  const at = [420, 540];
+  let walker = null;
+  let freedAt = null;
+  const out = simulate({
+    seconds: 90,
+    step: PIN_STEP,
+    density: 0,
+    schedule: [{ at: 1, run: (sim) => sim.FM.life.trigger("person") }],
+    onFrame: (sim) => {
+      walker = walker || sim.life.entities.find((e) => e.kind === "person") || null;
+      if (!walker) return;
+      if (!sim.events.some((e) => e.kind === "stuck")) {
+        walker.blockedSince = walker.blockedSince ?? sim.t; // held by someone, as on the beach
+        return pinned(sim, walker, at);
+      }
+      if (!freedAt) {
+        freedAt = { t: sim.t, x: walker.x, y: walker.y };
+        assertFree(sim, walker.x, walker.y, sim.FM.space.FOOTPRINT.person, [walker]);
+        assert.equal(walker.blockedSince, null, "its hold is dropped");
+      }
+    },
+  });
+  const stuck = out.events.filter((e) => e.kind === "stuck");
+  assert.equal(stuck.length, 1, JSON.stringify(stuck));
+  // A count and a kind of body: no names, no chat data.
+  assert.deepEqual(Object.keys(stuck[0]).sort().join(), "kind,who");
+  assert.equal(stuck[0].who, "person");
+  assert.equal(out.sim.life.stuck, 1);
+  assert.equal(out.sim.FM.life.stuck, 1);
+  assert.ok(freedAt.t >= 60000 && freedAt.t < 62000, `freed at ${freedAt.t} ms`);
+  assert.ok(Math.hypot(freedAt.x - at[0], freedAt.y - at[1]) > 6, "moved");
+  assert.ok(walker.want > 0, "its state says it walks on from there");
+  assert.ok(Math.abs(walker.x - freedAt.x) > 20, "and it does");
+});
+
+test("C3: a friend's dog held at play rests a while, and Estelita held on her way is nudged free", () => {
+  for (const who of ["friend", "estelita"]) {
+    let dog = null;
+    let spot = null;
+    let session = null; // the friend's session itself (FM.life.friend is a summary of it)
+    const out = simulate({
+      setup: (sim) => {
+        const create = sim.FM.friends.createSession;
+        sim.FM.friends.createSession = (options) => (session = create(options));
+      },
+      seconds: 150,
+      step: PIN_STEP,
+      density: 0,
+      estelita: "playing_with_friend", // a friend comes, and they play on while it holds
+      onFrame: (sim) => {
+        dog = sim.life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed) || null;
+        if (!dog || sim.life.friend.phase !== "play") return;
+        if (!spot && who === "estelita") {
+          // Her spot in the game out of her reach (behind something she cannot get past): 4 m along the beach.
+          const real = session.interest;
+          const far = [sim.her.x + (sim.her.x < 640 ? 1 : -1) * 4 * sim.FM.space.ppm(sim.her.y), sim.her.y];
+          session.interest = () => {
+            const it = real();
+            return it && !sim.events.some((e) => e.kind === "stuck") ? { ...it, spot: far } : it;
+          };
+        }
+        spot = spot || (who === "estelita" ? [sim.her.x, sim.her.y] : [dog.x, dog.y]);
+        pinned(sim, who === "estelita" ? "estelita" : dog, spot);
+      },
+    });
+    const stuck = out.events.filter((e) => e.kind === "stuck");
+    assert.ok(stuck.length >= 1, `${who}: never freed`);
+    assert.equal(stuck[0].who, who);
+    assert.equal(out.sim.life.stuck, stuck.length);
+    // Freed, the game rests a while (the "rest" routine starts as it is freed).
+    const freed = out.events.findIndex((e) => e.kind === "stuck");
+    const before = out.events[freed - 1];
+    assert.ok(before.kind === "friend" && before.phase === "routine" && before.routine === "rest", `${who}: the game did not rest: ${JSON.stringify(out.events.slice(freed - 3, freed + 2))}`);
+  }
+});
+
+test("C3: nobody standing on purpose is freed: a quiet beach while Estelita sleeps", () => {
+  const out = simulate({ seconds: 300, density: 1, seed: 3, estelita: "sleeping" });
+  assert.equal(out.sim.life.stuck, 0);
+  assert.deepEqual(out.events.filter((e) => e.kind === "stuck"), []);
+});
+
+test("C3: the activity feed says who was freed, without a name", () => {
+  const { describe } = require("../scene/activity.js");
+  assert.equal(describe({ kind: "stuck", who: "person" }), "Se destrabó una persona que no podía pasar");
+  assert.equal(describe({ kind: "stuck", who: "dog" }), "Se destrabó un perro que no podía pasar");
+  assert.equal(describe({ kind: "stuck", who: "friend" }), "Se destrabó el perro amigo: descansan un rato");
+  assert.equal(describe({ kind: "stuck", who: "estelita" }), "Se destrabó Estelita: sigue desde un lugar libre");
+});

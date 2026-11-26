@@ -41,7 +41,7 @@ function simulate(options) {
   const life = FM.life.create({ random: seeded(o.seed) });
   const dog = FM.estelita.create({ random: seeded(o.seed + 1) });
   FM.life.setDensity(o.density);
-  const sim = { FM, life, dog, t: 0, step: o.step, env: null, her: null };
+  const sim = { FM, life, dog, t: 0, step: o.step, env: null, her: null, events };
   const env = { estelita: "watching_sea", waves: 0.5, bpm: 90, light: o.period === "night" ? 0.4 : 1, period: o.period, life, weather: { precipitation: 0, temperature: 20 } };
   sim.env = env;
   if (o.setup) o.setup(sim);
