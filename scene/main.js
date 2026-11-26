@@ -215,6 +215,7 @@
       if (!devMode) panel.close();
       exposeDebug();
       syncMute();
+      syncCursor();
       reportControl();
     } else if (m.type === "messages") {
       overlay.messages(m.items);
@@ -465,6 +466,13 @@
   }
   startAudio();
   setTimeout(syncMute, 800);
+
+  // On air the page draws no pointer (#369): <html class="on-air"> hides it from the first paint, and only dev
+  // mode (?panel=1 with no controller, or a development hello) gives it back; a production hello hides it again.
+  function syncCursor() {
+    document.documentElement.classList.toggle("on-air", !devMode);
+  }
+  syncCursor();
 
   // ---- loop --------------------------------------------------------------------------------------------
 
