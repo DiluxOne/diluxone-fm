@@ -571,6 +571,7 @@
       let omega = 0;
       let still = "stand";
       let pickup = null;
+      d.goalFar = 0;
       if (g) {
         let at = P(g.at.X, g.at.Z);
         let far = dist(me, g.at);
@@ -585,6 +586,7 @@
           }
         }
         d.picking = Boolean(pickup);
+        d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
         const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
         if (far > 0.25) {
           const err = angleTo(d.heading, want);
@@ -676,7 +678,16 @@
       s.leaveEarly = false;
     }
 
-    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow });
+    // The beach's watchdog freed one of them (#368): the game rests a while, the ball and the stick put away.
+    function unstick(t) {
+      if (s.phase !== "play") return;
+      s.ball = null;
+      s.held = false;
+      s.next = null;
+      start("rest", t);
+    }
+
+    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
   FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };

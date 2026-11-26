@@ -64,6 +64,11 @@
   // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
   const SHADE_SQUEEZE_MS = 1500;
   const SQUEEZE_MS = 2000;
+  // Creeping at the edge of a hold (in and out of it frame by frame, held by someone who waits on it in turn), a
+  // friend's owner that has not covered FREED_M in CREEP_MS is held for good: it gives up as if held all along,
+  // and squeezes past (#368). (Passers-by creeping on a busy beach get through on their own.)
+  const FREED_M = 0.5;
+  const CREEP_MS = 20000;
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
   const STALL_MS = 0.05; // m/s: slower than this, facing its way, a walker is not getting anywhere
   // A person who sees someone in the way swerves to a free lane beside them, still walking: they look SWERVE_S
@@ -76,6 +81,12 @@
   const STEP_UP_M = 0.25;
   const STEP_UP_RAD = 0.95;
   const QUICK_STEP_MS = 1.6;
+  // The watchdog (#368): anyone whose state says it walks or plays and who has not moved STUCK_PX in STUCK_MS is
+  // moved to a free spot on dry sand (at least EDGE_PX inside the screen) and its state set to idle.
+  const STUCK_MS = 60000;
+  const STUCK_PX = 6;
+  const EDGE_PX = 90;
+  const GOING_M = 0.5; // Estelita this far from the spot the beach gives her is on her way there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
 
   // "Leo, Caro y Meli".
@@ -416,10 +427,14 @@
       // step aside (separate). Only the umbrella and the piles still stop it. A dog on the leash squeezes with
       // its person.
       const lead = e.leashed && e.owner ? e.owner : e;
-      const squeeze = (!lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead)) || lead.squeezeUntil > t;
+      const waited = !lead.free && lead.blockedSince !== null && lead.blockedSince !== undefined && t - lead.blockedSince > giveUpAfter(lead);
+      const squeeze = waited || lead.squeezeUntil > t;
       const bodies = frameBodies.filter((o) => o.id !== e.id && !(e.owner && o.id === e.owner.id) && !(e.kind === "person" && o.owner === e) && !(squeeze && !o.static));
-      if (!ignoreEstelita) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
+      // A friend's owner and dog on their way home, squeezing past after the long wait: she steps aside too
+      // (separate). She stands seeing her friend off, and would wait there for them as they wait for her (#368).
+      if (!ignoreEstelita && !(waited && lead.friendState === "leaving")) bodies.push({ id: "estelita", x: dogInfo.x, y: dogInfo.y, r: dogInfo.r || FM.space.FOOTPRINT.estelita });
       const [zLo, zHi] = laneBand(env);
+      const up = e.climb && e.y < Math.min(dryLine(env) + 6, LANE_BOTTOM);
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
       const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
       const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
@@ -442,6 +457,9 @@
         // together, each leash pulling its owner into the other.
         const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
         if (ahead <= (o.static || crossed ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
+        // Stepping up out of the swash (turned STEP_UP_RAD toward the camera) and held there a while, it walks
+        // away from whatever stands seaward enough of it: that holds it no more (#368).
+        if (up && t - (e.upHeldSince ?? t) > DETOUR_MS && ahead * Math.cos(STEP_UP_RAD) <= side * Math.sin(STEP_UP_RAD)) continue;
         const nearer = g.Z - need - 0.05;
         const farther = g.Z + need + 0.05;
         let k = Math.max(0, (ahead - need) / 1.4); // stop short rather than tread into them
@@ -497,6 +515,8 @@
           what = { id: pet.id, x: pet.x, y: pet.y, r: radius(pet) };
         }
       }
+      if (!up || slow >= HELD) e.upHeldSince = null;
+      else if (e.upHeldSince === null || e.upHeldSince === undefined) e.upHeldSince = t;
       e.swerve = chosen || keep;
       // A free lane wins over the fallback's drift round someone else; beside them, stay in it until past.
       if (chosen || (shiftZ === null && keep)) shiftZ = e.swerve.Z;
@@ -537,11 +557,15 @@
       const last = e.lastGround;
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
-      if (k >= HELD && !stalled) {
+      if (e.creep && Math.hypot(me.X - e.creep.X, me.Z - e.creep.Z) > FREED_M) e.creep = null;
+      if (!e.creep && e.friendSession && (k < HELD || stalled)) e.creep = { t, X: me.X, Z: me.Z };
+      const creeping = Boolean(e.creep) && t - e.creep.t > CREEP_MS;
+      if (k >= HELD && !stalled && !creeping) {
         e.blockedSince = null;
         return false;
       }
       if (e.blockedSince === null || e.blockedSince === undefined) e.blockedSince = t;
+      if (creeping) e.blockedSince = Math.min(e.blockedSince, e.creep.t);
       const held = t - e.blockedSince;
       let what = e.heldBy === "static" ? e.heldWhat : null;
       if (!what && underShade(e)) what = umbrella(); // stopped under the canopy: the umbrella is what to go round
@@ -585,6 +609,7 @@
       e.turnedAt = t;
       e.detour = null;
       e.blockedSince = null;
+      e.creep = null;
       e.turnedBack = (e.turnedBack || 0) + 1;
       if (e.kind === "person") e.sitAt = null;
       if (e.greet) e.greet.state = "done"; // on the way to greet her, they give it up
@@ -837,6 +862,101 @@
       for (let i = entities.length - 1; i >= 0; i--) if (entities[i].gone) entities.splice(i, 1);
       if (dogInfo.nudge) separate(dogInfo);
       if (friend) friend.settleBall(t, env, dogInfo); // the friends' fetch ball, once everyone has moved
+      watchdog(t, env, dogInfo);
+    }
+
+    // ---- the watchdog ---------------------------------------------------------------------------------
+
+    let stuck = 0; // how many the watchdog has freed since the page loaded
+    let herStill = null; // where and since when Estelita has stood, on her way somewhere
+
+    // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck.
+    function stands(holder, key, x, y, moves, t) {
+      const a = holder[key];
+      if (!moves || !a || Math.hypot(x - a.x, y - a.y) > STUCK_PX) {
+        holder[key] = { x, y, t };
+        return false;
+      }
+      return t - a.t >= STUCK_MS;
+    }
+
+    // A free spot on dry sand near (x, y) for a footprint of radius r (meters): inside the screen by EDGE_PX,
+    // between the dry line and LANE_BOTTOM, clear of everyone (but those in skip), the piles and the umbrella's
+    // shade. Rings outward from where it stands, a step away at least; null when there is none.
+    function freeSpot(x, y, r, env, skip, dogInfo) {
+      const top = Math.min(dryLine(env) + 6, LANE_BOTTOM);
+      const from = FM.space.toGround(clamp(x, EDGE_PX, W - EDGE_PX), clamp(y, top, LANE_BOTTOM));
+      const taken = [];
+      for (const e of entities) {
+        if ((e.kind === "person" || e.kind === "dog") && !skip.includes(e)) taken.push({ g: FM.space.toGround(e.x, e.y), r: radius(e) + 0.15 });
+      }
+      if (!skip.includes("estelita")) taken.push({ g: FM.space.toGround(dogInfo.x, dogInfo.y), r: (dogInfo.r || FM.space.FOOTPRINT.estelita) + 0.15 });
+      if (FM.pier && FM.pier.near) for (const p of FM.pier.near()) taken.push({ g: FM.space.toGround(p.x, p.y), r: p.r + STATIC_GAP + 0.1 });
+      if (FM.beach.UMBRELLA) taken.push({ g: FM.space.toGround(FM.beach.UMBRELLA[0], FM.beach.UMBRELLA[1]), r: FM.space.FOOTPRINT.umbrellaShade });
+      for (let ring = 1; ring <= 16; ring++) {
+        const n = 6 * ring;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const [sx, sy] = FM.space.fromGround(from.X + Math.cos(a) * ring * 0.4, Math.max(1, from.Z + Math.sin(a) * ring * 0.4));
+          if (sx < EDGE_PX || sx > W - EDGE_PX || sy < top || sy > LANE_BOTTOM) continue;
+          const g = FM.space.toGround(sx, sy);
+          if (taken.every((o) => Math.hypot(g.X - o.g.X, g.Z - o.g.Z) >= o.r + r)) return [sx, sy];
+        }
+      }
+      return null;
+    }
+
+    // A walker (and its dog on the leash) or a dog put down at a free spot: the holds it carried are dropped,
+    // and it walks on from there.
+    function putAt(e, spot) {
+      e.x = spot[0];
+      e.y = spot[1];
+      e.lane = spot[1];
+      for (const k of ["blockedSince", "blockedAt", "creep", "detour", "swerve", "upHeldSince", "heldBy", "heldWhat"]) e[k] = null;
+      e.avoidY = undefined;
+      e.climb = false;
+      e.squeezeUntil = 0;
+      e.stuckAt = null;
+    }
+
+    // Anyone stuck is freed; each one is reported as a count and a kind of body, never a name.
+    function watchdog(t, env, dogInfo) {
+      for (const e of entities) {
+        if (e.kind !== "person" && e.kind !== "dog") continue;
+        const playing = e.kind === "dog" && e.friendSession && !e.leashed;
+        const moves = (playing ? (e.goalFar || 0) > 0.25 : (e.want || 0) > 0) && e.x > -40 && e.x < W + 40; // on screen, or a step off it
+        if (!stands(e, "stuckAt", e.x, e.y, moves, t)) continue;
+        const lead = e.leashed && e.owner ? e.owner : e;
+        const pet = lead.kind === "person" ? dogOf(lead) : null;
+        const spot = freeSpot(lead.x, lead.y, radius(lead), env, [lead, pet], dogInfo);
+        if (!spot) continue;
+        putAt(lead, spot);
+        if (pet) {
+          // Its dog a step ahead of it, at the nearest free spot there.
+          const near = freeSpot(lead.x + lead.dir * units(0.9) * scaleAt(lead.y), lead.y + 4, radius(pet), env, [pet, lead], dogInfo);
+          putAt(pet, near && ropeOf({ x: near[0], y: near[1] }, lead) < LEASH_M - 0.2 ? near : [lead.x, Math.min(lead.y + 2, LANE_BOTTOM)]);
+        }
+        if (playing && friend) friend.unstick(t);
+        freed(playing ? "friend" : lead.kind);
+      }
+      // Estelita, on her way to where the beach sends her (a friend's game, a visit, the ball).
+      const it = interest(dogInfo.x, dogInfo.y);
+      const going = Boolean(it && it.kind === "visit" && it.spot && it.id !== "crowd") && ground(dogInfo, { x: it.spot[0], y: it.spot[1] }) > GOING_M;
+      const holder = { stuckAt: herStill };
+      const hers = stands(holder, "stuckAt", dogInfo.x, dogInfo.y, going, t);
+      herStill = holder.stuckAt;
+      if (!hers || !dogInfo.nudge) return;
+      const spot = freeSpot(dogInfo.x, dogInfo.y, dogInfo.r || FM.space.FOOTPRINT.estelita, env, ["estelita"], dogInfo);
+      if (!spot) return;
+      dogInfo.nudge(spot[0] - dogInfo.x, spot[1] - dogInfo.y);
+      herStill = null;
+      if (friend) friend.unstick(t); // the game rests a while: she lies down by her friend
+      freed("estelita");
+    }
+
+    function freed(who) {
+      stuck++;
+      report({ kind: "stuck", who });
     }
 
     // Turn a heading toward a target at a limited rate; returns the turning rate used.
@@ -1025,7 +1145,7 @@
             if (!p.visit.group) report({ kind: "visit", visit: p.visit.kind, name: p.visit.name, phase: "waiting" });
           } else if (p.friendState === "walking") p.friendState = "standing";
         }
-      } else p.blockedSince = null;
+      } else p.blockedSince = p.creep = null;
       // One heading drives the whole body. To face the dog (or turn back to their way) they turn with small
       // steps on the spot, and they only walk once they face where they go: never sideways or backwards.
       const travel = p.dir === 1 ? 0 : Math.PI;
@@ -1599,7 +1719,7 @@
           if (speed > 0) speed = holdOn(d, k, t, env, true) ? 0 : speed * k;
           d.vx = Math.min(d.vx, d.speed * k); // stopping to meet her, it does not coast into anyone
         }
-        if (!(d.want > 0)) d.blockedSince = null;
+        if (!(d.want > 0)) d.blockedSince = d.creep = null;
         setRow(d, clamp(lerp(d.y || d.lane, d.avoidY !== undefined ? d.avoidY : d.lane, 1 - Math.exp(-dt * 2)), 0, LANE_BOTTOM));
         if ((d.dir === 1 && d.x > W + 110) || (d.dir === -1 && d.x < -110)) d.gone = true;
       }
@@ -2083,6 +2203,10 @@
 
     const api = {
       update, draw, interest, obstacles, entities,
+      // How many the watchdog freed since the page loaded (a count; the scene reports it to the controller).
+      get stuck() {
+        return stuck;
+      },
       // Is it raining enough for her to shelter (dev center and tests)?
       get sheltering() {
         return Boolean(shelterFor(lastEnv));
@@ -2166,6 +2290,10 @@
     },
     get friend() {
       return live ? live.friend : null;
+    },
+    // How many walkers and dogs the watchdog freed since the page loaded (#368).
+    get stuck() {
+      return live ? live.stuck : 0;
     },
     // Who is greeting with a gesture right now: [{ id, kind, start, duration, phase, speed }].
     get gestures() {
