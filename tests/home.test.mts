@@ -164,6 +164,10 @@ function home(t: test.TestContext, secrets = SECRETS) {
   const units = path.join(s.root, "etc/systemd/system");
   fs.mkdirSync(units, { recursive: true });
   for (const unit of ["fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
+  // The stream.sh fm-stream runs, for the pointer check while fm-stream is stopped (#369).
+  const deployed = path.join(s.root, "opt/diluxone/fm/infra/stream.sh");
+  fs.mkdirSync(path.dirname(deployed), { recursive: true });
+  fs.copyFileSync(new URL("../infra/stream.sh", import.meta.url), deployed);
   s.setState((st: any) => {
     st.units["fm-browser-restart.path"] = { enabled: true, active: true };
     st.owners[file] = "root:root";
@@ -191,9 +195,10 @@ test("verify.sh home reports ok/FAIL for keepalive (.wslconfig and powercfg), up
   assert.match(r.stdout, /^ok: ports: nothing listens outside 127\.0\.0\.1$/m);
   assert.match(r.stdout, /^ok: secrets\.env: 600 root:root$/m);
   assert.match(r.stdout, /\nfailed: 0\n$/);
-  // home grabs one frame of the display too (#336), after the pushes and before ports.
+  // home grabs one frame of the display too (#336), after the pushes, then checks the grab hides the pointer (#369), before ports.
   assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
-  assert.match(r.stdout, /^ok: ingest: [^\n]*\nok: display: [^\n]*\nok: ports: /m);
+  assert.match(r.stdout, /^ok: pointer: fm-stream is stopped; stream\.sh grabs without the pointer$/m);
+  assert.match(r.stdout, /^ok: ingest: [^\n]*\nok: display: [^\n]*\nok: pointer: [^\n]*\nok: ports: /m);
   const pushes = s.calls().filter((c) => c.startsWith("ffmpeg ") && !c.includes(" x11grab "));
   assert.equal(pushes.length, 2);
   for (const push of pushes) {

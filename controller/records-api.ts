@@ -71,6 +71,10 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
       case "/api/tracks":
         json(200, storage.tracks(q));
         return true;
+      // The demos' ratings (#372), for the samples that ship now.
+      case "/api/demos":
+        json(200, storage.demoRatings());
+        return true;
       case "/api/review.jsonl":
         res.writeHead(200, { "content-type": "application/x-ndjson; charset=utf-8", "content-disposition": 'attachment; filename="diluxone-fm-casos-revisados.jsonl"', "cache-control": "no-store" });
         res.end(storage.reviewsJsonl() + "\n");

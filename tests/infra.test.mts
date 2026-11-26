@@ -382,8 +382,8 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.equal(bad.stdout.split("\n").filter((l) => l.startsWith("FAIL: music: ")).length, 3, bad.stdout);
   // The default run includes it, on the VM and on the home target.
   const verify = read("infra/verify.sh");
-  assert.match(verify, /checks=\(restart display ports secrets music\)/);
-  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display ports secrets music\)/);
+  assert.match(verify, /checks=\(restart display pointer ports secrets music\)/);
+  assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
 });
 
 // What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket
@@ -491,10 +491,12 @@ test("fm-browser starts every time on a fresh profile, with no first-run or rest
   const r = s.run("verify.sh", [], { env: { FM_DISPLAY_WAIT: "0" } });
   assert.match(r.stdout, /^ok: display: the page fills 1280x720$/m);
   const calls = s.calls();
-  const lastRestart = calls.findLastIndex((c) => c.startsWith("systemctl show -p MainPID --value "));
   const grab = calls.findIndex((c) => c.startsWith("ffmpeg ") && c.includes(" x11grab "));
+  const lastRestart = calls.slice(0, grab).findLastIndex((c) => c.startsWith("systemctl show -p MainPID --value "));
+  // pointer (#369) reads fm-stream's MainPID after the grab, before ports.
+  const pointer = calls.findIndex((c, i) => i > grab && c === "systemctl show -p MainPID --value fm-stream");
   const ports = calls.findIndex((c) => c.startsWith("ss "));
-  assert.ok(lastRestart >= 0 && grab > lastRestart && ports > grab, calls.join("\n"));
+  assert.ok(lastRestart >= 0 && grab > lastRestart && pointer > grab && ports > pointer, calls.join("\n"));
   assert.match(calls[grab], / -draw_mouse 0 -video_size 1280x720 -i :99 /);
 });
 
@@ -553,7 +555,85 @@ test("verify.sh display passes when the page fills 1280x720, and fails naming th
   // The usage line lists it.
   const unknown = s.run("verify.sh", ["nope"]);
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /\(restart, display, ports, /);
+  assert.match(unknown.stderr, /\(restart, display, pointer, ports, /);
+});
+
+// #369: the pointer never goes on air. verify.sh pointer reads fm-stream's live command line (NUL-separated, from
+// /proc under the root) and wants -draw_mouse 0 among x11grab's own input options; while fm-stream is stopped it reads
+// the stream.sh its unit runs. The line holds the stream key, which never reaches the output.
+test("verify.sh pointer fails unless fm-stream's x11grab has -draw_mouse 0, and never prints the stream key (#369, C3)", (t) => {
+  const s = box(t);
+  const KEY = "live-key-never-printed-9f8e";
+  const PID = 4242;
+  const ffmpeg = (grab: string[]) => ["/usr/bin/ffmpeg", "-hide_banner", "-nostats", "-loglevel", "warning", "-thread_queue_size", "64", ...grab,
+    "-thread_queue_size", "512", "-f", "pulse", "-i", "fm.monitor", "-c:v", "libx264", "-b:v", "3000k", "-f", "flv", `rtmp://a.rtmp.youtube.com/live2/${KEY}`];
+  const seed = (args: string[]) => {
+    fs.mkdirSync(path.join(s.root, "proc", String(PID)), { recursive: true });
+    fs.writeFileSync(path.join(s.root, "proc", String(PID), "cmdline"), args.join("\0") + "\0");
+  };
+  const verify = () => {
+    const r = s.run("verify.sh", ["pointer"]);
+    assert.ok(!r.stdout.includes(KEY) && !r.stderr.includes(KEY), "the stream key never reaches the output");
+    return r;
+  };
+  const NO_POINTER = /^FAIL: pointer: fm-stream's ffmpeg grabs the display with the pointer \(no -draw_mouse 0\): run provision\.sh again$/m;
+
+  // Running, as stream.sh starts it: ok.
+  s.setState((st: any) => (st.mainPids["fm-stream"] = PID));
+  seed(ffmpeg(["-f", "x11grab", "-draw_mouse", "0", "-framerate", "30", "-video_size", "1280x720", "-i", ":99"]));
+  const good = verify();
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /^ok: pointer: fm-stream's ffmpeg grabs the display without the pointer \(-draw_mouse 0\)$/m);
+  // The option before -f works the same: it is one of x11grab's input options.
+  seed(ffmpeg(["-draw_mouse", "0", "-f", "x11grab", "-i", ":99"]));
+  assert.equal(verify().status, 0);
+
+  // No -draw_mouse 0, or -draw_mouse 1: FAIL.
+  seed(ffmpeg(["-f", "x11grab", "-framerate", "30", "-video_size", "1280x720", "-i", ":99"]));
+  const missing = verify();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, NO_POINTER);
+  seed(ffmpeg(["-f", "x11grab", "-draw_mouse", "1", "-i", ":99"]));
+  assert.match(verify().stdout, NO_POINTER);
+  // After x11grab's -i it belongs to the next input, not to the grab: FAIL.
+  seed(ffmpeg(["-f", "x11grab", "-framerate", "30", "-i", ":99", "-draw_mouse", "0"]));
+  const after = verify();
+  assert.equal(after.status, 1);
+  assert.match(after.stdout, NO_POINTER);
+  // Another process, or no command line to read: FAIL, never a crash.
+  seed(["/bin/sleep", "100", KEY]);
+  const other = verify();
+  assert.equal(other.status, 1);
+  assert.match(other.stdout, /^FAIL: pointer: /m);
+  assert.doesNotMatch(other.stdout, /^ok: pointer/m);
+  fs.rmSync(path.join(s.root, "proc"), { recursive: true });
+  const gone = verify();
+  assert.equal(gone.status, 1);
+  assert.match(gone.stdout, /^FAIL: pointer: could not read fm-stream's command line \(pid 4242\)/m);
+
+  // Stopped (the maintainer's option A): the stream.sh its unit runs decides, and says so.
+  s.setState((st: any) => (st.mainPids["fm-stream"] = 0));
+  const script = path.join(s.root, "opt/diluxone/fm/infra/stream.sh");
+  const noScript = verify();
+  assert.equal(noScript.status, 1);
+  assert.match(noScript.stdout, /^FAIL: pointer: fm-stream is stopped, and .*stream\.sh/m);
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.writeFileSync(script, read("infra/stream.sh"));
+  const stopped = verify();
+  assert.equal(stopped.status, 0, stopped.stdout);
+  assert.match(stopped.stdout, /^ok: pointer: fm-stream is stopped; stream\.sh grabs without the pointer$/m);
+  fs.writeFileSync(script, read("infra/stream.sh").replace("-draw_mouse 0 ", ""));
+  const old = verify();
+  assert.equal(old.status, 1);
+  assert.match(old.stdout, /^FAIL: pointer: fm-stream is stopped, and stream\.sh grabs the display with the pointer \(no -draw_mouse 0\): run provision\.sh again$/m);
+
+  // The default run and the home run include it, right after display; the usage line lists it.
+  const text = read("infra/verify.sh");
+  assert.match(text, /checks=\(restart display pointer ports secrets music\)/);
+  assert.match(text, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+  const unknown = s.run("verify.sh", ["nope"]);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /\(restart, display, pointer, ports, /);
 });
 
 test("create-vm.sh opens only port 22: no other port or rule in the script (C4)", () => {

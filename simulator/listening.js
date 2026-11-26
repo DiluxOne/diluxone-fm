@@ -3,7 +3,10 @@
 // brief, the block or round, the vote as counts, the cost), a player and a 1 to 5 rating. The player is the
 // scene's own music engine, loaded from the control server's fixed list of scene files (/scene/…) on the first
 // click (the browser starts audio only after one); it never touches the stream. The ratings shape what the
-// composer is given next. Text from the server goes in with textContent, never innerHTML.
+// composer is given next. Above the tracks, the demos (#372): 30 seconds of each cumbia style, cuarteto, chacarera
+// and zamba, a sheet generated in the page with the same engine, to hear the Latin instruments before they go on
+// air; nothing is asked of the server to play them. One sound at a time: a demo or a track. Text from the server
+// goes in with textContent, never innerHTML.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
@@ -16,13 +19,29 @@
   const CONTROLS = { creativity: "creatividad", repetition: "repetición", complexity: "complejidad", surprises: "sorpresas" };
   const VOTE_FIELDS = { genre: "Género", vibe: "Onda", bpm: "Velocidad" };
   const BPM_LABELS = { up: "más rápido", down: "más lento" };
+  // The demos: [genre, style, label]. A bare "cumbia" is clásica, shown as the genre's own name.
+  const DEMOS = [
+    ["cumbia", "clasica", "Cumbia"],
+    ["cumbia", "villera", "Cumbia villera"],
+    ["cumbia", "pop", "Cumbia pop"],
+    ["cumbia", "santafesina", "Cumbia santafesina"],
+    ["cumbia", "peruana", "Cumbia peruana"],
+    ["cumbia", "colombiana", "Cumbia colombiana"],
+    ["cuarteto", null, "Cuarteto"],
+    ["chacarera", null, "Chacarera"],
+    ["zamba", null, "Zamba"],
+  ];
+  const DEMO_SECONDS = 30;
+  const demoKey = ([genre, style]) => (style ? `${genre}/${style}` : genre);
 
   let app = null;
   let page = 1;
   let rows = [];
-  let playing = null; // the id of the track that sounds
+  let playing = null; // the id of the track that sounds, or "demo:<genre>[/<style>]"
   let engine = null;
   let loading = null;
+  let demoTimer = null; // the demo's 30-second stop
+  let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -51,6 +70,8 @@
 
   function stop() {
     playing = null;
+    clearTimeout(demoTimer);
+    demoTimer = null;
     if (window.Tone) {
       window.Tone.getTransport().stop();
       window.Tone.getDestination().mute = true;
@@ -60,6 +81,7 @@
 
   async function play(track) {
     if (playing === track.id) return stop();
+    if (playing !== null) stop();
     const button = document.querySelector(`[data-play="${track.id}"]`);
     if (button) {
       button.disabled = true;
@@ -83,14 +105,91 @@
     paintButtons();
   }
 
+  // A demo: its sheet generated here (the procedural generator, a fixed seed so it is the same demo every time) with
+  // the style's own instruments (the first of each in its preset), played in the page, stopped after 30 seconds.
+  async function playDemo(demo) {
+    const key = `demo:${demoKey(demo)}`;
+    if (playing === key) return stop();
+    if (playing !== null) stop();
+    const [genre, style] = demo;
+    const button = document.querySelector(`[data-demo="${demoKey(demo)}"]`);
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Cargando…";
+    }
+    try {
+      await loadEngine();
+      const FM = window.FM;
+      const preset = FM.genres.get(genre, style);
+      const bpm = preset.vibes.upbeat.bpm;
+      const generated = FM.sheet.generate({ genre, ...(style && { style }), vibe: "upbeat", bpm, minutes: DEMO_SECONDS / 60, seed: 1 });
+      const sheet = { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } };
+      await engine.start();
+      const Tone = window.Tone;
+      Tone.getDestination().mute = false;
+      Tone.getTransport().start();
+      engine.set({ genre, vibe: "upbeat", bpm });
+      engine.playSheet(sheet);
+      playing = key;
+      demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
+    } catch (err) {
+      ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
+    }
+    paintButtons();
+  }
+
   function paintButtons() {
-    for (const b of document.querySelectorAll("[data-play]")) {
-      const on = Number(b.dataset.play) === playing;
+    for (const b of document.querySelectorAll("[data-play], [data-demo]")) {
+      const on = b.dataset.demo ? playing === `demo:${b.dataset.demo}` : Number(b.dataset.play) === playing;
       b.disabled = false;
       b.textContent = on ? "■ Detener" : "▶ Escuchar";
       b.setAttribute("aria-pressed", String(on));
     }
-    $("listening-now").textContent = playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
+    const demo = typeof playing === "string" && DEMOS.find((d) => `demo:${demoKey(d)}` === playing);
+    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
+  }
+
+  // Each demo with its player and its 1 to 5 (its own, never the composer's: a demo is not a track that played).
+  function paintDemos() {
+    const list = $("listening-demos");
+    list.replaceChildren();
+    for (const demo of DEMOS) {
+      const item = el("li", "demo");
+      const b = ui.button("▶ Escuchar", () => playDemo(demo), { className: "btn sm" });
+      b.dataset.demo = demoKey(demo);
+      b.setAttribute("aria-label", `Escuchar la demo de ${demo[2]}`);
+      b.setAttribute("aria-pressed", "false");
+      const group = el("div", "rating");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", `Puntaje de la demo de ${demo[2]}`);
+      const current = demoRatings[demoKey(demo)] || null;
+      for (const value of STARS) {
+        const star = ui.button(String(value), () => rateDemo(demo, current === value ? null : value), { className: "btn sm" });
+        star.dataset.rating = String(value);
+        star.setAttribute("aria-pressed", String(current === value));
+        star.title = current === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
+        group.append(star);
+      }
+      item.append(el("strong", "", demo[2]), b, group);
+      list.append(item);
+    }
+    paintButtons();
+  }
+
+  async function loadDemoRatings() {
+    try {
+      const data = await api.demos();
+      demoRatings = Object.fromEntries(data.items.map((r) => [r.style ? `${r.genre}/${r.style}` : r.genre, r.rating]));
+    } catch {
+      return; // the demos still play; their stars wait for the next read
+    }
+    paintDemos();
+  }
+
+  async function rateDemo([genre, style], rating) {
+    const r = await api.rateDemo(genre, style, rating);
+    if (r.error) return;
+    await loadDemoRatings();
   }
 
   // ---- what each track shows ---------------------------------------------------------------------------------
@@ -168,6 +267,7 @@
 
   async function load(p = 1) {
     page = p;
+    loadDemoRatings();
     let data;
     try {
       data = await api.tracks({ page });
@@ -199,6 +299,7 @@
   function init(appRef) {
     app = appRef;
     $("listening-stop").addEventListener("click", stop);
+    paintDemos();
   }
 
   window.FMListening = { init, load, stop, isPlaying: () => playing };

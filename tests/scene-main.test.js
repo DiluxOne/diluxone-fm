@@ -126,6 +126,20 @@ test("greetings, strip messages, weather, interactions and the countdown go wher
   assert.deepEqual(s.named("life.interaction"), [[{ type: "interaction", kind: "greet", name: "Ana" }]]);
 });
 
+// #369: the page's cursor is none on air, from load and through a production hello even with ?panel=1.
+test("C2 (#369): in production the document keeps on-air, so its cursor is none", () => {
+  const onAir = (s) => s.doc.documentElement.classList.contains("on-air");
+  assert.equal(onAir(mainSandbox()), true); // at load, no controller yet
+  const s = mainSandbox({ search: "?panel=1" });
+  s.link.onConnection(true);
+  s.link.onMessage({ type: "hello", mode: "production" });
+  assert.equal(onAir(s), true);
+  s.link.onMessage({ type: "hello", mode: "development" });
+  assert.equal(onAir(s), false); // the dev tools keep the pointer
+  s.link.onMessage({ type: "hello", mode: "production" });
+  assert.equal(onAir(s), true);
+});
+
 test("the controller's hello decides dev mode: production closes the panel and reports nothing", () => {
   const s = mainSandbox({ search: "?panel=1" });
   assert.equal(s.link.dev(), true); // ?panel=1 with no controller yet

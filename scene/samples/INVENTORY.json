@@ -52,6 +52,38 @@
       "licenseText": "https://github.com/freepats/spanish-classical-guitar/blob/6f4eb1b092acc88f5448cea1a0001bd07b971af8/LICENSE"
     },
     {
+      "name": "FreePats Button Accordion HN",
+      "repo": "https://github.com/freepats/button-accordion-HN",
+      "commit": "d70d16456fd99305d1c24c612b205ab38846eb0f",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/LICENSE.txt"
+    },
+    {
+      "name": "FreePats Finger Bass YR",
+      "repo": "https://github.com/freepats/electric-bass-YR",
+      "commit": "8dcb7ea9116f417273ef8c030d15e7b3aa654301",
+      "author": "Andrea Biasior (FreePats project)",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/LICENSE.txt"
+    },
+    {
+      "name": "FreePats Electric Guitar FSBS (clean)",
+      "repo": "https://github.com/freepats/electric-guitar-FSBS-clean",
+      "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
+      "author": "FreePats project",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/LICENSE.txt"
+    },
+    {
+      "name": "FreePats Synth Lead Square",
+      "repo": "https://github.com/freepats/synth-square",
+      "commit": "6d204b085af42f023770a3add2eeea9f9dbc5f14",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "license": "CC0-1.0",
+      "licenseText": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/LICENSE.txt"
+    },
+    {
       "name": "Swagbass",
       "repo": "https://github.com/sfzinstruments/karoryfer.swagbass",
       "commit": "9d10fcae71af1975988ddecd5af1c95d372c7355",
@@ -60,7 +92,154 @@
       "licenseText": "https://github.com/sfzinstruments/karoryfer.swagbass/blob/9d10fcae71af1975988ddecd5af1c95d372c7355/LICENSE"
     }
   ],
+  "freesound": {
+    "name": "Freesound",
+    "site": "https://freesound.org",
+    "license": "CC0-1.0",
+    "licenseChecked": "2026-11-26",
+    "sounds": [
+      {
+        "id": 496968,
+        "title": "guiro metal 2",
+        "author": "PhonosUPF",
+        "url": "https://freesound.org/people/PhonosUPF/sounds/496968/",
+        "sha256": "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f"
+      },
+      {
+        "id": 533089,
+        "title": "Timbales High Rimshot (Macho)",
+        "author": "Sassaby",
+        "url": "https://freesound.org/people/Sassaby/sounds/533089/",
+        "sha256": "84263112754d80ab92b93025f110648ded9765a6b1684dd708fca93c9d14bc49"
+      },
+      {
+        "id": 533094,
+        "title": "Timbales Low (Hembra)",
+        "author": "Sassaby",
+        "url": "https://freesound.org/people/Sassaby/sounds/533094/",
+        "sha256": "0a3904e6108937e47342b4a4ca81231040436708b6c4d2b504bae1395027708c"
+      },
+      {
+        "id": 533095,
+        "title": "Timbales - High (Macho)",
+        "author": "Sassaby",
+        "url": "https://freesound.org/people/Sassaby/sounds/533095/",
+        "sha256": "13c34f3b8d60ddf9d0f53feb0f822b4105a3cace8b5559300f4a5f54c2130376"
+      },
+      {
+        "id": 754166,
+        "title": "bombo_legüero_3/4_processed",
+        "author": "Patitodilluvio_",
+        "url": "https://freesound.org/people/Patitodilluvio_/sounds/754166/",
+        "sha256": "1dcb55795f9aee74813453b461a746947be0b338f80f0deaf3eb06c72fffc1ec"
+      }
+    ]
+  },
   "files": [
+    {
+      "file": "accordion/A4.ogg",
+      "sha256": "7e2541fbb77c89a052d7577339c4affa699b66a91fb8cc046808985aa7acdc12",
+      "bytes": 19644,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20A4.flac",
+        "sha256": "9fa7cee44c82c3f0f8b3a30a950ade0449bf3b28231914b0df785064f200f001"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/C5.ogg",
+      "sha256": "8b7d31b5a42a137aff9c5cea0434c1efa20eaa01a609938e1f7a0b98b259db8d",
+      "bytes": 23436,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20C5.flac",
+        "sha256": "24f31789d716aac1a77d2e496989497510b0a7be9fcc234a83b1f62740c8e60d"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/C6.ogg",
+      "sha256": "ecf187f06affb2c194cbb799f5bcfd2b1c16285956da81907b4271530250fac4",
+      "bytes": 26841,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20C6.flac",
+        "sha256": "5ed816a960b2d9abc9dc6e18ec35105ec725055e882da1b16a1d9dc859a7fbea"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/E5.ogg",
+      "sha256": "24a9d06057cbc8a79d4a28dbe5971a53a40d68759d0faff9acb4ac6041445015",
+      "bytes": 23157,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20E5.flac",
+        "sha256": "d250bec14ee45c881561df7bf243a97487bb7dc0184fc3603075ca0c8b932fd0"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/E6.ogg",
+      "sha256": "ef25a6edb0e05bda933f9728d682e851539bada7be5f9bc260a9bc0c1f01362e",
+      "bytes": 23472,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20E6.flac",
+        "sha256": "b437ed39c9f7d7b485360b29df6c19dd5c664be77ceaba2733114677689903f4"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/Fs4.ogg",
+      "sha256": "b322cbef47011b3e784c281dafc815bf819ce820fcdf3b82095101488700cd9f",
+      "bytes": 20367,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20F%234.flac",
+        "sha256": "c0579dc3b83a6045a4d7b7c20f5a0800cddcd3b0c8161922f7073379b03c6d0a"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/G5.ogg",
+      "sha256": "02ac8a935d82cbfbc11306084edc0d3634fe2ba2b1559260c97c2bc0161beb05",
+      "bytes": 25730,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20G5.flac",
+        "sha256": "5bd803db3e141a53b306490692981070681bc47c05db9e95aca411d7a320118e"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "accordion/G6.ogg",
+      "sha256": "79b5847f0597701dfe76ba72f8b0fa464e02bbfaf07c107454d869daea030a9a",
+      "bytes": 16438,
+      "license": "CC0-1.0",
+      "author": "Jeff Stauffer (recording) and michael02022 (processing), FreePats project",
+      "source": {
+        "library": "FreePats Button Accordion HN",
+        "url": "https://github.com/freepats/button-accordion-HN/blob/d70d16456fd99305d1c24c612b205ab38846eb0f/Button%20Accordion%20HN%20G6.flac",
+        "sha256": "2e5875bf952fdacea75f6e62401c3968badd67bd3cc72903dfc9a401a32f015a"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, processed (aresample=44100,asetrate=44100*0.99023,aresample=44100), loudness-normalized, OGG Vorbis q3"
+    },
     {
       "file": "clarinet/As3.ogg",
       "sha256": "f0aa50837459b0f7aa2ee58b939c8cc0d2ea676c24a9d081fac5c8b5cf3790d7",
@@ -673,6 +852,84 @@
       "processing": "trimmed to 2.2 s from the onset, mono 44.1 kHz, the group's gain (8.0 dB, dynamics kept), OGG Vorbis q3"
     },
     {
+      "file": "finger/As1.ogg",
+      "sha256": "5708bdff6c636966afa3f612654d07604028f5d422c4ac32bdc09c4ad497760c",
+      "bytes": 12291,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/A%23.flac",
+        "sha256": "561c1c7dacf11e30ad0170cf8dd2027deb81d90b8043fc7fa8935f6be371f0b8"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "finger/B1.ogg",
+      "sha256": "a6b9ff78066db8268ffecf07cc2b8603da61adec6a4e75b731e1ff2c8556bbeb",
+      "bytes": 12336,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/B.flac",
+        "sha256": "a06bf84c78e0e001280c540561ff973756753eed2fc82edb8cf2f29efc69f286"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "finger/Cs2.ogg",
+      "sha256": "568da6db538f55eeec1b2f85212aec5bdb26918313a0edc8f5f2a880550ae9da",
+      "bytes": 12382,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/C%23.flac",
+        "sha256": "be3b898339dea26b5e7627e87dd353401d66273827599a0e7404017ff6b057fc"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "finger/Ds2.ogg",
+      "sha256": "63240d785bc20e39e4f8b631a206eef016d05a78c0b15b545a8f843e57051a98",
+      "bytes": 12433,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/D%23.flac",
+        "sha256": "f0ed805d30d9db76b59152162ea8d33cf43866b41b270ee9049243b501dcbc22"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "finger/E1.ogg",
+      "sha256": "2a00d546af9d4b49188e2cc667fa52f56034bca91bd6585e04600ed9ef8dd020",
+      "bytes": 11441,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/E.flac",
+        "sha256": "1e6ccfc378443626e2d581ea8ff7c8c455e55467fccdb85d8321344a43e26d46"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "finger/G1.ogg",
+      "sha256": "618661972a79ddfde5a60f62431fa67474f9268d5dad0aecdf8d30494cb94889",
+      "bytes": 12151,
+      "license": "CC0-1.0",
+      "author": "Andrea Biasior (FreePats project)",
+      "source": {
+        "library": "FreePats Finger Bass YR",
+        "url": "https://github.com/freepats/electric-bass-YR/blob/8dcb7ea9116f417273ef8c030d15e7b3aa654301/samples/finger/G.flac",
+        "sha256": "48c14de530c005366b51a534fd7d3179a8765a4fa3c12dd3194c0eab4f87bb51"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
       "file": "flute/A4.ogg",
       "sha256": "972d0103530522417676c0df854316431cb73bce210ed8b0b60196e756a482d2",
       "bytes": 25384,
@@ -762,6 +1019,110 @@
         "sha256": "6eab0a4827c43b49415cb0c846affd40e9555c884c74683422554923faf17681"
       },
       "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/B3.ogg",
+      "sha256": "891bac231180fd2d4e61c23e5992168202c3747c56d687ab3395b8a272f111e5",
+      "bytes": 19234,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/B3_s5_01.flac",
+        "sha256": "3a02f89dcd9a2431ddd2f91391f2b9f1b39a4fa335a4db09bb387f0a5a8b8b24"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/B4.ogg",
+      "sha256": "a69c89ae423ca90e4a362c2d64ebd05fd5414e7f4a2ef55a240e1fd21bf1a590",
+      "bytes": 19669,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/B4_s6_01.flac",
+        "sha256": "56823645bde6d2d4571d9827800c5e6002bb9729918f63eebbbaa10036a9f78d"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/C3.ogg",
+      "sha256": "27e2fb644b81196cee66fbaee48ba8030a492fa4cea6b236d06ed9bee8f4b924",
+      "bytes": 12923,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/C3_s2_02.flac",
+        "sha256": "4f6a0f6411e6ccf0cbde6bbe6148d916d8e513a16484237245be2095b00c3169"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/D5.ogg",
+      "sha256": "833711dbc575ffc6ba6b3bdae657f15f6c4fb0c07803d9729623b78444a23f39",
+      "bytes": 18936,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/D5_s6_01.flac",
+        "sha256": "2c718b0225600266bec188dc9d520d26169338b52e336404ad61eaff49043cce"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/E3.ogg",
+      "sha256": "2003adba27fb001af11841f96d0cf532d0dec549f9725e7736817545b78c77c7",
+      "bytes": 14726,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/E3_s3_01.flac",
+        "sha256": "80f77c9ba5845ac0e827187b8e3b3952b5fb8a818a1a1d2e65cd5d1d690a8213"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/E4.ogg",
+      "sha256": "171ab5ba7f87e1a72242361139025ad07a0d99c74282c65ff6cbd2d9f97e3dcb",
+      "bytes": 17850,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/E4_s6_01.flac",
+        "sha256": "d3797573c4eb28429484c923d3bf12157c7f409a64ad354601061134055d4f9f"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/G3.ogg",
+      "sha256": "0db2ce2be1b6cb7f37f0600fc021fd13f88c8da0d9a52c2eff5b9b1a409e748b",
+      "bytes": 16387,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/G3_s4_01.flac",
+        "sha256": "37cdcff86d3d666dde739d96fe25f64ec864adbbf8adb6d131e2f24ea13dd200"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "guitar/G4.ogg",
+      "sha256": "8cc424c623af691835ef272c285e4fae13026e7388418791a739b17c9c3f34a7",
+      "bytes": 19053,
+      "license": "CC0-1.0",
+      "author": "FreePats project",
+      "source": {
+        "library": "FreePats Electric Guitar FSBS (clean)",
+        "url": "https://github.com/freepats/electric-guitar-FSBS-clean/blob/192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91/samples/bridge/small/G4_s6_01.flac",
+        "sha256": "33366b0a25842dc439b3be5d1b31b31ba44674d3c39348fa6eff6e39d5bc6314"
+      },
+      "processing": "trimmed to 2.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
       "file": "harp/A2.ogg",
@@ -894,6 +1255,40 @@
       "processing": "trimmed to 3 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "hits/bomboAro.ogg",
+      "sha256": "745e232d17ad0c441cee78401369deec197ec9943a7470ef5d3a93cf9e160921",
+      "bytes": 5012,
+      "license": "CC0-1.0",
+      "author": "Patitodilluvio_",
+      "source": {
+        "library": "Freesound",
+        "sound": 754166,
+        "title": "bombo_legüero_3/4_processed",
+        "url": "https://freesound.org/people/Patitodilluvio_/sounds/754166/",
+        "preview": "https://cdn.freesound.org/previews/754/754166_15920725-hq.mp3",
+        "sha256": "1dcb55795f9aee74813453b461a746947be0b338f80f0deaf3eb06c72fffc1ec",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 1.83 s for 0.18 s from the HQ preview, mono 44.1 kHz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "hits/bomboParche.ogg",
+      "sha256": "036adfb76860da56bc5a0a31a46df138667c8c3db8e36345e0ee9f34731a7760",
+      "bytes": 6543,
+      "license": "CC0-1.0",
+      "author": "Patitodilluvio_",
+      "source": {
+        "library": "Freesound",
+        "sound": 754166,
+        "title": "bombo_legüero_3/4_processed",
+        "url": "https://freesound.org/people/Patitodilluvio_/sounds/754166/",
+        "preview": "https://cdn.freesound.org/previews/754/754166_15920725-hq.mp3",
+        "sha256": "1dcb55795f9aee74813453b461a746947be0b338f80f0deaf3eb06c72fffc1ec",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.38 s for 0.4 s from the HQ preview, mono 44.1 kHz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
       "file": "hits/bongoHigh.ogg",
       "sha256": "a1ac1201f55c079dd49a77db9a8703b3ab8b39f190e8c1e130ce171ed89f68ac",
       "bytes": 8304,
@@ -1024,6 +1419,40 @@
       "processing": "trimmed to 0.4 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     },
     {
+      "file": "hits/guiraLong.ogg",
+      "sha256": "2ef30f090e9958945c820eb95361e14c6ec414bdc1509eac069a65605d04904e",
+      "bytes": 6072,
+      "license": "CC0-1.0",
+      "author": "PhonosUPF",
+      "source": {
+        "library": "Freesound",
+        "sound": 496968,
+        "title": "guiro metal 2",
+        "url": "https://freesound.org/people/PhonosUPF/sounds/496968/",
+        "preview": "https://cdn.freesound.org/previews/496/496968_10350281-hq.mp3",
+        "sha256": "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.8 s for 0.32 s from the HQ preview, mono 44.1 kHz (the left channel), peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "hits/guiraShort.ogg",
+      "sha256": "1113ae33c2adedef8cf3358e2374ae479822f4588de389832a0bed4c037ad0a7",
+      "bytes": 4500,
+      "license": "CC0-1.0",
+      "author": "PhonosUPF",
+      "source": {
+        "library": "Freesound",
+        "sound": 496968,
+        "title": "guiro metal 2",
+        "url": "https://freesound.org/people/PhonosUPF/sounds/496968/",
+        "preview": "https://cdn.freesound.org/previews/496/496968_10350281-hq.mp3",
+        "sha256": "6dbb193f7f9d1e8610c2cfa0ea6073846c5e9148831f0a9260630cb7f047863f",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0.86 s for 0.12 s from the HQ preview, mono 44.1 kHz (the left channel), peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
       "file": "hits/guiroLong.ogg",
       "sha256": "2a6f3b862f47daf73b050d88844af8f11bdd91a16cff5a35df6e21684a49dda1",
       "bytes": 9018,
@@ -1100,6 +1529,57 @@
         "sha256": "885ebf1d70f8e888f576682e4e4112b92b69649162f392c83b3379c91a09cf41"
       },
       "processing": "trimmed to 0.6 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "hits/timbaleta.ogg",
+      "sha256": "07b38cad3fd8e354d0c6db62e1d866da7718161ccda31430821b5bab62916abc",
+      "bytes": 9572,
+      "license": "CC0-1.0",
+      "author": "Sassaby",
+      "source": {
+        "library": "Freesound",
+        "sound": 533095,
+        "title": "Timbales - High (Macho)",
+        "url": "https://freesound.org/people/Sassaby/sounds/533095/",
+        "preview": "https://cdn.freesound.org/previews/533/533095_2771755-hq.mp3",
+        "sha256": "13c34f3b8d60ddf9d0f53feb0f822b4105a3cace8b5559300f4a5f54c2130376",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 0.8 s from the HQ preview, mono 44.1 kHz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "hits/timbaletaLow.ogg",
+      "sha256": "f94de23a5e078175bf9f8e8eb1a63c6a02ff526af1c1e82db4a331020ccb685a",
+      "bytes": 12261,
+      "license": "CC0-1.0",
+      "author": "Sassaby",
+      "source": {
+        "library": "Freesound",
+        "sound": 533094,
+        "title": "Timbales Low (Hembra)",
+        "url": "https://freesound.org/people/Sassaby/sounds/533094/",
+        "preview": "https://cdn.freesound.org/previews/533/533094_2771755-hq.mp3",
+        "sha256": "0a3904e6108937e47342b4a4ca81231040436708b6c4d2b504bae1395027708c",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 1.2 s from the HQ preview, mono 44.1 kHz, peak-normalized to -3 dBFS, OGG Vorbis q3"
+    },
+    {
+      "file": "hits/timbalRim.ogg",
+      "sha256": "52ec8c9fad1bc89ac8badfa62da5f9b0e9a49f83f2af8e558bfa8351c9b2b93a",
+      "bytes": 9583,
+      "license": "CC0-1.0",
+      "author": "Sassaby",
+      "source": {
+        "library": "Freesound",
+        "sound": 533089,
+        "title": "Timbales High Rimshot (Macho)",
+        "url": "https://freesound.org/people/Sassaby/sounds/533089/",
+        "preview": "https://cdn.freesound.org/previews/533/533089_2771755-hq.mp3",
+        "sha256": "84263112754d80ab92b93025f110648ded9765a6b1684dd708fca93c9d14bc49",
+        "licenseChecked": "2026-11-26"
+      },
+      "processing": "cut at 0 s for 0.8 s from the HQ preview, mono 44.1 kHz, peak-normalized to -3 dBFS, OGG Vorbis q3"
     },
     {
       "file": "hits/tumba.ogg",
@@ -1204,6 +1684,110 @@
         "sha256": "534754f601c2a16577bd26e87b8c8241b5d76c53a01ed196e54bf53f22cea7bc"
       },
       "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/C3.ogg",
+      "sha256": "c75228e678cfedf571668f2d1bcd8cda1310efdc9f2f2004d2cfb3e52d999266",
+      "bytes": 17113,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/C3.flac",
+        "sha256": "a41314f373fa2f696ae2b1bd4ebb71aba61b6cd995b208993b62a40969a6aa9c"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/C4.ogg",
+      "sha256": "470cbc635620e0e6620474efed561af7c45d623f9f668e3b95501ad3e891fce2",
+      "bytes": 17492,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/C4.flac",
+        "sha256": "8eb12f819349013287c872145b64c61387cce9bea9c2febca2bb9f245c93e786"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/C5.ogg",
+      "sha256": "411363ef695577d07e136fd18d36e456f376be771ebd62b6a291a6e547e25aee",
+      "bytes": 16054,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/C5.flac",
+        "sha256": "a44fe278c7dd5d653d06e0efe90702f381753ccb752f2b20edd775dcaf03385f"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/E3.ogg",
+      "sha256": "791164fb164ebfad46b65bb3d37f8c5e5c7a9a16a8aaf487ad40d252ce234b5b",
+      "bytes": 17331,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/E3.flac",
+        "sha256": "e349e6762471f440b9e748259af3b1f56232a42a2ee63514de1726c9a1b16357"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/E4.ogg",
+      "sha256": "637d5b3e3a4387d066de226242fa20fedd9896c8b3cecbf15cd621c2b6cdfc78",
+      "bytes": 17678,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/E4.flac",
+        "sha256": "b49d48bf597ee51ef60125d12c7c1ec188340864ec553cc9cfef486eee560412"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/E5.ogg",
+      "sha256": "f3ce08306584b0d4a82150e0753007f81d8dbae55767092dd893a9a7d72b2877",
+      "bytes": 15194,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/E5.flac",
+        "sha256": "f3e4547c1b8eb497c93cff2300a968d6fbcf3f16477ac7f0867d57286e2fab7f"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/Gs3.ogg",
+      "sha256": "967ec74801b83bed8d0e0cf9fc9e89fc5991e0b3a5612c4b4f878b8c6cf6fdd7",
+      "bytes": 17224,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/G%233.flac",
+        "sha256": "3effd06957addc080d1061bafb8d44e559d5e293f10e4fa72002debd2ed4697f"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "keyboard/Gs4.ogg",
+      "sha256": "ec69adc2dfea2b5eff4330f1d2b5422a5b86ecd630df502c320b32ae71239941",
+      "bytes": 17280,
+      "license": "CC0-1.0",
+      "author": "Roberto Gordo Saez (FreePats project)",
+      "source": {
+        "library": "FreePats Synth Lead Square",
+        "url": "https://github.com/freepats/synth-square/blob/6d204b085af42f023770a3add2eeea9f9dbc5f14/samples/G%234.flac",
+        "sha256": "196f834919de5fdcab595a3cf6930ae992296bcccd131c958c3150fdae810c70"
+      },
+      "processing": "trimmed to 2 s from the onset, mono 44.1 kHz, the keyboard patch (chorus=0.7:0.9:45|60:0.35|0.3:0.3|0.45:2|1.4,vibrato=f=5.2:d=0.08,highpass=f=220,equalizer=f=1250:t=q:w=1.2:g=4,lowpass=f=3400,lowpass=f=3400), loudness-normalized, OGG Vorbis q3"
     },
     {
       "file": "kits/brushes/brush/1-1.ogg",
@@ -3453,6 +4037,97 @@
         "sha256": "9b479e4c84fb1caafba8c1c106a8922cea20bba81c37d65f93afae339626767f"
       },
       "processing": "trimmed to 3.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/A4.ogg",
+      "sha256": "a9dbe67ffcaf5207a370b16338a30c3ab304521f814c23f9411ab1655f2e3b43",
+      "bytes": 28358,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_A4_f.wav",
+        "sha256": "19e5374658351508a9e2c929e871a43caff41e62d5e3363ead6f88428a9ab863"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/C4.ogg",
+      "sha256": "0c2a7e28813acf9e32529cb77da8de5d39a72c042915a119b5d02219479c47ca",
+      "bytes": 24365,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C4_f.wav",
+        "sha256": "4169605b51a72454f11bc2c34efc66c1d9993fd2b7d5f097a025ef9d3a2dbdfa"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/C5.ogg",
+      "sha256": "10c9192e31e72a0770edcb0968422642a5b0c2e0929f4976e2623eab7a9d070e",
+      "bytes": 26738,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_C5_f.wav",
+        "sha256": "af72f852ef2892233699851dacf5f8d97d446822d8eb4ce9e0ec27d5a721b118"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/E4.ogg",
+      "sha256": "57e0f32d6d615b616f994eefbe7718a60c26f5f3031a6b022461aac77ffeab00",
+      "bytes": 27413,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E4_f.wav",
+        "sha256": "418512905f3294a23cf999f0587bf8e04d60192fe317ea8c80c150a85670eda2"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/E5.ogg",
+      "sha256": "de8a33b6f19730a515c3911b6f9015a6c2e2fd13561a074fcedfa169a6d9d521",
+      "bytes": 29309,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_E5_f.wav",
+        "sha256": "5c278e263fd59650190fc58294945cd291906eb1abd8293f728a96a878d1d478"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/G3.ogg",
+      "sha256": "ce93082aaccbde7879d4083d6da0e5d10f9ba0be3f4b5c63b3e9678f401d6236",
+      "bytes": 25491,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G3_f.wav",
+        "sha256": "80bae3776b0ccd3d4774f47429e829c7764f5fe6061ff844a8affc6ac68b7899"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
+    },
+    {
+      "file": "violin/G5.ogg",
+      "sha256": "fe539218c3e321d8ad709003dd9692692414a0b454964950910c496c4578ce97",
+      "bytes": 29138,
+      "license": "CC0-1.0",
+      "author": "Versilian Studios (Sam Gossner and contributors)",
+      "source": {
+        "library": "VSCO 2 Community Edition",
+        "url": "https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Strings/Solo%20Violin/Arco%20Vib/LLVln_ArcoVib_G5_f.wav",
+        "sha256": "b5bb27541d6187e6eeb20baf50625ca35fc9d44c7f113936a9369bc7ce490a68"
+      },
+      "processing": "trimmed to 2.5 s from the onset, mono 44.1 kHz, loudness-normalized, OGG Vorbis q3"
     }
   ]
 }

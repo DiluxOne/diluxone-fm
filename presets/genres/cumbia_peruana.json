@@ -64,15 +64,21 @@
   "instruments": {
     "comp": [
       "guitar",
-      "organ"
+      "keyboard"
     ],
     "lead": [
       "guitar",
-      "pluck"
+      "keyboard"
     ],
     "bass": [
-      "punch",
+      "finger",
       "electric"
+    ],
+    "percussion": [
+      "timbales",
+      "guiro",
+      "bongos",
+      "congas"
     ]
   },
   "harmony": {
