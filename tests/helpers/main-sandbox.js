@@ -40,6 +40,9 @@ function mainSandbox(options = {}) {
   const doc = fakeDocument(["canvas", "stage", "mute", "panel"]);
   doc.nodes.canvas.getContext = () => fakeContext();
   doc.nodes.stage.dataset = {};
+  // scene/index.html's <html> starts on air (no pointer); main.js removes the class only in dev mode.
+  doc.documentElement = new FakeNode("html");
+  doc.documentElement.classList.add("on-air");
   const muteListeners = {};
   doc.nodes.mute.addEventListener = (type, fn) => (muteListeners[type] = fn);
   const windowListeners = {};

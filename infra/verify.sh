@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Checks a provisioned VM (issue #217's C3 to C5), as root on the VM:
-#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display ports secrets)
-#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, ports, secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh             (every check: restart display pointer ports secrets music)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, pointer, ports, secrets, music)
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
+# pointer fails unless fm-stream's ffmpeg (or, while it is stopped, its stream.sh) grabs with -draw_mouse 0 (#369).
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
-#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display ports secrets)
+#   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display pointer ports secrets music)
 # keepalive reads .wslconfig and powercfg.exe and never writes them; bindings asks the YouTube API (with the
 # YT_CLIENT_* credentials) that no upcoming or active broadcast is bound to YT_TEST_STREAM_KEY's stream and every one
 # that is bound uses YT_STREAM_KEY's; upload and ingest push a test pattern to YouTube with YT_TEST_STREAM_KEY, never
@@ -197,6 +198,58 @@ check_display() {
     bad "display: the page fills only ${w}x${h} at $x,$y of 1280x720 (black bars: ${bars[*]:-none})"
   else
     bad "display: could not read the frame of $display: ffmpeg's cropdetect printed no crop"
+  fi
+}
+
+# Whether the ffmpeg arguments in $@ grab the display without the pointer: an input with -f x11grab whose own options,
+# from the previous input's -i up to its own -i, hold the pair -draw_mouse 0 (after its -i it belongs to the next input).
+grabs_without_pointer() {
+  local x11=0 mouse=0 prev="" arg
+  for arg in "$@"; do
+    if [[ "$prev" == -f && "$arg" == x11grab ]]; then x11=1; fi
+    if [[ "$prev" == -draw_mouse && "$arg" == 0 ]]; then mouse=1; fi
+    if [[ "$prev" == -i ]]; then
+      if [[ "$x11" == 1 && "$mouse" == 1 ]]; then return 0; fi
+      x11=0 mouse=0
+    fi
+    prev="$arg"
+  done
+  return 1
+}
+
+# Issue #369: the pointer never goes on air. With fm-stream running, its main process must be ffmpeg grabbing with
+# -draw_mouse 0; stopped, the stream.sh its unit runs must. The command line holds the stream key: it is only tested,
+# never printed.
+check_pointer() {
+  local pid script="$R/opt/diluxone/fm/infra/stream.sh" line words=()
+  local fix="grabs the display with the pointer (no -draw_mouse 0): run provision.sh again"
+  pid="$(main_pid fm-stream 2>/dev/null || true)"
+  if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+    if [[ ! -r "$script" ]]; then
+      bad "pointer: fm-stream is stopped, and there is no $script to read: run provision.sh again"
+      return
+    fi
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" == *"-f x11grab"* ]] || continue
+      read -ra words <<<"$line"
+      if grabs_without_pointer "${words[@]}"; then
+        ok "pointer: fm-stream is stopped; stream.sh grabs without the pointer"
+        return
+      fi
+    done <"$script"
+    bad "pointer: fm-stream is stopped, and stream.sh $fix"
+    return
+  fi
+  local args=()
+  if [[ -r "$R/proc/$pid/cmdline" ]]; then mapfile -d '' -t args <"$R/proc/$pid/cmdline" 2>/dev/null || args=(); fi
+  if [[ ${#args[@]} -eq 0 ]]; then
+    bad "pointer: could not read fm-stream's command line (pid $pid): run verify.sh pointer again once it is up"
+  elif [[ "${args[0]##*/}" != ffmpeg ]]; then
+    bad "pointer: fm-stream's main process (pid $pid) is not ffmpeg: run provision.sh again"
+  elif grabs_without_pointer "${args[@]}"; then
+    ok "pointer: fm-stream's ffmpeg grabs the display without the pointer (-draw_mouse 0)"
+  else
+    bad "pointer: fm-stream's ffmpeg $fix"
   fi
 }
 
@@ -575,12 +628,12 @@ check_music() {
 }
 
 checks=("$@")
-[[ ${#checks[@]} -gt 0 ]] || checks=(restart display ports secrets music)
+[[ ${#checks[@]} -gt 0 ]] || checks=(restart display pointer ports secrets music)
 if [[ " ${checks[*]} " == *" home "* ]]; then
   HOME_TARGET=1
   expanded=()
   for check in "${checks[@]}"; do
-    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display ports secrets music); else expanded+=("$check"); fi
+    if [[ "$check" == home ]]; then expanded+=(keepalive bindings upload ingest display pointer ports secrets music); else expanded+=("$check"); fi
   done
   checks=("${expanded[@]}")
 fi
@@ -588,6 +641,7 @@ for check in "${checks[@]}"; do
   case "$check" in
     restart) check_restart ;;
     display) check_display ;;
+    pointer) check_pointer ;;
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
@@ -597,7 +651,7 @@ for check in "${checks[@]}"; do
     tailscale) check_tailscale ;;
     music) check_music ;;
     *)
-      echo "verify.sh: unknown check $check (restart, display, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
       exit 2
       ;;
   esac

@@ -124,6 +124,7 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 
 - The video never depends on the brain. If the brain fails, the autopilot takes over and the radio keeps playing.
 - Fixed output: 1280×720, 30 fps, H.264 3000 kbps, keyframe every 2 s, AAC 128 kbps. No 1080p without an explicit request.
+- The mouse pointer never shows on air: `infra/stream.sh` grabs with x11grab `-draw_mouse 0`, the scene sets `cursor: none` outside dev mode (`on-air` on its `<html>`), and `infra/verify.sh pointer` checks fm-stream's live command line (or its `stream.sh` while it is stopped), never printing it.
 - No OBS on the VM: Chromium on Xvfb + PulseAudio + ffmpeg.
 - The home target (WSL2 Ubuntu on Dilo's PC, `infra/provision.sh --home` and `infra/verify.sh home`, `infra/README.md`) is a trial of the same stack and the same production rules: the same units, API key only, `127.0.0.1` only, the admin through the emergency door. It starts with zero infra rates (`FM_TARGET=home`, a drop-in from `provision.sh --home`; a saved file holding exactly the VM's default rates is reset to 0, a figure an admin entered stays). It skips only what WSL2 cannot do (the AppArmor profile); the VM stays the reference, and its scripts behave as before without `--home`.
 - Nothing in `scene/` depends on the internet: fonts, libraries and assets live in the repo.

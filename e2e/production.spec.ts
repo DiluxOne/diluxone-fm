@@ -321,6 +321,9 @@ test("production refuses the development operations", async ({ browser }) => {
   await expect(page.locator("#stage")).toHaveAttribute("data-dev", "false");
   await expect(page.locator("#panel")).toBeHidden();
   expect(await page.evaluate(() => "debug" in (window as any).FM)).toBe(false); // no FM.debug in production
+  // #369: on air the page draws no pointer, even with ?panel=1.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).cursor)).toBe("none");
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById("mute")!).cursor)).toBe("none");
   await page.close();
 
   // npm run control refuses an environment that says development.
