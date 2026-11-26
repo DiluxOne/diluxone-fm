@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 
 const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
 
-const NO_AIR = { onAir: null, onAirSilentSince: null, lastRestart: null }; // no on-air reader (#359), no restart yet
+const NO_AIR = { onAir: null, onAirSilentSince: null, lastRestart: null, lateNotes: null }; // no on-air reader (#359), no restart yet, no late-note count (#370)
 const kiosk = { id: "k1", embed: "standalone" } as const;
 const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -22.5, playing: true, ...over });
 
@@ -380,4 +380,36 @@ test("a restart from either path holds the other off for 15 minutes (C2)", () =>
   }
   assert.equal(w.restarts(), 1, "the 15-minute limit is shared");
   assert.deepEqual(w.events.map((e) => e.type), ["music_onair_restart"]);
+});
+
+test("C4: the late notes the kiosk reports are validated, shown in the health and logged once a minute, a count only", () => {
+  const late = state({ late: 4 });
+  assert.deepEqual(validateSceneReport(late), late);
+  assert.deepEqual(validateSceneReport(state()), state(), "an older page, with no count, still validates");
+  for (const bad of [-1, 1.5, "4", null, NaN, Infinity, 10_001, true]) assert.equal(validateSceneReport(state({ late: bad })), null, String(bad));
+  let now = 1_000_000;
+  const lines: string[] = [];
+  const health = createMusicHealth({ now: () => now, record: () => {}, requestBrowserRestart: () => {}, connected: () => true, log: (line) => lines.push(line) });
+  health.report(validateSceneReport(state({ scene: { id: "m1", embed: "monitor" }, late: 9 })) as any);
+  assert.equal(health.status().lateNotes, null, "only the kiosk counts");
+  health.report(validateSceneReport(late) as any);
+  assert.deepEqual(health.status().lateNotes, { perMinute: 4, at: now });
+  assert.deepEqual(lines, ["music late notes: 4/min"]);
+  const firstAt = now;
+  now += 5000;
+  health.report(state({ late: 4 }) as any);
+  assert.deepEqual(health.status().lateNotes, { perMinute: 4, at: firstAt }, "the same count keeps its time");
+  now += 5000;
+  health.report(state({ late: 3 }) as any);
+  assert.deepEqual(health.status().lateNotes, { perMinute: 3, at: now });
+  assert.equal(lines.length, 1, "one line a minute at most");
+  now += 50_000;
+  health.report(state({ late: 2 }) as any);
+  assert.deepEqual(lines, ["music late notes: 4/min", "music late notes: 2/min"]);
+  now += 60_000;
+  health.report(state({ late: 0 }) as any);
+  assert.deepEqual(health.status().lateNotes, { perMinute: 0, at: now });
+  assert.equal(lines.length, 2, "no line while nothing is late");
+  health.report(state() as any);
+  assert.equal(health.status().lateNotes, null, "a page with no count clears it");
 });

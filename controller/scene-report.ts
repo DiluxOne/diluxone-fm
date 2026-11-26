@@ -26,10 +26,12 @@ export type MusicState = {
   db: number | null; // the music bus level (null for −∞)
   playing: boolean; // above silence, or inside a new track's fade-in
   recovery?: { stage: RecoveryStage; at: number }; // the page's last recovery
+  late?: number; // late notes in the last minute (scene/music-timing.js, #370); absent from an older page
 };
 export type SceneReport = SceneActivity | SceneState | MusicState;
 
 const TEXT_MAX = 120;
+export const LATE_MAX = 10_000; // a late-note count above this is not a count
 const WORD_MAX = 30;
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isWord = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= WORD_MAX;
@@ -62,6 +64,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (!(m.db === null || isNum(m.db))) return null;
     const r = m.recovery;
     if (r !== undefined && !(isObject(r) && (RECOVERY_STAGES as readonly unknown[]).includes(r.stage) && Number.isSafeInteger(r.at) && r.at >= 0)) return null;
+    if (m.late !== undefined && !(Number.isSafeInteger(m.late) && m.late >= 0 && m.late <= LATE_MAX)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -70,6 +73,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       db: m.db,
       playing: m.playing,
       ...(r !== undefined && { recovery: { stage: r.stage, at: r.at } }),
+      ...(m.late !== undefined && { late: m.late }),
     };
   }
   if (m.type === "scene_state") {

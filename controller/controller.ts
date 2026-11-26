@@ -197,6 +197,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (options.browserRestartFile) writeRestartTrigger(options.browserRestartFile, clock.now(), log);
     },
     connected: () => socket.clients() > 0,
+    log,
   });
   let musicTimer: unknown = null;
   let musicSeen = JSON.stringify(musicHealth.status());

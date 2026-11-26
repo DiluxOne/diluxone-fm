@@ -11,6 +11,9 @@
 // been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
 // PulseAudio, and the same browser restart is asked for, sharing the same 15-minute limit. When the page itself
 // reports silent or stops reporting, the page's path above owns the case and this one never fires.
+// The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when
+// they were scheduled, in the last minute): the status keeps the count, and while it is above 0 one log line a
+// minute says it (a count only).
 import fs from "node:fs";
 import type { MusicState, RecoveryStage } from "./scene-report.ts";
 import type { SecurityInput } from "./security.ts";
@@ -21,6 +24,7 @@ export const BROWSER_RESTART_EVERY_MS = 15 * 60_000;
 export const MUSIC_CHECK_MS = 5_000;
 export const ON_AIR_SILENT_DB = -70; // below this the air is fully silent: the waves alone are well above it
 export const ON_AIR_SILENT_RESTART_MS = 60_000;
+export const LATE_LOG_EVERY_MS = 60_000;
 
 export type MusicStage = RecoveryStage | "browser";
 export type MusicHealthStatus = {
@@ -30,6 +34,7 @@ export type MusicHealthStatus = {
   onAir: { db: number | null; at: number } | null; // the last read of the sink's monitor (null db: no measurement)
   onAirSilentSince: number | null; // since when every read was a full silence
   lastRestart: { at: number; source: "page" | "on_air" } | null;
+  lateNotes: { perMinute: number; at: number } | null; // the kiosk's late notes in the last minute, since when it is that count
 };
 export type MusicHealth = {
   report(report: MusicState): void;
@@ -43,6 +48,7 @@ export function createMusicHealth(deps: {
   record: (event: SecurityInput) => void;
   requestBrowserRestart: () => void;
   connected: () => boolean; // is any scene connected to the socket now
+  log?: (line: string) => void;
 }): MusicHealth {
   let state: MusicHealthStatus["state"] = "unknown";
   let since: number | null = null;
@@ -53,6 +59,8 @@ export function createMusicHealth(deps: {
   let lastRestart: MusicHealthStatus["lastRestart"] = null;
   let onAir: MusicHealthStatus["onAir"] = null;
   let airSilentSince: number | null = null;
+  let lateNotes: MusicHealthStatus["lateNotes"] = null;
+  let lateLoggedAt: number | null = null;
 
   const silentSeconds = (now: number) => (state === "silent" && since !== null ? Math.round((now - since) / 1000) : 0);
 
@@ -66,6 +74,12 @@ export function createMusicHealth(deps: {
       if (next !== state) {
         state = next;
         since = now;
+      }
+      if (r.late === undefined) lateNotes = null;
+      else if (!lateNotes || lateNotes.perMinute !== r.late) lateNotes = { perMinute: r.late, at: now };
+      if (r.late !== undefined && r.late > 0 && (lateLoggedAt === null || now - lateLoggedAt >= LATE_LOG_EVERY_MS)) {
+        lateLoggedAt = now;
+        deps.log?.(`music late notes: ${r.late}/min`);
       }
       if (r.recovery) {
         const key = `${r.recovery.stage}@${r.recovery.at}`;
@@ -99,7 +113,7 @@ export function createMusicHealth(deps: {
       deps.requestBrowserRestart();
     },
     status() {
-      return { state, since, lastRecovery, onAir, onAirSilentSince: airSilentSince, lastRestart };
+      return { state, since, lastRecovery, onAir, onAirSilentSince: airSilentSince, lastRestart, lateNotes };
     },
   };
 }

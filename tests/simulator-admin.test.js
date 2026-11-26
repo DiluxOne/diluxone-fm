@@ -693,6 +693,21 @@ test("C3: Inicio says whether the music is playing or silent since when, and the
   assert.match(card(silent).textContent, /Sonando/);
 });
 
+// The kiosk's late notes (#370): Inicio's music card shows the count while it is above 0.
+test("#370 C4: Inicio's music card shows the late notes per minute while there are any", async () => {
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
+  const health = (music) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, music });
+  const base = { state: "playing", since: NOW - 600_000, lastRecovery: null, onAir: null, onAirSilentSince: null, lastRestart: null };
+  const late = await open({ state: { health: health({ ...base, lateNotes: { perMinute: 4, at: NOW } }) } });
+  await late.show("inicio");
+  assert.ok(card(late).textContent.includes("Notas tarde: 4/min"), card(late).textContent);
+  for (const lateNotes of [{ perMinute: 0, at: NOW }, null, undefined]) {
+    const p = await open({ state: { health: health({ ...base, lateNotes }) } });
+    await p.show("inicio");
+    assert.ok(!card(p).textContent.includes("Notas tarde"), card(p).textContent);
+  }
+});
+
 // What goes on air (#359): the level the controller read from the sink's monitor, and the last browser restart with
 // its source, next to the page's own report.
 test("#359 C3: Inicio shows the on-air level, the last restart and a silent air while the page plays", async () => {

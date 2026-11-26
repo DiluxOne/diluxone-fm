@@ -327,9 +327,27 @@ function createTone(options = {}) {
     },
   };
 
+  // The context the engine sets (Tone.setContext): its options, how many nodes existed when it was set, and whether
+  // the one it replaced (Tone's own default context, made when Tone loads) was disposed.
+  const contexts = { set: null, nodesBefore: null, disposedOld: false };
+  special.Context = class {
+    constructor(opts = {}) {
+      this.options = opts;
+      this.latencyHint = opts.latencyHint ?? "interactive";
+      this.lookAhead = opts.lookAhead ?? 0.1;
+    }
+  };
+
   const Tone = new Proxy(
     {
       now: () => clock.now,
+      // The audio clock with no lookAhead (`clock.immediate` when a test moves it apart from `now`).
+      immediate: () => clock.immediate ?? clock.now,
+      setContext: (ctx, disposeOld = false) => {
+        contexts.set = ctx;
+        contexts.disposedOld = disposeOld === true;
+        contexts.nodesBefore = nodes.length;
+      },
       getTransport: () => transport,
       getContext: () => context,
       getDestination: () => destination,
@@ -384,6 +402,6 @@ function createTone(options = {}) {
     }
   }
 
-  return { Tone, clock, log, nodes, transport, destination, step, fireOnce, Param, untimed, fired, PPQ };
+  return { Tone, clock, log, nodes, transport, destination, step, fireOnce, Param, untimed, fired, PPQ, contexts };
 }
 module.exports = { createTone };
