@@ -125,3 +125,36 @@ test("each Latin preset plays its lead, comp, bass and percussion from samples, 
     }
   }
 });
+
+test("a cumbia villera block: the keyboard lead, the fingered bass and the güira are sampled and audible in the mix (C4)", async () => {
+  const preset = genres.get("cumbia", "villera");
+  const instruments = { lead: preset.instruments.lead[0], comp: preset.instruments.comp[0], bass: preset.instruments.bass[0] };
+  assert.deepEqual(instruments, { lead: "keyboard", comp: "keyboard", bass: "finger" }, "villera's own instruments come first");
+  const { music } = await play(sheetOf("cumbia", "villera", instruments));
+  const voices = music.activeVoices();
+  const find = (part, instrument) => voices.find((v) => v.part === part && v.instrument === instrument);
+  for (const [part, instrument] of [["lead", "keyboard"], ["comp", "keyboard"], ["bass", "finger"], ["perc", "guira"]]) {
+    const voice = find(part, instrument);
+    assert.ok(voice, `${part} ${instrument} is among the active voices (${JSON.stringify(voices)})`);
+    assert.equal(voice.source, "sample", `${part} ${instrument} plays its samples`);
+    assert.ok(Number.isFinite(voice.gainDb) && voice.gainDb > -30, `${part} ${instrument} at ${voice.gainDb} dB after the mix`);
+  }
+  // Nothing sounds from a synth, and what fell silent long ago is not active: with no track, nothing is.
+  assert.ok(voices.every((v) => v.source === "sample" || v.instrument === "kick"), JSON.stringify(voices.filter((v) => v.source !== "sample")));
+  assert.deepEqual(FM.music.create().activeVoices(), []);
+});
+
+test("activeVoices tells a synth stand-in from samples, and forgets what has not sounded for 4 bars (C4)", async () => {
+  const saved = bank.pitched;
+  bank.pitched = (name) => (name === "keyboard" ? null : saved(name));
+  try {
+    const sheet = sheetOf("cumbia", "villera", { lead: "keyboard", comp: "piano", bass: "finger" });
+    const { music } = await play(sheet);
+    const lead = music.activeVoices().find((v) => v.part === "lead");
+    assert.deepEqual(lead, { part: "lead", instrument: "keyboard", source: "synth", gainDb: null });
+    // The last bar is a rest for the lead: a window of a bar leaves it out.
+    assert.ok(!music.activeVoices(1).some((v) => v.part === "lead"), "the lead rested in the last bar");
+  } finally {
+    bank.pitched = saved;
+  }
+});
