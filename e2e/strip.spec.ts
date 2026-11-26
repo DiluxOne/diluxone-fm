@@ -46,7 +46,7 @@ async function show(page: Page, text: string, kind: string): Promise<Shown> {
         ellipsis: css.textOverflow, lineHeight: parseFloat(getComputedStyle(strip).lineHeight),
         left: box.left - stage.left, right: box.right - stage.left, top: box.top - stage.top, bottom: box.bottom - stage.top,
         textRight: Math.max(t.getBoundingClientRect().right, t.getBoundingClientRect().left + t.scrollWidth) - stage.left,
-        font: document.fonts.check(`600 20px Figtree`),
+        font: document.fonts.check(`600 24px Figtree`),
       };
     },
     [text, kind, COUNTDOWN] as const,
@@ -61,11 +61,12 @@ function wholeIn(shown: Shown, text: string, lines: number) {
   expect(Math.round(shown.clientH / shown.lineHeight), `${text}: lines`).toBeLessThanOrEqual(lines);
 }
 
-test("C1: every default message shows whole, on one line, at 1280×720", async ({ page }) => {
+// At #373's 24px the AI disclosure takes two lines; the others are short enough for one.
+test("C1: every default message shows whole, in at most two lines, at 1280×720", async ({ page }) => {
   await openScene(page);
   const kinds: Record<string, string> = { ai: "tip", tips: "tip", nap: "nap" };
   for (const item of stripMessages.defaults()) {
-    for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, 1);
+    for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, item.kind === "ai" ? 2 : 1);
   }
 });
 

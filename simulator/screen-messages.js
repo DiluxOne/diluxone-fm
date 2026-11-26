@@ -13,7 +13,7 @@
     nap: "Sale solo cuando Claude está apagado y la radio sigue sola.",
   };
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
-  const LIMITS = { textMax: 110, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
+  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
 
   let app = null;

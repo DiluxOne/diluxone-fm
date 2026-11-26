@@ -43,17 +43,17 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   left: var(--safe);
   top: var(--safe);
   font-family: "Bagel Fat One", sans-serif;
-  font-size: 36px;
+  font-size: 50px;
   line-height: 1;
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 .logo span {
   display: inline-block;
   background: var(--sea);
-  padding: 0 9px 3px;
-  border-radius: 8px;
+  padding: 0 12px 4px;
+  border-radius: 11px;
   transform: rotate(-3deg);
-  margin-left: 5px;
+  margin-left: 7px;
 }
 
 /* The scene is what people came to see: the overlay is quiet. Only the logo (with "radio con IA" under it, the AI
@@ -67,25 +67,25 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
-.credit, .ai-note { font-size: 16px; font-weight: 500; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
-.credit { padding-right: 18px; }
-.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 44px); font-size: 18px; }
+.credit, .ai-note { font-size: 22px; font-weight: 500; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
+.credit { padding-right: 24px; }
+.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 62px); font-size: 24px; }
 .live {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 8px 18px;
+  gap: 14px;
+  padding: 10px 24px;
   border-radius: 999px;
   background: rgba(10, 20, 24, 0.34);
-  font-size: 22px;
+  font-size: 30px;
   font-weight: 600;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 .live i {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--live);
   box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.25);
@@ -97,7 +97,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 
 /* A slim strip at the bottom left, hidden most of the time; it shows only at moments (scene/ticker.js). It shows
    every message whole (#318): never an ellipsis; within the left two thirds of the frame (its right edge at most
-   853px), where the default messages sit on one line and a long custom one wraps to a second. */
+   853px). At 24px (#373) the tips sit on one line, and the AI disclosure and a long custom message wrap to a second;
+   the countdown stays smaller so 90 characters fit in two lines. */
 .strip {
   position: absolute;
   left: var(--safe);
@@ -107,13 +108,13 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 8px 16px 9px 14px;
+  padding: 9px 16px 10px 14px;
   border-radius: 10px;
   border-left: 4px solid var(--sea);
   background: rgba(10, 20, 24, 0.55);
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 600;
-  line-height: 26px;
+  line-height: 31px;
   opacity: 0;
   transform: translateY(14px);
   transition: opacity 0.6s ease, transform 0.6s ease;
@@ -123,7 +124,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip.tip { font-weight: 500; }
 .strip.nap { border-left-color: #9ecbff; }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-.strip .extra { flex: none; white-space: nowrap; font-size: 15px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.strip .extra { flex: none; white-space: nowrap; font-size: 17px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
 /* Greetings: one small bubble at a time at the bottom right, like a stream chat; nothing when nobody greets. */
 .greetings {
@@ -161,27 +162,27 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .vote {
   position: absolute;
   left: var(--safe);
-  bottom: 96px;
-  width: 360px;
+  bottom: 128px; /* above a two-line strip (#373) */
+  width: 440px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px 14px 12px;
+  gap: 9px;
+  padding: 13px 18px 15px;
   border-radius: 12px;
   background: rgba(10, 20, 24, 0.5);
-  font-size: 17px;
+  font-size: 24px;
   font-weight: 500;
   opacity: 0;
   transition: opacity 0.6s ease;
 }
 .vote.on { opacity: 0.92; }
-.vote-head { font-size: 15px; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.vote-head { font-size: 20px; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .vote-title { display: flex; justify-content: space-between; gap: 8px; }
 .vote-field { font-weight: 700; }
 .vote-now { opacity: 0.75; }
-.vote-bar { position: relative; display: flex; justify-content: space-between; margin-top: 4px; padding: 1px 8px; border-radius: 5px; overflow: hidden; }
+.vote-bar { position: relative; display: flex; justify-content: space-between; margin-top: 5px; padding: 2px 10px; border-radius: 6px; overflow: hidden; }
 .vote-fill { position: absolute; left: 0; top: 0; bottom: 0; background: rgba(255, 200, 90, 0.35); transition: width 0.6s ease; }
-.vote-label, .vote-count { position: relative; font-size: 17px; }
+.vote-label, .vote-count { position: relative; font-size: 24px; }
 .vote-count { font-variant-numeric: tabular-nums; }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
@@ -191,7 +192,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 128px; /* under "radio con IA" */
+  top: 150px; /* under "radio con IA" */
   width: 38px;
   height: 38px;
   display: grid;

@@ -4,7 +4,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { screenMessageDefaults, validateScreenMessages, type ScreenMessages } from "./screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings } from "./music-settings.ts";
 
@@ -357,6 +357,7 @@ export class SettingsStore extends EventEmitter {
   #file: string | undefined;
   #current: Settings;
   #now: () => number;
+  #shortened: ShortenedText[] = [];
 
   constructor(options: SettingsStoreOptions = {}) {
     super();
@@ -373,13 +374,18 @@ export class SettingsStore extends EventEmitter {
         // saved on any change): they become the home's zeros. Any other figure is the admin's and stays.
         const reset = options.target === "home" && sameRates(merged.infra.rates, DEFAULTS.infra.rates);
         if (reset) merged.infra.rates = { ...ZERO_RATES };
+        // A strip text saved under an older, longer limit is shortened rather than losing the whole file (#373).
+        const short = shortenScreenMessages(merged.screenMessages);
+        merged.screenMessages = short.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
           // Authors saved without a date start their days now, and keep that date across restarts.
           const dated = (x: Settings) => JSON.stringify([x.moderation.blockedSince, x.moderation.blockedChannelsSince]);
           if (reset) options.log?.("settings: home target, default VM rates reset to 0");
-          if (reset || dated(check.settings) !== dated(merged)) this.#save();
+          this.#shortened = short.shortened;
+          if (short.shortened.length) options.log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
+          if (reset || short.shortened.length || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
@@ -389,6 +395,11 @@ export class SettingsStore extends EventEmitter {
 
   get(): Settings {
     return clone(this.#current);
+  }
+
+  // What loading changed on its own, for the settings audit (controller/control.ts writes it once storage is open).
+  loadAudit(): { actor: string; action: string; target: string; details: ShortenedText }[] {
+    return this.#shortened.map((details) => ({ actor: "system", action: "settings.shorten", target: "screenMessages", details: { ...details } }));
   }
 
   // Throws with every reason when the result would be invalid; nothing changes then.
