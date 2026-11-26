@@ -48,10 +48,19 @@
     }
     load();
 
-    function ready() {
+    // Tone, once the audio runs; null before.
+    function running() {
       const Tone = root.Tone;
-      if (!Tone || Tone.getContext().state !== "running") return null;
+      return Tone && Tone.getContext().state === "running" ? Tone : null;
+    }
+    // The bus under the music, made once the first sound plays.
+    function bus(Tone) {
       if (!out) out = new Tone.Volume(MASTER_DB).toDestination();
+      return out;
+    }
+    function ready() {
+      const Tone = running();
+      if (Tone) bus(Tone);
       return Tone;
     }
 
@@ -80,13 +89,14 @@
       // kind: one of VOICES; pan -1..1; distance 0 (here) .. 1 (far down the beach); mood: "play" (the yip),
       // "night" (the soft one), else a single or a double bark.
       bark(kind, opts) {
-        const Tone = ready();
+        const Tone = running();
         if (!Tone) return;
         load();
         const voice = VOICES[kind] || VOICES.medium;
         const p = opts || {};
         const choice = pick(MOODS[p.mood] || BARK.sets);
-        if (!choice) return; // nothing loaded yet: skipped
+        if (!choice) return; // nothing loaded yet: skipped, no node made
+        bus(Tone);
         const distance = Math.max(0, Math.min(1, p.distance || 0));
         const now = Tone.now() + 0.01;
         const rate = Math.pow(2, (voice.semitones + choice.step) / 12);

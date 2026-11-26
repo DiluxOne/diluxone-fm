@@ -185,11 +185,12 @@ function createTone(options = {}) {
   }
 
   const special = {};
-  // A buffer that "loads" right away (or never, with options.loads === false).
+  // A buffer that "loads" right away (or never, with options.loads === false, or only the URLs a function
+  // options.loads(url) accepts).
   special.ToneAudioBuffer = class {
     constructor(url, onload) {
       this.url = url;
-      this.loaded = options.loads !== false;
+      this.loaded = typeof options.loads === "function" ? Boolean(options.loads(url)) : options.loads !== false;
       if (typeof url === "object") this.audio = url;
       // Like the real one, the callback comes after the constructor returns.
       if (this.loaded && typeof onload === "function") queueMicrotask(() => onload(this));

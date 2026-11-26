@@ -86,6 +86,37 @@ test("farther is softer and darker; an unknown voice barks like a medium dog; th
   assert.ok(FM.sfx.VOICES.small.semitones > 0 && FM.sfx.VOICES.big.semitones < 0);
 });
 
+test("until the takes load, a bark is skipped: no node, no synth, and a set that has not loaded is skipped alone (C3)", async () => {
+  // Nothing loads (a slow network, or the files fail): no bark at all, not even the bus.
+  let stub = withTone({ loads: false });
+  let sfx = FM.sfx.create();
+  sfx.bark("estelita");
+  sfx.bark("estelita", { mood: "night" });
+  await loads();
+  sfx.bark("big", { distance: 0.5 });
+  assert.equal(played(stub).length, 0, "nothing plays");
+  assert.deepEqual(stub.nodes.filter((n) => n.type !== "Destination"), [], "no node is made");
+  // Due before the files arrive: skipped, then the next one plays.
+  stub = withTone();
+  sfx = FM.sfx.create();
+  sfx.bark("estelita");
+  assert.equal(played(stub).length, 0, "too early: skipped");
+  await loads();
+  sfx.bark("estelita");
+  assert.equal(played(stub).length, 1, "loaded: it plays");
+  // Only the singles have loaded: a yip (at play) or a soft bark (at night) waits for its own take.
+  stub = withTone({ loads: (url) => /single/.test(url) });
+  sfx = FM.sfx.create();
+  await loads();
+  sfx.bark("estelita", { mood: "play" });
+  sfx.bark("estelita", { mood: "night" });
+  assert.equal(played(stub).length, 0, "its set has not loaded");
+  sfx.bark("estelita");
+  assert.equal(played(stub).length, 1);
+  assert.match(played(stub)[0].url, /barks\/single/);
+  for (const type of ["Oscillator", "Noise"]) assert.equal(of(stub, type).length, 0, `never a synth: ${type}`);
+});
+
 test("a thunder: louder with a stronger flash, never over the bus under the music, and freed when it ends", (t) => {
   const stub = withTone();
   const sfx = FM.sfx.create();
