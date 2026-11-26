@@ -100,6 +100,10 @@
     trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),
     /** 1 to 5, or null to clear it */
     rateTrack: (id, rating) => post("/api/tracks/rate", { id, rating }),
+    /** @returns {Promise<{ samples: string, items: { genre: string, style: string | null, rating: number, ratedAt: number }[] }>} the demos' ratings */
+    demos: () => get("/api/demos"),
+    /** a demo's rating (its genre, its style or null), 1 to 5, or null to clear it */
+    rateDemo: (genre, style, rating) => post("/api/demos/rate", { genre, style, rating }),
     /** @returns {Promise<{ items: ReviewCase[] }>} "Lo entendió mal" */
     reviews: () => get("/api/review"),
     reviewsJsonl: () => "/api/review.jsonl",

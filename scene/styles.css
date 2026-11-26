@@ -22,6 +22,9 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
+/* On air (production, the default) the page draws no pointer: Xvfb parks it mid-screen (#369).
+   main.js removes the class only in development. */
+.on-air, .on-air * { cursor: none !important; }
 
 /* The stage is always 1280×720 inside; main.js scales it to fit the window. */
 #stage {

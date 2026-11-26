@@ -70,17 +70,22 @@
   "instruments": {
     "comp": [
       "guitar",
-      "pad",
-      "piano"
+      "piano",
+      "keyboard"
     ],
     "lead": [
-      "pluck",
-      "marimba",
-      "accordion"
+      "keyboard",
+      "accordion",
+      "marimba"
     ],
     "bass": [
-      "synth",
-      "punch"
+      "finger",
+      "electric"
+    ],
+    "percussion": [
+      "guira",
+      "congas",
+      "shaker"
     ]
   },
   "harmony": {

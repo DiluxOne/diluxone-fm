@@ -4,6 +4,7 @@
 // offending text (200 characters at most). The control center's settings stay in their JSON file
 // (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.
 // This file holds the rules; the SQL is in controller/store/*.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { argentinaTime, DATE, DAY_MS, dayStart, paging, parseRange, type Page, type PageQuery } from "./dates.ts";
@@ -154,6 +155,14 @@ export type TrackRow = {
 };
 export type TrackPage = { page: number; pageSize: number; total: number; items: TrackRow[] };
 export const RATINGS = [1, 2, 3, 4, 5] as const;
+// The Sala de escucha's demos: every cumbia style (the bare genre is its first), cuarteto, chacarera and zamba.
+export const DEMOS: [string, string | null][] = [...(genres.STYLES.cumbia as string[]).map((s): [string, string | null] => ["cumbia", s]), ["cuarteto", null], ["chacarera", null], ["zamba", null]];
+// The version of the samples a demo plays with: the start of the sha256 of scene/samples/INVENTORY.json.
+let samplesHash: string | null = null;
+export function samplesVersion(): string {
+  samplesHash ??= crypto.createHash("sha256").update(fs.readFileSync(path.join(import.meta.dirname, "..", "scene", "samples", "INVENTORY.json"))).digest("hex").slice(0, 12);
+  return samplesHash;
+}
 export type RatedSheets = { best: { sheet: any; bpm: number }[]; worst: { sheet: any; bpm: number }[] };
 const TITLE_MAX = 80;
 const PROFILE = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -568,6 +577,28 @@ export class Storage {
     if (!Number.isInteger(id) || id < 1) return null;
     const r = this.#tracks.rate(id, rating as number | null, now);
     return r ? { id, old: r.old, rating: rating as number | null } : null;
+  }
+
+  // The Sala de escucha's demos (#372): each cumbia style, cuarteto, chacarera and zamba (simulator/listening.js),
+  // rated 1 to 5 for the samples they played with (`samplesVersion`). The composer never reads them.
+  demoRatings(): { samples: string; items: { genre: string; style: string | null; rating: number; ratedAt: number }[] } {
+    const samples = samplesVersion();
+    const rows = this.db.prepare("SELECT genre, style, rating, rated_at FROM demo_ratings WHERE samples = ? ORDER BY genre, style").all(samples) as { genre: string; style: string; rating: number; rated_at: number }[];
+    return { samples, items: rows.map((r) => ({ genre: r.genre, style: r.style || null, rating: r.rating, ratedAt: r.rated_at })) };
+  }
+
+  // 1 to 5, or null to clear it, for a demo of the list; the old rating, for the audit.
+  rateDemo(genre: unknown, style: unknown, rating: unknown, now = Date.now()): { genre: string; style: string | null; old: number | null; rating: number | null; samples: string } {
+    if (rating !== null && !(RATINGS as readonly unknown[]).includes(rating)) throw new RangeError("rating: an integer from 1 to 5, or null");
+    const g = String(genre);
+    const s = style === null || style === undefined || style === "" ? null : String(style);
+    if (!DEMOS.some(([dg, ds]) => dg === g && ds === s)) throw new RangeError("no such demo");
+    const samples = samplesVersion();
+    const key = s ?? "";
+    const row = this.db.prepare("SELECT rating FROM demo_ratings WHERE genre = ? AND style = ? AND samples = ?").get(g, key, samples) as { rating: number } | undefined;
+    if (rating === null) this.db.prepare("DELETE FROM demo_ratings WHERE genre = ? AND style = ? AND samples = ?").run(g, key, samples);
+    else this.db.prepare("INSERT INTO demo_ratings (genre, style, samples, rating, rated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (genre, style, samples) DO UPDATE SET rating = excluded.rating, rated_at = excluded.rated_at").run(g, key, samples, rating, now);
+    return { genre: g, style: s, old: row ? row.rating : null, rating: rating as number | null, samples };
   }
 
   // The best-rated (4 or 5) and the worst-rated (1 or 2) sheets of a genre and vibe with their bpm, `limit` of

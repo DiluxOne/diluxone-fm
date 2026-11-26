@@ -9,11 +9,22 @@ Every file in this folder comes from libraries released under **CC0 1.0 Universa
 - **Sneakybass**, by Karoryfer Samples — https://github.com/sfzinstruments/karoryfer.sneakybass: the upright bass (fingered pizzicato).
 - **Swagbass**, by Karoryfer Samples (D. Smolken) — https://github.com/sfzinstruments/karoryfer.swagbass: the electric bass (flatwounds, neck pickup).
 - **FreePats Spanish classical guitar**, by Roberto Gordo Saez for the FreePats project — https://github.com/freepats/spanish-classical-guitar: the nylon guitar.
+- **FreePats Button Accordion HN**, recorded by Jeff Stauffer and processed by michael02022 for the FreePats project — https://github.com/freepats/button-accordion-HN: the accordion (`accordion/`, retuned to A = 440).
+- **FreePats Finger Bass YR**, by Andrea Biasior for the FreePats project — https://github.com/freepats/electric-bass-YR: the fingered electric bass (`finger/`).
+- **FreePats Electric Guitar FSBS (clean)**, by the FreePats project — https://github.com/freepats/electric-guitar-FSBS-clean: the clean electric guitar on its bridge pickup (`guitar/`).
+- **FreePats Synth Lead Square**, by Roberto Gordo Saez for the FreePats project — https://github.com/freepats/synth-square: the source of the cumbia keyboard (`keyboard/`), processed here with a light chorus, a slow vibrato and a band-limited brassy filter.
+- VSCO 2 Community Edition also gives the solo violin (`violin/`).
+
+Three Latin percussion instruments no CC0 library has come from **Freesound** (https://freesound.org), each sound marked CC0 on its page when it was built (the inventory keeps the date it was checked), pinned by its id and the SHA-256 of the HQ preview downloaded:
+
+- **Timbales**, by Sassaby — sounds 533095 (high, macho), 533094 (low, hembra) and 533089 (high rimshot): `hits/timbaleta.ogg`, `hits/timbaletaLow.ogg`, `hits/timbalRim.ogg`.
+- **Güira** (a metal güiro), by PhonosUPF — sound 496968: `hits/guiraLong.ogg` and `hits/guiraShort.ogg`, two strokes cut from it.
+- **Bombo legüero**, by Patitodilluvio_ — sound 754166: `hits/bomboParche.ogg` (the skin) and `hits/bomboAro.ogg` (the wooden rim), single hits cut from it.
 
 The kits and the basses keep velocity layers (soft → hard) and round robins: each lane or note is a folder of `<layer>-<round robin>.ogg`, all with one shared gain so the layers keep their real dynamics (scene/multisample.js plays them).
 
-`scripts/build-samples.js` rebuilds this folder: it downloads the chosen WAVs, trims them, converts them to mono OGG Vorbis and writes `samples.js` (the note → file map). The source libraries name notes with middle C = C3; the map uses scientific pitch (middle C = C4), checked with `node scripts/build-samples.js --check`.
+`scripts/build-samples.js` rebuilds this folder: it downloads the chosen WAVs (and the Freesound previews), trims them, converts them to mono OGG Vorbis and writes `samples.js` (the note → file map). The source libraries name notes with middle C = C3; the map uses scientific pitch (middle C = C4), checked with `node scripts/build-samples.js --check`. A file already shipped that still matches its inventory entry is kept as is; `--force` rebuilds everything.
 
-`INVENTORY.json` lists every audio file in this folder with its license (CC0-1.0), author, the exact source file (a GitHub URL pinned to a commit of the library) and the SHA-256 of both the source WAV and the shipped OGG, plus how it was processed. It is the evidence to answer a false Content ID or copyright claim. `tests/samples.test.js` fails if a file is missing from it, is not CC0 or no longer matches its checksum; `node scripts/build-samples.js --inventory` rewrites it for the files already built.
+`INVENTORY.json` lists every audio file in this folder with its license (CC0-1.0), author, the exact source file (a GitHub URL pinned to a commit of the library, or the Freesound sound's id and page) and the SHA-256 of both the source WAV and the shipped OGG, plus how it was processed. It is the evidence to answer a false Content ID or copyright claim. `tests/samples.test.js` fails if a file is missing from it, is not CC0 or no longer matches its checksum; `node scripts/build-samples.js --inventory` rewrites it for the files already built.
 
 Nothing here is fetched at runtime: the scene loads these files from the repo.

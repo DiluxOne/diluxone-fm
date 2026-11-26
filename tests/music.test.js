@@ -177,13 +177,14 @@ function laneBank() {
   return { load() {}, pitched: () => null, layered: () => null, hasLayered: () => false, kit: () => null, hit: (name) => ({ name }), ready: () => 0, total: () => 0 };
 }
 // What sounded, by role (kick, each lane, "bass", "comp"), as [bar, step] onsets.
-function onsetsByRole(stub) {
+// `laneOf` names the lane a hit came from, where a lane plays another hit's samples (the güira, the timbales).
+function onsetsByRole(stub, laneOf = (hit) => hit) {
   const six = 60 / stub.transport.bpm.value / 4;
   const roles = {};
   for (const e of stub.log) {
     const n = e.node;
     let role = null;
-    if (e.method === "triggerAttack" && n.type === "Sampler") role = n.options.urls.C4.name;
+    if (e.method === "triggerAttack" && n.type === "Sampler") role = laneOf(n.options.urls.C4.name);
     else if (e.method !== "triggerAttackRelease") continue;
     else if (n.type === "MembraneSynth" && n.options.octaves === 6) role = "kick";
     else if (n.type === "NoiseSynth" && n.options.noise.type === "pink") role = "brush";
@@ -217,7 +218,10 @@ test("every preset and groove: bar 1 plays the preset's grid per role, and the b
         await music.start();
         music.playSheet({ ...sheetOf("c2", { bars: 4, chords: ["C"], groove: gi, energy: 1, melody: "rest" }), vibe: "upbeat", instruments: { comp: "rhodes", lead: "flute", bass: "round" } });
         stub.step(64);
-        const roles = onsetsByRole(stub);
+        // The güira's strokes come from the scraper lanes, the timbal's rimshot and hembra from the timbaleta lane.
+        const lanes = Object.keys(groove.percussion);
+        const laneOf = (hit) => (/^guira/.test(hit) ? (lanes.includes("guira") ? "guira" : hit.replace("guira", "guiro")) : /^timbal/.test(hit) ? "timbaleta" : hit);
+        const roles = onsetsByRole(stub, laneOf);
         const muted = new Set(real.vibes.upbeat.mute);
         for (const [lane, line] of Object.entries(groove.percussion)) {
           if (muted.has(lane)) continue;
@@ -341,8 +345,9 @@ test("a genre without a second voice plays its lead alone, and a sixth sounds 8 
 
 test("the accordion, the keyboard stabs and the second voice reach the master through the 4.5 kHz shelf and the 10 kHz low-pass (C6)", async () => {
   const preset = FM.genres.get("cumbia");
-  assert.ok(preset.instruments.comp.includes("keyStabs") && preset.instruments.lead.includes("accordion"));
-  assert.ok(FM.genres.get("cuarteto").instruments.comp.includes("keyStabs"));
+  // The keyboard's synth stand-in (until its samples load) is the keyboard stabs.
+  assert.ok(preset.instruments.comp.includes("keyboard") && preset.instruments.lead.includes("accordion"));
+  assert.ok(FM.genres.get("cuarteto").instruments.comp.includes("keyboard"));
   const { stub } = await leadChords("cumbia", { comp: "keyStabs", lead: "accordion", bass: "electric" });
   const of = (type) => stub.nodes.filter((n) => n.type === type);
   const shelf = of("Filter").find((f) => f.options.type === "highshelf" && f.options.frequency === 4500 && f.options.gain === -6);

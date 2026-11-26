@@ -71,15 +71,20 @@
   "instruments": {
     "comp": [
       "nylon",
-      "stabs"
+      "keyboard"
     ],
     "lead": [
       "accordion",
-      "guitar"
+      "keyboard"
     ],
     "bass": [
-      "electric",
-      "upright"
+      "finger",
+      "electric"
+    ],
+    "percussion": [
+      "guira",
+      "congas",
+      "cowbell"
     ]
   },
   "harmony": {

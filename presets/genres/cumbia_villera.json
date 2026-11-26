@@ -73,16 +73,21 @@
   ],
   "instruments": {
     "comp": [
-      "stabs",
-      "organ"
+      "keyboard",
+      "piano"
     ],
     "lead": [
-      "pluck",
+      "keyboard",
       "accordion"
     ],
     "bass": [
-      "synth",
-      "punch"
+      "finger",
+      "electric"
+    ],
+    "percussion": [
+      "guira",
+      "timbales",
+      "congas"
     ]
   },
   "harmony": {
