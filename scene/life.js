@@ -32,6 +32,9 @@
   const JOG_MS = [2.3, 3.0];
   const DOG_WALK_MS = [0.8, 1.3];
   const DOG_RUN_MS = [2.4, 3.2];
+  const DOG_TROT_MS = 2.0; // a loose dog hurrying on for a friend's dog (#368)
+  const WEDGED_MS = 8000; // that dog this long within WEDGED_M of one place: the friend waits for it no more
+  const WEDGED_M = 0.5;
   const BIRD_DRAWN = { gulls: 28, sanderlings: 15 }; // height of the bird drawings, in their own units
 
   // Seconds between arrivals, per kind and time of day. null: never.
@@ -812,7 +815,11 @@
       // Someone waiting for a visit: the friend wraps up after a minute of play.
       if (friend && visits.length && t - friend.startedAt > 60000) friend.leaveEarly = true;
       if (friend) {
-        friend.otherLoose = entities.some((e) => e.kind === "dog" && !e.leashed && !e.friendSession);
+        // Another loose dog on the beach: the friend waits on its leash (one loose dog at a time) and that dog
+        // hurries on. Held in place WEDGED_MS on its way (by the friend's own group, say), it is waited for no more.
+        const others = entities.filter((e) => e.kind === "dog" && !e.leashed && !e.friendSession);
+        for (const e of others) hurryOff(e, t);
+        friend.otherLoose = others.some((e) => t - e.hurry.t < WEDGED_MS);
         friend.update(dt, t, env, dogInfo);
         if (friend.done) {
           report({ kind: "friend", phase: "gone", name: friend.name });
@@ -846,6 +853,7 @@
         if (t < next[kind]) continue;
         schedule(kind, t, env);
         if (!RATES[env.period][kind] || density <= 0 || count(kind) >= CAPS[kind] + (density > 1.5 ? 1 : 0)) continue;
+        if (kind === "dog" && friend) continue; // no other loose dog comes while a friend's dog is here (#368)
         if (kind === "person") spawnPerson(t, env, dogInfo);
         else if (kind === "dog") entities.push(makeDog(t, env));
         else spawnBirds(kind, t, env, dogInfo);
@@ -873,7 +881,7 @@
     let herStill = null; // where and since when Estelita has stood, on her way somewhere
 
     // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck. A
-    // pause shorter than PAUSE_MS on the spot (a play bow) does not start it over; a longer one does.
+    // pause shorter than PAUSE_MS (a play bow) does not start the time over; a longer one does.
     function stands(holder, key, x, y, moves, t) {
       const a = holder[key];
       if (!a || Math.hypot(x - a.x, y - a.y) > STUCK_PX) {
@@ -881,7 +889,10 @@
         return false;
       }
       if (!moves) {
+        // Paused, its place is where it pauses (keeping the time): moving on from there, it counts from there.
         if (a.paused === null) a.paused = t;
+        a.x = x;
+        a.y = y;
         return false;
       }
       if (a.paused !== null && t - a.paused >= PAUSE_MS) a.t = t;
@@ -1669,6 +1680,21 @@
 
     function barkVoice(d) {
       return d.breed.withers > 0.58 ? "big" : d.breed.withers < 0.36 ? "small" : "medium";
+    }
+
+    // A loose dog in a friend's way (#368): it trots on the way it goes, with no stop to meet Estelita, so the
+    // friend's wait on its leash stays short. Held on its way, it gets past or turns back like any walker.
+    // hurry: where it last moved from and when (WEDGED_MS without moving and the friend no longer waits).
+    function hurryOff(d, t) {
+      const g = FM.space.toGround(d.x, d.y);
+      if (d.hurry) {
+        if (Math.hypot(g.X - d.hurry.X, g.Z - d.hurry.Z) > WEDGED_M) d.hurry = { X: g.X, Z: g.Z, t };
+        return;
+      }
+      d.hurry = { X: g.X, Z: g.Z, t };
+      d.speed = Math.max(d.speed, units(DOG_TROT_MS));
+      d.met = true;
+      d.pauseUntil = 0;
     }
 
     function updateDog(d, dt, t, env, dogInfo) {

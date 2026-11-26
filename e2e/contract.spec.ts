@@ -56,8 +56,8 @@ test("#132: a friend's 'pelea cara a cara' wakes Estelita up and they play", asy
   // Laboratorio · Estelita y visitas · "pelea cara a cara" sends this.
   await dev({ command: "estelita_state", state: "auto" });
   await dev({ command: "friend_routine", routine: "wrestle" });
-  // The friend comes and starts the routine…
-  await expect.poll(async () => (await state()).friend?.routine, { timeout: 30_000, intervals: [500] }).toBe("wrestle");
+  // The friend comes and starts the routine… (off its leash once another loose dog has passed, #368)
+  await expect.poll(async () => (await state()).friend?.routine, { timeout: 60_000, intervals: [500] }).toBe("wrestle");
   // …and Estelita must be awake for it, within a few seconds.
   await expect.poll(async () => (await state()).estelita.asleep, { timeout: 10_000, intervals: [500] }).toBe(false);
 });

@@ -142,6 +142,29 @@ function assertFree(sim, x, y, r, skip) {
   if (u) assert.ok(meters(FM, [x, y], u) >= r + FM.space.FOOTPRINT.umbrellaShade, "under the umbrella");
 }
 
+// One loose dog at a time: a friend waits on its leash while another loose dog is on the beach. That dog hurries
+// on (no stop to meet her), no other comes meanwhile, and one held in place 8 s is waited for no more: a routine
+// asked for (Laboratorio's "pelea cara a cara") still starts. Before, the friend could wait for good on a dog its
+// own group held (each waiting for the other).
+test("C2: a friend's routine asked for with a loose dog on the beach starts within 45 s", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    let at = null;
+    simulate({
+      seconds: 90,
+      seed,
+      schedule: [
+        { at: 1, run: (sim) => sim.FM.life.trigger("dog") },
+        { at: 3, run: (sim) => sim.FM.life.trigger("friend_routine", { routine: "wrestle" }) },
+      ],
+      onFrame: (sim) => {
+        const f = sim.life.friend;
+        if (at === null && f && f.routine === "wrestle") at = sim.t / 1000;
+      },
+    });
+    assert.ok(at !== null && at - 3 <= 45, `seed ${seed}: the routine started at ${at} s`);
+  }
+});
+
 test("C3: a walker held in place for 60 s is moved to a free spot, walks on, and a stuck count is reported", () => {
   const at = [420, 540];
   let walker = null;
