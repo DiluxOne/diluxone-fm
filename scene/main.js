@@ -394,7 +394,7 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states and times. `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
+  // levels, states, times and the late-note count. `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
   // watchdog: every rescue re-arms it, so reporting it would hide a ladder that keeps failing from the controller.
   function reportMusic() {
     const db = music.level();
@@ -405,6 +405,7 @@
       transport: music.transportState(),
       db: FM.activity.roundDb(db),
       playing: db > FM.director.SILENT_DB,
+      late: music.lateNotes(), // late notes in the last minute (scene/music-timing.js)
       ...(recovery && { recovery }),
     });
   }

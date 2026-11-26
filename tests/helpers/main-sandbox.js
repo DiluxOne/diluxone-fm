@@ -173,6 +173,7 @@ function mainSandbox(options = {}) {
       transportState: () => music.transport || "started",
       level: () => music.level,
       running: () => music.running,
+      lateNotes: () => music.late || 0,
       start: record("music.start", async () => {
         music.running = true;
       }),

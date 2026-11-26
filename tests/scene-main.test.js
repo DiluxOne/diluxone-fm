@@ -635,8 +635,8 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.reported.length = 0;
   s.advance(5000);
   const [report] = plain(s.link.reported);
-  assert.deepEqual(Object.keys(report).sort(), ["db", "playing", "running", "scene", "transport", "type"]);
-  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, scene: undefined });
+  assert.deepEqual(Object.keys(report).sort(), ["db", "late", "playing", "running", "scene", "transport", "type"]);
+  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, scene: undefined });
   assert.equal(report.scene.embed, "standalone");
   s.music.level = -20;
   s.advance(5000);
@@ -647,4 +647,19 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.onMessage({ type: "track_sheet", number: 13, sheet: SHEET });
   s.advance(5000);
   assert.equal(s.link.reported.at(-1).playing, false);
+});
+
+test("C4: the music's state carries the late notes of the last minute, the engine's counter", () => {
+  const { Tone } = fakeTone();
+  const s = connected("production", { Tone });
+  s.music.running = true;
+  s.music.late = 4;
+  s.link.reported.length = 0;
+  s.advance(5000);
+  const report = s.link.reported.at(-1);
+  assert.equal(report.type, "music_state");
+  assert.equal(report.late, 4);
+  s.music.late = 0;
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).late, 0);
 });
