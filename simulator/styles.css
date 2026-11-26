@@ -559,7 +559,8 @@ details.card > summary { cursor: pointer; list-style: revert; }
 /* Sala de escucha: the player and the 1 to 5 rating of each track, compact enough for the table to fit. */
 .listen { display: flex; flex-direction: column; gap: var(--s2); align-items: flex-start; }
 .rating { display: flex; flex-wrap: nowrap; gap: 4px; }
-.demos { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s2); }
-.demos .demo { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.demos { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s3) var(--s4); }
+.demos .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.demos .demo strong { flex: 1 1 100%; }
 .rating .btn.sm { min-width: 30px; padding: 0 var(--s2); justify-content: center; }
 td .when { white-space: nowrap; }
