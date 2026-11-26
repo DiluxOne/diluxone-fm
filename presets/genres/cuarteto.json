@@ -232,18 +232,23 @@
   "instruments": {
     "comp": [
       "piano",
-      "keyStabs",
-      "organ"
+      "keyboard"
     ],
     "lead": [
       "accordion",
+      "keyboard",
       "trumpet",
-      "sax",
-      "clarinet"
+      "sax"
     ],
     "bass": [
-      "punch",
+      "finger",
       "upright"
+    ],
+    "percussion": [
+      "guira",
+      "timbales",
+      "congas",
+      "cowbell"
     ]
   },
   "melody": {

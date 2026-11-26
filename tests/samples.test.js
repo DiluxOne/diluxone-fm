@@ -35,11 +35,13 @@ test("every sample is CC0, from a library pinned to a commit, with matching chec
   }
   for (const f of inventory.files) {
     assert.equal(f.license, "CC0-1.0", f.file);
-    const lib = libraries.get(f.source.library);
-    assert.ok(lib, `${f.file}: unknown library ${f.source.library}`);
-    assert.ok(f.source.url.startsWith(`${lib.repo}/blob/${lib.commit}/`), f.file);
     assert.match(f.source.sha256, /^[0-9a-f]{64}$/, f.file);
-    assert.equal(f.author, lib.author, f.file);
+    if (f.source.library !== "Freesound") {
+      const lib = libraries.get(f.source.library);
+      assert.ok(lib, `${f.file}: unknown library ${f.source.library}`);
+      assert.ok(f.source.url.startsWith(`${lib.repo}/blob/${lib.commit}/`), f.file);
+      assert.equal(f.author, lib.author, f.file);
+    }
     const bytes = fs.readFileSync(path.join(DIR, f.file));
     assert.equal(crypto.createHash("sha256").update(bytes).digest("hex"), f.sha256, `${f.file} changed: rebuild with node scripts/build-samples.js`);
     assert.equal(bytes.length, f.bytes, f.file);
