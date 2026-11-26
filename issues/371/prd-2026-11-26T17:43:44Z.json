@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 371,
+  "prd_sha256": "24681f72d2728a76409fdd9049c343bfc91b08eb574aa7e4793267af6735abbe",
+  "prd": "### Problem\n\nEstelita's bark sounds like a duck, not a dog (the maintainer on the stream, 2026-11-26: \"el ladrido parece un pato no un perro\"). `scene/sfx.js` synthesizes the bark: a sawtooth whose pitch jumps and falls, shaped by two formants. A synthesized bark does not read as a dog.\n\n### Scope\n\n- Replace the synthesized bark with recorded barks from CC0 or public-domain sources, built with `scripts/build-samples.js` into `scene/samples/` (mono OGG, a few short takes: a single bark, a double bark, a playful yip for fetch, a softer one for night), listed in `LICENSES.md` and `INVENTORY.json`, with a medium-sized dog's voice that fits a sighthound mix.\n- Vary each bark slightly (pitch \u00b11 semitone, gain, which take) so it never repeats identically; keep the bark under the music's level and inside the music bus's tone shaping rules (nothing harsh above 5 kHz).\n- Until the samples load, the bark is skipped (never the old synth).\n\n### Out of scope\n\n- Other sound effects (waves, birds).\n- When Estelita barks.\n\n### Acceptance criteria\n\n- C1: Given the scene, when Estelita barks, then a recorded take from `scene/samples/` plays, never an oscillator.\n- C2: Given the bark samples, when `tests/samples.test.js` runs, then each has a CC0 or public-domain license, author, pinned source URL and checksum in `INVENTORY.json`.\n- C3: Given the samples not yet loaded, when a bark is due, then nothing plays.\n- C4: Given ten barks in a row, when they play, then no two consecutive ones have the same take and pitch.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-26T17:43:44Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
