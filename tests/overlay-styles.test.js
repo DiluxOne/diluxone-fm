@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// #320: the overlay's text must read on a phone watching the 720p stream. The browser check is
+// #320, raised again by #373: the overlay's text must read on a phone watching the 720p stream. The browser check is
 // e2e/overlay.spec.ts (computed sizes, overlaps, the middle); this one reads the stylesheet's own rules.
 const CSS = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -31,12 +31,14 @@ function px(selector, prop, inherited) {
 
 test("C1: the overlay's font sizes meet the phone floors", () => {
   const floors = [
-    [".logo", 34],
-    [".ai-note", 18],
-    [".live", 22],
-    [".credit", 16],
-    [".vote-label", 17, ".vote"],
-    [".vote-count", 17, ".vote"],
+    [".logo", 50],
+    [".ai-note", 24],
+    [".live", 30],
+    [".credit", 22],
+    [".vote-head", 20],
+    [".vote-label", 24, ".vote"],
+    [".vote-count", 24, ".vote"],
+    [".strip", 24],
   ];
   for (const [selector, floor, inherited] of floors) {
     assert.ok(px(selector, "font-size", inherited) >= floor, `${selector} font-size is under ${floor}px`);
@@ -62,6 +64,16 @@ test("C2: \"radio con IA\" sits under the bigger logo and the mute button under 
   assert.ok(aiNoteTop >= safe + px(".logo", "font-size") * LINE_BOX, ".ai-note overlaps the logo");
   const aiNoteBottom = aiNoteTop + px(".ai-note", "font-size") * LINE_BOX;
   assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"radio con IA\"");
+});
+
+// #373: at 24px the strip may take two lines (the AI disclosure does); the vote box sits above it, left of the middle.
+test("C2: the vote clears a two-line strip and stays left of the screen's middle", () => {
+  const safe = px(":root", "--safe");
+  const [padTop, , padBottom] = declarations(".strip").padding.split(/\s+/).map((v) => Number(v.replace("px", "")));
+  const stripTop = px(".strip", "bottom") + padTop + 2 * px(".strip", "line-height") + padBottom;
+  assert.ok(px(".vote", "bottom") >= stripTop, `.vote bottom ${px(".vote", "bottom")} is under a two-line strip's top ${stripTop}`);
+  assert.equal(declarations(".vote").left, "var(--safe)");
+  assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the

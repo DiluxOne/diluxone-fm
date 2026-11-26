@@ -1,15 +1,16 @@
 // The bottom strip's geometry as scene/styles.css writes it, and the character budgets that follow from it
-// (#318). Measured in Chromium with Figtree 600 at 20px: ordinary Rioplatense sentences (accents, capitals,
-// commas) average under 9px a character, and the countdown on the right ("la música cambia en 29:59", 15px)
-// is about 182px. e2e/strip.spec.ts checks the same thing rendered.
+// (#318, #373). Measured in Chromium with Figtree 600: ordinary Rioplatense sentences (accents, capitals, commas)
+// average under 0.47em a character (11.3px at the strip's 24px), and the countdown on the right ("la música
+// cambia en 29:59") is about 12.13em of its own font size (206px at 17px). e2e/strip.spec.ts checks the same thing
+// rendered.
 const fs = require("node:fs");
 const path = require("node:path");
 
 const CSS = fs.readFileSync(path.join(__dirname, "..", "..", "scene", "styles.css"), "utf8");
 const FRAME = { width: 1280, height: 720 };
 const RIGHT_MAX = Math.floor((FRAME.width * 2) / 3); // 853: the strip stays in the left two thirds
-const CHAR_PX = 9;
-const EXTRA_PX = 182;
+const CHAR_EM = 0.47;
+const EXTRA_EM = 182 / 15;
 
 // The declarations of the rule whose selector is exactly `selector`.
 function rule(selector) {
@@ -41,8 +42,9 @@ function strip() {
   const pad = s.padding.split(/\s+/).map(px); // top right bottom left
   const border = px(s["border-left"].split(/\s+/)[0]);
   const maxWidth = px(s["max-width"]);
-  const content = maxWidth - pad[1] - pad[3] - border - px(s.gap) - EXTRA_PX;
-  const oneLine = Math.floor(content / CHAR_PX);
+  const extraPx = EXTRA_EM * px(rule(".strip .extra")["font-size"]);
+  const content = maxWidth - pad[1] - pad[3] - border - px(s.gap) - extraPx;
+  const oneLine = Math.floor(content / (CHAR_EM * px(s["font-size"])));
   return { rule: s, left: px(s.left), maxWidth, right: px(s.left) + maxWidth, content, oneLine, twoLines: 2 * oneLine };
 }
 

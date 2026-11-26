@@ -20,6 +20,34 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 
 export const screenMessageDefaults = (): ScreenMessages => ({ items: stripMessages.defaults() as ScreenMessage[] });
 
+// A text over the limit, shortened where a word ends (#373: saved under the old 110-character limit): no ellipsis
+// and no dangling separator; one word longer than the limit is cut at it.
+export function shortenScreenText(text: string, max = SCREEN_LIMITS.textMax): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1).search(/\s\S*$/);
+  const head = cut > 0 ? text.slice(0, cut) : text.slice(0, max);
+  return head.replace(/[\s,;:·–-]+$/, "") || text.slice(0, max);
+}
+
+export type ShortenedText = { id: string; index: number; max: number; from: string; to: string };
+
+// Every text over the limit shortened, and what changed. The list is left as it is when it is not one.
+export function shortenScreenMessages(value: any): { value: any; shortened: ShortenedText[] } {
+  const shortened: ShortenedText[] = [];
+  if (!Array.isArray(value?.items)) return { value, shortened };
+  const items = value.items.map((m: any) => {
+    if (!Array.isArray(m?.texts)) return m;
+    const texts = m.texts.map((t: unknown, index: number) => {
+      if (typeof t !== "string" || t.length <= SCREEN_LIMITS.textMax) return t;
+      const to = shortenScreenText(t);
+      shortened.push({ id: String(m.id), index, max: SCREEN_LIMITS.textMax, from: t, to });
+      return to;
+    });
+    return { ...m, texts };
+  });
+  return { value: shortened.length ? { ...value, items } : value, shortened };
+}
+
 export function validateScreenMessages(value: any): string[] {
   const errors: string[] = [];
   const items = value?.items;

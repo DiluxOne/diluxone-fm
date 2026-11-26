@@ -10,8 +10,9 @@
 })(typeof self !== "undefined" ? self : this, function (help) {
   const LIMITS = {
     // Characters of one message: what the strip (scene/styles.css) shows in two lines of ordinary text at 1280×720,
-    // about 64 a line beside the countdown (#318). The default messages fit on one line.
-    textMax: 110,
+    // about 49 a line at 24px beside the countdown (#318, #373). The AI disclosure takes two lines, the tips one.
+    // A saved text over it is shortened on load (controller/settings.ts).
+    textMax: 90,
     textsMax: 60, // lines of the tips item
     itemsMax: 30,
     everySec: [10, 86_400],
