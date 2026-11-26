@@ -21,6 +21,8 @@
 
   const GAIT_MS = { walk: 1.0, trot: 1.9, run: 4.2 }; // the friend's speeds, m/s, before its temperament
   const CHASE_X = [300, 980]; // screen x range of the chase legs: the shore's strip, short of the umbrella on the right
+  const EDGE_X = 130; // px: the game's spots stay this far inside the screen's left and right edges
+  const PILE_CLEAR_M = 0.9; // m from a pier pile's side to any spot of the game (#368)
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
@@ -132,13 +134,34 @@
     const G = (x, y) => FM.space.toGround(x, y);
     const P = (X, Z) => FM.space.fromGround(X, Math.max(1, Z));
     const dist = (a, b) => Math.hypot(a.X - b.X, a.Z - b.Z);
-    // A spot on dry sand, on screen, above the overlay cards.
+    // A spot on dry sand, on screen (off its edge bands), above the overlay cards, clear of the pier's piles.
     function onSand(X, Z, t, env) {
       const [x0] = P(X, Z);
-      const x = clamp(x0, 130, W - 130);
+      const x = clamp(x0, EDGE_X, W - EDGE_X);
       const foam = FM.beach.shoreline(t, env.waves, x);
       const y = clamp(P(X, Z)[1], foam + 22, FM.life.LANE_BOTTOM - 4);
-      return G(x, y);
+      const g = G(x, y);
+      const p = clearOfPiles(g);
+      if (p === g) return g;
+      const [px, py] = P(p.X, p.Z);
+      const fx = clamp(px, EDGE_X, W - EDGE_X);
+      // Kept on the sand again, it may fall back by a pile: then it moves along the shore, away from it.
+      return clearOfPiles(G(fx, clamp(py, FM.beach.shoreline(t, env.waves, fx) + 22, FM.life.LANE_BOTTOM - 4)), true);
+    }
+    // The piles standing on the sand by the left edge are no place for the game either (#368): a spot by one is
+    // pushed out to a dog's length from it, so neither dog waits there behind a pile for the other.
+    // alongShore: out along X only (to the right, into the frame, from a pile left of it), its Z kept.
+    function clearOfPiles(p, alongShore = false) {
+      const piles = FM.pier && FM.pier.near ? FM.pier.near() : [];
+      for (const pile of piles) {
+        const c = G(pile.x, pile.y);
+        const reach = pile.r + PILE_CLEAR_M;
+        const d = dist(p, c);
+        if (d >= reach) continue;
+        if (alongShore) p = { X: c.X + Math.sqrt(reach * reach - (p.Z - c.Z) ** 2) * (P(p.X, p.Z)[0] < pile.x && pile.x > EDGE_X * 2 ? -1 : 1), Z: p.Z };
+        else p = { X: c.X + ((p.X - c.X) / (d || 1)) * reach, Z: c.Z + ((p.Z - c.Z) / (d || 1)) * reach };
+      }
+      return p;
     }
     // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
     function clearOfUmbrella(p) {
@@ -402,7 +425,7 @@
           // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
-          const target = aim(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 })));
+          const target = aim(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))));
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.held = false;
           s.throws = (s.throws || 0) + 1;
