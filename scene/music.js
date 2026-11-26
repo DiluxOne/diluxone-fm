@@ -838,7 +838,9 @@
       if (timing && typeof Tone.setContext === "function" && typeof Tone.Context === "function") {
         const context = new Tone.Context(timing.CONTEXT_OPTIONS);
         context.lookAhead = timing.CONTEXT_OPTIONS.lookAhead;
-        Tone.setContext(context);
+        // Tone made its own "interactive" context when it loaded: dispose it (and close its audio), so the page runs
+        // one audio context, not two audio threads and two tickers on the busy main thread.
+        Tone.setContext(context, true);
       }
       // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
       const ceiling = new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), 2048).toDestination();

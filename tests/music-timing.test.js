@@ -27,6 +27,9 @@ test("C1: when the music starts, Tone's context is made for playback, with a loo
   assert.equal(ctx.latencyHint, "playback");
   assert.ok(ctx.lookAhead >= 0.3, `lookAhead ${ctx.lookAhead}`);
   assert.equal(contexts.nodesBefore, before, "set before any node is made");
+  // Tone makes its own "interactive" context when it loads: left open, the page would run two audio contexts (two
+  // audio threads, two tickers) on the busy main thread this change gives room to.
+  assert.equal(contexts.disposedOld, true, "Tone's default context is disposed, not left running beside it");
   assert.ok(stub.nodes.length > before, "the graph is built after it");
   assert.equal(timing().CONTEXT_OPTIONS.latencyHint, "playback");
 });

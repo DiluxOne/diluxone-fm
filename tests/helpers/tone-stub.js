@@ -326,8 +326,9 @@ function createTone(options = {}) {
     },
   };
 
-  // The context the engine sets (Tone.setContext): its options, and how many nodes existed when it was set.
-  const contexts = { set: null, nodesBefore: null };
+  // The context the engine sets (Tone.setContext): its options, how many nodes existed when it was set, and whether
+  // the one it replaced (Tone's own default context, made when Tone loads) was disposed.
+  const contexts = { set: null, nodesBefore: null, disposedOld: false };
   special.Context = class {
     constructor(opts = {}) {
       this.options = opts;
@@ -341,8 +342,9 @@ function createTone(options = {}) {
       now: () => clock.now,
       // The audio clock with no lookAhead (`clock.immediate` when a test moves it apart from `now`).
       immediate: () => clock.immediate ?? clock.now,
-      setContext: (ctx) => {
+      setContext: (ctx, disposeOld = false) => {
         contexts.set = ctx;
+        contexts.disposedOld = disposeOld === true;
         contexts.nodesBefore = nodes.length;
       },
       getTransport: () => transport,
