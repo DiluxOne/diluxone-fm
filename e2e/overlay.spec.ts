@@ -1,4 +1,4 @@
-// The overlay's text must read on a phone watching the 720p stream (#320): the scene at 1280×720, with the weather
+// The overlay's text must read on a phone watching the 720p stream (#320, #373): the scene at 1280×720, with the weather
 // line and the live vote showing at the same time, read through getComputedStyle and getBoundingClientRect.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
@@ -8,14 +8,16 @@ let scene: Page;
 
 test.describe.configure({ mode: "serial" });
 
-// Floors at 1280×720, in CSS pixels.
+// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373.
 const FLOORS: Record<string, number> = {
-  ".logo": 34,
-  ".ai-note": 18,
-  ".live": 22,
-  "#weather-line": 16,
-  ".vote-label": 17,
-  ".vote-count": 17,
+  ".logo": 50,
+  ".ai-note": 24,
+  ".live": 30,
+  "#weather-line": 22,
+  ".vote-head": 20,
+  ".vote-label": 24,
+  ".vote-count": 24,
+  "#strip-text": 24,
 };
 
 test.beforeAll(async ({ browser }) => {

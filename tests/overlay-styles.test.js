@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// #320: the overlay's text must read on a phone watching the 720p stream. The browser check is
+// #320, raised again by #373: the overlay's text must read on a phone watching the 720p stream. The browser check is
 // e2e/overlay.spec.ts (computed sizes, overlaps, the middle); this one reads the stylesheet's own rules.
 const CSS = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -31,12 +31,14 @@ function px(selector, prop, inherited) {
 
 test("C1: the overlay's font sizes meet the phone floors", () => {
   const floors = [
-    [".logo", 34],
-    [".ai-note", 18],
-    [".live", 22],
-    [".credit", 16],
-    [".vote-label", 17, ".vote"],
-    [".vote-count", 17, ".vote"],
+    [".logo", 50],
+    [".ai-note", 24],
+    [".live", 30],
+    [".credit", 22],
+    [".vote-head", 20],
+    [".vote-label", 24, ".vote"],
+    [".vote-count", 24, ".vote"],
+    [".strip", 24],
   ];
   for (const [selector, floor, inherited] of floors) {
     assert.ok(px(selector, "font-size", inherited) >= floor, `${selector} font-size is under ${floor}px`);

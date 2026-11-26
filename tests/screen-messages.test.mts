@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DEFAULTS, SettingsStore, mergeSettings, validateSettings } from "../controller/settings.ts";
-import { SCREEN_LIMITS, screenMessageDefaults, validateScreenMessages, type ScreenMessage } from "../controller/screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenText, validateScreenMessages, type ScreenMessage } from "../controller/screen-messages.ts";
 
 const custom = (over: Partial<ScreenMessage> = {}): ScreenMessage => ({ id: "c1", kind: "custom", enabled: true, texts: ["Gracias por escuchar"], everySec: 600, showSec: 8, ...over });
 const withItem = (item: ScreenMessage) => ({ items: [...screenMessageDefaults().items, item] });
@@ -49,14 +49,15 @@ test("text shape: length limit, no empty text, no line breaks, one text except f
 test("C2: a custom text is limited to what the strip shows in two lines, and that length is accepted", async () => {
   const { strip } = (await import("./helpers/strip-layout.js")).default;
   const { twoLines } = strip();
-  // One line holds about 64 characters of ordinary text; a wrap at a word boundary loses up to a word (12).
-  assert.ok(SCREEN_LIMITS.textMax > 90, "longer than the old single-line limit");
-  assert.ok(SCREEN_LIMITS.textMax <= twoLines - 12, `${SCREEN_LIMITS.textMax} fits two lines of ${twoLines / 2}`);
+  // At #373's 24px one line holds about 49 characters of ordinary text; a wrap at a word boundary loses some of the
+  // second line (e2e/strip.spec.ts renders the worst cases). The maintainer set the limit at 90 (#373).
+  assert.equal(SCREEN_LIMITS.textMax, 90);
+  assert.ok(SCREEN_LIMITS.textMax <= twoLines - 8, `${SCREEN_LIMITS.textMax} fits two lines of ${twoLines / 2}`);
   assert.ok(SCREEN_LIMITS.textMax >= twoLines - 24, "not far below what two lines hold");
   assert.equal(SCREEN_LIMITS.textMax % 10, 0, "a round number");
   const errors = (text: string) => validateScreenMessages(withItem(custom({ texts: [text] })));
   const sentence = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche, che";
-  assert.deepEqual(errors(sentence.padEnd(SCREEN_LIMITS.textMax, ".").slice(0, SCREEN_LIMITS.textMax)), []);
+  assert.deepEqual(errors(sentence.slice(0, SCREEN_LIMITS.textMax).trimEnd().padEnd(SCREEN_LIMITS.textMax, ".")), []);
   assert.ok(errors("a".repeat(SCREEN_LIMITS.textMax + 1)).some((e) => new RegExp(`at most ${SCREEN_LIMITS.textMax}`).test(e)));
 });
 
@@ -133,4 +134,51 @@ test("the scene accepts the controller's list and drops a malformed one whole", 
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
+});
+
+// #373: the limit went from 110 to 90 characters. A text saved under the old limit is shortened on load, at a word
+// boundary and with no ellipsis, so the settings file still loads; the change is recorded in the settings audit.
+test("C1: a text over the limit is shortened at a word boundary, with no ellipsis", () => {
+  const max = SCREEN_LIMITS.textMax;
+  const long = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche";
+  assert.ok(long.length > max);
+  const short = shortenScreenText(long);
+  assert.ok(short.length <= max, `${short.length}`);
+  assert.ok(long.startsWith(short), "a prefix of the saved text");
+  assert.equal(long[short.length], " ", "cut where a word ends");
+  assert.ok(!/[…]|\.\.\.$/.test(short), "no ellipsis");
+  assert.ok(!/[\s,;:·–-]$/.test(short), "no dangling separator");
+  assert.equal(short, "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés");
+  // A text within the limit is left alone, and one long word is cut at the limit.
+  assert.equal(shortenScreenText("Gracias por escuchar"), "Gracias por escuchar");
+  assert.equal(shortenScreenText("a".repeat(max)), "a".repeat(max));
+  assert.equal(shortenScreenText("Saludos".padEnd(max + 20, "o")), "Saludos".padEnd(max, "o"));
+});
+
+test("C1: a settings file with a text saved under the old 110-character limit still loads, shortened and audited", () => {
+  const file = tmp();
+  const old = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés escuchar esta noche";
+  const items = screenMessageDefaults().items.map((m) => (m.id === "ai" ? { ...m, texts: [`${old} ok`.slice(0, 110)] } : m));
+  const saved = { ...JSON.parse(JSON.stringify(DEFAULTS)), rounds: { ...DEFAULTS.rounds, repliesPerDay: 7 }, screenMessages: { items: [...items, custom({ texts: [old] })] } };
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const store = new SettingsStore({ file });
+  const got = store.get();
+  assert.equal(got.rounds.repliesPerDay, 7, "the rest of the file is kept");
+  const texts = got.screenMessages.items.map((m) => m.texts[0]);
+  assert.equal(texts[0], shortenScreenText(`${old} ok`.slice(0, 110)));
+  assert.equal(texts[3], shortenScreenText(old));
+  assert.ok(texts.every((t) => t.length <= SCREEN_LIMITS.textMax));
+  // Written back, so the next start finds nothing to shorten.
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages, got.screenMessages);
+  assert.deepEqual(new SettingsStore({ file }).loadAudit(), []);
+  // The audit entries, one per shortened text, with what it was and what it is.
+  const audit = store.loadAudit();
+  assert.equal(audit.length, 2);
+  assert.deepEqual(audit.map((a) => [a.actor, a.action, a.target]), [
+    ["system", "settings.shorten", "screenMessages"],
+    ["system", "settings.shorten", "screenMessages"],
+  ]);
+  assert.deepEqual(audit[1].details, { id: "c1", index: 0, max: SCREEN_LIMITS.textMax, from: old, to: shortenScreenText(old) });
+  // A file with nothing over the limit audits nothing.
+  assert.deepEqual(new SettingsStore({}).loadAudit(), []);
 });

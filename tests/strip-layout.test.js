@@ -1,5 +1,6 @@
 // The bottom strip shows every message whole (#318): no single line forced with an ellipsis, a width bounded to
-// the left two thirds of the frame, and the default messages short enough for one line in it.
+// the left two thirds of the frame, and the default messages short enough for it: at #373's 24px the AI disclosure
+// takes two lines, the tips and the nap note one.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { RIGHT_MAX, rule, strip } = require("./helpers/strip-layout");
@@ -18,12 +19,13 @@ test("C1: the strip never cuts its text with an ellipsis or forces a single line
   assert.equal(rule(".strip .extra")["white-space"], "nowrap", "the countdown stays on one line");
 });
 
-test("C1: the strip's right edge stays within the left two thirds, and every default message fits on one line", () => {
+test("C1: the strip's right edge stays within the left two thirds, and every default message fits in it", () => {
   const s = strip();
   assert.ok(s.right <= RIGHT_MAX, `right edge ${s.right} > ${RIGHT_MAX}`);
-  assert.ok(s.oneLine >= 64, `one line holds ${s.oneLine} characters`);
+  assert.ok(s.oneLine >= 46, `one line holds ${s.oneLine} characters`);
   for (const item of stripMessages.defaults()) {
-    for (const text of item.texts) assert.ok(text.length <= s.oneLine, `${item.id}: "${text}" (${text.length}) > ${s.oneLine}`);
+    const room = item.kind === "ai" ? s.twoLines : s.oneLine;
+    for (const text of item.texts) assert.ok(text.length <= room, `${item.id}: "${text}" (${text.length}) > ${room}`);
   }
   const ai = stripMessages.defaults().find((m) => m.kind === "ai").texts[0];
   assert.equal(ai, "Esta música es creada con inteligencia artificial en tiempo real");

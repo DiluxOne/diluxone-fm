@@ -86,6 +86,7 @@ const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
+for (const entry of settings.loadAudit()) storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
 const youTubeOptions = youTubeOptionsFromEnv(env);
 const chat = youTubeOptions
