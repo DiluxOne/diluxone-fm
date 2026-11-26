@@ -1,6 +1,7 @@
 // What the scene sends back, only in dev mode (inside the dev center's iframe): its activity lines and who
 // controls Estelita, the music and the clock. In both modes, every 5 s, its music state (`music_state`, for the
-// music watchdog, controller/music-health.ts): only levels, states and times. Anything else, or anything
+// music watchdog, controller/music-health.ts): only levels, states and times, and `stuck`, how many the beach's
+// watchdog freed since the page loaded (scene/life.js, #368), logged when it grows. Anything else, or anything
 // malformed, is dropped.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
@@ -26,6 +27,7 @@ export type MusicState = {
   db: number | null; // the music bus level (null for −∞)
   playing: boolean; // above silence, or inside a new track's fade-in
   recovery?: { stage: RecoveryStage; at: number }; // the page's last recovery
+  stuck?: number; // how many the beach's watchdog freed since the page loaded
 };
 export type SceneReport = SceneActivity | SceneState | MusicState;
 
@@ -62,6 +64,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (!(m.db === null || isNum(m.db))) return null;
     const r = m.recovery;
     if (r !== undefined && !(isObject(r) && (RECOVERY_STAGES as readonly unknown[]).includes(r.stage) && Number.isSafeInteger(r.at) && r.at >= 0)) return null;
+    if (m.stuck !== undefined && !(Number.isSafeInteger(m.stuck) && m.stuck >= 0)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -70,6 +73,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       db: m.db,
       playing: m.playing,
       ...(r !== undefined && { recovery: { stage: r.stage, at: r.at } }),
+      ...(m.stuck !== undefined && { stuck: m.stuck }),
     };
   }
   if (m.type === "scene_state") {
@@ -87,4 +91,20 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     };
   }
   return null;
+}
+
+// One JSON line each time a page's stuck count grows (`{ "sceneStuck": n, "embed": ... }`): counts only. Each page
+// has its own id and counts from its load, so the last count is kept per page, for the latest few pages.
+const STUCK_PAGES = 20;
+export function createStuckLog(log: (line: string) => void): (report: MusicState) => void {
+  const last = new Map<string, number>();
+  return (report) => {
+    const n = report.stuck;
+    if (n === undefined) return;
+    const before = last.get(report.scene.id) ?? 0;
+    last.delete(report.scene.id);
+    last.set(report.scene.id, Math.max(before, n));
+    if (last.size > STUCK_PAGES) last.delete(last.keys().next().value as string);
+    if (n > before) log(JSON.stringify({ sceneStuck: n, embed: report.scene.embed }));
+  };
 }

@@ -23,6 +23,7 @@ import { argentinaDate, type Usage, type UsageLog } from "./usage.ts";
 import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
+import { createStuckLog } from "./scene-report.ts";
 import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
 import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus } from "./music-health.ts";
 import genres from "../scene/genres.js";
@@ -198,6 +199,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     connected: () => socket.clients() > 0,
   });
+  // The beach watchdog's count (scene/life.js, #368), from the same report: one log line each time it grows.
+  const logStuck = createStuckLog(log);
   let musicTimer: unknown = null;
   let musicSeen = JSON.stringify(musicHealth.status());
   // Checks the kiosk's music, and tells the control center when what Inicio shows changed.
@@ -248,6 +251,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     // ("activity") and who controls what ("scene").
     (report) => {
       if (report.type === "music_state") {
+        logStuck(report);
         musicHealth.report(report);
         checkMusicNow();
         return;

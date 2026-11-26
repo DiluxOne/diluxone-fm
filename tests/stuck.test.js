@@ -232,3 +232,46 @@ test("C3: the activity feed says who was freed, without a name", () => {
   assert.equal(describe({ kind: "stuck", who: "friend" }), "Se destrabó el perro amigo: descansan un rato");
   assert.equal(describe({ kind: "stuck", who: "estelita" }), "Se destrabó Estelita: sigue desde un lugar libre");
 });
+
+// The count reaches the logs (the maintainer's choice on #375): the music report the scene sends every 5 s, in
+// every mode, carries it as an optional `stuck` (since the page loaded), and the controller logs one JSON line
+// each time it grows. Counts only.
+test("C3: the scene's music report carries the stuck count, once there is one", () => {
+  const { mainSandbox } = require("./helpers/main-sandbox.js");
+  const s = mainSandbox();
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).type, "music_state");
+  assert.equal("stuck" in s.link.reported.at(-1), false, "none yet: the field stays out");
+  s.life.stuck = 0;
+  s.advance(5000);
+  assert.equal("stuck" in s.link.reported.at(-1), false);
+  s.life.stuck = 2;
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).stuck, 2);
+});
+
+test("C3: the controller takes the stuck count as a non-negative safe integer and logs it when it grows", async () => {
+  const { validateSceneReport, createStuckLog } = await import("../controller/scene-report.ts");
+  const kiosk = { id: "k1", embed: "standalone" };
+  const state = (over) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -20, playing: true, ...over });
+  assert.deepEqual(validateSceneReport(state({ stuck: 3 })), state({ stuck: 3 }));
+  assert.deepEqual(validateSceneReport(state({ stuck: 0 })), state({ stuck: 0 }));
+  for (const stuck of [-1, 1.5, "2", null, Infinity, 2 ** 53]) assert.equal(validateSceneReport(state({ stuck })), null, String(stuck));
+  const lines = [];
+  const seen = createStuckLog((line) => lines.push(line));
+  seen(state());
+  seen(state({ stuck: 0 }));
+  assert.deepEqual(lines, []);
+  seen(state({ stuck: 1 }));
+  seen(state({ stuck: 1 }));
+  seen(state({ stuck: 3 }));
+  assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ sceneStuck: 1, embed: "standalone" }, { sceneStuck: 3, embed: "standalone" }]);
+  // Another page (a reload gets a new id) counts from its own start.
+  seen(state({ scene: { id: "k2", embed: "standalone" }, stuck: 1 }));
+  assert.deepEqual(JSON.parse(lines.at(-1)), { sceneStuck: 1, embed: "standalone" });
+  assert.equal(lines.length, 3);
+  // Many pages over a long run: only the latest few are remembered.
+  for (let i = 0; i < 100; i++) seen(state({ scene: { id: `p${i}`, embed: "monitor" }, stuck: 1 }));
+  seen(state({ stuck: 3 }));
+  assert.equal(lines.length, 104, "a forgotten page logs again from its count");
+});

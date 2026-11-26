@@ -394,7 +394,7 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states and times. `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
+  // levels, states and times (and the beach watchdog's count). `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
   // watchdog: every rescue re-arms it, so reporting it would hide a ladder that keeps failing from the controller.
   function reportMusic() {
     const db = music.level();
@@ -406,6 +406,8 @@
       db: FM.activity.roundDb(db),
       playing: db > FM.director.SILENT_DB,
       ...(recovery && { recovery }),
+      // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
+      ...(life.stuck > 0 && { stuck: life.stuck }),
     });
   }
   setInterval(reportMusic, 5000);
