@@ -159,7 +159,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .vote {
   position: absolute;
   left: var(--safe);
-  bottom: 96px;
+  bottom: 128px; /* above a two-line strip (#373) */
   width: 440px;
   display: flex;
   flex-direction: column;

@@ -65,3 +65,13 @@ test("C2: \"radio con IA\" sits under the bigger logo and the mute button under 
   const aiNoteBottom = aiNoteTop + px(".ai-note", "font-size") * LINE_BOX;
   assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"radio con IA\"");
 });
+
+// #373: at 24px the strip may take two lines (the AI disclosure does); the vote box sits above it, left of the middle.
+test("C2: the vote clears a two-line strip and stays left of the screen's middle", () => {
+  const safe = px(":root", "--safe");
+  const [padTop, , padBottom] = declarations(".strip").padding.split(/\s+/).map((v) => Number(v.replace("px", "")));
+  const stripTop = px(".strip", "bottom") + padTop + 2 * px(".strip", "line-height") + padBottom;
+  assert.ok(px(".vote", "bottom") >= stripTop, `.vote bottom ${px(".vote", "bottom")} is under a two-line strip's top ${stripTop}`);
+  assert.equal(declarations(".vote").left, "var(--safe)");
+  assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
+});

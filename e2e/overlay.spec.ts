@@ -91,14 +91,25 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
 });
 
-test("with the bigger text, the weather and the vote showing, no overlay elements overlap or cross the middle (C2)", async () => {
+// The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
+const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
+
+test("with the bigger text, the weather, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)", async () => {
   // Given the bigger text.
   await expectFloors();
-  const boxes = await scene.evaluate(() => {
+  const boxes = await scene.evaluate((longStrip) => {
     // The development-only mute button is hidden on air; show it while measuring, so the check holds whenever it shows.
     const mute = document.getElementById("mute")!;
     const muteHidden = mute.hidden;
     mute.hidden = false;
+    // The strip with its longest text, set and measured in this one task so the ticker cannot replace it meanwhile.
+    const strip = document.getElementById("strip")!;
+    const stripText = document.getElementById("strip-text")!;
+    const before = { className: strip.className, text: stripText.textContent, transition: strip.style.transition };
+    strip.style.transition = "none";
+    strip.className = "strip on tip";
+    stripText.textContent = longStrip;
+    const stripLines = Math.round(stripText.getBoundingClientRect().height / parseFloat(getComputedStyle(strip).lineHeight));
     const stage = document.getElementById("stage")!.getBoundingClientRect();
     const scale = stage.width / 1280;
     const pick: Array<[string, string, "left" | "right" | null]> = [
@@ -118,21 +129,25 @@ test("with the bigger text, the weather and the vote showing, no overlay element
       out.push({ name, side, x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale });
     }
     mute.hidden = muteHidden;
-    return out;
-  });
-  const names = boxes.map((b) => b.name);
-  for (const required of ["logo", "ai-note", "live", "weather", "vote", "mute"]) expect(names).toContain(required);
+    strip.className = before.className;
+    stripText.textContent = before.text;
+    strip.style.transition = before.transition;
+    return { out, stripLines };
+  }, LONG_STRIP);
+  expect(boxes.stripLines, "the strip shows its longest text in two lines").toBe(2);
+  const names = boxes.out.map((b) => b.name);
+  for (const required of ["logo", "ai-note", "live", "weather", "vote", "mute", "strip"]) expect(names).toContain(required);
 
-  for (const b of boxes) {
+  for (const b of boxes.out) {
     if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
     if (b.side === "right") expect(b.x, `${b.name} stays right of the middle`).toBeGreaterThanOrEqual(640);
     expect(b.x, `${b.name} inside the screen`).toBeGreaterThanOrEqual(0);
     expect(b.y + b.h, `${b.name} inside the screen`).toBeLessThanOrEqual(720);
   }
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const a = boxes[i];
-      const b = boxes[j];
+  for (let i = 0; i < boxes.out.length; i++) {
+    for (let j = i + 1; j < boxes.out.length; j++) {
+      const a = boxes.out[i];
+      const b = boxes.out[j];
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
     }
