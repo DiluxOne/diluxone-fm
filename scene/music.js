@@ -827,6 +827,14 @@
 
     function build() {
       const Tone = root.Tone;
+      // Room for the music (scene/music-timing.js, #370): a context made for playback that schedules each note
+      // well ahead, set before any node is made (every node belongs to the context current when it is made).
+      const timing = FM.musicTiming;
+      if (timing && typeof Tone.setContext === "function" && typeof Tone.Context === "function") {
+        const context = new Tone.Context(timing.CONTEXT_OPTIONS);
+        context.lookAhead = timing.CONTEXT_OPTIONS.lookAhead;
+        Tone.setContext(context);
+      }
       // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
       const ceiling = new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), 2048).toDestination();
       const limiter = new Tone.Limiter(-2).connect(ceiling);
