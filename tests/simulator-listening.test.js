@@ -27,7 +27,7 @@ function open(routes = {}) {
   p.window.FMListening.init({ state: { config: { catalog } } });
   // The scene's engine as the page loads it: each <script> the player adds is recorded and "loads".
   const scripts = [];
-  const engine = { started: 0, played: [], set: [] };
+  const engine = { started: 0, played: [], set: [], generated: [] };
   p.document.head.append = (node) => {
     scripts.push(node.getAttribute("src"));
     if (node.getAttribute("src") === "/scene/music.js") {
@@ -35,7 +35,11 @@ function open(routes = {}) {
       const destination = { mute: false };
       p.window.Tone = { getTransport: () => transport, getDestination: () => destination };
       p.window.FM = {
-        sheet: { validate: (raw, context) => (raw && raw.ok && context.genre === raw.genre ? { ...raw, validated: true } : null) },
+        sheet: {
+          validate: (raw, context) => (raw && raw.ok && context.genre === raw.genre ? { ...raw, validated: true } : null),
+          generate: (context) => (engine.generated.push(context), { generated: true, genre: context.genre, style: context.style, vibe: context.vibe }),
+        },
+        genres: { get: (genre, style) => ({ id: genre, style, vibes: { upbeat: { bpm: genre === "zamba" ? 70 : 96 } }, instruments: { comp: ["keyboard", "piano"], lead: [`${style || genre}-lead`, "accordion"], bass: ["finger", "electric"] } }) },
         music: { create: (options) => ((engine.options = options), { start: async () => engine.started++, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s) }) },
       };
     }
@@ -186,4 +190,135 @@ test("C2: a refused rating changes nothing on the page", async () => {
   await settle();
   assert.equal(p.sent("GET", "/api/tracks").length, 1, "no reload");
   assert.equal(row(p, 0).querySelector('[data-rating="5"]').getAttribute("aria-pressed"), "false");
+});
+
+// The demos (#372): a 30-second demo of each cumbia style, cuarteto, chacarera and zamba, generated and played in
+// the page itself with the scene's engine, never through the server or the stream.
+const DEMOS = [["cumbia", "clasica", "Cumbia"], ["cumbia", "villera", "Cumbia villera"], ["cumbia", "pop", "Cumbia pop"], ["cumbia", "santafesina", "Cumbia santafesina"], ["cumbia", "peruana", "Cumbia peruana"], ["cumbia", "colombiana", "Cumbia colombiana"], ["cuarteto", null, "Cuarteto"], ["chacarera", null, "Chacarera"], ["zamba", null, "Zamba"]];
+const demoRows = (p) => [...p.document.querySelectorAll("#listening-demos [data-demo]")];
+
+test("C3: the Sala de escucha has a 30-second demo for each cumbia style, cuarteto, chacarera and zamba", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  const buttons = demoRows(p);
+  assert.deepEqual(buttons.map((b) => b.dataset.demo), DEMOS.map(([g, s]) => (s ? `${g}/${s}` : g)));
+  for (const [i, [, , label]] of DEMOS.entries()) {
+    assert.equal(buttons[i].getAttribute("aria-label"), `Escuchar la demo de ${label}`);
+    assert.ok(buttons[i].closest("li").textContent.includes(label), label);
+  }
+  // The demos sit above the list of tracks.
+  const demos = p.$("listening-demos");
+  assert.ok(demos.compareDocumentPosition(p.$("listening-table")) & p.window.Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+test("C3: Escuchar loads the engine from /scene/, plays a generated sheet of that genre and style in the page and stops it at 30 s; nothing goes to the server", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  const before = p.calls.length;
+  const villera = demoRows(p).find((b) => b.dataset.demo === "cumbia/villera");
+  p.click(villera);
+  await settle();
+  await settle();
+  assert.equal(p.scripts[0], "/scene/vendor/Tone.js");
+  assert.equal(p.scripts[p.scripts.length - 1], "/scene/music.js");
+  assert.equal(p.engine.options.samples, "/scene/samples/");
+  assert.deepEqual(JSON.parse(JSON.stringify(p.engine.generated)), [{ genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 96, minutes: 0.5, seed: 1 }]);
+  assert.equal(JSON.stringify(p.engine.set), JSON.stringify([{ genre: "cumbia", vibe: "upbeat", bpm: 96 }]));
+  // With the style's own instruments: the first of each role in its preset.
+  assert.equal(JSON.stringify(p.engine.played), JSON.stringify([{ generated: true, genre: "cumbia", style: "villera", vibe: "upbeat", instruments: { comp: "keyboard", lead: "villera-lead", bass: "finger" } }]));
+  assert.equal(p.window.Tone.getTransport().state, "started");
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/villera");
+  assert.equal(villera.getAttribute("aria-pressed"), "true");
+  assert.equal(villera.textContent, "■ Detener");
+  assert.equal(p.$("listening-now").textContent, "Sonando: demo de Cumbia villera");
+  assert.equal(p.calls.length, before, "nothing is sent to the server to play it");
+  // 30 seconds later it stops by itself.
+  p.timers.tick(29999);
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/villera");
+  p.timers.tick(1);
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.window.Tone.getTransport().state, "stopped");
+  assert.equal(p.window.Tone.getDestination().mute, true);
+  assert.equal(villera.textContent, "▶ Escuchar");
+});
+
+test("C3: one sound at a time: a demo stops the track that sounds and another demo, and Detener stops a demo", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), 7);
+  const [clasica, villera] = demoRows(p);
+  p.click(clasica);
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/clasica");
+  assert.equal(row(p, 0).querySelector("[data-play]").getAttribute("aria-pressed"), "false");
+  p.click(villera);
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/villera");
+  assert.equal(clasica.getAttribute("aria-pressed"), "false");
+  // The first demo's 30 s timer is gone: it does not cut the second one short.
+  p.timers.tick(20000);
+  p.click(villera);
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), null, "the same button stops it");
+  p.click(clasica);
+  await settle();
+  await settle();
+  p.timers.tick(15000);
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/clasica");
+  p.click(p.$("listening-stop"));
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+});
+
+test("the demos' ratings: each demo shows its stars, a click posts it with its genre and style and reloads them, the chosen one again clears it", async () => {
+  const ratings = { "cumbia/villera": 4 };
+  const p = open({
+    "GET /api/demos": () => ({ samples: "abc123", items: Object.entries(ratings).map(([k, rating]) => ({ genre: k.split("/")[0], style: k.split("/")[1] || null, rating, ratedAt: 1 })) }),
+    "POST /api/demos/rate": (_url, _init, body) => {
+      const key = body.style ? `${body.genre}/${body.style}` : body.genre;
+      if (body.rating === null) delete ratings[key];
+      else ratings[key] = body.rating;
+      return { ...body, old: null, samples: "abc123" };
+    },
+  });
+  p.window.FMListening.load(1);
+  await settle();
+  const item = (key) => p.$("listening-demos").querySelector(`[data-demo="${key}"]`).closest("li");
+  const group = item("cumbia/villera").querySelector(".rating");
+  assert.equal(group.getAttribute("aria-label"), "Puntaje de la demo de Cumbia villera");
+  assert.equal(group.querySelectorAll("[data-rating]").length, 5);
+  assert.equal(group.querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "true");
+  assert.equal(item("zamba").querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+  p.click(item("zamba").querySelector('[data-rating="2"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/demos/rate").map((c) => c.body), [{ genre: "zamba", style: null, rating: 2 }]);
+  assert.equal(p.sent("GET", "/api/demos").length, 2, "reloaded");
+  assert.equal(item("zamba").querySelector('[data-rating="2"]').getAttribute("aria-pressed"), "true");
+  p.click(item("cumbia/villera").querySelector('[data-rating="4"]'));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/demos/rate")[1].body, { genre: "cumbia", style: "villera", rating: null });
+  assert.equal(item("cumbia/villera").querySelector('[data-rating="4"]').getAttribute("aria-pressed"), "false");
+});
+
+test("the demos' ratings: a refused one or a failed read changes nothing, and the demos still play", async () => {
+  const p = open({ "GET /api/demos": { status: 500, body: { error: "boom" } }, "POST /api/demos/rate": { status: 400, body: { error: "no such demo" } } });
+  p.window.FMListening.load(1);
+  await settle();
+  const zamba = p.$("listening-demos").querySelector('[data-demo="zamba"]').closest("li");
+  p.click(zamba.querySelector('[data-rating="5"]'));
+  await settle();
+  assert.equal(p.sent("GET", "/api/demos").length, 1, "no reload");
+  assert.equal(zamba.querySelector('[data-rating="5"]').getAttribute("aria-pressed"), "false");
+  p.click(zamba.querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:zamba");
 });

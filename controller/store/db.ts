@@ -143,6 +143,16 @@ export const MIGRATIONS: string[] = [
   // 6: the author's channel id (YouTube's authorDetails.channelId) next to the handle, so Moderación can block the
   // viewer and not the name. Like the handle it lives only here, and goes with the row (30 days at most).
   `ALTER TABLE security_events ADD COLUMN channel TEXT;`,
+  // 7: the Sala de escucha's demos (#372): an admin's 1 to 5 for the demo of a Latin genre or style ('' for none),
+  // per version of the samples it played with. Never read by the composer: a demo is a fixed procedural seed.
+  `CREATE TABLE demo_ratings (
+     genre TEXT NOT NULL,
+     style TEXT NOT NULL DEFAULT '',
+     samples TEXT NOT NULL,
+     rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+     rated_at INTEGER NOT NULL,
+     PRIMARY KEY (genre, style, samples)
+   );`,
 ];
 
 export function openDatabase(file: string): Db {

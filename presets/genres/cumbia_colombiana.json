@@ -63,12 +63,18 @@
       "nylon"
     ],
     "lead": [
+      "accordion",
       "clarinet",
       "flute"
     ],
     "bass": [
-      "upright",
-      "punch"
+      "finger",
+      "upright"
+    ],
+    "percussion": [
+      "congas",
+      "bongos",
+      "shaker"
     ]
   },
   "harmony": {

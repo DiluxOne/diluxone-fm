@@ -358,8 +358,7 @@
   },
   "instruments": {
     "comp": [
-      "keyStabs",
-      "stabs",
+      "keyboard",
       "piano"
     ],
     "lead": [
@@ -368,8 +367,14 @@
       "trumpet"
     ],
     "bass": [
-      "electric",
-      "punch"
+      "finger",
+      "electric"
+    ],
+    "percussion": [
+      "guira",
+      "congas",
+      "bongos",
+      "cowbell"
     ]
   },
   "melody": {

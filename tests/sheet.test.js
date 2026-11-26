@@ -220,7 +220,7 @@ test("generate with an artist style stays in its tempo and its instruments over 
 test("C3: validate keeps a cumbia villera sheet inside villera's tempo and instruments", () => {
   const genres = require("../scene/genres.js");
   const villera = genres.get("cumbia", "villera");
-  const raw = { ...sheet.generate({ ...base, genre: "cumbia", vibe: "upbeat", bpm: 98 }), instruments: { comp: "piano", lead: "trumpet", bass: "electric" }, tempo_nudge: -4 };
+  const raw = { ...sheet.generate({ ...base, genre: "cumbia", vibe: "upbeat", bpm: 98 }), instruments: { comp: "nylon", lead: "trumpet", bass: "upright" }, tempo_nudge: -4 };
   raw.sections = raw.sections.map((s) => ({ ...s, groove: 5 }));
   const v = sheet.validate(raw, { genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 94 });
   assert.equal(v.style, "villera");
@@ -242,7 +242,8 @@ test("C4: with no ratings the generator writes today's sheets exactly (pinned), 
   const crypto = require("node:crypto");
   const all = [];
   for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
-  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "68a9ca1e855543a7c04e4846bfb886a31d836f4fd045c3a67df575dc1cf75c1c");
+  // Re-pinned when the Latin presets got their sampled instruments (#372): only their instrument names changed.
+  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "7766832d5092ddcd7dff6ddc3c961e2902e8809a4107246123e6375db3dc07de");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
 });
 

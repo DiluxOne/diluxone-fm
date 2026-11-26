@@ -1346,8 +1346,7 @@
         },
         "instruments": {
           "comp": [
-            "keyStabs",
-            "stabs",
+            "keyboard",
             "piano"
           ],
           "lead": [
@@ -1356,8 +1355,14 @@
             "trumpet"
           ],
           "bass": [
-            "electric",
-            "punch"
+            "finger",
+            "electric"
+          ],
+          "percussion": [
+            "guira",
+            "congas",
+            "bongos",
+            "cowbell"
           ]
         },
         "melody": {
@@ -4352,18 +4357,23 @@
         "instruments": {
           "comp": [
             "piano",
-            "keyStabs",
-            "organ"
+            "keyboard"
           ],
           "lead": [
             "accordion",
+            "keyboard",
             "trumpet",
-            "sax",
-            "clarinet"
+            "sax"
           ],
           "bass": [
-            "punch",
+            "finger",
             "upright"
+          ],
+          "percussion": [
+            "guira",
+            "timbales",
+            "congas",
+            "cowbell"
           ]
         },
         "melody": {
@@ -4858,6 +4868,10 @@
           ],
           "bass": [
             "upright"
+          ],
+          "percussion": [
+            "bombo",
+            "shaker"
           ]
         },
         "melody": {
@@ -5350,11 +5364,14 @@
           ],
           "lead": [
             "flute",
-            "clarinet",
-            "violin"
+            "violin",
+            "clarinet"
           ],
           "bass": [
             "upright"
+          ],
+          "percussion": [
+            "bombo"
           ]
         },
         "melody": {
@@ -5807,8 +5824,7 @@
           },
           "instruments": {
             "comp": [
-              "keyStabs",
-              "stabs",
+              "keyboard",
               "piano"
             ],
             "lead": [
@@ -5817,8 +5833,14 @@
               "trumpet"
             ],
             "bass": [
-              "electric",
-              "punch"
+              "finger",
+              "electric"
+            ],
+            "percussion": [
+              "guira",
+              "congas",
+              "bongos",
+              "cowbell"
             ]
           },
           "melody": {
@@ -6149,16 +6171,21 @@
           },
           "instruments": {
             "comp": [
-              "stabs",
-              "organ"
+              "keyboard",
+              "piano"
             ],
             "lead": [
-              "pluck",
+              "keyboard",
               "accordion"
             ],
             "bass": [
-              "synth",
-              "punch"
+              "finger",
+              "electric"
+            ],
+            "percussion": [
+              "guira",
+              "timbales",
+              "congas"
             ]
           },
           "melody": {
@@ -6478,17 +6505,22 @@
           "instruments": {
             "comp": [
               "guitar",
-              "pad",
-              "piano"
+              "piano",
+              "keyboard"
             ],
             "lead": [
-              "pluck",
-              "marimba",
-              "accordion"
+              "keyboard",
+              "accordion",
+              "marimba"
             ],
             "bass": [
-              "synth",
-              "punch"
+              "finger",
+              "electric"
+            ],
+            "percussion": [
+              "guira",
+              "congas",
+              "shaker"
             ]
           },
           "melody": {
@@ -6796,15 +6828,20 @@
           "instruments": {
             "comp": [
               "nylon",
-              "stabs"
+              "keyboard"
             ],
             "lead": [
               "accordion",
-              "guitar"
+              "keyboard"
             ],
             "bass": [
-              "electric",
-              "upright"
+              "finger",
+              "electric"
+            ],
+            "percussion": [
+              "guira",
+              "congas",
+              "cowbell"
             ]
           },
           "melody": {
@@ -7092,15 +7129,21 @@
           "instruments": {
             "comp": [
               "guitar",
-              "organ"
+              "keyboard"
             ],
             "lead": [
               "guitar",
-              "pluck"
+              "keyboard"
             ],
             "bass": [
-              "punch",
+              "finger",
               "electric"
+            ],
+            "percussion": [
+              "timbales",
+              "guiro",
+              "bongos",
+              "congas"
             ]
           },
           "melody": {
@@ -7401,12 +7444,18 @@
               "nylon"
             ],
             "lead": [
+              "accordion",
               "clarinet",
               "flute"
             ],
             "bass": [
-              "upright",
-              "punch"
+              "finger",
+              "upright"
+            ],
+            "percussion": [
+              "congas",
+              "bongos",
+              "shaker"
             ]
           },
           "melody": {

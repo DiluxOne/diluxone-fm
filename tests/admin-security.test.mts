@@ -403,6 +403,43 @@ test("C5: production: the rate POST needs our own origin and JSON, and is audite
   }
 });
 
+test("production: a demo's rating needs a valid Access JWT, our origin and JSON, a demo of the catalog and 1 to 5, and is audited as demo.rate", async () => {
+  const p = await production();
+  try {
+    const json = { "content-type": "application/json", origin: "https://fm.example.com" };
+    const body = JSON.stringify({ genre: "cumbia", style: "villera", rating: 4 });
+    const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
+    assert.equal((await p.request("GET", "/api/demos", stranger)).status, 403);
+    assert.equal((await p.request("POST", "/api/demos/rate", { ...stranger, ...json }, body)).status, 403);
+    assert.equal((await p.request("POST", "/api/demos/rate", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, body)).status, 403);
+    for (const bad of [{ genre: "rock", style: null, rating: 4 }, { genre: "cumbia", style: "metal", rating: 4 }, { genre: "zamba", style: "villera", rating: 4 }, { genre: "cumbia", style: "villera", rating: 6 }, { genre: "cumbia", style: "villera", rating: 2.5 }]) {
+      const r = await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, JSON.stringify(bad));
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+    const empty = JSON.parse((await p.request("GET", "/api/demos", p.jwt)).body);
+    assert.deepEqual(empty.items, []);
+    assert.match(empty.samples, /^[0-9a-f]{12}$/, "the samples' version the ratings are for");
+
+    const ok = await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, body);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(JSON.parse(ok.body), { genre: "cumbia", style: "villera", old: null, rating: 4, samples: empty.samples });
+    assert.equal((await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, JSON.stringify({ genre: "zamba", style: null, rating: 2 }))).status, 200);
+    const list = JSON.parse((await p.request("GET", "/api/demos", p.jwt)).body).items.map(({ genre, style, rating }: any) => ({ genre, style, rating }));
+    assert.deepEqual(list, [{ genre: "cumbia", style: "villera", rating: 4 }, { genre: "zamba", style: null, rating: 2 }]);
+    // Cleared with null; audited with what changed.
+    const cleared = await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, JSON.stringify({ genre: "cumbia", style: "villera", rating: null }));
+    assert.deepEqual(JSON.parse(cleared.body), { genre: "cumbia", style: "villera", old: 4, rating: null, samples: empty.samples });
+    const audited = p.storage.auditPage({ action: "demo.rate" }, NOW).items;
+    assert.equal(audited.length, 3);
+    assert.ok(audited.every((a: any) => a.actor === "pablo@example.com"));
+    assert.deepEqual(audited.map((a: any) => a.details).find((d: any) => d.old === 4), { genre: "cumbia", style: "villera", old: 4, rating: null, samples: empty.samples });
+    // A demo's rating never reaches the composer: it learns from the tracks that played only.
+    assert.deepEqual(p.storage.ratedSheets("cumbia", "upbeat", "villera"), { best: [], worst: [] });
+  } finally {
+    p.close();
+  }
+});
+
 test("the control center's chat marks the bot's lines by channel, never by name (C4)", () => {
   const chat = new SimulatedChat();
   const replies: any[] = [];
