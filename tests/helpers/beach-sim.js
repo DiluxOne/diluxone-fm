@@ -34,6 +34,18 @@ function herGoing(FM, life, her) {
 // Returns { stuck: [{ who, kind, seconds, x, y, at }] (every stand of more than `report` seconds), longest (s per
 // kind), events (the activity feed), sim }.
 function simulate(options) {
+  // The scene's few unseeded draws (scene/human.js, through the sandbox's shared Math) are seeded too, for the run:
+  // the same seed, the same beach, run after run.
+  const random = Math.random;
+  Math.random = seeded((options.seed || 1) + 7919);
+  try {
+    return run(options);
+  } finally {
+    Math.random = random;
+  }
+}
+
+function run(options) {
   const o = { step: 1 / 15, seed: 1, density: 1, period: "day", estelita: "watching_sea", schedule: [], report: 30, ...options };
   const FM = load(FILES);
   const events = [];

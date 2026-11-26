@@ -68,6 +68,11 @@
   // the owner has it in hand, hanging when the dog is loose).
   const UNCLIP_MS = 1600;
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
+  const REACH_SHORT_MS = 2000; // crouched this long and the hand still short of the ball: they step closer (#368)
+  const REACH_SHORTER = 0.75; // ... to this much of the distance they crouched at
+  const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
+  const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
+  const STEP_IN_MS = 0.6; // m/s: that step
   const CLIP_MS = 1500;
   const CALL_MS = 1200; // the arm gesture lasts at least this long
   const CLIP_DIST = 1.1; // m between owner and dog to clip it on
@@ -571,20 +576,52 @@
         let down = s.leash.crouch;
         if (q && q.back) {
           const g = FM.ball.groundOf(q);
-          if (q.state === "ground" && dist(g, me) > PICK_REACH_M) {
+          // Crouched a while and the hand still short of it (a ball right at the edge of their reach): a step closer.
+          // Once down they stay down while a body by them nudges them a little (REACH_SLACK_M).
+          const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
+          s.ownerDown = q.state === "ground" && dist(g, me) <= reach + (s.ownerDown ? REACH_SLACK_M : 0);
+          if (q.state === "ground" && !s.ownerDown) {
             if (!s.ownerDir) s.ownerDir = p.dir;
-            p.face = null;
-            p.dir = Math.sign(P(g.X, g.Z)[0] - p.x) || p.dir;
-            p.lane = Math.min(P(g.X, g.Z)[1] - 2, FM.life.LANE_BOTTOM);
-            speed = p.speed * clamp(Math.abs(g.X - me.X) / 1.2, 0.3, 1);
+            const [bx, by] = P(g.X, g.Z);
+            const row = Math.min(by - 2, FM.life.LANE_BOTTOM);
+            const d = dist(g, me);
+            if (d < STEP_IN_M) {
+              // A step or two from it: they step straight to it, facing it, slowly (#368). Walking along the beach
+              // there, a ball up or down the beach from them only turned them from side to side, and a body a
+              // few meters along held them short of it.
+              const to = toward(me, g, Math.min(STEP_IN_MS * dt, d - reach * 0.8));
+              const [x, y] = P(to.X, to.Z);
+              p.x = x;
+              p.y = Math.min(y, FM.life.LANE_BOTTOM);
+              p.lane = p.y;
+              p.avoidY = undefined; // a row kept from their walk would pull them back
+              p.face = Math.atan2((by - p.y) / K, bx - p.x);
+              speed = 0;
+            } else {
+              p.face = null;
+              p.dir = Math.sign(bx - p.x) || p.dir;
+              p.lane = row;
+              speed = p.speed * clamp(Math.abs(g.X - me.X) / 1.2, 0.3, 1);
+            }
           } else {
             down = 1;
             p.face = Math.atan2((q.sy - p.y) / K, q.x - p.x);
             if (q.state === "ground" && options.pickFor) p.pick = options.pickFor(p, q);
+            if (q.state !== "ground" || p.crouch < 0.97) s.pickSince = 0;
+            else if (!s.pickSince) s.pickSince = t;
+            else if (t - s.pickSince > REACH_SHORT_MS && !s.reachShort) {
+              s.reachShort = true;
+              s.ownerDown = false;
+            }
           }
-        } else if (s.ownerDir) {
-          p.dir = s.ownerDir;
-          s.ownerDir = 0;
+        } else {
+          s.pickSince = 0;
+          s.reachShort = false;
+          s.ownerDown = false;
+          if (s.ownerDir) {
+            p.dir = s.ownerDir;
+            s.ownerDir = 0;
+          }
         }
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
         p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));

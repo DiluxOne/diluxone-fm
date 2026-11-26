@@ -289,6 +289,20 @@ test("a friend session unclips the leash, keeps it in hand while they play, and 
   if (f && f.owner) assert.ok(f.owner.leash.held, "the leash never leaves the owner");
 });
 
+// #368: a ball dropped right at the edge of the owner's reach (0.5 m) once left the crouched hand a few pixels short
+// of it, for good, and the game never ended. The owner's look (scene/human.js) is unseeded: seeded here, the run
+// that met it.
+test("the owner gets a ball dropped at the edge of their reach, and the session ends", () => {
+  const random = Math.random;
+  Math.random = seeded(1001);
+  try {
+    const out = run({ seconds: 330, friend: {} });
+    assert.deepEqual(out.leashes.slice(0, 6), ["arriving", "unclipping", "free", "calling", "clipping", "away"]);
+  } finally {
+    Math.random = random;
+  }
+});
+
 test("the chase reads as play: bows, the chaser role swaps, runs along the shore and never through the umbrella", () => {
   const umbrella = [1100, 640];
   const events = [];

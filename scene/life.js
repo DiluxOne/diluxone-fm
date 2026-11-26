@@ -85,6 +85,7 @@
   // moved to a free spot on dry sand (at least EDGE_PX inside the screen) and its state set to idle.
   const STUCK_MS = 60000;
   const STUCK_PX = 6;
+  const PAUSE_MS = 5000; // a stop this short (a play bow, a beat before the throw) is still part of walking or playing
   const EDGE_PX = 90;
   const GOING_M = 0.5; // Estelita this far from the spot the beach gives her is on her way there
   let live = null; // the beach on screen, for FM.life.trigger() and friends
@@ -871,13 +872,20 @@
     let stuck = 0; // how many the watchdog has freed since the page loaded
     let herStill = null; // where and since when Estelita has stood, on her way somewhere
 
-    // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck.
+    // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck. A
+    // pause shorter than PAUSE_MS on the spot (a play bow) does not start it over; a longer one does.
     function stands(holder, key, x, y, moves, t) {
       const a = holder[key];
-      if (!moves || !a || Math.hypot(x - a.x, y - a.y) > STUCK_PX) {
-        holder[key] = { x, y, t };
+      if (!a || Math.hypot(x - a.x, y - a.y) > STUCK_PX) {
+        holder[key] = { x, y, t, paused: moves ? null : t };
         return false;
       }
+      if (!moves) {
+        if (a.paused === null) a.paused = t;
+        return false;
+      }
+      if (a.paused !== null && t - a.paused >= PAUSE_MS) a.t = t;
+      a.paused = null;
       return t - a.t >= STUCK_MS;
     }
 
