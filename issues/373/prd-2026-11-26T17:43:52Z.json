@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 373,
+  "prd_sha256": "64ed510fdbe58597067eaa8814117ba6cb0d0fa439709bbe5412c5fe97c1d8ae",
+  "prd": "### Problem\n\nThe overlay's text is still too small on the stream (the maintainer, 2026-11-26: \"no veo las mejoras de letra, m\u00e1s grandes\"). #320 raised it (logo 36px, live pill 22px, \"radio con IA\" 18px, weather line 16px, vote 17px at 1280\u00d7720), but most viewers watch on a phone, where the 720p frame is shrunk to about a third, and those sizes still read as tiny.\n\n### Scope\n\n- Raise the overlay's text again, about 1.4\u00d7 over #320's floors: logo 50px or more, \"radio con IA\" 24px or more, live pill 30px or more, weather and attribution line 22px or more, vote box head 20px and labels and counts 24px or more, bottom strip 24px or more.\n- Keep the quiet overlay: the same elements in the same corners, the dodge fade when they cover Estelita, nothing crossing the screen's horizontal middle; scale paddings and boxes so nothing overlaps.\n- Update `e2e/overlay.spec.ts`'s floors and attach a screenshot for the maintainer.\n\n### Out of scope\n\n- New overlay elements or texts.\n- The debug panel.\n\n### Acceptance criteria\n\n- C1: Given the scene at 1280\u00d7720, when the overlay shows, then the computed font sizes are at least: logo 50px, \"radio con IA\" 24px, live pill 30px, weather and attribution line 22px, vote labels and counts 24px, strip 24px.\n- C2: Given the weather, the vote and the strip shown together, when the overlay is laid out, then no two elements overlap and none crosses the screen's horizontal middle.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-11-26T17:43:52Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
