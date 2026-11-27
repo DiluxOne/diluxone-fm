@@ -21,6 +21,13 @@
 
   const GAIT_MS = { walk: 1.0, trot: 1.9, run: 4.2 }; // the friend's speeds, m/s, before its temperament
   const CHASE_X = [300, 980]; // screen x range of the chase legs: the shore's strip, short of the umbrella on the right
+  const EDGE_X = 130; // px: the game's spots stay this far inside the screen's left and right edges
+  const PILE_CLEAR_M = 0.9; // m from a pier pile's side to any spot of the game (#368)
+  const STEP_BACK_MS = 1.2; // m/s: the friend steps back from her body this fast (#368)
+  const BALL_TURN_MS = 1500; // the ball on the sand between them: each lets the other have a go this long (#368)
+  const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
+  const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
+  const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
   const CHASE_GAP = 0.85; // m from the spot where they face each other to each dog
   const LYING = ["sit", "down", "rest"]; // Estelita's low stills: she gets up only to go somewhere
   const TEMPERAMENTS = {
@@ -61,6 +68,11 @@
   // the owner has it in hand, hanging when the dog is loose).
   const UNCLIP_MS = 1600;
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
+  const REACH_SHORT_MS = 2000; // crouched this long and the hand still short of the ball: they step closer (#368)
+  const REACH_SHORTER = 0.75; // ... to this much of the distance they crouched at
+  const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
+  const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
+  const STEP_IN_MS = 0.6; // m/s: that step
   const CLIP_MS = 1500;
   const CALL_MS = 1200; // the arm gesture lasts at least this long
   const CLIP_DIST = 1.1; // m between owner and dog to clip it on
@@ -132,13 +144,34 @@
     const G = (x, y) => FM.space.toGround(x, y);
     const P = (X, Z) => FM.space.fromGround(X, Math.max(1, Z));
     const dist = (a, b) => Math.hypot(a.X - b.X, a.Z - b.Z);
-    // A spot on dry sand, on screen, above the overlay cards.
+    // A spot on dry sand, on screen (off its edge bands), above the overlay cards, clear of the pier's piles.
     function onSand(X, Z, t, env) {
       const [x0] = P(X, Z);
-      const x = clamp(x0, 130, W - 130);
+      const x = clamp(x0, EDGE_X, W - EDGE_X);
       const foam = FM.beach.shoreline(t, env.waves, x);
       const y = clamp(P(X, Z)[1], foam + 22, FM.life.LANE_BOTTOM - 4);
-      return G(x, y);
+      const g = G(x, y);
+      const p = clearOfPiles(g);
+      if (p === g) return g;
+      const [px, py] = P(p.X, p.Z);
+      const fx = clamp(px, EDGE_X, W - EDGE_X);
+      // Kept on the sand again, it may fall back by a pile: then it moves along the shore, away from it.
+      return clearOfPiles(G(fx, clamp(py, FM.beach.shoreline(t, env.waves, fx) + 22, FM.life.LANE_BOTTOM - 4)), true);
+    }
+    // The piles standing on the sand by the left edge are no place for the game either (#368): a spot by one is
+    // pushed out to a dog's length from it, so neither dog waits there behind a pile for the other.
+    // alongShore: out along X only (to the right, into the frame, from a pile left of it), its Z kept.
+    function clearOfPiles(p, alongShore = false) {
+      const piles = FM.pier && FM.pier.near ? FM.pier.near() : [];
+      for (const pile of piles) {
+        const c = G(pile.x, pile.y);
+        const reach = pile.r + PILE_CLEAR_M;
+        const d = dist(p, c);
+        if (d >= reach) continue;
+        if (alongShore) p = { X: c.X + Math.sqrt(reach * reach - (p.Z - c.Z) ** 2) * (P(p.X, p.Z)[0] < pile.x && pile.x > EDGE_X * 2 ? -1 : 1), Z: p.Z };
+        else p = { X: c.X + ((p.X - c.X) / (d || 1)) * reach, Z: c.Z + ((p.Z - c.Z) / (d || 1)) * reach };
+      }
+      return p;
     }
     // The umbrella's pole and shade are no place for the game: a point inside them is pushed out to their edge.
     function clearOfUmbrella(p) {
@@ -348,7 +381,14 @@
           if (!b.back && b.state !== "carried") {
             // To where it lands, stopping short of it by the mouth's reach; on the sand, the head goes down to it.
             const go = { at: { X: b.X, Z: b.Z }, approach: true, pickup: b.state === "ground", gait: "run", still: "stand", face: null };
-            return { her: go, friend: go };
+            // Both at it on the sand and neither mouth gets it (each in the other's way): they take turns, the
+            // friend stepping back first and then she, BALL_TURN_MS each, until one picks it up (#368).
+            if (b.state !== "ground") r.onGround = 0;
+            else if (!r.onGround) r.onGround = t;
+            const turn = r.onGround ? Math.floor((t - r.onGround) / BALL_TURN_MS) : 0;
+            const wait = (who) => ({ at: who, gait: "trot", still: "stand", face: other });
+            if (turn === 0) return { her: go, friend: go };
+            return turn % 2 ? { her: go, friend: wait(fr) } : { her: wait(her), friend: go };
           }
           const carrier = b.carrier === "her" ? her : fr;
           // Dropped at the owner's feet: it steps back a little, out of the owner's way, for the next throw.
@@ -402,7 +442,7 @@
           // On screen, on dry sand, within a person's throw (scene/ball.js aimThrow), out of the umbrella's shade.
           const bounds = FM.life.throwBounds(env);
           const aim = (g) => FM.ball.aimThrow(ow, g, bounds);
-          const target = aim(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 })));
+          const target = aim(clearOfPiles(clearOfUmbrella(aim({ X: away.X + (rnd() - 0.5) * 2, Z: away.Z + (rnd() - 0.5) * 2 }))));
           s.ball = FM.ball.release(owner, target, t, "owner");
           s.held = false;
           s.throws = (s.throws || 0) + 1;
@@ -470,7 +510,8 @@
       const me = G(fr.x, fr.y);
       const ow = G(owner.x, owner.y);
       const before = s.leash.state;
-      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing", leaving: s.phase === "leaving", dist: dist(me, ow) });
+      // Another loose dog on the beach: the friend stays on its leash until it has gone (one loose dog at a time).
+      s.leash = leashStep(s.leash, { t, standing: owner.friendState === "standing" && !s.otherLoose, leaving: s.phase === "leaving", dist: dist(me, ow) });
       owner.leash = s.leash;
       if (s.leash.state !== before && s.leash.state === "free") {
         fr.leashed = false;
@@ -535,20 +576,52 @@
         let down = s.leash.crouch;
         if (q && q.back) {
           const g = FM.ball.groundOf(q);
-          if (q.state === "ground" && dist(g, me) > PICK_REACH_M) {
+          // Crouched a while and the hand still short of it (a ball right at the edge of their reach): a step closer.
+          // Once down they stay down while a body by them nudges them a little (REACH_SLACK_M).
+          const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
+          s.ownerDown = q.state === "ground" && dist(g, me) <= reach + (s.ownerDown ? REACH_SLACK_M : 0);
+          if (q.state === "ground" && !s.ownerDown) {
             if (!s.ownerDir) s.ownerDir = p.dir;
-            p.face = null;
-            p.dir = Math.sign(P(g.X, g.Z)[0] - p.x) || p.dir;
-            p.lane = Math.min(P(g.X, g.Z)[1] - 2, FM.life.LANE_BOTTOM);
-            speed = p.speed * clamp(Math.abs(g.X - me.X) / 1.2, 0.3, 1);
+            const [bx, by] = P(g.X, g.Z);
+            const row = Math.min(by - 2, FM.life.LANE_BOTTOM);
+            const d = dist(g, me);
+            if (d < STEP_IN_M) {
+              // A step or two from it: they step straight to it, facing it, slowly (#368). Walking along the beach
+              // there, a ball up or down the beach from them only turned them from side to side, and a body a
+              // few meters along held them short of it.
+              const to = toward(me, g, Math.min(STEP_IN_MS * dt, d - reach * 0.8));
+              const [x, y] = P(to.X, to.Z);
+              p.x = x;
+              p.y = Math.min(y, FM.life.LANE_BOTTOM);
+              p.lane = p.y;
+              p.avoidY = undefined; // a row kept from their walk would pull them back
+              p.face = Math.atan2((by - p.y) / K, bx - p.x);
+              speed = 0;
+            } else {
+              p.face = null;
+              p.dir = Math.sign(bx - p.x) || p.dir;
+              p.lane = row;
+              speed = p.speed * clamp(Math.abs(g.X - me.X) / 1.2, 0.3, 1);
+            }
           } else {
             down = 1;
             p.face = Math.atan2((q.sy - p.y) / K, q.x - p.x);
             if (q.state === "ground" && options.pickFor) p.pick = options.pickFor(p, q);
+            if (q.state !== "ground" || p.crouch < 0.97) s.pickSince = 0;
+            else if (!s.pickSince) s.pickSince = t;
+            else if (t - s.pickSince > REACH_SHORT_MS && !s.reachShort) {
+              s.reachShort = true;
+              s.ownerDown = false;
+            }
           }
-        } else if (s.ownerDir) {
-          p.dir = s.ownerDir;
-          s.ownerDir = 0;
+        } else {
+          s.pickSince = 0;
+          s.reachShort = false;
+          s.ownerDown = false;
+          if (s.ownerDir) {
+            p.dir = s.ownerDir;
+            s.ownerDir = 0;
+          }
         }
         p.crouch = lerp(p.crouch, down, 1 - Math.exp(-dt * (down > p.crouch ? 3 : 4)));
         p.wave = lerp(p.wave, s.leash.wave, 1 - Math.exp(-dt * 5));
@@ -571,6 +644,7 @@
       let omega = 0;
       let still = "stand";
       let pickup = null;
+      d.goalFar = 0;
       if (g) {
         let at = P(g.at.X, g.at.Z);
         let far = dist(me, g.at);
@@ -585,6 +659,7 @@
           }
         }
         d.picking = Boolean(pickup);
+        d.goalFar = far; // meters still to go (the beach's watchdog and its tests read it)
         const want = Math.atan2((at[1] - d.y) / K, at[0] - d.x);
         if (far > 0.25) {
           const err = angleTo(d.heading, want);
@@ -616,6 +691,48 @@
         d.y += dy;
         if (dx || dy) d.body = { mouth: d.rig.mouthAt(d.x, d.y, sc) };
       }
+      // Its mouth going to the ball it is nearer to than she is: no stepping back from her then.
+      const q = pickup ? ballPose() : null;
+      const first = Boolean(q) && dist(G(d.x, d.y), G(q.x, q.sy)) <= dist(G(dogInfo.x, dogInfo.y), G(q.x, q.sy));
+      keepApart(d, dt, dogInfo, first);
+      moveOn(d, t, g, dogInfo);
+    }
+
+    // During play the friend keeps its body and hers apart (#368): closer than both footprints, it steps back
+    // from her, never pushing her, so they are never on top of each other for more than a moment. Not while it
+    // takes the ball off the sand, nearer to it than she is (its mouth goes to it).
+    function keepApart(d, dt, dogInfo, picking) {
+      if (s.phase !== "play" || picking) return;
+      const me = G(d.x, d.y);
+      const her = G(dogInfo.x, dogInfo.y);
+      const gap = (dogInfo.r || FM.space.FOOTPRINT.estelita) + (d.breed || breed).withers * 0.7;
+      const apart = dist(me, her);
+      if (apart >= gap || apart === 0) return;
+      const back = toward(me, her, -Math.min(gap - apart, STEP_BACK_MS * dt));
+      const [x, y] = P(back.X, back.Z);
+      d.x = clamp(x, 20, W - 20);
+      d.y = Math.min(y, FM.life.LANE_BOTTOM);
+    }
+
+    // A spot of the game that one of them cannot reach (a body, a pile or the edge in the way) is given up after
+    // SPOT_MS standing short of it: the routine ends and the next one starts (#368). The ball they run for is
+    // not given up (it is always somewhere they reach).
+    function moveOn(d, t, g, dogInfo) {
+      if (s.phase !== "play" || !g || g.approach || !goals || !goals.her || goals.her.approach) {
+        d.spotWait = null;
+        return;
+      }
+      const me = G(d.x, d.y);
+      const her = G(dogInfo.x, dogInfo.y);
+      const short = (d.goalFar || 0) > 0.25 || dist(her, goals.her.at) > SPOT_NEAR_M;
+      const w = d.spotWait;
+      if (!short || !w || w.routine !== s.routine || dist(me, w.me) > SPOT_MOVED_M || dist(her, w.her) > SPOT_MOVED_M) {
+        d.spotWait = short ? { routine: s.routine, t, me, her } : null;
+        return;
+      }
+      if (t - w.t < SPOT_MS) return;
+      d.spotWait = null;
+      s.routine.until = Math.min(s.routine.until, t);
     }
 
     // Where Estelita goes, as one of the beach's interests (scene/estelita.js).
@@ -676,7 +793,16 @@
       s.leaveEarly = false;
     }
 
-    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow });
+    // The beach's watchdog freed one of them (#368): the game rests a while, the ball and the stick put away.
+    function unstick(t) {
+      if (s.phase !== "play") return;
+      s.ball = null;
+      s.held = false;
+      s.next = null;
+      start("rest", t);
+    }
+
+    return Object.assign(s, { update, settleBall, ballPose, updateOwner, updateDog, interest, draw, breed, playNow, unstick });
   }
 
   FM.friends = { createSession, createLeash, leashStep, TEMPERAMENTS, ROUTINES, COATS, BREEDS, GAIT_MS };

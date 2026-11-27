@@ -119,6 +119,12 @@
         };
         return steps[e.phase] || "";
       }
+      case "stuck": {
+        // The beach's watchdog freed someone who stood a minute while walking or playing (#368): a kind of body,
+        // never a name.
+        const who = { person: "una persona que no podía pasar", dog: "un perro que no podía pasar", friend: "el perro amigo: descansan un rato", estelita: "Estelita: sigue desde un lugar libre" };
+        return `Se destrabó ${who[e.who] || who.person}`;
+      }
       case "clear":
         return "Se despejó la playa";
       default:

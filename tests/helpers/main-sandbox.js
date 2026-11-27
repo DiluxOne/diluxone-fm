@@ -148,7 +148,14 @@ function mainSandbox(options = {}) {
   FM.overlay = { create: () => Object.fromEntries(overlayMethods.map((m) => [m, record(`overlay.${m}`)])) };
   FM.sfx = { create: () => ({ thunder: record("sfx.thunder") }) };
   FM.life = {
-    create: record("life.create", () => ({ update: record("life.update"), draw: record("life.draw"), obstacles: () => life.obstacles })),
+    create: record("life.create", () => ({
+      update: record("life.update"),
+      draw: record("life.draw"),
+      obstacles: () => life.obstacles,
+      get stuck() {
+        return life.stuck;
+      },
+    })),
     interaction: record("life.interaction"),
     trigger: record("life.trigger"),
     setDensity: record("life.setDensity"),
