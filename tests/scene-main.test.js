@@ -487,6 +487,30 @@ test("the frame loop skips early frames, eases toward the targets and throttles 
   assert.ok(Math.abs(state.bpm - 96) < 0.1);
 });
 
+test("the frame budget: after a long frame the next ones skip the shadows, half the rain and every other sea update, then come back", () => {
+  const s = connected();
+  s.frames(1, 40);
+  const shadows = () => s.named("life.draw").filter((c) => c[3] === "shadows").length;
+  const leanFronts = () => s.named("skyWeather.drawFront").filter((c) => c[3] && c[3].lean).length;
+  assert.equal(shadows(), 1, "a cheap frame draws everything");
+  assert.equal(leanFronts(), 0);
+  s.time.drawMs = 30; // over the 20 ms budget
+  s.frames(1, 40);
+  s.time.drawMs = 0;
+  s.clear();
+  s.frames(10, 110); // every frame past the sea's 100 ms
+  assert.equal(s.named("beach.draw").length, 10, "the beach, Estelita and the people always draw");
+  assert.equal(s.named("estelita.draw").length, 10);
+  assert.equal(shadows(), 0, "no shadows while lean");
+  assert.equal(leanFronts(), 10, "the rain's particles lean");
+  assert.equal(s.named("music.sea").length, 5, "every other sea update");
+  s.frames(30, 40); // back under the budget long enough
+  s.clear();
+  s.frames(1, 40);
+  assert.equal(shadows(), 1, "full again");
+  assert.equal(leanFronts(), 0);
+});
+
 test("the sky fades between periods: auto follows the real daylight, a forced time of day skips it", () => {
   const s = connected();
   s.frames(1, 40);
@@ -625,8 +649,8 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.reported.length = 0;
   s.advance(5000);
   const [report] = plain(s.link.reported);
-  assert.deepEqual(Object.keys(report).sort(), ["db", "playing", "running", "scene", "transport", "type"]);
-  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, scene: undefined });
+  assert.deepEqual(Object.keys(report).sort(), ["db", "late", "playing", "running", "scene", "transport", "type"]);
+  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, scene: undefined });
   assert.equal(report.scene.embed, "standalone");
   s.music.level = -20;
   s.advance(5000);
@@ -637,4 +661,19 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.onMessage({ type: "track_sheet", number: 13, sheet: SHEET });
   s.advance(5000);
   assert.equal(s.link.reported.at(-1).playing, false);
+});
+
+test("C4: the music's state carries the late notes of the last minute, the engine's counter", () => {
+  const { Tone } = fakeTone();
+  const s = connected("production", { Tone });
+  s.music.running = true;
+  s.music.late = 4;
+  s.link.reported.length = 0;
+  s.advance(5000);
+  const report = s.link.reported.at(-1);
+  assert.equal(report.type, "music_state");
+  assert.equal(report.late, 4);
+  s.music.late = 0;
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).late, 0);
 });

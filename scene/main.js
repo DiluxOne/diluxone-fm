@@ -396,8 +396,9 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states and times (and the beach watchdog's count). `playing`: the meter alone, above silence. The fade-in hold is only for the page's own
-  // watchdog: every rescue re-arms it, so reporting it would hide a ladder that keeps failing from the controller.
+  // levels, states, times, the late-note count and the beach watchdog's count. `playing`: the meter alone, above
+  // silence. The fade-in hold is only for the page's own watchdog: every rescue re-arms it, so reporting it would
+  // hide a ladder that keeps failing from the controller.
   function reportMusic() {
     const db = music.level();
     link.report({
@@ -407,6 +408,7 @@
       transport: music.transportState(),
       db: FM.activity.roundDb(db),
       playing: db > FM.director.SILENT_DB,
+      late: music.lateNotes(), // late notes in the last minute (scene/music-timing.js)
       ...(recovery && { recovery }),
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),
@@ -493,9 +495,16 @@
   let last = performance.now();
   let lastSea = 0;
   let lastOverlay = 0;
+  // The frame budget (scene/music-timing.js, #370): after a frame that cost too much, the next ones skip what the
+  // eye does not miss (the people's shadows, the rain's particles, every other sea update), so the drawing leaves
+  // the main thread to the music's scheduling. Estelita, the beach, the people and the overlay always draw.
+  const budget = FM.musicTiming ? FM.musicTiming.frameBudget() : null;
+  let seaTurn = 0;
   function frame(t) {
     requestAnimationFrame(frame);
     if (t - last < 1000 / FPS - 2) return;
+    const started = performance.now();
+    const lean = Boolean(budget && budget.lean());
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
     const now = Date.now();
@@ -513,12 +522,12 @@
     life.update(dt, t, env, estelita.info());
     beach.draw(ctx, P, t, state.waves, { umbrella: false });
     FM.skyWeather.drawBack(ctx, t, P);
-    life.draw(ctx, t, env, "shadows");
+    if (!lean) life.draw(ctx, t, env, "shadows");
     estelita.drawShadow(ctx);
     life.draw(ctx, t, env, "back", estelita.position[1]);
     estelita.draw(ctx, t, env);
     life.draw(ctx, t, env, "front", estelita.position[1]);
-    FM.skyWeather.drawFront(ctx, t, P);
+    FM.skyWeather.drawFront(ctx, t, P, { lean });
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;
@@ -527,8 +536,9 @@
 
     if (t - lastSea > 100) {
       lastSea = t;
-      music.sea(beach.breaker(t, state.waves), state.waves);
+      if (!lean || seaTurn++ % 2 === 0) music.sea(beach.breaker(t, state.waves), state.waves);
     }
+    if (budget) budget.frame(performance.now() - started);
   }
 
   setInterval(() => {

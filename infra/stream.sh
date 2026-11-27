@@ -6,8 +6,12 @@
 # It ends with ffmpeg's exit code, so systemd's Restart=always sees a failure and brings the live back.
 # It grabs without the pointer (-draw_mouse 0): what goes on air is the page alone.
 # It grabs the display fm-stream gets in DISPLAY (:99 unless /etc/diluxone/display.env names another), never a
-# fixed one: another X server may hold :99. Each input has its own thread queue, sized so a slow second of encoding
-# never blocks the grab ("Thread message queue blocking", #347): 64 raw frames (about 2 s) and 512 audio packets.
+# fixed one: another X server may hold :99. Each input has its own thread queue, sized so a slow stretch of encoding
+# never blocks the grab or the sound ("Thread message queue blocking", #347, #370). The queue counts packets: the sound's
+# are bytes, so it gets 1024; the grab's are raw 1280x720 frames of 3.7 MB, so it gets 128 (about 470 MB, 4 s), twice
+# the old 64 and no more, so a stalled encoder cannot fill the memory or add a lag that never recovers. The audio goes
+# through aresample=async=1, which stretches or pads it to keep its timestamps monotonic ("Queue input is backward
+# in time", #370), from 0 like the video.
 # FFMPEG and FM_STREAM_URL_BASE are for the tests (tests/stream.test.js) only.
 set -euo pipefail
 
@@ -30,9 +34,10 @@ mask() {
 }
 
 exec "$FFMPEG" -hide_banner -nostats -loglevel warning \
-  -thread_queue_size 64 -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 -i "${DISPLAY:-:99}" \
-  -thread_queue_size 512 -f pulse -i fm.monitor \
+  -thread_queue_size 128 -f x11grab -draw_mouse 0 -framerate 30 -video_size 1280x720 -i "${DISPLAY:-:99}" \
+  -thread_queue_size 1024 -f pulse -i fm.monitor \
   -c:v libx264 -preset veryfast -b:v 3000k -maxrate 3000k -bufsize 6000k \
   -pix_fmt yuv420p -g 60 \
+  -af aresample=async=1:first_pts=0 \
   -c:a aac -b:a 128k -ar 44100 \
   "${output[@]}" > >(mask) 2>&1

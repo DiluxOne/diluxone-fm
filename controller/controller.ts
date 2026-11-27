@@ -198,6 +198,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       if (options.browserRestartFile) writeRestartTrigger(options.browserRestartFile, clock.now(), log);
     },
     connected: () => socket.clients() > 0,
+    log,
   });
   // The beach watchdog's count (scene/life.js, #368), from the same report: one log line each time it grows.
   const logStuck = createStuckLog(log);

@@ -195,19 +195,23 @@
   }
 
   // Over everything: rain, splashes, a light fog veil, and the flash that lights the whole scene.
-  function drawFront(ctx, t, P) {
+  // `lean` (the scene's frame budget, scene/music-timing.js): half the drops and no splashes; the fog stays.
+  function drawFront(ctx, t, P, opts) {
+    const lean = Boolean(opts && opts.lean);
     const active = Math.round(DROPS * Math.min(1, now.rain + now.snow));
     if (active > 0) {
       const slant = now.windX * now.wind * 0.45;
       ctx.lineWidth = 1;
       ctx.strokeStyle = beach.rgba(beach.mixColor("#dfe8f2", "#8a9bb0", 1 - P.light), now.snow > now.rain ? 0.8 : 0.42);
       ctx.beginPath();
-      for (let i = 0; i < active; i++) {
+      for (let i = 0; i < active; i += lean ? 2 : 1) {
         const len = now.snow > now.rain ? 2 : 8 + dz[i] * 16;
         ctx.moveTo(dx[i], dy[i]);
         ctx.lineTo(dx[i] - slant * len, dy[i] - len);
       }
       ctx.stroke();
+    }
+    if (active > 0 && !lean) {
       ctx.strokeStyle = beach.rgba("#e8eef5", 0.35);
       ctx.beginPath();
       for (let i = 0; i < SPLASHES; i++) {
