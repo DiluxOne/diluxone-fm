@@ -536,3 +536,27 @@ test("a profile block asks the repertoire for that profile, and a replayed title
   assert.equal(queries[0].profile, artist.id);
   assert.equal(r.source, "procedural");
 });
+
+test("C4: with the repertoire off (the default), every block is composed exactly as today and the repertoire is never asked", async () => {
+  assert.equal(MUSIC_DEFAULTS.repertoire.mode, "off");
+  const track = stored(50);
+  let asked = 0;
+  const cases: [any, any, any][] = [
+    [MUSIC_DEFAULTS, async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), {}],
+    [MUSIC_DEFAULTS, async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), { claude: false, block: 3 }],
+    [{ ...MUSIC_DEFAULTS, maxCompositionsPerHour: 0 }, async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), { block: 3 }],
+    [{ ...MUSIC_DEFAULTS, composer: "procedural" }, async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), {}],
+    [MUSIC_DEFAULTS, async () => ({ ok: false, error: "timeout", usageLimit: false, durationMs: 60000 }), { block: 4 }],
+    [repertoireOn("off", { share: 100 }), async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), { block: 5 }],
+  ];
+  for (const [settings, brain, options] of cases) {
+    const today = createComposer({ brain, settings: () => settings, now: () => 0 });
+    const withRepertoire = createComposer({ brain, settings: () => settings, now: () => 0, repertoire: () => (asked++, [track]), random: () => 0 } as any);
+    const a: any = await today.compose(context, "Hint", options);
+    const b: any = await withRepertoire.compose(context, "Hint", options);
+    const shape = (c: any) => ({ ...c, sheet: c.sheet.genre, keys: Object.keys(c).sort() });
+    assert.deepEqual(shape(b), shape(a), JSON.stringify(options));
+    assert.notEqual(b.source, "repertoire");
+  }
+  assert.equal(asked, 0);
+});
