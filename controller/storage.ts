@@ -152,6 +152,7 @@ export type TrackRow = {
   id: number; at: number; time: string; number: number; title: string; genre: string; vibe: string; bpm: number; style: TrackStyle | null;
   profile: string | null; source: "claude" | "procedural"; engine: string | null; model: string | null; brief: Record<string, unknown>;
   round: number | null; block: number | null; votes: Record<string, Record<string, number>>; costUsd: number; rating: number | null; ratedAt: number | null;
+  plays: number; lastPlayedAt: number; // its replays from the repertoire, and its last play (the first, or the last replay)
 };
 export type TrackPage = { page: number; pageSize: number; total: number; items: TrackRow[] };
 export const RATINGS = [1, 2, 3, 4, 5] as const;
@@ -562,6 +563,7 @@ export class Storage {
         id: r.id, at: r.played_at, time: argentinaTime(r.played_at), number: r.number, title: r.title, genre: r.genre, vibe: r.vibe, bpm: r.bpm,
         style: styleOf(r.sheet), profile: r.profile, source: r.source, engine: r.engine, model: r.model, brief: parse(r.brief),
         round: r.round, block: r.block, votes: parse(r.votes), costUsd: r.cost_usd, rating: r.rating, ratedAt: r.rated_at,
+        plays: r.plays, lastPlayedAt: r.last_played_at,
       })),
     };
   }
@@ -610,6 +612,29 @@ export class Storage {
     const first: string | null = genres.playing(genre, undefined);
     const only = playing && first ? { style: playing, first } : undefined;
     return { best: read(this.#tracks.rated(genre, vibe, { min: 4, limit, only })), worst: read(this.#tracks.rated(genre, vibe, { max: 2, limit, only })) };
+  }
+
+  // The repertoire (#333, controller/composer.ts): the stored sheets that may replay for a block, with the style
+  // rule of ratedSheets (a villera track never replays for clásica) and exactly the block's profile (null: none).
+  // A broken stored sheet is skipped here; the composer validates the rest before any plays.
+  repertoire(q: { genre: string; style?: string; vibe: string; profile: string | null; minRating: number; since: number; limit: number }): { id: number; sheet: any }[] {
+    const playing: string | null = genres.playing(q.genre, q.style);
+    const first: string | null = genres.playing(q.genre, undefined);
+    const only = playing && first ? { style: playing, first } : undefined;
+    const rows = this.#tracks.repertoire(q.genre, q.vibe, { profile: q.profile, min: q.minRating, since: q.since, limit: Math.max(0, Math.round(q.limit)), only });
+    return rows.flatMap((r) => {
+      try {
+        return [{ id: r.id, sheet: JSON.parse(r.sheet) }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  // A replay from the repertoire, kept as a play of the original track; false when there is no such track.
+  recordReplay(trackId: number, p: { at: number; number: number; block?: number | null }): boolean {
+    if (!Number.isInteger(trackId) || trackId < 1) return false;
+    return this.#tracks.recordPlay({ trackId, playedAt: p.at, day: argentinaDate(p.at), number: Math.max(0, Math.round(num(p.number))), block: intOrNull(p.block) });
   }
 
   // ---- retention, size and backups -------------------------------------------------------------------
