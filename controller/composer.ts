@@ -244,11 +244,13 @@ export function claudeComposer(
   mode: Mode = "development",
   ratings?: Ratings,
   brainOptions: Pick<ConfiguredBrainOptions, "env" | "make"> = {}, // tests replace the engines and the credentials
+  repertoire?: Repertoire, // the stored sheets that may replay (#333)
 ): Composer {
   const brains = new Map<number, Brain>();
   return createComposer({
     settings,
     ...(ratings && { ratings }),
+    ...(repertoire && { repertoire }),
     brain: (input, s) => {
       const timeout = s.composerTimeoutSeconds;
       if (!brains.has(timeout)) {

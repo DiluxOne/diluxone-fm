@@ -108,14 +108,15 @@ export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_
 }
 
 // What an admin tunes in Administración (settings.json's `music` section, controller/settings.ts): the three
-// creative controls and the composer model. The rest stays at its default in production.
-export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model"] as const;
+// creative controls, the composer model and the repertoire. The rest stays at its default in production.
+export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model", "repertoire"] as const;
 export type AdminMusicSettings = Pick<MusicSettings, (typeof ADMIN_MUSIC_KEYS)[number]>;
 export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
   creativity: MUSIC_DEFAULTS.creativity,
   repetition: MUSIC_DEFAULTS.repetition,
   complexity: MUSIC_DEFAULTS.complexity,
   model: MUSIC_DEFAULTS.model,
+  repertoire: { ...REPERTOIRE_DEFAULTS },
 });
 
 // The saved section laid over MUSIC_DEFAULTS: the composer's settings in production. Only the admin keys are read.
@@ -123,12 +124,14 @@ export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
 export function musicFromSettings(saved: Partial<AdminMusicSettings> | null | undefined, base: MusicSettings = MUSIC_DEFAULTS): MusicSettings {
   const out: Record<string, unknown> = { ...base, ...ADMIN_MUSIC_DEFAULTS };
   for (const key of ADMIN_MUSIC_KEYS) if (saved?.[key] !== undefined) out[key] = saved[key];
+  out.repertoire = { ...REPERTOIRE_DEFAULTS, ...(out.repertoire as RepertoireSettings) };
   return out as MusicSettings;
 }
 
 // Development: the Laboratorio's session settings re-based on a saved change of the Administración section (the
 // admin keys of `after` laid over `current`); any other settings change keeps the Música tab's overrides.
 export function rebaseMusic(current: MusicSettings, before: Partial<AdminMusicSettings> | null | undefined, after: Partial<AdminMusicSettings> | null | undefined): MusicSettings {
-  const changed = ADMIN_MUSIC_KEYS.some((key) => musicFromSettings(before)[key] !== musicFromSettings(after)[key]);
+  const value = (s: Partial<AdminMusicSettings> | null | undefined, key: (typeof ADMIN_MUSIC_KEYS)[number]) => JSON.stringify(musicFromSettings(s)[key]); // the repertoire is an object
+  const changed = ADMIN_MUSIC_KEYS.some((key) => value(before, key) !== value(after, key));
   return changed ? musicFromSettings(after, current) : current;
 }

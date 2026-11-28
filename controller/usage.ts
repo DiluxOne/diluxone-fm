@@ -56,6 +56,7 @@ export type DayStats = {
   compositionsByClaude: number;
   compositionErrors: number;
   composerMs: number;
+  repertoirePlays: number; // stored sheets replayed from the repertoire (#333): no composition, no cost
   // tokens
   inputTokens: number;
   cacheCreationTokens: number;
@@ -119,6 +120,16 @@ export function requestLabel(request: string, names: string[]): string | null {
 // Argentina is UTC−3, no daylight saving.
 export const argentinaDate = (ms: number) => new Date(ms - 3 * 3_600_000).toISOString().slice(0, 10);
 
+// A composer call's tokens and cost, into the day's totals.
+function addUsage(day: DayStats, u: Usage): void {
+  day.inputTokens += u.inputTokens;
+  day.cacheCreationTokens += u.cacheCreationTokens;
+  day.cacheReadTokens += u.cacheReadTokens;
+  day.outputTokens += u.outputTokens;
+  day.costUsd = Math.round((day.costUsd + u.costUsd) * 1e6) / 1e6;
+  day.normalizations = (day.normalizations || 0) + (u.normalizations || 0);
+}
+
 export function emptyDay(date: string): DayStats {
   return {
     date, rounds: 0, brainCalls: 0, brainErrors: 0, skippedOff: 0, skippedCap: 0, brainMs: 0,
@@ -126,7 +137,7 @@ export function emptyDay(date: string): DayStats {
     authors: 0, requests: {},
     greetingsShown: 0, shownOnScreen: 0, visitsQueued: 0, visitsDone: 0, visitsDropped: 0,
     genreMinutes: {}, vibeMinutes: {}, brainOnMinutes: 0, brainOffMinutes: 0, autopilotMinutes: 0, autopilotEntries: 0,
-    compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0,
+    compositions: 0, compositionsByClaude: 0, compositionErrors: 0, composerMs: 0, repertoirePlays: 0,
     inputTokens: 0, cacheCreationTokens: 0, cacheReadTokens: 0, outputTokens: 0, costUsd: 0, normalizations: 0, repliesDropped: 0,
   };
 }
@@ -200,14 +211,18 @@ export class UsageLog {
     if (c.source === "claude") day.compositionsByClaude++;
     if (c.failed) day.compositionErrors++;
     day.composerMs += num(c.durationMs);
-    if (c.usage) {
-      day.inputTokens += c.usage.inputTokens;
-      day.cacheCreationTokens += c.usage.cacheCreationTokens;
-      day.cacheReadTokens += c.usage.cacheReadTokens;
-      day.outputTokens += c.usage.outputTokens;
-      day.costUsd = Math.round((day.costUsd + c.usage.costUsd) * 1e6) / 1e6;
-      day.normalizations = (day.normalizations || 0) + (c.usage.normalizations || 0);
-    }
+    if (c.usage) addUsage(day, c.usage);
+    this.#save(day);
+  }
+
+  // A stored sheet replayed from the repertoire: a play, not a composition. A Claude call that failed before it
+  // (its error, time and tokens) still counts as today.
+  repertoire(c: { at: number; durationMs: number; usage?: Usage; failed: boolean }): void {
+    const day = this.day(argentinaDate(c.at));
+    day.repertoirePlays = (day.repertoirePlays || 0) + 1;
+    if (c.failed) day.compositionErrors++;
+    day.composerMs += num(c.durationMs);
+    if (c.usage) addUsage(day, c.usage);
     this.#save(day);
   }
 

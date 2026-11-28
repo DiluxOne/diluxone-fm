@@ -560,3 +560,11 @@ test("C4: with the repertoire off (the default), every block is composed exactly
   }
   assert.equal(asked, 0);
 });
+
+test("the real composer hands the repertoire through (control.ts wires storage.repertoire)", async () => {
+  const { claudeComposer } = await import("../controller/composer.ts");
+  const composer = claudeComposer(path.join(import.meta.dirname, ".."), () => repertoireOn("unavailable"), undefined, "development", undefined, {}, () => [stored(60)]);
+  const r: any = await composer.compose(context, undefined, { claude: false });
+  assert.equal(r.source, "repertoire");
+  assert.equal(r.repertoireOf, 60);
+});
