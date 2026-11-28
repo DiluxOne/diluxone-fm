@@ -420,3 +420,35 @@ test("C3: a cumbia villera track is composed with villera's palette, rules and t
   assert.equal(off.sheet.style, "villera");
   assert.equal(off.brief?.style, "villera");
 });
+
+// ---- the repertoire: well-rated stored sheets replayed instead of composing (#333) ----------------------------
+
+const HOUR = 3600_000;
+const repertoireOn = (mode: string, extra: Record<string, unknown> = {}) => ({ ...MUSIC_DEFAULTS, repertoire: { ...MUSIC_DEFAULTS.repertoire, mode, ...extra } }) as any;
+const stored = (id: number, seed = 7) => ({ id, rating: 5, sheet: sheet.generate({ genre: "cumbia", vibe: "upbeat", bpm: 94, minutes: 4, seed }) });
+
+test("C1: repertoire when Claude is unavailable, Claude off: a cumbia arriba rated 5 not played in 6 hours plays, no Claude call", async () => {
+  let calls = 0;
+  const queries: any[] = [];
+  const now = Date.parse("2026-11-28T15:00:00Z");
+  const track = stored(12);
+  const composer = createComposer({
+    brain: async (input: any) => (calls++, { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => repertoireOn("unavailable"),
+    now: () => now,
+    repertoire: (q: any) => (queries.push(q), [track]),
+  } as any);
+  const r: any = await composer.compose(context, undefined, { claude: false });
+  assert.equal(calls, 0);
+  assert.equal(r.source, "repertoire");
+  assert.equal(r.repertoireOf, 12);
+  assert.equal(r.sheet.title, track.sheet.title);
+  assert.deepEqual(sheet.validate(r.sheet, context), r.sheet);
+  assert.equal(r.durationMs, 0);
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].genre, "cumbia");
+  assert.equal(queries[0].vibe, "upbeat");
+  assert.equal(queries[0].minRating, 4);
+  assert.equal(queries[0].since, now - 6 * HOUR);
+  assert.equal(queries[0].profile, null);
+});

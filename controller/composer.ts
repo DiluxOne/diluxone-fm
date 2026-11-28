@@ -8,7 +8,7 @@ import { namesProfile, styleFor, type Style } from "./artists.ts";
 import { createConfiguredBrain, type Brain, type BrainResult, type ConfiguredBrainOptions } from "./brain.ts";
 import { ENGINE_DEFAULTS, type EngineSettings } from "./engine-settings.ts";
 import type { Mode } from "./mode.ts";
-import type { MusicSettings } from "./music-settings.ts";
+import { REPERTOIRE_DEFAULTS, type MusicSettings } from "./music-settings.ts";
 import type { Usage } from "./usage.ts";
 
 const require = createRequire(import.meta.url);
@@ -23,7 +23,8 @@ export type Sheet = Record<string, unknown> & { title: string; genre: string; vi
 type SheetStyle = Pick<Style, "tempo" | "instruments">;
 export type Composition = {
   sheet: Sheet;
-  source: "claude" | "procedural";
+  source: "claude" | "procedural" | "repertoire";
+  repertoireOf?: number; // the stored track a repertoire composition replays (controller/storage.ts tracks)
   durationMs: number;
   usage?: Usage;
   error?: string;
@@ -40,7 +41,14 @@ export type Avoided = { key_mode: string; progression: string; grooves: number[]
 export type ComposerBrain = (input: unknown, settings: MusicSettings) => Promise<BrainResult>;
 // `claude: false` (the control center switched Claude off, or its schedule did) writes the sheet procedurally.
 // `style`: the artist profile (id) the music was asked as; its traits shape the piece, whoever writes it.
-export type Composer = { compose(context: MusicContext, titleHint?: string, options?: { claude?: boolean; style?: string }): Promise<Composition>; history(): unknown[] };
+// `block`: the block's number, so a share of the repertoire is drawn once per block (#333).
+export type ComposeOptions = { claude?: boolean; style?: string; block?: number };
+export type Composer = { compose(context: MusicContext, titleHint?: string, options?: ComposeOptions): Promise<Composition>; history(): unknown[] };
+// The repertoire (#333): the stored tracks of a genre, vibe and style, of exactly that artist profile (null: none),
+// rated at least minRating and not played since `since` (ms), best first, then the least recently played.
+export type RepertoireQuery = { genre: string; style?: string; vibe: string; profile: string | null; minRating: number; since: number; limit: number };
+export type Repertoire = (q: RepertoireQuery) => { id: number; sheet: unknown }[];
+const REPERTOIRE_TRIED = 5;
 
 type Groove = { name: string; percussion: Record<string, string>; bass: string; comp: string; variations?: { bass?: string; comp?: string }[] };
 
@@ -114,8 +122,12 @@ export function trackBrief(input: ReturnType<typeof composerInput>): Record<stri
 }
 
 // `ratings`: the rated tracks of a genre, vibe and style (the Listening room); without it, or when it fails, nothing is learned.
-export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; ratings?: Ratings }): Composer {
+// `repertoire`: the stored sheets that may replay (settings.repertoire); without it, or when it fails, none does.
+// `random`: the share's draw, once per block.
+export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; ratings?: Ratings; repertoire?: Repertoire; random?: () => number }): Composer {
   const now = deps.now || Date.now;
+  const random = deps.random || Math.random;
+  let drawn: { block: number; share: boolean } | null = null;
   const history: unknown[] = [];
   let calls: number[] = [];
   let seed = Math.floor(Math.random() * 1e6);
@@ -138,6 +150,14 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
     return sheets.generate({ ...context, minutes: settings.trackMinutes, seed: ++seed, settings, history, ...(style && { artist: style }), ...lean });
   }
 
+  // Share mode: whether this block replays first, drawn once per block number (each call without one).
+  function shared(percent: number, block: number | undefined): boolean {
+    if (block !== undefined && drawn?.block === block) return drawn.share;
+    const share = random() * 100 < percent;
+    if (block !== undefined) drawn = { block, share };
+    return share;
+  }
+
   return {
     history: () => history.slice(),
     async compose(asked, titleHint, options) {
@@ -153,7 +173,38 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
       const learned = learn(context);
       const input = composerInput(context, settings, history.slice(-3), titleHint, style, learned);
       const brief = trackBrief(input);
+      const repertoire = settings.repertoire || REPERTOIRE_DEFAULTS;
+      // The block's own sheet rules, whoever wrote it: its genre, style, vibe and bpm, the style's tempo and instruments.
+      const valid = (raw: unknown): Sheet | null => {
+        let sheet: Sheet | null = null;
+        try {
+          sheet = sheets.validate(raw, { genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { artist: kept }) });
+        } catch {
+          sheet = null;
+        }
+        // A title with any word of the style's artist (a one-word song title too) is never played.
+        return sheet && !(style && options?.style && namesProfile(options.style, sheet.title)) ? sheet : null;
+      };
+      // A stored sheet that fits and still validates, or null (the mode is off, nothing fits, or the records fail).
+      const replay = (): Composition | null => {
+        if (!deps.repertoire || repertoire.mode === "off") return null;
+        let rows: { id: number; sheet: unknown }[];
+        try {
+          rows = deps.repertoire({ genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, profile: style ? options!.style! : null, minRating: repertoire.minRating, since: started - repertoire.windowHours * 3600_000, limit: REPERTOIRE_TRIED });
+        } catch {
+          return null; // the records failing never stops a track
+        }
+        for (const row of rows) {
+          const sheet = valid(row.sheet);
+          if (!sheet) continue;
+          remember(sheet);
+          return { sheet, source: "repertoire", repertoireOf: row.id, durationMs: 0, brief };
+        }
+        return null;
+      };
       if (settings.composer !== "claude" || capped || options?.claude === false) {
+        const again = replay();
+        if (again) return again;
         const sheet = procedural(context, settings, kept, learned);
         remember(sheet);
         return { sheet, source: "procedural", durationMs: 0, brief, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
