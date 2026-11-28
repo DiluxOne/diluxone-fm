@@ -280,9 +280,14 @@
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
   }
-  // Claude › Música: the creative controls and the composer model (settings.json's `music`).
+  // Claude › Música: the creative controls, the composer model and the repertoire (settings.json's `music`).
   const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
   const showMusicValue = (key) => ($(`admin-music-${key}-value`).textContent = `${Math.round(Number($(`admin-music-${key}`).value) * 100)}%`);
+  // The repertoire (#333): replays of well-rated stored tracks; the share only matters in "share" mode.
+  const REPERTOIRE_DEFAULTS = { mode: "off", share: 0, minRating: 4, windowHours: 6 };
+  const REPERTOIRE_FIELDS = [["admin-music-repertoire-share", "share"], ["admin-music-repertoire-min-rating", "minRating"], ["admin-music-repertoire-window", "windowHours"]];
+  const showRepertoireShare = () => ($("admin-music-repertoire-share").disabled = $("admin-music-repertoire-mode").value !== "share");
+  const repertoireDraft = () => ({ mode: $("admin-music-repertoire-mode").value, ...Object.fromEntries(REPERTOIRE_FIELDS.map(([id, key]) => [key, Number($(id).value)])) });
   function renderMusic(music, first) {
     if (!music || (!first && $("admin-music-card").contains(document.activeElement))) return;
     for (const key of MUSIC_SLIDERS) {
@@ -290,6 +295,10 @@
       showMusicValue(key);
     }
     $("admin-music-model").value = music.model;
+    const rep = music.repertoire || REPERTOIRE_DEFAULTS;
+    $("admin-music-repertoire-mode").value = rep.mode;
+    for (const [id, key] of REPERTOIRE_FIELDS) $(id).value = String(rep[key]);
+    showRepertoireShare();
   }
   // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
   const BLOCK_DAYS = 30;
@@ -419,9 +428,10 @@
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
+    $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
     $("admin-music-save").addEventListener("click", async () => {
       const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
-      const res = await api.settings({ music: { ...music, model: $("admin-music-model").value } });
+      const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
       if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
     });
     setupAccount();

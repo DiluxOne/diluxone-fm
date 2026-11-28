@@ -190,7 +190,8 @@
           const u = c.usage;
           const tokens = u ? String(u.inputTokens + u.cacheCreationTokens + u.cacheReadTokens + u.outputTokens) : "—";
           const scene = c.started === true ? "empezó" : c.started === false ? "descartado" : "—";
-          const whoText = c.source === "claude" ? "Claude" : c.error ? `generador (Claude: ${c.error})` : "generador";
+          const maker = c.source === "repertoire" ? `repertorio (tema #${c.repertoireOf})` : "generador";
+          const whoText = c.source === "claude" ? "Claude" : c.error ? `${maker} (Claude: ${c.error})` : maker;
           return el("tr", {}, [
             el("td", { className: "nowrap", textContent: new Date(c.at).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) }),
             el("td", { textContent: `${c.number} «${c.title}»` }),
@@ -212,7 +213,7 @@
   function onComposition(c) {
     compositions = [...compositions.filter((x) => x.number !== c.number), c].slice(-10);
     renderRecent();
-    if (c.error && c.source !== "claude") toast(`Claude no pudo componer (${c.error}): suena el generador`, "bad");
+    if (c.error && c.source !== "claude") toast(`Claude no pudo componer (${c.error}): suena ${c.source === "repertoire" ? "un tema del repertorio" : "el generador"}`, "bad");
     if (busy) setBusy({ ...busy, number: c.number });
   }
 

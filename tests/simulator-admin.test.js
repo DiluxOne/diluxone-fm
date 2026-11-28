@@ -656,7 +656,27 @@ test("Claude: the Música card saves the creative controls and the composer mode
   p.$("admin-music-model").value = "sonnet";
   p.click(p.$("admin-music-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet" } });
+  // An older section without the repertoire shows its defaults, the share off unless the mode is "share".
+  assert.equal(p.$("admin-music-repertoire-mode").value, "off");
+  assert.equal(p.$("admin-music-repertoire-share").disabled, true);
+  assert.deepEqual(lastBody(p, "/api/settings"), { music: { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } } });
+});
+
+test("Claude › Música: the repertoire's mode, share, rating and window are shown and saved (#333)", async () => {
+  const music = { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku", repertoire: { mode: "unavailable", share: 10, minRating: 5, windowHours: 12 } };
+  const p = await open({ state: { settings: { ...settings(), music } }, routes: { "POST /api/settings": ok() } });
+  await p.show("claude");
+  assert.equal(p.$("admin-music-repertoire-mode").value, "unavailable");
+  assert.equal(p.$("admin-music-repertoire-min-rating").value, "5");
+  assert.equal(p.$("admin-music-repertoire-window").value, "12");
+  assert.equal(p.$("admin-music-repertoire-share").disabled, true);
+  p.$("admin-music-repertoire-mode").value = "share";
+  p.$("admin-music-repertoire-mode").dispatchEvent(new p.window.Event("change"));
+  assert.equal(p.$("admin-music-repertoire-share").disabled, false);
+  p.$("admin-music-repertoire-share").value = "30";
+  p.click(p.$("admin-music-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings").music.repertoire, { mode: "share", share: 30, minRating: 5, windowHours: 12 });
 });
 
 // The music on air (#347): from health.music, the kiosk's state and the last recovery, each with its time.

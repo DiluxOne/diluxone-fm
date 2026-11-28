@@ -445,3 +445,64 @@ test("C5: after a round the channel ids are kept only in security events, and go
   storage.prune({ roundsDays: 365, securityDays: 1, auditDays: 365, reviewDays: 30 }, Date.now() + 2 * 86_400_000);
   assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM security_events WHERE channel IS NOT NULL").get() as { n: number }).n, 0);
 });
+
+// ---- the repertoire (#333): stored sheets that may replay ------------------------------------------------------
+
+function repTrack(s: Storage, o: { at: number; genre?: string; vibe?: string; style?: string; profile?: string | null; rating?: number | null; seed?: number }): number {
+  const genre = o.genre || "cumbia";
+  const vibe = o.vibe || "upbeat";
+  const sheet = { ...sheets.generate({ genre, vibe, bpm: 94, minutes: 3, seed: o.seed ?? 5, ...(o.style && { style: o.style }) }), ...(o.style && { style: o.style }) };
+  const id = s.recordTrack({ at: o.at, number: 1, sheet, bpm: 94, source: "claude", profile: o.profile ?? null });
+  if (o.rating !== null) s.rateTrack(id, o.rating ?? 5, o.at);
+  return id;
+}
+const HOUR_MS = 3600_000;
+
+test("C3: a stored track that played 2 hours ago is not picked with a 6-hour window", () => {
+  const s = Storage.open(":memory:");
+  const now = ar("2026-11-28T18:00:00");
+  const q = { genre: "cumbia", vibe: "upbeat", profile: null, minRating: 4, since: now - 6 * HOUR_MS, limit: 5 };
+  const recent = repTrack(s, { at: now - 2 * HOUR_MS, seed: 1 });
+  assert.deepEqual(s.repertoire(q).map((r) => r.id), []);
+  // First played 10 hours ago but replayed 2 hours ago: not picked either; before the replay it was.
+  const replayed = repTrack(s, { at: now - 10 * HOUR_MS, seed: 2 });
+  assert.deepEqual(s.repertoire(q).map((r) => r.id), [replayed]);
+  assert.equal(s.recordReplay(replayed, { at: now - 2 * HOUR_MS, number: 4, block: 9 }), true);
+  assert.deepEqual(s.repertoire(q).map((r) => r.id), []);
+  // With a 1-hour window both are picked, best rated first, then the least recently played.
+  s.rateTrack(recent, 4, now);
+  const both = s.repertoire({ ...q, since: now - HOUR_MS });
+  assert.deepEqual(both.map((r) => r.id), [replayed, recent]);
+  assert.equal(both[0].sheet.genre, "cumbia");
+  // The replay is a play of the original: one row, its play count and its last play.
+  const row = s.tracks({}).items.find((t) => t.id === replayed)!;
+  assert.equal(row.plays, 1);
+  assert.equal(row.lastPlayedAt, now - 2 * HOUR_MS);
+  assert.equal(s.tracks({}).total, 2);
+  assert.equal(s.recordReplay(9999, { at: now, number: 5, block: 9 }), false);
+});
+
+test("the repertoire picks by genre, vibe, style, rating threshold and exactly the same profile", () => {
+  const s = Storage.open(":memory:");
+  const now = ar("2026-11-28T18:00:00");
+  const at = now - 12 * HOUR_MS;
+  const clasica = repTrack(s, { at, seed: 1 });
+  repTrack(s, { at, seed: 2, vibe: "chill" });
+  repTrack(s, { at, seed: 3, genre: "jazz" });
+  const villera = repTrack(s, { at, seed: 4, style: "villera" });
+  const three = repTrack(s, { at, seed: 5, rating: 3 });
+  repTrack(s, { at, seed: 6, rating: null });
+  const profiled = repTrack(s, { at, seed: 7, profile: "some-artist" });
+  const q = { genre: "cumbia", vibe: "upbeat", profile: null, minRating: 4, since: now - 6 * HOUR_MS, limit: 5 };
+  assert.deepEqual(s.repertoire(q).map((r) => r.id), [clasica]);
+  assert.deepEqual(s.repertoire({ ...q, style: "clasica" }).map((r) => r.id), [clasica]);
+  assert.deepEqual(s.repertoire({ ...q, style: "villera" }).map((r) => r.id), [villera]);
+  assert.deepEqual(s.repertoire({ ...q, minRating: 3 }).map((r) => r.id), [clasica, three]);
+  assert.deepEqual(s.repertoire({ ...q, profile: "some-artist" }).map((r) => r.id), [profiled]);
+  assert.deepEqual(s.repertoire({ ...q, limit: 0 }), []);
+  // Pruning a track takes its replays with it.
+  s.recordReplay(clasica, { at: now, number: 2, block: 1 });
+  s.prune({ roundsDays: 0, securityDays: 30, auditDays: 30 }, now + 2 * 24 * HOUR_MS);
+  assert.equal(s.tracks({}).total, 0);
+  assert.equal((s.db.prepare("SELECT COUNT(*) AS n FROM track_plays").get() as { n: number }).n, 0);
+});

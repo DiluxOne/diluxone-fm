@@ -10,7 +10,7 @@ const track = (over = {}) => ({
   style: { key: "D", mode: "dorian", progression: "Dm7 G7 Cmaj7 A7", grooves: [0, 1], instruments: { comp: "nylon", lead: "flute", bass: "upright" } },
   profile: "joao-gilberto", source: "claude", engine: "api", model: "haiku",
   brief: { genre: "bossa", vibe: "chill", bpm: 84, target_bars: 48, controls: { creativity: 0.5, repetition: 0.4, complexity: 0.6, surprises: 0.3 }, title_hint: "La espuma" },
-  round: null, block: 3, votes: { genre: { bossa: 4, cumbia: 1 }, vibe: { chill: 2 }, bpm: { up: 1 } }, costUsd: 0.0042, rating: null, ratedAt: null,
+  round: null, block: 3, votes: { genre: { bossa: 4, cumbia: 1 }, vibe: { chill: 2 }, bpm: { up: 1 } }, costUsd: 0.0042, rating: null, ratedAt: null, plays: 2, lastPlayedAt: Date.parse("2026-10-26T13:00:00Z"),
   ...over,
 });
 const SHEET = { ok: true, title: "Mate en la orilla", genre: "bossa", vibe: "chill" };
@@ -19,7 +19,7 @@ function open(routes = {}) {
   const p = openSimulator({
     scripts: ["ui.js", "api.js", "listening.js"],
     routes: {
-      "GET /api/tracks": { items: [track(), track({ id: 6, number: 11, title: "Gaviotas", source: "procedural", engine: "api", model: null, profile: null, block: null, round: 4, votes: {}, brief: null, style: null, costUsd: 0, rating: 2 })], total: 30, page: 1, pageSize: 25 },
+      "GET /api/tracks": { items: [track(), track({ id: 6, number: 11, title: "Gaviotas", source: "procedural", plays: 0, engine: "api", model: null, profile: null, block: null, round: 4, votes: {}, brief: null, style: null, costUsd: 0, rating: 2 })], total: 30, page: 1, pageSize: 25 },
       "GET /api/tracks/7/sheet": SHEET,
       ...routes,
     },
@@ -65,6 +65,9 @@ test("C1: the Listening room lists the tracks with their metadata, newest first,
   assert.ok(second.includes("Generador (sin Claude)"));
   assert.ok(second.includes("ronda 4"));
   assert.ok(second.includes("Sin votación"));
+  // Replays from the repertoire (#333): how many times and the last one, only on a replayed track.
+  assert.match(first, /Repertorio: 2 veces · última \d\d:\d\d/);
+  assert.doesNotMatch(second, /Repertorio/);
   assert.equal(row(p, 1).querySelector('[data-rating="2"]').getAttribute("aria-pressed"), "true");
   assert.equal(row(p, 0).querySelectorAll("[data-rating]").length, 5);
   // 30 tracks, 25 a page: the pager goes to the next one.

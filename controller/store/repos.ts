@@ -303,9 +303,34 @@ export class TracksRepo {
   count(): number {
     return (this.#db.prepare("SELECT COUNT(*) AS n FROM tracks").get() as { n: number }).n;
   }
-  // Newest first.
+  // Newest first, with how many times each was replayed and its last play (the first one, or its last replay).
   list(s: Slice): any[] {
-    return this.#db.prepare("SELECT * FROM tracks ORDER BY played_at DESC, id DESC LIMIT ? OFFSET ?").all(s.limit, s.offset);
+    return this.#db
+      .prepare(
+        `SELECT t.*, (SELECT COUNT(*) FROM track_plays p WHERE p.track_id = t.id) AS plays,
+           MAX(t.played_at, COALESCE((SELECT MAX(p.played_at) FROM track_plays p WHERE p.track_id = t.id), 0)) AS last_played_at
+         FROM tracks t ORDER BY t.played_at DESC, t.id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(s.limit, s.offset);
+  }
+  // A replay of a stored track (the repertoire); false when there is no such track.
+  recordPlay(p: { trackId: number; playedAt: number; day: string; number: number; block: number | null }): boolean {
+    if (!this.#db.prepare("SELECT 1 FROM tracks WHERE id = ?").get(p.trackId)) return false;
+    this.#db.prepare("INSERT INTO track_plays (track_id, played_at, day, number, block) VALUES (@trackId, @playedAt, @day, @number, @block)").run(p);
+    return true;
+  }
+  // The repertoire: the sheets of a genre and vibe (and style, as `rated`) of exactly that profile (null: none), rated
+  // at least `min` and not played (first play or replay) since `since`; best first, then the least recently played.
+  repertoire(genre: string, vibe: string, o: { profile: string | null; min: number; since: number; limit: number; only?: { style: string; first: string } }): { id: number; sheet: string }[] {
+    const style = o.only ? " AND COALESCE(json_extract(sheet, '$.style'), ?) = ?" : "";
+    return this.#db
+      .prepare(
+        `SELECT id, sheet FROM (
+           SELECT t.id, t.sheet, t.rating, MAX(t.played_at, COALESCE((SELECT MAX(p.played_at) FROM track_plays p WHERE p.track_id = t.id), 0)) AS last
+           FROM tracks t WHERE t.genre = ? AND t.vibe = ?${style} AND t.profile IS ? AND t.rating >= ?
+         ) WHERE last < ? ORDER BY rating DESC, last ASC, id ASC LIMIT ?`,
+      )
+      .all(genre, vibe, ...(o.only ? [o.only.first, o.only.style] : []), o.profile, o.min, o.since, o.limit) as { id: number; sheet: string }[];
   }
   sheet(id: number): string | null {
     const row = this.#db.prepare("SELECT sheet FROM tracks WHERE id = ?").get(id) as { sheet: string } | undefined;
@@ -329,7 +354,9 @@ export class TracksRepo {
       .prepare(`SELECT sheet, bpm FROM tracks WHERE genre = ? AND vibe = ?${style} AND rating ${best ? ">=" : "<="} ? ORDER BY rating ${best ? "DESC" : "ASC"}, played_at DESC, id DESC LIMIT ?`)
       .all(genre, vibe, ...(o.only ? [o.only.first, o.only.style] : []), best ? o.min : o.max, o.limit) as { sheet: string; bpm: number }[];
   }
+  // Old tracks go with their replays; old replays of a kept track go too.
   deleteBefore(ms: number): number {
+    this.#db.prepare("DELETE FROM track_plays WHERE played_at < ?").run(ms);
     return this.#db.prepare("DELETE FROM tracks WHERE played_at < ?").run(ms).changes;
   }
 }

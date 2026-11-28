@@ -185,6 +185,28 @@
                 <option value="sonnet">Sonnet (mejor, unas 20 veces más caro por tema)</option>
               </select>
             </div>
+            <h3>Repertorio</h3>
+            <p class="muted">Vuelve a tocar un tema guardado y bien puntuado del mismo género y onda, sin gastar en Claude. Si no hay ninguno que sirva, compone como siempre.</p>
+            <div class="field">
+              <label for="admin-music-repertoire-mode">Cuándo usarlo</label>
+              <select id="admin-music-repertoire-mode" class="select">
+                <option value="off">Nunca</option>
+                <option value="unavailable">Solo cuando Claude no está (apagado, en el tope o fallando)</option>
+                <option value="share">También una parte de los bloques con Claude prendido</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-share">Bloques del repertorio con Claude prendido (%)</label>
+              <input id="admin-music-repertoire-share" class="input" type="number" min="0" max="100" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-min-rating">Puntaje mínimo (1 a 5)</label>
+              <input id="admin-music-repertoire-min-rating" class="input" type="number" min="1" max="5" step="1" inputmode="numeric">
+            </div>
+            <div class="field">
+              <label for="admin-music-repertoire-window">No repetir un tema antes de (horas)</label>
+              <input id="admin-music-repertoire-window" class="input" type="number" min="1" max="72" step="1" inputmode="numeric">
+            </div>
             <div class="btn-row">
               <button id="admin-music-save" class="btn sm primary" type="button">Guardar</button>
             </div>

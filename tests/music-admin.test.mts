@@ -67,7 +67,7 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     const music = { creativity: 0.8, repetition: 0.3, complexity: 0.9, model: "sonnet" };
     const saved = await p.post({ music });
     assert.equal(saved.status, 200, saved.body);
-    assert.deepEqual(JSON.parse(saved.body).settings.music, music);
+    assert.deepEqual(JSON.parse(saved.body).settings.music, { ...music, repertoire: MUSIC_DEFAULTS.repertoire });
 
     // As control.ts wires it: read on every call, so no restart is needed.
     const settings = () => musicFromSettings(p.controller.store.get().music);
@@ -89,6 +89,15 @@ test("C1: an admin's music settings are saved, audited with who, and the next co
     const audit = p.audits()[0];
     assert.equal(audit.actor, "dilo@example.com");
     assert.deepEqual(audit.details.changed.music, music);
+
+    // The repertoire (#333): a partial change saved through the same route, audited with its details, read live.
+    const rep = await p.post({ music: { repertoire: { mode: "unavailable", windowHours: 8 } } });
+    assert.equal(rep.status, 200, rep.body);
+    assert.deepEqual(settings().repertoire, { mode: "unavailable", share: 0, minRating: 4, windowHours: 8 });
+    assert.deepEqual(p.audits()[0].details.changed.music.repertoire, { mode: "unavailable", windowHours: 8 });
+    const bad = await p.post({ music: { repertoire: { mode: "always" } } });
+    assert.equal(bad.status, 400);
+    assert.match(JSON.parse(bad.body).error, /music\.repertoire\.mode/);
   } finally {
     p.close();
   }
@@ -172,4 +181,8 @@ test("development: the Laboratorio's music re-bases on a saved music change and 
   // A file with no music section loads as the defaults.
   const { ADMIN_MUSIC_DEFAULTS } = await import("../controller/music-settings.ts");
   assert.deepEqual(rebaseMusic(lab, saved, undefined), { ...lab, ...ADMIN_MUSIC_DEFAULTS });
+  // The repertoire is an object: compared by value, a copy changes nothing and a new mode re-bases (#333).
+  const withRep = { ...saved, repertoire: { mode: "off" as const, share: 0, minRating: 4, windowHours: 6 } };
+  assert.deepEqual(rebaseMusic(lab, withRep, { ...withRep, repertoire: { ...withRep.repertoire } }), lab);
+  assert.equal(rebaseMusic(lab, withRep, { ...withRep, repertoire: { ...withRep.repertoire, mode: "unavailable" } }).repertoire.mode, "unavailable");
 });

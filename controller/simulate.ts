@@ -83,7 +83,7 @@ settings.on("change", (next) => {
   musicSettings = rebaseMusic(musicSettings, savedMusic, next.music);
   savedMusic = next.music;
 });
-const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
+const composer = claudeComposer(ROOT, () => musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style), {}, (q) => storage.repertoire(q)); // learns from the Sala de escucha's ratings, and replays its best (#333)
 const COMPOSITIONS = 10;
 type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number; title: string; genre: string; vibe: string; summary: unknown; started?: boolean; startedAt?: number; note?: string };
 const compositions: CompositionLine[] = [];
