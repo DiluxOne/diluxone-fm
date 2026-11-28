@@ -2,6 +2,11 @@
 // against the fake az of tests/helpers/infra-stubs.mjs (webappAnswer), which keeps the app between runs.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { makeStubs } from "./helpers/infra-stubs.mjs";
 
 const TOKEN = "feedtoken0123456789abcdef0123456789abcdef0123456789abcdef01234567";
@@ -174,4 +179,90 @@ test("verify.sh fails on each thing the site lacks (C2)", (t) => {
     assert.equal(r.status, 1, `${name}: ${r.stdout}${r.stderr}`);
     assert.match(r.stdout, expected, name);
   }
+});
+
+// C4: .github/workflows/site.yml, the site's deploy. The autopilot cannot push a workflow, so a maintainer adds it from
+// the pull request's description; until then these checks are skipped. FM_SITE_WORKFLOW points them at another copy.
+const WORKFLOW = process.env.FM_SITE_WORKFLOW || fileURLToPath(new URL("../.github/workflows/site.yml", import.meta.url));
+const workflow = () => readFileSync(WORKFLOW, "utf8");
+const noWorkflow = existsSync(WORKFLOW) ? false : "the maintainer adds .github/workflows/site.yml (C4)";
+
+// A step's lines, from its `- ` line to the next step at the same indent.
+function step(text: string, marker: RegExp): string {
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => marker.test(l));
+  assert.ok(at >= 0, `a step matches ${marker}`);
+  let start = at;
+  while (start > 0 && !/^\s*- /.test(lines[start])) start--;
+  const indent = lines[start].search(/-/);
+  let end = start + 1;
+  while (end < lines.length && !(lines[end].trim() && lines[end].search(/\S/) <= indent)) end++;
+  return lines.slice(start, end).join("\n");
+}
+
+// The `run: |` block of a step, unindented.
+function runBlock(stepText: string): string {
+  const lines = stepText.split("\n");
+  const at = lines.findIndex((l) => /^\s*run: \|\s*$/.test(l));
+  assert.ok(at >= 0, "the step has a run block");
+  const body = lines.slice(at + 1);
+  const indent = body.find((l) => l.trim())!.search(/\S/);
+  return body.map((l) => l.slice(indent)).join("\n");
+}
+
+test("the site workflow deploys site/ on a push to main that changes it, with the publish profile (C4)", { skip: noWorkflow }, () => {
+  const w = workflow();
+  const on = w.match(/^on:\n((?:[ \t]+.*\n|\n)*)/m)?.[1] ?? "";
+  assert.match(on, /^\s{2}push:\s*$/m, "it runs on push");
+  assert.match(on, /branches:\s*\[\s*["']?main["']?\s*\]/, "only on main");
+  assert.match(on, /paths:\s*\[\s*["']site\/\*\*["']\s*\]/, "only when site/ changes");
+  assert.doesNotMatch(on, /pull_request/, "never on a pull request, which would reach the secrets");
+  assert.match(w, /^permissions:\n\s+contents: read\s*$/m, "the token only reads");
+  assert.match(w, /^concurrency:/m);
+  assert.match(w, /node-version: ["']?26["']?\s*$/m, "Node 26");
+  const deploy = step(w, /uses: azure\/webapps-deploy@/);
+  assert.match(deploy, /publish-profile: \$\{\{ secrets\.FM_SITE_PUBLISH_PROFILE \}\}/);
+  assert.match(deploy, /app-name: \$\{\{ vars\.FM_SITE_APP \}\}/);
+  assert.match(deploy, /package: site\s*$/m);
+  assert.ok(w.indexOf("node --test tests/site.test.mts") >= 0 && w.indexOf("node --test tests/site.test.mts") < w.indexOf(deploy), "the site's tests run before the deploy");
+  assert.ok(w.indexOf(step(w, /id: health/)) > w.indexOf(deploy), "the health check runs after the deploy");
+});
+
+test("the site workflow pins every action by its commit SHA (C4)", { skip: noWorkflow }, () => {
+  const uses = [...workflow().matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((m) => m[1]);
+  assert.ok(uses.length >= 3, "checkout, setup-node and the deploy");
+  for (const u of uses) assert.match(u, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${u} is pinned by SHA`);
+});
+
+test("the site workflow's health step passes on a 200 from /healthz and fails the job otherwise (C4)", { skip: noWorkflow }, (t) => {
+  const script = runBlock(step(workflow(), /id: health/));
+  assert.match(script, /https:\/\/\$FM_SITE_HOST\/healthz/);
+  const dir = mkdtempSync(join(tmpdir(), "site-health-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const curl = join(dir, "curl");
+  // The fake curl answers the codes in $CODES, one per call; it logs the URL it was asked.
+  writeFileSync(
+    curl,
+    '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in https://*) echo "$a" >> "$LOG";; esac; done\n' +
+      'n=$(wc -l < "$LOG"); code=$(echo "$CODES" | cut -d" " -f"$n"); [ -n "$code" ] || code=503; printf %s "$code"\n',
+  );
+  chmodSync(curl, 0o755);
+  const run = (codes: string) => {
+    const log = join(dir, `log-${codes.replace(/ /g, "-")}`);
+    writeFileSync(log, "");
+    const r = spawnSync("bash", ["-e", "-c", script], {
+      env: { PATH: `${dir}:${process.env.PATH}`, FM_SITE_HOST: HOST, HEALTH_WAIT: "0", CODES: codes, LOG: log },
+      encoding: "utf8",
+    });
+    return { status: r.status, calls: readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
+  };
+  const ok = run("200");
+  assert.equal(ok.status, 0);
+  assert.deepEqual(ok.calls, [`https://${HOST}/healthz`]);
+  const late = run("503 000 200");
+  assert.equal(late.status, 0, "it retries while the app starts");
+  assert.equal(late.calls.length, 3);
+  const down = run("503");
+  assert.notEqual(down.status, 0, "a health route that never answers 200 fails the job");
+  assert.ok(down.calls.length > 1 && down.calls.length <= 30, "a bounded number of tries");
 });
