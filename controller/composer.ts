@@ -190,7 +190,7 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
         if (!deps.repertoire || repertoire.mode === "off") return null;
         let rows: { id: number; sheet: unknown }[];
         try {
-          rows = deps.repertoire({ genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, profile: style ? options!.style! : null, minRating: repertoire.minRating, since: started - repertoire.windowHours * 3600_000, limit: REPERTOIRE_TRIED });
+          rows = deps.repertoire({ genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, profile: options?.style ?? null, minRating: repertoire.minRating, since: started - repertoire.windowHours * 3600_000, limit: REPERTOIRE_TRIED });
         } catch {
           return null; // the records failing never stops a track
         }
