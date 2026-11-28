@@ -126,3 +126,52 @@ test("create-site.sh stops on an az error that is not 'not found', creating noth
   assert.notEqual(r.status, 0);
   assert.deepEqual(changes(s.calls()), []);
 });
+
+// A live app as verify.sh finds it after create-site.sh and the DNS: bound, certified and answering.
+function live(t: test.TestContext) {
+  const s = stubs(t);
+  s.setState((st: any) => (st.dnsReady = true));
+  assert.equal(s.run("site/create-site.sh", [], { env: ENV }).status, 0);
+  s.setState((st: any) => {
+    st.sitePages = {
+      [`https://${HOST}/`]: { status: 200, body: "<h1>El sitio de DiluxOne FM está en camino</h1>" },
+      [`https://${HOST}/healthz`]: { status: 200, body: '{"ok":true}' },
+    };
+  });
+  s.reset();
+  return s;
+}
+
+test("verify.sh passes on the live app: HTTPS only, WebSockets, Node 26, always on, its certificate and pages (C2)", (t) => {
+  const s = live(t);
+  const r = s.run("site/verify.sh", [], { env: ENV });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  for (const what of ["HTTPS only", "WebSockets", "Node 26", "always on", "certificate", "placeholder", "healthz"]) {
+    assert.match(r.stdout, new RegExp(`^ok: .*${what}`, "mi"), what);
+  }
+  assert.doesNotMatch(r.stdout, /^FAIL/m);
+  assert.deepEqual(changes(s.calls()), [], "verify.sh only reads");
+});
+
+test("verify.sh fails on each thing the site lacks (C2)", (t) => {
+  const cases: [string, (st: any) => void, RegExp][] = [
+    ["HTTPS only", (st) => (st.webapps[APP].httpsOnly = false), /^FAIL: .*HTTPS only/m],
+    ["WebSockets", (st) => (st.webapps[APP].siteConfig.webSocketsEnabled = false), /^FAIL: .*WebSockets/m],
+    ["Node", (st) => (st.webapps[APP].siteConfig.linuxFxVersion = "NODE|22-lts"), /^FAIL: .*Node 26/m],
+    ["always on", (st) => (st.webapps[APP].siteConfig.alwaysOn = false), /^FAIL: .*always on/m],
+    ["no certificate", (st) => (st.webappCerts = []), /^FAIL: .*certificate/m],
+    ["expiring certificate", (st) => (st.webappCerts[0].expirationDate = new Date(Date.now() + 3 * 86400e3).toISOString()), /^FAIL: .*certificate/m],
+    ["not SNI", (st) => (st.webapps[APP].hostnames.find((h: any) => h.name === HOST).sslState = "Disabled"), /^FAIL: .*certificate/m],
+    ["page down", (st) => (st.sitePages[`https://${HOST}/`].status = 503), /^FAIL: .*placeholder/m],
+    ["not the placeholder", (st) => (st.sitePages[`https://${HOST}/`].body = "Hello"), /^FAIL: .*placeholder/m],
+    ["health down", (st) => (st.sitePages[`https://${HOST}/healthz`].status = 500), /^FAIL: .*healthz/m],
+    ["no DNS", (st) => (st.sitePages = { [`https://other.example/`]: { status: 200, body: "" } }), /^FAIL: .*placeholder/m],
+  ];
+  for (const [name, breakIt, expected] of cases) {
+    const s = live(t);
+    s.setState(breakIt);
+    const r = s.run("site/verify.sh", [], { env: ENV });
+    assert.equal(r.status, 1, `${name}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, expected, name);
+  }
+});
