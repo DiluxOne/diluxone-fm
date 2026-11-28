@@ -16,6 +16,7 @@ const sheets = require("../scene/sheet.js");
 const genres = require("../scene/genres.js");
 
 const HISTORY_KEPT = 4;
+const DRAWS_KEPT = 4; // the share draws remembered: the current block, the one prepared next, and a margin
 
 // `style`: the genre's style ("villera"), whose preset the sheet plays (scene/genres.js get); none is the genre's.
 export type MusicContext = { genre: string; style?: string; vibe: string; bpm: number };
@@ -127,7 +128,8 @@ export function trackBrief(input: ReturnType<typeof composerInput>): Record<stri
 export function createComposer(deps: { brain: ComposerBrain; settings: () => MusicSettings; now?: () => number; ratings?: Ratings; repertoire?: Repertoire; random?: () => number }): Composer {
   const now = deps.now || Date.now;
   const random = deps.random || Math.random;
-  let drawn: { block: number; share: boolean } | null = null;
+  // The share's draw per block number: the vote's close prepares the next block while the current one still composes.
+  const drawn = new Map<number, boolean>();
   const history: unknown[] = [];
   let calls: number[] = [];
   let seed = Math.floor(Math.random() * 1e6);
@@ -152,9 +154,12 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
 
   // Share mode: whether this block replays first, drawn once per block number (each call without one).
   function shared(percent: number, block: number | undefined): boolean {
-    if (block !== undefined && drawn?.block === block) return drawn.share;
+    if (block !== undefined && drawn.has(block)) return drawn.get(block)!;
     const share = random() * 100 < percent;
-    if (block !== undefined) drawn = { block, share };
+    if (block !== undefined) {
+      drawn.set(block, share);
+      for (const kept of drawn.keys()) if (drawn.size > DRAWS_KEPT) drawn.delete(kept); // the oldest first
+    }
     return share;
   }
 

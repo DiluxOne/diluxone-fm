@@ -525,6 +525,32 @@ test("share mode: the draw is made once per block, and a share block tries the r
   assert.equal((await always.compose(context, undefined, {})).source, "repertoire");
 });
 
+test("share mode: the next block's draw does not overwrite the current block's, so a block stays all repertoire or all new", async () => {
+  const track = stored(31);
+  // Block 7 draws in (repertoire), the vote's close prepares block 8 (out), then the rest of block 7 composes.
+  const draws = [0.1, 0.9, 0.9, 0.1];
+  let calls = 0;
+  const composer = createComposer({
+    brain: async (input: any) => (calls++, { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => repertoireOn("share", { share: 50 }),
+    repertoire: () => [track],
+    random: () => draws.shift()!,
+  } as any);
+  const sources: string[] = [];
+  for (const block of [7, 8, 7, 8, 7]) sources.push((await composer.compose(context, undefined, { claude: true, block })).source);
+  assert.deepEqual(sources, ["repertoire", "claude", "repertoire", "claude", "repertoire"]);
+  assert.equal(calls, 2);
+  assert.equal(draws.length, 2); // one draw per block number, however the calls interleave
+  // Only the last few blocks' draws are kept: an old block number draws again, a recent one does not.
+  let drawCount = 0;
+  const pruned = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("share", { share: 50 }), repertoire: () => [track], random: () => (drawCount++, 0.9) } as any);
+  for (const block of [1, 2, 3, 4, 5, 6]) await pruned.compose(context, undefined, { claude: true, block });
+  await pruned.compose(context, undefined, { claude: true, block: 6 });
+  assert.equal(drawCount, 6);
+  await pruned.compose(context, undefined, { claude: true, block: 1 });
+  assert.equal(drawCount, 7);
+});
+
 test("a profile block asks the repertoire for that profile, and a replayed title naming it is skipped", async () => {
   const { loadArtists } = await import("../controller/artists.ts");
   const artist = loadArtists().artists.find((a: any) => a.genre === "cumbia")!;
