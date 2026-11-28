@@ -452,3 +452,87 @@ test("C1: repertoire when Claude is unavailable, Claude off: a cumbia arriba rat
   assert.equal(queries[0].since, now - 6 * HOUR);
   assert.equal(queries[0].profile, null);
 });
+
+test("C2: the same with no such track: the procedural generator writes the sheet as today", async () => {
+  let calls = 0;
+  const queries: any[] = [];
+  const composer = createComposer({
+    brain: async (input: any) => (calls++, { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => repertoireOn("unavailable"),
+    repertoire: (q: any) => (queries.push(q), []),
+  } as any);
+  const r: any = await composer.compose(context, undefined, { claude: false });
+  assert.equal(queries.length, 1);
+  assert.equal(calls, 0);
+  assert.equal(r.source, "procedural");
+  assert.equal(r.repertoireOf, undefined);
+  assert.deepEqual(sheet.validate(r.sheet, context), r.sheet);
+  // The records failing, or only sheets that no longer validate, fall through the same way.
+  for (const repertoire of [() => { throw new Error("db gone"); }, () => [{ id: 3, sheet: { title: "x" } }]]) {
+    const c = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("unavailable"), repertoire } as any);
+    assert.equal((await c.compose(context, undefined, { claude: false })).source, "procedural");
+  }
+});
+
+test("repertoire after a failed Claude call, before the generator; a sheet that fails validate is skipped", async () => {
+  const track = stored(21);
+  const composer = createComposer({
+    brain: async () => ({ ok: false, error: "timeout", usageLimit: false, durationMs: 60000, usage }),
+    settings: () => repertoireOn("unavailable"),
+    repertoire: () => [{ id: 20, sheet: { title: "broken" } }, track],
+  } as any);
+  const r: any = await composer.compose(context);
+  assert.equal(r.source, "repertoire");
+  assert.equal(r.repertoireOf, 21);
+  assert.equal(r.error, "timeout");
+  assert.equal(r.durationMs, 60000);
+  assert.deepEqual(r.usage, usage);
+  // Unavailable mode with Claude on and working: Claude writes it, the repertoire is not asked.
+  let asked = 0;
+  const on = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("unavailable"), repertoire: () => (asked++, [track]) } as any);
+  assert.equal((await on.compose(context)).source, "claude");
+  assert.equal(asked, 0);
+  // Over the hourly cap, or the generator chosen as composer, counts as unavailable.
+  for (const s of [repertoireOn("unavailable", {}), { ...repertoireOn("unavailable"), composer: "procedural" }]) {
+    const c = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => ({ ...s, maxCompositionsPerHour: s.composer === "procedural" ? 20 : 0 }), repertoire: () => [track] } as any);
+    assert.equal((await c.compose(context)).source, "repertoire");
+  }
+});
+
+test("share mode: the draw is made once per block, and a share block tries the repertoire first even with Claude on", async () => {
+  const track = stored(30);
+  const draws = [0.1, 0.9];
+  let calls = 0;
+  const composer = createComposer({
+    brain: async (input: any) => (calls++, { ok: true, decision: good(input), durationMs: 5 }),
+    settings: () => repertoireOn("share", { share: 50 }),
+    repertoire: () => [track],
+    random: () => draws.shift()!,
+  } as any);
+  const a: any = await composer.compose(context, undefined, { claude: true, block: 7 });
+  const b: any = await composer.compose(context, undefined, { claude: true, block: 7 });
+  assert.deepEqual([a.source, b.source, calls], ["repertoire", "repertoire", 0]);
+  const c: any = await composer.compose(context, undefined, { claude: true, block: 8 });
+  assert.equal(c.source, "claude");
+  assert.equal(calls, 1);
+  // Share includes unavailable: with Claude off, the repertoire plays whatever the draw.
+  const d: any = await composer.compose(context, undefined, { claude: false, block: 8 });
+  assert.equal(d.source, "repertoire");
+  // 0 % never draws a block; 100 % always does.
+  const never = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("share", { share: 0 }), repertoire: () => [track], random: () => 0 } as any);
+  assert.equal((await never.compose(context, undefined, { block: 1 })).source, "claude");
+  const always = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("share", { share: 100 }), repertoire: () => [track], random: () => 0.999 } as any);
+  assert.equal((await always.compose(context, undefined, {})).source, "repertoire");
+});
+
+test("a profile block asks the repertoire for that profile, and a replayed title naming it is skipped", async () => {
+  const { loadArtists } = await import("../controller/artists.ts");
+  const artist = loadArtists().artists.find((a: any) => a.genre === "cumbia")!;
+  const p = profiles.find((x: any) => x.id === artist.id);
+  const queries: any[] = [];
+  const named = { id: 40, sheet: { ...stored(40).sheet, title: `Noche de ${p.name}` } };
+  const composer = createComposer({ brain: async (input: any) => ({ ok: true, decision: good(input), durationMs: 5 }), settings: () => repertoireOn("unavailable"), repertoire: (q: any) => (queries.push(q), [named]) } as any);
+  const r: any = await composer.compose(context, undefined, { claude: false, style: artist.id });
+  assert.equal(queries[0].profile, artist.id);
+  assert.equal(r.source, "procedural");
+});

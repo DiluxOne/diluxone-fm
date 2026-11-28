@@ -209,20 +209,28 @@ export function createComposer(deps: { brain: ComposerBrain; settings: () => Mus
         remember(sheet);
         return { sheet, source: "procedural", durationMs: 0, brief, ...(capped && settings.composer === "claude" ? { error: "hourly cap" } : {}) };
       }
+      // Share mode: a share of the blocks replays first even with Claude on.
+      if (repertoire.mode === "share" && shared(repertoire.share, options?.block)) {
+        const again = replay();
+        if (again) return again;
+      }
       calls.push(started);
       const result = await deps.brain(input, settings);
       if (result.ok) {
-        const sheet = sheets.validate(result.decision, { genre: context.genre, ...(context.style && { style: context.style }), vibe: context.vibe, creativity: settings.creativity, bpm: context.bpm, ...(kept && { artist: kept }) });
-        // A title with any word of the style's artist (a one-word song title too) is never played.
-        if (sheet && !(style && options?.style && namesProfile(options.style, sheet.title))) {
+        const sheet = valid(result.decision);
+        if (sheet) {
           remember(sheet);
           return { sheet, source: "claude", durationMs: result.durationMs, brief, model: result.usage?.model || settings.model, ...(result.usage ? { usage: result.usage } : {}) };
         }
       }
+      // Claude failed: the repertoire, then the generator. The failed call stays in the composition (its costs).
+      const error = result.ok ? "invalid sheet from the composer" : result.error;
+      const failed = { durationMs: result.durationMs, brief, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
+      const again = replay();
+      if (again) return { ...again, ...failed };
       const sheet = procedural(context, settings, kept, learned);
       remember(sheet);
-      const error = result.ok ? "invalid sheet from the composer" : result.error;
-      return { sheet, source: "procedural", durationMs: result.durationMs, brief, error, ...(result.usage ? { usage: result.usage } : {}), ...(!result.ok && result.usageLimit ? { usageLimit: true } : {}) };
+      return { sheet, source: "procedural", ...failed };
     },
   };
 }
