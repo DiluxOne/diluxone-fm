@@ -703,6 +703,8 @@ Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo ba
 
 The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
 
+The public site for technical viewers, `https://radio.pablodiloreto.com` (`site/`), runs on the maintainer's existing Azure App Service plan, set up by `infra/site/` and deployed by `.github/workflows/site.yml` (`infra/README.md`, "Sitio público (Azure App Service)"). It only receives the radio's pushes on `POST /ingest`, authenticated with `FM_PUBLIC_FEED_TOKEN` and rate- and size-limited, never connects to the radio and exposes nothing of the control center.
+
 Going on air is the runbook in `infra/README.md` ("Going live on YouTube"): the live event on the channel (not made for kids, a persistent stream key, auto-start on and auto-stop off, the AI disclosure and the CC BY attribution in the description), the YouTube secrets in `secrets.env`, starting the services and the checks of the 4-hour test.
 
 ## 9. Delivery plan and acceptance criteria
