@@ -112,6 +112,9 @@ for (const [when, now, previousMonth] of CLOCKS)
   test(`rangePicker on ${when}: each preset fills the inputs and reports the range; typing a range is the custom one (C1)`, () =>
     checkRangePicker(now, previousMonth));
 
+test("rangePicker on the real clock: each preset fills the inputs and reports the range; typing a range is the custom one (C2)", () =>
+  checkRangePicker());
+
 test("results: the filter count reads in Rioplatense Spanish, with the singular and es-AR numbers", () => {
   const { ui, document } = page();
   const line = document.createElement("p");
