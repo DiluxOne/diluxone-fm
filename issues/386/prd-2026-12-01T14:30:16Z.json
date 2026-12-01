@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 386,
+  "prd_sha256": "b64aa65df575c7f17c50033c5c4c44992824d773c3d70a919f2e60eaf437daf0",
+  "prd": "### Problem\n\nSince 2026-12-01 the unit test `rangePicker: each preset fills the inputs and reports the range; typing a range is the custom one` (`tests/simulator-ui.test.js:56`) fails on every run, so every pull request's `test` job is red (seen on #385, run twice). The test depends on today's date: after clicking \"Mes anterior\" the range is the previous month (now 2026-11-01..2026-11-30), and then it types the end `2026-10-20` before the start. With a start of 2026-11-01 already in the input, the end is before the start, the picker swaps them, and typing the start `2026-10-25` then yields `{ from: \"2026-10-25\", to: \"2026-11-01\" }` instead of the expected `{ from: \"2026-10-20\", to: \"2026-10-25\" }`. While the previous month started before 2026-10-20 (October and November runs) it passed.\n\n### Scope\n\n- Make the test independent of the date it runs on: fix \"today\" (an injectable clock or a fixed date in the test) or clear the inputs before typing the custom range, whichever matches how `ui.rangePicker` is meant to behave.\n- If the swap on a half-typed range is itself wrong behaviour for an admin typing a custom range, fix it in the picker and cover it with a test.\n\n### Out of scope\n\n- Other tests and other pickers.\n\n### Acceptance criteria\n\n- C1: Given the test run with \"today\" fixed to a date in December, in January and on the last day of a month, when the rangePicker test runs, then it passes on each.\n- C2: Given main after the fix, when `npm test` runs on any date, then the rangePicker test passes and #385's `test` job is green.\n\n### Criticality\n\nCritical",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-01T14:30:16Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
