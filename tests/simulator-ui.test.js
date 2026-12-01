@@ -53,8 +53,10 @@ test("dates: Argentina days, ranges and the 'until' label", () => {
   assert.equal(late.ui.untilLabel(late.window.Date.now() + 60_000), "hasta el miércoles a las 00:00");
 });
 
-test("rangePicker: each preset fills the inputs and reports the range; typing a range is the custom one", () => {
-  const { ui, document, click, type } = page();
+// The rangePicker test runs on fixed clocks (mid-December, mid-January and a month's last day, at 12:00 in
+// Argentina so the day is unambiguous) and on the real one, so it passes whatever day it runs.
+function checkRangePicker(now, previousMonth) {
+  const { ui, document, click, type } = page({ now });
   const presets = document.createElement("div");
   const from = document.createElement("input");
   const to = document.createElement("input");
@@ -77,9 +79,15 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
   const prev = seen.at(-1);
   assert.equal(prev.from.slice(8), "01");
   assert.equal(ui.addDays(prev.to, 1).slice(8), "01");
+  if (previousMonth) loose(prev, previousMonth);
 
   const badge = presets.querySelector(".badge");
   assert.equal(badge.hidden, true);
+  // A custom range is typed from empty inputs: a cleared date does not fire, so the preset's dates never mix in.
+  const before = seen.length;
+  type(from, "", "change");
+  type(to, "", "change");
+  assert.equal(seen.length, before, "clearing the dates does not fire");
   type(to, "2026-10-20", "change");
   type(from, "2026-10-25", "change"); // after the end: swapped
   loose(picker.get(), { from: "2026-10-20", to: "2026-10-25" });
@@ -91,7 +99,18 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
   assert.equal(seen.length, count, "an empty date does not fire");
   picker.select("today");
   assert.equal(badge.hidden, true);
-});
+}
+
+const at = (y, m, d) => Date.UTC(y, m - 1, d, 15, 0); // 15:00 UTC is 12:00 in Argentina
+const CLOCKS = [
+  ["mid-December", at(2026, 12, 15), { from: "2026-11-01", to: "2026-11-30" }],
+  ["mid-January", at(2027, 1, 15), { from: "2026-12-01", to: "2026-12-31" }],
+  ["a month's last day (November 30)", at(2026, 11, 30), { from: "2026-10-01", to: "2026-10-31" }],
+  ["a month's last day (December 31)", at(2026, 12, 31), { from: "2026-11-01", to: "2026-11-30" }],
+];
+for (const [when, now, previousMonth] of CLOCKS)
+  test(`rangePicker on ${when}: each preset fills the inputs and reports the range; typing a range is the custom one (C1)`, () =>
+    checkRangePicker(now, previousMonth));
 
 test("results: the filter count reads in Rioplatense Spanish, with the singular and es-AR numbers", () => {
   const { ui, document } = page();
