@@ -294,7 +294,12 @@ test("C2: Estelita asleep by the pier's first piles: walkers and leashed dogs wa
 // viewers' visits). On air the watchdog fired 25-46 times an hour: a friend's game that never ended (its ball on
 // the dune's slope that no mouth and no hand could get to) kept the owner standing in the walkers' lane, and a
 // walker held by them stood a minute, its give-up time starting over at every small step either took.
-const { liveDay } = require("./helpers/live-day.js");
+// Looked up, not required at the top: without the live driver the C1 test fails on its assert, not the whole file.
+const LIVE_DAY = require("node:path").join(__dirname, "helpers", "live-day.js");
+function liveDriver() {
+  assert.ok(require("node:fs").existsSync(LIVE_DAY), "the live driver (tests/helpers/live-day.js) drives the beach as main.js does");
+  return require(LIVE_DAY).liveDay;
+}
 
 // How long each friend's visit lasted (s), the one still on at the end so far.
 function friendVisits(out, spans) {
@@ -305,6 +310,7 @@ test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into ni
   for (const seed of [3, 7, 9]) {
     const spans = [];
     spans.open = null;
+    const liveDay = liveDriver();
     const out = liveDay({
       seed,
       hours: 6,
