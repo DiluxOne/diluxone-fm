@@ -286,7 +286,7 @@ function stub(name, args) {
         return 1;
       }
       const owner = s.owners[path.resolve(file)] || `${os.userInfo().username}:${os.userInfo().username}`;
-      const answer = format.replace("%a", (st.mode & 0o7777).toString(8)).replace("%U:%G", owner);
+      const answer = format.replace("%a", (st.mode & 0o7777).toString(8)).replace("%U:%G", owner).replace("%Y", String(Math.floor(st.mtimeMs / 1000)));
       fs.appendFileSync(path.join(dir, "stat.log"), `${path.resolve(file)} ${answer}\n`);
       out(answer);
       return 0;
