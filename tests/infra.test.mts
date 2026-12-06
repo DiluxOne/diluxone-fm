@@ -889,3 +889,23 @@ test("verify.sh tailscale wants the serve mappings to the control center, the sc
   s.run("verify.sh", ["ports", "secrets"]);
   assert.ok(!s.calls().some((c) => c.startsWith("tailscale")));
 });
+
+// #392: Monitor shows the frame fm-stream's ffmpeg writes; verify.sh onair-frame wants it present and younger than 10 s.
+test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or older than 10 s, and never in the default run (#392)", (t) => {
+  const s = box(t);
+  const file = path.join(s.root, "run/diluxone-onair/frame.jpg");
+  const missing = s.run("verify.sh", ["onair-frame"]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stdout, /^FAIL: onair-frame: there is no on-air frame/m);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "jpeg");
+  const fresh = s.run("verify.sh", ["onair-frame"]);
+  assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+  assert.match(fresh.stdout, /^ok: onair-frame: the on-air frame is [0-9]+ s old$/m);
+  const old = Date.now() / 1000 - 40;
+  fs.utimesSync(file, old, old);
+  const stale = s.run("verify.sh", ["onair-frame"]);
+  assert.equal(stale.status, 1);
+  assert.match(stale.stdout, /^FAIL: onair-frame: the on-air frame is 4[0-9] s old \(more than 10 s\)/m);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music\)/);
+});

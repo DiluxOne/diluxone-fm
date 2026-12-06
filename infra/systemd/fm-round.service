@@ -20,6 +20,8 @@ Environment=FM_BRAIN_ENGINE=api
 # through the same PulseAudio socket, and restarts the browser and the stream when it stays silent.
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 Environment=FM_ONAIR_DEVICE=fm.monitor
+# Monitor's on-air picture (#392): the frame fm-stream writes of what it encodes (fm-stream.service).
+Environment=FM_ONAIR_FRAME=/run/diluxone-onair/frame.jpg
 ExecStart=/usr/bin/node controller/control.ts
 Restart=always
 RestartSec=5
