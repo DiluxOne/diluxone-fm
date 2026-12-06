@@ -54,7 +54,8 @@ test("dates: Argentina days, ranges and the 'until' label", () => {
 });
 
 test("rangePicker: each preset fills the inputs and reports the range; typing a range is the custom one", () => {
-  const { ui, document, click, type } = page({ now: Date.UTC(2026, 10, 15, 15, 0) });
+  // A fixed day: "Mes anterior" (October) must not leave inputs that change the typed range's swap.
+  const { ui, document, click, type } = page({ now: Date.UTC(2026, 10, 15, 15) });
   const presets = document.createElement("div");
   const from = document.createElement("input");
   const to = document.createElement("input");
@@ -80,6 +81,8 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
 
   const badge = presets.querySelector(".badge");
   assert.equal(badge.hidden, true);
+  // A start before every date below, whatever month "Mes anterior" picked on the day the test runs.
+  from.value = "2000-01-01";
   type(to, "2026-10-20", "change");
   type(from, "2026-10-25", "change"); // after the end: swapped
   loose(picker.get(), { from: "2026-10-20", to: "2026-10-25" });
