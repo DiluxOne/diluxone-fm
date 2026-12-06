@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 392,
+  "prd_sha256": "279ade59ab27b843632499b7c4a8d7a3af86e83f853f6d1b07b9768ef208c1f8",
+  "prd": "### Problem\n\nAdministraci\u00f3n > Transmisi\u00f3n > Monitor does not show what is on air. It frames the scene from `FM_SCENE_PUBLIC_ORIGIN`, which starts a second, independent copy of the scene in the admin's browser: it shares the controller's state over the socket (music, weather, votes), but everything the scene decides by itself (Estelita's naps and play, walkers, friends' dogs, the ball) runs its own simulation. On 2026-12-06 the maintainer saw Estelita asleep on YouTube while Monitor showed her awake, and concluded the radio was broken. A monitor that can disagree with the stream is worse than none: it cannot be used to check what viewers see.\n\n### Scope\n\n- Monitor shows the on-air picture itself: frames of the real output (the display fm-stream grabs, or the kiosk's page), refreshed every few seconds, tailnet or Access only behind the admin guard like the rest of the control center, never exposing the stream key or any secret.\n- Optionally the live scene copy stays as a second, clearly labelled view (\"Vista local, no es lo que sale al aire\"), or it is removed.\n- The page says when the picture is stale (older than a few seconds) or the stream is down.\n\n### Out of scope\n\n- Audio in Monitor.\n- Changing the stream's output settings.\n\n### Acceptance criteria\n\n- C1: Given the stream running, when an admin opens Monitor, then the picture shown is a frame of the on-air output no older than 10 s, and Estelita's state in it matches the stream's.\n- C2: Given the output has not produced a new frame for 30 s, when Monitor is open, then it shows a visible \"sin se\u00f1al\" state instead of the old frame as live.\n- C3: Given a request for the monitor frame without a valid admin identity, when it arrives, then the guard refuses it like any control-center route.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-06T07:38:00Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
