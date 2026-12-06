@@ -2,7 +2,7 @@
 // (schema/public-feed.schema.json, site/public-feed.schema.json): the kinds and every line scene/activity.js can
 // tell, as the enums of $defs.beachKind and $defs.beachText, so the feed and the site refuse any other text (a name,
 // a viewer's words). Run it after changing a template in scene/activity.js or a genre (node scripts/build-genres.js
-// changes the track lines); tests/beach-log.test.js fails while the schema is out of date.
+// changes the track lines); tests/beach-log.test.mts fails while the schema is out of date.
 // Usage: node scripts/build-beach-log.js [--check]   (--check fails if a file is out of date)
 const fs = require("node:fs");
 const path = require("node:path");

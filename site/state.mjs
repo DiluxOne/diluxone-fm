@@ -1,8 +1,9 @@
 // What the site shows, reduced from the radio's feed (#331): the live vote, the last 10 passes, the block and its
 // track, the attacks blocked in the last 24 hours, the spend against the caps, Claude's status, the weather, today's
 // totals, the last 7 days and the beach log (#332: its last BEACH_KEPT lines, oldest first; the page groups them).
-// Every message has already passed public-feed.schema.json; this only keeps the latest of each and the windows. `save()` writes it to a small JSON file (the app's data dir) so a restart shows the last
-// state; `load()` reads it back, and a file that is missing or broken is an empty start.
+// Every message has already passed public-feed.schema.json; this only keeps the latest of each and the windows.
+// `save()` writes it to a small JSON file (the app's data dir) so a restart shows the last state;
+// `load()` reads it back, and a file that is missing or broken is an empty start.
 import fs from "node:fs";
 import path from "node:path";
 
