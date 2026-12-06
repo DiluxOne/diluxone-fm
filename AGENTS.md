@@ -177,7 +177,6 @@ DiluxOne FM is a 24/7 YouTube live stream of a Mar de Ajó beach scene drawn wit
 - The emergency door opens only with `FM_ALLOW_LOCAL_UNTIL` (an ISO time at most 4 hours ahead; never the old `FM_ALLOW_LOCAL=1`), closes by itself at that time, records a `high` `local_door_open` event at start and shows on Inicio. In development the guard answers only to `Host` `127.0.0.1:<port>` or `localhost:<port>` (421 otherwise), and the scene's WebSocket refuses a browser `Origin` that is not the scene's or the control center's own.
 - Secrets only in `/etc/diluxone/secrets.env` (mode 600). Never in the repo or in logs.
 - The `diluxone` service user has no sudo.
-- The public site (`site/`, `https://radio.pablodiloreto.com` on Azure App Service, `infra/README.md` "Sitio público") only receives: the radio pushes to its `POST /ingest` with `FM_PUBLIC_FEED_TOKEN` (at least 32 characters, compared in constant time; none configured refuses every push), rate- and size-limited. The site never opens a connection to the radio and exposes nothing of the control center; the token lives only in the app's settings and `/etc/diluxone/secrets.env`.
 
 ## Way of working
 
