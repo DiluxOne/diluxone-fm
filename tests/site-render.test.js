@@ -170,3 +170,13 @@ test("the page has the AI disclosure, the YouTube slot, every panel and the how-
   assert.match(p.text("how"), /no se llama a nadie y no cuesta nada/);
   assert.doesNotMatch(html, /<script>|\son[a-z]+=/i, "no inline script or handler");
 });
+
+test("the beach log paints each line with its time in Argentina, newest first, as text (#332)", () => {
+  const p = open();
+  assert.match(p.text("beach"), /Todavía no pasó nada en la playa/);
+  const [ws] = p.sockets;
+  ws.emit(msg("snapshot", { beach: [{ at: AT, kind: "fisherman", text: "Llega un pescador al muelle" }] }));
+  ws.emit(msg("beach", { kind: "bark", text: "Estelita ladró" }, AT + 60_000));
+  const items = [...p.document.querySelectorAll("#beach-body li")].map((li) => li.textContent);
+  assert.deepEqual(items, ["12:31 Estelita ladró", "12:30 Llega un pescador al muelle"]);
+});

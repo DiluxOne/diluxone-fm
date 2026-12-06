@@ -9,7 +9,7 @@ import { sceneOrigins } from "../controller/scene-env.ts";
 import { startSceneSocket } from "../controller/ws.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(4);
+const PORTS = await freePorts(6);
 
 const SCENE = ["http://127.0.0.1:8180", "http://localhost:8180"];
 const CONTROL = ["http://127.0.0.1:8182", "http://localhost:8182"];
@@ -98,3 +98,41 @@ test("C2: with the public origins set, the public scene's page gets in and any o
     socket.close();
   }
 });
+
+// The beach log (#332): in production the socket's beach-log lines go to the public feed, its other reports do not,
+// and a line that is not a template never leaves.
+for (const mode of ["production", "development"] as const) {
+  test(`${mode}: a beach-log line from the scene goes to the public feed as {kind, text}; a non-template line does not`, async () => {
+    const port = mode === "production" ? PORTS[4] : PORTS[5];
+    const bodies: string[] = [];
+    // A clock whose timers never fire alone: the test runs the feed's flush (its 2 s timer) by hand.
+    const timers = new Map<number, { fn: () => void; ms: number }>();
+    let id = 0;
+    const clock = { now: () => Date.now(), setTimeout: (fn: () => void, ms: number) => (timers.set(++id, { fn, ms }), id), clearTimeout: (h: unknown) => timers.delete(h as number) };
+    const flush = () => [...timers.entries()].filter(([, t]) => t.ms === 2_000).forEach(([k, t]) => (timers.delete(k), t.fn()));
+    const chat = new SimulatedChat();
+    const controller = await startController({
+      chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, mode, clock: clock as any,
+      publicFeed: { url: "https://radio.example/ingest", token: "t".repeat(40), fetch: async (_u: string, init: any) => (bodies.push(init.body), { status: 202 }) },
+    });
+    const activity: unknown[] = [];
+    controller.on("activity", (a) => activity.push(a));
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      await new Promise((r) => ws.on("open", r));
+      ws.send(JSON.stringify({ type: "beach_log", kind: "person", text: "Pasa alguien con el mate →" }));
+      ws.send(JSON.stringify({ type: "beach_log", kind: "person", text: "Juan pasa con el mate" }));
+      ws.send(JSON.stringify({ type: "activity", kind: "fisherman", text: "Llega un pescador al muelle" }));
+      await new Promise((r) => setTimeout(r, 100));
+      flush();
+      await new Promise((r) => setTimeout(r, 50));
+      ws.terminate();
+      const beach = bodies.flatMap((b) => JSON.parse(b).messages).filter((m: any) => m.type === "beach");
+      assert.deepEqual(beach.map((m: any) => m.data), [{ kind: "person", text: "Pasa alguien con el mate →" }]);
+      assert.equal(controller.publicFeed()!.dropped.invalid, 0, "the bad line never reached the feed");
+      assert.equal(activity.length, mode === "development" ? 1 : 0, "activity reports stay development only");
+    } finally {
+      controller.close();
+    }
+  });
+}

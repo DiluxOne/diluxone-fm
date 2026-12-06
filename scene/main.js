@@ -329,6 +329,10 @@
   }
   // Sent in dev mode only (scene/activity.js `report`).
   FM.activity.on((e) => sendToController(FM.activity.report(e)));
+  // The beach log (#332), in every mode: template lines only, rate-limited, sent from a timer off the frame loop.
+  let reportBeach = () => {};
+  const beachLog = FM.activity.createBeachLog({ send: (line) => reportBeach({ type: "beach_log", kind: line.kind, text: line.text }) });
+  FM.activity.on((e) => beachLog.push(e));
 
   // A new stream from the dev center: real clock, empty beach, no greetings or round line, and the
   // autopilot's choice for this hour. The controller sends the fresh status, track and countdown after it.
@@ -553,6 +557,7 @@
   runAutopilot();
   const link = FM.wsClient.connect(params.get("ws") || "ws://127.0.0.1:8081", onMessage, onConnection, { dev: () => devMode });
   sendToController = (message) => devMode && link.send(message);
+  reportBeach = (message) => link.report(message);
   setInterval(reportControl, 2000); // rounds, the autopilot and her own pose change things meanwhile (dev only)
   requestAnimationFrame(frame);
 })(typeof self !== "undefined" ? self : this);

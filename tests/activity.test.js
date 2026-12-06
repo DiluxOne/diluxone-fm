@@ -52,3 +52,94 @@ test("the feed says when a composed track starts, or why it was dropped", () => 
     "Tema 4 «Neón» descartado: es electrónica de noche y suena reggae de noche",
   );
 });
+
+// ---- the beach log (#332) ------------------------------------------------------------------------------------
+
+// A clock and timers the test drives: later(fn, ms) runs when `advance` passes its time.
+function fakeTimers() {
+  const t = { now: 0, timers: [] };
+  t.later = (fn, ms) => t.timers.push({ at: t.now + ms, fn });
+  t.advance = (ms) => {
+    const end = t.now + ms;
+    for (;;) {
+      t.timers.sort((a, b) => a.at - b.at);
+      const due = t.timers[0];
+      if (!due || due.at > end) break;
+      t.timers.shift();
+      t.now = Math.max(t.now, due.at);
+      due.fn();
+    }
+    t.now = end;
+  };
+  return t;
+}
+
+test("beach log: the beach's kinds are told from their templates; the dev-only kinds are not told", () => {
+  const b = activity.beachLine;
+  assert.equal(b({ kind: "person", style: "mate", dir: 1, greets: false }), "Pasa alguien con el mate →");
+  assert.equal(b({ kind: "dog", breed: "lab", dir: -1, leashed: true }), "← Pasa un perro con correa (labrador)");
+  assert.equal(b({ kind: "birds", species: "gulls" }), "Aterrizan gaviotas");
+  assert.equal(b({ kind: "fisherman" }), "Llega un pescador al muelle");
+  assert.equal(b({ kind: "wake", action: "sniff", asleep: false }), "Estelita se levanta y olfatea");
+  // A track: the genre and the vibe from the catalog, never its title.
+  assert.equal(b({ kind: "track_started", track: 4, title: "Mar de Juan", genre: "bossa", vibe: "chill" }), "Empezó un tema nuevo (bossa tranqui)");
+  assert.equal(b({ kind: "track_started", title: "x", genre: "polka", vibe: "chill" }), "");
+  // A field the templates do not know never reaches the line.
+  assert.equal(b({ kind: "estelita_action", action: "Juan dice hola" }), "");
+  assert.equal(b({ kind: "dog", breed: "Firulais de Juan", dir: 1 }), "Pasa un perro suelto (perro) →");
+  for (const kind of ["watchdog", "music", "estelita_state", "clock", "track_skipped", "track_bridge", "friend", "stuck", "clear", undefined]) {
+    assert.equal(b({ kind, name: "Ana", text: "hola" }), "", String(kind));
+  }
+  assert.equal(b(null), "");
+});
+
+test("beach log: every line it can say is in its kind's list, and only those pass", () => {
+  for (const [kind, lines] of Object.entries(activity.BEACH_LINES)) {
+    assert.ok(lines.length > 0, kind);
+    for (const line of lines) assert.ok(activity.isBeachLine(kind, line), line);
+  }
+  assert.ok(activity.isBeachLine("person", "Pasa alguien con el mate →"));
+  assert.equal(activity.isBeachLine("person", "Aterrizan gaviotas"), false);
+  assert.equal(activity.isBeachLine("person", "Juan pasa caminando"), false);
+  assert.equal(activity.isBeachLine("watchdog", "Sin música por 2 s"), false);
+  assert.equal(activity.isBeachLine("toString", "x"), false);
+  assert.equal(activity.isBeachLine(undefined, "x"), false);
+});
+
+test("beach log: lines go out from a timer, at most one a second, and a burst never builds a long wait", () => {
+  const t = fakeTimers();
+  const sent = [];
+  const log = activity.createBeachLog({ send: (l) => sent.push({ ...l, at: t.now }), now: () => t.now, later: t.later });
+  log.push({ kind: "fisherman" });
+  assert.deepEqual(sent, [], "nothing is sent inside the frame that queued it");
+  t.advance(0);
+  assert.deepEqual(sent, [{ kind: "fisherman", text: "Llega un pescador al muelle", at: 0 }]);
+  log.push({ kind: "bark" });
+  log.push({ kind: "birds", species: "gulls" });
+  log.push({ kind: "watchdog" }); // not the beach's: never queued
+  t.advance(5000);
+  assert.deepEqual(sent.map((l) => [l.kind, l.at]), [["fisherman", 0], ["bark", 1000], ["birds", 2000]]);
+  // A burst: BEACH_BACKLOG wait, the rest are not queued behind them.
+  for (let i = 0; i < 8; i++) log.push({ kind: "person", style: "walk", dir: 1 });
+  t.advance(20_000);
+  assert.equal(sent.filter((l) => l.kind === "person").length, activity.BEACH_BACKLOG);
+  const gaps = sent.slice(1).map((l, i) => l.at - sent[i].at);
+  assert.ok(gaps.every((g) => g >= activity.BEACH_GAP_MS), String(gaps));
+});
+
+test("beach log: a send that throws never stops the log", () => {
+  const t = fakeTimers();
+  let calls = 0;
+  const log = activity.createBeachLog({
+    send: () => {
+      calls++;
+      throw new Error("socket gone");
+    },
+    now: () => t.now,
+    later: t.later,
+  });
+  log.push({ kind: "fisherman" });
+  log.push({ kind: "bark" });
+  assert.doesNotThrow(() => t.advance(3000));
+  assert.equal(calls, 2);
+});

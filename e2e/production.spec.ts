@@ -5,14 +5,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { FAKE_SECRETS, REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
+import { startPublicSite, type PublicSite } from "./public-site";
 
 let stack: Stack;
 let scene: Page;
+let site: PublicSite;
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
-  stack = await startStack("production");
+  // The public site the controller pushes its feed to (#331), over https as in production.
+  site = await startPublicSite();
+  stack = await startStack("production", {}, undefined, () => site.env);
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
@@ -21,6 +25,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   await scene?.close();
   await stack?.stop();
+  await site?.close();
 });
 
 test.afterEach(async ({}, testInfo) => {
@@ -415,11 +420,23 @@ test("home target: Monitor frames the scene with its public wss:// socket and it
   }
 });
 
+// The beach log (#332): a person entering the beach is told on the public site within 5 s, through the scene's socket,
+// the controller and the public feed, in production.
+test("a person enters the beach: the beach-log line reaches the public site within 5 s (C1)", async () => {
+  const before = (site.shown().beach || []).length;
+  const sent = Date.now();
+  await scene.evaluate(() => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
+  await expect
+    .poll(() => (site.shown().beach || []).slice(before).find((l: { text: string }) => l.text === "Pasa alguien con el mate →"), { timeout: 5_000, intervals: [100] })
+    .toMatchObject({ kind: "person", text: "Pasa alguien con el mate →" });
+  expect(Date.now() - sent).toBeLessThanOrEqual(5_000);
+});
+
 // Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.
 test("the stack's log never carries the API key or the YouTube secrets (C5)", async () => {
   const log = stack.logs.join("\n");
   expect(log.length).toBeGreaterThan(0);
-  const secrets = { ...FAKE_SECRETS, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
+  const secrets = { ...FAKE_SECRETS, FM_PUBLIC_FEED_TOKEN: site.token, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
   for (const [name, value] of Object.entries(secrets)) {
     if (value) expect(log.includes(value), `${name} in the log`).toBe(false);
   }

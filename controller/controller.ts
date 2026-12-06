@@ -266,9 +266,13 @@ export async function startController(options: ControllerOptions): Promise<Contr
       send({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       send(runner.vote(block));
     },
-    // The music's state, in both modes (the watchdog); the rest is development only: what happens on the beach
-    // ("activity") and who controls what ("scene").
+    // The music's state and the beach log (#332, to the public site), in both modes; the rest is development only:
+    // what happens on the beach ("activity") and who controls what ("scene").
     (report) => {
+      if (report.type === "beach_log") {
+        feed?.beach(report);
+        return;
+      }
       if (report.type === "music_state") {
         logStuck(report);
         musicHealth.report(report);

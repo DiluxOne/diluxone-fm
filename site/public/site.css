@@ -37,3 +37,6 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid rgba(255, 255, 255, .08); overflow-wrap: anywhere; }
 th { color: var(--soft); font-weight: 600; }
 footer { color: var(--soft); font-size: .85rem; }
+.beach-log { max-height: 24rem; overflow-y: auto; }
+.beach-log li { padding: .15rem 0; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.beach-log time { font-variant-numeric: tabular-nums; color: var(--accent); }
