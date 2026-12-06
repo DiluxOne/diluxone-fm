@@ -75,31 +75,62 @@
   const SHELLS = Array.from({ length: 70 }, () => [rnd() * W, SHORE + 40 + rnd() * (H - SHORE - 40), 1 + rnd() * 2.2, rnd()]);
   const GRASS = Array.from({ length: 34 }, (_, i) => [12 + i * 9.5 + rnd() * 6, 0.6 + rnd() * 0.5, rnd() * 6]);
 
-  // Swash: period and amplitude of the foam's back-and-forth for a given "waves" value (0 to 1).
-  function swash(t, waves) {
-    const period = 9 - 3.5 * waves; // seconds
+  // The swell's clock: one phase for the whole sea, grown by its speed × each frame's own step, never recomputed
+  // from the total time (a new speed times hours on air would race through many breaks at once). The speed eases
+  // to a new waves value over several seconds; a stalled tab advances at most 250 ms; a time going back resets it.
+  // Every module reading the sea at the same t sees the same phase.
+  const TAU = Math.PI * 2;
+  const SWELL_EASE = 2500; // ms, the time constant of the speed's easing
+  const swellState = { phase: 0, hz: 0, drift: 0, clock: null };
+  const clampWaves = (waves) => Math.max(0, Math.min(1, Number(waves) || 0));
+  const swellHz = (w) => 1 / (9 - 3.5 * w); // cycles per second: one break every 9 s (calm) to 5.5 s (highest)
+  const driftSpeed = (w) => 0.000045 + w * 0.00005; // the swell lines' travel, per ms
+  function advance(t, waves) {
+    const w = clampWaves(waves);
+    const s = swellState;
+    if (s.clock === null) {
+      s.clock = t;
+      s.hz = swellHz(w);
+      s.phase = (t / 1000) * s.hz * TAU;
+      s.drift = (((t * driftSpeed(w)) % 1) + 1) % 1;
+      return s;
+    }
+    if (!(t > s.clock)) {
+      if (t < s.clock) s.clock = t;
+      return s;
+    }
+    const dt = Math.min(t - s.clock, 250);
+    s.clock = t;
+    s.hz += (swellHz(w) - s.hz) * (1 - Math.exp(-dt / SWELL_EASE));
+    s.phase += (dt / 1000) * s.hz * TAU;
+    s.drift = (s.drift + dt * driftSpeed(w)) % 1;
+    return s;
+  }
+
+  // Foam line height at x (bigger = further up the beach), `lag` ms behind the swell (the wet sand's back edge).
+  function shoreAt(t, waves, x, lag) {
+    const s = advance(t, waves);
+    const px = x === undefined ? 640 : x;
+    const tl = t - lag;
+    const phase = s.phase - (lag / 1000) * s.hz * TAU;
     const amplitude = 10 + 46 * waves;
-    const phase = (t / 1000 / period) * Math.PI * 2;
-    return { period, amplitude, phase };
+    const ripple = Math.sin(px * 0.011 + tl * 0.0004) * 5 + Math.sin(px * 0.027 - tl * 0.0003) * 3;
+    return SHORE + Math.sin(phase) * amplitude + ripple;
   }
 
   // Foam line height at x (bigger = further up the beach).
   function shoreline(t, waves, x) {
-    const s = swash(t, waves);
-    const px = x === undefined ? 640 : x;
-    const ripple = Math.sin(px * 0.011 + t * 0.0004) * 5 + Math.sin(px * 0.027 - t * 0.0003) * 3;
-    return SHORE + Math.sin(s.phase) * s.amplitude + ripple;
+    return shoreAt(t, waves, x, 0);
   }
 
   // Whether the water is pulling back right now (the moment Estelita chases the foam).
   function receding(t, waves) {
-    return Math.cos(swash(t, waves).phase) < 0;
+    return Math.cos(advance(t, waves).phase) < 0;
   }
 
   // Breaker intensity (0 to 1): drives the sea sound.
   function breaker(t, waves) {
-    const s = swash(t, waves);
-    return Math.max(0, Math.cos(s.phase - 0.6)) * (0.35 + 0.65 * waves);
+    return Math.max(0, Math.cos(advance(t, waves).phase - 0.6)) * (0.35 + 0.65 * waves);
   }
 
   // The sky's share of the weather (scene/sky-weather.js sets it): cloud cover and wind 0..1, windX -1..1 (screen
@@ -302,9 +333,9 @@
 
     // Swell lines travelling from the horizon to the shore.
     const lines = 5 + Math.round(waves * 3);
-    const speed = 0.000045 + waves * 0.00005;
+    const drift = advance(t, waves).drift;
     for (let k = 0; k < lines; k++) {
-      const p = (t * speed + k / lines) % 1;
+      const p = (drift + k / lines) % 1;
       const y = HORIZON + Math.pow(p, 1.7) * (SHORE - 30 - HORIZON);
       ctx.strokeStyle = rgba(P.foam, (0.08 + 0.55 * p) * (0.6 + 0.4 * waves));
       ctx.lineWidth = 0.6 + p * (1.6 + waves * 2.4);
@@ -416,7 +447,7 @@
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    for (let x = W; x >= 0; x -= 8) ctx.lineTo(x, shoreline(t - 900, waves, x) + 26);
+    for (let x = W; x >= 0; x -= 8) ctx.lineTo(x, shoreAt(t, waves, x, 900) + 26);
     ctx.closePath();
     ctx.fill();
 
@@ -616,6 +647,8 @@
     mixPalette, mixColor, rgba, shoreline, receding, breaker, UMBRELLA, drawUmbrella, setWeather, DUNE, heightAt, liftAt, slopeAt, drawSea,
     // How rough the sea is with the wind, 0..1 (eased toward the real wind; read-only).
     chop: () => chop,
+    // The swell's phase (radians, only grows) and speed (cycles per second), eased toward the waves (read-only).
+    swell: () => ({ phase: swellState.phase, hz: swellState.hz }),
     // options.umbrella === false: the scene draws the umbrella itself, sorted by depth with the figures.
     draw(ctx, P, t, waves, options) {
       drawSky(ctx, P, t);
