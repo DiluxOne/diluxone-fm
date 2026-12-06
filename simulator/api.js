@@ -26,7 +26,7 @@
    *   style: { key: string, mode: string, progression: string, grooves: number[], instruments: Record<string, string> } | null,
    *   profile: string | null, source: "claude" | "procedural", engine: string | null, model: string | null, brief: Record<string, unknown>,
    *   round: number | null, block: number | null, votes: Record<string, Record<string, number>>, costUsd: number,
-   *   rating: number | null, ratedAt: number | null }} Track
+   *   rating: number | null, ratedAt: number | null, plays: number, lastPlayedAt: number }} Track
    * @typedef {{ billing: "subscription" | "api", engine: "claude-code" | "api", allowed: ("api" | "subscription")[],
    *   credentials: { subscription: { present: boolean, name: string }, api: { present: boolean, name: string } } }} Account
    */

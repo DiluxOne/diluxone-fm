@@ -98,7 +98,7 @@ const chat = youTubeOptions
   : new PendingYouTubeChat();
 // Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
 const musicSettings = () => musicFromSettings(settings.get().music);
-const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
+const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style), {}, (q) => storage.repertoire(q)); // learns from the Sala de escucha's ratings, and replays its best (#333)
 // The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
@@ -146,6 +146,9 @@ const control = startControlServer({
   // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,
+  // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
+  // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
+  onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
 chat.on("status", () => control.push("state", control.state()));

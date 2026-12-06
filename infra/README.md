@@ -7,6 +7,7 @@ Scripts that set up the VM. Every one is idempotent: a second run changes nothin
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
+- `site/create-site.sh`, `site/bind-domain.sh`, `site/verify.sh`: the public site's App Service app, its domain and its checks ("Sitio público (Azure App Service)", below).
 
 ## create-vm.sh: the VM
 
@@ -151,11 +152,12 @@ Runs on the VM as root, after provisioning:
 sudo bash /opt/diluxone/fm/infra/verify.sh
 ```
 
-It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check; with none it runs `restart display pointer ports secrets music`. `verify.sh tailscale` is for the home target only and never part of the default run (below).
+It prints one `ok:` or `FAIL:` line per check and exits 1 when any failed. `verify.sh ports` (or `restart`, or `secrets`, or any other check below) runs only that check; with none it runs `restart display pointer ports secrets music`. `verify.sh tailscale` is for the home target only and never part of the default run (below), and `verify.sh onair-frame` runs only when asked.
 
 - **restart**: it kills each `fm-*` service's main process and expects systemd to bring it back, with a new PID, within 10 s. The stream drops for a few seconds while it runs: do it before going live.
 - **display**: it grabs one frame of the radio's display (`:99`, or the one in `display.env`) as `fm-stream` does, without the pointer, and runs ffmpeg's `cropdetect` on a band across its middle rows (the page's left and right edges) and one down its middle columns (top and bottom), so a browser bar across the top, which is not black, cannot hide the bars at the sides of the page it squeezed; it passes only when the page fills the whole 1280x720, and fails on a black frame (no page at all). It grabs again for up to 20 s while the page loads, and in the default run it comes after `restart`, so the frame is the one after `fm-browser` came back. A `FAIL` names the page's size and position and the edges with black bars, or that ffmpeg could not grab the display.
 - **pointer**: the mouse pointer never goes on air (#369). With `fm-stream` running, it reads its main process's command line (`/proc/<MainPID>/cmdline`) and passes only when that process is ffmpeg grabbing the display with `-f x11grab` and `-draw_mouse 0` among the grab's own options (before its `-i`); while `fm-stream` is stopped (the home run's `upload` and `ingest` need it so), it reads the `stream.sh` its unit runs instead and says so. The command line holds the stream key: it is only tested, never printed. The scene hides its cursor too (`cursor: none` on air, outside the development tools).
+- **onair-frame** (only when asked): Monitor's on-air picture (#392), `/run/diluxone-onair/frame.jpg`, exists and is younger than 10 s. `fm-stream.service` gives `stream.sh` `FM_ONAIR_FRAME` and a `RuntimeDirectory=diluxone-onair` (mode 0750, removed when the stream stops), and ffmpeg writes one 640x360 JPEG of what it encodes every 2 s there; `fm-round.service` reads the same path and serves it behind the admin guard. A missing or old frame means the stream is down or stalled. It reads only the file's age, never the stream's command line.
 - **ports**: `ss -tulnH` shows nothing listening outside `127.0.0.0/8` and `::1` except SSH on 22 (the DHCP client's UDP 68 on the VM's interface is a client, and allowed).
 - **secrets**: `stat` shows `/etc/diluxone/secrets.env` as `600 root:root`, `diluxone` is in neither `sudo` nor `admin`, and `sudo -l -U diluxone` says it may not run sudo.
 - **music**: `fm-browser-restart.path` is enabled and active, the installed `fm-browser-restart.service` runs only `systemctl restart fm-browser.service fm-stream.service` within its start limit, the installed `fm-stream.service` only `Wants=` the browser, and the installed `fm-round.service` carries `PULSE_SERVER` and `FM_ONAIR_DEVICE=fm.monitor` (the on-air read, #359).
@@ -323,7 +325,9 @@ At home the control center is reached from the maintainer's other devices throug
 
 ### Showing the scene in Monitor
 
-Administración > Transmisión > Monitor frames the scene from the admin's own device, where `127.0.0.1` is not this machine and an `https` page cannot open a plain `ws://` socket. So `tailscale serve` publishes the scene and its socket on two more tailnet-only HTTPS ports (it proxies the WebSocket upgrade):
+Monitor's main view is the on-air frame `fm-stream` writes (#392), served by the control center itself: it needs nothing below. The steps below are only for its collapsed "Vista local, no es lo que sale al aire", a copy of the scene running in the admin's browser, which shares the live state but not Estelita's or the walkers' own simulation.
+
+Administración > Transmisión > Monitor's local view frames the scene from the admin's own device, where `127.0.0.1` is not this machine and an `https` page cannot open a plain `ws://` socket. So `tailscale serve` publishes the scene and its socket on two more tailnet-only HTTPS ports (it proxies the WebSocket upgrade):
 
 1. On the Windows host (PowerShell), once:
 
@@ -369,6 +373,60 @@ bash infra/verify.sh tailscale
 - **serve**: `tailscale.exe serve status --json` maps HTTPS port `FM_TS_SERVE_PORT` (443 by default) to `http://127.0.0.1:8083`, `FM_TS_SCENE_PORT` (8444) to the scene on `http://127.0.0.1:8080` and `FM_TS_WS_PORT` (8445) to its socket on `http://127.0.0.1:8081` (`FM_CONTROL_PORT`, `FM_SCENE_PORT` and `FM_WS_PORT` move the local ones), each missing or misdirected port named; and Funnel is off, every port that has it on named. `FM_TAILSCALE_BIN` points at another CLI.
 - **no login, no entry**: `curl http://127.0.0.1:8083/api/config`, with no `Tailscale-User-Login`, answers 403.
 
-Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the scene moving (its clock ticking, Estelita and the waves following the live state).
+Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the on-air picture "En vivo", and its "Vista local" shows the scene moving (its clock ticking, the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
+
+## Sitio público (Azure App Service)
+
+The public site for technical viewers, `https://radio.pablodiloreto.com`, is the small Node app in `site/` (`site/README.md`), hosted on the maintainer's existing Linux App Service plan. It is separate from the control center, which stays closed (Cloudflare Access on the VM, Tailscale at home): the site only receives what the radio pushes to `POST /ingest`, never opens a connection to the radio and has no route to the control center. What the site shows is a later feature; for now it is a placeholder page and `/healthz`.
+
+### Prerequisites
+
+- `az` logged in on the laptop, on the subscription of the existing App Service plan (Linux), and the plan's resource group and name.
+- A name for the app, free across Azure (it becomes `<app>.azurewebsites.net`).
+- Access to the DNS of `pablodiloreto.com`.
+- A feed token: `openssl rand -hex 32` (64 characters; the site refuses every push with one under 32, or none).
+
+### 1. The app
+
+```sh
+FM_SITE_RG=<group> FM_SITE_PLAN=<plan> FM_SITE_APP=<app> FM_PUBLIC_FEED_TOKEN=<token> bash infra/site/create-site.sh
+```
+
+It creates the app on that plan with `NODE:26-lts` when it is missing (it never creates or changes the plan), then sets only what differs: HTTPS only, WebSockets on, always on, `NODE|26-lts`, TLS 1.2 at least, FTPS off and the startup command `npm start`. The token becomes the app setting `FM_PUBLIC_FEED_TOKEN` only when the app has none: it goes to `az` through a mode-600 temporary file, never on a command line or in the output; an app that already has one keeps it (to change it, edit the app setting in the portal and `secrets.env` together). Without a token anywhere it warns and goes on: the site then refuses every push. `FM_SITE_HOST` moves the domain (`radio.pablodiloreto.com` by default). A second run changes nothing.
+
+### 2. The domain and its certificate
+
+`create-site.sh` ends by running `bind-domain.sh`, which prints, every run, the two records to add by hand at the domain's DNS:
+
+```
+CNAME  radio        →  <app>.azurewebsites.net
+TXT    asuid.radio  →  <the app's customDomainVerificationId>
+```
+
+Until they answer, the hostname cannot bind: it says "Add these records and run again" and exits 0. Once they are in (a few minutes), run it again, alone or through `create-site.sh`:
+
+```sh
+FM_SITE_RG=<group> FM_SITE_APP=<app> bash infra/site/bind-domain.sh
+```
+
+It binds the hostname, creates the free App Service managed certificate for it and binds it SNI, each only when missing. App Service renews the certificate by itself while the CNAME stays.
+
+### 3. The secrets
+
+- `FM_PUBLIC_FEED_TOKEN`: the same value in two places only, the app setting (step 1) and the radio's `/etc/diluxone/secrets.env` (mode 600, like the other secrets) for the pusher that comes with the site's content. Never in the repository or a log.
+- `FM_SITE_PUBLISH_PROFILE`: a repository secret (Settings > Secrets and variables > Actions) holding the app's publish profile (`az webapp deployment list-publishing-profiles -g <group> -n <app> --xml`, or the portal's "Download publish profile"). It deploys this one app and nothing else; App Service needs "SCM Basic Auth Publishing Credentials" on for it.
+- `FM_SITE_APP`: a repository variable with the app's name.
+
+### 4. The deploy
+
+`.github/workflows/site.yml` deploys `site/` on every push to `main` that changes it (and by hand, `workflow_dispatch`): it checks out, sets up Node 26, runs the site's tests, deploys the `site` folder with `azure/webapps-deploy` (`publish-profile: ${{ secrets.FM_SITE_PUBLISH_PROFILE }}`, `app-name: ${{ vars.FM_SITE_APP }}`), then asks `https://radio.pablodiloreto.com/healthz` with retries and fails the job unless it answers 200. Its actions are pinned by commit SHA, it runs with `permissions: contents: read` and one run per ref at a time.
+
+### 5. Checking it
+
+```sh
+FM_SITE_RG=<group> FM_SITE_APP=<app> bash infra/site/verify.sh
+```
+
+It only reads, and prints one `ok:` or `FAIL:` line per check, exiting 1 when any failed: HTTPS only, WebSockets on, Node 26 LTS, always on; the managed certificate for the host bound SNI and valid for 14 more days at least; `https://radio.pablodiloreto.com/` serving the placeholder page (curl checks the certificate's chain and host) and `/healthz` answering 200.

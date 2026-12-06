@@ -153,6 +153,18 @@ export const MIGRATIONS: string[] = [
      rated_at INTEGER NOT NULL,
      PRIMARY KEY (genre, style, samples)
    );`,
+  // 8: the repertoire (#333): every replay of a stored track, as a play of the original (its row keeps the sheet and
+  // the rating). Only ids, times and numbers; it goes with its track.
+  `CREATE TABLE track_plays (
+     id INTEGER PRIMARY KEY,
+     track_id INTEGER NOT NULL REFERENCES tracks (id) ON DELETE CASCADE,
+     played_at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     number INTEGER NOT NULL,
+     block INTEGER
+   );
+   CREATE INDEX track_plays_track ON track_plays (track_id, played_at);
+   CREATE INDEX track_plays_at ON track_plays (played_at);`,
 ];
 
 export function openDatabase(file: string): Db {

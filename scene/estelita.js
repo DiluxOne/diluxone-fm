@@ -112,6 +112,24 @@
   const PITCH_REACH = 1.1;
   const BITE_REACH_M = 0.45; // how far ahead of her paws the foam can be for her to bite it
   const BITE_READY_M = 0.8; // the incoming foam this close: she turns to it and gets down, ready to bite
+  const AT_WATER_M = 0.6; // her nose this close to the foam line: she is at the water (#398)
+  // A bite at the foam is a short burst of snaps, never a hold (#398).
+  const SNAP_MS = 440; // one snap: the head lunges down to the foam and straight back up
+  const SNAP_DOWN = 0.18; // seconds to get down to the foam
+  const SNAP_HOLD = 0.06; // seconds with the jaws on it
+  const SNAP_LEAD = 0.1; // seconds the head starts down before the jaws snap
+  const SNAP_RATE = 5.4; // radians a second the neck moves in a snap (fast, and still smooth from frame to frame)
+  const BITE_FACING = 0.3; // radians off the water's facing she can already snap from
+  const BITE_START_MS = 600; // the foam in reach this long with no snap started: she runs on instead
+  const BITE_WAIT_MS = 2500; // waiting for the incoming foam to come into reach, at most
+  const BITE_FOLLOW_MS = 200; // the follow-through after the burst, before she runs on
+  const NO_SNIFF_M = 1; // she never sniffs with her nose this close to the foam line: it would look like drinking
+  const SNIFF_NOSE_M = 0.45; // her nose sniffing the sand: this far ahead of her paws
+  const SNIFF_BACK_M = 2.2; // a sniff asked at the water: how far up from the foam she goes to do it
+  const SNIFF_STEP_MS = 11000; // and how long those steps may take at most
+  const SNIFF_CLEAR_M = 0.6; // past NO_SNIFF_M by this much she is clear enough of the swash to stop and sniff
+  const SNIFF_ROW = 640; // a sniff asked at the water is done on the sand at least this far down the screen
+  const SNIFF_MS = 3200; // how long a sniff asked by the chat lasts
   const BACK_OFF_M = 0.03; // the incoming water at her paws: she hops back up the beach
 
   // What makes a dog look like itself on this rig. Estelita is the default; other dogs on the beach
@@ -230,6 +248,15 @@
   function spring(s, target, dt, stiffness, damping) {
     s.v += ((target - s.x) * stiffness - s.v * damping) * dt;
     s.x += s.v * dt;
+    return s.x;
+  }
+
+  // Straight toward the target at no more than `rate` per second (a snap: quick, but never a pop).
+  function follow(s, target, dt, rate) {
+    if (!(dt > 0)) return s.x; // a zero-length frame moves nothing (and never divides by zero)
+    const step = clamp(target - s.x, -rate * dt, rate * dt);
+    s.v = step / dt;
+    s.x += step;
     return s.x;
   }
 
@@ -1201,12 +1228,7 @@
         P.snapped = false;
       }
       // The water turning to come in: she gets ready for it (turns to it, front down) a little before it is in reach.
-      if (!receding && P.mode !== "retreat" && P.mode !== "bite" && gap > 0 && gap < BITE_READY_M * ppm && dog.speed < 60) {
-        P.mode = "bite";
-        P.until = t + 4000;
-        P.snapped = false;
-        P.side = Math.cos(dog.heading) >= 0 ? 1 : -1;
-      }
+      if (!receding && P.mode !== "retreat" && P.mode !== "bite" && gap > 0 && gap < BITE_READY_M * ppm && dog.speed < 60) startBite(P, t);
       if (!receding && gap < BACK_OFF_M * ppm && P.mode !== "retreat") {
         P.mode = "retreat";
         P.until = t + 1200;
@@ -1220,6 +1242,11 @@
           P.x = along(0.8, 1.6);
         }
         return { at: [P.x, foamAt(P.x, t, env) + 0.45 * ppm], face: null, gait: "run", still: "alert" };
+      }
+      // Running after the foam with it in reach in front of her nose, she snaps at it on the run.
+      if ((P.mode === "approach" || P.mode === "dash") && inReach && dog.speed > 30 && Math.sin(dog.heading) < -0.3 && t > (P.runSnapNext || 0)) {
+        P.runSnapUntil = scheduleSnaps(t + SNAP_LEAD * 1000 + 30, 1);
+        P.runSnapNext = P.runSnapUntil + 1500 + rnd() * 1500;
       }
       if (P.mode === "approach") {
         if (Math.abs(dog.y - line(dog.x)) < 12 && Math.abs(dog.x - P.x) < 20) P.mode = "pick";
@@ -1235,38 +1262,38 @@
           P.mode = "dash";
           P.x = along(1, 2.5);
         } else if (r < 0.87 && !receding) {
-          P.mode = "bite";
-          P.until = t + 4000;
-          P.snapped = false;
-          P.side = Math.cos(dog.heading) >= 0 ? 1 : -1; // toward the water, on the side she was going
+          startBite(P, t);
         } else {
           P.mode = "bow";
           P.until = t + 1000 + rnd() * 700;
         }
       }
       if (P.mode === "dash") {
-        if (Math.abs(dog.x - P.x) < 10 && inReach && !receding) {
-          P.mode = "bite";
-          P.until = t + 4000;
-          P.snapped = false;
-          P.side = Math.cos(dog.heading) >= 0 ? 1 : -1; // toward the water, on the side she was going
-        }
+        if (Math.abs(dog.x - P.x) < 10 && inReach && !receding) startBite(P, t);
         return { at: [P.x, line(P.x)], face: null, gait: "run", still: "alert" };
       }
       if (P.mode === "bite") {
-        // Facing the water a little to one side, front down and rear up, she bites at the white band where it
-        // is: snout down to the foam, head up with foam flying, down again, then the other side.
+        // Facing the water a little to one side, front down and rear up, she snaps at the white band where it
+        // is: a short burst of lunges, snout down to the foam and straight back up with foam flying, never a
+        // head held down at the water (#398). Then she is off again, along the shore after the foam.
         const face = -Math.PI / 2 + P.side * 0.6;
-        if (!P.snapped && inReach && dog.still.name === "bow" && dog.still.k > 0.6 && Math.abs(angleTo(dog.heading, face)) < 0.2) {
-          const n = 2 + Math.floor(rnd() * 2);
-          scheduleSnaps(t + 60, n);
+        if (inReach && !P.reachAt) P.reachAt = t;
+        if (!P.snapped && inReach && dog.still.name === "bow" && dog.still.k > 0.25 && Math.abs(angleTo(dog.heading, face)) < BITE_FACING) {
+          P.until = scheduleSnaps(t + SNAP_LEAD * 1000 + 30, 2) + BITE_FOLLOW_MS;
           P.snapped = true;
-          P.until = t + 60 + n * 420 + 350;
         }
-        if (t > P.until) {
-          P.mode = inReach && !receding && rnd() < 0.5 ? "bite" : "pick";
+        // No snap could start (the foam out of reach, or still turning to it): she runs on instead of waiting.
+        const stuck = !P.snapped && ((P.reachAt && t > P.reachAt + BITE_START_MS) || t > P.start + BITE_WAIT_MS);
+        if ((P.snapped && t > P.until) || stuck) {
           P.snapped = false;
-          P.until = t + 4000;
+          if (inReach && !receding) {
+            P.mode = "dash";
+            P.x = along(1, 2.5);
+          } else {
+            P.mode = "approach";
+            P.x = along(0.5, 1);
+          }
+          return { at: [P.x, line(P.x)], face: null, gait: "run", still: "alert" };
         }
         // She stops where she is and reaches for the foam from there.
         return { at: [dog.x, dog.y], face, gait: "trot", still: "bow" };
@@ -1275,12 +1302,23 @@
       return { at: [dog.x, line(dog.x)], face: null, gait: "trot", still: P.mode === "bow" ? "bow" : "alert" };
     }
 
+    // A burst of n snaps from `at`; returns when the last one is over.
     function scheduleSnaps(at, n) {
       let when = at;
       for (let i = 0; i < n; i++) {
         dog.snaps.push({ at: when, side: rnd() < 0.5 ? -1 : 1, fired: false });
-        when += 260 + rnd() * 160;
+        if (i < n - 1) when += SNAP_MS + SNAP_LEAD * 1000 + 60 + rnd() * 80; // the head back up in between
       }
+      return when + SNAP_MS;
+    }
+
+    // She turns to the water to snap at the foam (on the side she was going).
+    function startBite(P, t) {
+      P.mode = "bite";
+      P.start = t;
+      P.reachAt = 0;
+      P.snapped = false;
+      P.side = Math.cos(dog.heading) >= 0 ? 1 : -1;
     }
 
     function setStill(name) {
@@ -1303,6 +1341,7 @@
     const AWAKE_MS = 14000; // how long the bed waits after an action woke her up
     const WAKE_MAX_MS = 4000; // an action waiting for her to stand never waits longer than this
 
+    const MOVES = ["sit", "lie_down", "zoomies", "wander"]; // these take her somewhere or set her pose
     const ON_FEET = ["sniff", "shake"]; // these cannot be done sitting either
     const ACTION_MS = 4500; // how long she stays on her feet for an in-place action
 
@@ -1336,13 +1375,27 @@
     }
 
     function perform(action, t, env) {
+      if (MOVES.includes(action)) dog.sniffAsked = 0; // a new walk or pose replaces a sniff waiting to be done
       if (action === "bark") scheduleBarks(t, 2);
       else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
       else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
       else if (action === "shake") {
         dog.shake = 1.1;
         dog.shakeWet = dog.wet > 0.3;
-      } else if (action === "sniff") dog.sniffUntil = t + 3200;
+      } else if (action === "sniff") {
+        if (nearSea(t, env)) {
+          // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
+          // toward the middle and the camera, where the overlay cards leave the sand free and the swash never
+          // reaches, and the sniff there.
+          const x = clamp(dog.x, 500, 880);
+          const foam = foamAt(x, t, env);
+          dog.stroll = { at: validSpot(x, Math.max(foam + SNIFF_BACK_M * FM.space.ppm(foam), SNIFF_ROW), t, env), face: null, gait: "trot", still: "stand" };
+          dog.strollUntil = t + SNIFF_STEP_MS + SNIFF_MS;
+          dog.sniffAsked = t + SNIFF_STEP_MS;
+          dog.forced = null;
+          dog.zoomUntil = 0;
+        } else dog.sniffUntil = t + SNIFF_MS;
+      }
       else if (action === "sit" || action === "lie_down") {
         dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
         dog.zoomUntil = 0;
@@ -1569,9 +1622,25 @@
 
       // ---- idle life ----------------------------------------------------------------------------------
       const idle = 1 - moving;
+      // Never a sniff at the water line: head down at the sea reads as drinking it (#398); she looks around instead.
+      const atSea = nearSea(t, env);
+      if (atSea && t < dog.sniffUntil) dog.sniffUntil = 0;
+      // A sniff asked at the water: done once she has stepped up the beach (or never, if she could not get away).
+      // Well clear of the swash she stops there, without going all the way.
+      if (dog.sniffAsked && t < dog.sniffAsked && dog.stroll && !nearSea(t, env, SNIFF_CLEAR_M)) dog.stroll.at = [dog.x, dog.y];
+      if (dog.sniffAsked && !atSea && dog.speed < 5 && t < dog.sniffAsked) {
+        dog.sniffUntil = t + SNIFF_MS;
+        dog.strollUntil = Math.max(dog.strollUntil, t + SNIFF_MS); // she stays there while she sniffs
+        dog.sniffAsked = 0;
+      } else if (dog.sniffAsked && t >= dog.sniffAsked) dog.sniffAsked = 0;
       if (t > dog.nextIdle && idle > 0.9 && !asleep) {
-        if (dog.still.name === "stand" && rnd() < 0.35) dog.sniffUntil = t + 2200 + rnd() * 1500;
-        else {
+        if (dog.still.name === "stand" && rnd() < 0.35) {
+          const length = 2200 + rnd() * 1500;
+          if (atSea) {
+            dog.look = dog.look > 0 ? -0.35 : 0.35; // at the water she looks along the shore instead
+            dog.lookUntil = t + length;
+          } else dog.sniffUntil = t + length;
+        } else {
           dog.look = (rnd() - 0.5) * 0.9;
           dog.lookUntil = t + 1400 + rnd() * 2200;
         }
@@ -1604,22 +1673,27 @@
       if (asleep) bark = 0;
       let snap = 0;
       let snapSide = 0;
+      let lunge = 0; // the head's part of a snap: it starts down a little before the jaws, so they close on the foam
       for (const sn of dog.snaps) {
         const x = (t - sn.at) / 1000;
-        if (x < 0 || x > 0.3) continue;
-        const e = x < 0.09 ? x / 0.09 : Math.max(0, 1 - (x - 0.09) / 0.12);
+        if (x < -SNAP_LEAD || x > SNAP_MS / 1000) continue;
+        const up = SNAP_MS / 1000 - SNAP_DOWN - SNAP_HOLD;
+        const falling = Math.max(0, 1 - (x - SNAP_DOWN - SNAP_HOLD) / up);
+        lunge = Math.max(lunge, x < SNAP_DOWN + SNAP_HOLD ? 1 : falling);
+        if (x < 0) continue;
+        const e = x < SNAP_DOWN ? x / SNAP_DOWN : x < SNAP_DOWN + SNAP_HOLD ? 1 : falling;
         if (e > snap) {
           snap = e;
           snapSide = sn.side;
         }
-        if (!sn.fired && x > 0.1) {
+        if (!sn.fired && x > SNAP_DOWN) {
           // The jaws close on the foam: bits fly from her mouth.
           sn.fired = true;
           const m = dog.headScreen || [dog.x, dog.y - 40];
           for (let i = 0; i < 7; i++) dog.drops.push({ foam: true, size: 1.2 + rnd(), x: m[0] + (rnd() - 0.5) * 10, y: m[1] + 6, vx: (rnd() - 0.5) * 140, vy: -40 - rnd() * 90, life: 0.9 });
         }
       }
-      if (dog.snaps.length && t > dog.snaps[dog.snaps.length - 1].at + 400) dog.snaps = [];
+      if (dog.snaps.length && t > dog.snaps[dog.snaps.length - 1].at + SNAP_MS + 100) dog.snaps = [];
       spring(dog.snapSide, snapSide * snap, dt, 60, 10);
       dog.snapNow = snap;
       if (dog.barks.length && t > dog.barks[dog.barks.length - 1].at + 600) dog.barks = [];
@@ -1704,7 +1778,8 @@
       driveTail(dog, v, dt, t, tailState, dog.excite.x, dog.speed, dog.sleepDepth.x);
       // Biting the foam: how far the neck and head go down (0..1 of NECK_REACH and PITCH_REACH) for the nose
       // to reach the white band at the water's edge, found on the same geometry the drawing uses.
-      const biting = state === "chasing_foam" && dog.play && dog.play.mode === "bite";
+      const biting = state === "chasing_foam" && dog.play && (dog.play.mode === "bite" || t < (dog.play.runSnapUntil || 0));
+      dog.biting = Boolean(biting);
       let reach = 0;
       if (biting) {
         const sc = scaleAt(dog.y);
@@ -1725,11 +1800,18 @@
         const sc = scaleAt(dog.y);
         reach = pickupReach(pose, v, v.headHeading, (picking[1] - (dog.y - onDune(dog.x, dog.y)[0])) / sc);
       }
-      // Between snaps her head stays low over the foam; each snap goes all the way down.
-      const down = picking ? reach : biting ? reach * (0.8 + 0.2 * snap) : 0;
+      // Each snap goes all the way down to the foam and straight back up: between snaps her head is up at the
+      // bow's alert height, never held low over the water (#398). The head follows a snap quickly.
+      const down = picking ? reach : biting ? reach * lunge : 0;
       const low = picking || biting;
-      v.neck = pose.neck + spring(dog.neckOff, sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0.95 * snap), dt, low ? 50 : 26, low ? 11 : 8) + (picking ? 0 : alive * 0.6);
-      const pitch = pose.pitch + spring(dog.pitchOff, sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0.65 * snap), dt, low ? 55 : 30, low ? 12 : 9) + (picking ? 0 : alive);
+      // A snap is only ever at the foam: one cut short (the water coming in) brings the head straight back up.
+      if (!biting && dog.snaps.length) dog.snaps = dog.snaps.filter((sn) => t >= sn.at);
+      if (biting) dog.snapBackUntil = t + 800;
+      const quick = !sniffing && !picking && (biting || dog.snaps.length > 0 || t < (dog.snapBackUntil || 0));
+      const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0);
+      const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0);
+      v.neck = pose.neck + (quick ? follow(dog.neckOff, neckTo, dt, SNAP_RATE) : spring(dog.neckOff, neckTo, dt, low ? 50 : 26, low ? 11 : 8)) + (picking ? 0 : alive * 0.6);
+      const pitch = pose.pitch + (quick ? follow(dog.pitchOff, pitchTo, dt, SNAP_RATE * 0.8) : spring(dog.pitchOff, pitchTo, dt, low ? 55 : 30, low ? 12 : 9)) + (picking ? 0 : alive);
       const camTilt = dog.cam && t > dog.cam.start + 700 && t < dog.cam.end - 600 ? dog.cam.tilt : 0;
       spring(dog.roll, dog.tilt && t < dog.tilt.until ? dog.tilt.amount : camTilt + 0.16 * dog.petted.x * dog.touchSide, dt, 14, 6);
 
@@ -1774,6 +1856,28 @@
       const pts = bodyPoints(dog.pose, v, v.face, dog.touchSide || 1);
       dog.body = {};
       for (const [k, q] of Object.entries(pts)) dog.body[k] = { x: dog.x + q.x * s, y: gy + q.y * s, gx: dog.x + q.gx * s, gy: gy + q.gy * s };
+    }
+
+    // How far the neck and head are lowered from her pose, 0 (as the pose holds it) to 1 (all the way down to the
+    // foam): the mean of the neck and pitch offsets over their reach.
+    function headDown() {
+      return clamp01((clamp01(-dog.neckOff.x / NECK_REACH) + clamp01(-dog.pitchOff.x / PITCH_REACH)) / 2);
+    }
+
+    // Her nose within `meters` of the foam line (measured where she was last drawn).
+    function noseNearFoam(meters) {
+      if (!dog.noseScreen || typeof dog.noseToFoam !== "number") return false;
+      return Math.abs(dog.noseToFoam) < meters * FM.space.ppm(dog.y);
+    }
+
+    // Too close to the sea to sniff: where her nose would be with her head down to the sand (a nose's length
+    // ahead of her paws, the way she faces) within NO_SNIFF_M of the foam line on the ground, or her nose on
+    // screen as near the foam as reads "at the water" (sample's atWater), with a margin.
+    function nearSea(t, env, extra = 0) {
+      const ppm = FM.space.ppm(dog.y);
+      const noseY = dog.y + Math.sin(dog.heading) * SNIFF_NOSE_M * ppm;
+      const ground = noseY - foamAt(dog.x + Math.cos(dog.heading) * SNIFF_NOSE_M * ppm, t, env) < (NO_SNIFF_M + extra) * ppm;
+      return ground || noseNearFoam(AT_WATER_M + 0.1 + extra);
     }
 
     function draw(ctx, t, env) {
@@ -1842,7 +1946,10 @@
         return {
           x: dog.x, y: dog.y, heading: dog.heading, hipH: dog.pose.hip[1], tilt: dog.pose.tilt,
           neck: v.neck, ears: v.face ? v.face.ears[0] : 1, head: v.headHeading, tail: v.tail, flF: dog.pose.fl[0], hlF: dog.pose.hl[0], still: dog.still.name,
-          nose: dog.noseScreen, noseToFoam: dog.noseToFoam, jaw: v.face ? v.face.jaw : 0, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.play.mode === "bite"), snap: dog.snapNow,
+          nose: dog.noseScreen, noseToFoam: dog.noseToFoam, jaw: v.face ? v.face.jaw : 0, play: dog.play ? dog.play.mode : null, biting: Boolean(dog.play && dog.biting), snap: dog.snapNow,
+          // How far her head is lowered (0..1) and whether her nose is at the water line: both together for more
+          // than a moment would read as drinking sea water (#398).
+          headDown: headDown(), atWater: noseNearFoam(AT_WATER_M),
         };
       },
     };
