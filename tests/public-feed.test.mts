@@ -227,6 +227,13 @@ test("the site's copy of the schema is the controller's, byte for byte (C1)", ()
   assert.equal(b, a);
 });
 
+test("AGENTS.md keeps the public feed's permanent rule in its Security section", () => {
+  const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
+  const security = agents.slice(agents.indexOf("## Security"));
+  assert.ok(agents.includes("## Security"), "AGENTS.md has a Security section");
+  assert.match(security, /^- The public feed .*`controller\/public-feed\.ts`.*`schema\/public-feed\.schema\.json`.*fire-and-forget.*no route to the control center\.$/m);
+});
+
 test("every string in the schema is an enum, a const or a catalog pattern: no free-text field (C1)", () => {
   const schema = JSON.parse(readFileSync(new URL("../schema/public-feed.schema.json", import.meta.url), "utf8"));
   const walk = (node: any, where: string) => {
