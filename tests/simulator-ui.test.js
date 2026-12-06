@@ -80,6 +80,7 @@ test("rangePicker: each preset fills the inputs and reports the range; typing a 
 
   const badge = presets.querySelector(".badge");
   assert.equal(badge.hidden, true);
+  type(from, "2026-10-01", "change"); // a known start, whatever month the preset above left
   type(to, "2026-10-20", "change");
   type(from, "2026-10-25", "change"); // after the end: swapped
   loose(picker.get(), { from: "2026-10-20", to: "2026-10-25" });
