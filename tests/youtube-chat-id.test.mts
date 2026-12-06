@@ -183,3 +183,21 @@ test("C3: the watchdog says when the id was unchanged, and stays quiet with no v
   assert.equal(chat.status().chatWarning?.replaced, false);
   assert.ok(lines.some((l) => /^youtube: no chat messages for \d+ min with 5 viewers; chat id re-resolved \(unchanged\)$/.test(l)));
 });
+
+test("C2: a check that finds the video without an active chat looks the broadcast up again", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const chat = chatFor(fake, { transport: "list", chatCheckMs: 200 });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  // A new broadcast while the old chat stays open and readable: only the check (its video is no longer found)
+  // notices it.
+  fake.startBroadcast();
+  const active = fake.stats().liveChatId;
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === active);
+  assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
+  assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});

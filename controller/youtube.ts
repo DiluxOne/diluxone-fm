@@ -556,9 +556,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       else if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
     } catch (err) {
       if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
+      // The next check (or the read tick, which handles its own errors) tries again.
       this.#o.log(`youtube: chat id check failed: ${(err as Error).message}`);
-      // The chat was dropped on the way (the broadcast lookup failed): the read tick looks it up, with its backoff.
-      if (!this.#chat) this.#handle(err as Error);
     } finally {
       if (this.#onMessage && this.#checkTimer === null && this.#quota.exhaustedUntil() === null) this.#armCheck();
     }
@@ -581,7 +580,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   }
 
   // One videos.list call on the cached video: when its active chat id differs, it replaces the cached one; when
-  // the video is gone or has no live details, the broadcast is looked up again. Skipped (null), with no call,
+  // the video is gone or has no live details, the chat id is dropped for the read tick to look it up. Skipped (null), with no call,
   // while the quota is exhausted, nothing is cached or another check is running.
   async #checkChat(): Promise<{ replaced: boolean; viewers: number } | null> {
     const chat = this.#chat;
@@ -592,9 +591,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       const video = await this.#video(chat.videoId);
       if (this.#chat !== chat) return null; // the chat changed meanwhile (it ended, or was looked up again)
       if (!video?.activeLiveChatId) {
+        // The read tick looks the broadcast up again, with its own error handling and backoff.
         this.#forgetChat();
-        await this.#findBroadcast();
-        return { replaced: this.#chat?.id !== chat.id, viewers: video?.viewers ?? 0 };
+        this.#o.log("youtube: the video has no active chat; looking the broadcast up again");
+        return { replaced: true, viewers: video?.viewers ?? 0 };
       }
       if (video.activeLiveChatId === chat.id) return { replaced: false, viewers: video.viewers };
       this.#forgetChat();
