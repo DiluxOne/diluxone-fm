@@ -151,3 +151,11 @@ test("C3: the control center's Actividad feed groups the lines as the beach log 
     controller.close();
   }
 });
+
+test("AGENTS.md keeps the beach log's permanent rules: the scene rule and the feed's beach lines in Security", () => {
+  const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
+  const scene = agents.slice(agents.indexOf("## Scene rules"), agents.indexOf("## Chat rules"));
+  const security = agents.slice(agents.indexOf("## Security"));
+  assert.match(scene, /^- The beach log \(#332\) .*`beachLine` in `scene\/activity\.js`.*"Alguien del chat saludó a Estelita".*`validateSceneReport`.*`scene\/group-log\.js`.*`visit` as exact.*$/m);
+  assert.match(security, /^- The public feed .*the beach log's lines \(#332\).*`scripts\/build-beach-log\.js`.*$/m);
+});
