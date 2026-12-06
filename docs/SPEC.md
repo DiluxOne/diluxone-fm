@@ -187,9 +187,11 @@ Node.js 20+ with TypeScript. Modules:
 
 - `youtube.ts`: the YouTube chat source and sink.
   - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
-  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`), once.
-    - It caches the id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses it without calling `liveBroadcasts.list`. When that chat ended the id is dropped (the day's quota count stays); the whole cache is dropped after 30 days.
+  - Finds the active broadcast with `liveBroadcasts.list` (`broadcastStatus=active`), once, and takes the chat id from its video: `videos.list` (`part=liveStreamingDetails`) `activeLiveChatId`, the chat viewers write in, falling back to the broadcast's `snippet.liveChatId` only when the video has none (issue #395: on 2026-12-06 the broadcast's id named a chat nobody wrote in).
+    - It caches the chat id and the video id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses them without calling `liveBroadcasts.list`; a cache with no video id is looked up again. When that chat ended the id is dropped (the day's quota count stays); the whole cache is dropped after 30 days.
     - With no broadcast live it looks again after 1 minute, doubling up to 30 minutes. It never loops.
+    - The cached chat id is checked against the video's `activeLiveChatId` at start and every 3 hours (`chatCheckMs`), on a timer of its own so it runs while the stream is open too: one `videos.list` call. When they differ the active id replaces the cached one and reading resumes on it. No check runs while the quota is exhausted.
+    - A silence watchdog looks every 15 minutes, with no call unless it acts: live, and nothing received for 2 hours (`silentWarnMs`), one `videos.list` call; with viewers it re-resolves the chat id once (until a message arrives) and warns, counts only: the log line and `chatWarning` (`at`, `silentMinutes`, `viewers`, `replaced`), shown on Inicio as "Chat de YouTube sin mensajes". A message clears it.
   - Reads with `liveChatMessages.streamList`, which YouTube recommends for live chat.
     - It is a server-streaming gRPC call (`youtube.api.v3.V3DataLiveChatMessageService/StreamList` on `youtube.googleapis.com:443`, `controller/stream_list.proto` from the official guide), with the access token as `authorization: Bearer` metadata.
     - A connection costs 5 units, plus 5 for each response it pushes, and stays open while YouTube pushes new messages. When the server closes it, it reconnects with the last `nextPageToken`, so nothing is lost; one that closes within 10 s is retried with backoff.
@@ -203,6 +205,7 @@ Node.js 20+ with TypeScript. Modules:
     | Call | Units |
     |---|---|
     | `liveBroadcasts.list` (the lookup) | 1 |
+    | `videos.list` (the video's active chat id and viewers) | 1 |
     | `liveChatMessages.list` (one page) | 5 |
     | `liveChatMessages.insert` (one reply) | 20 |
     | `streamList` connection | 5 |
