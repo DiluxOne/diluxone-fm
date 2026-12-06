@@ -65,6 +65,14 @@
     const over = q.used > q.perDay * 0.8;
     return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
   }
+  // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
+  function feedCard(f) {
+    if (!f) return healthCard("Sitio público", "Apagado", "Sin FM_SITE_INGEST_URL o FM_PUBLIC_FEED_TOKEN: la radio no manda nada al sitio.", "");
+    const d = f.dropped;
+    const detail = `${n(f.sent)} mensajes enviados · ${n(f.failed)} envíos fallidos · descartados: ${n(d.invalid)} fuera de la lista permitida, ${n(d.overflow + d.stale)} viejos o de más, ${n(d.refused)} rechazados por el sitio.`;
+    if (f.retryMs > 0) return healthCard("Sitio público", "Reintentando", `${detail} Próximo intento en ${Math.round(f.retryMs / 1000)} s; la radio sigue igual.`, "warn");
+    return healthCard("Sitio público", "Enviando", detail, d.invalid || f.errors ? "warn" : "ok");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -103,6 +111,7 @@
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
+    if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
     const db = s.storage;
     if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
 

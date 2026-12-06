@@ -721,6 +721,32 @@ test("C3: Inicio says whether the music is playing or silent since when, and the
   assert.match(card(silent).textContent, /Sonando/);
 });
 
+// The public site's feed (#331): Inicio shows its counters only, off, sending or retrying.
+test("#331: Inicio shows the public feed's counters: off, sending or retrying", async () => {
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Sitio público"));
+  const health = (publicFeed) => ({ sceneConnected: true, chat: { source: "youtube", connected: true }, publicFeed });
+  const counters = (over = {}) => ({ sent: 1200, failed: 3, batches: 400, queued: 0, errors: 0, retryMs: 0, dropped: { invalid: 0, overflow: 2, stale: 1, refused: 0 }, ...over });
+  const none = await open({ state: { health: { sceneConnected: true, chat: { source: "youtube", connected: true } } } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "an older controller: no card");
+  const off = await open({ state: { health: health(null) } });
+  await off.show("inicio");
+  assert.match(card(off).textContent, /Apagado/);
+  const on = await open({ state: { health: health(counters()) } });
+  await on.show("inicio");
+  assert.match(card(on).textContent, /Enviando/);
+  assert.match(card(on).textContent, /1\.200 mensajes enviados · 3 envíos fallidos/);
+  assert.match(card(on).textContent, /3 viejos o de más/);
+  assert.ok(card(on).querySelector(".badge.ok"));
+  const invalid = await open({ state: { health: health(counters({ dropped: { invalid: 2, overflow: 0, stale: 0, refused: 0 } })) } });
+  await invalid.show("inicio");
+  assert.ok(card(invalid).querySelector(".badge.warn"));
+  const retrying = await open({ state: { health: health(counters({ retryMs: 32_000 })) } });
+  await retrying.show("inicio");
+  assert.match(card(retrying).textContent, /Reintentando/);
+  assert.match(card(retrying).textContent, /Próximo intento en 32 s/);
+});
+
 // The kiosk's late notes (#370): Inicio's music card shows the count while it is above 0.
 test("#370 C4: Inicio's music card shows the late notes per minute while there are any", async () => {
   const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Música"));
