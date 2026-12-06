@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 397,
+  "prd_sha256": "430cdf9c9aec59e66e8e7ac98a344d91ae122204d417e8e146e319ee20255824",
+  "prd": "### Problem\n\nOn air (2026-12-06, about 04:55 Argentina time, right after a pass that set `waves: 0.5` and Estelita to `chasing_foam`), the waves suddenly sped up: the shore break ran about ten times in one second, which no sea does. AGENTS.md asks that parameter changes are interpolated and never jump; the wave speed or phase seems to jump when the waves value or the weather clamp changes (a phase recomputed from a new speed times the elapsed time races through many cycles at once).\n\n### Scope\n\n- A change in the waves value, the weather clamp or the time of day never speeds the waves past a realistic rate: the phase advances by speed times the frame's own step, never recomputed from total time with a new speed, and the speed eases to its new value over several seconds.\n- The same for the foam and Estelita's foam-chasing that follow the waves.\n\n### Out of scope\n\n- How the chat votes waves or the \u00b10.3 per pass limit.\n- The waves' look.\n\n### Acceptance criteria\n\n- C1: Given the waves at any value, when a pass changes them to any other value, then no wave breaks more than once every 2 s during the change and the speed reaches the new value smoothly over at least 3 s.\n- C2: Given the scene running for an hour of simulated time with random wave changes every 5 minutes, when the breaks are counted per second, then none exceeds the rate of the highest waves value.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-06T08:11:41Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
