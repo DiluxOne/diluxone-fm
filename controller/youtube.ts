@@ -6,6 +6,8 @@
 // write in; the broadcast's snippet.liveChatId only when the video has none (on 2026-12-06 it named a chat nobody
 // wrote in). The cached id is checked against the video's active one at start and every chatCheckMs (3 h, one
 // videos.list call on a timer of its own, so it runs while the stream is open too) and replaced when they differ.
+// A silence watchdog on the same timer: live, with viewers, and nothing received for silentWarnMs (2 h), it
+// re-resolves the chat id once (until a message arrives) and warns, counts only, in the log and status().chatWarning.
 //
 // Reading: liveChatMessages.streamList, the server-streaming gRPC call YouTube recommends for live chat
 // (controller/stream_list.proto from the official guide). The connection stays open while YouTube pushes new
@@ -51,7 +53,13 @@ export type YouTubeStatus = {
   lastError: string | null;
   received: number;
   replies: number;
+  chatWarning: ChatWarning | null; // a long silence with viewers (issue #395); null otherwise
 };
+
+// Counts only: never chat text, authors or viewers' channels.
+export type ChatWarning = { at: number; silentMinutes: number; viewers: number; replaced: boolean };
+
+const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
 
 export type YouTubeOptions = {
   clientId: string;
@@ -73,6 +81,7 @@ export type YouTubeOptions = {
   resetMarginMs?: number; // after quotaExceeded, how long past Google's reset to resume
   pageSize?: number; // maxResults, 200 to 2000
   chatCheckMs?: number; // how often the chat id is checked against the video's active one (videos.list, 1 unit)
+  silentWarnMs?: number; // live with viewers and nothing received this long: re-resolve the chat id once and warn
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown; // the client's timers, setTimeout unless a test drives them
   clearTimer?: (timer: unknown) => void; // clearTimeout unless a test drives them
@@ -246,6 +255,7 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     resetMarginMs: 60_000,
     pageSize: 500,
     chatCheckMs: 3 * 3600_000,
+    silentWarnMs: 2 * 3600_000,
     now: Date.now,
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -304,12 +314,14 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #checkTimer: unknown = null; // the chat id check, apart from the read tick
   #nextCheckAt = 0; // when the chat id is next checked against the video's active one
   #checking = false;
+  #lastReceivedAt = 0; // the last message delivered, or when the current chat id was set
+  #silenceActed = false; // the watchdog re-resolved for this silence: not again until a message arrives
 
   constructor(options: YouTubeOptions) {
     super();
     this.#o = resolveYouTubeOptions(options);
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
-    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0 };
+    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null };
   }
 
   status(): YouTubeStatus {
@@ -467,6 +479,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (!this.#chat && typeof saved.liveChatId === "string" && saved.liveChatId && typeof saved.videoId === "string" && saved.videoId) {
         this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || ""), videoId: saved.videoId };
         this.#nextCheckAt = 0; // checked against the video's active id before it is read
+        this.#lastReceivedAt = this.#o.now();
         this.#status.liveChatId = saved.liveChatId;
       }
     } catch {
@@ -518,6 +531,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#chat = { id, botChannel, videoId };
     this.#status.liveChatId = id;
     this.#nextCheckAt = this.#o.now() + this.#o.chatCheckMs;
+    this.#lastReceivedAt = this.#o.now();
     this.#saveCache(true);
   }
 
@@ -529,7 +543,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (!this.#onMessage) return;
     const now = this.#o.now();
     const due = this.#chat ? Math.max(0, this.#nextCheckAt - now) : this.#o.chatCheckMs;
-    this.#checkTimer = this.#o.setTimer(() => void this.#onCheck(), Math.min(this.#o.chatCheckMs, due));
+    const watchdog = Math.min(WATCHDOG_MS, this.#o.silentWarnMs);
+    this.#checkTimer = this.#o.setTimer(() => void this.#onCheck(), Math.min(this.#o.chatCheckMs, watchdog, due));
   }
 
   async #onCheck() {
@@ -537,7 +552,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (!this.#onMessage) return;
     try {
       // A replaced id is read at once: the read tick closes nothing, #forgetChat already closed the stream.
-      if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
+      if (await this.#watchdog()) this.#schedule(0);
+      else if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
     } catch (err) {
       if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
       this.#o.log(`youtube: chat id check failed: ${(err as Error).message}`);
@@ -546,6 +562,22 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     } finally {
       if (this.#onMessage && this.#checkTimer === null && this.#quota.exhaustedUntil() === null) this.#armCheck();
     }
+  }
+
+  // Live, and nothing received for silentWarnMs: one videos.list call. With viewers, that answer re-resolves the
+  // chat id (once until a message arrives) and sets the warning. Returns whether the chat id was replaced.
+  async #watchdog(): Promise<boolean> {
+    if (this.#status.state !== "live" || !this.#chat || this.#silenceActed) return false;
+    const silent = this.#o.now() - this.#lastReceivedAt;
+    if (silent < this.#o.silentWarnMs) return false;
+    const result = await this.#checkChat();
+    if (!result || result.viewers <= 0) return false; // nobody watching: a quiet chat is no warning; look again later
+    this.#silenceActed = true;
+    const warning: ChatWarning = { at: this.#o.now(), silentMinutes: Math.round(silent / 60_000), viewers: result.viewers, replaced: result.replaced };
+    this.#status.chatWarning = warning;
+    this.#o.log(`youtube: no chat messages for ${warning.silentMinutes} min with ${warning.viewers} viewers; chat id re-resolved (${warning.replaced ? "replaced" : "unchanged"})`);
+    this.emit("status", this.status());
+    return result.replaced;
   }
 
   // One videos.list call on the cached video: when its active chat id differs, it replaces the cached one; when
@@ -712,6 +744,12 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const at = Date.parse(s.publishedAt) || this.#o.now();
     const message: ChatMessage = { id: String(item.id), author: String(author.displayName || "viewer").slice(0, 60), channel: String(author.channelId || "").slice(0, 64), text, at };
     this.#status.received++;
+    this.#lastReceivedAt = this.#o.now();
+    if (this.#silenceActed || this.#status.chatWarning) {
+      this.#silenceActed = false;
+      this.#status.chatWarning = null;
+      this.emit("status", this.status());
+    }
     this.emit("message", message);
     if (!own) this.#onMessage?.(message);
   }

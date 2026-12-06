@@ -122,3 +122,64 @@ for (const transport of ["list", "stream"] as const) {
     assert.equal(fake.stats().calls.broadcasts, 1, "no broadcast lookup for it");
   });
 }
+
+// The silence watchdog: live with viewers and nothing received for silentWarnMs re-resolves the chat id once and
+// warns with counts only (log and status().chatWarning, which Inicio shows).
+test("C3: a long silence with viewers re-resolves the chat id once and warns with counts only", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  fake.setViewers(3);
+  const got: ChatMessage[] = [];
+  const lines: string[] = [];
+  const chat = chatFor(fake, { transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 300, log: (l: string) => lines.push(l) });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start((m) => got.push(m));
+  await until(() => chat.status().state === "live", 5000, "live");
+  assert.equal(chat.status().chatWarning, null, "no warning while the silence is short");
+  const active = fake.switchActiveChat();
+  fake.inject("@viewer", "hola, ¿se escucha?"); // written in the chat the video uses now, which the radio misses
+  const videosBefore = fake.stats().calls.videos;
+  await settle(() => chat.status().chatWarning !== null, 3000);
+  const warning = chat.status().chatWarning;
+  assert.ok(warning, "a warning after the silence");
+  assert.deepEqual(Object.keys(warning).sort(), ["at", "replaced", "silentMinutes", "viewers"], "counts only");
+  assert.equal(warning.viewers, 3);
+  assert.equal(warning.replaced, true);
+  assert.equal(typeof warning.silentMinutes, "number");
+  assert.equal(chat.status().liveChatId, active, "the chat id is re-resolved to the video's active one");
+  const warned = lines.filter((l) => l.startsWith("youtube: no chat messages"));
+  assert.equal(warned.length, 1);
+  assert.match(warned[0], /^youtube: no chat messages for \d+ min with 3 viewers; chat id re-resolved \(replaced\)$/);
+  assert.ok(!lines.some((l) => l.includes("@viewer") || l.includes("se escucha")), "no chat data in the logs");
+  // Once: the silence goes on, and no other videos.list call is made for it.
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(fake.stats().calls.videos, videosBefore + 1, "re-resolved once");
+  assert.equal(lines.filter((l) => l.startsWith("youtube: no chat messages")).length, 1);
+  // A message clears the warning.
+  fake.inject("@viewer", "ahora sí");
+  await settle(() => got.length === 1);
+  assert.deepEqual(got.map((m) => m.text), ["ahora sí"]);
+  assert.equal(chat.status().chatWarning, null, "a message clears the warning");
+});
+
+test("C3: the watchdog says when the id was unchanged, and stays quiet with no viewers", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  fake.setViewers(0);
+  const lines: string[] = [];
+  const chat = chatFor(fake, { transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 200, log: (l: string) => lines.push(l) });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(chat.status().chatWarning, null, "nobody watching: a quiet chat is no warning");
+  fake.setViewers(5);
+  await settle(() => chat.status().chatWarning !== null, 3000);
+  assert.equal(chat.status().chatWarning?.viewers, 5);
+  assert.equal(chat.status().chatWarning?.replaced, false);
+  assert.ok(lines.some((l) => /^youtube: no chat messages for \d+ min with 5 viewers; chat id re-resolved \(unchanged\)$/.test(l)));
+});
