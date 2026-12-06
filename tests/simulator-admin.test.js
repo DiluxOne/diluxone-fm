@@ -965,7 +965,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
 // GET /api/monitor/frame-status polled every 2 s while Monitor is on screen.
 test("C2: Monitor shows the on-air frame with its state, and \"Sin señal\" without the live pill when the output stopped", async () => {
   let status = { state: "live", ageMs: 3_000, at: NOW - 3_000 };
-  const p = await open({ routes: { "GET /api/monitor/frame-status": () => status } });
+  const p = await open({ routes: { "GET /api/monitor/frame-status": () => (typeof status === "function" ? status() : status) } });
   await p.show("monitor");
   const img = p.$("monitor-frame");
   const pill = p.$("monitor-frame-pill");
@@ -1018,6 +1018,13 @@ test("C2: Monitor shows the on-air frame with its state, and \"Sin señal\" with
   assert.equal(p.$("monitor-onair").classList.contains("no-signal"), false);
   assert.equal(img.getAttribute("src"), `/api/monitor/frame?t=${NOW + 7_000}`);
   assert.equal(pill.textContent, "En vivo · hace 1 s");
+
+  // A status request that never answers: after 10 s the frame is no signal, not the last "En vivo".
+  status = () => new Promise(() => {});
+  p.timers.tick(12_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, false);
+  assert.equal(pill.hidden, true);
 
   // Polling runs only while Monitor is on screen.
   await p.show("claude");

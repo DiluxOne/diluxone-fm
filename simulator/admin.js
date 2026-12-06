@@ -114,9 +114,11 @@
   // by the control center. Its state comes from /api/monitor/frame-status, polled every 2 s only while one of them is
   // on screen; the image reloads only when the frame changed. A frame that stopped is "Sin señal", never live.
   const FRAME_POLL_MS = 2_000;
+  const FRAME_ANSWER_MS = 10_000; // no answer from the control center for this long: no signal, whatever came last
   const NO_SIGNAL = { state: "no-signal", ageMs: null, at: null };
   let frameStatus = null;
   let framePoll = null;
+  let frameAnsweredAt = 0;
   let previewView = null;
   const monitorView = () => ({ box: $("monitor-onair"), img: $("monitor-frame"), pill: $("monitor-frame-pill"), note: $("monitor-no-signal"), unconfigured: $("monitor-unconfigured") });
   function renderOnAir(v, s) {
@@ -152,6 +154,8 @@
     } catch {
       s = null;
     }
+    if (!framePoll) return; // the page was left while it was asked
+    frameAnsweredAt = Date.now();
     // The control center cannot say how the frame is: shown as no signal, never as live.
     frameStatus = s && ["live", "stale", "no-signal", "unconfigured"].includes(s.state) ? s : NO_SIGNAL;
     renderFrames();
@@ -159,11 +163,22 @@
   function syncFramePoll() {
     const wanted = current === "monitor" || (current === "inicio" && previewOn);
     if (wanted && !framePoll) {
+      frameAnsweredAt = Date.now();
+      framePoll = setInterval(() => {
+        // A status request that hangs never leaves an old "En vivo" on screen.
+        if (Date.now() - frameAnsweredAt > FRAME_ANSWER_MS) {
+          frameStatus = NO_SIGNAL;
+          renderFrames();
+        }
+        pollFrame();
+      }, FRAME_POLL_MS);
       pollFrame();
-      framePoll = setInterval(pollFrame, FRAME_POLL_MS);
     } else if (!wanted && framePoll) {
       clearInterval(framePoll);
       framePoll = null;
+      // What it showed is old by the time it comes back: nothing is shown as live until the next answer.
+      frameStatus = null;
+      monitorView().pill.hidden = true;
     }
   }
 
