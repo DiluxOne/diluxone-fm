@@ -52,8 +52,8 @@ test("C1: a day of calls of each kind is counted at Google's documented costs (s
   });
   chat.start((m) => got.push(m));
   await until(() => chat.status().state === "live");
-  // The broadcast lookup, the connection and the first page it pushes.
-  let expected = COSTS.broadcasts + COSTS.stream + COSTS.streamResponse;
+  // The broadcast lookup, its video's active chat id, the connection and the first page it pushes.
+  let expected = COSTS.broadcasts + COSTS.videos + COSTS.stream + COSTS.streamResponse;
   for (const text of ["uno", "dos", "tres"]) {
     fake.inject("@a", text);
     await settle(() => got.some((m) => m.text === text));
@@ -68,7 +68,7 @@ test("C1: a day of calls of each kind is counted at Google's documented costs (s
   await settle(() => chat.status().quota.used === expected && fake.stats().quotaUsed === expected);
   assert.equal(chat.status().quota.used, expected);
   assert.equal(fake.stats().quotaUsed, expected);
-  assert.equal(expected, 1 + 5 + 5 + 15 + 25 + 45);
+  assert.equal(expected, 1 + 1 + 5 + 5 + 15 + 25 + 45);
 });
 
 test("C1: list polling, replies and a quotaExceeded answer are counted like Google does", async (t) => {
@@ -80,7 +80,7 @@ test("C1: list polling, replies and a quotaExceeded answer are counted like Goog
   });
   chat.start(() => {});
   await until(() => chat.status().state === "live");
-  let expected = COSTS.broadcasts + COSTS.list;
+  let expected = COSTS.broadcasts + COSTS.videos + COSTS.list;
   await chat.send("hola");
   expected += COSTS.insert;
   fake.revokeTokens();
@@ -92,7 +92,7 @@ test("C1: list polling, replies and a quotaExceeded answer are counted like Goog
   assert.equal(chat.status().state, "quota-exhausted");
   assert.equal(chat.status().quota.used, expected);
   assert.equal(fake.stats().quotaUsed, expected);
-  assert.equal(expected, 1 + 5 + 20 + 40);
+  assert.equal(expected, 1 + 1 + 5 + 20 + 40);
 });
 
 test("C1: a stream whose spend would eat the reply reserve gives way to paced list polling", async (t) => {
@@ -145,16 +145,17 @@ test("C2: a restart while the broadcast is live reuses the saved chat id and con
   await settle(() => first.status().quota.used === fake.stats().quotaUsed);
   first.stop(); // fm-round restarts (a deploy, a recovery)
   const before = first.status().quota.used;
-  assert.equal(before, COSTS.broadcasts + COSTS.stream + COSTS.streamResponse + COSTS.insert + COSTS.streamResponse);
+  assert.equal(before, COSTS.broadcasts + COSTS.videos + COSTS.stream + COSTS.streamResponse + COSTS.insert + COSTS.streamResponse);
 
   second.start(() => {});
   await settle(() => second.status().state === "live");
   assert.equal(second.status().state, "live");
   assert.equal(second.status().liveChatId, first.status().liveChatId);
   assert.equal(fake.stats().calls.broadcasts, 1, "no broadcast lookup on the restart");
-  // The count goes on from the cache: the new connection and its first page on top of the saved figure.
+  // The count goes on from the cache: the check of the cached chat id against the video's active one, the new
+  // connection and its first page on top of the saved figure.
   await settle(() => second.status().quota.used === fake.stats().quotaUsed);
-  assert.equal(second.status().quota.used, before + COSTS.stream + COSTS.streamResponse);
+  assert.equal(second.status().quota.used, before + COSTS.videos + COSTS.stream + COSTS.streamResponse);
   assert.equal(second.status().quota.used, fake.stats().quotaUsed);
 });
 
@@ -162,7 +163,7 @@ test("C2: a count saved on another Pacific day starts over; an ended chat drops 
   const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
   const cacheFile = tempCache(t);
   const now = Date.now();
-  const saved = { liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(now).toISOString() };
+  const saved = { liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(now).toISOString() };
   fs.writeFileSync(cacheFile, JSON.stringify({ ...saved, quota: { day: pacificDay(now - 2 * 86_400_000), used: 9000, replies: 3, exhaustedUntil: null } }));
   const chat = chatFor(fake, { cacheFile });
   t.after(async () => {
@@ -171,7 +172,7 @@ test("C2: a count saved on another Pacific day starts over; an ended chat drops 
   });
   chat.start(() => {});
   await settle(() => chat.status().state === "live");
-  assert.equal(chat.status().quota.used, COSTS.stream + COSTS.streamResponse);
+  assert.equal(chat.status().quota.used, COSTS.videos + COSTS.stream + COSTS.streamResponse);
   assert.equal(chat.status().quota.day, pacificDay(now));
 
   // The broadcast ends: the chat id is forgotten, the day's count is not.
@@ -287,7 +288,7 @@ test("C3: a restart during the back-off waits for the reset without calling YouT
   const cacheFile = tempCache(t);
   const clock = manualClock("2026-10-25T06:59:59.000Z");
   const midnight = Date.parse("2026-10-25T07:00:00.000Z");
-  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, savedAt: new Date(clock.now()).toISOString(), quota: { day: "2026-10-24", used: 10_000, replies: 12, exhaustedUntil: midnight } }));
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day: "2026-10-24", used: 10_000, replies: 12, exhaustedUntil: midnight } }));
   const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, resetMarginMs: 0 });
   t.after(() => chat.stop());
   chat.start(() => {});
