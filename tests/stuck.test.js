@@ -415,6 +415,88 @@ test("C3: a walker held in place for 60 s is moved to a free spot, walks on, and
   assert.ok(Math.abs(walker.x - freedAt.x) > 20, "and it does");
 });
 
+// #391: each reset also says where the body stood, as a coarse band of the frame in fifths ("left" is the pier's
+// first piles), so a hot spot shows in the logs. Only a kind and a band: no names, no coordinates, no chat data.
+test("C3: a forced reset is reported with who and band and nothing else, drained by the report", () => {
+  for (const [x, band] of [[420, "center-left"], [700, "center"], [1100, "right"]]) {
+    let walker = null;
+    const out = simulate({
+      seconds: 70,
+      step: PIN_STEP,
+      density: 0,
+      schedule: [{ at: 1, run: (sim) => sim.FM.life.trigger("person") }],
+      onFrame: (sim) => {
+        walker = walker || sim.life.entities.find((e) => e.kind === "person") || null;
+        if (!walker || sim.events.some((e) => e.kind === "stuck")) return;
+        walker.blockedSince = walker.blockedSince ?? sim.t;
+        pinned(sim, walker, [x, 540]);
+      },
+    });
+    assert.equal(out.sim.life.stuck, 1, `x ${x}`);
+    assert.equal(typeof out.sim.life.freed, "function", "the beach keeps its resets for the report");
+    const freed = JSON.parse(JSON.stringify(out.sim.life.freed())); // as it goes over the socket (and out of the sandbox)
+    assert.deepEqual(freed, [{ who: "person", band }], `x ${x}`);
+    assert.deepEqual(Object.keys(freed[0]).sort(), ["band", "who"]);
+    assert.equal(out.sim.life.freed().length, 0, "drained: the next report carries none");
+    assert.equal(out.sim.FM.life.freed().length, 0);
+  }
+});
+
+test("C3: the scene's music report carries the resets since the last one, at most 8, only when there are some", () => {
+  const { mainSandbox } = require("./helpers/main-sandbox.js");
+  const s = mainSandbox();
+  s.advance(5000);
+  assert.equal("freed" in s.link.reported.at(-1), false, "none yet: the field stays out");
+  s.life.stuck = 2;
+  s.life.freed = [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }];
+  s.advance(5000);
+  assert.deepEqual(s.link.reported.at(-1).freed, [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }]);
+  s.advance(5000);
+  assert.equal("freed" in s.link.reported.at(-1), false, "drained: sent once");
+  s.life.freed = Array.from({ length: 12 }, () => ({ who: "person", band: "center" }));
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).freed.length, 8);
+});
+
+test("C3: the controller takes freed as kinds and bands only, and the stuck line carries it and no chat text", async () => {
+  const { validateSceneReport, createStuckLog } = await import("../controller/scene-report.ts");
+  const kiosk = { id: "k1", embed: "standalone" };
+  const state = (over) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -20, playing: true, stuck: 1, ...over });
+  const ok = [{ who: "friend", band: "left" }, { who: "person", band: "center-left" }, { who: "dog", band: "center" }, { who: "estelita", band: "center-right" }, { who: "person", band: "right" }];
+  assert.deepEqual(validateSceneReport(state({ freed: ok })), state({ freed: ok }));
+  const eight = Array.from({ length: 8 }, () => ({ who: "dog", band: "left" }));
+  assert.deepEqual(validateSceneReport(state({ freed: eight })).freed, eight);
+  const bad = [
+    [{ who: "walker", band: "left" }],
+    [{ who: "person", band: "middle" }],
+    [{ who: "person", band: "left", name: "Ana" }],
+    [{ who: "person", band: "left", x: 120 }],
+    [{ who: "person" }],
+    [{ band: "left" }],
+    [{ who: "Ana", band: "left" }],
+    ["person"],
+    [null],
+    [["person", "left"]],
+    { who: "person", band: "left" },
+    "person left",
+    [...eight, { who: "dog", band: "left" }],
+  ];
+  for (const freed of bad) assert.equal(validateSceneReport(state({ freed })), null, JSON.stringify(freed));
+  const lines = [];
+  const seen = createStuckLog((line) => lines.push(line));
+  seen(state({ stuck: 2, freed: [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }] }));
+  seen(state({ stuck: 3 }));
+  assert.deepEqual(lines.map((l) => JSON.parse(l)), [
+    { sceneStuck: 2, embed: "standalone", freed: [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }] },
+    { sceneStuck: 3, embed: "standalone" },
+  ]);
+  // Whatever else a report carried, the line is only the count, the embed and the kinds and bands.
+  const sneaky = validateSceneReport({ ...state({ stuck: 4, freed: [{ who: "dog", band: "right" }] }), text: "hola soy Ana", author: "Ana" });
+  seen(sneaky);
+  assert.deepEqual(JSON.parse(lines.at(-1)), { sceneStuck: 4, embed: "standalone", freed: [{ who: "dog", band: "right" }] });
+  assert.ok(!/Ana|hola/.test(lines.join("\n")));
+});
+
 test("C3: a friend's dog held at play rests a while, and Estelita held on her way is nudged free", () => {
   for (const who of ["friend", "estelita"]) {
     let dog = null;

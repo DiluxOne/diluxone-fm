@@ -25,6 +25,12 @@
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const W = 1280;
+  // The watchdog's report: at most FREED_MAX resets at a time, each in a band of the frame in fifths ("left" is the
+  // pier's first piles), x on screen (#391).
+  const FREED_MAX = 8;
+  const BANDS = ["left", "center-left", "center", "center-right", "right"];
+  const bandOf = (x) => BANDS[clampIndex(Math.floor(((Number.isFinite(x) ? x : W / 2) / W) * BANDS.length))];
+  const clampIndex = (i) => Math.min(BANDS.length - 1, Math.max(0, i));
   const LANE_BOTTOM = 566; // feet never go lower: the overlay cards live below
   // Everyone is sized in meters through the shared perspective (scene/space.js) and drawn in Estelita's
   // units: people with FM.human, dogs on Estelita's own rig (FM.estelita.createRig), birds at life size.
@@ -917,6 +923,9 @@
     // ---- the watchdog ---------------------------------------------------------------------------------
 
     let stuck = 0; // how many the watchdog has freed since the page loaded
+    // The resets since the scene's last report, the latest FREED_MAX: { who, band } each, a kind of body and a
+    // coarse band of the frame where it stood (#391). Never a name, a position or anything from the chat.
+    let resets = [];
     let herStill = null; // where and since when Estelita has stood, on her way somewhere
 
     // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck. A
@@ -989,6 +998,7 @@
         const pet = lead.kind === "person" ? dogOf(lead) : null;
         const spot = freeSpot(lead.x, lead.y, radius(lead), env, [lead, pet], dogInfo);
         if (!spot) continue;
+        const from = lead.x; // where it stood (the one moved), for the report
         putAt(lead, spot);
         if (pet) {
           // Its dog a step ahead of it, at the nearest free spot there.
@@ -996,7 +1006,7 @@
           putAt(pet, near && ropeOf({ x: near[0], y: near[1] }, lead) < LEASH_M - 0.2 ? near : [lead.x, Math.min(lead.y + 2, LANE_BOTTOM)]);
         }
         if (playing && friend) friend.unstick(t);
-        freed(playing ? "friend" : lead.kind);
+        freed(playing ? "friend" : lead.kind, from);
       }
       // Estelita, on her way to where the beach sends her (a friend's game, a visit, the ball).
       const it = interest(dogInfo.x, dogInfo.y);
@@ -1007,14 +1017,17 @@
       if (!hers || !dogInfo.nudge) return;
       const spot = freeSpot(dogInfo.x, dogInfo.y, dogInfo.r || FM.space.FOOTPRINT.estelita, env, ["estelita"], dogInfo);
       if (!spot) return;
+      const from = dogInfo.x;
       dogInfo.nudge(spot[0] - dogInfo.x, spot[1] - dogInfo.y);
       herStill = null;
       if (friend) friend.unstick(t); // the game rests a while: she lies down by her friend
-      freed("estelita");
+      freed("estelita", from);
     }
 
-    function freed(who) {
+    function freed(who, x) {
       stuck++;
+      resets.push({ who, band: bandOf(x) });
+      if (resets.length > FREED_MAX) resets = resets.slice(-FREED_MAX);
       report({ kind: "stuck", who });
     }
 
@@ -2284,6 +2297,12 @@
       get stuck() {
         return stuck;
       },
+      // The resets since the last call ({ who, band }, at most FREED_MAX), drained: the scene's report sends them once.
+      freed() {
+        const out = resets;
+        resets = [];
+        return out;
+      },
       // Is it raining enough for her to shelter (dev center and tests)?
       get sheltering() {
         return Boolean(shelterFor(lastEnv));
@@ -2372,6 +2391,8 @@
     get stuck() {
       return live ? live.stuck : 0;
     },
+    // The resets since the last call, each a kind of body and a band of the frame (#391), drained.
+    freed: () => (live ? live.freed() : []),
     // Who is greeting with a gesture right now: [{ id, kind, start, duration, phase, speed }].
     get gestures() {
       return live ? live.gestures : [];
