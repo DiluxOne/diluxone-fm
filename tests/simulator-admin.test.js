@@ -987,6 +987,36 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   assert.equal(page.hidden, true);
 });
 
+// The silent chat (#395): a long silence with viewers re-resolved the chat id; Inicio says so, counts only.
+test("C3: Inicio warns when YouTube's chat has been silent with viewers", async () => {
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Chat de YouTube sin mensajes"));
+  const resetAt = Date.UTC(2026, 9, 21, 7, 0);
+  const youtube = (chatWarning) => ({ state: "live", transport: "stream", quota: { day: "2026-10-20", used: 100, perDay: 10_000, resetAt, exhaustedUntil: null }, chatWarning });
+
+  const replaced = await open({ state: { youtube: youtube({ at: NOW, silentMinutes: 125, viewers: 7, replaced: true }) } });
+  await replaced.show("inicio");
+  assert.ok(card(replaced), "no silent-chat card");
+  const text = card(replaced).textContent;
+  assert.ok(text.includes("125 min"), text);
+  assert.ok(text.includes("7 espectadores"), text);
+  assert.match(text, /cambió/);
+  assert.ok(card(replaced).querySelector(".badge.warn"), "the card is a warning");
+
+  const same = await open({ state: { youtube: youtube({ at: NOW, silentMinutes: 130, viewers: 1, replaced: false }) } });
+  await same.show("inicio");
+  assert.ok(card(same).textContent.includes("1 espectador "), card(same).textContent);
+  assert.match(card(same).textContent, /era el mismo/);
+
+  // Painted as text: a value with markup stays text.
+  const odd = await open({ state: { youtube: youtube({ at: NOW, silentMinutes: "<b>x</b>", viewers: 2, replaced: false }) } });
+  await odd.show("inicio");
+  assert.equal(card(odd).querySelector("b"), null);
+
+  const quiet = await open({ state: { youtube: youtube(null) } });
+  await quiet.show("inicio");
+  assert.equal(card(quiet), undefined, "no card without a warning");
+});
+
 // #392: Monitor shows the on-air frame fm-stream writes, never its own copy of the scene, with its state from
 // GET /api/monitor/frame-status polled every 2 s while Monitor is on screen.
 test("C2: Monitor shows the on-air frame with its state, and \"Sin señal\" without the live pill when the output stopped", async () => {

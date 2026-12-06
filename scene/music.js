@@ -1061,7 +1061,8 @@
         if (next.bpm !== previous.bpm) rampTempo();
         if (engine && next.vibe !== previous.vibe) graph.transport.scheduleOnce((time) => engine.setVibe(next.vibe, time), nextBarTicks(graph.Tone, graph.transport));
       },
-      samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total() } : { ready: 0, total: 0 }),
+      // failed: sample files that did not load; their instruments keep their synths (#389).
+      samples: () => (graph ? { ready: graph.bank.ready(), total: graph.bank.total(), failed: graph.bank.failed() } : { ready: 0, total: 0, failed: 0 }),
       sea(level, waves) {
         if (!graph) return;
         graph.seaGain.gain.rampTo(0.006 + 0.035 * level * (0.45 + waves), 0.15);

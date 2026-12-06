@@ -61,7 +61,7 @@ test("a sheet before the audio starts waits, and plays when it starts", async ()
   const sheet = sheetOf("reggae");
   music.playSheet(sheet);
   assert.equal(music.current(), sheet);
-  assert.deepEqual(music.samples(), { ready: 0, total: 0 });
+  assert.deepEqual(music.samples(), { ready: 0, total: 0, failed: 0 });
   assert.equal(music.level(), -Infinity);
   music.sea(1, 1); // nothing to do yet
   await music.start();
@@ -69,6 +69,18 @@ test("a sheet before the audio starts waits, and plays when it starts", async ()
   assert.ok(music.samples().total > 0);
   assert.equal(music.level(), -20);
   assert.equal(music.running(), true);
+});
+
+test("#389: samples() counts the sample files that failed to load; their instruments stay on synths", async () => {
+  const stub = withTone({ loads: (url) => (/\/piano\//.test(url) ? "error" : true) });
+  const music = FM.music.create({ samples: "/scene/samples/" });
+  await music.start();
+  for (let i = 0; i < 5; i++) await Promise.resolve(); // the buffers answer in microtasks
+  const piano = Object.keys(FM.samples.pitched.piano).length;
+  const s = music.samples();
+  assert.equal(s.failed, piano, "every piano note refused");
+  assert.equal(s.ready, s.total - 1, "every other instrument loaded");
+  assert.ok(stub);
 });
 
 test("the track fades in from the next bar on the audio clock, and says when it started", async (t) => {

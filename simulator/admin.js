@@ -73,6 +73,12 @@
     if (f.retryMs > 0) return healthCard("Sitio público", "Reintentando", `${detail} Próximo intento en ${Math.round(f.retryMs / 1000)} s; la radio sigue igual.`, "warn");
     return healthCard("Sitio público", "Enviando", detail, d.invalid || f.errors ? "warn" : "ok");
   }
+  // A long silence with viewers (controller/youtube.ts, #395): the chat id was re-resolved; counts only.
+  function silentChatCard(w) {
+    const viewers = Number(w.viewers) || 0;
+    const id = w.replaced ? "El id del chat cambió y ya se lee el nuevo." : "El id del chat era el mismo: revisá el chat en YouTube.";
+    return healthCard("Chat de YouTube sin mensajes", `${w.silentMinutes} min sin mensajes`, `${n(viewers)} ${viewers === 1 ? "espectador" : "espectadores"} mirando desde ${ui.clockTime(w.at)}. ${id}`, "warn", "#/monitor");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -88,6 +94,7 @@
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
+    if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
     const b = s.brain;
     const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
     cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));

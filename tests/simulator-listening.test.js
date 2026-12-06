@@ -27,7 +27,7 @@ function open(routes = {}) {
   p.window.FMListening.init({ state: { config: { catalog } } });
   // The scene's engine as the page loads it: each <script> the player adds is recorded and "loads".
   const scripts = [];
-  const engine = { started: 0, played: [], set: [], generated: [] };
+  const engine = { started: 0, played: [], set: [], generated: [], samples: { ready: 0, total: 0, failed: 0 } };
   p.document.head.append = (node) => {
     scripts.push(node.getAttribute("src"));
     if (node.getAttribute("src") === "/scene/music.js") {
@@ -40,7 +40,7 @@ function open(routes = {}) {
           generate: (context) => (engine.generated.push(context), { generated: true, genre: context.genre, style: context.style, vibe: context.vibe }),
         },
         genres: { get: (genre, style) => ({ id: genre, style, vibes: { upbeat: { bpm: genre === "zamba" ? 70 : 96 } }, instruments: { comp: ["keyboard", "piano"], lead: [`${style || genre}-lead`, "accordion"], bass: ["finger", "electric"] } }) },
-        music: { create: (options) => ((engine.options = options), { start: async () => engine.started++, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s) }) },
+        music: { create: (options) => ((engine.options = options), { start: async () => engine.started++, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s), samples: () => engine.samples }) },
       };
     }
     queueMicrotask(() => node.onload());
@@ -324,4 +324,75 @@ test("the demos' ratings: a refused one or a failed read changes nothing, and th
   await settle();
   await settle();
   assert.equal(p.window.FMListening.isPlaying(), "demo:zamba");
+});
+
+// #389: a sample or an engine file that does not load (a 429, a server error) never leaves a track silent with no
+// explanation: the row or the demo that was asked for shows the error, and no other one does.
+const SAMPLES_FAILED = "No se pudieron cargar 2 sonidos de los instrumentos (error del servidor); probá de nuevo en un minuto";
+const alerts = (p) => [...p.document.querySelectorAll("#listening-table [role=alert], #listening-demos [role=alert]")].filter((a) => a.textContent);
+const demoItem = (p, key) => p.$("listening-demos").querySelector(`[data-demo="${key}"]`).closest("li");
+
+test("C3 #389: samples that fail to load show a visible error on that track's row and that demo's item, and no other", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.samples = { ready: 1, total: 4, failed: 0 };
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), 7);
+  assert.equal(alerts(p).length, 0, "still loading: no error yet");
+  // The samples come back refused: within a second the row says so.
+  p.engine.samples = { ready: 2, total: 4, failed: 2 };
+  p.timers.tick(1000);
+  const shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, SAMPLES_FAILED);
+  assert.ok(row(p, 0).contains(shown[0]), "on the track's own row");
+  // Stopping it clears the error, and the polling ends.
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  assert.equal(alerts(p).length, 0);
+  assert.equal(p.timers.pending(), 0, "no polling left behind");
+
+  // The same for a demo.
+  p.click(demoItem(p, "zamba").querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  p.timers.tick(1000);
+  const demo = alerts(p);
+  assert.equal(demo.length, 1);
+  assert.equal(demo[0].textContent, SAMPLES_FAILED);
+  assert.ok(demoItem(p, "zamba").contains(demo[0]), "on the demo's own item");
+  // Playing another one moves the error with what plays: the old one is cleared.
+  p.engine.samples = { ready: 4, total: 4, failed: 0 };
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), 7);
+  p.timers.tick(1000);
+  assert.equal(alerts(p).length, 0);
+  // Every instrument loaded: the polling stops by itself.
+  assert.equal(p.timers.pending(), 0);
+});
+
+test("C3 #389: an engine script that fails to load shows the error on the track's row and on the demo's item", async () => {
+  const p = open();
+  p.document.head.append = (node) => queueMicrotask(() => node.onerror());
+  p.window.FMListening.load(1);
+  await settle();
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  let shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/vendor/Tone.js");
+  assert.ok(row(p, 0).contains(shown[0]));
+  p.click(demoItem(p, "cumbia/pop").querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  shown = alerts(p);
+  assert.equal(shown.length, 1, "the track's error is gone, the demo's is shown");
+  assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/vendor/Tone.js");
+  assert.ok(demoItem(p, "cumbia/pop").contains(shown[0]));
 });

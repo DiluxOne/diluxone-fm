@@ -186,14 +186,16 @@ function createTone(options = {}) {
 
   const special = {};
   // A buffer that "loads" right away (or never, with options.loads === false, or only the URLs a function
-  // options.loads(url) accepts).
+  // options.loads(url) accepts; one it answers "error" for fails, like a file the server refused).
   special.ToneAudioBuffer = class {
-    constructor(url, onload) {
+    constructor(url, onload, onerror) {
       this.url = url;
-      this.loaded = typeof options.loads === "function" ? Boolean(options.loads(url)) : options.loads !== false;
+      const answer = typeof options.loads === "function" ? options.loads(url) : options.loads !== false;
+      this.loaded = answer !== "error" && Boolean(answer);
       if (typeof url === "object") this.audio = url;
       // Like the real one, the callback comes after the constructor returns.
       if (this.loaded && typeof onload === "function") queueMicrotask(() => onload(this));
+      if (answer === "error" && typeof onerror === "function") queueMicrotask(() => onerror(new Error(`429 ${url}`)));
     }
     get() {
       return this.audio || { url: this.url, duration: 1 };

@@ -190,9 +190,11 @@ Node.js 20+ with TypeScript. Modules:
 
 - `youtube.ts`: the YouTube chat source and sink.
   - Gets an access token from the refresh token and refreshes it before expiry or on a 401.
-  - Finds the active broadcast's `liveChatId` with `liveBroadcasts.list` (`broadcastStatus=active`), once.
-    - It caches the id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses it without calling `liveBroadcasts.list`. When that chat ended the id is dropped (the day's quota count stays); the whole cache is dropped after 30 days.
+  - Finds the active broadcast with `liveBroadcasts.list` (`broadcastStatus=active`), once, and takes the chat id from its video: `videos.list` (`part=liveStreamingDetails`) `activeLiveChatId`, the chat viewers write in, falling back to the broadcast's `snippet.liveChatId` only when the video has none or `videos.list` fails at the lookup (issue #395: on 2026-12-06 the broadcast's id named a chat nobody wrote in).
+    - It caches the chat id and the video id in `FM_DATA_DIR/youtube-chat.json`, so a restart reuses them without calling `liveBroadcasts.list`; a cache with no video id is looked up again. When that chat ended the id is dropped (the day's quota count stays); the whole cache is dropped after 30 days.
     - With no broadcast live it looks again after 1 minute, doubling up to 30 minutes. It never loops.
+    - The cached chat id is checked against the video's `activeLiveChatId` at start and every 3 hours (`chatCheckMs`), on a timer of its own so it runs while the stream is open too: one `videos.list` call. When they differ the active id replaces the cached one and reading resumes on it at once. When the video is gone or names no active chat the id is dropped and the broadcast looked up again, except when the id already is the broadcast's fallback: then it is kept, so a video that never names an active chat costs no lookup per check. No check runs while the quota is exhausted.
+    - A silence watchdog looks every 15 minutes, with no call unless it acts: live, and nothing received for 2 hours (`silentWarnMs`), one `videos.list` call; with viewers it re-resolves the chat id once (until a message arrives) and warns, counts only: the log line and `chatWarning` (`at`, `silentMinutes`, `viewers`, `replaced`), shown on Inicio as "Chat de YouTube sin mensajes". A message clears it.
   - Reads with `liveChatMessages.streamList`, which YouTube recommends for live chat.
     - It is a server-streaming gRPC call (`youtube.api.v3.V3DataLiveChatMessageService/StreamList` on `youtube.googleapis.com:443`, `controller/stream_list.proto` from the official guide), with the access token as `authorization: Bearer` metadata.
     - A connection costs 5 units, plus 5 for each response it pushes, and stays open while YouTube pushes new messages. When the server closes it, it reconnects with the last `nextPageToken`, so nothing is lost; one that closes within 10 s is retried with backoff.
@@ -206,6 +208,7 @@ Node.js 20+ with TypeScript. Modules:
     | Call | Units |
     |---|---|
     | `liveBroadcasts.list` (the lookup) | 1 |
+    | `videos.list` (the video's active chat id and viewers) | 1 |
     | `liveChatMessages.list` (one page) | 5 |
     | `liveChatMessages.insert` (one reply) | 20 |
     | `streamList` connection | 5 |
@@ -469,12 +472,12 @@ On the VM the control center is reached only through **Cloudflare Tunnel + Acces
   Each person's first request of the Argentina day is audited as `login`. Admin actions are also security events: `admin_login`, `admin_settings`, `admin_block_added` and `admin_block_removed` (with the words for `blockedWords`, and only a `count` for `blockedAuthors` and `blockedChannels`).
 - **CSRF.** State changes (POST, PUT, PATCH, DELETE) must come from our own page. A browser's `Origin` must be `FM_PUBLIC_ORIGIN` (in development, `http://` and the checked `Host`, below), and `Sec-Fetch-Site`, when present, must be `same-origin`. Otherwise: 403 and a `csrf_blocked` event. The body must be JSON (415 otherwise), which a cross-site form cannot send without a CORS preflight that the server never grants. Access's session cookie is SameSite=Lax.
 - **Headers on every answer, refusals included:**
-  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'`;
+  - `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self' <scene>; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; worker-src 'self' blob:` (`worker-src` for the clock worker Tone.js makes from a `blob:` URL in the Listening room, #389; no other script source);
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` with no camera, microphone or geolocation;
   - HSTS in production.
 
   The page has no inline scripts or styles.
-- **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`.
+- **Limits.** A body over 64 KB answers 413 (bodies are cut there while reading too). The rate limit is per person (per address for the local door): 600 requests and 60 changes per minute; over it, 429 with `Retry-After`. The Listening room's scene files (a `GET` or `HEAD` of an exact key of `SCENE_FILES`: the engine and the 311 samples) are counted apart, in their own per-person window of `sceneFilesPerMinute` (2000 by default), never added to the 600, so a few loads of the room never starve the samples (#389); over it, the same 429 with `Retry-After: 60`. They still go through the identity check, and are sent with `Cache-Control: private, max-age=3600`.
 - **Development** (`npm run dev`) uses the same guard without Access. The actor is `dev-local`, and headers, limits, CSRF and the audit all apply. Since there is no login, it answers only to its own addresses: before anything else, a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` (the port the server listens on) gets 421 and a `host_blocked` event (`warn`, the Host cut to 100 characters, at most one per Host per minute), so a page that re-binds its DNS name to `127.0.0.1` reaches nothing.
 - **The scene's WebSocket** (`controller/ws.ts`) refuses with 403 a browser whose `Origin` is not the scene's or the control center's own (`http://127.0.0.1:<port>` and `http://localhost:<port>` for both ports, plus `FM_PUBLIC_ORIGIN` and `FM_SCENE_PUBLIC_ORIGIN` when set; `sceneOrigins`, `controller/scene-env.ts`), so no other web page can read what the scene gets. The socket's own public address on the home target (`FM_SCENE_PUBLIC_WS`) is never an allowed origin. A client with no `Origin` (not a browser: the tests, tools on the VM) is let in.
 

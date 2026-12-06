@@ -32,6 +32,7 @@
     ["zamba", null, "Zamba"],
   ];
   const DEMO_SECONDS = 30;
+  const SAMPLES_POLL_MS = 1000; // how often a playing track checks its samples (#389)
   const demoKey = ([genre, style]) => (style ? `${genre}/${style}` : genre);
 
   let app = null;
@@ -41,6 +42,7 @@
   let engine = null;
   let loading = null;
   let demoTimer = null; // the demo's 30-second stop
+  let samplesTimer = null; // while it plays, until every instrument loaded: did any sample fail?
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
@@ -68,10 +70,50 @@
     return loading;
   }
 
+  // #389: what was asked for and does not sound says why, on its own row or demo, in a role="alert" line written
+  // with textContent. `where` is the track's id or "demo:<genre>[/<style>]"; one error at a time.
+  function holder(where) {
+    if (typeof where === "string") {
+      const b = document.querySelector(`[data-demo="${where.slice("demo:".length)}"]`);
+      return b && b.closest("li");
+    }
+    const b = document.querySelector(`[data-play="${where}"]`);
+    return b && b.parentElement;
+  }
+  function clearError() {
+    for (const e of document.querySelectorAll(".listen-error")) e.remove();
+  }
+  function showError(where, text) {
+    clearError();
+    const box = holder(where);
+    if (!box) return;
+    const line = el("p", "listen-error", text);
+    line.setAttribute("role", "alert");
+    box.append(line);
+  }
+  const samplesText = (n) =>
+    `${n === 1 ? "No se pudo cargar 1 sonido" : `No se pudieron cargar ${n} sonidos`} de los instrumentos (error del servidor); probá de nuevo en un minuto`;
+  // The engine loads its samples in the background and plays synths meanwhile: a sample the server refused
+  // (a 429, a 5xx) would only sound as a thinner track, so the page asks the engine once a second.
+  function watchSamples(key) {
+    const check = () => {
+      if (playing !== key) return clearInterval(samplesTimer);
+      const s = engine.samples();
+      if (s.failed > 0) showError(key, samplesText(s.failed));
+      else if (s.total > 0 && s.ready >= s.total) clearInterval(samplesTimer);
+    };
+    clearInterval(samplesTimer);
+    samplesTimer = setInterval(check, SAMPLES_POLL_MS);
+    check();
+  }
+
   function stop() {
     playing = null;
     clearTimeout(demoTimer);
     demoTimer = null;
+    clearInterval(samplesTimer);
+    samplesTimer = null;
+    clearError();
     if (window.Tone) {
       window.Tone.getTransport().stop();
       window.Tone.getDestination().mute = true;
@@ -82,6 +124,7 @@
   async function play(track) {
     if (playing === track.id) return stop();
     if (playing !== null) stop();
+    clearError();
     const button = document.querySelector(`[data-play="${track.id}"]`);
     if (button) {
       button.disabled = true;
@@ -99,8 +142,10 @@
       engine.set({ genre: track.genre, vibe: track.vibe, bpm: track.bpm });
       engine.playSheet(sheet);
       playing = track.id;
+      watchSamples(track.id);
     } catch (err) {
       ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
+      showError(track.id, `No se pudo escuchar: ${err.message}`);
     }
     paintButtons();
   }
@@ -111,6 +156,7 @@
     const key = `demo:${demoKey(demo)}`;
     if (playing === key) return stop();
     if (playing !== null) stop();
+    clearError();
     const [genre, style] = demo;
     const button = document.querySelector(`[data-demo="${demoKey(demo)}"]`);
     if (button) {
@@ -132,8 +178,10 @@
       engine.playSheet(sheet);
       playing = key;
       demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
+      watchSamples(key);
     } catch (err) {
       ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
+      showError(key, `No se pudo escuchar: ${err.message}`);
     }
     paintButtons();
   }
