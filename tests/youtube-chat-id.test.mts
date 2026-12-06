@@ -28,6 +28,32 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
   });
 }
 
+// Each test starts the fake and registers its cleanup (every chat stopped, the fake closed) before anything else, so
+// a test that fails, on the code before #395 too, fails on its assertion and never leaves a server open. The controls
+// it uses (splitting the broadcast's chat id from the video's, switching the active id, the viewer count) go with the
+// fake's videos.list route: their absence fails an assertion.
+type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers";
+
+async function setup(t: { after: (fn: () => Promise<void> | void) => void }, controls: Controls[] = []) {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  const chats: YouTubeChat[] = [];
+  t.after(async () => {
+    for (const c of chats) c.stop();
+    await fake.close();
+  });
+  for (const name of controls) {
+    assert.equal(typeof (fake as Record<string, unknown>)[name], "function", `the fake offers ${name} (videos.list)`);
+  }
+  const make = (extra: Record<string, unknown> = {}) => {
+    const c = chatFor(fake, extra);
+    chats.push(c);
+    return c;
+  };
+  return { fake, make };
+}
+
+const LIMIT = { timeout: 30_000 };
+
 async function until(check: () => boolean, ms = 5000, what = "") {
   const end = Date.now() + ms;
   while (!check()) {
@@ -42,15 +68,11 @@ async function settle(check: () => boolean, ms = 3000) {
 }
 
 for (const transport of ["list", "stream"] as const) {
-  test(`C1: a broadcast whose liveChatId differs from its video's active one polls the active id (${transport})`, async (t) => {
-    const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  test(`C1: a broadcast whose liveChatId differs from its video's active one polls the active id (${transport})`, LIMIT, async (t) => {
+    const { fake, make } = await setup(t, ["splitBroadcastChat"]);
     fake.splitBroadcastChat();
     const got: ChatMessage[] = [];
-    const chat = chatFor(fake, { transport });
-    t.after(async () => {
-      chat.stop();
-      await fake.close();
-    });
+    const chat = make({ transport });
     assert.notEqual(fake.stats().broadcastChatId, fake.stats().liveChatId, "the fake splits the two ids");
     chat.start((m) => got.push(m));
     await until(() => chat.status().state === "live", 5000, "live");
@@ -69,19 +91,15 @@ function tempCache(t: { after: (fn: () => void) => void }) {
   return path.join(dir, "youtube-chat.json");
 }
 
-test("C2: a cached chat id that differs from the video's active one is replaced by the check at start", async (t) => {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+test("C2: a cached chat id that differs from the video's active one is replaced by the check at start", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["splitBroadcastChat"]);
   fake.splitBroadcastChat();
   const cacheFile = tempCache(t);
   const stale = fake.stats().broadcastChatId;
   fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: stale, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date().toISOString() }));
   const got: ChatMessage[] = [];
   const lines: string[] = [];
-  const chat = chatFor(fake, { transport: "list", cacheFile, log: (l: string) => lines.push(l) });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
+  const chat = make({ transport: "list", cacheFile, log: (l: string) => lines.push(l) });
   chat.start((m) => got.push(m));
   await settle(() => chat.status().state === "live" && chat.status().liveChatId === fake.stats().liveChatId);
   assert.equal(chat.status().liveChatId, fake.stats().liveChatId, "the active id replaces the cached one");
@@ -96,15 +114,11 @@ test("C2: a cached chat id that differs from the video's active one is replaced 
 });
 
 for (const transport of ["list", "stream"] as const) {
-  test(`C2: the periodic check replaces a chat id the video no longer uses and reading goes on (${transport})`, async (t) => {
-    const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  test(`C2: the periodic check replaces a chat id the video no longer uses and reading goes on (${transport})`, LIMIT, async (t) => {
+    const { fake, make } = await setup(t, ["switchActiveChat"]);
     const cacheFile = tempCache(t);
     const got: ChatMessage[] = [];
-    const chat = chatFor(fake, { transport, cacheFile, chatCheckMs: 200 });
-    t.after(async () => {
-      chat.stop();
-      await fake.close();
-    });
+    const chat = make({ transport, cacheFile, chatCheckMs: 200 });
     chat.start((m) => got.push(m));
     await until(() => chat.status().state === "live", 5000, "live");
     const first = chat.status().liveChatId;
@@ -125,16 +139,12 @@ for (const transport of ["list", "stream"] as const) {
 
 // The silence watchdog: live with viewers and nothing received for silentWarnMs re-resolves the chat id once and
 // warns with counts only (log and status().chatWarning, which Inicio shows).
-test("C3: a long silence with viewers re-resolves the chat id once and warns with counts only", async (t) => {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+test("C3: a long silence with viewers re-resolves the chat id once and warns with counts only", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["setViewers", "switchActiveChat"]);
   fake.setViewers(3);
   const got: ChatMessage[] = [];
   const lines: string[] = [];
-  const chat = chatFor(fake, { transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 300, log: (l: string) => lines.push(l) });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
+  const chat = make({ transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 300, log: (l: string) => lines.push(l) });
   chat.start((m) => got.push(m));
   await until(() => chat.status().state === "live", 5000, "live");
   assert.equal(chat.status().chatWarning, null, "no warning while the silence is short");
@@ -164,15 +174,11 @@ test("C3: a long silence with viewers re-resolves the chat id once and warns wit
   assert.equal(chat.status().chatWarning, null, "a message clears the warning");
 });
 
-test("C3: the watchdog says when the id was unchanged, and stays quiet with no viewers", async (t) => {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+test("C3: the watchdog says when the id was unchanged, and stays quiet with no viewers", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["setViewers"]);
   fake.setViewers(0);
   const lines: string[] = [];
-  const chat = chatFor(fake, { transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 200, log: (l: string) => lines.push(l) });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
+  const chat = make({ transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 200, log: (l: string) => lines.push(l) });
   chat.start(() => {});
   await until(() => chat.status().state === "live", 5000, "live");
   await new Promise((r) => setTimeout(r, 700));
@@ -184,13 +190,9 @@ test("C3: the watchdog says when the id was unchanged, and stays quiet with no v
   assert.ok(lines.some((l) => /^youtube: no chat messages for \d+ min with 5 viewers; chat id re-resolved \(unchanged\)$/.test(l)));
 });
 
-test("C2: a check that finds the video without an active chat looks the broadcast up again", async (t) => {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
-  const chat = chatFor(fake, { transport: "list", chatCheckMs: 200 });
-  t.after(async () => {
-    chat.stop();
-    await fake.close();
-  });
+test("C2: a check that finds the video without an active chat looks the broadcast up again", LIMIT, async (t) => {
+  const { fake, make } = await setup(t);
+  const chat = make({ transport: "list", chatCheckMs: 200 });
   chat.start(() => {});
   await until(() => chat.status().state === "live", 5000, "live");
   // A new broadcast while the old chat stays open and readable: only the check (its video is no longer found)
