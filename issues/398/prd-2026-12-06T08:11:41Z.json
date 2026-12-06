@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 398,
+  "prd_sha256": "0de21880f662ffd0211caa373832a6cb4dd9259b57c851b017a24a6fd57e84de",
+  "prd": "### Problem\n\nWhen the chat asks Estelita to play with the waves (`chasing_foam`), on air she looks like she is drinking at the water's edge: head down at the shore, still, instead of biting and chasing the foam. A dog does not drink sea water, and the maintainer saw it as a bug (2026-12-06).\n\n### Scope\n\n- `chasing_foam` reads as play: she runs after the foam as it washes up and back, jumps or snaps at it with her mouth open, and backs off when it comes in, never standing with her head lowered to the water.\n- No routine of hers has her lowering her head to the sea for more than a moment (sniffing the sand is fine, away from the water line).\n\n### Out of scope\n\n- Other routines and the character sheet.\n- New animations beyond what the routine needs.\n\n### Acceptance criteria\n\n- C1: Given Estelita in `chasing_foam`, when it plays for 60 s, then she moves along the shore following the foam and snaps at it, and her head is never held below the drinking pose threshold at the water line for more than 0.5 s.\n- C2: Given any of her routines, when it runs near the water line, then no pose keeps her muzzle down at the water for more than 0.5 s.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-06T08:11:41Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
