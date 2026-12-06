@@ -12,6 +12,9 @@
 # the old 64 and no more, so a stalled encoder cannot fill the memory or add a lag that never recovers. The audio goes
 # through aresample=async=1, which stretches or pads it to keep its timestamps monotonic ("Queue input is backward
 # in time", #370), from 0 like the video.
+# Monitor's on-air picture (#392): when FM_ONAIR_FRAME is set (/run/diluxone-onair/frame.jpg, fm-stream.service), a
+# second output writes one 640x360 JPEG every 2 s of the same grab it encodes, replaced atomically, for the control
+# center to serve. The YouTube output and its settings stay as they are, and no second process grabs the display.
 # FFMPEG and FM_STREAM_URL_BASE are for the tests (tests/stream.test.js) only.
 set -euo pipefail
 
@@ -23,6 +26,11 @@ if [[ -n "${YT_STREAM_KEY:-}" ]]; then
 else
   echo "stream.sh: YT_STREAM_KEY is empty, encoding to null until it is set" >&2
   output=(-f null -)
+fi
+
+frame=()
+if [[ -n "${FM_ONAIR_FRAME:-}" ]]; then
+  frame=(-map 0:v -vf fps=1/2,scale=640:360 -q:v 6 -f image2 -update 1 -atomic_writing 1 "$FM_ONAIR_FRAME")
 fi
 
 mask() {
@@ -40,4 +48,4 @@ exec "$FFMPEG" -hide_banner -nostats -loglevel warning \
   -pix_fmt yuv420p -g 60 \
   -af aresample=async=1:first_pts=0 \
   -c:a aac -b:a 128k -ar 44100 \
-  "${output[@]}" > >(mask) 2>&1
+  "${output[@]}" ${frame[@]+"${frame[@]}"} > >(mask) 2>&1

@@ -4,6 +4,8 @@
 #   sudo bash /opt/diluxone/fm/infra/verify.sh restart     (only some: restart, display, pointer, ports, secrets, music)
 # display grabs one frame of the radio's display and fails unless the page fills it (issue #336).
 # pointer fails unless fm-stream's ffmpeg (or, while it is stopped, its stream.sh) grabs with -draw_mouse 0 (#369).
+#   sudo bash /opt/diluxone/fm/infra/verify.sh onair-frame (never in the default run) fails unless Monitor's on-air
+# frame (/run/diluxone-onair/frame.jpg, written by fm-stream's ffmpeg, #392) exists and is younger than 10 s.
 #   bash infra/verify.sh tailscale                          (home target only, never in the default run)
 # On the home target, WSL2 on Windows (infra/README.md, "Home trial: WSL2 on Windows"):
 #   sudo bash /opt/diluxone/fm/infra/verify.sh home        (keepalive bindings upload ingest display pointer ports secrets music)
@@ -250,6 +252,23 @@ check_pointer() {
     ok "pointer: fm-stream's ffmpeg grabs the display without the pointer (-draw_mouse 0)"
   else
     bad "pointer: fm-stream's ffmpeg $fix"
+  fi
+}
+
+# Issue #392: Monitor shows the frame fm-stream's ffmpeg writes of what it encodes. It must exist and be younger than
+# 10 s (one is written every 2 s). Only the file's age is read: never the stream's command line.
+check_onair_frame() {
+  local file="$R/run/diluxone-onair/frame.jpg" mtime age
+  if [[ ! -f "$file" ]]; then
+    bad "onair-frame: there is no on-air frame (/run/diluxone-onair/frame.jpg): fm-stream is down or runs without FM_ONAIR_FRAME; run provision.sh again"
+    return
+  fi
+  mtime="$(stat -c %Y "$file" 2>/dev/null || echo 0)"
+  age=$(($(date +%s) - mtime))
+  if ((age <= 10)); then
+    ok "onair-frame: the on-air frame is ${age} s old"
+  else
+    bad "onair-frame: the on-air frame is ${age} s old (more than 10 s): fm-stream's ffmpeg stalled; check journalctl -u fm-stream"
   fi
 }
 
@@ -642,6 +661,7 @@ for check in "${checks[@]}"; do
     restart) check_restart ;;
     display) check_display ;;
     pointer) check_pointer ;;
+    onair-frame) check_onair_frame ;;
     ports) check_ports ;;
     secrets) check_secrets ;;
     keepalive) check_keepalive ;;
@@ -651,7 +671,7 @@ for check in "${checks[@]}"; do
     tailscale) check_tailscale ;;
     music) check_music ;;
     *)
-      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, or home)" >&2
+      echo "verify.sh: unknown check $check (restart, display, pointer, ports, secrets, music, keepalive, bindings, upload, ingest, tailscale, onair-frame, or home)" >&2
       exit 2
       ;;
   esac
