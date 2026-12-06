@@ -191,8 +191,11 @@
     const li = el("li");
     li.append(el("time", "", ui.clockTime(a.at || Date.now())), document.createTextNode(a.text));
     const detail = a.kind === "watchdog" ? watchdogDetail(a) : "";
-    li.title = detail ? `${a.text}\n${detail}` : a.text;
-    list.prepend(li);
+    const said = a.line && a.line !== a.text ? `${a.text}\n${a.line}` : a.text;
+    li.title = detail ? `${said}\n${detail}` : said;
+    // A line that joined the newest group (scene/group-log.js, grouped by the control server) redraws its line.
+    if (a.extends && list.firstElementChild) list.firstElementChild.replaceWith(li);
+    else list.prepend(li);
     while (list.children.length > ACTIVITY_MAX) list.lastElementChild.remove();
     if (!quiet) ui.toast(a.text);
   }

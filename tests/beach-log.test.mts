@@ -84,3 +84,66 @@ test("the site's saved beach lines come back after a restart, within the bound; 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("C3: the site's grouping is the scene's, byte for byte, and the site serves it", async () => {
+  const scene = readFileSync(new URL("../scene/group-log.js", import.meta.url), "utf8");
+  assert.equal(readFileSync(new URL("../site/public/group-log.js", import.meta.url), "utf8"), scene);
+  const { createSite } = await import("../site/server.mjs");
+  const server = createSite({ log: () => {} });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(server.address() as any).port}/group-log.js`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("content-type") || "", /javascript/);
+    assert.equal(await res.text(), scene);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+});
+
+test("C3: the control center's Actividad feed groups the lines as the beach log does, and keeps the raw lines", async () => {
+  const { WebSocket } = await import("ws");
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { startControlServer } = await import("../controller/control-server.ts");
+  const { UsageLog } = await import("../controller/usage.ts");
+  const { freePorts } = await import("./helpers/free-ports.mjs");
+  const [wsPort] = await freePorts(1);
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort, weather: false, log: () => {}, mode: "development" });
+  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), env: {} } as any);
+  await new Promise((r) => control.server.once("listening", r));
+  const port = (control.server.address() as { port: number }).port;
+  const events: string[] = [];
+  const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+  try {
+    await new Promise((r) => ws.on("open", r));
+    // Listen to the page's live events first, then the scene's three lines.
+    const res = await fetch(`http://127.0.0.1:${port}/api/events`);
+    const reader = res.body!.getReader();
+    const read = async () => events.push(new TextDecoder().decode((await reader.read()).value));
+    await read();
+    for (const text of ["Llega un pescador al muelle", "Pasa alguien caminando →", "← Pasa alguien corriendo"]) {
+      ws.send(JSON.stringify({ type: "activity", kind: text.includes("pescador") ? "fisherman" : "person", text }));
+    }
+    while (events.join("").split("event: activity").length < 4) await read();
+    const live = events.join("").split("event: activity\ndata: ").slice(1).map((chunk) => JSON.parse(chunk.split("\n")[0]));
+    assert.deepEqual(live.map((a) => [a.text, a.extends, a.line]), [
+      ["Llega un pescador al muelle", false, "Llega un pescador al muelle"],
+      ["Pasa alguien caminando →", false, "Pasa alguien caminando →"],
+      ["Pasaron varias personas ×2", true, "← Pasa alguien corriendo"],
+    ]);
+    await reader.cancel();
+    const hello = await fetch(`http://127.0.0.1:${port}/api/events`);
+    const helloReader = hello.body!.getReader();
+    const first = new TextDecoder().decode((await helloReader.read()).value);
+    await helloReader.cancel();
+    const data = JSON.parse(first.split("data: ")[1].split("\n")[0]);
+    assert.deepEqual(data.activity.map((a: any) => a.text), ["Llega un pescador al muelle", "Pasa alguien caminando →", "← Pasa alguien corriendo"]);
+    assert.deepEqual(data.activityGroups.map((a: any) => [a.text, a.count]), [["Llega un pescador al muelle", 1], ["Pasaron varias personas ×2", 2]]);
+  } finally {
+    ws.terminate();
+    control.close();
+    controller.close();
+  }
+});

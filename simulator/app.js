@@ -132,7 +132,7 @@
       state.lastReport = data.reports.at(-1) || null;
       state.reports = data.reports.slice(-REPORTS_KEPT);
       app.emit("history", data.history);
-      if (state.dev) app.emit("activityHistory", data.activity);
+      if (state.dev) app.emit("activityHistory", data.activityGroups || data.activity);
       for (const evt of ["settings", "brain", "usage", "state", "scene", "visits", "block"]) app.emit(evt);
     });
     on("chat", (m) => app.emit("chat", m));

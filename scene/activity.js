@@ -4,10 +4,10 @@
 // never a name or a viewer's words), rate-limited off the frame loop (`createBeachLog`), for the public site.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
+  const mod = isNode ? factory(require("./catalog.js"), require("./group-log.js")) : factory(root.FM.catalog, root.FM.groupLog);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).activity = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog) {
+})(typeof self !== "undefined" ? self : this, function (catalog, grouping) {
   const BREEDS = {
     lab: "labrador", chocolate: "labrador chocolate", golden: "golden", shepherd: "ovejero", street: "callejero",
     white: "blanco de cola enrulada", terrier: "terrier", dachshund: "salchicha",
@@ -196,14 +196,17 @@
       visit: [CHAT_VISIT_LINE],
       track_started: each("track_started", Object.keys(GENRES).flatMap((genre) => Object.keys(VIBES).map((vibe) => ({ genre, vibe })))),
     };
-    return Object.fromEntries(Object.entries(lines).map(([kind, list]) => [kind, [...new Set(list)]]));
+    // A burst's summary (scene/group-log.js) is a line of its kind too.
+    return Object.fromEntries(Object.entries(lines).map(([kind, list]) => [kind, [...new Set([...list, grouping.SUMMARIES[kind]])]]));
   }
   const BEACH_LINES = beachLines();
   const isBeachLine = (kind, text) => typeof kind === "string" && Object.hasOwn(BEACH_LINES, kind) && BEACH_LINES[kind].includes(text);
 
   // The scene's side of the log: at most one line a second (so at most BEACH_LIMIT per BEACH_WINDOW_MS), paced from
-  // a timer: the frame loop only queues. A line that finds BEACH_BACKLOG already waiting is not sent: a burst never
-  // delays the log by more than a few seconds. opts: send({kind, text}), now(), later(fn, ms).
+  // a timer: the frame loop only queues. A line that finds BEACH_BACKLOG already waiting is held back, so a burst
+  // never delays the log by more than a few seconds; BEACH_WINDOW_MS after the first held line, each kind held back
+  // is told once: its summary ("Pasaron varias personas") for several, the line itself for one.
+  // opts: send({kind, text}), now(), later(fn, ms).
   const BEACH_GAP_MS = 1000;
   const BEACH_WINDOW_MS = 10_000;
   const BEACH_LIMIT = 10;
@@ -214,6 +217,7 @@
     const queue = [];
     let timer = false;
     let lastSent = -Infinity;
+    let held = null; // kind → {count, text}, while a burst's window is open
     function pump() {
       timer = false;
       const wait = lastSent + BEACH_GAP_MS - now();
@@ -233,11 +237,27 @@
       timer = true;
       later(pump, ms);
     }
+    function hold(line) {
+      if (!held) {
+        held = {};
+        later(tell, BEACH_WINDOW_MS);
+      }
+      const h = held[line.kind] || (held[line.kind] = { count: 0, text: line.text });
+      h.count++;
+    }
+    function tell() {
+      const burst = held;
+      held = null;
+      for (const [kind, h] of Object.entries(burst)) queue.push({ kind, text: h.count > 1 ? grouping.SUMMARIES[kind] : h.text });
+      arm(0);
+    }
     return {
       push(e) {
         const text = beachLine(e);
-        if (!text || queue.length >= BEACH_BACKLOG) return;
-        queue.push({ kind: e.kind, text });
+        if (!text) return;
+        const line = { kind: e.kind, text };
+        if (queue.length >= BEACH_BACKLOG) return hold(line);
+        queue.push(line);
         arm(0);
       },
     };
@@ -265,5 +285,5 @@
   }
 
   const bus = createBus();
-  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
+  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, groupLog: grouping.groupLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
 });

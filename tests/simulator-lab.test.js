@@ -346,6 +346,18 @@ test("Actividad: lines come newest first, capped at six; the quiet ones do not t
   assert.doesNotMatch(p.toasts(), /callada/);
 });
 
+test("C3: Actividad redraws the newest group when a line joins it, as the public beach log groups it (#332)", async () => {
+  const p = await open();
+  p.handlers.activity({ kind: "fisherman", text: "Llega un pescador al muelle" });
+  p.handlers.activity({ kind: "person", text: "Pasa alguien caminando →", line: "Pasa alguien caminando →" });
+  p.handlers.activity({ kind: "person", text: "Pasaron varias personas ×2", line: "← Pasa alguien corriendo", extends: true });
+  const items = [...p.$("lab-activity").children];
+  assert.equal(items.length, 2);
+  assert.match(items[0].textContent, /Pasaron varias personas ×2/);
+  assert.equal(items[0].title, "Pasaron varias personas ×2\n← Pasa alguien corriendo");
+  assert.match(items[1].textContent, /pescador/);
+});
+
 test("Actividad: a watchdog line's tooltip adds the level its scene measured and whether its audio ran", async () => {
   const p = await open();
   const text = "Sin música por 2 s en el Monitor (escena a3f9): arranca el generador con rock tranqui";

@@ -119,10 +119,12 @@ test("beach log: lines go out from a timer, at most one a second, and a burst ne
   log.push({ kind: "watchdog" }); // not the beach's: never queued
   t.advance(5000);
   assert.deepEqual(sent.map((l) => [l.kind, l.at]), [["fisherman", 0], ["bark", 1000], ["birds", 2000]]);
-  // A burst: BEACH_BACKLOG wait, the rest are not queued behind them.
+  // A burst: BEACH_BACKLOG wait, the rest are not queued behind them but told once, as a summary.
   for (let i = 0; i < 8; i++) log.push({ kind: "person", style: "walk", dir: 1 });
   t.advance(20_000);
-  assert.equal(sent.filter((l) => l.kind === "person").length, activity.BEACH_BACKLOG);
+  const people = sent.filter((l) => l.kind === "person");
+  assert.equal(people.length, activity.BEACH_BACKLOG + 1);
+  assert.equal(people.at(-1).text, "Pasaron varias personas");
   const gaps = sent.slice(1).map((l, i) => l.at - sent[i].at);
   assert.ok(gaps.every((g) => g >= activity.BEACH_GAP_MS), String(gaps));
 });
@@ -169,3 +171,73 @@ test("C2: a greeting from a viewer named in the event is told as «Alguien del c
   assert.doesNotMatch(JSON.stringify(sent), /Ana|Pérez|hola|amo/);
 });
 const describeFor = (e) => activity.describe(e);
+
+// C3: a burst is paced and summarized, and the log groups it into one line.
+test("C3: 20 events in 10 s become one grouped line, sent within the rate limit", () => {
+  const { groupLog, format } = require("../scene/group-log.js");
+  const t = fakeTimers();
+  const sent = [];
+  const log = activity.createBeachLog({ send: (l) => sent.push({ ...l, at: t.now }), now: () => t.now, later: t.later });
+  const styles = ["walk", "jog", "mate", "chair"];
+  for (let i = 0; i < 20; i++) {
+    log.push({ kind: "person", style: styles[i % 4], dir: i % 2 ? 1 : -1 });
+    t.advance(500);
+  }
+  t.advance(30_000);
+  // The rate limit: one a second at most, so never more than BEACH_LIMIT in any 10 s; the burst's tail is one summary.
+  assert.ok(sent.length < 20, `${sent.length} lines sent`);
+  for (let i = 1; i < sent.length; i++) assert.ok(sent[i].at - sent[i - 1].at >= activity.BEACH_GAP_MS);
+  for (const line of sent) assert.ok(sent.filter((l) => l.at >= line.at && l.at < line.at + activity.BEACH_WINDOW_MS).length <= activity.BEACH_LIMIT);
+  assert.equal(sent.at(-1).text, "Pasaron varias personas");
+  for (const line of sent) assert.ok(activity.isBeachLine(line.kind, line.text), line.text);
+  // The log shows one grouped line for the burst, not 20.
+  const groups = groupLog(sent);
+  assert.equal(groups.length, 1);
+  assert.deepEqual({ ...groups[0], at: undefined }, { at: undefined, kind: "person", text: "Pasaron varias personas", count: sent.length });
+  assert.equal(format(groups[0]), `Pasaron varias personas ×${sent.length}`);
+});
+
+test("C3: grouping folds consecutive lines of one kind, newest first, keeping the last lines only", () => {
+  const { groupLog, format, SUMMARIES, MAX_LINES } = require("../scene/group-log.js");
+  const line = (at, kind, text) => ({ at, kind, text });
+  const groups = groupLog([
+    line(1, "bark", "Estelita ladró"),
+    line(2, "bark", "Estelita ladró"),
+    line(3, "fisherman", "Llega un pescador al muelle"),
+    line(4, "dog", "Pasa un perro suelto (labrador) →"),
+    line(5, "dog", "← Pasa un perro con correa (salchicha)"),
+    line(6, "watchdog", "Sin música por 2 s"),
+    line(7, "watchdog", "Sigue sin música"),
+    line(8, "watchdog", "Sigue sin música"),
+  ]);
+  assert.deepEqual(groups, [
+    { at: 8, kind: "watchdog", text: "Sigue sin música", count: 2 },
+    { at: 6, kind: "watchdog", text: "Sin música por 2 s", count: 1 },
+    { at: 5, kind: "dog", text: SUMMARIES.dog, count: 2 },
+    { at: 3, kind: "fisherman", text: "Llega un pescador al muelle", count: 1 },
+    { at: 2, kind: "bark", text: "Estelita ladró", count: 2 },
+  ]);
+  assert.equal(format(groups[3]), "Llega un pescador al muelle");
+  assert.equal(format(groups[4]), "Estelita ladró ×2");
+  const many = Array.from({ length: MAX_LINES + 50 }, (_, i) => line(i, i % 2 ? "bark" : "fisherman", i % 2 ? "Estelita ladró" : "Llega un pescador al muelle"));
+  const kept = groupLog(many);
+  assert.equal(kept.length, MAX_LINES);
+  assert.equal(kept.at(-1).at, 50);
+  assert.deepEqual(groupLog([]), []);
+  assert.deepEqual(groupLog(null), []);
+});
+
+test("C3: a lone line dropped in a burst is sent as it was; every kind's summary is a line its kind accepts", () => {
+  const t = fakeTimers();
+  const sent = [];
+  const log = activity.createBeachLog({ send: (l) => sent.push(l), now: () => t.now, later: t.later });
+  for (let i = 0; i < activity.BEACH_BACKLOG + 1; i++) log.push({ kind: "bark" });
+  log.push({ kind: "fisherman" }); // finds the backlog full: alone in the burst, it comes back as it was
+  t.advance(30_000);
+  assert.ok(sent.some((l) => l.kind === "fisherman" && l.text === "Llega un pescador al muelle"));
+  const { SUMMARIES } = require("../scene/group-log.js");
+  for (const kind of activity.BEACH_KINDS) {
+    assert.ok(SUMMARIES[kind], kind);
+    assert.ok(activity.isBeachLine(kind, SUMMARIES[kind]), kind);
+  }
+});

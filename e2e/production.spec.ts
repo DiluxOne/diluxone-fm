@@ -432,6 +432,45 @@ test("a person enters the beach: the beach-log line reaches the public site with
   expect(Date.now() - sent).toBeLessThanOrEqual(5_000);
 });
 
+// 20 beach events in 10 s while the scene runs for 5 minutes (#332): its frame rate holds (the browser's frames,
+// counted with requestAnimationFrame, at least 28 a second on average) and the site's log groups the burst.
+test("20 beach events in 10 s: the frame rate holds over 5 minutes and the site shows a grouped line (C3)", { tag: "@slow" }, async () => {
+  test.setTimeout(420_000);
+  const MEASURE_MS = 300_000;
+  const before = (site.shown().beach || []).length;
+  await scene.evaluate(() => {
+    const w = window as any;
+    w.__fps = { frames: 0, start: performance.now() };
+    const tick = () => {
+      w.__fps.frames++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const styles = ["walk", "jog", "mate", "chair"];
+  for (let i = 0; i < 20; i++) {
+    await scene.evaluate((style) => (window as any).FM.activity.emit({ kind: "person", style, dir: 1, greets: false }), styles[i % 4]);
+    await scene.waitForTimeout(500);
+  }
+  // The grouped line: the burst is paced and summarized, so the site holds fewer lines than 20 and one group for them.
+  await expect.poll(() => (site.shown().beach || []).slice(before).some((l: { text: string }) => l.text === "Pasaron varias personas"), { timeout: 30_000 }).toBe(true);
+  const lines = (site.shown().beach || []).slice(before);
+  const people = lines.filter((l: { kind: string }) => l.kind === "person");
+  expect(people.length).toBeLessThan(20);
+  const grouping = require(path.join(ROOT, "scene", "group-log.js"));
+  const groups = grouping.groupLog(lines);
+  expect(groups.length).toBeLessThan(people.length);
+  expect(groups.some((g: { kind: string; count: number; text: string }) => g.kind === "person" && g.count > 1 && g.text === "Pasaron varias personas")).toBe(true);
+  // The rest of the 5 minutes, then the average.
+  const elapsed = await scene.evaluate(() => performance.now() - (window as any).__fps.start);
+  await scene.waitForTimeout(Math.max(0, MEASURE_MS - elapsed));
+  const fps = await scene.evaluate(() => {
+    const f = (window as any).__fps;
+    return (f.frames * 1000) / (performance.now() - f.start);
+  });
+  expect(fps).toBeGreaterThanOrEqual(28);
+});
+
 // Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.
 test("the stack's log never carries the API key or the YouTube secrets (C5)", async () => {
   const log = stack.logs.join("\n");

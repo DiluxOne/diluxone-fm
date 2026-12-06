@@ -180,13 +180,15 @@
     fill("daily-body", [table]);
   }
 
-  // The beach log (#332): what happens on the beach, newest first, with the time in Argentina.
+  // The beach log (#332): what happens on the beach, newest first, with the time in Argentina, repeated events
+  // grouped as the control center groups them (group-log.js, a copy of scene/group-log.js).
   function paintBeach() {
     if (!shown.beach.length) return fill("beach-body", empty("Todavía no pasó nada en la playa."));
     const list = el("ol", null, "beach-log");
-    for (const line of [...shown.beach].reverse()) {
+    const grouping = window.FM.groupLog;
+    for (const group of grouping.groupLog(shown.beach, BEACH_KEPT)) {
       const li = el("li");
-      li.append(el("time", hhmm(line.at)), el("span", " " + line.text));
+      li.append(el("time", hhmm(group.at)), el("span", " " + grouping.format(group)));
       list.append(li);
     }
     fill("beach-body", [list]);

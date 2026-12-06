@@ -11,6 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import catalog from "../scene/catalog.js";
+import grouping from "../scene/group-log.js";
 import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
 import { type ChatMessage, hasBotPrefix } from "./chat.ts";
@@ -56,7 +57,7 @@ export type ControlServerOptions = {
 const ROOT = path.join(import.meta.dirname, "..");
 const HISTORY = 300;
 const REPORTS = 30;
-const ACTIVITY = 60;
+const ACTIVITY = grouping.MAX_LINES; // the Actividad feed's last lines, grouped as the public beach log (#332)
 const USAGE_DAYS = 7;
 const TOP_REQUESTS = 10;
 const USAGE_PUSH_MS = 60_000;
@@ -223,9 +224,15 @@ export function startControlServer(o: ControlServerOptions) {
   controller.on("running", () => push("running", {}));
   controller.on("settings", (settings) => push("settings", { settings, brain: controller.brainStatus() }));
   controller.on("brain", (brain) => push("brain", brain));
+  // The Actividad feed tells the same story as the public site's beach log: consecutive lines of one kind are one
+  // group (scene/group-log.js). A line that joins the newest group comes with `extends`, so the page redraws that
+  // group's line ("Pasaron varias personas ×3") instead of adding one; `line` is the line itself. The hello keeps
+  // the raw lines too (`activity`), and the groups oldest first (`activityGroups`).
+  const activityGroups = () => grouping.groupLog(activity, ACTIVITY).map((g: SceneActivity & { count: number }) => ({ ...g, text: grouping.format(g) }));
   controller.on("activity", (a: SceneActivity) => {
     keep(activity, { ...a, at: Date.now() } as SceneActivity, ACTIVITY);
-    push("activity", activity.at(-1));
+    const [newest] = activityGroups();
+    push("activity", { ...newest, line: a.text, extends: newest.count > 1 });
   });
   controller.on("scene", (s: SceneState) => {
     sceneState = s;
@@ -291,7 +298,7 @@ export function startControlServer(o: ControlServerOptions) {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
         clients.add(res);
         req.on("close", () => clients.delete(res));
-        res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, next: controller.nextAt(), usage: usageNow(), ...state() })}\n\n`);
+        res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, activityGroups: activityGroups().reverse(), next: controller.nextAt(), usage: usageNow(), ...state() })}\n\n`);
         return;
 
       // Monitor (#392): the on-air frame's state, and the frame itself while it is live or stale. Only the one
