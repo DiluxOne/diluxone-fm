@@ -25,6 +25,12 @@
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const W = 1280;
+  // The watchdog's report: at most FREED_MAX resets at a time, each in a band of the frame in fifths ("left" is the
+  // pier's first piles), x on screen (#391).
+  const FREED_MAX = 8;
+  const BANDS = ["left", "center-left", "center", "center-right", "right"];
+  const bandOf = (x) => BANDS[clampIndex(Math.floor(((Number.isFinite(x) ? x : W / 2) / W) * BANDS.length))];
+  const clampIndex = (i) => Math.min(BANDS.length - 1, Math.max(0, i));
   const LANE_BOTTOM = 566; // feet never go lower: the overlay cards live below
   // Everyone is sized in meters through the shared perspective (scene/space.js) and drawn in Estelita's
   // units: people with FM.human, dogs on Estelita's own rig (FM.estelita.createRig), birds at life size.
@@ -61,15 +67,23 @@
   // turning back after GIVE_UP_MS (SHADE_GIVE_UP_MS under the umbrella).
   const HELD = 0.05;
   const DETOUR_MS = 2000;
-  const GIVE_UP_MS = 9500; // with the turn itself, nobody stands still more than 10 s
+  // With the slow-down before it and the turn itself, nobody stands still more than 10 s (at 9.5 s a walker
+  // slowing to a stop behind a queue stood 10.4 s, #391).
+  const GIVE_UP_MS = 8500;
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
+  // Held by someone who is not going anywhere (Estelita asleep or resting, a friend's owner standing, a dog at
+  // rest) or who waits on it in turn: nobody waits on them. With no way round, a free walker turns back after
+  // STILL_GIVE_UP_MS (#391).
+  const STILL_GIVE_UP_MS = 6000;
+  const STILL_SPEED = 15; // px/s: Estelita or anyone slower than this stands still
   // Boxed in under the canopy (held both ways, turning back gets them nowhere), a walker held SHADE_SQUEEZE_MS
   // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
   const SHADE_SQUEEZE_MS = 1500;
   const SQUEEZE_MS = 2000;
   // Creeping at the edge of a hold (in and out of it frame by frame, held by someone who waits on it in turn), a
   // friend's owner that has not covered FREED_M in CREEP_MS is held for good: it gives up as if held all along,
-  // and squeezes past (#368). (Passers-by creeping on a busy beach get through on their own.)
+  // and squeezes past (#368). A free walker creeping so for its give-up time turns back: each small step started its
+  // wait over, and it stood by the piles half a minute (#391).
   const FREED_M = 0.5;
   const CREEP_MS = 20000;
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
@@ -442,25 +456,21 @@
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
       const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
       const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
-      const ownDog = e.kind === "person" ? dogOf(e) : null;
-      const rope = ownDog ? FM.space.toGround(ownDog.x, ownDog.y) : null; // where their own dog on the leash is
       let keep = null; // the lane already taken, while whoever it goes round is not yet past
       let chosen = null;
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
         const ahead = (g.X - me.X) * e.dir;
         const side = g.Z - me.Z;
-        // The umbrella's pole and the piles can be passed close, and once beside them they hold nobody.
+        // The umbrella's pole and the piles can be passed close.
         const need = r + o.r + (o.static ? STATIC_GAP : 0.2);
         const headOn = o.walker && o.dir === -e.dir;
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
         if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need && ahead <= reach) keep = e.swerve;
-        // Two people with their dogs on the leash, head-on, each dog already past the other person: their ropes
-        // cross. Level with each other or past, walking on only opens the gap; held, both would stand pressed
-        // together, each leash pulling its owner into the other.
-        const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
-        if (ahead <= (o.static || crossed ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
+        // Only what is still ahead holds a walker: level with it or past, walking on only opens the gap. That
+        // covers the pole and the piles, two people whose dogs' leashes cross, and a body just behind (#391).
+        if (ahead <= 0 || ahead > reach || Math.abs(side) >= need) continue;
         // Stepping up out of the swash (turned STEP_UP_RAD toward the camera) and held there a while, it walks
         // away from whatever stands seaward enough of it: that holds it no more (#368).
         if (up && t - (e.upHeldSince ?? t) > DETOUR_MS && ahead * Math.cos(STEP_UP_RAD) <= side * Math.sin(STEP_UP_RAD)) continue;
@@ -562,13 +572,19 @@
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
       if (e.creep && Math.hypot(me.X - e.creep.X, me.Z - e.creep.Z) > FREED_M) e.creep = null;
-      if (!e.creep && e.friendSession && (k < HELD || stalled)) e.creep = { t, X: me.X, Z: me.Z };
-      const creeping = Boolean(e.creep) && t - e.creep.t > CREEP_MS;
+      if (!e.creep && (e.friendSession || free) && (k < HELD || stalled)) e.creep = { t, X: me.X, Z: me.Z };
+      const creeping = Boolean(e.creep) && t - e.creep.t > (free ? giveUpAfter(e) : CREEP_MS);
       if (k >= HELD && !stalled && !creeping) {
         e.blockedSince = null;
         return false;
       }
-      if (e.blockedSince === null || e.blockedSince === undefined) e.blockedSince = t;
+      if (e.blockedSince === null || e.blockedSince === undefined) {
+        e.blockedSince = t;
+        e.stillHold = false;
+      }
+      // Held at any time of this wait by someone it is no use waiting on (Estelita asleep, a friend's owner
+      // standing, a walker held by it in turn), it turns back sooner: held in turn by another, it still waited (#391).
+      if (!e.stillHold && noUseWaiting(e)) e.stillHold = true;
       if (creeping) e.blockedSince = Math.min(e.blockedSince, e.creep.t);
       const held = t - e.blockedSince;
       let what = e.heldBy === "static" ? e.heldWhat : null;
@@ -604,7 +620,32 @@
     }
 
     function giveUpAfter(e) {
-      return underShade(e) ? SHADE_GIVE_UP_MS : GIVE_UP_MS;
+      return underShade(e) ? SHADE_GIVE_UP_MS : e.free && e.stillHold ? STILL_GIVE_UP_MS : GIVE_UP_MS;
+    }
+
+    // Is it no use waiting on what holds it (or holds its own dog on the leash)? Someone standing still (Estelita
+    // not moving, a person or a dog not walking anywhere), or someone who waits on it in turn (head-on, each held
+    // by the other). The piles and the pole are not: a detour goes round them (holdOn).
+    function noUseWaiting(e) {
+      const pet = e.kind === "person" ? dogOf(e) : null;
+      const held = (x) => Boolean(x) && (x.heldBy === "body" || x.heldBy === "walker") && Boolean(x.heldWhat);
+      // Its dog on the leash held (the person stalled at the end of the rope, or waiting behind it): what holds
+      // the dog is what they wait on.
+      const w = held(pet) && (!e.heldWhat || e.heldWhat.id === pet.id) ? pet.heldWhat : held(e) ? e.heldWhat : null;
+      if (!w) return false;
+      if (w.id === "estelita") return Boolean(lastDog) && (Boolean(lastDog.asleep) || (lastDog.speed || 0) < STILL_SPEED);
+      const o = entities.find((q) => q.id === w.id);
+      if (!o) return false;
+      const mine = [e.id, pet && pet.id, e.leashed && e.owner ? e.owner.id : null];
+      if (o.heldWhat && mine.includes(o.heldWhat.id)) {
+        // Each waits on the other: one of them turns back sooner, the one that began waiting first (it would turn
+        // first anyway), or on the same frame the one with the smaller id. Both turning, both stood for nothing.
+        const lead = o.leashed && o.owner ? o.owner : o;
+        const since = e.blockedSince ?? Infinity;
+        const theirs = lead.blockedSince ?? Infinity;
+        return !lead.free || since < theirs || (since === theirs && e.id < lead.id);
+      }
+      return !((o.want || 0) > 0) && Math.abs(o.vx || 0) < STILL_SPEED;
     }
 
     // Turns on the spot (steer) and walks out of the frame on its side: a leaver.
@@ -878,6 +919,9 @@
     // ---- the watchdog ---------------------------------------------------------------------------------
 
     let stuck = 0; // how many the watchdog has freed since the page loaded
+    // The resets since the scene's last report, the latest FREED_MAX: { who, band } each, a kind of body and a
+    // coarse band of the frame where it stood (#391). Never a name, a position or anything from the chat.
+    let resets = [];
     let herStill = null; // where and since when Estelita has stood, on her way somewhere
 
     // Still within STUCK_PX of where it stood (anchor, kept on `holder`) while it moves, for STUCK_MS: stuck. A
@@ -950,6 +994,7 @@
         const pet = lead.kind === "person" ? dogOf(lead) : null;
         const spot = freeSpot(lead.x, lead.y, radius(lead), env, [lead, pet], dogInfo);
         if (!spot) continue;
+        const from = lead.x; // where it stood (the one moved), for the report
         putAt(lead, spot);
         if (pet) {
           // Its dog a step ahead of it, at the nearest free spot there.
@@ -957,7 +1002,7 @@
           putAt(pet, near && ropeOf({ x: near[0], y: near[1] }, lead) < LEASH_M - 0.2 ? near : [lead.x, Math.min(lead.y + 2, LANE_BOTTOM)]);
         }
         if (playing && friend) friend.unstick(t);
-        freed(playing ? "friend" : lead.kind);
+        freed(playing ? "friend" : lead.kind, from);
       }
       // Estelita, on her way to where the beach sends her (a friend's game, a visit, the ball).
       const it = interest(dogInfo.x, dogInfo.y);
@@ -968,14 +1013,17 @@
       if (!hers || !dogInfo.nudge) return;
       const spot = freeSpot(dogInfo.x, dogInfo.y, dogInfo.r || FM.space.FOOTPRINT.estelita, env, ["estelita"], dogInfo);
       if (!spot) return;
+      const from = dogInfo.x;
       dogInfo.nudge(spot[0] - dogInfo.x, spot[1] - dogInfo.y);
       herStill = null;
       if (friend) friend.unstick(t); // the game rests a while: she lies down by her friend
-      freed("estelita");
+      freed("estelita", from);
     }
 
-    function freed(who) {
+    function freed(who, x) {
       stuck++;
+      resets.push({ who, band: bandOf(x) });
+      if (resets.length > FREED_MAX) resets = resets.slice(-FREED_MAX);
       report({ kind: "stuck", who });
     }
 
@@ -1777,7 +1825,10 @@
       speed *= aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
-      d.x += d.dir * d.vx * aligned * aligned * dt * s;
+      // On the leash the rope bounds the step too: coasting on from a step up the beach (its vx still the climb's),
+      // with its person held back, it ran past the rope's length (#391).
+      const x = d.x + d.dir * d.vx * aligned * aligned * dt * s;
+      d.x = d.owner ? leashX(d, d.owner, x) : x;
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
       d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
@@ -2242,6 +2293,12 @@
       get stuck() {
         return stuck;
       },
+      // The resets since the last call ({ who, band }, at most FREED_MAX), drained: the scene's report sends them once.
+      freed() {
+        const out = resets;
+        resets = [];
+        return out;
+      },
       // Is it raining enough for her to shelter (dev center and tests)?
       get sheltering() {
         return Boolean(shelterFor(lastEnv));
@@ -2330,6 +2387,8 @@
     get stuck() {
       return live ? live.stuck : 0;
     },
+    // The resets since the last call, each a kind of body and a band of the frame (#391), drained.
+    freed: () => (live ? live.freed() : []),
     // Who is greeting with a gesture right now: [{ id, kind, start, duration, phase, speed }].
     get gestures() {
       return live ? live.gestures : [];

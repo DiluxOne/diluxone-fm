@@ -155,6 +155,8 @@ function mainSandbox(options = {}) {
       get stuck() {
         return life.stuck;
       },
+      // The resets since the last call (life.freed, an array the test sets), drained as the real beach does.
+      freed: () => (life.freed || []).splice(0),
     })),
     interaction: record("life.interaction"),
     trigger: record("life.trigger"),

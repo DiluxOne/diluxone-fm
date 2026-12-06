@@ -32,6 +32,7 @@ function herGoing(FM, life, her) {
 // options:
 // - seconds: scene time to run; step: seconds per frame (1/15).
 // - seed, density (1), period ("day"), estelita: her state, or a function of the scene time (ms) returning one.
+// - beach: the real scene/beach.js (its dune by the pier) in place of the sandbox's stub.
 // - schedule: [{ at: seconds, run(sim) }], things to do along the way (visits, friends, a placement).
 // - setup(sim): once, before the first frame.
 // - onFrame(sim): every frame, after the beach moved.
@@ -51,7 +52,7 @@ function simulate(options) {
 
 function run(options) {
   const o = { step: 1 / 15, seed: 1, density: 1, period: "day", estelita: "watching_sea", schedule: [], report: 30, ...options };
-  const FM = load(FILES);
+  const FM = load(FILES, { beach: o.beach });
   const events = [];
   FM.activity = { emit: (e) => events.push(e) };
   const life = FM.life.create({ random: seeded(o.seed) });
@@ -235,6 +236,105 @@ test("C2: Estelita and a friend's dog meeting by the left edge and the pier: nev
   }
 });
 
+// #391, on the real beach (its dune by the pier): Estelita, a friend's dog and walkers meeting by the pier's
+// first piles, and (seen live on 2026-12-06) Estelita asleep by them while walkers with leashed dogs come from the
+// right. Whoever meets them walks round them or turns back: nobody that should move stands 10 s, and the
+// watchdog frees nobody.
+const MEET_S = 10;
+
+const PILES_PX = 400; // the stretch by the pier's first piles on the sand (x on screen, left of it)
+
+function standsBelow(out, label) {
+  const by = out.stuck.filter((s) => s.x < PILES_PX && s.seconds >= MEET_S);
+  assert.deepEqual(by, [], `${label}: stood by the piles ${JSON.stringify(by)}`);
+  assert.equal(out.sim.life.stuck || 0, 0, `${label}: the watchdog freed ${out.sim.life.stuck}`);
+}
+
+test("C2: Estelita, a friend's dog and walkers meeting by the pier's first piles: all move again within 10 s", () => {
+  for (const seed of [1, 4, 7, 11]) {
+    let pile = null;
+    const out = simulate({
+      seconds: 600,
+      seed,
+      beach: true,
+      report: 5,
+      setup: (sim) => {
+        const piles = sim.FM.pier.near();
+        pile = piles[piles.length - 1];
+      },
+      schedule: [
+        { at: 1, run: (sim) => (place(sim, pile.x + 30, pile.y + 20), sim.FM.life.trigger("friend")) },
+        ...[5, 40, 90, 150, 220, 300, 380, 460].map((at, i) => ({ at, run: (sim) => [["leash", "person"], ["dog", "jogger"]][i % 2].forEach((k) => sim.FM.life.trigger(k)) })),
+      ],
+    });
+    assert.ok(out.events.some((e) => e.kind === "friend" && e.phase === "routine"), `seed ${seed}: they never played`);
+    standsBelow(out, `seed ${seed}`);
+  }
+});
+
+test("C2: Estelita asleep by the pier's first piles: walkers and leashed dogs walk round her or turn back", () => {
+  for (const seed of [1, 2, 3, 5]) {
+    let slept = false;
+    const out = simulate({
+      seconds: 600,
+      seed,
+      beach: true,
+      report: 5,
+      estelita: "sleeping",
+      onFrame: (sim) => (slept = slept || Boolean(sim.her.asleep)),
+      schedule: [5, 30, 60, 90, 130, 170, 220, 280, 340, 400, 460, 520].map((at, i) => ({ at, run: (sim) => sim.FM.life.trigger(i % 3 === 2 ? "person" : "leash") })),
+    });
+    assert.ok(slept, `seed ${seed}: she never fell asleep`);
+    standsBelow(out, `seed ${seed}`);
+  }
+});
+
+// #391: the beach driven as the live page drives it (tests/helpers/live-day.js: the real beach with its dune by
+// the pier, Estelita's state at every 5-minute pass, the hour of the day moving on into the night, the frame drawn,
+// viewers' visits). On air the watchdog fired 25-46 times an hour: a friend's game that never ended (its ball on
+// the dune's slope that no mouth and no hand could get to) kept the owner standing in the walkers' lane, and a
+// walker held by them stood a minute, its give-up time starting over at every small step either took.
+// Looked up, not required at the top: without the live driver the C1 test fails on its assert, not the whole file.
+const LIVE_DAY = require("node:path").join(__dirname, "helpers", "live-day.js");
+function liveDriver() {
+  assert.ok(require("node:fs").existsSync(LIVE_DAY), "the live driver (tests/helpers/live-day.js) drives the beach as main.js does");
+  return require(LIVE_DAY).liveDay;
+}
+
+// How long each friend's visit lasted (s), the one still on at the end so far.
+function friendVisits(out, spans) {
+  return spans.concat(spans.open === null ? [] : [Math.round((out.sim.t - spans.open) / 1000)]);
+}
+
+test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most", () => {
+  for (const seed of [3, 7, 9]) {
+    const spans = [];
+    spans.open = null;
+    const liveDay = liveDriver();
+    const out = liveDay({
+      seed,
+      hours: 6,
+      startHour: 14,
+      onFrame: (sim) => {
+        const on = Boolean(sim.FM.life.friend);
+        if (on && spans.open === null) spans.open = sim.t;
+        else if (!on && spans.open !== null) {
+          spans.push(Math.round((sim.t - spans.open) / 1000));
+          spans.open = null;
+        }
+      },
+    });
+    const kinds = new Set(out.events.map((e) => e.kind));
+    for (const kind of ["visit", "friend", "person", "dog"]) assert.ok(kinds.has(kind), `seed ${seed}: no ${kind} all day`);
+    assert.ok(out.events.some((e) => e.kind === "visit" && e.phase === "throw"), `seed ${seed}: no game of fetch`);
+    assert.ok(out.events.some((e) => e.kind === "friend" && e.phase === "throw"), `seed ${seed}: no friend's ball`);
+    const visits = friendVisits(out, spans);
+    // Every friend's visit ends (the longest plans last about 12 minutes): a game that never ends is a pile.
+    assert.ok(visits.every((v) => v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
+    assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
+  }
+});
+
 // Holds someone where they are, frame after frame, until the watchdog frees them (its "stuck" event). The runs
 // that pin someone take short frames (PIN_STEP), so a frame's step stays under the watchdog's 6 px.
 const PIN_STEP = 1 / 120;
@@ -319,6 +419,88 @@ test("C3: a walker held in place for 60 s is moved to a free spot, walks on, and
   assert.ok(Math.hypot(freedAt.x - at[0], freedAt.y - at[1]) > 6, "moved");
   assert.ok(walker.want > 0, "its state says it walks on from there");
   assert.ok(Math.abs(walker.x - freedAt.x) > 20, "and it does");
+});
+
+// #391: each reset also says where the body stood, as a coarse band of the frame in fifths ("left" is the pier's
+// first piles), so a hot spot shows in the logs. Only a kind and a band: no names, no coordinates, no chat data.
+test("C3: a forced reset is reported with who and band and nothing else, drained by the report", () => {
+  for (const [x, band] of [[420, "center-left"], [700, "center"], [1100, "right"]]) {
+    let walker = null;
+    const out = simulate({
+      seconds: 70,
+      step: PIN_STEP,
+      density: 0,
+      schedule: [{ at: 1, run: (sim) => sim.FM.life.trigger("person") }],
+      onFrame: (sim) => {
+        walker = walker || sim.life.entities.find((e) => e.kind === "person") || null;
+        if (!walker || sim.events.some((e) => e.kind === "stuck")) return;
+        walker.blockedSince = walker.blockedSince ?? sim.t;
+        pinned(sim, walker, [x, 540]);
+      },
+    });
+    assert.equal(out.sim.life.stuck, 1, `x ${x}`);
+    assert.equal(typeof out.sim.life.freed, "function", "the beach keeps its resets for the report");
+    const freed = JSON.parse(JSON.stringify(out.sim.life.freed())); // as it goes over the socket (and out of the sandbox)
+    assert.deepEqual(freed, [{ who: "person", band }], `x ${x}`);
+    assert.deepEqual(Object.keys(freed[0]).sort(), ["band", "who"]);
+    assert.equal(out.sim.life.freed().length, 0, "drained: the next report carries none");
+    assert.equal(out.sim.FM.life.freed().length, 0);
+  }
+});
+
+test("C3: the scene's music report carries the resets since the last one, at most 8, only when there are some", () => {
+  const { mainSandbox } = require("./helpers/main-sandbox.js");
+  const s = mainSandbox();
+  s.advance(5000);
+  assert.equal("freed" in s.link.reported.at(-1), false, "none yet: the field stays out");
+  s.life.stuck = 2;
+  s.life.freed = [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }];
+  s.advance(5000);
+  assert.deepEqual(s.link.reported.at(-1).freed, [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }]);
+  s.advance(5000);
+  assert.equal("freed" in s.link.reported.at(-1), false, "drained: sent once");
+  s.life.freed = Array.from({ length: 12 }, () => ({ who: "person", band: "center" }));
+  s.advance(5000);
+  assert.equal(s.link.reported.at(-1).freed.length, 8);
+});
+
+test("C3: the controller takes freed as kinds and bands only, and the stuck line carries it and no chat text", async () => {
+  const { validateSceneReport, createStuckLog } = await import("../controller/scene-report.ts");
+  const kiosk = { id: "k1", embed: "standalone" };
+  const state = (over) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -20, playing: true, stuck: 1, ...over });
+  const ok = [{ who: "friend", band: "left" }, { who: "person", band: "center-left" }, { who: "dog", band: "center" }, { who: "estelita", band: "center-right" }, { who: "person", band: "right" }];
+  assert.deepEqual(validateSceneReport(state({ freed: ok })), state({ freed: ok }));
+  const eight = Array.from({ length: 8 }, () => ({ who: "dog", band: "left" }));
+  assert.deepEqual(validateSceneReport(state({ freed: eight })).freed, eight);
+  const bad = [
+    [{ who: "walker", band: "left" }],
+    [{ who: "person", band: "middle" }],
+    [{ who: "person", band: "left", name: "Ana" }],
+    [{ who: "person", band: "left", x: 120 }],
+    [{ who: "person" }],
+    [{ band: "left" }],
+    [{ who: "Ana", band: "left" }],
+    ["person"],
+    [null],
+    [["person", "left"]],
+    { who: "person", band: "left" },
+    "person left",
+    [...eight, { who: "dog", band: "left" }],
+  ];
+  for (const freed of bad) assert.equal(validateSceneReport(state({ freed })), null, JSON.stringify(freed));
+  const lines = [];
+  const seen = createStuckLog((line) => lines.push(line));
+  seen(state({ stuck: 2, freed: [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }] }));
+  seen(state({ stuck: 3 }));
+  assert.deepEqual(lines.map((l) => JSON.parse(l)), [
+    { sceneStuck: 2, embed: "standalone", freed: [{ who: "friend", band: "left" }, { who: "estelita", band: "left" }] },
+    { sceneStuck: 3, embed: "standalone" },
+  ]);
+  // Whatever else a report carried, the line is only the count, the embed and the kinds and bands.
+  const sneaky = validateSceneReport({ ...state({ stuck: 4, freed: [{ who: "dog", band: "right" }] }), text: "hola soy Ana", author: "Ana" });
+  seen(sneaky);
+  assert.deepEqual(JSON.parse(lines.at(-1)), { sceneStuck: 4, embed: "standalone", freed: [{ who: "dog", band: "right" }] });
+  assert.ok(!/Ana|hola/.test(lines.join("\n")));
 });
 
 test("C3: a friend's dog held at play rests a while, and Estelita held on her way is nudged free", () => {

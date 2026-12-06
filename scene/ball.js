@@ -116,10 +116,14 @@
   // Where it is now: its centre, and the shadow it throws on the sand under it. All in screen pixels.
   function pose(ball, { dog, person, t }) {
     const age = t - ball.since;
+    // On the dune (scene/beach.js liftAt) the sand is higher on screen, as under every figure standing there: a
+    // ball resting there sits on it, where a mouth or a hand lifted by the same dune reaches it (#391). sy stays
+    // the flat beach's row (its ground point); lift is how many pixels the sand under it is raised.
     const onSand = (X, Z, h) => {
       const [x, row] = FM.space.fromGround(X, Z);
       const r = radius(row);
-      return { x, y: row - h * FM.space.ppm(row) - r, sx: x, sy: row, r };
+      const lift = FM.beach && FM.beach.liftAt ? FM.beach.liftAt(x, row) : 0;
+      return { x, y: row - lift - h * FM.space.ppm(row) - r, sx: x, sy: row, r, lift };
     };
     switch (ball.state) {
       case "flying":
@@ -141,10 +145,11 @@
   // under it, fainter the higher it is.
   function paint(ctx, q, shadow, tint) {
     if (shadow) {
-      const high = Math.max(0, q.sy - q.r - q.y) / (FM.space.ppm(q.sy) * 1.5);
+      const floor = q.sy - (q.lift || 0); // the sand under it on screen (raised on the dune)
+      const high = Math.max(0, floor - q.r - q.y) / (FM.space.ppm(q.sy) * 1.5);
       ctx.fillStyle = `rgba(0,0,0,${(0.2 * (1 - 0.6 * Math.min(1, high))).toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(q.sx, q.sy, q.r, q.r * 0.35, 0, 0, Math.PI * 2);
+      ctx.ellipse(q.sx, floor, q.r, q.r * 0.35, 0, 0, Math.PI * 2);
       ctx.fill();
     }
     FM.human.drawBall(ctx, q.x, q.y, q.r, tint);

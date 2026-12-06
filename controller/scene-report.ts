@@ -19,6 +19,12 @@ export type SceneState = {
 export const TRANSPORT_STATES = ["started", "stopped", "paused"] as const;
 export const RECOVERY_STAGES = ["replay", "restart", "reload"] as const;
 export type RecoveryStage = (typeof RECOVERY_STAGES)[number];
+// A reset of the beach's watchdog (#391): the kind of body and a band of the frame in fifths ("left" is the pier's
+// first piles). Enums only: no names, no coordinates, nothing from the chat.
+export const FREED_WHO = ["person", "dog", "friend", "estelita"] as const;
+export const FREED_BANDS = ["left", "center-left", "center", "center-right", "right"] as const;
+export const FREED_MAX = 8;
+export type Freed = { who: (typeof FREED_WHO)[number]; band: (typeof FREED_BANDS)[number] };
 export type MusicState = {
   type: "music_state";
   scene: SceneSource;
@@ -28,6 +34,7 @@ export type MusicState = {
   playing: boolean; // above silence, or inside a new track's fade-in
   recovery?: { stage: RecoveryStage; at: number }; // the page's last recovery
   stuck?: number; // how many the beach's watchdog freed since the page loaded
+  freed?: Freed[]; // who it freed since the page's last report, and where (at most FREED_MAX)
   late?: number; // late notes in the last minute (scene/music-timing.js, #370); absent from an older page
 };
 export type SceneReport = SceneActivity | SceneState | MusicState;
@@ -39,6 +46,12 @@ const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof 
 const isWord = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= WORD_MAX;
 const isNum = (v: unknown) => typeof v === "number" && Number.isFinite(v);
 const isBool = (v: unknown) => typeof v === "boolean";
+const isFreed = (v: unknown): v is Freed =>
+  isObject(v) &&
+  Object.keys(v).length === 2 &&
+  (FREED_WHO as readonly unknown[]).includes(v.who) &&
+  (FREED_BANDS as readonly unknown[]).includes(v.band);
+const isFreedList = (v: unknown): v is Freed[] => Array.isArray(v) && v.length <= FREED_MAX && v.every(isFreed);
 const isSource = (v: unknown): v is SceneSource =>
   isObject(v) && typeof v.id === "string" && /^[a-z0-9]{1,12}$/.test(v.id) && (SCENE_EMBEDS as readonly unknown[]).includes(v.embed);
 
@@ -68,6 +81,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (r !== undefined && !(isObject(r) && (RECOVERY_STAGES as readonly unknown[]).includes(r.stage) && Number.isSafeInteger(r.at) && r.at >= 0)) return null;
     if (m.stuck !== undefined && !(Number.isSafeInteger(m.stuck) && m.stuck >= 0)) return null;
     if (m.late !== undefined && !(Number.isSafeInteger(m.late) && m.late >= 0 && m.late <= LATE_MAX)) return null;
+    if (m.freed !== undefined && !isFreedList(m.freed)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -78,6 +92,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(r !== undefined && { recovery: { stage: r.stage, at: r.at } }),
       ...(m.stuck !== undefined && { stuck: m.stuck }),
       ...(m.late !== undefined && { late: m.late }),
+      ...(m.freed !== undefined && { freed: m.freed.map((f: Freed) => ({ who: f.who, band: f.band })) }),
     };
   }
   if (m.type === "scene_state") {
@@ -97,7 +112,8 @@ export function validateSceneReport(m: unknown): SceneReport | null {
   return null;
 }
 
-// One JSON line each time a page's stuck count grows (`{ "sceneStuck": n, "embed": ... }`): counts only. Each page
+// One JSON line each time a page's stuck count grows (`{ "sceneStuck": n, "embed": ..., "freed": [{ "who", "band" }] }`):
+// counts, and the kinds and bands of who was reset since the page's last report (#391), never chat data. Each page
 // has its own id and counts from its load, so the last count is kept per page, for the latest few pages.
 const STUCK_PAGES = 20;
 export function createStuckLog(log: (line: string) => void): (report: MusicState) => void {
@@ -109,6 +125,8 @@ export function createStuckLog(log: (line: string) => void): (report: MusicState
     last.delete(report.scene.id);
     last.set(report.scene.id, Math.max(before, n));
     if (last.size > STUCK_PAGES) last.delete(last.keys().next().value as string);
-    if (n > before) log(JSON.stringify({ sceneStuck: n, embed: report.scene.embed }));
+    if (n <= before) return;
+    const freed = (report.freed ?? []).slice(0, FREED_MAX).map((f) => ({ who: f.who, band: f.band }));
+    log(JSON.stringify({ sceneStuck: n, embed: report.scene.embed, ...(freed.length > 0 && { freed }) }));
   };
 }
