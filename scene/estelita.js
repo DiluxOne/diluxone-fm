@@ -126,9 +126,9 @@
   const NO_SNIFF_M = 1; // she never sniffs with her nose this close to the foam line: it would look like drinking
   const SNIFF_NOSE_M = 0.45; // her nose sniffing the sand: this far ahead of her paws
   const SNIFF_BACK_M = 2.2; // a sniff asked at the water: how far up from the foam she goes to do it
-  const SNIFF_STEP_MS = 11000;
+  const SNIFF_STEP_MS = 11000; // and how long those steps may take at most
   const SNIFF_CLEAR_M = 0.6; // past NO_SNIFF_M by this much she is clear enough of the swash to stop and sniff
-  const SNIFF_ROW = 640; // a sniff asked at the water is done on the sand at least this far down the screen // and how long those steps may take at most
+  const SNIFF_ROW = 640; // a sniff asked at the water is done on the sand at least this far down the screen
   const SNIFF_MS = 3200; // how long a sniff asked by the chat lasts
   const BACK_OFF_M = 0.03; // the incoming water at her paws: she hops back up the beach
 
@@ -1340,6 +1340,7 @@
     const AWAKE_MS = 14000; // how long the bed waits after an action woke her up
     const WAKE_MAX_MS = 4000; // an action waiting for her to stand never waits longer than this
 
+    const MOVES = ["sit", "lie_down", "zoomies", "wander"]; // these take her somewhere or set her pose
     const ON_FEET = ["sniff", "shake"]; // these cannot be done sitting either
     const ACTION_MS = 4500; // how long she stays on her feet for an in-place action
 
@@ -1373,6 +1374,7 @@
     }
 
     function perform(action, t, env) {
+      if (MOVES.includes(action)) dog.sniffAsked = 0; // a new walk or pose replaces a sniff waiting to be done
       if (action === "bark") scheduleBarks(t, 2);
       else if (action === "look_at_camera") dog.cam = { start: t, end: t + 4200, tilt: (rnd() < 0.5 ? -1 : 1) * 0.28, asked: true };
       else if (action === "head_tilt") dog.tilt = { until: t + 1800, amount: (rnd() < 0.5 ? -1 : 1) * 0.32 };
@@ -1382,9 +1384,8 @@
       } else if (action === "sniff") {
         if (nearSea(t, env)) {
           // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
-          // and the sniff there, on the dry sand.
-          // Toward the middle of the beach and the camera, where the overlay cards leave the sand free and the
-          // swash never reaches.
+          // toward the middle and the camera, where the overlay cards leave the sand free and the swash never
+          // reaches, and the sniff there.
           const x = clamp(dog.x, 500, 880);
           const foam = foamAt(x, t, env);
           dog.stroll = { at: validSpot(x, Math.max(foam + SNIFF_BACK_M * FM.space.ppm(foam), SNIFF_ROW), t, env), face: null, gait: "trot", still: "stand" };
@@ -1802,11 +1803,10 @@
       // bow's alert height, never held low over the water (#398). The head follows a snap quickly.
       const down = picking ? reach : biting ? reach * lunge : 0;
       const low = picking || biting;
-      // A snap cut short (the water coming in) still brings the head straight back up.
+      // A snap is only ever at the foam: one cut short (the water coming in) brings the head straight back up.
       if (!biting && dog.snaps.length) dog.snaps = dog.snaps.filter((sn) => t >= sn.at);
       if (biting) dog.snapBackUntil = t + 800;
       const quick = !sniffing && !picking && (biting || dog.snaps.length > 0 || t < (dog.snapBackUntil || 0));
-      // A snap is only ever at the foam: one cut short by the water coming in leaves her head going up.
       const neckTo = sniffing && !picking ? -1.0 : 0.1 * bark - (low ? NECK_REACH * down : 0);
       const pitchTo = sniffing && !picking ? -0.7 + 0.05 * Math.sin(t / 90) : 0.18 * bark - (low ? PITCH_REACH * down : 0);
       v.neck = pose.neck + (quick ? follow(dog.neckOff, neckTo, dt, SNAP_RATE) : spring(dog.neckOff, neckTo, dt, low ? 50 : 26, low ? 11 : 8)) + (picking ? 0 : alive * 0.6);
