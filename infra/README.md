@@ -7,6 +7,7 @@ Scripts that set up the VM. Every one is idempotent: a second run changes nothin
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
+- `site/create-site.sh`, `site/bind-domain.sh`, `site/verify.sh`: the public site's App Service app, its domain and its checks ("Sitio público (Azure App Service)", below).
 
 ## create-vm.sh: the VM
 
@@ -375,3 +376,57 @@ bash infra/verify.sh tailscale
 Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the on-air picture "En vivo", and its "Vista local" shows the scene moving (its clock ticking, the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
+
+## Sitio público (Azure App Service)
+
+The public site for technical viewers, `https://radio.pablodiloreto.com`, is the small Node app in `site/` (`site/README.md`), hosted on the maintainer's existing Linux App Service plan. It is separate from the control center, which stays closed (Cloudflare Access on the VM, Tailscale at home): the site only receives what the radio pushes to `POST /ingest`, never opens a connection to the radio and has no route to the control center. What the site shows is a later feature; for now it is a placeholder page and `/healthz`.
+
+### Prerequisites
+
+- `az` logged in on the laptop, on the subscription of the existing App Service plan (Linux), and the plan's resource group and name.
+- A name for the app, free across Azure (it becomes `<app>.azurewebsites.net`).
+- Access to the DNS of `pablodiloreto.com`.
+- A feed token: `openssl rand -hex 32` (64 characters; the site refuses every push with one under 32, or none).
+
+### 1. The app
+
+```sh
+FM_SITE_RG=<group> FM_SITE_PLAN=<plan> FM_SITE_APP=<app> FM_PUBLIC_FEED_TOKEN=<token> bash infra/site/create-site.sh
+```
+
+It creates the app on that plan with `NODE:26-lts` when it is missing (it never creates or changes the plan), then sets only what differs: HTTPS only, WebSockets on, always on, `NODE|26-lts`, TLS 1.2 at least, FTPS off and the startup command `npm start`. The token becomes the app setting `FM_PUBLIC_FEED_TOKEN` only when the app has none: it goes to `az` through a mode-600 temporary file, never on a command line or in the output; an app that already has one keeps it (to change it, edit the app setting in the portal and `secrets.env` together). Without a token anywhere it warns and goes on: the site then refuses every push. `FM_SITE_HOST` moves the domain (`radio.pablodiloreto.com` by default). A second run changes nothing.
+
+### 2. The domain and its certificate
+
+`create-site.sh` ends by running `bind-domain.sh`, which prints, every run, the two records to add by hand at the domain's DNS:
+
+```
+CNAME  radio        →  <app>.azurewebsites.net
+TXT    asuid.radio  →  <the app's customDomainVerificationId>
+```
+
+Until they answer, the hostname cannot bind: it says "Add these records and run again" and exits 0. Once they are in (a few minutes), run it again, alone or through `create-site.sh`:
+
+```sh
+FM_SITE_RG=<group> FM_SITE_APP=<app> bash infra/site/bind-domain.sh
+```
+
+It binds the hostname, creates the free App Service managed certificate for it and binds it SNI, each only when missing. App Service renews the certificate by itself while the CNAME stays.
+
+### 3. The secrets
+
+- `FM_PUBLIC_FEED_TOKEN`: the same value in two places only, the app setting (step 1) and the radio's `/etc/diluxone/secrets.env` (mode 600, like the other secrets) for the pusher that comes with the site's content. Never in the repository or a log.
+- `FM_SITE_PUBLISH_PROFILE`: a repository secret (Settings > Secrets and variables > Actions) holding the app's publish profile (`az webapp deployment list-publishing-profiles -g <group> -n <app> --xml`, or the portal's "Download publish profile"). It deploys this one app and nothing else; App Service needs "SCM Basic Auth Publishing Credentials" on for it.
+- `FM_SITE_APP`: a repository variable with the app's name.
+
+### 4. The deploy
+
+`.github/workflows/site.yml` deploys `site/` on every push to `main` that changes it (and by hand, `workflow_dispatch`): it checks out, sets up Node 26, runs the site's tests, deploys the `site` folder with `azure/webapps-deploy` (`publish-profile: ${{ secrets.FM_SITE_PUBLISH_PROFILE }}`, `app-name: ${{ vars.FM_SITE_APP }}`), then asks `https://radio.pablodiloreto.com/healthz` with retries and fails the job unless it answers 200. Its actions are pinned by commit SHA, it runs with `permissions: contents: read` and one run per ref at a time.
+
+### 5. Checking it
+
+```sh
+FM_SITE_RG=<group> FM_SITE_APP=<app> bash infra/site/verify.sh
+```
+
+It only reads, and prints one `ok:` or `FAIL:` line per check, exiting 1 when any failed: HTTPS only, WebSockets on, Node 26 LTS, always on; the managed certificate for the host bound SNI and valid for 14 more days at least; `https://radio.pablodiloreto.com/` serving the placeholder page (curl checks the certificate's chain and host) and `/healthz` answering 200.

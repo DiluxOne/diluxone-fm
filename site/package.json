@@ -1,0 +1,15 @@
+{
+  "name": "diluxone-fm-site",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DiluxOne FM's public site (radio.pablodiloreto.com): a placeholder page, a health route and the radio's ingest.",
+  "type": "module",
+  "main": "server.mjs",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test ../tests/site.test.mts"
+  }
+}

@@ -1,6 +1,7 @@
 // Fake system commands for the infra/ scripts' tests: az, apt-get, dpkg-query, systemctl, loginctl, useradd,
-// id, gpasswd, git, npm, npx, node, curl, chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
-// ffmpeg (pushes and one-frame grabs), powercfg.exe, cmd.exe, wslpath and tailscale.exe. Each one is a shell shim
+// id, gpasswd, git, npm, npx, node, curl (and the public site's pages), chown, stat, apparmor_parser, ss, sudo, and for the home target (WSL2)
+// ffmpeg (pushes and one-frame grabs), powercfg.exe, cmd.exe, wslpath and tailscale.exe; az also plays App Service
+// (az webapp ..., webappAnswer) for infra/site/. Each one is a shell shim
 // that runs this file with its own name; they log every call to calls.log and keep their state in state.json,
 // in a temporary directory, so a test can run a script twice and see exactly what it did.
 //
@@ -58,6 +59,9 @@ const fresh = () => ({
   repoToken: null, // the token the private repo answers to; null: none does
   git: [], // per clone or fetch: { call, askpass (its path), helperHoldsToken, tokenInArgs, tokenInEnv }
   fail: [], // calls that start with one of these exit 1, as a broken command or an outage would
+  webapps: {}, // App Service apps by name (webappAnswer): { group, plan, httpsOnly, siteConfig, settings, hostnames, certs, ... }
+  dnsReady: false, // whether the site's DNS records exist: az webapp config hostname add fails until they do
+  sitePages: {}, // URL -> { status, body }: what the fake curl answers for the public site (infra/site/verify.sh)
 });
 
 export function makeStubs() {
@@ -139,6 +143,125 @@ function youtubeAnswer(yt, url, stdin, apiPath) {
   return null;
 }
 
+// A tiny JMESPath for the az --query the infra/site scripts use: a dotted path, "[].field" and "[?key=='value'].field".
+function jmes(value, query) {
+  const filter = query.match(/^\[\?(\w+)=='([^']*)'\](?:\.(\w+))?$/);
+  if (filter) return (value || []).filter((x) => String(x[filter[1]]) === filter[2]).map((x) => (filter[3] ? x[filter[3]] : x));
+  const each = query.match(/^\[\]\.(\w+)$/);
+  if (each) return (value || []).map((x) => x[each[1]]);
+  return query.split(".").reduce((v, k) => (v == null ? undefined : v[k]), value);
+}
+
+// az --output tsv: one line per array item, nothing for null, and booleans as Python prints them (True/False), as
+// the real az does.
+function tsv(value) {
+  if (value == null) return "";
+  if (typeof value === "boolean") return value ? "True" : "False";
+  if (Array.isArray(value)) return value.map(tsv).join("\n");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+// The fake App Service behind `az webapp ...` (infra/site/): an app keeps its config, settings, hostnames and the
+// group's managed certificates in state().webapps between runs. Returns the exit code, or null when not a webapp call.
+function webappAnswer(s, args, opt, out, save) {
+  if (args[0] !== "webapp") return null;
+  const rest = args.slice(1);
+  const firstFlag = rest.findIndex((a) => a.startsWith("-"));
+  const cmd = (firstFlag < 0 ? rest : rest.slice(0, firstFlag)).join(" ");
+  const name = opt("-n", "--name", "--webapp-name");
+  const app = s.webapps[name];
+  const answer = (value) => {
+    const query = opt("--query");
+    const v = query ? jmes(value, query) : value;
+    out(opt("-o", "--output") === "tsv" ? tsv(v) : JSON.stringify(v));
+    return 0;
+  };
+  const missing = () => {
+    process.stderr.write(`(ResourceNotFound) The Resource 'Microsoft.Web/sites/${name}' under resource group '${opt("-g", "--resource-group")}' was not found.\n`);
+    return 3;
+  };
+  if (cmd === "create") {
+    s.webapps[name] = {
+      group: opt("-g", "--resource-group"),
+      plan: opt("-p", "--plan"),
+      runtime: opt("--runtime", "-r"),
+      httpsOnly: false,
+      defaultHostName: `${name}.azurewebsites.net`,
+      customDomainVerificationId: "0F1E2D3C4B5A69788796A5B4C3D2E1F00F1E2D3C4B5A69788796A5B4C3D2E1F0",
+      siteConfig: { webSocketsEnabled: false, alwaysOn: false, linuxFxVersion: "NODE|26-lts", minTlsVersion: "1.2", ftpsState: "AllAllowed", appCommandLine: "" },
+      settings: {},
+      hostnames: [{ name: `${name}.azurewebsites.net`, sslState: "Disabled" }],
+    };
+    save();
+    return 0;
+  }
+  // The group's managed certificates, listed without an app.
+  const certs = (s.webappCerts ||= []);
+  if (cmd === "config ssl list") return answer(certs.map((c) => ({ thumbprint: c.thumbprint, subjectName: c.subjectName, expirationDate: c.expirationDate, hostNames: [c.subjectName] })));
+  if (!app) return missing();
+  switch (cmd) {
+    case "show":
+      return answer({ name, httpsOnly: app.httpsOnly, defaultHostName: app.defaultHostName, customDomainVerificationId: app.customDomainVerificationId, siteConfig: app.siteConfig });
+    case "update":
+      if (opt("--https-only") !== undefined) app.httpsOnly = opt("--https-only") === "true";
+      break;
+    case "config show":
+      return answer(app.siteConfig);
+    case "config set": {
+      const flag = { "--web-sockets-enabled": "webSocketsEnabled", "--always-on": "alwaysOn", "--min-tls-version": "minTlsVersion", "--ftps-state": "ftpsState", "--linux-fx-version": "linuxFxVersion", "--startup-file": "appCommandLine" };
+      for (const [f, k] of Object.entries(flag)) {
+        const v = opt(f);
+        if (v !== undefined) app.siteConfig[k] = v === "true" ? true : v === "false" ? false : v;
+      }
+      break;
+    }
+    case "config appsettings list":
+      return answer(Object.entries(app.settings).map(([k, value]) => ({ name: k, value, slotSetting: false })));
+    case "config appsettings set": {
+      const arg = opt("--settings");
+      const pairs = arg.startsWith("@") ? JSON.parse(fs.readFileSync(arg.slice(1), "utf8")) : Object.fromEntries([arg.split(/=(.*)/s).slice(0, 2)]);
+      if (Array.isArray(pairs)) for (const p of pairs) app.settings[p.name] = p.value;
+      else Object.assign(app.settings, pairs);
+      break;
+    }
+    case "config hostname list":
+      return answer(app.hostnames.map((h) => ({ name: h.name, sslState: h.sslState })));
+    case "config hostname add": {
+      const host = opt("--hostname");
+      if (!s.dnsReady) {
+        process.stderr.write(`(BadRequest) A TXT record pointing from asuid.${host} to ${app.customDomainVerificationId} was not found.\n`);
+        return 1;
+      }
+      app.hostnames.push({ name: host, sslState: "Disabled" });
+      break;
+    }
+    case "config ssl create": {
+      const host = opt("--hostname");
+      if (!app.hostnames.some((h) => h.name === host)) {
+        process.stderr.write(`(BadRequest) Hostname ${host} is not bound to ${name}.\n`);
+        return 1;
+      }
+      const cert = { thumbprint: `THUMB${certs.length + 1}`.padEnd(40, "0"), subjectName: host, expirationDate: s.certExpiry || new Date(Date.now() + 180 * 86400e3).toISOString() };
+      certs.push(cert);
+      save();
+      return answer(cert);
+    }
+    case "config ssl bind": {
+      const cert = certs.find((c) => c.thumbprint === opt("--certificate-thumbprint"));
+      if (!cert) return 1;
+      const h = app.hostnames.find((x) => x.name === cert.subjectName);
+      if (h) h.sslState = opt("--ssl-type") === "SNI" ? "SniEnabled" : "IpBasedEnabled";
+      break;
+    }
+    default:
+      return 0;
+  }
+  save();
+  out("{}");
+  return 0;
+}
+
 function stub(name, args) {
   const dir = process.env.FM_STUB_DIR;
   const statePath = path.join(dir, "state.json");
@@ -162,6 +285,8 @@ function stub(name, args) {
   switch (name) {
     case "az": {
       if (args[0] === "account") return 0;
+      const web = webappAnswer(s, args, opt, out, save);
+      if (web !== null) return web;
       const verbAt = args.findIndex((a) => ["show", "create", "update", "list", "delete"].includes(a));
       const kind = args.slice(0, verbAt).join(" ");
       const verb = args[verbAt];
@@ -237,6 +362,19 @@ function stub(name, args) {
         return 0;
       }
       const file = opt("-o");
+      // The public site (state().sitePages): its body to -o (or stdout), its status for -w; a URL it does not know
+      // fails as a name that does not resolve.
+      if (url.startsWith("https://") && Object.keys(s.sitePages || {}).some((u) => new URL(u).host === new URL(url).host)) {
+        const page = s.sitePages[url];
+        if (!page) {
+          process.stderr.write(`curl: (6) Could not resolve host\n`);
+          return 6;
+        }
+        if (file && file !== "/dev/null") fs.writeFileSync(file, page.body);
+        else if (!file) process.stdout.write(page.body);
+        if (opt("-w")) process.stdout.write(String(page.status));
+        return 0;
+      }
       if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
       if (opt("-w")) process.stdout.write(s.httpStatus);
       return 0;

@@ -1,0 +1,8 @@
+# site
+
+DiluxOne FM's public site for technical viewers, `https://radio.pablodiloreto.com`, on Azure App Service (Linux, Node 26 LTS). A small Node app with no dependency, separate from the control center: it only receives what the radio pushes, never opens a connection to the radio and has no route to the control center. Setting up the app, the domain and the deploy is `infra/README.md`, "Sitio público (Azure App Service)".
+
+- `server.mjs`: `createSite({ token, now, limits, trustProxy, log })`, on `node:http`. `GET /` is the placeholder page (`public/index.html`) under a strict CSP (`default-src 'self'`, the page's inline style allowed by its hash, `frame-ancestors 'none'`), HSTS, `nosniff` and `no-referrer`; `GET /healthz` answers `{"ok":true}`; everything else is 404. `npm start` runs it on `$PORT` with `FM_PUBLIC_FEED_TOKEN` from the app settings.
+- `ingest.mjs`: `POST /ingest`, one push per request, `Authorization: Bearer <FM_PUBLIC_FEED_TOKEN>` and a JSON object of at most 64 KiB. 503 when the site has no token (or one under 32 characters), 401 for a missing or wrong one, 429 with `Retry-After` past 10 failed auths a minute from one address or 60 pushes a minute, 415 when not `application/json`, 413 over 64 KiB (counted while it streams, the socket cut), 400 when not a JSON object, 202 when accepted. The latest accepted push is kept in memory only; the log carries counts and reasons, never the token, the payload or an address.
+
+The tests are `tests/site.test.mts` (the server) and `tests/site-infra.test.mts` (the `infra/site/` scripts), run by the repository's `npm test`; `npm test` here runs the server's.
