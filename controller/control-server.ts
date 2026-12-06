@@ -82,6 +82,15 @@ function staticFile(pathname: string): string | null {
   return fs.existsSync(file) ? file : null;
 }
 
+// The request's path as the routes read it, or "" for a URL that does not parse (it is asked before the guard).
+function pathnameOf(url: string | undefined): string {
+  try {
+    return new URL(url || "/", "http://x").pathname;
+  } catch {
+    return "";
+  }
+}
+
 export function readBody(req: http.IncomingMessage, max = 20_000): Promise<Record<string, any>> {
   return new Promise((resolve) => {
     let body = "";
@@ -230,7 +239,9 @@ export function startControlServer(o: ControlServerOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
+    // The Listening room's scene files (an exact key of the map, GET or HEAD only) have their own budget (#389).
+    const sceneFile = (req.method === "GET" || req.method === "HEAD") && SCENE_FILES.has(pathnameOf(req.url));
+    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res, { sceneFile }) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
     if (!who) return;
     const maxBody = o.guard?.maxBody;
     const body = () => readBody(req, maxBody);
@@ -246,7 +257,8 @@ export function startControlServer(o: ControlServerOptions) {
 
     const file = req.method === "GET" ? staticFile(url.pathname) : null;
     if (file) {
-      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": "no-cache" });
+      // The scene files are read-only and versioned with the deploy: a reload may take them from the browser's cache.
+      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": SCENE_FILES.has(url.pathname) ? "private, max-age=3600" : "no-cache" });
       res.end(fs.readFileSync(file));
       return;
     }

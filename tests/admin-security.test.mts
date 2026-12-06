@@ -377,6 +377,84 @@ test("C5: production: the Listening room's routes and the scene files it plays w
   }
 });
 
+test("C1 #389: three loads of the Listening room and every scene file three times in one minute: no 429, every one 200", async () => {
+  const p = await production({ rate: 600 });
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/", p.jwt)).status, 200);
+    const keys = [...SCENE_FILES.keys()];
+    assert.ok(keys.length * 3 > 600, "more scene-file requests than the general budget");
+    for (let i = 0; i < 3; i++) {
+      for (const key of keys) {
+        const r = await p.request("GET", key, p.jwt);
+        assert.equal(r.status, 200, `${key} on load ${i + 1}`);
+      }
+    }
+    // The scene files are cached by the browser, privately.
+    assert.equal((await p.request("GET", "/scene/music.js", p.jwt)).headers["cache-control"], "private, max-age=3600");
+    // And they were never added to the general budget: the page and the API still answer.
+    assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
+test("C2 #389: past the per-minute limit, a path outside SCENE_FILES and a change still get 429; the scene files have their own budget", async () => {
+  let t = NOW;
+  const p = await production({ rate: 600, now: () => t });
+  try {
+    const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
+    for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/", p.jwt)).status, 200);
+    let scene = 0;
+    for (let i = 0; i < 3; i++) for (const key of SCENE_FILES.keys()) (scene++, assert.equal((await p.request("GET", key, p.jwt)).status, 200, key));
+    // A path under /scene/ that is not in the map is not a scene file: 404, and counted in the general budget.
+    assert.equal((await p.request("GET", "/scene/main.js", p.jwt)).status, 404);
+    for (let i = 0; i < 596; i++) assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200, `request ${i + 5}`);
+    const over = await p.request("GET", "/api/usage", p.jwt);
+    assert.equal(over.status, 429);
+    assert.equal(over.headers["retry-after"], "60");
+    const change = await p.request("POST", "/api/nothing", json, "{}");
+    assert.equal(change.status, 429);
+    assert.equal(change.headers["retry-after"], "60");
+    assert.equal((await p.request("GET", "/scene/main.js", p.jwt)).status, 429);
+    // A change is never a scene file, whatever its path.
+    assert.equal((await p.request("POST", "/scene/music.js", json, "{}")).status, 429);
+    // The scene files still play, in their own budget, until it runs out too (2000 a minute by default).
+    for (; scene < 2000; scene++) assert.equal((await p.request("GET", "/scene/genres.js", p.jwt)).status, 200, `scene file ${scene + 1}`);
+    const sceneOver = await p.request("GET", "/scene/genres.js", p.jwt);
+    assert.equal(sceneOver.status, 429);
+    assert.equal(sceneOver.headers["retry-after"], "60");
+    // A new minute opens both budgets again.
+    t += 60_000;
+    assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
+    assert.equal((await p.request("GET", "/scene/genres.js", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
+test("#389: a request whose URL does not parse is refused by the guard, and the server keeps answering", async () => {
+  const p = await production();
+  try {
+    assert.equal((await p.request("GET", "http://[::", { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" })).status, 403);
+    assert.equal((await p.request("GET", "/scene/music.js", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
+test("C4 #389: the control page's CSP is today's plus exactly worker-src 'self' blob:, for Tone.js's clock worker", async () => {
+  const p = await production();
+  try {
+    const page = await p.request("GET", "/", p.jwt);
+    assert.equal(page.status, 200);
+    const today = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'";
+    assert.equal(page.headers["content-security-policy"], `${today}; worker-src 'self' blob:`);
+    assert.match(String(page.headers["content-security-policy"]), /(^|; )script-src 'self';/, "script-src unchanged");
+  } finally {
+    p.close();
+  }
+});
+
 test("C3 #392: production: the monitor frame and its status refuse without a valid Access JWT, like any control-center route, and no image bytes leak", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
