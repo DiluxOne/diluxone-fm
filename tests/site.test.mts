@@ -9,7 +9,7 @@ import { createHmac } from "node:crypto";
 
 const TOKEN = "feedtoken0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 
-type SiteOpts = { token?: string; now?: () => number; limits?: Record<string, number>; log?: (line: string) => void };
+type SiteOpts = { token?: string; now?: () => number; limits?: Record<string, number>; log?: (line: string) => void; youtubeChannel?: string };
 
 async function site(t: test.TestContext, opts: SiteOpts = {}) {
   // The server's absence fails on an assertion, not on the import.
@@ -23,23 +23,47 @@ async function site(t: test.TestContext, opts: SiteOpts = {}) {
   return { base: `http://127.0.0.1:${port}`, server };
 }
 
-test("GET / serves the Spanish placeholder page with the AI disclosure and strict security headers (C2)", async (t) => {
+test("GET / serves the Spanish live page with the AI disclosure, its own script and strict security headers (C2)", async (t) => {
   const { base } = await site(t);
   const r = await fetch(`${base}/`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type") || "", /^text\/html; charset=utf-8/);
   const html = await r.text();
   assert.match(html, /<html lang="es">/);
-  assert.match(html, /El sitio de DiluxOne FM está en camino/);
+  assert.match(html, /Cómo funciona la radio, en vivo/);
   assert.match(html, /radio con IA/, "the AI disclosure");
-  assert.doesNotMatch(html, /<script/i, "a static page, no script");
+  assert.match(html, /<script src="\/site.js" defer><\/script>/, "its own script only");
+  assert.doesNotMatch(html, /<script>/i, "no inline script");
+  assert.doesNotMatch(html, /<iframe/, "no channel configured: no embed");
   const csp = r.headers.get("content-security-policy") || "";
   assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /frame-src 'none'/);
   assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /unsafe-inline/);
   assert.match(r.headers.get("strict-transport-security") || "", /max-age=\d{8,}/);
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+    const f = await fetch(`${base}${file}`);
+    assert.equal(f.status, 200, file);
+    assert.match(f.headers.get("content-type") || "", type);
+    assert.ok((await f.text()).length > 100);
+  }
+});
+
+test("with FM_SITE_YOUTUBE_CHANNEL the page embeds that live from youtube-nocookie, and the CSP frames only it (C2)", async (t) => {
+  const channel = "UC" + "a".repeat(22);
+  const { base } = await site(t, { youtubeChannel: channel } as SiteOpts);
+  const r = await fetch(`${base}/`);
+  const html = await r.text();
+  assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`));
+  assert.match(r.headers.get("content-security-policy") || "", /frame-src https:\/\/www\.youtube-nocookie\.com(;|$)/);
+  // Anything that is not a channel id never reaches the page.
+  const { base: other } = await site(t, { youtubeChannel: '"><script>alert(1)</script>' } as SiteOpts);
+  const bad = await (await fetch(`${other}/`)).text();
+  assert.doesNotMatch(bad, /<iframe|alert/);
 });
 
 test("GET /healthz answers 200 with {ok:true}, HEAD / answers without a body (C2)", async (t) => {

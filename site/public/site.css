@@ -1,0 +1,39 @@
+/* DiluxOne FM's public page (#331). No external font or asset. */
+:root { color-scheme: dark; --bg: #0d1b2a; --panel: #13263a; --ink: #f1ece2; --soft: #b9c3cc; --accent: #f2b544; --code: #6cc3a0; --claude: #e59a6e; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+header, main, footer { max-width: 72rem; margin: 0 auto; padding: 1rem; }
+header h1 { font-size: 1.6rem; margin: .2rem 0; }
+.tag { margin: 0; opacity: .8; letter-spacing: .05em; }
+.live { margin: .2rem 0; color: var(--accent); }
+.weather { margin: 0; color: var(--soft); font-size: .9rem; }
+.credit { opacity: .8; }
+main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
+.video { grid-column: 1 / -1; aspect-ratio: 16 / 9; background: #000; border-radius: .5rem; overflow: hidden; }
+.video iframe { width: 100%; height: 100%; border: 0; }
+.video .no-video { padding: 2rem; text-align: center; }
+.panel { background: var(--panel); border-radius: .5rem; padding: 1rem; min-width: 0; }
+.panel.wide { grid-column: 1 / -1; overflow-x: auto; }
+.panel h2 { margin: 0 0 .4rem; font-size: 1.2rem; }
+.panel h3 { margin: .6rem 0 .2rem; font-size: 1rem; }
+.hint, .empty { color: var(--soft); font-size: .9rem; margin: 0 0 .5rem; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+.field li { position: relative; display: flex; justify-content: space-between; gap: .5rem; padding: .15rem .3rem; }
+.field .bar { position: absolute; inset: 0 auto 0 0; background: rgba(242, 181, 68, .18); border-radius: .2rem; z-index: 0; }
+.field .label, .field .count { position: relative; z-index: 1; }
+.on-air { margin: 0; color: var(--soft); font-size: .9rem; }
+.passes li { border-left: 3px solid var(--code); padding: .2rem .6rem; margin: 0 0 .6rem; }
+.passes li.called { border-left-color: var(--claude); }
+.passes p { margin: 0; }
+.pass-head time { font-variant-numeric: tabular-nums; color: var(--accent); }
+.cost { font-weight: 600; }
+.decision { color: var(--soft); font-size: .9rem; }
+.kinds li { display: flex; justify-content: space-between; padding: .2rem 0; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.meter p { margin: .3rem 0 .1rem; }
+progress { width: 100%; height: .7rem; accent-color: var(--accent); }
+.brain.off, .brain.autopilot { color: var(--accent); }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid rgba(255, 255, 255, .08); overflow-wrap: anywhere; }
+th { color: var(--soft); font-weight: 600; }
+footer { color: var(--soft); font-size: .85rem; }

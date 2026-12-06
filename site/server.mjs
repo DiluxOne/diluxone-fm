@@ -1,7 +1,8 @@
-// DiluxOne FM's public site (radio.pablodiloreto.com, issue #330): a placeholder page, a health route and the
+// DiluxOne FM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
-//   GET  /         the placeholder page (site/public/index.html), with strict security headers
+//   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the panels,
+//                  under strict security headers; /site.js and /site.css are its script and style
 //   GET  /healthz  200 {"ok":true}, what App Service and the deploy's health step ask
 //   POST /ingest   the radio's pushes, authenticated with FM_PUBLIC_FEED_TOKEN and signed, rate- and size-limited,
 //                  each message checked against public-feed.schema.json (ingest.mjs, #331)
@@ -20,17 +21,30 @@ import { createLive } from "./live.mjs";
 import { createState } from "./state.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const PAGE = fs.readFileSync(path.join(HERE, "public", "index.html"), "utf8");
+const read = (file) => fs.readFileSync(path.join(HERE, "public", file), "utf8");
+const TEMPLATE = read("index.html");
+const SCRIPT = read("site.js");
+const STYLE = read("site.css");
+const YOUTUBE = "https://www.youtube-nocookie.com";
 
-// The page's one inline <style>, allowed by its hash: the CSP stays default-src 'self' with no 'unsafe-inline'.
+// The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note.
+export function page(channel = "") {
+  const embed = /^UC[A-Za-z0-9_-]{22}$/.test(channel)
+    ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="DiluxOne FM en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+    : `<p class="no-video">La transmisión está en YouTube: buscá DiluxOne FM.</p>`;
+  return TEMPLATE.replace("<!--youtube-->", embed);
+}
+
+// An inline <style>, if a page has one, is allowed by its hash: the CSP stays default-src 'self' with no 'unsafe-inline'.
 function styleHashes(html) {
   return [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => `'sha256-${createHash("sha256").update(m[1]).digest("base64")}'`);
 }
 
 export function securityHeaders(html = "") {
   const styles = styleHashes(html);
+  const framed = html.includes(`<iframe src="${YOUTUBE}/`);
   return {
-    "Content-Security-Policy": ["default-src 'self'", styles.length ? `style-src ${styles.join(" ")}` : "", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].filter(Boolean).join("; "),
+    "Content-Security-Policy": ["default-src 'self'", "script-src 'self'", `style-src 'self'${styles.length ? " " + styles.join(" ") : ""}`, "connect-src 'self'", "img-src 'self'", framed ? `frame-src ${YOUTUBE}` : "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join("; "),
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -41,12 +55,11 @@ export function securityHeaders(html = "") {
   };
 }
 
-const PAGE_HEADERS = securityHeaders(PAGE);
 const BASE_HEADERS = securityHeaders();
 
 function send(req, res, status, body, type, extra = {}) {
   const buf = Buffer.from(body);
-  res.writeHead(status, { ...(type === "text/html; charset=utf-8" ? PAGE_HEADERS : BASE_HEADERS), "Content-Type": type, "Content-Length": buf.length, "Cache-Control": "no-store", ...extra });
+  res.writeHead(status, { ...BASE_HEADERS, "Content-Type": type, "Content-Length": buf.length, "Cache-Control": "no-store", ...extra });
   res.end(req.method === "HEAD" ? undefined : buf);
 }
 
@@ -55,13 +68,15 @@ export function sendJson(req, res, status, value, extra = {}) {
 }
 
 const ROUTES = {
-  "/": { GET: (req, res) => send(req, res, 200, PAGE, "text/html; charset=utf-8") },
+  "/site.js": { GET: (req, res) => send(req, res, 200, SCRIPT, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
+  "/site.css": { GET: (req, res) => send(req, res, 200, STYLE, "text/css; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/healthz": { GET: (req, res) => sendJson(req, res, 200, { ok: true }) },
 };
 
 // opts: token (FM_PUBLIC_FEED_TOKEN), now, limits (ingest.mjs DEFAULT_LIMITS), trustProxy (the client's address from
 // App Service's X-Forwarded-For), log, dataDir (where the last state is kept; none keeps it in memory only), origins
-// (more pages allowed to open /live besides the site's own host), maxClients. The server gets snapshot(): the latest
+// (more pages allowed to open /live besides the site's own host), maxClients, youtubeChannel (FM_SITE_YOUTUBE_CHANNEL,
+// the channel whose live the page embeds). The server gets snapshot(): the latest
 // accepted push, or null, and shown(): what the pages show.
 export function createSite(opts = {}) {
   const now = opts.now || Date.now;
@@ -82,7 +97,9 @@ export function createSite(opts = {}) {
     }
   };
   const ingest = createIngest({ ...opts, send: sendJson, lastSeq: state.lastSeq, onMessage });
-  const routes = { ...ROUTES, "/ingest": { POST: ingest.handle }, "/api/state": { GET: (req, res) => sendJson(req, res, 200, state.shown()) } };
+  const html = page(opts.youtubeChannel || "");
+  const htmlHeaders = securityHeaders(html);
+  const routes = { ...ROUTES, "/": { GET: (req, res) => send(req, res, 200, html, "text/html; charset=utf-8", htmlHeaders) }, "/ingest": { POST: ingest.handle }, "/api/state": { GET: (req, res) => sendJson(req, res, 200, state.shown()) } };
   const server = http.createServer((req, res) => {
     const pathname = (req.url || "/").split("?")[0];
     const route = Object.hasOwn(routes, pathname) ? routes[pathname] : null;
@@ -119,5 +136,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT) || 8080;
   // WEBSITE_SITE_NAME is set on App Service, whose front end appends the client's address to X-Forwarded-For.
   const dataDir = process.env.FM_SITE_DATA_DIR || (process.env.WEBSITE_SITE_NAME ? "/home/data/diluxone-site" : "");
-  createSite({ token: process.env.FM_PUBLIC_FEED_TOKEN || "", trustProxy: Boolean(process.env.WEBSITE_SITE_NAME), dataDir }).listen(port, () => console.log(`site: listening on ${port}`));
+  createSite({ token: process.env.FM_PUBLIC_FEED_TOKEN || "", youtubeChannel: process.env.FM_SITE_YOUTUBE_CHANNEL || "", trustProxy: Boolean(process.env.WEBSITE_SITE_NAME), dataDir }).listen(port, () => console.log(`site: listening on ${port}`));
 }

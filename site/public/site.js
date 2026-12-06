@@ -1,0 +1,280 @@
+// DiluxOne FM's public page (#331): paints the radio's feed, live, into its panels. It listens on the site's
+// read-only WebSocket (/live): the first message is the last state ("snapshot"), then each message of the feed as
+// the radio sends it. Everything is painted with textContent and createElement, never innerHTML: the feed is an
+// allow-list of counts and catalog values, and even so no string from it is ever read as markup.
+(function () {
+  "use strict";
+
+  const GENRES = { lofi: "lofi", bossa: "bossa nova", cumbia: "cumbia", reggae: "reggae", electronic: "electrónica", jazz: "jazz", rock: "rock", pop: "pop", cuarteto: "cuarteto", chacarera: "chacarera", zamba: "zamba" };
+  const STYLES = { clasica: "clásica", villera: "villera", pop: "pop", santafesina: "santafesina", peruana: "peruana", colombiana: "colombiana" };
+  const VIBES = { chill: "tranqui", upbeat: "arriba", night: "de noche" };
+  const ESTELITA = { sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo la espuma", sleeping: "durmiendo", playing_with_friend: "jugando" };
+  const FIELDS = { "music.genre": "Género", "music.vibe": "Onda", "music.bpm": "Velocidad", "scene.waves": "Olas", "scene.estelita": "Estelita" };
+  const KINDS = [["link", "Links"], ["injection", "Intentos de manipular a la IA"], ["impersonation", "Nombres que imitan a la radio"], ["abuse", "Agresiones"]];
+  const PERIODS = { dawn: "amanecer", day: "de día", dusk: "atardecer", night: "de noche" };
+  const COMPOSED = { claude: "compuesto por Claude", generator: "escrito por el generador", repertoire: "repetido del repertorio" };
+  const SKIPPED = { "no-requests": "Sin pedidos en el chat", "hourly-cap": "Tope por hora: resuelto por código", "brain-off": "Claude apagado: resuelto por código", running: "Pasada en curso" };
+  const BRAIN = { on: "Claude encendido", off: "Claude apagado", autopilot: "Claude en piloto automático" };
+  const REASONS = { schedule: "por horario", manual: "a mano", budget: "por tope de gasto", failure: "falló y la radio sigue sola" };
+  const PASSES_SHOWN = 10;
+
+  const blankKinds = () => ({ link: 0, injection: 0, impersonation: 0, abuse: 0 });
+  let shown = { vote: null, passes: [], block: null, blocked24h: blankKinds(), spend: null, brain: null, weather: null, today: null, days: [] };
+
+  // ---- formats ----------------------------------------------------------------------------------------------
+  const n = (v) => Math.round(Number(v) || 0).toLocaleString("es-AR");
+  function usd(v, digits) {
+    const x = Number(v) || 0;
+    if (x === 0) return "US$ 0";
+    const d = digits ?? (x < 0.1 ? 4 : 2);
+    return "US$ " + x.toFixed(d).replace(".", ",");
+  }
+  const genre = (g, s) => (GENRES[g] || g) + (s ? " " + (STYLES[s] || s) : "");
+  const genreValue = (v) => {
+    const [g, s] = String(v).split("/");
+    return genre(g, s);
+  };
+  // Argentina time (UTC−3, no daylight saving), as the stream shows it.
+  function hhmm(at) {
+    const d = new Date(Number(at) - 3 * 3600000);
+    return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+  }
+
+  // ---- painting ---------------------------------------------------------------------------------------------
+  function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    if (cls) node.className = cls;
+    return node;
+  }
+  function fill(id, nodes) {
+    const box = document.getElementById(id);
+    if (!box) return;
+    box.replaceChildren(...nodes);
+  }
+  const empty = (text) => [el("p", text, "empty")];
+
+  function paintVote() {
+    const v = shown.vote;
+    if (!v || !v.fields.length) return fill("vote-body", empty("Todavía no llegó la votación."));
+    fill("vote-body", v.fields.map((f) => {
+      const box = el("div", null, "field");
+      box.append(el("h3", FIELDS[f.field] || f.field), el("p", "Al aire: " + f.onAir.label, "on-air"));
+      const list = el("ul");
+      const total = f.values.reduce((s, x) => s + x.count, 0);
+      for (const x of f.values) {
+        const li = el("li");
+        const bar = el("span", null, "bar");
+        bar.style.width = (total ? Math.round((100 * x.count) / total) : 0) + "%";
+        li.append(el("span", x.label, "label"), el("span", n(x.count) + (x.count === 1 ? " voto" : " votos"), "count"), bar);
+        list.append(li);
+      }
+      if (!f.values.length) list.append(el("li", "Sin votos todavía", "empty"));
+      box.append(list);
+      return box;
+    }));
+  }
+
+  function passLine(p) {
+    if (p.skipped && p.skipped !== "hourly-cap") return SKIPPED[p.skipped] || "Pasada sin pedidos";
+    const counted = "contado por código: " + n(p.byCode) + " · leído por Claude: " + n(p.toClaude);
+    return counted;
+  }
+  function passCost(p) {
+    if (!p.called) return "Resuelto solo por código · US$ 0";
+    return "Claude: " + n(p.brainMs) + " ms · " + n(p.tokens.input + p.tokens.output) + " tokens · " + usd(p.costUsd);
+  }
+  function passDecision(p) {
+    const parts = p.changes.map((c) => (FIELDS[c.field] || c.field) + ": " + c.label + " (" + n(c.votes) + ")");
+    if (!parts.length && p.decision) parts.push("Sigue igual: olas " + Math.round(p.decision.waves * 100) + " %, Estelita " + (ESTELITA[p.decision.estelita] || p.decision.estelita));
+    return parts.length ? "Decisión: " + parts.join(" · ") : "";
+  }
+  function paintPasses() {
+    if (!shown.passes.length) return fill("passes-body", empty("Todavía no hubo pasadas."));
+    const list = el("ol", null, "passes");
+    for (const { at, pass: p } of shown.passes) {
+      const li = el("li", null, p.called ? "pass called" : "pass code");
+      const head = el("p", null, "pass-head");
+      head.append(el("time", hhmm(at)), el("span", (p.pass ? " Pasada " + n(p.pass) : " Pasada") + " · " + n(p.messages) + " mensajes"));
+      li.append(head, el("p", passLine(p)));
+      if (!p.skipped || p.skipped === "hourly-cap") li.append(el("p", passCost(p), "cost"));
+      const decision = passDecision(p);
+      if (decision) li.append(el("p", decision, "decision"));
+      list.append(li);
+    }
+    fill("passes-body", [list]);
+  }
+
+  function paintBlock() {
+    const b = shown.block;
+    if (!b) return fill("block-body", empty("Todavía no llegó el bloque."));
+    const nodes = [el("p", "Bloque " + n(b.number) + ": " + genre(b.genre, b.style) + " · " + (VIBES[b.vibe] || b.vibe) + " · " + n(b.bpm) + " bpm", "block-line")];
+    if (b.track !== null) nodes.push(el("p", "Tema " + n(b.track) + (b.composedBy ? ", " + COMPOSED[b.composedBy] : "")));
+    fill("block-body", nodes);
+  }
+
+  function paintBlocked() {
+    const k = shown.blocked24h || blankKinds();
+    const list = el("ul", null, "kinds");
+    for (const [key, name] of KINDS) {
+      const li = el("li");
+      li.append(el("span", name, "label"), el("span", n(k[key]), "count"));
+      list.append(li);
+    }
+    fill("blocked-body", [list]);
+  }
+
+  function meter(spent, cap, label) {
+    const box = el("div", null, "meter");
+    box.append(el("p", label + ": " + usd(spent) + (cap > 0 ? " de " + usd(cap, 2) : " (sin tope)")));
+    if (cap > 0) {
+      const bar = el("progress");
+      bar.max = cap;
+      bar.value = Math.min(cap, spent);
+      bar.setAttribute("aria-label", label);
+      box.append(bar);
+    }
+    return box;
+  }
+  function paintSpend() {
+    const s = shown.spend;
+    const b = shown.brain;
+    const nodes = [];
+    if (b) nodes.push(el("p", BRAIN[b.status] + (b.reason ? " (" + REASONS[b.reason] + ")" : ""), "brain " + b.status));
+    if (s) nodes.push(meter(s.todayUsd, s.dailyCapUsd, "Hoy"), meter(s.monthUsd, s.monthlyCapUsd, "Este mes"));
+    else nodes.push(el("p", "Todavía no llegó el gasto.", "empty"));
+    fill("spend-body", nodes);
+  }
+
+  function paintWeather() {
+    const w = shown.weather;
+    if (!w) return fill("weather-body", []);
+    const parts = [String(w.temperature).replace(".", ",") + " °C", w.description];
+    if (w.precipitation > 0) parts.push(String(w.precipitation).replace(".", ",") + " mm");
+    parts.push(PERIODS[w.timeOfDay] || w.timeOfDay);
+    fill("weather-body", [el("span", "Mar de Ajó: " + parts.join(" · ")), el("span", " · Clima: Open-Meteo.com", "credit")]);
+  }
+
+  const top = (counts, name, limit) =>
+    Object.entries(counts || {})
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit || 3)
+      .map(([k, v]) => name(k) + " " + n(v))
+      .join(", ") || "—";
+  function paintDaily() {
+    if (!shown.days.length) return fill("daily-body", empty("Todavía no hay totales del día."));
+    const table = el("table");
+    const head = el("tr");
+    for (const h of ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"]) head.append(el("th", h));
+    const thead = el("thead");
+    thead.append(head);
+    const body = el("tbody");
+    for (const d of shown.days) {
+      const tr = el("tr");
+      const blocked = d.blocked.link + d.blocked.injection + d.blocked.impersonation + d.blocked.abuse;
+      for (const cell of [d.date === (shown.today && shown.today.date) ? "Hoy" : d.date, n(d.passes), top(d.genres, genreValue), top(d.vibes, (v) => VIBES[v] || v), top(d.genreMinutes, genreValue), n(blocked), n(d.tokens.input + d.tokens.output), usd(d.costUsd)]) tr.append(el("td", cell));
+      body.append(tr);
+    }
+    table.append(thead, body);
+    fill("daily-body", [table]);
+  }
+
+  function paintAll() {
+    paintVote();
+    paintPasses();
+    paintBlock();
+    paintBlocked();
+    paintSpend();
+    paintWeather();
+    paintDaily();
+  }
+
+  // ---- the feed ---------------------------------------------------------------------------------------------
+  function addPass(at, pass) {
+    shown.passes = [{ at, pass }, ...shown.passes.filter((p) => p.at !== at)].sort((a, b) => b.at - a.at).slice(0, PASSES_SHOWN);
+  }
+  function keepDay(daily) {
+    shown.days = [daily, ...shown.days.filter((d) => d.date !== daily.date)].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 8);
+    shown.today = shown.days[0];
+  }
+
+  function apply(m) {
+    if (!m || typeof m !== "object") return;
+    const d = m.data;
+    switch (m.type) {
+      case "snapshot":
+        shown = { ...shown, ...d, blocked24h: d.blocked24h || blankKinds(), passes: d.passes || [], days: d.days || [] };
+        break;
+      case "vote":
+        shown.vote = d;
+        break;
+      case "pass":
+        addPass(m.at, d);
+        break;
+      case "block":
+        shown.block = d;
+        break;
+      case "blocked": {
+        const k = shown.blocked24h || blankKinds();
+        shown.blocked24h = { link: k.link + d.kinds.link, injection: k.injection + d.kinds.injection, impersonation: k.impersonation + d.kinds.impersonation, abuse: k.abuse + d.kinds.abuse };
+        break;
+      }
+      case "spend":
+        shown.spend = d;
+        break;
+      case "brain":
+        shown.brain = d;
+        break;
+      case "weather":
+        shown.weather = d;
+        break;
+      case "daily":
+        keepDay(d);
+        break;
+      case "state":
+        if (d.vote) shown.vote = d.vote;
+        for (const p of d.passes || []) addPass(p.at, p.pass);
+        if (d.block) shown.block = d.block;
+        if (d.spend) shown.spend = d.spend;
+        if (d.brain) shown.brain = d.brain;
+        if (d.weather) shown.weather = d.weather;
+        if (d.daily) keepDay(d.daily);
+        shown.blocked24h = d.blocked24h;
+        break;
+      default:
+        return;
+    }
+    paintAll();
+    const live = document.getElementById("live-status");
+    if (live) live.textContent = "En vivo · actualizado " + hhmm(m.at || Date.now());
+  }
+
+  // The socket: reconnects on its own, waiting a little longer each time (up to 30 s).
+  let retry = 1000;
+  function connect() {
+    if (typeof WebSocket === "undefined") return;
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
+    ws.onopen = () => {
+      retry = 1000;
+    };
+    ws.onmessage = (event) => {
+      let m;
+      try {
+        m = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      apply(m);
+    };
+    ws.onclose = () => {
+      const live = document.getElementById("live-status");
+      if (live) live.textContent = "Reconectando…";
+      setTimeout(connect, retry);
+      retry = Math.min(30000, retry * 2);
+    };
+  }
+
+  paintAll();
+  connect();
+  window.FMSite = { apply, usd, hhmm, state: () => shown };
+})();
