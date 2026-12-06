@@ -73,6 +73,7 @@ export function startFakeYouTube(options = {}) {
       activeChat: "", // the chat viewers write in: the video's liveStreamingDetails.activeLiveChatId
       broadcastChat: null, // what liveBroadcasts.list says in snippet.liveChatId, when it is another (issue #395)
       viewers: 1, // the video's concurrentViewers
+      hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
     };
     newBroadcast();
@@ -103,6 +104,10 @@ export function startFakeYouTube(options = {}) {
   }
   function setViewers(n) {
     state.viewers = n;
+  }
+  // The video, still live, answers with no activeLiveChatId: the radio falls back to the broadcast's chat id.
+  function hideActiveChat(hide = true) {
+    state.hideActive = hide;
   }
   function endBroadcast() {
     const id = chatId();
@@ -247,7 +252,7 @@ export function startFakeYouTube(options = {}) {
       if (!charge(res, COSTS.videos)) return;
       const ids = String(url.searchParams.get("id") || "").split(",");
       const items = ids.includes(`broadcast-${state.broadcast}`)
-        ? [{ kind: "youtube#video", id: `broadcast-${state.broadcast}`, liveStreamingDetails: state.live ? { activeLiveChatId: chatId(), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
+        ? [{ kind: "youtube#video", id: `broadcast-${state.broadcast}`, liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
         : [];
       return json(res, 200, { kind: "youtube#videoListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: items.length } });
     }
@@ -328,6 +333,10 @@ export function startFakeYouTube(options = {}) {
     }
     if (route === "POST /__fake/switch-active-chat") {
       switchActiveChat();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/hide-active-chat") {
+      hideActiveChat(JSON.parse((await readBody(req)) || "{}").hide !== false);
       return json(res, 200, stats());
     }
     if (route === "POST /__fake/viewers") {
@@ -458,6 +467,7 @@ export function startFakeYouTube(options = {}) {
           splitBroadcastChat,
           switchActiveChat,
           setViewers,
+          hideActiveChat,
           dropStreams,
           revokeTokens,
           reset,

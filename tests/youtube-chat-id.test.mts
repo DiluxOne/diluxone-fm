@@ -32,10 +32,10 @@ function chatFor(fake: Fake, extra: Record<string, unknown> = {}) {
 // a test that fails, on the code before #395 too, fails on its assertion and never leaves a server open. The controls
 // it uses (splitting the broadcast's chat id from the video's, switching the active id, the viewer count) go with the
 // fake's videos.list route: their absence fails an assertion.
-type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers";
+type Controls = "splitBroadcastChat" | "switchActiveChat" | "setViewers" | "hideActiveChat";
 
-async function setup(t: { after: (fn: () => Promise<void> | void) => void }, controls: Controls[] = []) {
-  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+async function setup(t: { after: (fn: () => Promise<void> | void) => void }, controls: Controls[] = [], fakeOptions: Record<string, unknown> = {}) {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20, ...fakeOptions });
   const chats: YouTubeChat[] = [];
   t.after(async () => {
     for (const c of chats) c.stop();
@@ -202,4 +202,51 @@ test("C2: a check that finds the video without an active chat looks the broadcas
   await settle(() => chat.status().state === "live" && chat.status().liveChatId === active);
   assert.equal(chat.status().liveChatId, active, "the new broadcast's chat");
   assert.equal(fake.stats().calls.broadcasts, 2, "one lookup for it");
+});
+
+test("C1: a failing videos.list at the lookup falls back to the broadcast's chat id", LIMIT, async (t) => {
+  const { fake, make } = await setup(t);
+  fake.fail("server-error", 1, "videos");
+  const got: ChatMessage[] = [];
+  const chat = make({ transport: "list" });
+  chat.start((m) => got.push(m));
+  await settle(() => chat.status().state === "live");
+  assert.equal(chat.status().state, "live", "the lookup goes on without the video's answer");
+  assert.equal(chat.status().liveChatId, fake.stats().broadcastChatId, "the broadcast's chat id");
+  assert.equal(fake.stats().calls.broadcasts, 1, "one lookup, not repeated");
+  await new Promise((r) => setTimeout(r, 60));
+  fake.inject("@viewer", "más olas");
+  await settle(() => got.length === 1);
+  assert.deepEqual(got.map((m) => m.text), ["más olas"]);
+});
+
+test("C3: a chat id the watchdog replaces with nobody watching is read at once", LIMIT, async (t) => {
+  // YouTube asks for a page a minute: without a read scheduled at once, the new chat waits that long.
+  const { fake, make } = await setup(t, ["setViewers", "switchActiveChat"], { pollingIntervalMillis: 60_000 });
+  fake.setViewers(0);
+  const chat = make({ transport: "list", chatCheckMs: 3_600_000, silentWarnMs: 200 });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live" && fake.stats().calls.list >= 1, 5000, "live");
+  const listed = fake.stats().calls.list; // the next page is a minute away
+  const active = fake.switchActiveChat();
+  await settle(() => chat.status().liveChatId === active);
+  assert.equal(chat.status().liveChatId, active, "the watchdog's check takes the active id");
+  await settle(() => fake.stats().calls.list > listed, 2000);
+  assert.ok(fake.stats().calls.list > listed, "the new chat is read at once");
+  assert.equal(chat.status().chatWarning, null, "nobody watching: no warning");
+});
+
+test("C2: a video that never has an active chat keeps the broadcast's id, with no lookup each check", LIMIT, async (t) => {
+  const { fake, make } = await setup(t, ["hideActiveChat"]);
+  fake.hideActiveChat();
+  const lines: string[] = [];
+  const chat = make({ transport: "list", chatCheckMs: 150, log: (l: string) => lines.push(l) });
+  chat.start(() => {});
+  await until(() => chat.status().state === "live", 5000, "live");
+  const id = chat.status().liveChatId;
+  await settle(() => fake.stats().calls.videos >= 5, 3000);
+  assert.ok(fake.stats().calls.videos >= 5, "the checks run");
+  assert.equal(chat.status().liveChatId, id, "the broadcast's id stays");
+  assert.equal(fake.stats().calls.broadcasts, 1, "no lookup again for it");
+  assert.ok(!lines.some((l) => l.includes("no active chat")), "not dropped");
 });

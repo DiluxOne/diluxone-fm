@@ -292,8 +292,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #quota: QuotaBudget;
   #onMessage: ((message: ChatMessage) => void) | null = null;
   #token: { value: string; expiresAt: number } | null = null;
-  // id: the chat read and replied to; videoId: the broadcast's video, whose active chat id it must match.
-  #chat: { id: string; botChannel: string; videoId: string } | null = null;
+  // id: the chat read and replied to; videoId: the broadcast's video, whose active chat id it must match;
+  // fallback: the id is the broadcast's snippet.liveChatId because the video named none (kept while it names none).
+  #chat: { id: string; botChannel: string; videoId: string; fallback?: boolean } | null = null;
 
   // The broadcast's own channel (snippet.channelId): the bot's replies carry it, and the control center tells them
   // apart by it, never by the name.
@@ -522,13 +523,26 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     }
     // The broadcast's id is its video's: the chat viewers write in is that video's active one.
     const videoId = String(live.id || "");
-    const video = videoId ? await this.#video(videoId) : null;
+    const video = videoId ? await this.#videoOrNull(videoId) : null;
     this.#forgetChat();
-    this.#setChat(video?.activeLiveChatId || live.snippet.liveChatId, live.snippet.channelId || "", videoId);
+    const active = video?.activeLiveChatId;
+    this.#setChat(active || live.snippet.liveChatId, live.snippet.channelId || "", videoId, !active);
   }
 
-  #setChat(id: string, botChannel: string, videoId: string) {
-    this.#chat = { id, botChannel, videoId };
+  // At the lookup, a failing videos.list leaves the broadcast's chat id (the checks correct it later) rather than
+  // aborting the lookup; quotaExceeded still stops everything.
+  async #videoOrNull(videoId: string) {
+    try {
+      return await this.#video(videoId);
+    } catch (err) {
+      if (err instanceof ApiError && err.reason === "quotaExceeded") throw err;
+      this.#o.log(`youtube: videos.list failed at the lookup, using the broadcast's chat id: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  #setChat(id: string, botChannel: string, videoId: string, fallback = false) {
+    this.#chat = { id, botChannel, videoId, ...(fallback ? { fallback: true } : {}) };
     this.#status.liveChatId = id;
     this.#nextCheckAt = this.#o.now() + this.#o.chatCheckMs;
     this.#lastReceivedAt = this.#o.now();
@@ -570,7 +584,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const silent = this.#o.now() - this.#lastReceivedAt;
     if (silent < this.#o.silentWarnMs) return false;
     const result = await this.#checkChat();
-    if (!result || result.viewers <= 0) return false; // nobody watching: a quiet chat is no warning; look again later
+    // Nobody watching: a quiet chat is no warning; look again later. A chat id the check replaced is still read at once.
+    if (!result || result.viewers <= 0) return result?.replaced ?? false;
     this.#silenceActed = true;
     const warning: ChatWarning = { at: this.#o.now(), silentMinutes: Math.round(silent / 60_000), viewers: result.viewers, replaced: result.replaced };
     this.#status.chatWarning = warning;
@@ -590,6 +605,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     try {
       const video = await this.#video(chat.videoId);
       if (this.#chat !== chat) return null; // the chat changed meanwhile (it ended, or was looked up again)
+      // The video still live but naming no active chat, while the id is already the broadcast's: kept, not looked up
+      // again on every check (an ended chat is found by the read itself).
+      if (video && !video.activeLiveChatId && chat.fallback) return { replaced: false, viewers: video.viewers };
       if (!video?.activeLiveChatId) {
         // The read tick looks the broadcast up again, with its own error handling and backoff.
         this.#forgetChat();
