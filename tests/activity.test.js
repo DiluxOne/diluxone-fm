@@ -143,3 +143,29 @@ test("beach log: a send that throws never stops the log", () => {
   assert.doesNotThrow(() => t.advance(3000));
   assert.equal(calls, 2);
 });
+
+// C2: a viewer's visit, greeting or group is told with one fixed line, never their name or words.
+test("C2: a greeting from a viewer named in the event is told as «Alguien del chat saludó a Estelita», no name or words", () => {
+  const b = activity.beachLine;
+  const named = { kind: "visit", visit: "greet", name: "Ana Pérez", text: "hola estelita te amo", phase: "arriving" };
+  assert.equal(b(named), "Alguien del chat saludó a Estelita");
+  for (const visit of ["greet", "play", "treat", "pet", "greet_group", "crowd_greet"]) {
+    const line = b({ kind: "visit", visit, name: "Ana Pérez y Leo", phase: "arriving" });
+    assert.equal(line, "Alguien del chat saludó a Estelita", visit);
+  }
+  // Only once a visit: its other steps (each would carry the name) say nothing.
+  for (const phase of ["queued", "waiting", "with", "throw", "fetched", "treat_given", "bye", "greet", "done"]) {
+    assert.equal(b({ kind: "visit", visit: "play", name: "Ana", phase }), "", phase);
+  }
+  assert.ok(activity.isBeachLine("visit", "Alguien del chat saludó a Estelita"));
+  assert.equal(activity.isBeachLine("visit", "Ana entra a la playa para saludarla"), false);
+  // Through the scene's log, the sent line has no trace of the viewer.
+  const sent = [];
+  const t = fakeTimers();
+  const log = activity.createBeachLog({ send: (l) => sent.push(l), now: () => t.now, later: t.later });
+  log.push({ ...named, text: describeFor(named) });
+  t.advance(1000);
+  assert.deepEqual(sent, [{ kind: "visit", text: "Alguien del chat saludó a Estelita" }]);
+  assert.doesNotMatch(JSON.stringify(sent), /Ana|Pérez|hola|amo/);
+});
+const describeFor = (e) => activity.describe(e);

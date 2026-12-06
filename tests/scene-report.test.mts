@@ -64,3 +64,10 @@ test("a beach-log line passes when it is one of its kind's templates, alone", ()
   assert.equal(validateSceneReport({ type: "beach_log", kind: "watchdog", text: "Sin música por 2 s" }), null, "a dev-only kind");
   assert.equal(validateSceneReport({ type: "beach_log", kind: "person" }), null);
 });
+
+test("C2: a viewer's visit is accepted only as the fixed anonymous line; a line with a name or words is refused", () => {
+  assert.deepEqual(validateSceneReport({ type: "beach_log", kind: "visit", text: "Alguien del chat saludó a Estelita" }), { type: "beach_log", kind: "visit", text: "Alguien del chat saludó a Estelita" });
+  for (const text of ["Ana entra a la playa para saludarla", "Ana está con Estelita", "Alguien del chat saludó a Estelita: hola estelita", "alguien del chat saludó a Estelita "]) {
+    assert.equal(validateSceneReport({ type: "beach_log", kind: "visit", text }), null, text);
+  }
+});

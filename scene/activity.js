@@ -148,7 +148,10 @@
   // ---- the beach log (#332) --------------------------------------------------------------------------------
   // The kinds the public log tells; the rest (watchdog, manual control, clock, skipped tracks, bridges, friends,
   // the stuck watchdog) stay in the dev center.
-  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started"];
+  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started", "visit"];
+  // A viewer's visit (a greeting from the chat, a visit by name, a group, the whole audience) is told once, when it
+  // arrives, with this one line built from the kind alone: never the viewer's name or words.
+  const CHAT_VISIT_LINE = "Alguien del chat saludó a Estelita";
 
   // The public line for an event: built only from the template fields of its kind, so a name or a text on the
   // event can never reach it; "" when the kind is not the beach's or a field is not one the templates know.
@@ -156,6 +159,7 @@
     const kind = e && e.kind;
     if (!BEACH_KINDS.includes(kind)) return "";
     if ((kind === "estelita_action" && !Object.hasOwn(ACTIONS, e.action)) || (kind === "wake" && !Object.hasOwn(THEN, e.action))) return "";
+    if (kind === "visit") return e.phase === "arriving" ? CHAT_VISIT_LINE : "";
     if (kind === "track_started") {
       // No title (a free text) and no number: the genre and the vibe from the catalog.
       if (!Object.hasOwn(GENRES, e.genre) || !Object.hasOwn(VIBES, e.vibe)) return "";
@@ -189,6 +193,7 @@
       bark: each("bark", [{ asleep: true }, { asleep: false }]),
       estelita_action: each("estelita_action", Object.keys(ACTIONS).map((action) => ({ action }))),
       wake: each("wake", flags.flatMap((asleep) => Object.keys(THEN).map((action) => ({ action, asleep })))),
+      visit: [CHAT_VISIT_LINE],
       track_started: each("track_started", Object.keys(GENRES).flatMap((genre) => Object.keys(VIBES).map((vibe) => ({ genre, vibe })))),
     };
     return Object.fromEntries(Object.entries(lines).map(([kind, list]) => [kind, [...new Set(list)]]));
@@ -260,5 +265,5 @@
   }
 
   const bus = createBus();
-  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, beachLine, isBeachLine, createBeachLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
+  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
 });
