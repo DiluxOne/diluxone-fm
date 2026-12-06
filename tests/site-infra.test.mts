@@ -182,10 +182,13 @@ test("verify.sh fails on each thing the site lacks (C2)", (t) => {
 });
 
 // C4: .github/workflows/site.yml, the site's deploy. The autopilot cannot push a workflow, so a maintainer adds it from
-// the pull request's description; until then these checks are skipped. FM_SITE_WORKFLOW points them at another copy.
+// the pull request's description. Its absence fails these checks on an assertion, never a skip or a file error.
+// FM_SITE_WORKFLOW points them at another copy.
 const WORKFLOW = process.env.FM_SITE_WORKFLOW || fileURLToPath(new URL("../.github/workflows/site.yml", import.meta.url));
-const workflow = () => readFileSync(WORKFLOW, "utf8");
-const noWorkflow = existsSync(WORKFLOW) ? false : "the maintainer adds .github/workflows/site.yml (C4)";
+const workflow = () => {
+  assert.ok(existsSync(WORKFLOW), "the site's deploy workflow .github/workflows/site.yml exists (C4)");
+  return readFileSync(WORKFLOW, "utf8");
+};
 
 // A step's lines, from its `- ` line to the next step at the same indent.
 function step(text: string, marker: RegExp): string {
@@ -210,7 +213,7 @@ function runBlock(stepText: string): string {
   return body.map((l) => l.slice(indent)).join("\n");
 }
 
-test("the site workflow deploys site/ on a push to main that changes it, with the publish profile (C4)", { skip: noWorkflow }, () => {
+test("the site workflow deploys site/ on a push to main that changes it, with the publish profile (C4)", () => {
   const w = workflow();
   const on = w.match(/^on:\n((?:[ \t]+.*\n|\n)*)/m)?.[1] ?? "";
   assert.match(on, /^\s{2}push:\s*$/m, "it runs on push");
@@ -228,13 +231,13 @@ test("the site workflow deploys site/ on a push to main that changes it, with th
   assert.ok(w.indexOf(step(w, /id: health/)) > w.indexOf(deploy), "the health check runs after the deploy");
 });
 
-test("the site workflow pins every action by its commit SHA (C4)", { skip: noWorkflow }, () => {
+test("the site workflow pins every action by its commit SHA (C4)", () => {
   const uses = [...workflow().matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((m) => m[1]);
   assert.ok(uses.length >= 3, "checkout, setup-node and the deploy");
   for (const u of uses) assert.match(u, /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/, `${u} is pinned by SHA`);
 });
 
-test("the site workflow's health step passes on a 200 from /healthz and fails the job otherwise (C4)", { skip: noWorkflow }, (t) => {
+test("the site workflow's health step passes on a 200 from /healthz and fails the job otherwise (C4)", (t) => {
   const script = runBlock(step(workflow(), /id: health/));
   assert.match(script, /https:\/\/\$FM_SITE_HOST\/healthz/);
   const dir = mkdtempSync(join(tmpdir(), "site-health-"));

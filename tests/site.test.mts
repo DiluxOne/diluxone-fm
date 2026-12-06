@@ -3,12 +3,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const TOKEN = "feedtoken0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 
 type SiteOpts = { token?: string; now?: () => number; limits?: Record<string, number>; log?: (line: string) => void };
 
 async function site(t: test.TestContext, opts: SiteOpts = {}) {
+  // The server's absence fails on an assertion, not on the import.
+  const path = fileURLToPath(new URL("../site/server.mjs", import.meta.url));
+  assert.ok(existsSync(path), "the site's server site/server.mjs exists");
   const { createSite } = await import("../site/server.mjs");
   const server = createSite({ token: TOKEN, log: () => {}, ...opts });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
