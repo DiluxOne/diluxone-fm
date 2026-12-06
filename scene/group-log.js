@@ -3,8 +3,9 @@
 // byte for byte equal by tests/beach-log.test.mts), so all of them tell the same story. Pure, with no dependency.
 // groupLog(lines): lines oldest first ({at, kind, text}); keeps the last MAX_LINES and folds consecutive lines of one
 // kind into one group, newest first ({at, kind, text, count}, with the newest line's other fields). A kind with a
-// summary folds whatever its lines say (the group says the summary when they differ); any other kind folds only the
-// same line repeated.
+// summary folds whatever its lines say (the group says the summary when they differ); any other kind, and any kind in
+// `options.exact` (the control center's visit, whose dev lines are a visitor's distinct steps), folds only the same
+// line repeated.
 (function (root, factory) {
   const mod = factory();
   if (typeof module === "object" && module.exports) module.exports = mod;
@@ -25,12 +26,14 @@
   };
   const has = (o, k) => typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k);
 
-  function groupLog(lines, max) {
+  function groupLog(lines, max, options) {
     const list = Array.isArray(lines) ? lines.slice(-(max || MAX_LINES)) : [];
+    const exact = (options && options.exact) || [];
+    const summarized = (kind) => has(SUMMARIES, kind) && exact.indexOf(kind) < 0;
     const groups = [];
     for (const line of list) {
       const last = groups[groups.length - 1];
-      if (last && last.kind === line.kind && (last.text === line.text || has(SUMMARIES, line.kind))) {
+      if (last && last.kind === line.kind && (last.text === line.text || summarized(line.kind))) {
         // The group takes the newest line's fields (its time, and a dev line's details), and says what it holds.
         const text = last.text === line.text ? line.text : SUMMARIES[line.kind];
         Object.assign(last, line, { text, count: last.count + 1 });

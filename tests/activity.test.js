@@ -227,6 +227,21 @@ test("C3: grouping folds consecutive lines of one kind, newest first, keeping th
   assert.deepEqual(groupLog(null), []);
 });
 
+test("C3: a kind given as exact folds only the same line repeated, so a visit's distinct steps stay apart", () => {
+  const { groupLog, SUMMARIES } = require("../scene/group-log.js");
+  const visits = [
+    { at: 1, kind: "visit", text: "Rogelio entra a la playa para jugar con ella" },
+    { at: 2, kind: "visit", text: "Rogelio espera a Estelita" },
+    { at: 3, kind: "visit", text: "Rogelio espera a Estelita" },
+  ];
+  assert.deepEqual(groupLog(visits, 0, { exact: ["visit"] }), [
+    { at: 3, kind: "visit", text: "Rogelio espera a Estelita", count: 2 },
+    { at: 1, kind: "visit", text: "Rogelio entra a la playa para jugar con ella", count: 1 },
+  ]);
+  // Without it (the public log, whose visit line is already anonymous) the kind folds into its summary.
+  assert.deepEqual(groupLog(visits), [{ at: 3, kind: "visit", text: SUMMARIES.visit, count: 3 }]);
+});
+
 test("C3: a lone line dropped in a burst is sent as it was; every kind's summary is a line its kind accepts", () => {
   const t = fakeTimers();
   const sent = [];

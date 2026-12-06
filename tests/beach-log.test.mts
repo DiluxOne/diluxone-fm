@@ -126,12 +126,16 @@ test("C3: the control center's Actividad feed groups the lines as the beach log 
     for (const text of ["Llega un pescador al muelle", "Pasa alguien caminando →", "← Pasa alguien corriendo"]) {
       ws.send(JSON.stringify({ type: "activity", kind: text.includes("pescador") ? "fisherman" : "person", text }));
     }
-    while (events.join("").split("event: activity").length < 4) await read();
+    // A dev visit's steps are distinct lines with the visitor's name: both survive, never "Varios del chat…".
+    for (const text of ["Rogelio entra a la playa para jugar con ella", "Rogelio espera a Estelita"]) ws.send(JSON.stringify({ type: "activity", kind: "visit", text }));
+    while (events.join("").split("event: activity").length < 6) await read();
     const live = events.join("").split("event: activity\ndata: ").slice(1).map((chunk) => JSON.parse(chunk.split("\n")[0]));
     assert.deepEqual(live.map((a) => [a.text, a.extends, a.line]), [
       ["Llega un pescador al muelle", false, "Llega un pescador al muelle"],
       ["Pasa alguien caminando →", false, "Pasa alguien caminando →"],
       ["Pasaron varias personas ×2", true, "← Pasa alguien corriendo"],
+      ["Rogelio entra a la playa para jugar con ella", false, "Rogelio entra a la playa para jugar con ella"],
+      ["Rogelio espera a Estelita", false, "Rogelio espera a Estelita"],
     ]);
     await reader.cancel();
     const hello = await fetch(`http://127.0.0.1:${port}/api/events`);
@@ -139,8 +143,8 @@ test("C3: the control center's Actividad feed groups the lines as the beach log 
     const first = new TextDecoder().decode((await helloReader.read()).value);
     await helloReader.cancel();
     const data = JSON.parse(first.split("data: ")[1].split("\n")[0]);
-    assert.deepEqual(data.activity.map((a: any) => a.text), ["Llega un pescador al muelle", "Pasa alguien caminando →", "← Pasa alguien corriendo"]);
-    assert.deepEqual(data.activityGroups.map((a: any) => [a.text, a.count]), [["Llega un pescador al muelle", 1], ["Pasaron varias personas ×2", 2]]);
+    assert.deepEqual(data.activity.map((a: any) => a.text), ["Llega un pescador al muelle", "Pasa alguien caminando →", "← Pasa alguien corriendo", "Rogelio entra a la playa para jugar con ella", "Rogelio espera a Estelita"]);
+    assert.deepEqual(data.activityGroups.map((a: any) => [a.text, a.count]), [["Llega un pescador al muelle", 1], ["Pasaron varias personas ×2", 2], ["Rogelio entra a la playa para jugar con ella", 1], ["Rogelio espera a Estelita", 1]]);
   } finally {
     ws.terminate();
     control.close();

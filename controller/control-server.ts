@@ -227,8 +227,9 @@ export function startControlServer(o: ControlServerOptions) {
   // The Actividad feed tells the same story as the public site's beach log: consecutive lines of one kind are one
   // group (scene/group-log.js). A line that joins the newest group comes with `extends`, so the page redraws that
   // group's line ("Pasaron varias personas ×3") instead of adding one; `line` is the line itself. The hello keeps
-  // the raw lines too (`activity`), and the groups oldest first (`activityGroups`).
-  const activityGroups = () => grouping.groupLog(activity, ACTIVITY).map((g: SceneActivity & { count: number }) => ({ ...g, text: grouping.format(g) }));
+  // the raw lines too (`activity`), and the groups oldest first (`activityGroups`). A dev visit's lines are distinct
+  // steps that name the visitor ("Rogelio espera a Estelita"), so `visit` folds only the same line repeated here.
+  const activityGroups = () => grouping.groupLog(activity, ACTIVITY, { exact: ["visit"] }).map((g: SceneActivity & { count: number }) => ({ ...g, text: grouping.format(g) }));
   controller.on("activity", (a: SceneActivity) => {
     keep(activity, { ...a, at: Date.now() } as SceneActivity, ACTIVITY);
     const [newest] = activityGroups();
