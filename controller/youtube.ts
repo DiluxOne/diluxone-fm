@@ -2,13 +2,17 @@
 // the YouTube Data API v3. OAuth refresh token → access token; liveBroadcasts.list finds the liveChatId (cached in
 // the data directory, looked up again only when the chat ends); liveChatMessages.insert replies.
 //
+// The chat id (issue #395): the live video's videos.list liveStreamingDetails.activeLiveChatId, the chat viewers
+// write in; the broadcast's snippet.liveChatId only when the video has none (on 2026-12-06 it named a chat nobody
+// wrote in).
+//
 // Reading: liveChatMessages.streamList, the server-streaming gRPC call YouTube recommends for live chat
 // (controller/stream_list.proto from the official guide). The connection stays open while YouTube pushes new
 // messages; when it closes, it resumes from the last nextPageToken. If the stream keeps failing, or its spend
 // would eat the day's reply reserve, liveChatMessages.list polling (following nextPageToken, honoring
 // pollingIntervalMillis, paced by the budget) takes over for a while.
 //
-// Quota (docs/SPEC.md 4.4, issue #357), counted as Google charges it: liveBroadcasts.list 1, liveChatMessages.list
+// Quota (docs/SPEC.md 4.4, issue #357), counted as Google charges it: liveBroadcasts.list 1, videos.list 1, liveChatMessages.list
 // 5, insert 20, each streamList connection 5 plus 5 for each response it pushes, a call refused with 401 charged
 // too (and its retry again), a quotaExceeded answer not charged. Out of 10,000 a day by default, reset at
 // midnight in Los Angeles. While polling, the replies of the day are reserved first and polling is paced so the
@@ -23,7 +27,7 @@ import { REPLIES_PER_DAY } from "./reply.ts";
 
 // Google's cost per call. streamResponse: what each response a streamList connection pushes is charged (the same
 // as a list page); the one place to correct if Google documents another figure.
-export const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 } as const;
+export const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 } as const;
 // The stream's spend rate is measured over at least this long, so its first page does not look like a flood.
 const STREAM_RATE_MIN_MS = 10 * 60_000;
 export const QUOTA_PER_DAY = 10_000;
@@ -275,7 +279,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #quota: QuotaBudget;
   #onMessage: ((message: ChatMessage) => void) | null = null;
   #token: { value: string; expiresAt: number } | null = null;
-  #chat: { id: string; botChannel: string } | null = null;
+  // id: the chat read and replied to; videoId: the broadcast's video, whose active chat id it must match.
+  #chat: { id: string; botChannel: string; videoId: string } | null = null;
 
   // The broadcast's own channel (snippet.channelId): the bot's replies carry it, and the control center tells them
   // apart by it, never by the name.
@@ -444,8 +449,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
         return;
       }
       this.#quota.restore(saved.quota);
-      if (!this.#chat && typeof saved.liveChatId === "string" && saved.liveChatId) {
-        this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || "") };
+      // A cache with no video id (written before issue #395) may hold the broadcast's stale id: looked up again.
+      if (!this.#chat && typeof saved.liveChatId === "string" && saved.liveChatId && typeof saved.videoId === "string" && saved.videoId) {
+        this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || ""), videoId: saved.videoId };
         this.#status.liveChatId = saved.liveChatId;
       }
     } catch {
@@ -459,7 +465,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const now = this.#o.now();
     if (!force && now - this.#savedAt < SAVE_EVERY_MS) return;
     this.#savedAt = now;
-    const chat = this.#chat ? { liveChatId: this.#chat.id, botChannel: this.#chat.botChannel } : {};
+    const chat = this.#chat ? { liveChatId: this.#chat.id, botChannel: this.#chat.botChannel, videoId: this.#chat.videoId } : {};
     try {
       fs.mkdirSync(path.dirname(this.#o.cacheFile), { recursive: true });
       fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ ...chat, savedAt: new Date(now).toISOString(), quota: this.#quota.state() })}\n`);
@@ -486,10 +492,30 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#set("waiting-broadcast", { lastError: null });
       return;
     }
+    // The broadcast's id is its video's: the chat viewers write in is that video's active one.
+    const videoId = String(live.id || "");
+    const video = videoId ? await this.#video(videoId) : null;
     this.#forgetChat();
-    this.#chat = { id: live.snippet.liveChatId, botChannel: live.snippet.channelId || "" };
-    this.#status.liveChatId = this.#chat.id;
+    this.#setChat(video?.activeLiveChatId || live.snippet.liveChatId, live.snippet.channelId || "", videoId);
+  }
+
+  #setChat(id: string, botChannel: string, videoId: string) {
+    this.#chat = { id, botChannel, videoId };
+    this.#status.liveChatId = id;
     this.#saveCache(true);
+  }
+
+  // videos.list liveStreamingDetails: the video's active chat id (null when it has none) and its viewers; null
+  // when the video is not found.
+  async #video(videoId: string): Promise<{ activeLiveChatId: string | null; viewers: number } | null> {
+    const query = new URLSearchParams({ part: "liveStreamingDetails", id: videoId });
+    const out = await this.#api("GET", `/videos?${query}`, COSTS.videos);
+    const item = (out.items || []).find((v: any) => v?.id === videoId) || (out.items || [])[0];
+    if (!item) return null;
+    const details = item.liveStreamingDetails || {};
+    const viewers = Number(details.concurrentViewers);
+    const active = details.activeLiveChatId;
+    return { activeLiveChatId: typeof active === "string" && active ? active : null, viewers: Number.isFinite(viewers) && viewers > 0 ? viewers : 0 };
   }
 
   // ---- reading: liveChatMessages.streamList ----------------------------------------------------------------
