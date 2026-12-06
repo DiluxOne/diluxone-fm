@@ -56,3 +56,49 @@ test("C1: chasing the foam she follows it along the shore and snaps at it, never
     assert.ok(snaps >= 1, `waves ${waves}: no snap with the jaw open`);
   }
 });
+
+test("C2: no routine keeps her muzzle down at the water, a sniff asked at the water line included", () => {
+  const FM = load(["estelita.js"]);
+  const routines = ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"];
+  for (const state of routines) {
+    for (const seed of [3, 9]) {
+      // A sniff asked every few seconds, wherever she is.
+      let next = 5000;
+      const r = run(FM, {
+        state, waves: 0.5, seed, seconds: 120,
+        each(dog, s, t) {
+          if (t > next) {
+            FM.estelita.act("sniff");
+            next = t + 7000;
+          }
+        },
+      });
+      assert.ok(r.longest <= HOLD_MAX_MS, `${state}, seed ${seed}: muzzle down at the water for ${r.longest.toFixed(0)} ms`);
+    }
+  }
+  // The sniff asked right when she stands at the water line: she steps up the beach and sniffs the sand there.
+  for (const seed of [3, 9, 12]) {
+    let asked = 0;
+    let done = 0;
+    let next = 0;
+    let waiting = 0;
+    const r = run(FM, {
+      state: "chasing_foam", waves: 0.5, seed, seconds: 120,
+      each(dog, s, t) {
+        if (waiting && t < waiting && s.headDown > 0.4 && s.jaw === 0 && !s.atWater) {
+          done++;
+          waiting = 0;
+        }
+        if (t > next && s.atWater && dog.info().speed < 20) {
+          FM.estelita.act("sniff");
+          asked++;
+          waiting = t + 12000;
+          next = t + 15000;
+        }
+      },
+    });
+    assert.ok(asked > 0, `seed ${seed}: she never stood at the water line`);
+    assert.equal(done, asked, `seed ${seed}: sniffed the sand for ${done} of the ${asked} sniffs asked at the water`);
+    assert.ok(r.longest <= HOLD_MAX_MS, `sniff at the water, seed ${seed}: muzzle down at the water for ${r.longest.toFixed(0)} ms`);
+  }
+});

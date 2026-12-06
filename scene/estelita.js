@@ -124,6 +124,12 @@
   const BITE_WAIT_MS = 2500; // waiting for the incoming foam to come into reach, at most
   const BITE_FOLLOW_MS = 200; // the follow-through after the burst, before she runs on
   const NO_SNIFF_M = 1; // she never sniffs with her nose this close to the foam line: it would look like drinking
+  const SNIFF_NOSE_M = 0.45; // her nose sniffing the sand: this far ahead of her paws
+  const SNIFF_BACK_M = 2.2; // a sniff asked at the water: how far up from the foam she goes to do it
+  const SNIFF_STEP_MS = 11000;
+  const SNIFF_CLEAR_M = 0.6; // past NO_SNIFF_M by this much she is clear enough of the swash to stop and sniff
+  const SNIFF_ROW = 640; // a sniff asked at the water is done on the sand at least this far down the screen // and how long those steps may take at most
+  const SNIFF_MS = 3200; // how long a sniff asked by the chat lasts
   const BACK_OFF_M = 0.03; // the incoming water at her paws: she hops back up the beach
 
   // What makes a dog look like itself on this rig. Estelita is the default; other dogs on the beach
@@ -1373,7 +1379,21 @@
       else if (action === "shake") {
         dog.shake = 1.1;
         dog.shakeWet = dog.wet > 0.3;
-      } else if (action === "sniff") dog.sniffUntil = t + 3200;
+      } else if (action === "sniff") {
+        if (nearSea(t, env)) {
+          // Never at the water line (it would look like drinking the sea, #398): a few steps up the beach first,
+          // and the sniff there, on the dry sand.
+          // Toward the middle of the beach and the camera, where the overlay cards leave the sand free and the
+          // swash never reaches.
+          const x = clamp(dog.x, 500, 880);
+          const foam = foamAt(x, t, env);
+          dog.stroll = { at: validSpot(x, Math.max(foam + SNIFF_BACK_M * FM.space.ppm(foam), SNIFF_ROW), t, env), face: null, gait: "trot", still: "stand" };
+          dog.strollUntil = t + SNIFF_STEP_MS + SNIFF_MS;
+          dog.sniffAsked = t + SNIFF_STEP_MS;
+          dog.forced = null;
+          dog.zoomUntil = 0;
+        } else dog.sniffUntil = t + SNIFF_MS;
+      }
       else if (action === "sit" || action === "lie_down") {
         dog.forced = { at: validSpot(dog.x, dog.y, t, env), still: action === "sit" ? "sit" : "down", until: t + 25000 };
         dog.zoomUntil = 0;
@@ -1603,9 +1623,22 @@
       // Never a sniff at the water line: head down at the sea reads as drinking it (#398); she looks around instead.
       const atSea = nearSea(t, env);
       if (atSea && t < dog.sniffUntil) dog.sniffUntil = 0;
+      // A sniff asked at the water: done once she has stepped up the beach (or never, if she could not get away).
+      // Well clear of the swash she stops there, without going all the way.
+      if (dog.sniffAsked && t < dog.sniffAsked && dog.stroll && !nearSea(t, env, SNIFF_CLEAR_M)) dog.stroll.at = [dog.x, dog.y];
+      if (dog.sniffAsked && !atSea && dog.speed < 5 && t < dog.sniffAsked) {
+        dog.sniffUntil = t + SNIFF_MS;
+        dog.strollUntil = Math.max(dog.strollUntil, t + SNIFF_MS); // she stays there while she sniffs
+        dog.sniffAsked = 0;
+      } else if (dog.sniffAsked && t >= dog.sniffAsked) dog.sniffAsked = 0;
       if (t > dog.nextIdle && idle > 0.9 && !asleep) {
-        if (dog.still.name === "stand" && !atSea && rnd() < 0.35) dog.sniffUntil = t + 2200 + rnd() * 1500;
-        else {
+        if (dog.still.name === "stand" && rnd() < 0.35) {
+          const length = 2200 + rnd() * 1500;
+          if (atSea) {
+            dog.look = dog.look > 0 ? -0.35 : 0.35; // at the water she looks along the shore instead
+            dog.lookUntil = t + length;
+          } else dog.sniffUntil = t + length;
+        } else {
           dog.look = (rnd() - 0.5) * 0.9;
           dog.lookUntil = t + 1400 + rnd() * 2200;
         }
@@ -1836,10 +1869,14 @@
       return Math.abs(dog.noseToFoam) < meters * FM.space.ppm(dog.y);
     }
 
-    // Her nose (or, before she is drawn, her paws by a nose's length) within NO_SNIFF_M of the foam line.
-    function nearSea(t, env) {
+    // Too close to the sea to sniff: where her nose would be with her head down to the sand (a nose's length
+    // ahead of her paws, the way she faces) within NO_SNIFF_M of the foam line on the ground, or her nose on
+    // screen as near the foam as reads "at the water" (sample's atWater), with a margin.
+    function nearSea(t, env, extra = 0) {
       const ppm = FM.space.ppm(dog.y);
-      return noseNearFoam(NO_SNIFF_M) || dog.y - foamAt(dog.x, t, env) < (NO_SNIFF_M + 0.5) * ppm;
+      const noseY = dog.y + Math.sin(dog.heading) * SNIFF_NOSE_M * ppm;
+      const ground = noseY - foamAt(dog.x + Math.cos(dog.heading) * SNIFF_NOSE_M * ppm, t, env) < (NO_SNIFF_M + extra) * ppm;
+      return ground || noseNearFoam(AT_WATER_M + 0.1 + extra);
     }
 
     function draw(ctx, t, env) {
