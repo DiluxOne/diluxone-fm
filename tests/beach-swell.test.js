@@ -70,3 +70,32 @@ test("C1: a pass changing the waves never breaks more than once every 2 s and th
     }
   }
 });
+
+// A small seeded generator, so the hour of random wave changes is the same on every run.
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+test("C2: an hour with random wave changes every 5 minutes never breaks faster than the highest waves", () => {
+  const rnd = seeded(397);
+  const beach = freshBeach();
+  const seen = observer(beach);
+  const fastest = (1000 / hzOf(1)) - FRAME; // one break every 5.5 s at waves = 1, less one frame of sampling
+  let target = rnd();
+  let waves = target;
+  let t = 0;
+  for (const end = 3600 * 1000; t < end; t += FRAME) {
+    if (Math.floor(t / 300_000) !== Math.floor((t - FRAME) / 300_000)) target = rnd();
+    waves += (target - waves) * (1 - Math.exp(-FRAME / 1000 / 1.6));
+    seen.frame(t, waves);
+  }
+  assert.ok(seen.breaks.length > 3600 / 9 - 10, `only ${seen.breaks.length} breaks in an hour`);
+  const perSecond = new Map();
+  for (const time of seen.breaks) perSecond.set(Math.floor(time / 1000), (perSecond.get(Math.floor(time / 1000)) || 0) + 1);
+  assert.ok(Math.max(...perSecond.values()) <= 1, `${Math.max(...perSecond.values())} breaks in one second`);
+  assert.ok(minGap(seen.breaks) >= fastest, `breaks ${minGap(seen.breaks)} ms apart, faster than the highest waves`);
+});
