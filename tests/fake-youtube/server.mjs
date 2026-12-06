@@ -1,4 +1,5 @@
-// A fake of the slice of Google's APIs the radio uses: the OAuth token endpoint, liveBroadcasts.list,
+// A fake of the slice of Google's APIs the radio uses: the OAuth token endpoint, liveBroadcasts.list, videos.list
+// (liveStreamingDetails: the video's active chat id and its viewers),
 // liveChatMessages.list/insert (REST) and liveChatMessages.streamList (gRPC, controller/stream_list.proto), with
 // real-looking pagination, pollingIntervalMillis, quota and errors. Tests drive it in-process (startFakeYouTube)
 // or over HTTP under /__fake/ (the E2E suite runs it as its own process:
@@ -10,7 +11,7 @@ import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 
 // As Google charges them (controller/youtube.ts COSTS): a streamList connection, and each response it pushes.
-const COSTS = { broadcasts: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 };
+const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
 const BOT_NAME = "DiluxOne FM (IA)";
@@ -68,18 +69,45 @@ export function startFakeYouTube(options = {}) {
       seq: 0,
       posts: [],
       quotaUsed: 0,
-      calls: { token: 0, broadcasts: 0, list: 0, insert: 0, stream: 0 },
+      calls: { token: 0, broadcasts: 0, videos: 0, list: 0, insert: 0, stream: 0 },
+      activeChat: "", // the chat viewers write in: the video's liveStreamingDetails.activeLiveChatId
+      broadcastChat: null, // what liveBroadcasts.list says in snippet.liveChatId, when it is another (issue #395)
+      viewers: 1, // the video's concurrentViewers
+      hideActive: false, // the video answers without activeLiveChatId while live
       failures: [], // queued failures: { mode, times, on }
     };
     newBroadcast();
   }
   function chatId() {
-    return `chat-${state.broadcast}`;
+    return state.activeChat;
   }
   function newBroadcast() {
     state.broadcast++;
     state.live = true;
+    state.activeChat = `chat-${state.broadcast}`;
+    state.broadcastChat = null;
     state.chats.set(chatId(), { ended: false, messages: [] });
+  }
+  // The broadcast names in snippet.liveChatId a chat nobody writes in, while its video's active chat is the real
+  // one (what happened on 2026-12-06, issue #395). Listing that chat works and returns nothing.
+  function splitBroadcastChat() {
+    state.broadcastChat = `broadcast-chat-${state.broadcast}`;
+    state.chats.set(state.broadcastChat, { ended: false, messages: [] });
+  }
+  // The video's active chat changes mid-broadcast; the old one stays readable and silent.
+  function switchActiveChat() {
+    const old = state.activeChat;
+    state.activeChat = `${old.replace(/-active\d+$/, "")}-active${state.seq + 1}`;
+    state.chats.set(state.activeChat, { ended: false, messages: [] });
+    if (!state.broadcastChat) state.broadcastChat = old;
+    return state.activeChat;
+  }
+  function setViewers(n) {
+    state.viewers = n;
+  }
+  // The video, still live, answers with no activeLiveChatId: the radio falls back to the broadcast's chat id.
+  function hideActiveChat(hide = true) {
+    state.hideActive = hide;
   }
   function endBroadcast() {
     const id = chatId();
@@ -210,9 +238,23 @@ export function startFakeYouTube(options = {}) {
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.broadcasts)) return;
       const items = state.live
-        ? [{ kind: "youtube#liveBroadcast", id: `broadcast-${state.broadcast}`, snippet: { title: "DiluxOne FM · en vivo", channelId: BOT_CHANNEL, liveChatId: chatId() }, status: { lifeCycleStatus: "live" } }]
+        ? [{ kind: "youtube#liveBroadcast", id: `broadcast-${state.broadcast}`, snippet: { title: "DiluxOne FM · en vivo", channelId: BOT_CHANNEL, liveChatId: state.broadcastChat || chatId() }, status: { lifeCycleStatus: "live" } }]
         : [];
       return json(res, 200, { kind: "youtube#liveBroadcastListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: 25 } });
+    }
+
+    // videos.list?part=liveStreamingDetails&id=<the broadcast's id>: the chat viewers write in, and how many watch.
+    if (route === "GET /youtube/v3/videos") {
+      if (!authorized(req, res, COSTS.videos)) return;
+      state.calls.videos++;
+      const failure = takeFailure("videos");
+      if (failure === "server-error") return apiError(res, 503, "backendError");
+      if (!charge(res, COSTS.videos)) return;
+      const ids = String(url.searchParams.get("id") || "").split(",");
+      const items = ids.includes(`broadcast-${state.broadcast}`)
+        ? [{ kind: "youtube#video", id: `broadcast-${state.broadcast}`, liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
+        : [];
+      return json(res, 200, { kind: "youtube#videoListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: items.length } });
     }
 
     if (route === "GET /youtube/v3/liveChat/messages") {
@@ -283,6 +325,22 @@ export function startFakeYouTube(options = {}) {
     }
     if (route === "POST /__fake/start-broadcast") {
       newBroadcast();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/split-broadcast-chat") {
+      splitBroadcastChat();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/switch-active-chat") {
+      switchActiveChat();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/hide-active-chat") {
+      hideActiveChat(JSON.parse((await readBody(req)) || "{}").hide !== false);
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/viewers") {
+      setViewers(Number(JSON.parse((await readBody(req)) || "{}").viewers) || 0);
       return json(res, 200, stats());
     }
     if (route === "POST /__fake/drop-streams") {
@@ -373,7 +431,7 @@ export function startFakeYouTube(options = {}) {
     state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
-    return { liveChatId: state.live ? chatId() : null, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
+    return { liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
   }
 
   reset();
@@ -406,6 +464,10 @@ export function startFakeYouTube(options = {}) {
           fail,
           endBroadcast,
           startBroadcast: newBroadcast,
+          splitBroadcastChat,
+          switchActiveChat,
+          setViewers,
+          hideActiveChat,
           dropStreams,
           revokeTokens,
           reset,

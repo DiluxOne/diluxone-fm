@@ -13,6 +13,8 @@
     const kits = {}; // "kit/lane" → [[AudioBuffer]] once the whole lane loaded
     const layered = {}; // instrument → { midi: [[AudioBuffer]] } once every note loaded
     let started = false;
+    let failed = 0; // sample files whose load failed (a server error, a 429): read by the Listening room (#389)
+    const fail = () => failed++;
 
     const NOTE = { C: 0, "C#": 1, D: 2, "D#": 3, E: 4, F: 5, "F#": 6, G: 7, "G#": 8, A: 9, "A#": 10, B: 11 };
     const midiOf = (n) => {
@@ -22,7 +24,7 @@
     // Layers of round robins, all loaded, as raw AudioBuffers.
     function loadLayers(layers, done) {
       let left = layers.flat().length;
-      const buffers = layers.map((row) => row.map((file) => new Tone.ToneAudioBuffer(baseUrl + file, () => --left === 0 && done(buffers.map((r) => r.map((b) => b.get()))), () => {})));
+      const buffers = layers.map((row) => row.map((file) => new Tone.ToneAudioBuffer(baseUrl + file, () => --left === 0 && done(buffers.map((r) => r.map((b) => b.get()))), fail)));
     }
 
     function load() {
@@ -34,11 +36,11 @@
         for (const [note, file] of Object.entries(notes)) {
           buffers[note] = new Tone.ToneAudioBuffer(baseUrl + file, () => {
             if (--left === 0) pitched[name] = buffers;
-          }, () => {});
+          }, fail);
         }
       }
       for (const [name, file] of Object.entries(map.hits)) {
-        const buffer = new Tone.ToneAudioBuffer(baseUrl + file, () => (hits[name] = buffer), () => {});
+        const buffer = new Tone.ToneAudioBuffer(baseUrl + file, () => (hits[name] = buffer), fail);
       }
       for (const [kit, lanes] of Object.entries(map.kits)) {
         for (const [lane, layers] of Object.entries(lanes)) loadLayers(layers, (buffers) => (kits[`${kit}/${lane}`] = buffers));
@@ -64,6 +66,7 @@
       kit: (kit, lane) => kits[`${kit}/${lane}`] || null,
       layered: (name) => layered[name] || null,
       hasLayered: (name) => Object.hasOwn(map.layered, name),
+      failed: () => failed,
       ready: () => Object.keys(pitched).length + Object.keys(hits).length + Object.keys(kits).length + Object.keys(layered).length,
       total: () =>
         Object.keys(map.pitched).length + Object.keys(map.hits).length + Object.values(map.kits).reduce((n, lanes) => n + Object.keys(lanes).length, 0) + Object.keys(map.layered).length,
