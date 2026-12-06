@@ -146,6 +146,9 @@ const control = startControlServer({
   // The chat connection's state and the day's quota, for the status tab; the emergency door, for Inicio.
   extraState: () => ({ youtube: chat instanceof YouTubeChat ? chat.status() : null, localDoor: localUntil !== null && Date.now() < localUntil ? { until: localUntil } : null }),
   guard,
+  // Monitor's on-air picture (#392): the JPEG fm-stream writes of what it encodes (fm-stream.service and
+  // fm-round.service set the same path). Unset in development, where Monitor says it exists only on air.
+  onAirFrame: env.FM_ONAIR_FRAME || undefined,
 });
 
 chat.on("status", () => control.push("state", control.state()));

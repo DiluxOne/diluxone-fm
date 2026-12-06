@@ -109,31 +109,111 @@
     box.replaceChildren(...cards);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
   }
-  // The optional live preview: off until asked, so it never counts as a connected scene by itself.
+  // ---- the on-air frame (#392) ---------------------------------------------------------------------------
+  // Monitor and Inicio's preview show what goes on air: the JPEG fm-stream's ffmpeg writes of what it encodes, served
+  // by the control center. Its state comes from /api/monitor/frame-status, polled every 2 s only while one of them is
+  // on screen; the image reloads only when the frame changed. A frame that stopped is "Sin señal", never live.
+  const FRAME_POLL_MS = 2_000;
+  const FRAME_ANSWER_MS = 10_000; // no answer from the control center for this long: no signal, whatever came last
+  const NO_SIGNAL = { state: "no-signal", ageMs: null, at: null };
+  let frameStatus = null;
+  let framePoll = null;
+  let frameAnsweredAt = 0;
+  let previewView = null;
+  const monitorView = () => ({ box: $("monitor-onair"), img: $("monitor-frame"), pill: $("monitor-frame-pill"), note: $("monitor-no-signal"), unconfigured: $("monitor-unconfigured") });
+  function renderOnAir(v, s) {
+    const shown = s.state === "live" || s.state === "stale";
+    const unconfigured = s.state === "unconfigured";
+    if (shown && s.at && v.img.dataset.at !== String(s.at)) {
+      v.img.dataset.at = String(s.at);
+      v.img.setAttribute("src", `/api/monitor/frame?t=${encodeURIComponent(s.at)}`);
+    }
+    if (unconfigured && v.img.hasAttribute("src")) {
+      v.img.removeAttribute("src");
+      delete v.img.dataset.at;
+    }
+    v.img.hidden = unconfigured || !v.img.hasAttribute("src");
+    v.unconfigured.hidden = !unconfigured;
+    v.box.classList.toggle("no-signal", s.state === "no-signal");
+    v.note.hidden = s.state !== "no-signal";
+    v.pill.hidden = !shown;
+    v.pill.className = `onair-pill ${shown ? s.state : ""}`.trim();
+    const ago = `hace ${Math.max(0, Math.round((s.ageMs || 0) / 1000))} s`;
+    v.pill.textContent = s.state === "live" ? `En vivo · ${ago}` : s.state === "stale" ? `Imagen atrasada · ${ago}` : "";
+  }
+  function renderFrames() {
+    if (!frameStatus) return;
+    renderOnAir(monitorView(), frameStatus);
+    if (previewView) renderOnAir(previewView, frameStatus);
+  }
+  async function pollFrame() {
+    let s = null;
+    try {
+      const res = await fetch("/api/monitor/frame-status", { headers: { accept: "application/json" }, cache: "no-store" });
+      s = res.ok ? await res.json() : null;
+    } catch {
+      s = null;
+    }
+    if (!framePoll) return; // the page was left while it was asked
+    frameAnsweredAt = Date.now();
+    // The control center cannot say how the frame is: shown as no signal, never as live.
+    frameStatus = s && ["live", "stale", "no-signal", "unconfigured"].includes(s.state) ? s : NO_SIGNAL;
+    renderFrames();
+  }
+  function syncFramePoll() {
+    const wanted = current === "monitor" || (current === "inicio" && previewOn);
+    if (wanted && !framePoll) {
+      frameAnsweredAt = Date.now();
+      framePoll = setInterval(() => {
+        // A status request that hangs never leaves an old "En vivo" on screen.
+        if (Date.now() - frameAnsweredAt > FRAME_ANSWER_MS) {
+          frameStatus = NO_SIGNAL;
+          renderFrames();
+        }
+        pollFrame();
+      }, FRAME_POLL_MS);
+      pollFrame();
+    } else if (!wanted && framePoll) {
+      clearInterval(framePoll);
+      framePoll = null;
+      // What it showed is old by the time it comes back: nothing is shown as live until the next answer.
+      frameStatus = null;
+      monitorView().pill.hidden = true;
+    }
+  }
+
+  // The optional preview of what goes on air: off until asked.
   let previewOn = false;
   function renderPreview() {
     const box = $("home-preview");
-    box.hidden = !app.sceneUrl(); // no scene to show (production without its public origin)
-    if (box.hidden) return;
     const head = el("div", "card-head");
     head.append(el("h2", "", "Vista previa"));
     head.append(ui.button(previewOn ? "Ocultar" : "Mostrar", () => {
       previewOn = !previewOn;
       renderPreview();
+      syncFramePoll();
     }, { className: "btn sm" }));
     if (!previewOn) {
-      box.replaceChildren(head, el("p", "muted", "Una miniatura de la escena en vivo. Tocá Mostrar, o abrí el Monitor."));
+      previewView = null;
+      box.replaceChildren(head, el("p", "muted", "Una miniatura de lo que sale al aire. Tocá Mostrar, o abrí el Monitor."));
       return;
     }
     const a = el("a", "preview");
     a.href = "#/monitor";
     a.title = "Abrir el Monitor";
-    const frame = el("iframe");
-    frame.title = "Vista previa de la escena";
-    frame.tabIndex = -1;
-    frame.src = app.sceneUrl("preview") || "about:blank";
-    a.append(frame, el("span", "", "Abrir Monitor"));
+    const img = el("img");
+    img.alt = "Lo que sale al aire";
+    img.hidden = true;
+    const pill = el("span", "onair-pill");
+    pill.hidden = true;
+    const note = el("p", "no-signal-note", "Sin señal");
+    note.hidden = true;
+    const unconfigured = el("p", "no-scene", "La imagen de lo que sale al aire existe solo en la VM o en casa.");
+    unconfigured.hidden = true;
+    a.append(img, pill, note, unconfigured, el("span", "", "Abrir Monitor"));
+    previewView = { box: a, img, pill, note, unconfigured };
     box.replaceChildren(head, a);
+    renderFrames();
   }
   async function loadSecurityToday() {
     const t = ui.today();
@@ -1262,13 +1342,8 @@
       if (a.dataset.page === page) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }
-    // The monitor's scene runs only while the Monitor is on screen.
-    const frame = $("monitor-scene");
-    const url = app.sceneUrl("monitor");
-    $("monitor-no-scene").hidden = Boolean(url);
-    if (page === "monitor" && url && !frame.src) frame.src = url;
+    syncLocalScene();
     if (page === "monitor") $("monitor-chat").scrollTop = $("monitor-chat").scrollHeight;
-    if (page !== "monitor" && frame.src) frame.removeAttribute("src");
     // The Listening room's player stops when its page is left.
     if (page !== "escucha" && window.FMListening && window.FMListening.isPlaying()) window.FMListening.stop();
     if (page !== "inicio" && previewOn) {
@@ -1276,11 +1351,23 @@
       renderPreview();
     }
     (LOADERS[page] || (() => {}))();
+    syncFramePoll();
+  }
+  // Monitor's local copy of the scene ("Vista local, no es lo que sale al aire") runs only while its section is open
+  // and Monitor is on screen: it is this browser's own simulation, never what viewers see.
+  function syncLocalScene() {
+    const frame = $("monitor-scene");
+    const url = app.sceneUrl("monitor");
+    $("monitor-no-scene").hidden = Boolean(url);
+    const on = current === "monitor" && $("monitor-local").open;
+    if (on && url && !frame.getAttribute("src")) frame.src = url;
+    if (!on && frame.getAttribute("src")) frame.removeAttribute("src");
   }
 
   function init(appRef) {
     app = appRef;
     ui.split($("monitor-split"), "monitor");
+    $("monitor-local").addEventListener("toggle", syncLocalScene);
     setupClaude();
     setupScreenAndModeration();
     window.FMScreenMessages.init(app);

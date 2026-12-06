@@ -17,6 +17,7 @@ import { type ChatMessage, hasBotPrefix } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
+import { frameStatus, readFrame } from "./onair-frame.ts";
 import { handleRecords } from "./records-api.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
@@ -49,6 +50,7 @@ export type ControlServerOptions = {
   guard?: AdminGuard; // required in production
   engine?: EngineAccess; // how Claude is reached and paid (controller/engine-settings.ts)
   env?: Record<string, string | undefined>; // where the Claude credentials are looked up (process.env)
+  onAirFrame?: string; // FM_ONAIR_FRAME: the JPEG fm-stream writes of what goes on air, for Monitor (#392)
 };
 
 const ROOT = path.join(import.meta.dirname, "..");
@@ -278,6 +280,17 @@ export function startControlServer(o: ControlServerOptions) {
         req.on("close", () => clients.delete(res));
         res.write(`event: hello\ndata: ${JSON.stringify({ history, reports, activity, next: controller.nextAt(), usage: usageNow(), ...state() })}\n\n`);
         return;
+
+      // Monitor (#392): the on-air frame's state, and the frame itself while it is live or stale. Only the one
+      // FM_ONAIR_FRAME file, fixed at start: the query (the page's cache-buster) is ignored.
+      case "GET /api/monitor/frame-status":
+        return res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(frameStatus(o.onAirFrame)));
+
+      case "GET /api/monitor/frame": {
+        const frame = readFrame(o.onAirFrame);
+        if (!frame) return res.writeHead(404, { "cache-control": "no-store" }).end();
+        return res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store", "content-length": frame.length }).end(frame);
+      }
 
       case "GET /api/usage":
         return json(200, usageNow());
