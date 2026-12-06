@@ -203,7 +203,7 @@ secrets() {
     install_text "$(printf '%s\n' \
       "# DiluxOne FM secrets: fill in on the VM, then restart the fm-* services (infra/README.md)." \
       FM_REPO_TOKEN= ANTHROPIC_API_KEY= YT_STREAM_KEY= YT_CLIENT_ID= YT_CLIENT_SECRET= YT_REFRESH_TOKEN= \
-      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD=)" "$SECRETS" 600 root:root
+      FM_CF_ACCESS_TEAM_DOMAIN= FM_CF_ACCESS_AUD= FM_SITE_INGEST_URL= FM_PUBLIC_FEED_TOKEN=)" "$SECRETS" 600 root:root
   fi
   fix_perms "$SECRETS" 600 root:root
 }
