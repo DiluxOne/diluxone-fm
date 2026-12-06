@@ -432,6 +432,19 @@ test("C2 #389: past the per-minute limit, a path outside SCENE_FILES and a chang
   }
 });
 
+test("C4 #389: the control page's CSP is today's plus exactly worker-src 'self' blob:, for Tone.js's clock worker", async () => {
+  const p = await production();
+  try {
+    const page = await p.request("GET", "/", p.jwt);
+    assert.equal(page.status, 200);
+    const today = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'";
+    assert.equal(page.headers["content-security-policy"], `${today}; worker-src 'self' blob:`);
+    assert.match(String(page.headers["content-security-policy"]), /(^|; )script-src 'self';/, "script-src unchanged");
+  } finally {
+    p.close();
+  }
+});
+
 test("C3 #392: production: the monitor frame and its status refuse without a valid Access JWT, like any control-center route, and no image bytes leak", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

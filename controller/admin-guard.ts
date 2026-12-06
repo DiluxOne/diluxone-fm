@@ -99,6 +99,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     "base-uri 'none'",
     "form-action 'self'",
     "object-src 'none'",
+    "worker-src 'self' blob:", // Tone.js's clock worker, made from a blob: URL by a script already allowed (#389)
   ].join("; ");
 
   function headers(res: http.ServerResponse) {
