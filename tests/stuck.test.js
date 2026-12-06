@@ -32,6 +32,7 @@ function herGoing(FM, life, her) {
 // options:
 // - seconds: scene time to run; step: seconds per frame (1/15).
 // - seed, density (1), period ("day"), estelita: her state, or a function of the scene time (ms) returning one.
+// - beach: the real scene/beach.js (its dune by the pier) in place of the sandbox's stub.
 // - schedule: [{ at: seconds, run(sim) }], things to do along the way (visits, friends, a placement).
 // - setup(sim): once, before the first frame.
 // - onFrame(sim): every frame, after the beach moved.
@@ -51,7 +52,7 @@ function simulate(options) {
 
 function run(options) {
   const o = { step: 1 / 15, seed: 1, density: 1, period: "day", estelita: "watching_sea", schedule: [], report: 30, ...options };
-  const FM = load(FILES);
+  const FM = load(FILES, { beach: o.beach });
   const events = [];
   FM.activity = { emit: (e) => events.push(e) };
   const life = FM.life.create({ random: seeded(o.seed) });
@@ -232,6 +233,59 @@ test("C2: Estelita and a friend's dog meeting by the left edge and the pier: nev
     // Both move on: neither stands short of where the game sends it for long.
     assert.ok(stood < 10, `seed ${seed}: the friend stood ${stood.toFixed(0)} s short of its spot`);
     assert.ok((out.longest.estelita || 0) < 15, `seed ${seed}: she stood ${(out.longest.estelita || 0).toFixed(0)} s short of her spot`);
+  }
+});
+
+// #391, on the real beach (its dune by the pier): Estelita, a friend's dog and walkers meeting by the pier's
+// first piles, and (seen live on 2026-12-06) Estelita asleep by them while walkers with leashed dogs come from the
+// right. Whoever meets them walks round them or turns back: nobody that should move stands 10 s, and the
+// watchdog frees nobody.
+const MEET_S = 10;
+
+const PILES_PX = 400; // the stretch by the pier's first piles on the sand (x on screen, left of it)
+
+function standsBelow(out, label) {
+  const by = out.stuck.filter((s) => s.x < PILES_PX && s.seconds >= MEET_S);
+  assert.deepEqual(by, [], `${label}: stood by the piles ${JSON.stringify(by)}`);
+  assert.equal(out.sim.life.stuck || 0, 0, `${label}: the watchdog freed ${out.sim.life.stuck}`);
+}
+
+test("C2: Estelita, a friend's dog and walkers meeting by the pier's first piles: all move again within 10 s", () => {
+  for (const seed of [1, 4, 7, 11]) {
+    let pile = null;
+    const out = simulate({
+      seconds: 600,
+      seed,
+      beach: true,
+      report: 5,
+      setup: (sim) => {
+        const piles = sim.FM.pier.near();
+        pile = piles[piles.length - 1];
+      },
+      schedule: [
+        { at: 1, run: (sim) => (place(sim, pile.x + 30, pile.y + 20), sim.FM.life.trigger("friend")) },
+        ...[5, 40, 90, 150, 220, 300, 380, 460].map((at, i) => ({ at, run: (sim) => [["leash", "person"], ["dog", "jogger"]][i % 2].forEach((k) => sim.FM.life.trigger(k)) })),
+      ],
+    });
+    assert.ok(out.events.some((e) => e.kind === "friend" && e.phase === "routine"), `seed ${seed}: they never played`);
+    standsBelow(out, `seed ${seed}`);
+  }
+});
+
+test("C2: Estelita asleep by the pier's first piles: walkers and leashed dogs walk round her or turn back", () => {
+  for (const seed of [1, 2, 3, 5]) {
+    let slept = false;
+    const out = simulate({
+      seconds: 600,
+      seed,
+      beach: true,
+      report: 5,
+      estelita: "sleeping",
+      onFrame: (sim) => (slept = slept || Boolean(sim.her.asleep)),
+      schedule: [5, 30, 60, 90, 130, 170, 220, 280, 340, 400, 460, 520].map((at, i) => ({ at, run: (sim) => sim.FM.life.trigger(i % 3 === 2 ? "person" : "leash") })),
+    });
+    assert.ok(slept, `seed ${seed}: she never fell asleep`);
+    standsBelow(out, `seed ${seed}`);
   }
 });
 
