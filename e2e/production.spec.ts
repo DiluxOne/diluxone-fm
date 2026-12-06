@@ -380,7 +380,7 @@ test("YouTube quota exhausted: the control center says so and the radio keeps pl
 
 // The home target (infra/README.md): `tailscale serve` publishes the scene and its socket on tailnet-only HTTPS ports.
 // Here the scene's public origin is its local one, and the browser's sockets to the public wss:// address are routed
-// to the stack's real WebSocket, as `tailscale serve` would proxy them. Monitor frames the scene with that `ws=`,
+// to the stack's real WebSocket, as `tailscale serve` would proxy them. Monitor's local view frames the scene with that `ws=`,
 // and the framed scene connects and follows the live state.
 test("home target: Monitor frames the scene with its public wss:// socket and it follows the live state (C1)", async ({ browser }) => {
   const wss = "wss://home.tail1234.ts.net:8445";
@@ -400,6 +400,8 @@ test("home target: Monitor frames the scene with its public wss:// socket and it
     expect((await home.config()).sceneWs).toBe(wss);
     const page = await context.newPage();
     await page.goto(`${home.controlUrl}/#/monitor`);
+    // The local copy of the scene is a labelled section, loaded only once opened (#392).
+    await page.locator("#monitor-local > summary").click();
     const frame = page.locator("#monitor-scene");
     await expect(frame).toHaveAttribute("src", `http://127.0.0.1:${home.ports.scene}/?ws=${encodeURIComponent(wss)}&embed=monitor`);
     const framed = page.frameLocator("#monitor-scene").locator("#stage");

@@ -162,6 +162,7 @@ for (const mode of ["production", "development"] as Mode[]) {
     // F7: the scene frame shows the control center's focus ring while it has focus (C1), on the frame's box.
     test("Monitor: Tab reaches the scene frame and a focus ring shows around it", async ({ page }) => {
       await page.goto(`${stack.controlUrl}/#/monitor`);
+      await page.locator("#monitor-local > summary").click(); // the local view of the scene (#392)
       const box = page.locator(".video").filter({ has: page.locator("#monitor-scene") });
       await expect(box).toBeVisible();
       const ring = () => box.evaluate((e) => getComputedStyle(e).boxShadow);

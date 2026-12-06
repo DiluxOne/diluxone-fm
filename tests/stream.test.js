@@ -34,6 +34,7 @@ function run(t, opts = {}) {
   const env = { PATH: process.env.PATH, FFMPEG: stub };
   if (key !== undefined) env.YT_STREAM_KEY = key;
   if (opts.display !== undefined) env.DISPLAY = opts.display;
+  if (opts.frame !== undefined) env.FM_ONAIR_FRAME = opts.frame;
   const r = spawnSync("bash", [SCRIPT], { env, encoding: "utf8" });
   const args = fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").trimEnd().split("\n") : [];
   return { ...r, args };
@@ -128,4 +129,26 @@ test("C3: both inputs have a raised thread queue, the video's kept small (a raw 
   assert.deepEqual(output.slice(0, -3), ["-c:v", "libx264", "-preset", "veryfast", "-b:v", "3000k", "-maxrate", "3000k", "-bufsize", "6000k", "-pix_fmt", "yuv420p", "-g", "60", "-c:a", "aac", "-b:a", "128k", "-ar", "44100"]);
   assert.equal(after(args, "-video_size"), "1280x720");
   assert.equal(after(args, "-framerate"), "30");
+});
+
+test("C1: with FM_ONAIR_FRAME set, stream.sh also writes Monitor's frame from the same x11grab input it encodes; the YouTube output is unchanged", (t) => {
+  const FRAME = "/run/diluxone-onair/frame.jpg";
+  const plain = run(t);
+  const r = run(t, { frame: FRAME });
+  assert.equal(r.status, 0, r.stderr);
+  // Everything up to and including the YouTube output is exactly what it was without the frame.
+  assert.deepEqual(r.args.slice(0, plain.args.length), plain.args);
+  assert.equal(plain.args.at(-1), `rtmp://a.rtmp.youtube.com/live2/${KEY}`);
+  // Then one more output: the grab (input 0's video, no second grab of the display), one 640x360 JPEG every 2 s,
+  // replaced atomically so the control server never reads half a file.
+  assert.deepEqual(r.args.slice(plain.args.length), [
+    "-map", "0:v", "-vf", "fps=1/2,scale=640:360", "-q:v", "6", "-f", "image2", "-update", "1", "-atomic_writing", "1", FRAME,
+  ]);
+  assert.equal(r.args.filter((a) => a === "x11grab").length, 1, "one grab of the display");
+  // Without a key the frame is still written after the null output.
+  const nokey = run(t, { key: undefined, frame: FRAME });
+  assert.deepEqual(nokey.args.slice(-16, -13), ["-f", "null", "-"]);
+  assert.equal(nokey.args.at(-1), FRAME);
+  // An empty FM_ONAIR_FRAME adds nothing.
+  assert.deepEqual(run(t, { frame: "" }).args, plain.args);
 });
