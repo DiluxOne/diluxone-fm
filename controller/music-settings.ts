@@ -14,7 +14,36 @@ export type MusicSettings = {
   // procedural generator writes the track (nobody is there to notice the difference).
   claudeOnlyWithChat: boolean;
   chatWindowMinutes: number;
+  repertoire: RepertoireSettings;
 };
+
+// The repertoire (#333): a stored sheet of the block's genre and vibe, rated at least minRating and not played in
+// the last windowHours, replayed instead of composing. `off`; `unavailable`: only when Claude would not write the
+// track (off, over its cap, failing); `share`: that, and also `share` % of the blocks with Claude on.
+export const REPERTOIRE_MODES = ["off", "unavailable", "share"] as const;
+export type RepertoireSettings = { mode: (typeof REPERTOIRE_MODES)[number]; share: number; minRating: number; windowHours: number };
+export const REPERTOIRE_DEFAULTS: RepertoireSettings = Object.freeze({ mode: "off", share: 0, minRating: 4, windowHours: 6 });
+export const REPERTOIRE_RANGES = { share: [0, 100], minRating: [1, 5], windowHours: [1, 72] } as const;
+
+// A partial change of the repertoire over `base`: an enum mode and integer ranges, nothing coerced.
+export function repertoireErrors(raw: unknown, base: RepertoireSettings, out: { value?: RepertoireSettings } = {}): string[] {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return ["repertoire: an object"];
+  const input = raw as Record<string, unknown>;
+  const errors = Object.keys(input).filter((k) => k !== "mode" && !(k in REPERTOIRE_RANGES)).map((k) => `repertoire.${k}: not a setting`);
+  const value: Record<string, unknown> = { ...base };
+  if (input.mode !== undefined) {
+    if (!(REPERTOIRE_MODES as readonly unknown[]).includes(input.mode)) errors.push(`repertoire.mode: one of ${REPERTOIRE_MODES.join(", ")}`);
+    else value.mode = input.mode;
+  }
+  for (const [key, [min, max]] of Object.entries(REPERTOIRE_RANGES)) {
+    const v = input[key];
+    if (v === undefined) continue;
+    if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) errors.push(`repertoire.${key}: an integer from ${min} to ${max}`);
+    else value[key] = v;
+  }
+  out.value = value as RepertoireSettings;
+  return errors;
+}
 
 export const MUSIC_DEFAULTS: MusicSettings = {
   creativity: 0.55,
@@ -28,6 +57,7 @@ export const MUSIC_DEFAULTS: MusicSettings = {
   maxCompositionsPerHour: 20,
   claudeOnlyWithChat: true,
   chatWindowMinutes: 15,
+  repertoire: REPERTOIRE_DEFAULTS,
 };
 
 export const MUSIC_RANGES = {
@@ -68,18 +98,25 @@ export function validateMusicSettings(raw: unknown, base: MusicSettings = MUSIC_
     if (!(options as readonly unknown[]).includes(input[key])) errors.push(`${key}: one of ${options.join(", ")}`);
     else settings[key] = input[key];
   }
+  if (input.repertoire !== undefined) {
+    const out: { value?: RepertoireSettings } = {};
+    const found = repertoireErrors(input.repertoire, base.repertoire || REPERTOIRE_DEFAULTS, out);
+    if (found.length) errors.push(...found);
+    else settings.repertoire = out.value;
+  }
   return errors.length ? { ok: false, errors } : { ok: true, settings: settings as MusicSettings };
 }
 
 // What an admin tunes in Administración (settings.json's `music` section, controller/settings.ts): the three
-// creative controls and the composer model. The rest stays at its default in production.
-export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model"] as const;
+// creative controls, the composer model and the repertoire. The rest stays at its default in production.
+export const ADMIN_MUSIC_KEYS = ["creativity", "repetition", "complexity", "model", "repertoire"] as const;
 export type AdminMusicSettings = Pick<MusicSettings, (typeof ADMIN_MUSIC_KEYS)[number]>;
 export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
   creativity: MUSIC_DEFAULTS.creativity,
   repetition: MUSIC_DEFAULTS.repetition,
   complexity: MUSIC_DEFAULTS.complexity,
   model: MUSIC_DEFAULTS.model,
+  repertoire: { ...REPERTOIRE_DEFAULTS },
 });
 
 // The saved section laid over MUSIC_DEFAULTS: the composer's settings in production. Only the admin keys are read.
@@ -87,12 +124,14 @@ export const ADMIN_MUSIC_DEFAULTS: AdminMusicSettings = Object.freeze({
 export function musicFromSettings(saved: Partial<AdminMusicSettings> | null | undefined, base: MusicSettings = MUSIC_DEFAULTS): MusicSettings {
   const out: Record<string, unknown> = { ...base, ...ADMIN_MUSIC_DEFAULTS };
   for (const key of ADMIN_MUSIC_KEYS) if (saved?.[key] !== undefined) out[key] = saved[key];
+  out.repertoire = { ...REPERTOIRE_DEFAULTS, ...(out.repertoire as RepertoireSettings) };
   return out as MusicSettings;
 }
 
 // Development: the Laboratorio's session settings re-based on a saved change of the Administración section (the
 // admin keys of `after` laid over `current`); any other settings change keeps the Música tab's overrides.
 export function rebaseMusic(current: MusicSettings, before: Partial<AdminMusicSettings> | null | undefined, after: Partial<AdminMusicSettings> | null | undefined): MusicSettings {
-  const changed = ADMIN_MUSIC_KEYS.some((key) => musicFromSettings(before)[key] !== musicFromSettings(after)[key]);
+  const value = (s: Partial<AdminMusicSettings> | null | undefined, key: (typeof ADMIN_MUSIC_KEYS)[number]) => JSON.stringify(musicFromSettings(s)[key]); // the repertoire is an object
+  const changed = ADMIN_MUSIC_KEYS.some((key) => value(before, key) !== value(after, key));
   return changed ? musicFromSettings(after, current) : current;
 }

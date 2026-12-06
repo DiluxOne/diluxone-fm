@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
-import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings } from "./music-settings.ts";
+import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
 export type Settings = {
@@ -67,7 +67,7 @@ export type SettingsPatch = {
   review?: Partial<Settings["review"]>;
   storage?: Partial<Settings["storage"]>;
   budget?: Partial<Settings["budget"]>;
-  music?: Partial<Settings["music"]>;
+  music?: Partial<Omit<Settings["music"], "repertoire">> & { repertoire?: Partial<RepertoireSettings> };
   engine?: EngineSettings | null;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
@@ -137,7 +137,13 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   if (p.review) Object.assign(out.review, p.review);
   if (p.storage) Object.assign(out.storage, p.storage);
   if (p.budget) Object.assign(out.budget, p.budget);
-  if (p.music) Object.assign(out.music, p.music);
+  if (p.music) {
+    // The repertoire merges key by key, so a change sends only what it changes; anything else is replaced (and checked).
+    const { repertoire, ...music } = p.music;
+    Object.assign(out.music, music);
+    if (repertoire && typeof repertoire === "object" && !Array.isArray(repertoire)) out.music.repertoire = { ...out.music.repertoire, ...repertoire };
+    else if (repertoire !== undefined) out.music.repertoire = repertoire as RepertoireSettings;
+  }
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;

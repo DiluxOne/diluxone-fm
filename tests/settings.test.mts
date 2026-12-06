@@ -30,7 +30,7 @@ test("rejects bad values with a reason", () => {
 });
 
 test("music: the admin's controls and model, each bad value refused with a reason (C2)", () => {
-  assert.deepEqual(DEFAULTS.music, { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku" });
+  assert.deepEqual(DEFAULTS.music, { creativity: 0.55, repetition: 0.5, complexity: 0.5, model: "haiku", repertoire: { mode: "off", share: 0, minRating: 4, windowHours: 6 } });
   const reasons = (music: unknown) => {
     const r = validateSettings(mergeSettings(DEFAULTS, { music } as any));
     assert.equal(r.ok, false, JSON.stringify(music));
@@ -54,6 +54,36 @@ test("music: a settings file without the section loads with the defaults (C2)", 
   const store = new SettingsStore({ file });
   assert.deepEqual(store.get().music, music);
   assert.equal(store.get().budget.dailyUsd, 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("music.repertoire: validated, merged key by key, and filled into older files (#333)", () => {
+  const reasons = (repertoire: unknown) => {
+    const r = validateSettings(mergeSettings(DEFAULTS, { music: { repertoire } } as any));
+    assert.equal(r.ok, false, JSON.stringify(repertoire));
+    return r.ok ? "" : r.errors.join(" | ");
+  };
+  assert.match(reasons({ mode: "always" }), /music\.repertoire\.mode: one of off, unavailable, share/);
+  assert.match(reasons({ share: 101 }), /music\.repertoire\.share: an integer from 0 to 100/);
+  assert.match(reasons({ share: 12.5 }), /music\.repertoire\.share/);
+  assert.match(reasons({ minRating: 0 }), /music\.repertoire\.minRating: an integer from 1 to 5/);
+  assert.match(reasons({ windowHours: 73 }), /music\.repertoire\.windowHours: an integer from 1 to 72/);
+  assert.match(reasons({ windowHours: "6" }), /music\.repertoire\.windowHours/);
+  assert.match(reasons({ loud: true }), /music\.repertoire\.loud: not a setting/);
+  assert.match(reasons("share"), /music\.repertoire: an object/);
+  // A partial change merges into the saved section.
+  const merged = mergeSettings(DEFAULTS, { music: { repertoire: { mode: "share", share: 25 } } } as any);
+  assert.deepEqual(merged.music.repertoire, { mode: "share", share: 25, minRating: 4, windowHours: 6 });
+  assert.equal(validateSettings(merged).ok, true);
+  assert.deepEqual(mergeSettings(merged, { music: { creativity: 0.7 } }).music.repertoire, merged.music.repertoire);
+  // An older file whose music section has no repertoire loads with the default (off).
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-repertoire-"));
+  const file = path.join(dir, "settings.json");
+  const { repertoire, ...older } = DEFAULTS.music;
+  fs.writeFileSync(file, JSON.stringify({ ...DEFAULTS, music: { ...older, creativity: 0.8 } }));
+  const store = new SettingsStore({ file });
+  assert.deepEqual(store.get().music.repertoire, repertoire);
+  assert.equal(store.get().music.creativity, 0.8);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

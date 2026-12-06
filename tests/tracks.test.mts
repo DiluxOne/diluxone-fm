@@ -71,7 +71,7 @@ test("C1: the tracks come back newest first, paginated, each with every field th
   const second = s.tracks({ page: 2, pageSize: 25 });
   assert.deepEqual(second.items.map((t) => t.number), [5, 4, 3, 2, 1]);
   const t = first.items[0];
-  assert.deepEqual(Object.keys(t).sort(), ["at", "block", "brief", "costUsd", "engine", "genre", "id", "model", "number", "profile", "rating", "ratedAt", "round", "source", "style", "time", "title", "vibe", "votes", "bpm"].sort());
+  assert.deepEqual(Object.keys(t).sort(), ["at", "block", "brief", "costUsd", "engine", "genre", "id", "lastPlayedAt", "model", "number", "plays", "profile", "rating", "ratedAt", "round", "source", "style", "time", "title", "vibe", "votes", "bpm"].sort());
   const sheet = sheetOf("bossa", "chill", 30);
   assert.equal(t.title, sheet.title);
   assert.deepEqual(t.style, { key: sheet.key, mode: sheet.mode, ...(({ progression, grooves, instruments }) => ({ progression, grooves, instruments }))(sheets.summary(sheet)) });

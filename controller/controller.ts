@@ -392,7 +392,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     let composition: Composition | null = null;
     try {
       const styled = style && !manualMusic && style.genre === music.genre && style.vibe === music.vibe ? style.id : null;
-      composition = await options.composer.compose(music, titleHint, { claude, ...(styled && { style: styled }) });
+      composition = await options.composer.compose(music, titleHint, { claude, block: block.number, ...(styled && { style: styled }) });
     } finally {
       composing = false;
     }
@@ -415,11 +415,14 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function publish(composition: Composition, music: { genre: string; vibe: string; bpm: number }, origin: Origin = {}) {
     const track = runner.setTrack(composition.sheet.title);
     keepTrack(composition, music, track.number, origin);
-    sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet };
+    const replay = composition.source === "repertoire";
+    sheetMessage = { type: "track_sheet", number: track.number, sheet: composition.sheet, source: composition.source, ...(replay && { repertoireOf: composition.repertoireOf }) };
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(sheetMessage);
-    log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
-    options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
+    log(JSON.stringify({ at: new Date().toISOString(), composition: { number: track.number, title: track.title, genre: music.genre, vibe: music.vibe, source: composition.source, ...(replay && { repertoireOf: composition.repertoireOf }), ms: composition.durationMs, usage: composition.usage ?? null, error: composition.error ?? null } }));
+    // A replay is a play of a stored track, not a composition (#333); a Claude call that failed before it still counts.
+    if (composition.source === "repertoire") options.usage?.repertoire({ at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
+    else options.usage?.composition({ at: Date.now(), source: composition.source, durationMs: composition.durationMs, usage: composition.usage, failed: Boolean(composition.error) });
     recordCall("composer", { at: Date.now(), durationMs: composition.durationMs, usage: composition.usage, ok: composition.source === "claude", usageLimit: Boolean(composition.usageLimit) });
     if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
     if (options.usage) events.emit("usage", options.usage.today());
@@ -430,6 +433,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function keepTrack(composition: Composition, music: { bpm: number }, number: number, origin: Origin) {
     if (!options.storage) return;
     try {
+      // A replay is kept as a play of the original track: never a new (procedural) track row.
+      if (composition.source === "repertoire") {
+        options.storage.recordReplay(composition.repertoireOf ?? 0, { at: Date.now(), number, block: origin.block ?? block.number });
+        return;
+      }
       const claude = composition.source === "claude";
       options.storage.recordTrack({
         at: Date.now(), number, sheet: composition.sheet, bpm: typeof composition.brief?.bpm === "number" ? composition.brief.bpm : music.bpm,
@@ -470,7 +478,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const music = { ...next.music };
     events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
     void options.composer
-      .compose(music, undefined, { claude: brain.on, ...(next.style && { style: next.style }) })
+      .compose(music, undefined, { claude: brain.on, block: block.number + 1, ...(next.style && { style: next.style }) })
       .then((composition) => {
         if (id === preparing && !closed) prepared = { key: musicKey(music), composition };
       })
@@ -490,7 +498,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       const origin = voted || {};
       voted = null;
       if (ready && ready.key === musicKey(started.music)) publish(ready.composition, started.music, origin);
-      else void options.composer.compose(started.music, undefined, { claude: false }).then((c) => !closed && publish(c, started.music, origin));
+      else void options.composer.compose(started.music, undefined, { claude: false, block: block.number + 1 }).then((c) => !closed && publish(c, started.music, origin));
       scheduleTrack();
     }
     block = blockFrom(block.endsAt, block.number + 1);

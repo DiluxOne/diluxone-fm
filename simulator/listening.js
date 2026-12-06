@@ -15,7 +15,7 @@
   const ENGINE = ["vendor/Tone.js", "genre-data.js", "genres.js", "catalog.js", "sheet.js", "samples/samples.js", "instruments.js", "multisample.js", "music.js"];
   const SAMPLES = "/scene/samples/";
   const STARS = [1, 2, 3, 4, 5];
-  const SOURCES = { claude: "Claude", procedural: "Generador (sin Claude)" };
+  const SOURCES = { claude: "Claude", procedural: "Generador (sin Claude)", repertoire: "Repertorio" };
   const CONTROLS = { creativity: "creatividad", repetition: "repetición", complexity: "complejidad", surprises: "sorpresas" };
   const VOTE_FIELDS = { genre: "Género", vibe: "Onda", bpm: "Velocidad" };
   const BPM_LABELS = { up: "más rápido", down: "más lento" };
@@ -214,6 +214,8 @@
     return parts.join(" · ") || "Sin votación";
   }
   const composerText = (t) => (t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
+  // Its replays from the repertoire (#333): how many and the last one.
+  const replaysText = (t) => `${SOURCES.repertoire}: ${n(t.plays)} ${t.plays === 1 ? "vez" : "veces"} · última ${ui.clockTime(t.lastPlayedAt)}`;
   const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `ronda ${t.round}` : null].filter(Boolean).join(" · ") || "—";
 
   function titleCell(t) {
@@ -224,6 +226,7 @@
   function whenCell(t) {
     const box = el("div");
     box.append(el("div", "when", ui.dateTime(t.at)), el("div", "muted", originText(t)));
+    if (t.plays > 0) box.append(el("div", "muted", replaysText(t)));
     return box;
   }
   function stack(lines) {

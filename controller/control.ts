@@ -98,7 +98,7 @@ const chat = youTubeOptions
   : new PendingYouTubeChat();
 // Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
 const musicSettings = () => musicFromSettings(settings.get().music);
-const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style)); // learns from the Sala de escucha's ratings
+const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre, vibe, style) => storage.ratedSheets(genre, vibe, style), {}, (q) => storage.repertoire(q)); // learns from the Sala de escucha's ratings, and replays its best (#333)
 // The scene's public socket on the home target (`tailscale serve`, infra/README.md): a bare wss:// origin or nothing.
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");

@@ -643,3 +643,39 @@ test("blocks: with Claude off the scene runs on its own, so nothing is composed 
     w.controller.close();
   }
 });
+
+test("a replay from the repertoire is kept as a play of the original track: no new row, no composition, no composer call (#333)", async () => {
+  const { Storage } = await import("../controller/storage.ts");
+  const sheets = (await import("node:module")).createRequire(import.meta.url)("../scene/sheet.js");
+  const storage = Storage.open(":memory:");
+  const [port] = await freePorts(1);
+  const at = NOON - 24 * 3600_000;
+  const stored = sheets.generate({ genre: "jazz", vibe: "chill", bpm: 84, minutes: 3, seed: 3 });
+  const original = storage.recordTrack({ at, number: 1, sheet: stored, bpm: 84, source: "claude" });
+  const usage = new UsageLog(); // the controller stamps plays with the real time
+  const asked: any[] = [];
+  const composer = {
+    compose: async (music: any, _hint: unknown, options: any) => (asked.push(options), { sheet: { ...stored, genre: music.genre, vibe: music.vibe }, source: "repertoire" as const, repertoireOf: original, durationMs: 0 }),
+    history: () => [],
+  };
+  const chat = new SimulatedChat();
+  const clock = fakeClock(NOON);
+  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {}, clock, composer, storage, usage });
+  try {
+    const scene = await listen(port);
+    await settle();
+    const sheet = scene.messages.find((m) => m.type === "track_sheet");
+    assert.equal(sheet.source, "repertoire");
+    assert.equal(sheet.repertoireOf, original);
+    assert.equal(typeof asked[0].block, "number");
+    const page = storage.tracks({});
+    assert.equal(page.total, 1, "no new track row");
+    assert.equal(page.items[0].plays, 1);
+    assert.equal(usage.today().repertoirePlays, 1);
+    assert.equal(usage.today().compositions, 0);
+    assert.deepEqual(storage.calls({ startMs: 0, endMs: Date.now() + 3600_000 }), []);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
