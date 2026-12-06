@@ -1,0 +1,49 @@
+# The public site (site/, issue #330): deploys it to its App Service app on a
+# push to main that changes site/, then checks that its health route answers.
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+      - name: Test the site
+        run: node --test tests/site.test.mts
+      - name: Deploy
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
+        with:
+          app-name: ${{ vars.FM_SITE_APP }}
+          publish-profile: ${{ secrets.FM_SITE_PUBLISH_PROFILE }}
+          package: site
+      - name: Check the health route
+        id: health
+        env:
+          FM_SITE_HOST: ${{ vars.FM_SITE_HOST || 'radio.pablodiloreto.com' }}
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$FM_SITE_HOST/healthz" || true)
+            if [ "$code" = "200" ]; then echo "healthz answered 200"; exit 0; fi
+            echo "healthz answered ${code:-nothing} (try $i of 10)"
+            sleep "${HEALTH_WAIT:-15}"
+          done
+          echo "::error::https://$FM_SITE_HOST/healthz did not answer 200"
+          exit 1
