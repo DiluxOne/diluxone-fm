@@ -70,6 +70,10 @@
   const PICK_REACH_M = 0.5; // how far from their feet a crouched person's hand reaches a ball on the sand
   const REACH_SHORT_MS = 2000; // crouched this long and the hand still short of the ball: they step closer (#368)
   const REACH_SHORTER = 0.75; // ... to this much of the distance they crouched at
+  // Still short after that (the drawn hand cannot get down to a ball at their toes, or one straight up the beach
+  // from them): they step to the ball's own row, REACH_SIDE_M beside it along the beach, where the hand reaches
+  // it, and the other side the next time (#391).
+  const REACH_SIDE_M = 0.28;
   const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
   const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
   const STEP_IN_MS = 0.6; // m/s: that step
@@ -552,6 +556,13 @@
       goals = s.phase === "arriving" ? null : plan(t, env, her, me, ow);
     }
 
+    // Where the owner crouches beside a ball they could not reach (ground meters): on its row, REACH_SIDE_M along
+    // the beach on the side they stand, then the other side each time it still fails.
+    function sideOf(g, me, tries) {
+      const side = (Math.sign(me.X - g.X) || 1) * (tries > 2 && tries % 2 ? -1 : 1);
+      return { X: g.X + side * REACH_SIDE_M, Z: g.Z };
+    }
+
     // The person: walks in with the dog on the leash, stops a few meters from her, watches (and throws the
     // ball), and walks back the way they came with the dog on the leash.
     function updateOwner(p, dt, t, env, dogInfo) {
@@ -579,8 +590,21 @@
           // Crouched a while and the hand still short of it (a ball right at the edge of their reach): a step closer.
           // Once down they stay down while a body by them nudges them a little (REACH_SLACK_M).
           const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
-          s.ownerDown = q.state === "ground" && dist(g, me) <= reach + (s.ownerDown ? REACH_SLACK_M : 0);
-          if (q.state === "ground" && !s.ownerDown) {
+          const beside = s.reachShort > 1 ? sideOf(g, me, s.reachShort) : null;
+          const off = beside ? dist(beside, me) : dist(g, me) - reach;
+          s.ownerDown = q.state === "ground" && off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0);
+          if (q.state === "ground" && !s.ownerDown && beside) {
+            // Beside the ball, on its row: a few short steps there, facing it.
+            const to = toward(me, beside, Math.min(STEP_IN_MS * dt, off));
+            const [x, y] = P(to.X, to.Z);
+            const [bx, by] = P(g.X, g.Z);
+            p.x = x;
+            p.y = Math.min(y, FM.life.LANE_BOTTOM);
+            p.lane = p.y;
+            p.avoidY = undefined;
+            p.face = Math.atan2((by - p.y) / K, bx - p.x);
+            speed = 0;
+          } else if (q.state === "ground" && !s.ownerDown) {
             if (!s.ownerDir) s.ownerDir = p.dir;
             const [bx, by] = P(g.X, g.Z);
             const row = Math.min(by - 2, FM.life.LANE_BOTTOM);
@@ -609,14 +633,17 @@
             if (q.state === "ground" && options.pickFor) p.pick = options.pickFor(p, q);
             if (q.state !== "ground" || p.crouch < 0.97) s.pickSince = 0;
             else if (!s.pickSince) s.pickSince = t;
-            else if (t - s.pickSince > REACH_SHORT_MS && !s.reachShort) {
-              s.reachShort = true;
+            else if (t - s.pickSince > REACH_SHORT_MS) {
+              // Still short: closer the first time, then beside it along the beach, a side each time (#391).
+              s.reachShort = (s.reachShort || 0) + 1;
               s.ownerDown = false;
+              s.pickSince = 0;
+              p.pickAdj = null; // the hand's correction starts over from the new place
             }
           }
         } else {
           s.pickSince = 0;
-          s.reachShort = false;
+          s.reachShort = 0;
           s.ownerDown = false;
           if (s.ownerDir) {
             p.dir = s.ownerDir;

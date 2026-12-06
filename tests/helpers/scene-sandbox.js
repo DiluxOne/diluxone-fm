@@ -37,7 +37,8 @@ function fakeContext(calls = {}) {
 // The globals scene code calls in its per-frame loops.
 const FAST_GLOBALS = ["Math", "Object", "Array", "Number", "Boolean"];
 
-function load(files) {
+// options.beach: load the real scene/beach.js (umbrella, dune, the real shoreline) in place of the minimal stub.
+function load(files, options = {}) {
   const sandbox = { Math, console, setTimeout: () => 0 };
   sandbox.self = sandbox;
   vm.createContext(sandbox);
@@ -56,6 +57,10 @@ function load(files) {
   };
   // Every scene module sizes things through the shared perspective.
   run(path.join(__dirname, "..", "..", "scene", "space.js"), sandbox);
+  if (options.beach) {
+    delete sandbox.FM.beach;
+    run(path.join(__dirname, "..", "..", "scene", "beach.js"), sandbox);
+  }
   // The beach's life brings Estelita's dog friends (scene/friends.js), loaded before it as in index.html.
   const list = files.includes("life.js") && !files.includes("friends.js") ? files.flatMap((f) => (f === "life.js" ? ["friends.js", "ball.js", f] : [f])) : files;
   for (const file of list) {
