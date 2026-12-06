@@ -432,6 +432,16 @@ test("C2 #389: past the per-minute limit, a path outside SCENE_FILES and a chang
   }
 });
 
+test("#389: a request whose URL does not parse is refused by the guard, and the server keeps answering", async () => {
+  const p = await production();
+  try {
+    assert.equal((await p.request("GET", "http://[::", { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" })).status, 403);
+    assert.equal((await p.request("GET", "/scene/music.js", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
 test("C4 #389: the control page's CSP is today's plus exactly worker-src 'self' blob:, for Tone.js's clock worker", async () => {
   const p = await production();
   try {
