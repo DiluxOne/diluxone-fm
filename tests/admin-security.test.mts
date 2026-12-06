@@ -398,6 +398,40 @@ test("C1 #389: three loads of the Listening room and every scene file three time
   }
 });
 
+test("C2 #389: past the per-minute limit, a path outside SCENE_FILES and a change still get 429; the scene files have their own budget", async () => {
+  let t = NOW;
+  const p = await production({ rate: 600, now: () => t });
+  try {
+    const json = { ...p.jwt, "content-type": "application/json", origin: "https://fm.example.com" };
+    for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/", p.jwt)).status, 200);
+    let scene = 0;
+    for (let i = 0; i < 3; i++) for (const key of SCENE_FILES.keys()) (scene++, assert.equal((await p.request("GET", key, p.jwt)).status, 200, key));
+    // A path under /scene/ that is not in the map is not a scene file: 404, and counted in the general budget.
+    assert.equal((await p.request("GET", "/scene/main.js", p.jwt)).status, 404);
+    for (let i = 0; i < 596; i++) assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200, `request ${i + 5}`);
+    const over = await p.request("GET", "/api/usage", p.jwt);
+    assert.equal(over.status, 429);
+    assert.equal(over.headers["retry-after"], "60");
+    const change = await p.request("POST", "/api/nothing", json, "{}");
+    assert.equal(change.status, 429);
+    assert.equal(change.headers["retry-after"], "60");
+    assert.equal((await p.request("GET", "/scene/main.js", p.jwt)).status, 429);
+    // A change is never a scene file, whatever its path.
+    assert.equal((await p.request("POST", "/scene/music.js", json, "{}")).status, 429);
+    // The scene files still play, in their own budget, until it runs out too (2000 a minute by default).
+    for (; scene < 2000; scene++) assert.equal((await p.request("GET", "/scene/genres.js", p.jwt)).status, 200, `scene file ${scene + 1}`);
+    const sceneOver = await p.request("GET", "/scene/genres.js", p.jwt);
+    assert.equal(sceneOver.status, 429);
+    assert.equal(sceneOver.headers["retry-after"], "60");
+    // A new minute opens both budgets again.
+    t += 60_000;
+    assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
+    assert.equal((await p.request("GET", "/scene/genres.js", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
 test("C3 #392: production: the monitor frame and its status refuse without a valid Access JWT, like any control-center route, and no image bytes leak", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
