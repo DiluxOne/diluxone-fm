@@ -1816,7 +1816,10 @@
       speed *= aligned * aligned; // walks only where it faces
       d.vx = lerp(d.vx, speed, 1 - Math.exp(-dt * 4));
       if (speed === 0 && d.vx < 6) d.vx = 0;
-      d.x += d.dir * d.vx * aligned * aligned * dt * s;
+      // On the leash the rope bounds the step too: coasting on from a step up the beach (its vx still the climb's),
+      // with its person held back, it ran past the rope's length (#391).
+      const x = d.x + d.dir * d.vx * aligned * aligned * dt * s;
+      d.x = d.owner ? leashX(d, d.owner, x) : x;
       const gait = Math.max(d.vx, covered(from, d) / dt); // small corrections in depth are stepped too
       d.rig.update(dt, t, { speed: gait / d.rig.scale, omega: d.omega, heading: d.heading, look, sniff: d.sniff, excite: d.excite, bpm: env.bpm });
     }
