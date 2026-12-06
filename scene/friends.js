@@ -25,6 +25,9 @@
   const PILE_CLEAR_M = 0.9; // m from a pier pile's side to any spot of the game (#368)
   const STEP_BACK_MS = 1.2; // m/s: the friend steps back from her body this fast (#368)
   const BALL_TURN_MS = 1500; // the ball on the sand between them: each lets the other have a go this long (#368)
+  // Still on the sand after this many turns (neither mouth gets down to it: on the dune's slope by the pier, at the
+  // screen's edge): the owner goes over and picks it up themselves, and the game goes on (#391).
+  const BALL_LEFT_MS = 4 * BALL_TURN_MS;
   const SPOT_MS = 6000; // standing short of a spot of the game this long, they move on (#368)
   const SPOT_NEAR_M = 0.5; // m: Estelita this close to her spot has reached it
   const SPOT_MOVED_M = 0.3; // m: moved this much, they are still getting somewhere
@@ -74,6 +77,9 @@
   // from them): they step to the ball's own row, REACH_SIDE_M beside it along the beach, where the hand reaches
   // it, and the other side the next time (#391).
   const REACH_SIDE_M = 0.28;
+  // Crouched within reach of it this many tries and the drawn hand still not on it (on the dune's slope by the
+  // pier, the sand under the ball sits higher or lower than under their feet): the hand closes on it there (#391).
+  const REACH_TRIES = 4;
   const REACH_SLACK_M = 0.08; // m: crouched, a nudge this far from the ball does not stand them up
   const STEP_IN_M = 1.0; // the ball this close: the owner steps straight to it, not along the beach (#368)
   const STEP_IN_MS = 0.6; // m/s: that step
@@ -469,7 +475,12 @@
               break;
             }
           }
-        } else if (!FM.ball.lift(b, owner, at)) {
+          if (b.state === "ground" && !b.carrier && t - b.since > BALL_LEFT_MS) {
+            b = { ...b, back: true };
+            s.ballFront = FM.ball.groundOf(at);
+          }
+        } else if (s.handOn || !FM.ball.lift(b, owner, at)) {
+          s.handOn = false;
           s.ball = null;
           s.held = true;
           s.heldSince = t;
@@ -557,10 +568,10 @@
     }
 
     // Where the owner crouches beside a ball they could not reach (ground meters): on its row, REACH_SIDE_M along
-    // the beach on the side they stand, then the other side each time it still fails.
-    function sideOf(g, me, tries) {
-      const side = (Math.sign(me.X - g.X) || 1) * (tries > 2 && tries % 2 ? -1 : 1);
-      return { X: g.X + side * REACH_SIDE_M, Z: g.Z };
+    // the beach on the side chosen when the try began (s.reachSide). Taken from where they stand at each frame, a
+    // step over the ball's own X turned it round, and they paced across it for good (#391).
+    function sideOf(g) {
+      return { X: g.X + (s.reachSide || 1) * REACH_SIDE_M, Z: g.Z };
     }
 
     // The person: walks in with the dog on the leash, stops a few meters from her, watches (and throws the
@@ -590,7 +601,7 @@
           // Crouched a while and the hand still short of it (a ball right at the edge of their reach): a step closer.
           // Once down they stay down while a body by them nudges them a little (REACH_SLACK_M).
           const reach = PICK_REACH_M * (s.reachShort ? REACH_SHORTER : 1);
-          const beside = s.reachShort > 1 ? sideOf(g, me, s.reachShort) : null;
+          const beside = s.reachShort > 1 ? sideOf(g) : null;
           const off = beside ? dist(beside, me) : dist(g, me) - reach;
           s.ownerDown = q.state === "ground" && off <= (beside ? 0.04 : 0) + (s.ownerDown ? REACH_SLACK_M : 0);
           if (q.state === "ground" && !s.ownerDown && beside) {
@@ -636,6 +647,10 @@
             else if (t - s.pickSince > REACH_SHORT_MS) {
               // Still short: closer the first time, then beside it along the beach, a side each time (#391).
               s.reachShort = (s.reachShort || 0) + 1;
+              if (s.reachShort >= REACH_TRIES) s.handOn = true;
+              // The side they stand on first, then the other one each time.
+              const g = FM.ball.groundOf(q);
+              s.reachSide = s.reachShort > 2 ? -(s.reachSide || 1) : Math.sign(me.X - g.X) || 1;
               s.ownerDown = false;
               s.pickSince = 0;
               p.pickAdj = null; // the hand's correction starts over from the new place
@@ -644,6 +659,7 @@
         } else {
           s.pickSince = 0;
           s.reachShort = 0;
+          s.handOn = false;
           s.ownerDown = false;
           if (s.ownerDir) {
             p.dir = s.ownerDir;

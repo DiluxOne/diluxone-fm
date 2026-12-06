@@ -235,6 +235,46 @@ test("C2: Estelita and a friend's dog meeting by the left edge and the pier: nev
   }
 });
 
+// #391: the beach driven as the live page drives it (tests/helpers/live-day.js: the real beach with its dune by
+// the pier, Estelita's state at every 5-minute pass, the hour of the day moving on into the night, the frame drawn,
+// viewers' visits). On air the watchdog fired 25-46 times an hour: a friend's game that never ended (its ball on
+// the dune's slope that no mouth and no hand could get to) kept the owner standing in the walkers' lane, and a
+// walker held by them stood a minute, its give-up time starting over at every small step either took.
+const { liveDay } = require("./helpers/live-day.js");
+
+// How long each friend's visit lasted (s), the one still on at the end with a "+".
+function friendVisits(out, spans) {
+  return spans.concat(spans.open === null ? [] : [`${Math.round((out.sim.t - spans.open) / 1000)}+`]);
+}
+
+test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most", () => {
+  for (const seed of [3, 7, 9]) {
+    const spans = [];
+    spans.open = null;
+    const out = liveDay({
+      seed,
+      hours: 6,
+      startHour: 14,
+      onFrame: (sim) => {
+        const on = Boolean(sim.FM.life.friend);
+        if (on && spans.open === null) spans.open = sim.t;
+        else if (!on && spans.open !== null) {
+          spans.push(Math.round((sim.t - spans.open) / 1000));
+          spans.open = null;
+        }
+      },
+    });
+    const kinds = new Set(out.events.map((e) => e.kind));
+    for (const kind of ["visit", "friend", "person", "dog"]) assert.ok(kinds.has(kind), `seed ${seed}: no ${kind} all day`);
+    assert.ok(out.events.some((e) => e.kind === "visit" && e.phase === "throw"), `seed ${seed}: no game of fetch`);
+    assert.ok(out.events.some((e) => e.kind === "friend" && e.phase === "throw"), `seed ${seed}: no friend's ball`);
+    const visits = friendVisits(out, spans);
+    // Every friend's visit ends (the longest plans last about 12 minutes): a game that never ends is a pile.
+    assert.ok(visits.every((v) => typeof v === "number" && v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
+    assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
+  }
+});
+
 // Holds someone where they are, frame after frame, until the watchdog frees them (its "stuck" event). The runs
 // that pin someone take short frames (PIN_STEP), so a frame's step stays under the watchdog's 6 px.
 const PIN_STEP = 1 / 120;
