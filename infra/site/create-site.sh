@@ -48,7 +48,10 @@ else
   echo "app $APP: created on plan $PLAN"
 fi
 
-if [[ "$(az webapp show -g "$RG" -n "$APP" --query httpsOnly --output tsv)" == "true" ]]; then
+# az --output tsv prints booleans as Python does (True/False): compare them lower-cased.
+is_true() { [[ "${1,,}" == "true" ]]; }
+
+if is_true "$(az webapp show -g "$RG" -n "$APP" --query httpsOnly --output tsv)"; then
   echo "HTTPS only: yes"
 else
   az webapp update -g "$RG" -n "$APP" --https-only true --output none
@@ -60,8 +63,8 @@ config_value() {
   az webapp config show -g "$RG" -n "$APP" --query "$1" --output tsv
 }
 fixes=()
-[[ "$(config_value webSocketsEnabled)" == "true" ]] || fixes+=(--web-sockets-enabled true)
-[[ "$(config_value alwaysOn)" == "true" ]] || fixes+=(--always-on true)
+is_true "$(config_value webSocketsEnabled)" || fixes+=(--web-sockets-enabled true)
+is_true "$(config_value alwaysOn)" || fixes+=(--always-on true)
 [[ "$(config_value linuxFxVersion)" == "$RUNTIME_FX" ]] || fixes+=(--linux-fx-version "$RUNTIME_FX")
 [[ "$(config_value minTlsVersion)" == "1.2" ]] || fixes+=(--min-tls-version 1.2)
 [[ "$(config_value ftpsState)" == "Disabled" ]] || fixes+=(--ftps-state Disabled)

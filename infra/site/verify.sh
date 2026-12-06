@@ -22,8 +22,10 @@ bad() {
   FAILED=1
 }
 
+# az --output tsv prints booleans as Python does (True/False), so a boolean check compares lower-cased.
 check() {
   local what="$1" got="$2" want="$3"
+  [[ "$want" == true || "$want" == false ]] && got="${got,,}"
   if [[ "$got" == "$want" ]]; then ok "$what"; else bad "$what (is '${got:-nothing}', wants '$want')"; fi
 }
 

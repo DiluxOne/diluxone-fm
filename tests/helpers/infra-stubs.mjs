@@ -152,9 +152,11 @@ function jmes(value, query) {
   return query.split(".").reduce((v, k) => (v == null ? undefined : v[k]), value);
 }
 
-// az --output tsv: one line per array item, true/false, nothing for null.
+// az --output tsv: one line per array item, nothing for null, and booleans as Python prints them (True/False), as
+// the real az does.
 function tsv(value) {
   if (value == null) return "";
+  if (typeof value === "boolean") return value ? "True" : "False";
   if (Array.isArray(value)) return value.map(tsv).join("\n");
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);

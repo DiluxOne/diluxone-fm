@@ -418,7 +418,7 @@ It binds the hostname, creates the free App Service managed certificate for it a
 
 ### 4. The deploy
 
-`.github/workflows/site.yml` deploys `site/` on every push to `main` that changes it (and by hand, `workflow_dispatch`): it checks out, sets up Node 26, runs the site's tests, deploys the `site` folder with `azure/webapps-deploy` (`publish-profile: ${{ secrets.FM_SITE_PUBLISH_PROFILE }}`, `app-name: ${{ vars.FM_SITE_APP }}`), then asks `https://radio.pablodiloreto.com/healthz` with retries and fails the job unless it answers 200. Its actions are pinned by commit SHA, it runs with `permissions: contents: read` and one run per ref at a time. A person adds that file: the autopilot cannot push workflows.
+`.github/workflows/site.yml` deploys `site/` on every push to `main` that changes it (and by hand, `workflow_dispatch`): it checks out, sets up Node 26, runs the site's tests, deploys the `site` folder with `azure/webapps-deploy` (`publish-profile: ${{ secrets.FM_SITE_PUBLISH_PROFILE }}`, `app-name: ${{ vars.FM_SITE_APP }}`), then asks `https://radio.pablodiloreto.com/healthz` with retries and fails the job unless it answers 200. Its actions are pinned by commit SHA, it runs with `permissions: contents: read` and one run per ref at a time.
 
 ### 5. Checking it
 
