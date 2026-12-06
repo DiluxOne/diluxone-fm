@@ -63,21 +63,13 @@
   const DETOUR_MS = 2000;
   const GIVE_UP_MS = 9500; // with the turn itself, nobody stands still more than 10 s
   const SHADE_GIVE_UP_MS = 4000; // under the umbrella's canopy nobody stands still for long
-  // Held by someone standing still (Estelita asleep or resting by the piles, a person standing): nobody waits on
-  // them. With no way round, the walker turns back after STILL_GIVE_UP_MS (#391).
-  const STILL_GIVE_UP_MS = 6000;
-  const STILL_SPEED = 15; // px/s: Estelita slower than this stands still
   // Boxed in under the canopy (held both ways, turning back gets them nowhere), a walker held SHADE_SQUEEZE_MS
   // squeezes past whoever holds them for SQUEEZE_MS, as a held visit does: they step aside, only the pole stops it.
   const SHADE_SQUEEZE_MS = 1500;
   const SQUEEZE_MS = 2000;
-  // Turned back from someone level with it (a step apart in depth), a walker is held by them no more while it
-  // walks away: each held the other whichever way it faced, and both stood there a minute (#391).
-  const RETURN_MS = 30000;
   // Creeping at the edge of a hold (in and out of it frame by frame, held by someone who waits on it in turn), a
   // friend's owner that has not covered FREED_M in CREEP_MS is held for good: it gives up as if held all along,
-  // and squeezes past (#368). A passer-by that has not covered FREED_M in its give-up time turns back: held by a
-  // friend's owner stepping to the ball, each small step started its wait over, and it stood a minute (#391).
+  // and squeezes past (#368). (Passers-by creeping on a busy beach get through on their own.)
   const FREED_M = 0.5;
   const CREEP_MS = 20000;
   const STATIC_GAP = 0.05; // m kept from the umbrella's pole and the piles, passing them
@@ -468,8 +460,7 @@
         // cross. Level with each other or past, walking on only opens the gap; held, both would stand pressed
         // together, each leash pulling its owner into the other.
         const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
-        const left = Math.TC && o.id === e.turnedFrom && t - e.turnedAt < RETURN_MS; // turned back from them: walking away
-        if (ahead <= (o.static || crossed ? 0 : left ? 0.05 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
+        if (ahead <= (o.static || crossed ? 0 : -0.2) || ahead > reach || Math.abs(side) >= need) continue;
         // Stepping up out of the swash (turned STEP_UP_RAD toward the camera) and held there a while, it walks
         // away from whatever stands seaward enough of it: that holds it no more (#368).
         if (up && t - (e.upHeldSince ?? t) > DETOUR_MS && ahead * Math.cos(STEP_UP_RAD) <= side * Math.sin(STEP_UP_RAD)) continue;
@@ -571,8 +562,8 @@
       e.lastGround = { X: me.X, Z: me.Z, t };
       const stalled = facing && last && t > last.t && Math.hypot(me.X - last.X, me.Z - last.Z) < (STALL_MS * (t - last.t)) / 1000;
       if (e.creep && Math.hypot(me.X - e.creep.X, me.Z - e.creep.Z) > FREED_M) e.creep = null;
-      if (!e.creep && (e.friendSession || (Math.TA)) && (k < HELD || stalled)) e.creep = { t, X: me.X, Z: me.Z };
-      const creeping = Boolean(e.creep) && t - e.creep.t > (e.friendSession || !free ? CREEP_MS : giveUpAfter(e));
+      if (!e.creep && e.friendSession && (k < HELD || stalled)) e.creep = { t, X: me.X, Z: me.Z };
+      const creeping = Boolean(e.creep) && t - e.creep.t > CREEP_MS;
       if (k >= HELD && !stalled && !creeping) {
         e.blockedSince = null;
         return false;
@@ -613,30 +604,13 @@
     }
 
     function giveUpAfter(e) {
-      return underShade(e) ? SHADE_GIVE_UP_MS : Math.TB && heldByStill(e) ? STILL_GIVE_UP_MS : GIVE_UP_MS;
-    }
-
-    // Is what holds it (or holds its dog on the leash) someone standing still: Estelita not moving (asleep,
-    // lying, sitting), or a person or a dog that is not walking anywhere? The piles and the pole are not: a
-    // detour goes round them (holdOn).
-    function heldByStill(e) {
-      let w = e.heldWhat;
-      if (!w || e.heldBy !== "body") return false;
-      const pet = e.kind === "person" ? dogOf(e) : null;
-      if (pet && w.id === pet.id) {
-        if (pet.heldBy !== "body" || !pet.heldWhat) return false;
-        w = pet.heldWhat;
-      }
-      if (w.id === "estelita") return Boolean(lastDog) && (lastDog.asleep || (lastDog.speed || 0) < STILL_SPEED);
-      const o = entities.find((q) => q.id === w.id);
-      return Boolean(o) && !((o.want || 0) > 0) && (o.vx || 0) < 5;
+      return underShade(e) ? SHADE_GIVE_UP_MS : GIVE_UP_MS;
     }
 
     // Turns on the spot (steer) and walks out of the frame on its side: a leaver.
     function turnBack(e, t) {
       e.dir = -e.dir;
       e.turnedAt = t;
-      e.turnedFrom = e.heldWhat ? e.heldWhat.id : null;
       e.detour = null;
       e.blockedSince = null;
       e.creep = null;

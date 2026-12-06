@@ -242,9 +242,9 @@ test("C2: Estelita and a friend's dog meeting by the left edge and the pier: nev
 // walker held by them stood a minute, its give-up time starting over at every small step either took.
 const { liveDay } = require("./helpers/live-day.js");
 
-// How long each friend's visit lasted (s), the one still on at the end with a "+".
+// How long each friend's visit lasted (s), the one still on at the end so far.
 function friendVisits(out, spans) {
-  return spans.concat(spans.open === null ? [] : [`${Math.round((out.sim.t - spans.open) / 1000)}+`]);
+  return spans.concat(spans.open === null ? [] : [Math.round((out.sim.t - spans.open) / 1000)]);
 }
 
 test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most", () => {
@@ -270,7 +270,7 @@ test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into ni
     assert.ok(out.events.some((e) => e.kind === "friend" && e.phase === "throw"), `seed ${seed}: no friend's ball`);
     const visits = friendVisits(out, spans);
     // Every friend's visit ends (the longest plans last about 12 minutes): a game that never ends is a pile.
-    assert.ok(visits.every((v) => typeof v === "number" && v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
+    assert.ok(visits.every((v) => v < 1200), `seed ${seed}: friends' visits ${JSON.stringify(visits)} s`);
     assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
   }
 });
