@@ -600,19 +600,27 @@ test("Costos: under 1 hour on air the cost per hour is a dash with a note, never
 });
 
 test("Inicio: the health cards, the preview toggle and the live updates", async () => {
-  const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } } });
+  const p = await open({ state: { lastReport: report(), sceneState: { mode: "autopilot" }, storage: { bytes: 1e6, warnMb: 1, over: true, lastBackup: null }, visits: { now: { name: "Luis", kind: "x" }, waiting: [] } }, routes: { "GET /api/monitor/frame-status": { state: "live", ageMs: 2_000, at: NOW - 2_000 } } });
   await p.show("inicio");
   const cards = p.text("home-cards");
   for (const t of ["Transmisión", "Escena conectada", "chat emulado", "Autopiloto", "Activo", "Consumo hoy", "Luis en la playa", "Nadie en la fila", "Próxima pasada", "Última: pasada 4", "Pasó el aviso", "sin copia todavía"]) assert.ok(cards.includes(t), t);
   assert.match(p.text("home-updated"), /Actualizado/);
   assert.match(p.text("home-preview"), /Una miniatura/);
+  // The preview is the on-air frame (#392), never a copy of the scene.
   p.click(p.$("home-preview").querySelector("button"));
-  assert.equal(p.$("home-preview").querySelector("iframe").src, "http://localhost:8081/?embed=preview");
-  p.click(p.$("home-preview").querySelector("button"));
+  await settle();
   assert.equal(p.$("home-preview").querySelector("iframe"), null);
+  assert.equal(p.$("home-preview").querySelector("img").getAttribute("src"), `/api/monitor/frame?t=${NOW - 2_000}`);
+  assert.match(p.text("home-preview"), /En vivo · hace 2 s/);
+  p.click(p.$("home-preview").querySelector("button"));
+  assert.equal(p.$("home-preview").querySelector("img"), null);
+  const polls = p.sent("GET", "/api/monitor/frame-status").length;
+  p.timers.tick(10_000);
+  await settle();
+  assert.equal(p.sent("GET", "/api/monitor/frame-status").length, polls, "no polling with the preview hidden");
   p.click(p.$("home-preview").querySelector("button"));
   await p.show("claude"); // leaving Inicio hides the live preview
-  assert.equal(p.$("home-preview").querySelector("iframe"), null);
+  assert.equal(p.$("home-preview").querySelector("img"), null);
   await p.show("inicio");
   p.app.state.running = true;
   p.handlers.tick();
@@ -816,6 +824,10 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");
+  // The local copy of the scene loads only once its section is opened (#392).
+  assert.equal(p.$("monitor-scene").getAttribute("src"), null);
+  p.$("monitor-local").open = true;
+  p.fire(p.$("monitor-local"), "toggle");
   assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/?embed=monitor");
   assert.equal(p.$("monitor-no-scene").hidden, true);
   assert.equal(p.text("monitor-chat-source"), "emulado (laboratorio)");
@@ -947,4 +959,95 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   await settle();
   assert.equal(stopped, 1);
   assert.equal(page.hidden, true);
+});
+
+// #392: Monitor shows the on-air frame fm-stream writes, never its own copy of the scene, with its state from
+// GET /api/monitor/frame-status polled every 2 s while Monitor is on screen.
+test("C2: Monitor shows the on-air frame with its state, and \"Sin señal\" without the live pill when the output stopped", async () => {
+  let status = { state: "live", ageMs: 3_000, at: NOW - 3_000 };
+  const p = await open({ routes: { "GET /api/monitor/frame-status": () => (typeof status === "function" ? status() : status) } });
+  await p.show("monitor");
+  const img = p.$("monitor-frame");
+  const pill = p.$("monitor-frame-pill");
+  for (const id of ["monitor-onair", "monitor-frame", "monitor-frame-pill", "monitor-no-signal", "monitor-local"]) assert.ok(p.$(id), `#${id}`);
+  assert.equal(img.getAttribute("src"), `/api/monitor/frame?t=${NOW - 3_000}`);
+  assert.equal(img.hidden, false);
+  assert.equal(pill.hidden, false);
+  assert.equal(pill.textContent, "En vivo · hace 3 s");
+  assert.equal(p.$("monitor-no-signal").hidden, true);
+  // The local copy of the scene is no longer the main view: it loads only inside its own labelled section, once opened.
+  assert.match(p.$("monitor-local").querySelector("summary").textContent, /Vista local, no es lo que sale al aire/);
+  assert.equal(p.$("monitor-scene").getAttribute("src"), null);
+  assert.ok(p.$("monitor-local").contains(p.$("monitor-scene")));
+  assert.ok(!p.$("monitor-split").contains(p.$("monitor-scene")));
+
+  // Stale: still shown, never as live.
+  status = { state: "stale", ageMs: 15_000, at: NOW - 15_000 };
+  p.timers.tick(2_000);
+  await settle();
+  assert.equal(pill.textContent, "Imagen atrasada · hace 15 s");
+  assert.ok(!/En vivo/.test(p.text("monitor-onair")));
+
+  // No new frame for 30 s: "Sin señal" over a greyed frame, and no live pill.
+  status = { state: "no-signal", ageMs: 31_000, at: NOW - 31_000 };
+  p.timers.tick(2_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, false);
+  assert.equal(p.text("monitor-no-signal"), "Sin señal");
+  assert.equal(pill.hidden, true);
+  assert.ok(!/En vivo/.test(p.text("monitor-onair")));
+  assert.ok(p.$("monitor-onair").classList.contains("no-signal"), "the old frame is greyed");
+  // The frame file is gone: the same.
+  status = { state: "no-signal", ageMs: null, at: null };
+  p.timers.tick(2_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, false);
+  assert.equal(pill.hidden, true);
+  // The status route cannot be reached: never shown as live either.
+  status = { status: 500, body: { error: "down" } };
+  p.timers.tick(2_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, false);
+  assert.equal(pill.hidden, true);
+
+  // Back on air: a new frame is loaded only when it changed.
+  status = { state: "live", ageMs: 1_000, at: NOW + 7_000 };
+  p.timers.tick(2_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, true);
+  assert.equal(p.$("monitor-onair").classList.contains("no-signal"), false);
+  assert.equal(img.getAttribute("src"), `/api/monitor/frame?t=${NOW + 7_000}`);
+  assert.equal(pill.textContent, "En vivo · hace 1 s");
+
+  // A status request that never answers: after 10 s the frame is no signal, not the last "En vivo".
+  status = () => new Promise(() => {});
+  p.timers.tick(12_000);
+  await settle();
+  assert.equal(p.$("monitor-no-signal").hidden, false);
+  assert.equal(pill.hidden, true);
+
+  // Polling runs only while Monitor is on screen.
+  await p.show("claude");
+  const polls = p.sent("GET", "/api/monitor/frame-status").length;
+  p.timers.tick(10_000);
+  await settle();
+  assert.equal(p.sent("GET", "/api/monitor/frame-status").length, polls);
+});
+
+test("C2: without an on-air frame (development) Monitor says where it exists, and the local scene loads only when opened", async () => {
+  const p = await open({ routes: { "GET /api/monitor/frame-status": { state: "unconfigured", ageMs: null, at: null } } });
+  await p.show("monitor");
+  for (const id of ["monitor-unconfigured", "monitor-frame", "monitor-local"]) assert.ok(p.$(id), `#${id}`);
+  assert.equal(p.$("monitor-unconfigured").hidden, false);
+  assert.match(p.text("monitor-unconfigured"), /solo en la VM o en casa/);
+  assert.equal(p.$("monitor-frame").hidden, true);
+  assert.equal(p.$("monitor-frame-pill").hidden, true);
+  assert.equal(p.$("monitor-no-signal").hidden, true);
+  const local = p.$("monitor-local");
+  assert.equal(local.open, false);
+  local.open = true;
+  p.fire(local, "toggle");
+  assert.equal(p.$("monitor-scene").getAttribute("src"), "http://localhost:8081/?embed=monitor");
+  await p.show("claude");
+  assert.equal(p.$("monitor-scene").getAttribute("src"), null, "the local scene stops when Monitor is left");
 });

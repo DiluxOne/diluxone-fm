@@ -61,17 +61,22 @@
         <div class="page-head">
           <div>
             <h1>Monitor</h1>
-            <p class="lead">La transmisión y el chat de YouTube tal como llegan. Arrastrá la línea del medio para cambiar el tamaño.</p>
+            <p class="lead">Lo que sale al aire, una imagen cada 2 segundos tomada de la transmisión misma, y el chat de YouTube tal como llega. Arrastrá la línea del medio para cambiar el tamaño.</p>
           </div>
         </div>
         <div id="monitor-split" class="split">
-          <div class="video"><iframe id="monitor-scene" title="Escena de DiluxOne FM" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS).</p></div>
+          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><p id="monitor-unconfigured" class="no-scene" hidden>La imagen de lo que sale al aire existe solo en la VM o en casa, donde la escribe la transmisión (FM_ONAIR_FRAME).</p></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head"><span>Chat en vivo <span id="monitor-chat-source" class="muted"></span></span><button id="monitor-chat-speak" class="btn sm" type="button" aria-pressed="false">Leer mensajes en voz alta</button></div>
             <ol id="monitor-chat" tabindex="0" aria-label="Mensajes del chat"></ol>
           </aside>
         </div>
+        <details class="card" id="monitor-local">
+          <summary><b>Vista local, no es lo que sale al aire</b></summary>
+          <p class="muted">Una copia de la escena que corre en este navegador: comparte la música, el clima y los votos, pero Estelita, los paseantes y la pelota siguen su propia simulación. Se carga solo mientras está abierta.</p>
+          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS).</p></div>
+        </details>
         <details class="card" id="monitor-info">
           <summary><b>Ronda y estado</b> <span id="monitor-status" class="muted"></span></summary>
           <div id="monitor-round" class="section"></div>

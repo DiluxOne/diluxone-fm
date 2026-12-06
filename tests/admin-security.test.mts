@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import http from "node:http";
+import os from "node:os";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
 import { BOT_PREFIX, SimulatedChat } from "../controller/chat.ts";
@@ -70,7 +71,7 @@ test("a service token's common_name is the identity when there is no email", asy
 });
 
 // A production control server with the guard, a real controller and in-memory storage.
-async function production(o: { localUntil?: number | null; rate?: number; now?: () => number } = {}) {
+async function production(o: { localUntil?: number | null; rate?: number; now?: () => number; onAirFrame?: string } = {}) {
   const wsPort = 0; // ephemeral ports: nothing to clash with other test files or the previous server
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
@@ -81,7 +82,7 @@ async function production(o: { localUntil?: number | null; rate?: number; now?: 
     mode: "production", verifier, storage, localUntil: o.localUntil ?? undefined, publicOrigin: "https://fm.example.com",
     rateLimit: { perMinute: o.rate ?? 600, changesPerMinute: o.rate ?? 60 }, now: o.now ?? (() => NOW),
   });
-  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), storage, guard });
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), storage, guard, onAirFrame: o.onAirFrame });
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
   const request = (method: string, path: string, headers: Record<string, string> = {}, body?: string) =>
@@ -371,6 +372,46 @@ test("C5: production: the Listening room's routes and the scene files it plays w
     const inventory = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "scene", "samples", "INVENTORY.json"), "utf8")).files.length;
     assert.equal([...SCENE_FILES.keys()].filter((k) => k.endsWith(".ogg")).length, inventory);
     assert.ok([...SCENE_FILES.values()].every((f) => fs.existsSync(f)));
+  } finally {
+    p.close();
+  }
+});
+
+test("C3 #392: production: the monitor frame and its status refuse without a valid Access JWT, like any control-center route, and no image bytes leak", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "frame.jpg");
+  const MARK = "on-air-picture-bytes";
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(MARK), Buffer.from([0xff, 0xd9])]);
+  fs.writeFileSync(file, jpeg);
+  // The guard's clock is the test's fixed NOW; the frame's age is read against the real clock.
+  const p = await production({ onAirFrame: file });
+  try {
+    const stranger = { "cf-connecting-ip": "198.51.100.7", "cf-ray": "x" };
+    const forged = { ...stranger, "cf-access-jwt-assertion": `${sign({}).slice(0, -4)}AAAA` };
+    const expired = { ...stranger, "cf-access-jwt-assertion": sign({ exp: NOW / 1000 - 120 }) };
+    for (const headers of [stranger, forged, expired]) {
+      for (const route of ["/api/monitor/frame", "/api/monitor/frame-status", "/api/monitor/frame?t=1"]) {
+        const r = await p.request("GET", route, headers);
+        assert.equal(r.status, 403, `${route} with ${Object.keys(headers).join(",")}`);
+        assert.ok(!r.body.includes(MARK), "no image bytes");
+        assert.notEqual(r.headers["content-type"], "image/jpeg");
+        assert.doesNotMatch(r.body, /"state"/, "no frame status");
+      }
+    }
+    // Recorded like any refused request.
+    const failures = p.storage.security.page({ type: "auth_failure" }, NOW).items.filter((e) => String(e.details.path).startsWith("/api/monitor/"));
+    assert.ok(failures.length >= 1, "the refusals are security events (one per address a minute)");
+
+    // With a valid token: the status and the frame itself.
+    const status = await p.request("GET", "/api/monitor/frame-status", p.jwt);
+    assert.equal(status.status, 200);
+    assert.equal(JSON.parse(status.body).state, "live");
+    assert.match(String(status.headers["content-security-policy"]), /default-src/, "the guard's headers on the answer");
+    const frame = await p.request("GET", "/api/monitor/frame", p.jwt);
+    assert.equal(frame.status, 200);
+    assert.equal(frame.headers["content-type"], "image/jpeg");
+    assert.ok(frame.body.includes(MARK));
   } finally {
     p.close();
   }
