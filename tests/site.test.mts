@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createHmac } from "node:crypto";
 
 const TOKEN = "feedtoken0123456789abcdef0123456789abcdef0123456789abcdef01234567";
 
-type SiteOpts = { token?: string; now?: () => number; limits?: Record<string, number>; log?: (line: string) => void };
+type SiteOpts = { token?: string; now?: () => number; limits?: Record<string, number>; log?: (line: string) => void; youtubeChannel?: string };
 
 async function site(t: test.TestContext, opts: SiteOpts = {}) {
   // The server's absence fails on an assertion, not on the import.
@@ -22,23 +23,47 @@ async function site(t: test.TestContext, opts: SiteOpts = {}) {
   return { base: `http://127.0.0.1:${port}`, server };
 }
 
-test("GET / serves the Spanish placeholder page with the AI disclosure and strict security headers (C2)", async (t) => {
+test("GET / serves the Spanish live page with the AI disclosure, its own script and strict security headers (C2)", async (t) => {
   const { base } = await site(t);
   const r = await fetch(`${base}/`);
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-type") || "", /^text\/html; charset=utf-8/);
   const html = await r.text();
   assert.match(html, /<html lang="es">/);
-  assert.match(html, /El sitio de DiluxOne FM está en camino/);
+  assert.match(html, /Cómo funciona la radio, en vivo/);
   assert.match(html, /radio con IA/, "the AI disclosure");
-  assert.doesNotMatch(html, /<script/i, "a static page, no script");
+  assert.match(html, /<script src="\/site.js" defer><\/script>/, "its own script only");
+  assert.doesNotMatch(html, /<script>/i, "no inline script");
+  assert.doesNotMatch(html, /<iframe/, "no channel configured: no embed");
   const csp = r.headers.get("content-security-policy") || "";
   assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /script-src 'self'/);
+  assert.match(csp, /frame-src 'none'/);
   assert.match(csp, /frame-ancestors 'none'/);
+  assert.doesNotMatch(csp, /unsafe-inline/);
   assert.match(r.headers.get("strict-transport-security") || "", /max-age=\d{8,}/);
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+    const f = await fetch(`${base}${file}`);
+    assert.equal(f.status, 200, file);
+    assert.match(f.headers.get("content-type") || "", type);
+    assert.ok((await f.text()).length > 100);
+  }
+});
+
+test("with FM_SITE_YOUTUBE_CHANNEL the page embeds that live from youtube-nocookie, and the CSP frames only it (C2)", async (t) => {
+  const channel = "UC" + "a".repeat(22);
+  const { base } = await site(t, { youtubeChannel: channel } as SiteOpts);
+  const r = await fetch(`${base}/`);
+  const html = await r.text();
+  assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`));
+  assert.match(r.headers.get("content-security-policy") || "", /frame-src https:\/\/www\.youtube-nocookie\.com(;|$)/);
+  // Anything that is not a channel id never reaches the page.
+  const { base: other } = await site(t, { youtubeChannel: '"><script>alert(1)</script>' } as SiteOpts);
+  const bad = await (await fetch(`${other}/`)).text();
+  assert.doesNotMatch(bad, /<iframe|alert/);
 });
 
 test("GET /healthz answers 200 with {ok:true}, HEAD / answers without a body (C2)", async (t) => {
@@ -66,24 +91,34 @@ test("everything else is 404, with the same headers, and a known path with anoth
   await r.arrayBuffer();
 });
 
-// One push to the ingest: { status, headers, body }.
-async function push(base: string, opts: { token?: string | null; type?: string; body?: string; ip?: string } = {}) {
+// A feed body (controller/public-feed.ts, #331) with one message and a seq that always grows.
+let seq = 1_000;
+const feedBody = (data: Record<string, unknown> = { status: "on", reason: null }, at = Date.now()) => JSON.stringify({ v: 1, messages: [{ v: 1, type: "brain", at, seq: ++seq, data }] });
+
+// One push to the ingest, signed like the radio signs it (the token as the HMAC key over timestamp "." body):
+// { status, headers, body }.
+async function push(base: string, opts: { token?: string | null; type?: string; body?: string; ip?: string; now?: number } = {}) {
   const headers: Record<string, string> = { "Content-Type": opts.type ?? "application/json" };
   const token = opts.token === undefined ? TOKEN : opts.token;
   if (token !== null) headers.Authorization = `Bearer ${token}`;
   if (opts.ip) headers["X-Forwarded-For"] = opts.ip;
-  const r = await fetch(`${base}/ingest`, { method: "POST", headers, body: opts.body ?? JSON.stringify({ kind: "snapshot", votes: { cumbia: 3 } }) });
+  const body = opts.body ?? feedBody(undefined, opts.now);
+  const ts = String(opts.now ?? Date.now());
+  headers["X-FM-Timestamp"] = ts;
+  headers["X-FM-Signature"] = "sha256=" + createHmac("sha256", TOKEN).update(`${ts}.${body}`).digest("hex");
+  const r = await fetch(`${base}/ingest`, { method: "POST", headers, body });
   return { status: r.status, headers: r.headers, body: await r.text() };
 }
 
-test("a push with the right token, JSON and within limits is accepted (202) and kept as the latest snapshot (C3)", async (t) => {
+test("a signed push with the right token, a feed body and within limits is accepted (202) and shown (C3)", async (t) => {
   const { base, server } = await site(t);
   const r = await push(base);
   assert.equal(r.status, 202, r.body);
-  assert.deepEqual((server as any).snapshot().data, { kind: "snapshot", votes: { cumbia: 3 } });
-  const charset = await push(base, { type: "application/json; charset=utf-8", body: '{"n":2}' });
+  assert.deepEqual((server as any).shown().brain, { status: "on", reason: null });
+  assert.equal((server as any).snapshot().messages, 1);
+  const charset = await push(base, { type: "application/json; charset=utf-8", body: feedBody({ status: "off", reason: "budget" }) });
   assert.equal(charset.status, 202);
-  assert.deepEqual((server as any).snapshot().data, { n: 2 });
+  assert.deepEqual((server as any).shown().brain, { status: "off", reason: "budget" });
 });
 
 test("a push without the token, or with a wrong one, is refused with 401 and not kept (C3)", async (t) => {
@@ -115,7 +150,11 @@ test("a push that is not application/json is refused with 415 (C3)", async (t) =
 
 test("a body over 64 KiB is refused with 413, by its length or while it streams, and 64 KiB is accepted (C3)", async (t) => {
   const { base, server } = await site(t);
-  const json = (n: number) => JSON.stringify({ pad: "x".repeat(n - 10) });
+  // A feed body padded with JSON whitespace to exactly n bytes.
+  const json = (n: number) => {
+    const body = feedBody();
+    return body + " ".repeat(n - body.length);
+  };
   assert.equal(json(64 * 1024).length, 64 * 1024);
   assert.equal((await push(base, { body: json(64 * 1024) })).status, 202);
   assert.equal((await push(base, { body: json(64 * 1024 + 1) })).status, 413);
@@ -133,7 +172,7 @@ test("a body over 64 KiB is refused with 413, by its length or while it streams,
     req.end('"}');
   });
   assert.ok(status === 413 || status === "ECONNRESET" || status === "EPIPE", String(status));
-  assert.notEqual((server as any).snapshot().data.pad[0], "y", "the oversized body is never kept");
+  assert.equal((server as any).snapshot().messages, 1, "the oversized body is never kept");
 });
 
 test("a body that is not a JSON object is refused with 400 (C3)", async (t) => {
@@ -146,25 +185,25 @@ test("a body that is not a JSON object is refused with 400 (C3)", async (t) => {
 test("the 61st push in a minute is refused with 429 and Retry-After, and the next minute accepts again (C3)", async (t) => {
   let now = 1_000_000;
   const { base } = await site(t, { now: () => now });
-  for (let i = 1; i <= 60; i++) assert.equal((await push(base)).status, 202, `push ${i}`);
-  const r = await push(base);
+  for (let i = 1; i <= 60; i++) assert.equal((await push(base, { now })).status, 202, `push ${i}`);
+  const r = await push(base, { now });
   assert.equal(r.status, 429);
   const retry = Number(r.headers.get("retry-after"));
   assert.ok(retry >= 1 && retry <= 60, String(retry));
   now += 60_000;
-  assert.equal((await push(base)).status, 202);
+  assert.equal((await push(base, { now })).status, 202);
 });
 
 test("ten failed auths a minute from one address get 429, even with the right token; other addresses go on (C3)", async (t) => {
   let now = 5_000_000;
   const { base } = await site(t, { now: () => now, trustProxy: true } as SiteOpts);
-  for (let i = 0; i < 10; i++) assert.equal((await push(base, { token: "wrong", ip: "198.51.100.7" })).status, 401);
-  const blocked = await push(base, { ip: "198.51.100.7" });
+  for (let i = 0; i < 10; i++) assert.equal((await push(base, { token: "wrong", ip: "198.51.100.7", now })).status, 401);
+  const blocked = await push(base, { ip: "198.51.100.7", now });
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
-  assert.equal((await push(base, { ip: "203.0.113.9" })).status, 202, "another address");
+  assert.equal((await push(base, { ip: "203.0.113.9", now })).status, 202, "another address");
   now += 60_000;
-  assert.equal((await push(base, { ip: "198.51.100.7" })).status, 202, "the next minute");
+  assert.equal((await push(base, { ip: "198.51.100.7", now })).status, 202, "the next minute");
 });
 
 test("without trustProxy the address is the socket's, never X-Forwarded-For (C3)", async (t) => {
@@ -176,6 +215,7 @@ test("without trustProxy the address is the socket's, never X-Forwarded-For (C3)
 test("the ingest logs only counts and reasons, never the token or the payload; GET /ingest is 405 (C3)", async (t) => {
   const lines: string[] = [];
   const { base } = await site(t, { log: (l: string) => lines.push(l) });
+  await push(base);
   await push(base, { body: '{"secret":"payload-marker"}' });
   await push(base, { token: "wrong-token-marker" });
   const log = lines.join("\n");

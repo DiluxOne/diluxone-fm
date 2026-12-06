@@ -194,7 +194,8 @@ export function startControlServer(o: ControlServerOptions) {
     block: controller.block(),
     visits: controller.visits(),
     // For the Inicio page: is a scene (the stream's browser) connected, and where the chat comes from.
-    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth() },
+    // The public site's feed (#331): its counters only, or null when it is off.
+    health: { sceneConnected: controller.sceneClients() > 0, chat: o.chatInfo || { source: "none", connected: false }, music: controller.musicHealth(), publicFeed: controller.publicFeed?.() ?? null },
     sceneState,
     ...(o.extraState?.() || {}),
   });

@@ -24,6 +24,7 @@ import type { Interaction, InteractionKind } from "./validation.ts";
 import { startWeather, type Weather } from "./weather.ts";
 import { startSceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
+import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
 import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
 import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus } from "./music-health.ts";
 import genres from "../scene/genres.js";
@@ -59,6 +60,9 @@ export type ControllerOptions = {
   // it the check is off; a test may inject its own reader.
   onAirDevice?: string;
   readOnAirLevel?: () => Promise<number | null>;
+  // The public site's feed (#331, controller/public-feed.ts): FM_SITE_INGEST_URL and FM_PUBLIC_FEED_TOKEN, or a fake
+  // fetch in tests. It runs on the controller's clock and only listens; without it the feed is off.
+  publicFeed?: PublicFeedOptions;
 };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -82,6 +86,8 @@ export type Controller = EventEmitter & {
   sceneClients(): number;
   // The kiosk's music for Inicio: playing or silent since when, and the last recovery.
   musicHealth(): MusicHealthStatus;
+  // The public feed's counters for Inicio (counts only), or null when the feed is off.
+  publicFeed(): ReturnType<PublicFeed["counters"]> | null;
   mode: Mode;
   // The visit line: who is on the beach now and who waits.
   visits(): ReturnType<RoundRunner["visits"]>;
@@ -112,6 +118,7 @@ const BRAIN_CHECK_MS = 15_000; // how often the schedule is looked at
 const VISITS_CHECK_MS = 2_000; // how often a waiting visit to Estelita may start
 const PRUNE_CHECK_MS = 3_600_000; // the records are pruned once per Argentina day, checked hourly
 const MINUTE_MS = 60_000; // the daily summary's time sample
+const FEED_STATE_MS = 60_000; // the public feed's state snapshot, day totals and spend
 
 // The round's line on stdout (journald on the VM): counts and kinds only. Never chat text, authors, names,
 // the screen line (it can carry a viewer's own words) or the bot's reply (YouTube API data rules).
@@ -154,6 +161,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const budget = options.storage ? new BudgetWatch(options.storage) : null;
   const engine = options.engine || (() => ENGINE_DEFAULTS);
   const clock = options.clock ?? REAL_CLOCK;
+  // The public feed only listens: each of its calls is wrapped inside it, and its sends are never awaited.
+  const feed: PublicFeed | null = options.publicFeed ? createPublicFeed({ clock, log, ...options.publicFeed }) : null;
 
   // Every Claude call (rounds and the composer) is kept for the costs, then the budget is checked.
   function recordCall(kind: "round" | "composer", c: { at: number; durationMs: number; usage?: Usage; ok: boolean; usageLimit: boolean }) {
@@ -167,6 +176,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
       costUsd: u?.costUsd ?? 0, ok: c.ok, usageLimit: c.usageLimit,
     });
     checkBudget();
+    feedSpend();
+  }
+  function feedSpend() {
+    if (!feed || !budget) return;
+    feed.spend({ ...budget.spent(Date.now()), dailyCapUsd: current.budget.dailyUsd, monthlyCapUsd: current.budget.monthlyUsd });
   }
   function checkBudget() {
     const r = budget!.check(current, Date.now());
@@ -188,7 +202,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     return { number, startedAt: at, endsAt: at + b.blockMinutes * MINUTE_MS, closesAt: at + (b.blockMinutes - b.closeMinutes) * MINUTE_MS, closed: false };
   }
   // The live count goes to the scene at most once a second (controller/block.ts).
-  const votes = new Throttle(clock, () => socket.broadcast(runner.vote(block)));
+  const votes = new Throttle(clock, () => {
+    const vote = runner.vote(block);
+    socket.broadcast(vote);
+    feed?.vote(vote);
+  });
 
   const musicHealth = createMusicHealth({
     now: () => clock.now(),
@@ -280,6 +298,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
         if (fresh !== runner) return;
         if (options.recordSecurityEvent) options.recordSecurityEvent(event);
         else log(JSON.stringify({ security: { at: new Date(event.at).toISOString(), reason: event.reason } })); // no author in the logs
+        feed?.security(event);
         events.emit("security", event);
       },
       // New blocks go by channel; only a message without one (none come from YouTube or the simulator) by name.
@@ -324,6 +343,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
           recordCall("round", { at: report.at, durationMs: report.brainMs, usage: report.usage, ok: !report.errors?.length, usageLimit: Boolean(report.usageLimit) });
         }
       }
+      feed?.pass(report);
       events.emit("report", report);
       if (options.usage) events.emit("usage", options.usage.today());
     });
@@ -340,6 +360,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     });
     fresh.on("status", (status: string) => {
       if (fresh === runner && status === "autopilot") options.usage?.autopilotEntered(Date.now());
+      if (fresh === runner) feed?.brain(brain, status);
     });
     return fresh;
   }
@@ -427,6 +448,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (composition.usageLimit) recordSecurityEvent({ type: "usage_limit", details: { kind: "composer", error: composition.error } });
     if (options.usage) events.emit("usage", options.usage.today());
     events.emit("composition", { ...composition, number: track.number, at: Date.now() });
+    feed?.block({ number: block.number, music, composedBy: composition.source === "claude" ? "claude" : composition.source === "repertoire" ? "repertoire" : "generator", track: track.number });
   }
 
   // Into the Listening room's records. A failure here never stops the track: it is logged by kind only.
@@ -504,6 +526,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     block = blockFrom(block.endsAt, block.number + 1);
     socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
     votes.poke();
+    feed?.block({ number: block.number, music: currentMusic(), composedBy: null, track: null });
     events.emit("block", blockInfo());
     scheduleBlock();
   }
@@ -518,6 +541,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       : startWeather((reading) => {
           // A forced weather from the dev center wins over the real readings.
           if (!weatherOverride) socket.broadcast(reading);
+          if (!weatherOverride) feed?.weather(reading);
         });
   // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
   let lastChatAt = 0;
@@ -532,6 +556,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const changed = JSON.stringify(next) !== JSON.stringify(brain);
     brain = next;
     runner.refreshStatus();
+    feed?.brain(brain, runner.status);
     if (changed) events.emit("brain", brain);
   }
   const brainTimer = setInterval(checkBrain, BRAIN_CHECK_MS);
@@ -611,7 +636,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
   }
 
+  // The public feed's minute: the state snapshot (a restarted site recovers by itself), the day's totals and the spend.
+  let feedTimer: unknown = null;
+  const feedTick = () => {
+    if (closed || !feed) return;
+    if (options.usage) feed.daily(options.usage.today());
+    feedSpend();
+    feed.state();
+    feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
+  };
   if (budget) checkBudget();
+  feedSpend();
+  if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -633,6 +669,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     brainStatus: () => ({ ...brain }),
     sceneClients: () => socket.clients(),
     musicHealth: () => musicHealth.status(),
+    publicFeed: () => feed?.counters() ?? null,
     visits: () => runner.visits(),
     addVisit(kind, name) {
       devOnly("addVisit");
@@ -677,6 +714,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       weatherOverride = next ? { ...(real?.sunrise && { sunrise: real.sunrise, sunset: real.sunset }), ...next, type: "weather", forced: true } : null;
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
+      if (reading) feed?.weather(reading);
     },
     setClock(next) {
       devOnly("setClock");
@@ -709,6 +747,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     close() {
       closed = true;
       clock.clearTimeout(musicTimer);
+      if (feedTimer) clock.clearTimeout(feedTimer);
+      feed?.close();
       if (onAirTimer) clock.clearTimeout(onAirTimer);
       clock.clearTimeout(timer);
       clock.clearTimeout(blockTimer);

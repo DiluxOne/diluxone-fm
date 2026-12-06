@@ -1,17 +1,32 @@
-// POST /ingest: the one way the radio pushes data to the public site (issue #330). Each push is one HTTPS POST with
-// `Authorization: Bearer <FM_PUBLIC_FEED_TOKEN>` and a JSON object; the site never connects to the radio.
+// POST /ingest: the one way the radio pushes data to the public site (issues #330, #331). Each push is one HTTPS POST
+// with `Authorization: Bearer <FM_PUBLIC_FEED_TOKEN>`, `X-FM-Timestamp` (ms) and `X-FM-Signature: sha256=<hex
+// HMAC-SHA256(token, timestamp + "." + body)>`, and a JSON body `{v: 1, messages: [...]}` of the radio's public feed
+// (controller/public-feed.ts); the site never connects to the radio.
 //   503  the site has no token, or one under 32 characters: every push is refused rather than any accepted
 //   429  this address failed auth 10 times this minute, or the minute's 60 pushes are spent (with Retry-After)
-//   401  no token or a wrong one (compared in constant time over SHA-256 digests, so no length leaks)
+//   401  no token or a wrong one (compared in constant time over SHA-256 digests, so no length leaks), a timestamp
+//        more than 5 minutes away, or a bad signature (compared with timingSafeEqual)
 //   415  not application/json
 //   413  a body over 64 KiB, by its Content-Length or counted while it streams (the socket is cut; never buffered whole)
-//   400  not a JSON object
-//   202  accepted: kept in memory as the latest snapshot (what the site shows from it is another feature)
+//   400  not a JSON object, or not one message passes public-feed.schema.json (each message is checked alone; the
+//        ones that fail are dropped and counted)
+//   409  every message's seq was already seen (a replay)
+//   202  accepted: each new, valid message goes to onMessage (the shown state and the browsers)
 // The log gets only counts and reasons, never the token, the payload or an address.
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import fs from "node:fs";
+import { compile } from "./schema-check.mjs";
 
 export const MIN_TOKEN_LENGTH = 32;
-export const DEFAULT_LIMITS = Object.freeze({ maxBytes: 64 * 1024, perMinute: 60, failedAuthPerMinute: 10, windowMs: 60_000, maxAddresses: 10_000 });
+export const DEFAULT_LIMITS = Object.freeze({ maxBytes: 64 * 1024, perMinute: 60, failedAuthPerMinute: 10, windowMs: 60_000, maxAddresses: 10_000, skewMs: 5 * 60_000 });
+export const FEED_SCHEMA = JSON.parse(fs.readFileSync(new URL("./public-feed.schema.json", import.meta.url), "utf8"));
+const check = compile(FEED_SCHEMA);
+const MAX_MESSAGES = FEED_SCHEMA.properties.messages.maxItems;
+
+// The signature the radio sends: HMAC-SHA256 over the timestamp, a dot and the exact body.
+export function signature(token, timestamp, body) {
+  return "sha256=" + createHmac("sha256", token).update(`${timestamp}.${body}`).digest("hex");
+}
 
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
@@ -52,7 +67,8 @@ function clientAddress(req, trustProxy) {
   return /^\d+\.\d+\.\d+\.\d+:\d+$/.test(last) ? last.replace(/:\d+$/, "") : last;
 }
 
-export function createIngest({ token = "", now = Date.now, limits = {}, trustProxy = false, log = (line) => console.log(line), send }) {
+// lastSeq(): the highest seq already taken (kept across restarts by the state); onMessage(m): each new, valid message.
+export function createIngest({ token = "", now = Date.now, limits = {}, trustProxy = false, log = (line) => console.log(line), send, lastSeq = () => 0, onMessage = () => {} }) {
   const L = { ...DEFAULT_LIMITS, ...limits };
   const configured = typeof token === "string" && token.length >= MIN_TOKEN_LENGTH;
   const expected = configured ? digest(token) : null;
@@ -65,6 +81,15 @@ export function createIngest({ token = "", now = Date.now, limits = {}, trustPro
     const total = Object.values(counts).reduce((a, b) => a + b, 0);
     log(`ingest: ${status} ${reason} (${counts[reason]} of ${total} pushes)`);
     send(req, res, status, status === 202 ? { ok: true } : { error: reason }, extra);
+  };
+
+  // The timestamp within ±skewMs of the site's clock, and the signature over it and the exact body.
+  const signed = (req, raw) => {
+    const ts = String(req.headers["x-fm-timestamp"] || "");
+    if (!/^\d{1,15}$/.test(ts) || Math.abs(now() - Number(ts)) > L.skewMs) return false;
+    const got = Buffer.from(String(req.headers["x-fm-signature"] || ""));
+    const want = Buffer.from(signature(token, ts, raw));
+    return got.length === want.length && timingSafeEqual(got, want);
   };
 
   const authorized = (req) => {
@@ -109,8 +134,22 @@ export function createIngest({ token = "", now = Date.now, limits = {}, trustPro
       } catch {
         data = undefined;
       }
-      if (data === null || typeof data !== "object") return outcome(req, res, 400, "bad json");
-      latest = { at: new Date(now()).toISOString(), data };
+      const raw = Buffer.concat(chunks).toString("utf8");
+      if (!signed(req, raw)) {
+        window.addKey(address, L.maxAddresses);
+        return outcome(req, res, 401, "bad signature");
+      }
+      if (data === null || typeof data !== "object" || Array.isArray(data)) return outcome(req, res, 400, "bad json");
+      const list = data.v === 1 && Array.isArray(data.messages) && data.messages.length <= MAX_MESSAGES && Object.keys(data).length === 2 ? data.messages : null;
+      if (!list || !list.length) return outcome(req, res, 400, "not a feed body");
+      const valid = list.filter((m) => check(m, "#/$defs/message"));
+      if (valid.length < list.length) counts.invalid = (counts.invalid || 0) + list.length - valid.length;
+      if (!valid.length) return outcome(req, res, 400, "invalid");
+      // A seq at or below the last taken is a replay: the radio's seq only grows, across its restarts too.
+      const fresh = valid.sort((a, b) => a.seq - b.seq).filter((m) => m.seq > lastSeq());
+      if (!fresh.length) return outcome(req, res, 409, "replayed");
+      latest = { at: new Date(now()).toISOString(), messages: fresh.length };
+      for (const m of fresh) onMessage(m);
       return outcome(req, res, 202, "accepted");
     });
     req.on("error", () => {
