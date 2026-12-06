@@ -18,8 +18,10 @@ export type AdminIdentity = { actor: string; ip: string; local: boolean };
 export type AdminGuard = {
   maxBody: number;
   now: () => number; // the guard's clock, for every admin record
-  // Sets the security headers; returns who is asking, or null after answering the request itself.
-  check(req: http.IncomingMessage, res: http.ServerResponse): Promise<AdminIdentity | null>;
+  // Sets the security headers; returns who is asking, or null after answering the request itself. `sceneFile` is
+  // set by the control server only for a GET or HEAD of an exact SCENE_FILES key: the Listening room's engine and
+  // samples, counted in their own per-actor budget (sceneFilesPerMinute), never in the general one (#389).
+  check(req: http.IncomingMessage, res: http.ServerResponse, opts?: { sceneFile?: boolean }): Promise<AdminIdentity | null>;
   audit(who: AdminIdentity, action: string, o?: { target?: string; details?: Record<string, unknown> }): void;
 };
 // Where the production guard learns who is asking: Cloudflare Access (the VM's default) or Tailscale.
@@ -32,7 +34,7 @@ export type AdminGuardOptions = {
   localUntil?: number; // the emergency door is open until then (localDoorUntil of FM_ALLOW_LOCAL_UNTIL)
   publicOrigin?: string; // FM_PUBLIC_ORIGIN, e.g. https://fm.example.com
   frameOrigins?: string[]; // where the scene's iframe comes from
-  rateLimit?: { perMinute: number; changesPerMinute: number };
+  rateLimit?: { perMinute: number; changesPerMinute: number; sceneFilesPerMinute?: number };
   maxBodyBytes?: number;
   now?: () => number;
 };
@@ -44,6 +46,7 @@ const TS_LOGIN = "tailscale-user-login"; // set by `tailscale serve` in HTTPS mo
 const FAILURE_LOG_MS = 60_000; // at most one auth_failure event per address per minute
 const LOCAL_LOG_MS = 3_600_000; // the emergency door is audited at most once an hour
 const WINDOW_MS = 60_000;
+const SCENE_FILES_PER_MINUTE = 2000; // about six full loads of the Listening room's engine and its 311 samples
 export const LOCAL_DOOR_MAX_MS = 4 * 3_600_000; // the emergency door opens for 4 hours at most
 
 // FM_ALLOW_LOCAL_UNTIL (an ISO time) as the emergency door's closing time in ms: only a time in the future and at
@@ -76,10 +79,12 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
   const now = o.now || Date.now;
   const maxBody = o.maxBodyBytes ?? MAX_BODY;
   const limits = o.rateLimit ?? { perMinute: 600, changesPerMinute: 60 };
+  const sceneFilesPerMinute = limits.sceneFilesPerMinute ?? SCENE_FILES_PER_MINUTE;
   const lastFailure = new Map<string, number>();
   const seenToday = new Map<string, string>(); // actor → the Argentina day of their last login event
   let lastLocal = -Infinity;
   const windows = new Map<string, { start: number; all: number; changes: number }>();
+  const sceneWindows = new Map<string, { start: number; count: number }>(); // the scene files' own budget
   const production = o.mode === "production";
   const tailscale = o.identity?.kind === "tailscale" ? new Set(o.identity.allowedLogins.map((l) => l.trim().toLowerCase())) : null;
 
@@ -196,8 +201,13 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     return refuse(res, 403, "forbidden");
   }
 
-  function limited(who: AdminIdentity, change: boolean): boolean {
+  function limited(who: AdminIdentity, change: boolean, sceneFile: boolean): boolean {
     const key = who.actor === "local" || who.actor === "dev-local" ? `${who.actor}|${who.ip}` : who.actor;
+    if (sceneFile) {
+      let s = sceneWindows.get(key);
+      if (!s || now() - s.start >= WINDOW_MS) sceneWindows.set(key, (s = { start: now(), count: 0 }));
+      return ++s.count > sceneFilesPerMinute;
+    }
     let w = windows.get(key);
     if (!w || now() - w.start >= WINDOW_MS) windows.set(key, (w = { start: now(), all: 0, changes: 0 }));
     w.all++;
@@ -220,7 +230,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
     maxBody,
     now,
     audit,
-    async check(req, res) {
+    async check(req, res, opts = {}) {
       headers(res);
       if (!production && !ownHost(req)) {
         const host = String(req.headers.host || "").slice(0, 100);
@@ -233,7 +243,7 @@ export function createAdminGuard(o: AdminGuardOptions): AdminGuard {
       const change = CHANGES.has(req.method || "");
       const who = await identify(req, res);
       if (!who) return null;
-      if (limited(who, change)) return refuse(res, 429, "too many requests", { "retry-after": "60" });
+      if (limited(who, change, opts.sceneFile === true && !change)) return refuse(res, 429, "too many requests", { "retry-after": "60" });
       if (Number(req.headers["content-length"] || 0) > maxBody) return refuse(res, 413, "request too large");
       if (change) {
         const problem = csrfProblem(req);

@@ -377,6 +377,27 @@ test("C5: production: the Listening room's routes and the scene files it plays w
   }
 });
 
+test("C1 #389: three loads of the Listening room and every scene file three times in one minute: no 429, every one 200", async () => {
+  const p = await production({ rate: 600 });
+  try {
+    for (let i = 0; i < 3; i++) assert.equal((await p.request("GET", "/", p.jwt)).status, 200);
+    const keys = [...SCENE_FILES.keys()];
+    assert.ok(keys.length * 3 > 600, "more scene-file requests than the general budget");
+    for (let i = 0; i < 3; i++) {
+      for (const key of keys) {
+        const r = await p.request("GET", key, p.jwt);
+        assert.equal(r.status, 200, `${key} on load ${i + 1}`);
+      }
+    }
+    // The scene files are cached by the browser, privately.
+    assert.equal((await p.request("GET", "/scene/music.js", p.jwt)).headers["cache-control"], "private, max-age=3600");
+    // And they were never added to the general budget: the page and the API still answer.
+    assert.equal((await p.request("GET", "/api/usage", p.jwt)).status, 200);
+  } finally {
+    p.close();
+  }
+});
+
 test("C3 #392: production: the monitor frame and its status refuse without a valid Access JWT, like any control-center route, and no image bytes leak", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

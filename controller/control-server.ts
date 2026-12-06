@@ -230,7 +230,9 @@ export function startControlServer(o: ControlServerOptions) {
   }
 
   const server = http.createServer(async (req, res) => {
-    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
+    // The Listening room's scene files (an exact key of the map, GET or HEAD only) have their own budget (#389).
+    const sceneFile = (req.method === "GET" || req.method === "HEAD") && SCENE_FILES.has(new URL(req.url || "/", "http://x").pathname);
+    const who: AdminIdentity | null = o.guard ? await o.guard.check(req, res, { sceneFile }) : { actor: "dev-local", ip: req.socket.remoteAddress || "", local: true };
     if (!who) return;
     const maxBody = o.guard?.maxBody;
     const body = () => readBody(req, maxBody);
@@ -246,7 +248,8 @@ export function startControlServer(o: ControlServerOptions) {
 
     const file = req.method === "GET" ? staticFile(url.pathname) : null;
     if (file) {
-      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": "no-cache" });
+      // The scene files are read-only and versioned with the deploy: a reload may take them from the browser's cache.
+      res.writeHead(200, { "content-type": TYPES[path.extname(file)], "cache-control": SCENE_FILES.has(url.pathname) ? "private, max-age=3600" : "no-cache" });
       res.end(fs.readFileSync(file));
       return;
     }
