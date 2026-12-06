@@ -212,4 +212,18 @@ export class BudgetWatch {
     }
     return { stopUntil, tight, events };
   }
+
+  // What the API calls cost today and this month (Argentina time), the same sums the budget checks: for the public
+  // feed's spend against the caps (controller/public-feed.ts).
+  spent(now: number): { todayUsd: number; monthUsd: number } {
+    const today = argentinaDate(now);
+    const sum = (startMs: number) =>
+      round4(
+        this.#storage
+          .calls({ startMs, endMs: now + 1 })
+          .filter((c) => c.billing === "api")
+          .reduce((n, c) => n + callCost(c), 0),
+      );
+    return { todayUsd: sum(dayStart(today)), monthUsd: sum(monthStart(today.slice(0, 7))) };
+  }
 }

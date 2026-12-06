@@ -20,6 +20,7 @@ import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
+import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
@@ -105,7 +106,16 @@ if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
 // The music watchdog's last resort writes FM_DATA_DIR/browser-restart; fm-browser-restart.path restarts the browser.
 // FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart"), onAirDevice: env.FM_ONAIR_DEVICE || undefined });
+// The public site's feed (#331): on only with FM_SITE_INGEST_URL (https) and FM_PUBLIC_FEED_TOKEN; a bad value stops the start.
+let publicFeed;
+try {
+  publicFeed = publicFeedConfig(env, "production") ?? undefined;
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, browserRestartFile: path.join(dataDir, "browser-restart"), onAirDevice: env.FM_ONAIR_DEVICE || undefined });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except

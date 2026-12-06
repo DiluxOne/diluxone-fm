@@ -23,8 +23,8 @@
     "bpm": { "type": "integer", "minimum": 40, "maximum": 200 },
     "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"] },
     "field": { "enum": ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"] },
-    "value": { "type": "string", "pattern": "^[a-z0-9_]{1,20}(/[a-z]{1,20})?$" },
-    "label": { "type": "string", "pattern": "^[a-záéíóúñü0-9 .]{1,32}$" },
+    "value": { "type": "string", "pattern": "^[a-z0-9_.]{1,20}(/[a-z]{1,20})?$" },
+    "label": { "type": "string", "pattern": "^[a-záéíóúñü0-9 .%]{1,32}$" },
     "kinds": {
       "type": "object",
       "additionalProperties": false,
