@@ -253,6 +253,7 @@
 
   // Straight toward the target at no more than `rate` per second (a snap: quick, but never a pop).
   function follow(s, target, dt, rate) {
+    if (!(dt > 0)) return s.x; // a zero-length frame moves nothing (and never divides by zero)
     const step = clamp(target - s.x, -rate * dt, rate * dt);
     s.v = step / dt;
     s.x += step;

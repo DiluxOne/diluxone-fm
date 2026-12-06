@@ -102,3 +102,23 @@ test("C2: no routine keeps her muzzle down at the water, a sniff asked at the wa
     assert.ok(r.longest <= HOLD_MAX_MS, `sniff at the water, seed ${seed}: muzzle down at the water for ${r.longest.toFixed(0)} ms`);
   }
 });
+
+test("a zero-length frame mid-snap leaves her pose finite (the snap's follow never divides by zero)", () => {
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(5) });
+  const ctx = fakeContext();
+  const env = { estelita: "chasing_foam", waves: 0.5, bpm: 90, light: 1, period: "day" };
+  let quickFrames = 0;
+  for (let i = 0; i < 40 * FPS; i++) {
+    const t = i * FRAME;
+    dog.update(1 / FPS, t, env);
+    dog.update(0, t, env); // a repeated timestamp: dt = 0
+    dog.draw(ctx, t, env);
+    const s = dog.sample();
+    if (s.snap > 0) quickFrames++;
+    for (const [key, value] of Object.entries(s)) {
+      if (typeof value === "number") assert.ok(Number.isFinite(value), `${key} is ${value} at ${t.toFixed(0)} ms`);
+    }
+  }
+  assert.ok(quickFrames > 0, "she snapped at least once, so the quick follow ran");
+});
