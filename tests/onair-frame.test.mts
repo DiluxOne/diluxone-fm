@@ -94,3 +94,53 @@ test("C1: without FM_ONAIR_FRAME (development) the status says unconfigured and 
   assert.deepEqual(JSON.parse(status.body.toString("utf8")), { state: "unconfigured", ageMs: null, at: null });
   assert.equal((await s.get("/api/monitor/frame")).status, 404);
 });
+
+test("C2: a frame whose mtime is 30 s old, or a missing one, is no-signal and the frame route refuses it", async (t) => {
+  const file = frameFile(t);
+  fs.writeFileSync(file, JPEG);
+  const old = (Date.now() - 31_000) / 1000;
+  fs.utimesSync(file, old, old);
+  const s = await server(t, file);
+  const status = await s.get("/api/monitor/frame-status");
+  assert.equal(status.status, 200);
+  const body = JSON.parse(status.body.toString("utf8"));
+  assert.equal(body.state, "no-signal");
+  assert.ok(body.ageMs >= 30_000, `ageMs ${body.ageMs}`);
+  const frame = await s.get("/api/monitor/frame");
+  assert.equal(frame.status, 404);
+  assert.equal(frame.body.length, 0, "the old frame is never served as live");
+
+  fs.rmSync(file);
+  const gone = await s.get("/api/monitor/frame-status");
+  assert.deepEqual(JSON.parse(gone.body.toString("utf8")), { state: "no-signal", ageMs: null, at: null });
+  assert.equal((await s.get("/api/monitor/frame")).status, 404);
+});
+
+test("C2: between 10 and 30 s the frame is stale, still served; past 30 s it is no-signal", async () => {
+  const { frameStatus, readFrame, FRAME_LIVE_MS, FRAME_NO_SIGNAL_MS, FRAME_MAX_BYTES } = await import("../controller/onair-frame.ts");
+  assert.equal(FRAME_LIVE_MS, 10_000);
+  assert.equal(FRAME_NO_SIGNAL_MS, 30_000);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-onair-"));
+  try {
+    const file = path.join(dir, "frame.jpg");
+    fs.writeFileSync(file, JPEG);
+    const at = Math.round(fs.statSync(file).mtimeMs);
+    assert.equal(frameStatus(file, at + 10_000).state, "live");
+    assert.equal(frameStatus(file, at + 10_001).state, "stale");
+    assert.equal(frameStatus(file, at + 30_000).state, "stale");
+    assert.equal(frameStatus(file, at + 30_001).state, "no-signal");
+    assert.equal(frameStatus(file, at - 5_000).ageMs, 0, "a clock behind the file is age 0");
+    assert.ok(readFrame(file, at + 20_000)?.equals(JPEG), "a stale frame is still served");
+    assert.equal(readFrame(file, at + 31_000), null);
+    // Not a file, an empty one or one over the cap: nothing served.
+    assert.equal(frameStatus(dir, at).state, "no-signal");
+    fs.writeFileSync(file, "");
+    assert.equal(readFrame(file), null);
+    fs.writeFileSync(file, Buffer.alloc(FRAME_MAX_BYTES + 1));
+    assert.equal(readFrame(file), null);
+    assert.deepEqual(frameStatus(undefined), { state: "unconfigured", ageMs: null, at: null });
+    assert.equal(readFrame(""), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
