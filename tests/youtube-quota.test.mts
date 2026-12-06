@@ -152,9 +152,10 @@ test("C2: a restart while the broadcast is live reuses the saved chat id and con
   assert.equal(second.status().state, "live");
   assert.equal(second.status().liveChatId, first.status().liveChatId);
   assert.equal(fake.stats().calls.broadcasts, 1, "no broadcast lookup on the restart");
-  // The count goes on from the cache: the new connection and its first page on top of the saved figure.
+  // The count goes on from the cache: the check of the cached chat id against the video's active one, the new
+  // connection and its first page on top of the saved figure.
   await settle(() => second.status().quota.used === fake.stats().quotaUsed);
-  assert.equal(second.status().quota.used, before + COSTS.stream + COSTS.streamResponse);
+  assert.equal(second.status().quota.used, before + COSTS.videos + COSTS.stream + COSTS.streamResponse);
   assert.equal(second.status().quota.used, fake.stats().quotaUsed);
 });
 
@@ -171,7 +172,7 @@ test("C2: a count saved on another Pacific day starts over; an ended chat drops 
   });
   chat.start(() => {});
   await settle(() => chat.status().state === "live");
-  assert.equal(chat.status().quota.used, COSTS.stream + COSTS.streamResponse);
+  assert.equal(chat.status().quota.used, COSTS.videos + COSTS.stream + COSTS.streamResponse);
   assert.equal(chat.status().quota.day, pacificDay(now));
 
   // The broadcast ends: the chat id is forgotten, the day's count is not.

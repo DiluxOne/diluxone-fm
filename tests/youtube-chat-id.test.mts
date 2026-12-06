@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { YouTubeChat } from "../controller/youtube.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 import { startFakeYouTube } from "./fake-youtube/server.mjs";
@@ -57,5 +60,65 @@ for (const transport of ["list", "stream"] as const) {
     fake.inject("@viewer", "más olas");
     await settle(() => got.length === 1);
     assert.deepEqual(got.map((m) => m.text), ["más olas"]);
+  });
+}
+
+function tempCache(t: { after: (fn: () => void) => void }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-yt-chat-id-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, "youtube-chat.json");
+}
+
+test("C2: a cached chat id that differs from the video's active one is replaced by the check at start", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+  fake.splitBroadcastChat();
+  const cacheFile = tempCache(t);
+  const stale = fake.stats().broadcastChatId;
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: stale, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date().toISOString() }));
+  const got: ChatMessage[] = [];
+  const lines: string[] = [];
+  const chat = chatFor(fake, { transport: "list", cacheFile, log: (l: string) => lines.push(l) });
+  t.after(async () => {
+    chat.stop();
+    await fake.close();
+  });
+  chat.start((m) => got.push(m));
+  await settle(() => chat.status().state === "live" && chat.status().liveChatId === fake.stats().liveChatId);
+  assert.equal(chat.status().liveChatId, fake.stats().liveChatId, "the active id replaces the cached one");
+  assert.equal(JSON.parse(fs.readFileSync(cacheFile, "utf8")).liveChatId, fake.stats().liveChatId, "the cache is replaced");
+  assert.equal(fake.stats().calls.broadcasts, 0, "one videos.list call, no broadcast lookup");
+  assert.equal(fake.stats().calls.videos, 1);
+  assert.ok(lines.includes("youtube: chat id replaced by the video's active one"));
+  await new Promise((r) => setTimeout(r, 60));
+  fake.inject("@viewer", "más olas");
+  await settle(() => got.length === 1);
+  assert.deepEqual(got.map((m) => m.text), ["más olas"], "polling continues on the active id");
+});
+
+for (const transport of ["list", "stream"] as const) {
+  test(`C2: the periodic check replaces a chat id the video no longer uses and reading goes on (${transport})`, async (t) => {
+    const fake = await startFakeYouTube({ pollingIntervalMillis: 20 });
+    const cacheFile = tempCache(t);
+    const got: ChatMessage[] = [];
+    const chat = chatFor(fake, { transport, cacheFile, chatCheckMs: 200 });
+    t.after(async () => {
+      chat.stop();
+      await fake.close();
+    });
+    chat.start((m) => got.push(m));
+    await until(() => chat.status().state === "live", 5000, "live");
+    const first = chat.status().liveChatId;
+    const active = fake.switchActiveChat();
+    assert.notEqual(active, first);
+    await settle(() => chat.status().liveChatId === active);
+    assert.equal(chat.status().liveChatId, active, "the check takes the video's active id");
+    assert.equal(JSON.parse(fs.readFileSync(cacheFile, "utf8")).liveChatId, active, "the cache is replaced");
+    await settle(() => chat.status().state === "live" && (transport === "list" || fake.stats().streams === 1));
+    await new Promise((r) => setTimeout(r, 100));
+    fake.inject("@viewer", "que duerma estelita");
+    await settle(() => got.length === 1);
+    assert.deepEqual(got.map((m) => m.text), ["que duerma estelita"]);
+    assert.ok(fake.stats().calls.videos >= 2, "the periodic check is a videos.list call");
+    assert.equal(fake.stats().calls.broadcasts, 1, "no broadcast lookup for it");
   });
 }
