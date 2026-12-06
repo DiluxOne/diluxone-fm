@@ -456,24 +456,20 @@
       // Walkers and runners passing by swerve; a visit or a friend's owner walks to their spot by her, as before.
       const swerves = e.kind === "person" && !e.visit && !e.friendSession && !e.detour;
       const pace = Math.max(e.vx || 0, e.want || 0) * FM.estelita.UNIT_M; // m/s
-      const ownDog = e.kind === "person" ? dogOf(e) : null;
-      const rope = ownDog ? FM.space.toGround(ownDog.x, ownDog.y) : null; // where their own dog on the leash is
       let keep = null; // the lane already taken, while whoever it goes round is not yet past
       let chosen = null;
       for (const o of bodies) {
         const g = FM.space.toGround(o.x, o.y);
         const ahead = (g.X - me.X) * e.dir;
         const side = g.Z - me.Z;
-        // The umbrella's pole and the piles can be passed close, and once beside them they hold nobody.
+        // The umbrella's pole and the piles can be passed close.
         const need = r + o.r + (o.static ? STATIC_GAP : 0.2);
         const headOn = o.walker && o.dir === -e.dir;
         const closing = Math.max(0.05, pace + (headOn ? (o.vx || 0) * FM.estelita.UNIT_M : 0));
         const reach = need + 2.2 + (swerves ? closing * SWERVE_S : 0);
         if (swerves && e.swerve && e.swerve.id === o.id && ahead > -need && ahead <= reach) keep = e.swerve;
-        // Two people with their dogs on the leash, head-on, each dog already past the other person: their ropes
-        // cross. Level with each other or past, walking on only opens the gap; held, both would stand pressed
-        // together, each leash pulling its owner into the other.
-        const crossed = headOn && rope && (rope.X - g.X) * e.dir > 0 && entities.some((q) => q.leashed && q.owner && q.owner.id === o.id);
+        // Only what is still ahead holds a walker: level with it or past, walking on only opens the gap. That
+        // covers the pole and the piles, two people whose dogs' leashes cross, and a body just behind (#391).
         if (ahead <= 0 || ahead > reach || Math.abs(side) >= need) continue;
         // Stepping up out of the swash (turned STEP_UP_RAD toward the camera) and held there a while, it walks
         // away from whatever stands seaward enough of it: that holds it no more (#368).
