@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diluxone.fm/schema/public-feed.schema.json",
+  "title": "DiluxOne FM public feed (v1)",
+  "description": "The allow-list of what the radio pushes to its public site (controller/public-feed.ts, site/ingest.mjs). Every object is closed (additionalProperties false) and every string is an enum or a catalog pattern: there is no free-text field, so chat text, authors, channel ids, the bot's reply, what Claude received and security excerpts cannot pass. site/public-feed.schema.json is a copy, kept equal by tests/public-feed.test.mts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["v", "messages"],
+  "properties": {
+    "v": { "const": 1 },
+    "messages": { "type": "array", "minItems": 1, "maxItems": 51, "items": { "$ref": "#/$defs/message" } }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+    "usd": { "type": "number", "minimum": 0, "maximum": 1000000 },
+    "ms": { "type": "number", "minimum": 0, "maximum": 3600000 },
+    "at": { "type": "integer", "minimum": 0, "maximum": 99999999999999 },
+    "seq": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "genre": { "enum": ["lofi", "bossa", "cumbia", "reggae", "electronic", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba"] },
+    "style": { "enum": ["clasica", "villera", "pop", "santafesina", "peruana", "colombiana", null] },
+    "vibe": { "enum": ["chill", "upbeat", "night"] },
+    "bpm": { "type": "integer", "minimum": 40, "maximum": 200 },
+    "estelita": { "enum": ["sitting", "watching_sea", "trotting", "chasing_foam", "sleeping", "playing_with_friend"] },
+    "field": { "enum": ["music.genre", "music.vibe", "music.bpm", "scene.waves", "scene.estelita"] },
+    "value": { "type": "string", "pattern": "^[a-z0-9_]{1,20}(/[a-z]{1,20})?$" },
+    "label": { "type": "string", "pattern": "^[a-záéíóúñü0-9 .]{1,32}$" },
+    "kinds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["link", "injection", "impersonation", "abuse"],
+      "properties": {
+        "link": { "$ref": "#/$defs/count" },
+        "injection": { "$ref": "#/$defs/count" },
+        "impersonation": { "$ref": "#/$defs/count" },
+        "abuse": { "$ref": "#/$defs/count" }
+      }
+    },
+    "tokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output"],
+      "properties": { "input": { "$ref": "#/$defs/count" }, "output": { "$ref": "#/$defs/count" } }
+    },
+    "counts": {
+      "type": "object",
+      "maxProperties": 40,
+      "propertyNames": { "pattern": "^[a-z0-9_]{1,20}(/[a-z]{1,20})?$" },
+      "additionalProperties": { "$ref": "#/$defs/count" }
+    },
+    "voteField": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "onAir", "values"],
+      "properties": {
+        "field": { "$ref": "#/$defs/field" },
+        "onAir": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "label"],
+          "properties": { "value": { "$ref": "#/$defs/value" }, "label": { "$ref": "#/$defs/label" } }
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label", "count"],
+            "properties": { "value": { "$ref": "#/$defs/value" }, "label": { "$ref": "#/$defs/label" }, "count": { "$ref": "#/$defs/count" } }
+          }
+        }
+      }
+    },
+    "vote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": { "fields": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/voteField" } } }
+    },
+    "pass": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pass", "skipped", "messages", "accepted", "dropped", "greetings", "byCode", "toClaude", "called", "capped", "fallback", "changes", "decision", "brainMs", "tokens", "costUsd"],
+      "properties": {
+        "pass": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] },
+        "skipped": { "enum": ["no-requests", "hourly-cap", "brain-off", "running", null] },
+        "messages": { "$ref": "#/$defs/count" },
+        "accepted": { "$ref": "#/$defs/count" },
+        "dropped": { "$ref": "#/$defs/count" },
+        "greetings": { "$ref": "#/$defs/count" },
+        "byCode": { "$ref": "#/$defs/count" },
+        "toClaude": { "$ref": "#/$defs/count" },
+        "called": { "type": "boolean" },
+        "capped": { "type": "boolean" },
+        "fallback": { "type": "boolean" },
+        "changes": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "value", "label", "votes"],
+            "properties": { "field": { "$ref": "#/$defs/field" }, "value": { "$ref": "#/$defs/value" }, "label": { "$ref": "#/$defs/label" }, "votes": { "$ref": "#/$defs/count" } }
+          }
+        },
+        "decision": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["waves", "estelita", "genre", "style", "vibe", "bpm"],
+              "properties": {
+                "waves": { "type": "number", "minimum": 0, "maximum": 1 },
+                "estelita": { "$ref": "#/$defs/estelita" },
+                "genre": { "$ref": "#/$defs/genre" },
+                "style": { "$ref": "#/$defs/style" },
+                "vibe": { "$ref": "#/$defs/vibe" },
+                "bpm": { "$ref": "#/$defs/bpm" }
+              }
+            }
+          ]
+        },
+        "brainMs": { "$ref": "#/$defs/ms" },
+        "tokens": { "$ref": "#/$defs/tokens" },
+        "costUsd": { "$ref": "#/$defs/usd" }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "genre", "style", "vibe", "bpm", "composedBy", "track"],
+      "properties": {
+        "number": { "$ref": "#/$defs/count" },
+        "genre": { "$ref": "#/$defs/genre" },
+        "style": { "$ref": "#/$defs/style" },
+        "vibe": { "$ref": "#/$defs/vibe" },
+        "bpm": { "$ref": "#/$defs/bpm" },
+        "composedBy": { "enum": ["claude", "generator", "repertoire", null] },
+        "track": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] }
+      }
+    },
+    "blocked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kinds"],
+      "properties": { "kinds": { "$ref": "#/$defs/kinds" } }
+    },
+    "spend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["todayUsd", "monthUsd", "dailyCapUsd", "monthlyCapUsd"],
+      "properties": {
+        "todayUsd": { "$ref": "#/$defs/usd" },
+        "monthUsd": { "$ref": "#/$defs/usd" },
+        "dailyCapUsd": { "$ref": "#/$defs/usd" },
+        "monthlyCapUsd": { "$ref": "#/$defs/usd" }
+      }
+    },
+    "brain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "enum": ["on", "off", "autopilot"] },
+        "reason": { "enum": ["schedule", "manual", "budget", "failure", null] }
+      }
+    },
+    "weather": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["temperature", "description", "precipitation", "timeOfDay"],
+      "properties": {
+        "temperature": { "type": "number", "minimum": -40, "maximum": 60 },
+        "description": { "enum": ["despejado", "mayormente despejado", "parcialmente nublado", "nublado", "niebla", "llovizna", "lluvia", "nieve", "chaparrones", "tormenta"] },
+        "precipitation": { "type": "number", "minimum": 0, "maximum": 500 },
+        "timeOfDay": { "enum": ["dawn", "day", "dusk", "night"] }
+      }
+    },
+    "daily": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["date", "passes", "genres", "vibes", "genreMinutes", "blocked", "tokens", "costUsd"],
+      "properties": {
+        "date": { "$ref": "#/$defs/date" },
+        "passes": { "$ref": "#/$defs/count" },
+        "genres": { "$ref": "#/$defs/counts" },
+        "vibes": { "$ref": "#/$defs/counts" },
+        "genreMinutes": { "$ref": "#/$defs/counts" },
+        "blocked": { "$ref": "#/$defs/kinds" },
+        "tokens": { "$ref": "#/$defs/tokens" },
+        "costUsd": { "$ref": "#/$defs/usd" }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vote", "passes", "block", "blocked24h", "spend", "brain", "weather", "daily"],
+      "properties": {
+        "vote": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/vote" }] },
+        "passes": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at", "pass"],
+            "properties": { "at": { "$ref": "#/$defs/at" }, "pass": { "$ref": "#/$defs/pass" } }
+          }
+        },
+        "block": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/block" }] },
+        "blocked24h": { "$ref": "#/$defs/kinds" },
+        "spend": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/spend" }] },
+        "brain": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/brain" }] },
+        "weather": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/weather" }] },
+        "daily": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/daily" }] }
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["v", "type", "at", "seq", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "const": 1 },
+        "type": { "enum": ["vote", "pass", "block", "blocked", "spend", "brain", "weather", "daily", "state"] },
+        "at": { "$ref": "#/$defs/at" },
+        "seq": { "$ref": "#/$defs/seq" },
+        "data": { "type": "object" }
+      },
+      "oneOf": [
+        { "properties": { "type": { "const": "vote" }, "data": { "$ref": "#/$defs/vote" } } },
+        { "properties": { "type": { "const": "pass" }, "data": { "$ref": "#/$defs/pass" } } },
+        { "properties": { "type": { "const": "block" }, "data": { "$ref": "#/$defs/block" } } },
+        { "properties": { "type": { "const": "blocked" }, "data": { "$ref": "#/$defs/blocked" } } },
+        { "properties": { "type": { "const": "spend" }, "data": { "$ref": "#/$defs/spend" } } },
+        { "properties": { "type": { "const": "brain" }, "data": { "$ref": "#/$defs/brain" } } },
+        { "properties": { "type": { "const": "weather" }, "data": { "$ref": "#/$defs/weather" } } },
+        { "properties": { "type": { "const": "daily" }, "data": { "$ref": "#/$defs/daily" } } },
+        { "properties": { "type": { "const": "state" }, "data": { "$ref": "#/$defs/state" } } }
+      ]
+    }
+  }
+}
