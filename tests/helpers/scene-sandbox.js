@@ -46,8 +46,11 @@ function fakeContext(calls = {}) {
 const FAST_GLOBALS = ["Math", "Object", "Array", "Number", "Boolean"];
 
 // options.beach: load the real scene/beach.js (umbrella, dune, the real shoreline) in place of the minimal stub.
+// options.random: a random function (e.g. seeded(n)) the scene's Math.random uses, so a run repeats exactly; the
+// sandbox then gets its own Math (the real one as its prototype), and the test's Math is left untouched.
 function load(files, options = {}) {
-  const sandbox = { Math, console, setTimeout: () => 0 };
+  const math = typeof options.random === "function" ? Object.create(Math, { random: { value: options.random } }) : Math;
+  const sandbox = { Math: math, console, setTimeout: () => 0 };
   sandbox.self = sandbox;
   vm.createContext(sandbox);
   // A bare global in a vm context (Math.max, Object.keys…) is looked up through the sandbox's interceptor, about a

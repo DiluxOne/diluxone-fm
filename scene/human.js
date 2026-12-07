@@ -246,6 +246,9 @@
     return at("carried", 0, true);
   }
 
+  // Seated activities on the beach chair, picked at random every so often; read at pick time.
+  const SEATED = ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"];
+
   function create(look) {
     const L = look;
     const H = L.H;
@@ -677,9 +680,7 @@
 
     // ---- arms, hands and what they hold -----------------------------------------------------------------
 
-    // Seated activities on the beach chair, picked at random every so often.
-    const SEATED = ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"];
-
+    // Seated activities on the beach chair (SEATED, at module scope), picked at random every so often.
     function pickActivity(o) {
       const r = Math.random();
       if (o.dogNear && r < 0.25) return "wave";
@@ -1124,5 +1125,5 @@
     };
   }
 
-  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, chairPose, CHAIR_MS };
+  FM.human = { create, randomLook, lookFrom, LOOK, foot, reach, project, drawBall, K, greeting, gestureAt, GESTURE_MAX_S, chairPose, CHAIR_MS, SEATED };
 })(typeof self !== "undefined" ? self : this);
