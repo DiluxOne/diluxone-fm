@@ -196,6 +196,13 @@ test("the chair run is deterministic with a seed: 50 runs see the same activitie
   for (let k = 0; k < 50; k++) assert.deepEqual(chairRun(seededChair()), first, `run ${k}`);
 });
 
+test("an activity missing from the chair list fails the chair check by its name", () => {
+  const FM = seededChair();
+  assert.ok(Array.isArray(FM.human.SEATED), "FM.human.SEATED");
+  FM.human.SEATED.splice(FM.human.SEATED.indexOf("armrest"), 1);
+  assert.throws(() => checkChair(chairRun(FM)), { name: "AssertionError", message: "never armrest" });
+});
+
 test("a look from the chat is drawn as said; skin tone is never touched", () => {
   const FM = load(["estelita.js", "human.js"]);
   const { seeded, fakeContext } = require("./helpers/scene-sandbox.js");
