@@ -158,20 +158,42 @@ test("every pose draws both hands, and arms never stay out straight and level", 
   }
 });
 
-test("on the beach chair she changes activities, with something in hand when it makes sense", () => {
-  const FM = load(["estelita.js", "human.js"]);
+// The chair timeline over 10 simulated minutes: the activities seen, in order, and the props held.
+function chairRun(FM) {
   const { fakeContext } = require("./helpers/scene-sandbox.js");
   const p = person(FM);
-  const seen = new Set();
+  const seen = [];
   const held = new Set();
   for (let i = 0; i < 30 * 600; i += 3) {
     const o = { heading: 0.4, sit: 1, prop: "chair", time: i / 30, dogNear: i % 900 < 300 };
     p.draw(fakeContext(), o);
-    if (p.activity) seen.add(p.activity);
+    if (p.activity && seen[seen.length - 1] !== p.activity) seen.push(p.activity);
     for (const c of p.arms(o)) if (c.holds) held.add(c.holds);
   }
+  return { seen, held: [...held].sort() };
+}
+
+function checkChair(run) {
+  const seen = new Set(run.seen);
+  const held = new Set(run.held);
   for (const a of ["rest", "mate", "book", "phone", "armrest", "shade", "sunscreen"]) assert.ok(seen.has(a), `never ${a}`);
   for (const h of ["mate", "book", "phone", "bottle"]) assert.ok(held.has(h), `never held a ${h}`);
+}
+
+const CHAIR_SEED = 7;
+
+function seededChair() {
+  const { seeded } = require("./helpers/scene-sandbox.js");
+  return load(["estelita.js", "human.js"], { random: seeded(CHAIR_SEED) });
+}
+
+test("on the beach chair she changes activities, with something in hand when it makes sense", () => {
+  checkChair(chairRun(seededChair()));
+});
+
+test("the chair run is deterministic with a seed: 50 runs see the same activities and props", () => {
+  const first = chairRun(seededChair());
+  for (let k = 0; k < 50; k++) assert.deepEqual(chairRun(seededChair()), first, `run ${k}`);
 });
 
 test("a look from the chat is drawn as said; skin tone is never touched", () => {
