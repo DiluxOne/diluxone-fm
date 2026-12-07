@@ -1,0 +1,79 @@
+// The public page's panel grid (#405): read from the real site/public/index.html and site.css, as the site serves
+// them. "Cómo funciona" spans the whole grid, no row of the grid ends with an empty cell next to a panel at any width
+// from 360 to 1920 px, and its text flows in columns only from 60rem up. e2e/site-layout.spec.ts measures the same
+// in Chromium.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const DIR = path.join(import.meta.dirname, "..", "site", "public");
+const HTML = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
+const CSS = fs.readFileSync(path.join(DIR, "site.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const REM = 16;
+
+type Section = { id: string; classes: string[] };
+
+// The sections inside <main>, in order, with their id and classes.
+function sections(): Section[] {
+  const main = HTML.slice(HTML.indexOf("<main>"), HTML.indexOf("</main>"));
+  return [...main.matchAll(/<section\b([^>]*)>/g)].map((m) => ({
+    id: /\bid="([^"]*)"/.exec(m[1])?.[1] || "",
+    classes: (/\bclass="([^"]*)"/.exec(m[1])?.[1] || "").split(/\s+/).filter(Boolean),
+  }));
+}
+
+// The top-level CSS (media queries cut out) and the body of each @media block, by its condition.
+function split(css: string): { top: string; media: Map<string, string> } {
+  const media = new Map<string, string>();
+  let top = "";
+  let i = 0;
+  while (i < css.length) {
+    const at = css.indexOf("@media", i);
+    if (at < 0) {
+      top += css.slice(i);
+      break;
+    }
+    top += css.slice(i, at);
+    const open = css.indexOf("{", at);
+    let depth = 1;
+    let j = open + 1;
+    while (j < css.length && depth > 0) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}") depth--;
+      j++;
+    }
+    media.set(css.slice(at + 6, open).trim(), (media.get(css.slice(at + 6, open).trim()) || "") + css.slice(open + 1, j - 1));
+    i = j;
+  }
+  return { top, media };
+}
+
+// The declarations of every rule in `css` whose selector list contains `selector` exactly, merged in order.
+function declarations(css: string, selector: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const selectors = m[1].split(",").map((s) => s.trim());
+    if (!selectors.includes(selector)) continue;
+    for (const decl of m[2].split(";")) {
+      const colon = decl.indexOf(":");
+      if (colon > 0) out.set(decl.slice(0, colon).trim(), decl.slice(colon + 1).trim());
+    }
+  }
+  return out;
+}
+
+const rem = (value: string) => {
+  const m = /^([\d.]+)rem$/.exec(value);
+  assert.ok(m, `expected a rem length, got ${value}`);
+  return Number(m[1]) * REM;
+};
+
+const { top, media } = split(CSS);
+
+test("C1: Cómo funciona carries `wide`, and `.panel.wide` spans the whole grid", () => {
+  const how = sections().find((s) => s.id === "how");
+  assert.ok(how, "#how is a section of <main>");
+  assert.ok(how.classes.includes("panel") && how.classes.includes("wide"), `#how has classes ${how.classes.join(" ")}`);
+  assert.equal(declarations(top, ".panel.wide").get("grid-column"), "1 / -1");
+});

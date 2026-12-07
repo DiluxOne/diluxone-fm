@@ -40,3 +40,5 @@ footer { color: var(--soft); font-size: .85rem; }
 .beach-log { max-height: 24rem; overflow-y: auto; }
 .beach-log li { padding: .15rem 0; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent); }
+/* "Cómo funciona" spans the grid (#405); prose never needs the sideways scroll of a wide table. */
+#how { overflow-x: visible; }
