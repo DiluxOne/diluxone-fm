@@ -46,3 +46,27 @@ test("a loaded runner's trace (15–25 fps, a few 100–200 ms hiccups) passes (
   assert.equal(stall.gaps, 1);
   assert.equal(stall.longestMs, 300);
 });
+
+test("a burst handler that blocks the main thread 500 ms per event fails, with the gaps and the lost time (C2)", () => {
+  assert.equal(typeof helper.frameVerdict, "function", "e2e/helpers/frame-budget.mts exports frameVerdict(deltas)");
+  // 30 s at 60 fps, where each of the 20 events (one every 500 ms for the first 10 s) blocks the main thread 500 ms.
+  const deltas: number[] = [];
+  for (let i = 0; i < 20; i++) deltas.push(...Array(3).fill(1000 / 60), 500);
+  deltas.push(...Array(1200).fill(1000 / 60));
+  const verdict = helper.frameVerdict!(deltas);
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.gaps, 20);
+  assert.equal(verdict.lostMs, 20 * (500 - 33));
+  assert.equal(verdict.longestMs, 500);
+  assert.match(verdict.reason, /blocked/);
+  assert.match(verdict.reason, /20 gaps/);
+  assert.match(verdict.reason, /9340 ms lost/);
+  // The same on a loaded runner (20 fps between the stalls) fails too.
+  const loaded: number[] = [];
+  for (let i = 0; i < 20; i++) loaded.push(50, 50, 500);
+  loaded.push(...Array(400).fill(50));
+  assert.equal(helper.frameVerdict!(loaded).ok, false);
+  // Four long stalls are too many even when little time is lost, and an empty trace never passes.
+  assert.equal(helper.frameVerdict!([...Array(4).fill(260), ...Array(1800).fill(1000 / 60)]).ok, false);
+  assert.equal(helper.frameVerdict!([]).ok, false);
+});
