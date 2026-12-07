@@ -55,3 +55,19 @@ test("C1: at 1280 px Cómo funciona spans the whole grid, with nothing empty bes
   expect(near(how.x + how.width, main.right), `#how ends at ${how.x + how.width}, the grid at ${main.right}`).toBe(true);
   expect(boxes.filter((b) => b.id !== "how" && near(b.y, how.y))).toEqual([]);
 });
+
+for (const width of [375, 768, 1280, 1920]) {
+  test(`C2: at ${width} px every row of the panel grid ends at the grid's right edge`, async ({ page }) => {
+    const { main, boxes } = await layout(page, width);
+    const rows: Box[][] = [];
+    for (const box of boxes) {
+      const row = rows.find((r) => near(r[0].y, box.y));
+      if (row) row.push(box);
+      else rows.push([box]);
+    }
+    for (const row of rows) {
+      const last = row.reduce((a, b) => (b.x > a.x ? b : a));
+      expect(near(last.x + last.width, main.right), `the row of ${row.map((b) => b.id).join(", ")} ends at ${last.x + last.width}, the grid at ${main.right}`).toBe(true);
+    }
+  });
+}

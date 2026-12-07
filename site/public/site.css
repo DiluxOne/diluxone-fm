@@ -9,6 +9,7 @@ header h1 { font-size: 1.6rem; margin: .2rem 0; }
 .live { margin: .2rem 0; color: var(--accent); }
 .weather { margin: 0; color: var(--soft); font-size: .9rem; }
 .credit { opacity: .8; }
+/* 1 to 3 columns (20rem tracks in at most 72rem): the panels that are not wide must be a multiple of 6, so every row is full (#405, tests/site-layout.test.mts). */
 main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
 .video { grid-column: 1 / -1; aspect-ratio: 16 / 9; background: #000; border-radius: .5rem; overflow: hidden; }
 .video iframe { width: 100%; height: 100%; border: 0; }

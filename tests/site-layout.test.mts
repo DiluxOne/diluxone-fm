@@ -77,3 +77,27 @@ test("C1: Cómo funciona carries `wide`, and `.panel.wide` spans the whole grid"
   assert.ok(how.classes.includes("panel") && how.classes.includes("wide"), `#how has classes ${how.classes.join(" ")}`);
   assert.equal(declarations(top, ".panel.wide").get("grid-column"), "1 / -1");
 });
+
+// The grid's column count at a viewport `width`: `main` is `repeat(auto-fit, minmax(20rem, 1fr))` with a 1rem gap,
+// inside at most 72rem with 1rem of padding (border-box), so as many 20rem tracks as fit.
+function columnsAt(width: number): number {
+  const main = declarations(top, "main"); // `header, main, footer` and `main`, merged
+  const columns = /^repeat\(auto-fit,\s*minmax\(([\d.]+rem),\s*1fr\)\)$/.exec(main.get("grid-template-columns") || "");
+  assert.ok(columns, `main's columns are ${main.get("grid-template-columns")}`);
+  const gap = rem(main.get("gap") || "0rem");
+  const maxWidth = rem(main.get("max-width") || "");
+  const padding = rem(main.get("padding") || "");
+  const content = Math.min(width, maxWidth) - 2 * padding;
+  return Math.max(1, Math.floor((content + gap) / (rem(columns[1]) + gap)));
+}
+
+test("C2: at every width from 360 to 1920 px the panels that are not wide fill every row of the grid", () => {
+  // The video and the `.panel.wide` panels span the whole row (`1 / -1`); the rest share the rows.
+  assert.equal(declarations(top, ".video").get("grid-column"), "1 / -1");
+  const narrow = sections().filter((s) => !s.classes.includes("wide") && !s.classes.includes("video"));
+  for (let width = 360; width <= 1920; width++) {
+    const columns = columnsAt(width);
+    assert.ok(columns <= 3, `${columns} columns at ${width} px`);
+    assert.equal(narrow.length % columns, 0, `${narrow.length} panels (${narrow.map((s) => s.id).join(", ")}) in ${columns} columns at ${width} px leave a row with an empty cell`);
+  }
+});
