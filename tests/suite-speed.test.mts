@@ -67,3 +67,12 @@ test("C2: each of the base's slowest 10 tests is still there by name", () => {
     for (const part of s.parts) assert.ok(src.includes(part), `${s.file}: "${part}" is gone`);
   }
 });
+
+// Made faster, never less covered: the coverage gate keeps its target and still fails CI under it. The total itself
+// is CI's `coverage` job (`npm run coverage`).
+test("C3: the coverage gate keeps lines 90%, branches 87%, enforced", () => {
+  const config = JSON.parse(read("coverage.config.json"));
+  assert.ok(config.target.lines >= 90, `lines target ${config.target.lines}`);
+  assert.ok(config.target.branches >= 87, `branches target ${config.target.branches}`);
+  assert.equal(config.enforce, true);
+});
