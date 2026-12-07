@@ -170,8 +170,6 @@ function byThePier(seed, seconds, onFrame, x = null) {
   });
 }
 
-
-
 // #368: six hours of visits, friends' dogs and fetch (busyDay) for one seed: nobody stands still a minute.
 function busyDayCheck(seed) {
   const out = busyDay(seed, 6);
@@ -222,4 +220,4 @@ function liveDayCheck(seed) {
   assert.ok(out.sim.life.stuck <= 2, `seed ${seed}: the watchdog freed ${out.sim.life.stuck} (${JSON.stringify(out.freed)})`);
 }
 
-module.exports = { simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck, HOUR };
+module.exports = { simulate, place, meters, busyDay, byThePier, busyDayCheck, liveDayCheck };
