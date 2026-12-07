@@ -32,9 +32,17 @@
     },
   };
 
+  // Every frame mixes and shades the same few palette colours: each is parsed once (#407). The arrays are shared,
+  // read only; the cache starts over past a few hundred colours (a slow dusk mixes new ones all the time).
+  const rgbCache = new Map();
   function hexToRgb(h) {
+    let rgb = rgbCache.get(h);
+    if (rgb) return rgb;
     const n = parseInt(h.slice(1), 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    if (rgbCache.size >= 512) rgbCache.clear();
+    rgbCache.set(h, rgb);
+    return rgb;
   }
   function mixColor(a, b, k) {
     const x = hexToRgb(a);

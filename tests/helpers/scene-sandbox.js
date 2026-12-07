@@ -15,23 +15,31 @@ function seeded(seed) {
 }
 
 // A canvas context that accepts every call; `calls` may spy on some of them (e.g. { fillText(text) {} }).
+// The scene's draws read the context's members millions of times in a long run: each member is looked up once, by
+// the proxy under it, then kept on the context itself (#407). Writes are accepted and dropped, as before.
 function fakeContext(calls = {}) {
   const noop = () => {};
   const gradient = { addColorStop: noop };
-  return new Proxy(
+  const member = (key) => {
+    if (key === "createRadialGradient" || key === "createLinearGradient") return () => gradient;
+    if (key === "measureText") return (text) => ({ width: String(text).length * 6 });
+    if (typeof calls[key] === "function") return calls[key];
+    return noop;
+  };
+  const lookup = new Proxy(
     {},
     {
-      get(_, key) {
-        if (key === "createRadialGradient" || key === "createLinearGradient") return () => gradient;
-        if (key === "measureText") return (text) => ({ width: String(text).length * 6 });
-        if (typeof calls[key] === "function") return calls[key];
-        return noop;
+      get(_, key, ctx) {
+        const value = member(key);
+        Object.defineProperty(ctx, key, { get: () => value, set: noop, configurable: true });
+        return value;
       },
       set() {
         return true;
       },
     },
   );
+  return Object.create(lookup);
 }
 
 // The globals scene code calls in its per-frame loops.
