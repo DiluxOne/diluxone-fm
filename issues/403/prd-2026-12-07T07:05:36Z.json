@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 403,
+  "prd_sha256": "a0489e0b2c19a3d2516c7824261c055e4485f4743d095f4ce83bdfa64564c7d1",
+  "prd": "### Problem\n\nThe unit test \"on the beach chair she changes activities, with something in hand when it makes sense\" (`tests/human.test.js:161`) failed in the merge queue for #402 with `never armrest` (run 47758027630, job 146425734917), on a change that does not touch `scene/human.js` or the test. The same code passed in the pull request's own run and passed again when re-queued. The test samples a person's random activities over 10 simulated minutes and asserts that every activity was seen, so it fails now and then by chance and takes a good pull request out of the merge queue, delaying deploys (the radio itself is not affected).\n\n### Scope\n\n- Make the test deterministic: seed the randomness the person's activity choice uses (or drive enough simulated time with a fixed seed) so the same run always sees the same activities.\n- Keep what it checks: on the beach chair she shows each of rest, mate, book, phone, armrest, shade and sunscreen, and holds a mate, a book, a phone and a bottle.\n\n### Out of scope\n\n- Changing how often each activity is chosen on air.\n- Other tests.\n\n### Acceptance criteria\n\n- C1: Given the test runs 50 times in a row, when each run finishes, then every run passes with the same activities seen.\n- C2: Given an activity is removed from the person's chair activities, when the test runs, then it fails naming that activity.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-07T07:05:36Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
