@@ -19,6 +19,7 @@
   let app = null;
   let draft = [];
   let dirty = false;
+  let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
@@ -107,8 +108,10 @@
     return c;
   }
 
+  // The status line: unsaved edits, else the last save's confirmation (which a redraw from the server's settings
+  // event keeps), else nothing.
   function note() {
-    $("sm-saved").textContent = dirty ? "Hay cambios sin guardar." : "";
+    $("sm-saved").textContent = dirty ? "Hay cambios sin guardar." : savedAt === null ? "" : `Guardado a las ${ui.clockTime(savedAt)}.`;
   }
 
   function render() {
@@ -128,9 +131,9 @@
     const res = await api.settings({ screenMessages: { items } });
     if (res && res.settings) {
       dirty = false;
+      savedAt = Date.now();
       draft = JSON.parse(JSON.stringify(res.settings.screenMessages.items));
       render();
-      $("sm-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
       ui.toast("Mensajes en pantalla guardados");
     }
   }
