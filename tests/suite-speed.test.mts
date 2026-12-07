@@ -1,0 +1,46 @@
+// #407: CI's `test` job ran against its 30-minute limit, the unit step alone at about 20 minutes, because a few long
+// beach simulations sat in one file each (tests/life.test.js, tests/stuck.test.js) and ran one after another on a
+// single worker while the others sat idle. The unit runner's concurrency is set explicitly, and each long simulation
+// lives in its own file, so the workers share them. The 20-minute bound itself is read from the pull request's own
+// CI run.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+const ROOT = path.join(import.meta.dirname, "..");
+const TESTS = path.join(ROOT, "tests");
+const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
+const testFiles = () => fs.readdirSync(TESTS).filter((f) => /\.test\.(js|mts)$/.test(f) && f !== "suite-speed.test.mts");
+
+// The long beach simulations: each family's test title as it was at the base, the seeds it runs, and how many of
+// those seeds one file may hold. A file holding a family declares its seeds as `const SEEDS = [...]`.
+const LONG = [
+  { title: "a leash never stretches past 1.9 m, seeds 1 to 20 at max density", seeds: Array.from({ length: 20 }, (_, i) => i + 1), perFile: 5 },
+  { title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most", seeds: [3, 7, 9], perFile: 1 },
+  { title: "C1: six hours of visits, friends' dogs and fetch: nobody stands still a minute while walking or playing", seeds: [5, 10], perFile: 1 },
+];
+
+test("C1: the unit runner's concurrency is set explicitly, at least 4", () => {
+  const script = JSON.parse(read("package.json")).scripts.test as string;
+  const m = /--test-concurrency[= ](\d+)/.exec(script);
+  assert.ok(m, `the test script sets no --test-concurrency: ${script}`);
+  assert.ok(Number(m[1]) >= 4, `--test-concurrency=${m[1]}`);
+});
+
+test("C1: no test file holds more than one long beach simulation, and every seed is still run", () => {
+  const held = new Map<string, number[]>(LONG.map((l) => [l.title, []]));
+  for (const file of testFiles()) {
+    const src = fs.readFileSync(path.join(TESTS, file), "utf8");
+    const families = LONG.filter((l) => src.includes(l.title));
+    assert.ok(families.length <= 1, `${file} holds ${families.length} long simulations`);
+    if (!families.length) continue;
+    const [family] = families;
+    const m = /const SEEDS = \[([\d,\s]+)\]/.exec(src);
+    assert.ok(m, `${file} runs "${family.title}" without its SEEDS`);
+    const seeds = m[1].split(",").map((s) => Number(s.trim())).filter((n) => n > 0);
+    assert.ok(seeds.length <= family.perFile, `${file} runs ${seeds.length} seeds of "${family.title}" (at most ${family.perFile})`);
+    held.get(family.title)!.push(...seeds);
+  }
+  for (const l of LONG) assert.deepEqual(held.get(l.title)!.sort((a, b) => a - b), l.seeds, `the seeds of "${l.title}"`);
+});
