@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 407,
+  "prd_sha256": "b96d7677bd473f998a87f3e0540fc1a037ff14267cb4b5013f2dca3d5354c946",
+  "prd": "### Problem\n\nCI's `test` job (unit tests plus the end-to-end suite) now takes between 18 and more than 30 minutes, against its 30-minute limit, so it is cancelled at random: in the last 12 runs it was cancelled four times (pull requests #402 and #404, and a push to `main` at 2026-12-07T07:00Z), each time with every finished test passing. The unit tests alone took about 20 minutes in one of them (2026-12-07T07:36Z to 07:57Z). Each cancellation takes a good pull request out of the merge queue or leaves it stuck, and delays deploys of the radio.\n\n### Scope\n\n- Find the slowest unit and end-to-end tests (timings from a CI run) and make the suite fast and steady: the slow ones shortened or made deterministic without losing what they check, and the test runners' own settings (`package.json` scripts, the node test runner's concurrency, `playwright.config.*` workers) used where they help.\n- The `test` job ends in at most 20 minutes on GitHub's runners, with margin under its limit.\n- Every test keeps checking what it checks today.\n\n### Out of scope\n\n- Raising the job's `timeout-minutes` or any other timeout.\n- Changing `.github/workflows/ci.yml`.\n- Removing tests or lowering the coverage target.\n\n### Acceptance criteria\n\n- C1: Given the pull request's own CI run, when the `test` job finishes, then it took at most 20 minutes.\n- C2: Given the slowest 10 tests of a CI run before the change, when the change is made, then each is listed in the pull request with its time before and after.\n- C3: Given the change, when coverage runs, then the total is not below the current target (lines 90%, branches 87%).\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-07T08:18:42Z",
+  "policy": "DiluxOne/.github@7fde4533f38b78dd8d734dc77a584098e83af9b6",
+  "how": "own-bug"
+}
