@@ -101,3 +101,19 @@ test("C2: at every width from 360 to 1920 px the panels that are not wide fill e
     assert.equal(narrow.length % columns, 0, `${narrow.length} panels (${narrow.map((s) => s.id).join(", ")}) in ${columns} columns at ${width} px leave a row with an empty cell`);
   }
 });
+
+const COLUMN_PROPS = ["columns", "column-count", "column-width"];
+
+test("C3: on a phone Cómo funciona reads in one column, with no fixed width and no sideways scroll", () => {
+  const how = declarations(top, "#how");
+  // `.panel.wide` scrolls sideways for its tables; prose never needs it.
+  assert.equal(how.get("overflow-x"), "visible", "#how drops the sideways scroll of .panel.wide");
+  for (const prop of ["width", "min-width", "overflow", "white-space", ...COLUMN_PROPS]) assert.ok(!how.has(prop), `#how sets ${prop} outside a media query`);
+  // Its columns come only from a media query of at least 60rem: below that it stays one column.
+  for (const [condition, body] of media) {
+    const inside = declarations(body, "#how");
+    if (!COLUMN_PROPS.some((p) => inside.has(p))) continue;
+    const min = /^\(min-width:\s*([\d.]+)rem\)$/.exec(condition);
+    assert.ok(min && Number(min[1]) >= 60, `#how sets columns under @media ${condition}`);
+  }
+});

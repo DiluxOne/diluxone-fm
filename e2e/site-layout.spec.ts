@@ -71,3 +71,9 @@ for (const width of [375, 768, 1280, 1920]) {
     }
   });
 }
+
+test("C3: at 375 px Cómo funciona reads in one column, with no sideways page scroll", async ({ page }) => {
+  const { scrollWidth, innerWidth, howColumns } = await layout(page, 375);
+  expect(["auto", "1"]).toContain(howColumns);
+  expect(scrollWidth, "the page's width").toBeLessThanOrEqual(innerWidth);
+});

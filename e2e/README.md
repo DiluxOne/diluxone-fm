@@ -31,6 +31,7 @@
 - **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack) at 375, 768, 1280 and 1920 px wide (#405).
   - "Cómo funciona" spans the whole panel grid, with nothing beside it.
   - Every row of the grid ends at its right edge: no empty cell next to a panel.
+  - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.
 - **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
   - the page scrolls to its end;
