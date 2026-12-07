@@ -27,6 +27,7 @@ function open() {
   dom.window.WebSocket = FakeWebSocket;
   const timers = [];
   dom.window.setTimeout = (fn, ms) => (timers.push({ fn, ms }), timers.length);
+  for (const script of ["group-log.js"]) vm.runInContext(fs.readFileSync(path.join(DIR, script), "utf8"), dom.getInternalVMContext(), { filename: path.join(DIR, script) });
   const filename = path.join(DIR, "site.js");
   vm.runInContext(fs.readFileSync(filename, "utf8"), dom.getInternalVMContext(), { filename });
   const text = (id) => dom.window.document.getElementById(id).textContent;
@@ -169,4 +170,23 @@ test("the page has the AI disclosure, the YouTube slot, every panel and the how-
   }
   assert.match(p.text("how"), /no se llama a nadie y no cuesta nada/);
   assert.doesNotMatch(html, /<script>|\son[a-z]+=/i, "no inline script or handler");
+});
+
+test("the beach log paints each line with its time in Argentina, newest first, as text (#332)", () => {
+  const p = open();
+  assert.match(p.text("beach"), /Todavía no pasó nada en la playa/);
+  const [ws] = p.sockets;
+  ws.emit(msg("snapshot", { beach: [{ at: AT, kind: "fisherman", text: "Llega un pescador al muelle" }] }));
+  ws.emit(msg("beach", { kind: "bark", text: "Estelita ladró" }, AT + 60_000));
+  const items = [...p.document.querySelectorAll("#beach-body li")].map((li) => li.textContent);
+  assert.deepEqual(items, ["12:31 Estelita ladró", "12:30 Llega un pescador al muelle"]);
+});
+
+test("C3: repeated beach events show as one grouped line, as the control center groups them (#332)", () => {
+  const p = open();
+  const [ws] = p.sockets;
+  ws.emit(msg("beach", { kind: "fisherman", text: "Llega un pescador al muelle" }, AT));
+  for (let i = 0; i < 20; i++) ws.emit(msg("beach", { kind: "person", text: i % 2 ? "Pasa alguien caminando →" : "← Pasa alguien corriendo" }, AT + 60_000 + i * 500));
+  const items = [...p.document.querySelectorAll("#beach-body li")].map((li) => li.textContent);
+  assert.deepEqual(items, ["12:31 Pasaron varias personas ×20", "12:30 Llega un pescador al muelle"]);
 });

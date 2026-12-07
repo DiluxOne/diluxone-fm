@@ -1,11 +1,15 @@
 // What the scene sends back, only in dev mode (inside the dev center's iframe): its activity lines and who
-// controls Estelita, the music and the clock. In both modes, every 5 s, its music state (`music_state`, for the
+// controls Estelita, the music and the clock. In both modes, the beach log's lines (`beach_log`, #332: a kind and a
+// line, accepted only when the line is one of that kind's templates in scene/activity.js, so no free text, name or
+// viewer's words can pass) and, every 5 s, its music state (`music_state`, for the
 // music watchdog, controller/music-health.ts): only levels, states and times, and `stuck`, how many the beach's
 // watchdog freed since the page loaded (scene/life.js, #368), logged when it grows. Anything else, or anything
 // malformed, is dropped.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
 // −∞) and whether its audio was running.
+import activity from "../scene/activity.js";
+
 export const SCENE_EMBEDS = ["monitor", "preview", "lab", "standalone"] as const;
 export type SceneSource = { id: string; embed: (typeof SCENE_EMBEDS)[number] };
 export type SceneActivity = { type: "activity"; kind: string; text: string; track?: number; scene?: SceneSource; db?: number | null; running?: boolean };
@@ -37,7 +41,8 @@ export type MusicState = {
   freed?: Freed[]; // who it freed since the page's last report, and where (at most FREED_MAX)
   late?: number; // late notes in the last minute (scene/music-timing.js, #370); absent from an older page
 };
-export type SceneReport = SceneActivity | SceneState | MusicState;
+export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
+export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog;
 
 const TEXT_MAX = 120;
 export const LATE_MAX = 10_000; // a late-note count above this is not a count
@@ -72,6 +77,10 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.db !== undefined && { db: m.db }),
       ...(m.running !== undefined && { running: m.running }),
     };
+  }
+  if (m.type === "beach_log") {
+    if (!activity.isBeachLine(m.kind, m.text)) return null;
+    return { type: "beach_log", kind: m.kind, text: m.text };
   }
   if (m.type === "music_state") {
     if (!isSource(m.scene) || !isBool(m.running) || !isBool(m.playing)) return null;

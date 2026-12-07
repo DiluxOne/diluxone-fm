@@ -677,3 +677,27 @@ test("C4: the music's state carries the late notes of the last minute, the engin
   s.advance(5000);
   assert.equal(s.link.reported.at(-1).late, 0);
 });
+
+// The beach log (#332) goes out in production too, through the socket's report (every mode), from a timer.
+test("production: a person entering the beach is reported as a beach-log line, off the frame loop", () => {
+  const s = connected("production");
+  s.link.reported.length = 0;
+  s.FM.activity.emit({ kind: "person", style: "jog", dir: -1, greets: false, name: "Ana" });
+  s.FM.activity.emit({ kind: "clock", hour: 21, speed: 1 }); // dev-only: never in the log
+  assert.deepEqual(s.link.reported.filter((m) => m.type === "beach_log"), [], "queued, not sent from the emitting frame");
+  s.advance(3000);
+  assert.deepEqual(plain(s.link.reported.filter((m) => m.type === "beach_log")), [{ type: "beach_log", kind: "person", text: "← Pasa alguien corriendo" }]);
+  assert.deepEqual(s.link.sent, [], "nothing else goes back in production");
+});
+
+test("the socket's report carries the music's state and the beach log in every mode, nothing else", () => {
+  const s = mainSandbox({ realSocket: true });
+  const [socket] = s.sockets;
+  socket.readyState = 1;
+  socket.onopen();
+  socket.onmessage({ data: JSON.stringify({ type: "hello", mode: "production" }) });
+  socket.sent.length = 0;
+  s.FM.activity.emit({ kind: "fisherman" });
+  s.advance(2000);
+  assert.deepEqual(plain(socket.sent.filter((m) => m.type !== "music_state")), [{ type: "beach_log", kind: "fisherman", text: "Llega un pescador al muelle" }]);
+});

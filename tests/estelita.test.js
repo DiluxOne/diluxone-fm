@@ -110,7 +110,7 @@ test("actions always do something, from every state, and she goes back to her st
   const ACTIONS = ["bark", "look_at_camera", "head_tilt", "shake", "sniff", "sit", "lie_down", "zoomies", "wander"];
   for (const state of STATES) {
     for (const action of ACTIONS) {
-      const FM = load(["genre-data.js", "genres.js", "catalog.js", "activity.js", "estelita.js"]);
+      const FM = load(["genre-data.js", "genres.js", "catalog.js", "group-log.js", "activity.js", "estelita.js"]);
       const events = [];
       FM.activity.on((e) => events.push(e));
       const dog = FM.estelita.create({ random: seeded(11) });
@@ -367,7 +367,7 @@ test("sheltering from the rain: ears down, never wet, no shaking", () => {
 // Her bark's take fits the moment (#371): a playful yip at play, a soft one at night, else a plain bark.
 test("her bark asks for a yip at play, a soft take at night and a plain one otherwise", () => {
   const moods = (state, period) => {
-    const FM = load(["genre-data.js", "genres.js", "catalog.js", "activity.js", "estelita.js"]);
+    const FM = load(["genre-data.js", "genres.js", "catalog.js", "group-log.js", "activity.js", "estelita.js"]);
     const barks = [];
     const dog = FM.estelita.create({ random: seeded(11), sfx: { bark: (kind, opts) => barks.push([kind, opts.mood]) } });
     const env = { estelita: state, waves: 0.4, bpm: 84, light: 1, period };

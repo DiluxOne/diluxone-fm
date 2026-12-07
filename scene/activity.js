@@ -1,12 +1,13 @@
 // What is happening on the beach, as events with a plain Spanish line each. The dev center shows them in its
-// "Actividad" feed so every button gives visible feedback. Only sent out in dev mode (scene/main.js); on air
-// nobody listens.
+// "Actividad" feed so every button gives visible feedback; those reports go out in dev mode only (scene/main.js).
+// The beach log (#332) goes out in every mode: only the beach's own kinds, told from fixed templates (`beachLine`,
+// never a name or a viewer's words), rate-limited off the frame loop (`createBeachLog`), for the public site.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog);
+  const mod = isNode ? factory(require("./catalog.js"), require("./group-log.js")) : factory(root.FM.catalog, root.FM.groupLog);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).activity = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog) {
+})(typeof self !== "undefined" ? self : this, function (catalog, grouping) {
   const BREEDS = {
     lab: "labrador", chocolate: "labrador chocolate", golden: "golden", shepherd: "ovejero", street: "callejero",
     white: "blanco de cola enrulada", terrier: "terrier", dachshund: "salchicha",
@@ -144,6 +145,124 @@
     };
   }
 
+  // ---- the beach log (#332) --------------------------------------------------------------------------------
+  // The kinds the public log tells; the rest (watchdog, manual control, clock, skipped tracks, bridges, friends,
+  // the stuck watchdog) stay in the dev center.
+  const BEACH_KINDS = ["person", "dog", "birds", "greet", "fisherman", "bark", "estelita_action", "wake", "track_started", "visit"];
+  // A viewer's visit (a greeting from the chat, a visit by name, a group, the whole audience) is told once, when it
+  // arrives, with this one line built from the kind alone: never the viewer's name or words.
+  const CHAT_VISIT_LINE = "Alguien del chat saludó a Estelita";
+
+  // The public line for an event: built only from the template fields of its kind, so a name or a text on the
+  // event can never reach it; "" when the kind is not the beach's or a field is not one the templates know.
+  function beachLine(e) {
+    const kind = e && e.kind;
+    if (!BEACH_KINDS.includes(kind)) return "";
+    if ((kind === "estelita_action" && !Object.hasOwn(ACTIONS, e.action)) || (kind === "wake" && !Object.hasOwn(THEN, e.action))) return "";
+    if (kind === "visit") return e.phase === "arriving" ? CHAT_VISIT_LINE : "";
+    if (kind === "track_started") {
+      // No title (a free text) and no number: the genre and the vibe from the catalog.
+      if (!Object.hasOwn(GENRES, e.genre) || !Object.hasOwn(VIBES, e.vibe)) return "";
+      return `Empezó un tema nuevo (${GENRES[e.genre]} ${VIBES[e.vibe]})`;
+    }
+    return describe({
+      kind,
+      dir: e.dir === -1 ? -1 : 1,
+      leashed: Boolean(e.leashed),
+      breed: Object.hasOwn(BREEDS, e.breed) ? e.breed : undefined,
+      greets: Boolean(e.greets),
+      style: Object.hasOwn(STYLES, e.style) ? e.style : undefined,
+      species: e.species === "gulls" ? "gulls" : "plovers",
+      phase: e.phase === "petting" ? "petting" : "waiting",
+      asleep: Boolean(e.asleep),
+      action: e.action,
+    });
+  }
+
+  // Every line the beach log can say, by kind: what the controller and the public feed's schema accept.
+  function beachLines() {
+    const each = (kind, variants) => variants.map((v) => beachLine({ kind, ...v }));
+    const dirs = [1, -1];
+    const flags = [true, false];
+    const lines = {
+      dog: each("dog", dirs.flatMap((dir) => flags.flatMap((leashed) => [...Object.keys(BREEDS), undefined].map((breed) => ({ dir, leashed, breed }))))),
+      person: each("person", dirs.flatMap((dir) => [{ dir, greets: true }, ...[...Object.keys(STYLES), undefined].map((style) => ({ dir, style }))])),
+      birds: each("birds", [{ species: "gulls" }, { species: "plovers" }]),
+      greet: each("greet", [{ phase: "petting" }, { phase: "waiting" }]),
+      fisherman: each("fisherman", [{}]),
+      bark: each("bark", [{ asleep: true }, { asleep: false }]),
+      estelita_action: each("estelita_action", Object.keys(ACTIONS).map((action) => ({ action }))),
+      wake: each("wake", flags.flatMap((asleep) => Object.keys(THEN).map((action) => ({ action, asleep })))),
+      visit: [CHAT_VISIT_LINE],
+      track_started: each("track_started", Object.keys(GENRES).flatMap((genre) => Object.keys(VIBES).map((vibe) => ({ genre, vibe })))),
+    };
+    // A burst's summary (scene/group-log.js) is a line of its kind too.
+    return Object.fromEntries(Object.entries(lines).map(([kind, list]) => [kind, [...new Set([...list, grouping.SUMMARIES[kind]])]]));
+  }
+  const BEACH_LINES = beachLines();
+  const isBeachLine = (kind, text) => typeof kind === "string" && Object.hasOwn(BEACH_LINES, kind) && BEACH_LINES[kind].includes(text);
+
+  // The scene's side of the log: at most one line a second (so at most BEACH_LIMIT per BEACH_WINDOW_MS), paced from
+  // a timer: the frame loop only queues. A line that finds BEACH_BACKLOG already waiting is held back, so a burst
+  // never delays the log by more than a few seconds; BEACH_WINDOW_MS after the first held line, each kind held back
+  // is told once: its summary ("Pasaron varias personas") for several, the line itself for one.
+  // opts: send({kind, text}), now(), later(fn, ms).
+  const BEACH_GAP_MS = 1000;
+  const BEACH_WINDOW_MS = 10_000;
+  const BEACH_LIMIT = 10;
+  const BEACH_BACKLOG = 3;
+  function createBeachLog(opts) {
+    const now = opts.now || Date.now;
+    const later = opts.later || ((fn, ms) => setTimeout(fn, ms));
+    const queue = [];
+    let timer = false;
+    let lastSent = -Infinity;
+    let held = null; // kind → {count, text}, while a burst's window is open
+    function pump() {
+      timer = false;
+      const wait = lastSent + BEACH_GAP_MS - now();
+      if (wait > 0) return arm(wait);
+      const line = queue.shift();
+      if (!line) return;
+      lastSent = now();
+      try {
+        opts.send(line);
+      } catch (err) {
+        // A send that breaks never stops the scene.
+      }
+      if (queue.length) arm(BEACH_GAP_MS);
+    }
+    function arm(ms) {
+      if (timer) return;
+      timer = true;
+      later(pump, ms);
+    }
+    function hold(line) {
+      if (!held) {
+        held = {};
+        later(tell, BEACH_WINDOW_MS);
+      }
+      const h = held[line.kind] || (held[line.kind] = { count: 0, text: line.text });
+      h.count++;
+    }
+    function tell() {
+      const burst = held;
+      held = null;
+      for (const [kind, h] of Object.entries(burst)) queue.push({ kind, text: h.count > 1 ? grouping.SUMMARIES[kind] : h.text });
+      arm(0);
+    }
+    return {
+      push(e) {
+        const text = beachLine(e);
+        if (!text) return;
+        const line = { kind: e.kind, text };
+        if (queue.length >= BEACH_BACKLOG) return hold(line);
+        queue.push(line);
+        arm(0);
+      },
+    };
+  }
+
   function createBus() {
     const listeners = [];
     return {
@@ -166,5 +285,5 @@
   }
 
   const bus = createBus();
-  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit };
+  return { describe, createBus, report, embedFrom, newId, roundDb, source, on: bus.on, emit: bus.emit, BEACH_KINDS, BEACH_LINES, CHAT_VISIT_LINE, beachLine, isBeachLine, createBeachLog, groupLog: grouping.groupLog, BEACH_GAP_MS, BEACH_WINDOW_MS, BEACH_LIMIT, BEACH_BACKLOG };
 });

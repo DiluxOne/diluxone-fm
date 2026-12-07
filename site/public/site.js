@@ -17,9 +17,10 @@
   const BRAIN = { on: "Claude encendido", off: "Claude apagado", autopilot: "Claude en piloto automático" };
   const REASONS = { schedule: "por horario", manual: "a mano", budget: "por tope de gasto", failure: "falló y la radio sigue sola" };
   const PASSES_SHOWN = 10;
+  const BEACH_KEPT = 300; // the beach log's last lines (#332), as the site keeps them
 
   const blankKinds = () => ({ link: 0, injection: 0, impersonation: 0, abuse: 0 });
-  let shown = { vote: null, passes: [], block: null, blocked24h: blankKinds(), spend: null, brain: null, weather: null, today: null, days: [] };
+  let shown = { vote: null, passes: [], block: null, blocked24h: blankKinds(), spend: null, brain: null, weather: null, today: null, days: [], beach: [] };
 
   // ---- formats ----------------------------------------------------------------------------------------------
   const n = (v) => Math.round(Number(v) || 0).toLocaleString("es-AR");
@@ -179,7 +180,22 @@
     fill("daily-body", [table]);
   }
 
+  // The beach log (#332): what happens on the beach, newest first, with the time in Argentina, repeated events
+  // grouped as the control center groups them (group-log.js, a copy of scene/group-log.js).
+  function paintBeach() {
+    if (!shown.beach.length) return fill("beach-body", empty("Todavía no pasó nada en la playa."));
+    const list = el("ol", null, "beach-log");
+    const grouping = window.FM.groupLog;
+    for (const group of grouping.groupLog(shown.beach, BEACH_KEPT)) {
+      const li = el("li");
+      li.append(el("time", hhmm(group.at)), el("span", " " + grouping.format(group)));
+      list.append(li);
+    }
+    fill("beach-body", [list]);
+  }
+
   function paintAll() {
+    paintBeach();
     paintVote();
     paintPasses();
     paintBlock();
@@ -203,7 +219,7 @@
     const d = m.data;
     switch (m.type) {
       case "snapshot":
-        shown = { ...shown, ...d, blocked24h: d.blocked24h || blankKinds(), passes: d.passes || [], days: d.days || [] };
+        shown = { ...shown, ...d, blocked24h: d.blocked24h || blankKinds(), passes: d.passes || [], days: d.days || [], beach: d.beach || [] };
         break;
       case "vote":
         shown.vote = d;
@@ -230,6 +246,9 @@
         break;
       case "daily":
         keepDay(d);
+        break;
+      case "beach":
+        shown.beach = [...shown.beach, { at: m.at, kind: d.kind, text: d.text }].slice(-BEACH_KEPT);
         break;
       case "state":
         if (d.vote) shown.vote = d.vote;

@@ -55,3 +55,19 @@ test("a watchdog line carries which scene, where it is embedded, the level it me
     { running: "yes" },
   ]) assert.equal(validateSceneReport({ ...full, ...bad }), null, JSON.stringify(bad));
 });
+
+// The beach log (#332): a kind and one of that kind's template lines (scene/activity.js), in every mode.
+test("a beach-log line passes when it is one of its kind's templates, alone", () => {
+  assert.deepEqual(validateSceneReport({ type: "beach_log", kind: "person", text: "Pasa alguien con el mate →", extra: "x" }), { type: "beach_log", kind: "person", text: "Pasa alguien con el mate →" });
+  assert.deepEqual(validateSceneReport({ type: "beach_log", kind: "track_started", text: "Empezó un tema nuevo (jazz de noche)" }), { type: "beach_log", kind: "track_started", text: "Empezó un tema nuevo (jazz de noche)" });
+  assert.equal(validateSceneReport({ type: "beach_log", kind: "person", text: "Aterrizan gaviotas" }), null, "another kind's line");
+  assert.equal(validateSceneReport({ type: "beach_log", kind: "watchdog", text: "Sin música por 2 s" }), null, "a dev-only kind");
+  assert.equal(validateSceneReport({ type: "beach_log", kind: "person" }), null);
+});
+
+test("C2: a viewer's visit is accepted only as the fixed anonymous line; a line with a name or words is refused", () => {
+  assert.deepEqual(validateSceneReport({ type: "beach_log", kind: "visit", text: "Alguien del chat saludó a Estelita" }), { type: "beach_log", kind: "visit", text: "Alguien del chat saludó a Estelita" });
+  for (const text of ["Ana entra a la playa para saludarla", "Ana está con Estelita", "Alguien del chat saludó a Estelita: hola estelita", "alguien del chat saludó a Estelita "]) {
+    assert.equal(validateSceneReport({ type: "beach_log", kind: "visit", text }), null, text);
+  }
+});

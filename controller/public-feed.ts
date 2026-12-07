@@ -1,7 +1,8 @@
 // The public feed (#331): what the radio already computes, pushed to its public site (radio.pablodiloreto.com,
 // site/ingest.mjs) so technical viewers see live how it works, without one extra token. It only listens: the
 // controller hands it the vote it sends the scene, each pass report, the security events, the block and track,
-// the spend, Claude's status, the weather and the day's totals, and it builds new, small objects from them.
+// the spend, Claude's status, the weather, the day's totals and the beach log's lines (#332), and it builds new, small
+// objects from them.
 //
 // Every message is `{v: 1, type, at, seq, data}` and is checked against schema/public-feed.schema.json, an
 // allow-list (closed objects, enums and catalog patterns, no free text) before it is queued: chat text, authors,
@@ -37,7 +38,7 @@ export const PASSES_KEPT = 10;
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-export type FeedType = "vote" | "pass" | "block" | "blocked" | "spend" | "brain" | "weather" | "daily" | "state";
+export type FeedType = "vote" | "pass" | "block" | "blocked" | "spend" | "brain" | "weather" | "daily" | "state" | "beach";
 export type FeedMessage = { v: 1; type: FeedType; at: number; seq: number; data: Record<string, unknown> };
 export type Kinds = { link: number; injection: number; impersonation: number; abuse: number };
 export type FeedCounters = { sent: number; failed: number; batches: number; queued: number; errors: number; dropped: { invalid: number; overflow: number; stale: number; refused: number }; retryMs: number };
@@ -455,6 +456,10 @@ export function createPublicFeed(opts: PublicFeedOptions) {
     daily: guard(function daily(day: Parameters<typeof dailyData>[0]) {
       last.daily = dailyData(day, impersonationToday.date === day.date ? impersonationToday.n : 0);
       enqueue("daily", last.daily);
+    }),
+    // A beach-log line (#332): its kind and its template line, nothing else; the schema's enums refuse any other text.
+    beach: guard(function beach(line: { kind: string; text: string }) {
+      enqueue("beach", { kind: line.kind, text: line.text });
     }),
     state: guard(function state() {
       enqueue("state", stateData());

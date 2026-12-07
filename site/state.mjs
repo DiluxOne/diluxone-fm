@@ -1,8 +1,9 @@
 // What the site shows, reduced from the radio's feed (#331): the live vote, the last 10 passes, the block and its
 // track, the attacks blocked in the last 24 hours, the spend against the caps, Claude's status, the weather, today's
-// totals and the last 7 days. Every message has already passed public-feed.schema.json; this only keeps the latest
-// of each and the windows. `save()` writes it to a small JSON file (the app's data dir) so a restart shows the last
-// state; `load()` reads it back, and a file that is missing or broken is an empty start.
+// totals, the last 7 days and the beach log (#332: its last BEACH_KEPT lines, oldest first; the page groups them).
+// Every message has already passed public-feed.schema.json; this only keeps the latest of each and the windows.
+// `save()` writes it to a small JSON file (the app's data dir) so a restart shows the last state;
+// `load()` reads it back, and a file that is missing or broken is an empty start.
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,6 +11,7 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 export const PASSES_SHOWN = 10;
 export const DAYS_SHOWN = 8; // today and the last 7
+export const BEACH_KEPT = 300;
 const KINDS = ["link", "injection", "impersonation", "abuse"];
 
 const emptyKinds = () => ({ link: 0, injection: 0, impersonation: 0, abuse: 0 });
@@ -19,7 +21,7 @@ export function createState({ now = Date.now, file = "" } = {}) {
   let s = blank();
 
   function blank() {
-    return { lastSeq: 0, vote: null, passes: [], block: null, spend: null, brain: null, weather: null, days: {}, blocked: [], base: null, updatedAt: 0 };
+    return { lastSeq: 0, vote: null, passes: [], block: null, spend: null, brain: null, weather: null, days: {}, blocked: [], base: null, beach: [], updatedAt: 0 };
   }
 
   // The 24 h count: the radio's own (in its last state snapshot) plus what came after it, or the site's window alone.
@@ -70,6 +72,9 @@ export function createState({ now = Date.now, file = "" } = {}) {
       case "daily":
         keepDay(d);
         break;
+      case "beach":
+        s.beach = [...s.beach, { at: m.at, kind: d.kind, text: d.text }].slice(-BEACH_KEPT);
+        break;
       case "state":
         if (d.vote) s.vote = d.vote;
         for (const p of d.passes) addPass(p.at, p.pass);
@@ -89,7 +94,7 @@ export function createState({ now = Date.now, file = "" } = {}) {
   // What the pages get: the same shape site.js renders.
   function shown() {
     const days = Object.keys(s.days).sort().reverse().map((date) => s.days[date]);
-    return { vote: s.vote, passes: [...s.passes].reverse(), block: s.block, blocked24h: blocked24h(), spend: s.spend, brain: s.brain, weather: s.weather, today: days[0] || null, days, updatedAt: s.updatedAt };
+    return { vote: s.vote, passes: [...s.passes].reverse(), block: s.block, blocked24h: blocked24h(), spend: s.spend, brain: s.brain, weather: s.weather, today: days[0] || null, days, beach: [...s.beach], updatedAt: s.updatedAt };
   }
 
   function save() {
@@ -108,7 +113,7 @@ export function createState({ now = Date.now, file = "" } = {}) {
     if (!file) return;
     try {
       const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-      if (saved && typeof saved === "object" && Number.isFinite(saved.lastSeq)) s = { ...blank(), ...saved };
+      if (saved && typeof saved === "object" && Number.isFinite(saved.lastSeq)) s = { ...blank(), ...saved, beach: Array.isArray(saved.beach) ? saved.beach.slice(-BEACH_KEPT) : [] };
     } catch {
       s = blank();
     }

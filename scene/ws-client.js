@@ -4,6 +4,7 @@
   const FM = (root.FM = root.FM || {});
   const MIN_DELAY = 1000;
   const MAX_DELAY = 30000;
+  const REPORTS = ["music_state", "beach_log"];
 
   // options.dev: also accept the dev center's commands (scene/dev.js); only ever true in dev mode.
   function connect(url, onMessage, onConnection, options) {
@@ -51,9 +52,10 @@
         if (!dev() || !socket || socket.readyState !== 1) return;
         socket.send(JSON.stringify(message));
       },
-      // Every mode: the music's state, for the controller's music watchdog (nothing else goes this way).
+      // Every mode: the music's state, for the controller's music watchdog, and the beach log's lines (#332);
+      // nothing else goes this way.
       report(message) {
-        if (!message || message.type !== "music_state" || !socket || socket.readyState !== 1) return;
+        if (!message || !REPORTS.includes(message.type) || !socket || socket.readyState !== 1) return;
         socket.send(JSON.stringify(message));
       },
     };

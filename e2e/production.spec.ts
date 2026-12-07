@@ -5,14 +5,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { FAKE_SECRETS, REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
+import { startPublicSite, type PublicSite } from "./public-site";
 
 let stack: Stack;
 let scene: Page;
+let site: PublicSite;
 
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
-  stack = await startStack("production");
+  // The public site the controller pushes its feed to (#331), over https as in production.
+  site = await startPublicSite();
+  stack = await startStack("production", {}, undefined, () => site.env);
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
@@ -21,6 +25,7 @@ test.beforeAll(async ({ browser }) => {
 test.afterAll(async () => {
   await scene?.close();
   await stack?.stop();
+  await site?.close();
 });
 
 test.afterEach(async ({}, testInfo) => {
@@ -415,11 +420,63 @@ test("home target: Monitor frames the scene with its public wss:// socket and it
   }
 });
 
+// The beach log (#332): a person entering the beach is told on the public site within 5 s, through the scene's socket,
+// the controller and the public feed, in production.
+test("a person enters the beach: the beach-log line reaches the public site within 5 s (C1)", async () => {
+  const before = (site.shown().beach || []).length;
+  const sent = Date.now();
+  await scene.evaluate(() => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
+  await expect
+    .poll(() => (site.shown().beach || []).slice(before).find((l: { text: string }) => l.text === "Pasa alguien con el mate →"), { timeout: 5_000, intervals: [100] })
+    .toMatchObject({ kind: "person", text: "Pasa alguien con el mate →" });
+  expect(Date.now() - sent).toBeLessThanOrEqual(5_000);
+});
+
+// 20 beach events in 10 s while the scene runs for 30 s (#332): its frame rate holds (the browser's frames,
+// counted with requestAnimationFrame, at least 28 a second on average) and the site's log groups the burst.
+// 30 s is enough to see the grouping and a held frame rate, and keeps the test job well under its time limit.
+test("20 beach events in 10 s: the frame rate holds over 30 s and the site shows a grouped line (C3)", { tag: "@slow" }, async () => {
+  test.setTimeout(90_000);
+  const MEASURE_MS = 30_000;
+  const before = (site.shown().beach || []).length;
+  await scene.evaluate(() => {
+    const w = window as any;
+    w.__fps = { frames: 0, start: performance.now() };
+    const tick = () => {
+      w.__fps.frames++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  const styles = ["walk", "jog", "mate", "chair"];
+  for (let i = 0; i < 20; i++) {
+    await scene.evaluate((style) => (window as any).FM.activity.emit({ kind: "person", style, dir: 1, greets: false }), styles[i % 4]);
+    await scene.waitForTimeout(500);
+  }
+  // The grouped line: the burst is paced and summarized, so the site holds fewer lines than 20 and one group for them.
+  await expect.poll(() => (site.shown().beach || []).slice(before).some((l: { text: string }) => l.text === "Pasaron varias personas"), { timeout: 30_000 }).toBe(true);
+  const lines = (site.shown().beach || []).slice(before);
+  const people = lines.filter((l: { kind: string }) => l.kind === "person");
+  expect(people.length).toBeLessThan(20);
+  const grouping = require(path.join(ROOT, "scene", "group-log.js"));
+  const groups = grouping.groupLog(lines);
+  expect(groups.length).toBeLessThan(people.length);
+  expect(groups.some((g: { kind: string; count: number; text: string }) => g.kind === "person" && g.count > 1 && g.text === "Pasaron varias personas")).toBe(true);
+  // The rest of the 30 s, then the average.
+  const elapsed = await scene.evaluate(() => performance.now() - (window as any).__fps.start);
+  await scene.waitForTimeout(Math.max(0, MEASURE_MS - elapsed));
+  const fps = await scene.evaluate(() => {
+    const f = (window as any).__fps;
+    return (f.frames * 1000) / (performance.now() - f.start);
+  });
+  expect(fps).toBeGreaterThanOrEqual(28);
+});
+
 // Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.
 test("the stack's log never carries the API key or the YouTube secrets (C5)", async () => {
   const log = stack.logs.join("\n");
   expect(log.length).toBeGreaterThan(0);
-  const secrets = { ...FAKE_SECRETS, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
+  const secrets = { ...FAKE_SECRETS, FM_PUBLIC_FEED_TOKEN: site.token, ANTHROPIC_API_KEY: REAL_BRAIN ? process.env.ANTHROPIC_API_KEY : FAKE_SECRETS.ANTHROPIC_API_KEY };
   for (const [name, value] of Object.entries(secrets)) {
     if (value) expect(log.includes(value), `${name} in the log`).toBe(false);
   }
