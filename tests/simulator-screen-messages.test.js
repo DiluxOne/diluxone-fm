@@ -139,3 +139,28 @@ test("C2: the form limits a text to what the strip shows in two lines, and says 
   assert.equal(label("ai"), `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)`);
   assert.equal(label("tips"), `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)`);
 });
+
+test("C3: a slow save's confirmation outlasts the server's settings event, before and after the answer; an edit clears it", async () => {
+  let answer;
+  const p = await open((body) => new Promise((resolve) => (answer = () => resolve({ settings: { screenMessages: { items: body.screenMessages.items } } }))));
+  p.type(field(p, "ai", "text"), "Aviso nuevo");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(typeof answer, "function", "the save is still waiting on the server");
+  // The server's broadcast arrives before the POST answers: the edits stay and so does the warning.
+  p.app.state.settings.screenMessages.items[0].texts = ["Aviso nuevo"];
+  p.handlers.settings();
+  assert.equal(field(p, "ai", "text").value, "Aviso nuevo");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+  answer();
+  await settle();
+  assert.match(p.$("sm-saved").textContent, /^Guardado a las \d\d:\d\d\.$/);
+  // The broadcast arrives again after the answer and redraws the cards: the confirmation stays.
+  p.handlers.settings();
+  await settle();
+  assert.equal(field(p, "ai", "text").value, "Aviso nuevo");
+  assert.match(p.$("sm-saved").textContent, /^Guardado a las \d\d:\d\d\.$/);
+  // An edit afterwards turns it into the warning.
+  p.type(field(p, "ai", "text"), "Otro aviso");
+  assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
+});

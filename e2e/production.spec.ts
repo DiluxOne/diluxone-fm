@@ -172,7 +172,8 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
     await expect(admin.locator("#toasts")).toContainText("promotes");
     await admin.locator('[data-msg-id^="custom-"] [data-action="delete"]').click();
     await admin.locator("#sm-save").click();
-    await expect(admin.locator("#sm-saved")).toContainText("Guardado");
+    // The save's answer may come late (#410): wait for it, and the confirmation outlasts the server's redraw.
+    await expect(admin.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
     // Tracks and rounds take the strip first; the message comes in a gap.
     const seen = new Set<string>();
     await expect
