@@ -117,3 +117,26 @@ test("C3: on a phone Cómo funciona reads in one column, with no fixed width and
     assert.ok(min && Number(min[1]) >= 60, `#how sets columns under @media ${condition}`);
   }
 });
+
+test("C4: from 60rem up Cómo funciona flows in more than one text column inside the 72rem grid", () => {
+  const body = media.get("(min-width: 60rem)");
+  assert.ok(body, "a (min-width: 60rem) media query");
+  const how = declarations(body, "#how");
+  const columns = /^(\d+)\s+([\d.]+rem)$/.exec(how.get("columns") || "");
+  assert.ok(columns, `#how's columns are ${how.get("columns")}`);
+  const count = Number(columns[1]);
+  const width = rem(columns[2]);
+  const gap = rem(how.get("column-gap") || "1rem");
+  // The panel's content box at its widest: 72rem less main's and the panel's 1rem padding on each side.
+  const main = declarations(top, "main");
+  const panel = declarations(top, ".panel");
+  const content = rem(main.get("max-width") || "") - 2 * rem(main.get("padding") || "") - 2 * rem(panel.get("padding") || "");
+  const used = Math.min(count, Math.floor((content + gap) / (width + gap)));
+  assert.ok(used > 1, `${used} column(s) of ${columns[2]} in ${content / REM}rem`);
+  // A comfortable line length: each column stays between 16rem and 30rem.
+  const each = (content - (used - 1) * gap) / used;
+  assert.ok(each >= 16 * REM && each <= 30 * REM, `columns of ${each / REM}rem`);
+  // The title spans the columns and a paragraph never breaks across two.
+  assert.equal(declarations(body, "#how h2").get("column-span"), "all");
+  assert.equal(declarations(body, "#how p").get("break-inside"), "avoid");
+});

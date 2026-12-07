@@ -43,3 +43,9 @@ footer { color: var(--soft); font-size: .85rem; }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent); }
 /* "Cómo funciona" spans the grid (#405); prose never needs the sideways scroll of a wide table. */
 #how { overflow-x: visible; }
+/* From 60rem up its paragraphs flow in up to three columns of about 18–22rem, so it is no taller than it needs to be. */
+@media (min-width: 60rem) {
+  #how { columns: 3 18rem; column-gap: 2rem; }
+  #how h2 { column-span: all; }
+  #how p { break-inside: avoid; margin-top: 0; }
+}
