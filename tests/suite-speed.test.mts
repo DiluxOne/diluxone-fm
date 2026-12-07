@@ -44,3 +44,26 @@ test("C1: no test file holds more than one long beach simulation, and every seed
   }
   for (const l of LONG) assert.deepEqual(held.get(l.title)!.sort((a, b) => a - b), l.seeds, `the seeds of "${l.title}"`);
 });
+
+// The slowest 10 tests of the unit and end-to-end suites at the base (their times before and after are in the
+// pull request of #407): each is still there, by the pieces its title is written from in its file.
+const SLOWEST = [
+  { file: "tests", parts: [LONG[1].title] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"development"', "laptop 1366×768", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "tests", parts: [LONG[0].title] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"development"', "desktop 1920×1080", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "e2e/development.spec.ts", parts: ["Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"production"', "desktop 1920×1080", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"development"', "phone 390×844", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"production"', "laptop 1366×768", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "e2e/ux.spec.ts", parts: ["control center UX · ${mode}", '"production"', "phone 390×844", "${size.name}: layout, scrolling and accessibility of every page"] },
+  { file: "e2e/production.spec.ts", parts: ["20 beach events in 10 s: the frame rate holds over 30 s and the site shows a grouped line (C3)"] },
+];
+
+test("C2: each of the base's slowest 10 tests is still there by name", () => {
+  const unit = testFiles().map((f) => fs.readFileSync(path.join(TESTS, f), "utf8")).join("\n");
+  for (const s of SLOWEST) {
+    const src = s.file === "tests" ? unit : read(s.file);
+    for (const part of s.parts) assert.ok(src.includes(part), `${s.file}: "${part}" is gone`);
+  }
+});
