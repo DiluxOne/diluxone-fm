@@ -6,6 +6,7 @@ import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { FAKE_SECRETS, REAL_BRAIN, ROOT, startStack, until, type Stack } from "./stack";
 import { startPublicSite, type PublicSite } from "./public-site";
+import { frameVerdict } from "./helpers/frame-budget.mts";
 
 let stack: Stack;
 let scene: Page;
@@ -171,7 +172,8 @@ test("Mensajes en pantalla: an admin edits a message and the scene shows it, the
     await expect(admin.locator("#toasts")).toContainText("promotes");
     await admin.locator('[data-msg-id^="custom-"] [data-action="delete"]').click();
     await admin.locator("#sm-save").click();
-    await expect(admin.locator("#sm-saved")).toContainText("Guardado");
+    // The save's answer may come late (#410): wait for it, and the confirmation outlasts the server's redraw.
+    await expect(admin.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
     // Tracks and rounds take the strip first; the message comes in a gap.
     const seen = new Set<string>();
     await expect
@@ -432,18 +434,22 @@ test("a person enters the beach: the beach-log line reaches the public site with
   expect(Date.now() - sent).toBeLessThanOrEqual(5_000);
 });
 
-// 20 beach events in 10 s while the scene runs for 30 s (#332): its frame rate holds (the browser's frames,
-// counted with requestAnimationFrame, at least 28 a second on average) and the site's log groups the burst.
-// 30 s is enough to see the grouping and a held frame rate, and keeps the test job well under its time limit.
+// 20 beach events in 10 s while the scene runs for 30 s (#332): its frame rate holds and the site's log groups the
+// burst. The scene's requestAnimationFrame deltas are judged by frameVerdict (e2e/helpers/frame-budget.mts, #410):
+// the main thread must not be blocked (few long gaps, little time lost to them), which a slow shared runner still
+// passes and a burst handler that blocks the main thread fails. 30 s is enough to see the grouping and a held frame
+// rate, and keeps the test job well under its time limit.
 test("20 beach events in 10 s: the frame rate holds over 30 s and the site shows a grouped line (C3)", { tag: "@slow" }, async () => {
   test.setTimeout(90_000);
   const MEASURE_MS = 30_000;
   const before = (site.shown().beach || []).length;
   await scene.evaluate(() => {
     const w = window as any;
-    w.__fps = { frames: 0, start: performance.now() };
-    const tick = () => {
-      w.__fps.frames++;
+    w.__fps = { deltas: [] as number[], start: performance.now() };
+    let last = -1;
+    const tick = (now: number) => {
+      if (last >= 0) w.__fps.deltas.push(now - last);
+      last = now;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -462,14 +468,12 @@ test("20 beach events in 10 s: the frame rate holds over 30 s and the site shows
   const groups = grouping.groupLog(lines);
   expect(groups.length).toBeLessThan(people.length);
   expect(groups.some((g: { kind: string; count: number; text: string }) => g.kind === "person" && g.count > 1 && g.text === "Pasaron varias personas")).toBe(true);
-  // The rest of the 30 s, then the average.
+  // The rest of the 30 s, then the verdict on every frame's delta.
   const elapsed = await scene.evaluate(() => performance.now() - (window as any).__fps.start);
   await scene.waitForTimeout(Math.max(0, MEASURE_MS - elapsed));
-  const fps = await scene.evaluate(() => {
-    const f = (window as any).__fps;
-    return (f.frames * 1000) / (performance.now() - f.start);
-  });
-  expect(fps).toBeGreaterThanOrEqual(28);
+  const deltas: number[] = await scene.evaluate(() => (window as any).__fps.deltas);
+  const verdict = frameVerdict(deltas);
+  expect(verdict.ok, verdict.reason).toBe(true);
 });
 
 // Last, so the log holds everything the stack did above: rounds, replies, YouTube's token refreshes and failures.

@@ -9,6 +9,7 @@ header h1 { font-size: 1.6rem; margin: .2rem 0; }
 .live { margin: .2rem 0; color: var(--accent); }
 .weather { margin: 0; color: var(--soft); font-size: .9rem; }
 .credit { opacity: .8; }
+/* 1 to 3 columns (20rem tracks in at most 72rem): the panels that are not wide must be a multiple of 6, so every row is full (#405, tests/site-layout.test.mts). */
 main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
 .video { grid-column: 1 / -1; aspect-ratio: 16 / 9; background: #000; border-radius: .5rem; overflow: hidden; }
 .video iframe { width: 100%; height: 100%; border: 0; }
@@ -40,3 +41,11 @@ footer { color: var(--soft); font-size: .85rem; }
 .beach-log { max-height: 24rem; overflow-y: auto; }
 .beach-log li { padding: .15rem 0; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent); }
+/* "Cómo funciona" spans the grid (#405); prose never needs the sideways scroll of a wide table. */
+#how { overflow-x: visible; }
+/* From 60rem up its paragraphs flow in up to three columns of about 18–22rem, so it is no taller than it needs to be. */
+@media (min-width: 60rem) {
+  #how { columns: 3 18rem; column-gap: 2rem; }
+  #how h2 { column-span: all; }
+  #how p { break-inside: avoid; margin-top: 0; }
+}
