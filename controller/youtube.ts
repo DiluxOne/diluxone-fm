@@ -20,6 +20,16 @@
 // too (and its retry again), a quotaExceeded answer not charged. Out of 10,000 a day by default, reset at
 // midnight in Los Angeles. While polling, the replies of the day are reserved first and polling is paced so the
 // rest of the day's list calls fit.
+//
+// The broadcast recovery (issue #412): on 2026-12-10 YouTube ended the broadcast while fm-stream kept pushing to the
+// same key, and nothing made a new one. While the client waits for a broadcast (recoverAfterMs after the wait began,
+// then every recoverCheckMs, backing off while there is nothing to do), the check timer looks at the live key's
+// stream (liveStreams.list): when it is pushing and the channel has an ended broadcast, a new one is created from it
+// (title, description, category, privacy and settings, auto-start on, auto-stop off), bound to that stream, and, if
+// auto-start has not fired after autoStartWaitMs, the stream is reconnected through restartStream (the music
+// watchdog's trigger file; the client never signals fm-stream). At most one an hour (recreateMinIntervalMs), kept in
+// the cache file; never bound to the test key's stream. Every creation and refusal is a `high` security event, with
+// ids only; the keys, the title and the description never reach a log, an event, the status or the cache.
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,7 +40,9 @@ import { REPLIES_PER_DAY } from "./reply.ts";
 
 // Google's cost per call. streamResponse: what each response a streamList connection pushes is charged (the same
 // as a list page); the one place to correct if Google documents another figure.
-export const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 } as const;
+// The broadcast recovery's (issue #412): liveStreams.list 1, liveBroadcasts.insert, bind and videos.update 50 each
+// (transition 50 too, though the recovery does not call it).
+export const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5, liveStreams: 1, broadcastInsert: 50, bind: 50, videoUpdate: 50, transition: 50 } as const;
 // The stream's spend rate is measured over at least this long, so its first page does not look like a flood.
 const STREAM_RATE_MIN_MS = 10 * 60_000;
 export const QUOTA_PER_DAY = 10_000;
@@ -54,12 +66,19 @@ export type YouTubeStatus = {
   received: number;
   replies: number;
   chatWarning: ChatWarning | null; // a long silence with viewers (issue #395); null otherwise
+  broadcastRecovery: BroadcastRecovery | null; // the last broadcast recreated or refused (issue #412); null otherwise
 };
+
+// Ids only: never a stream key, a title or a description.
+export type BroadcastRecovery = { at: number; outcome: "created" | "refused" | "failed"; previousId: string; newId: string | null; restarted: boolean };
+// What the client records as a security event (controller/store/events.ts recordSecurityEvent).
+export type RecoveryEvent = { type: "broadcast_recreated" | "broadcast_recreate_refused"; severity: "high"; details: Record<string, unknown> };
 
 // Counts only: never chat text, authors or viewers' channels.
 export type ChatWarning = { at: number; silentMinutes: number; viewers: number; replaced: boolean };
 
 const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
+const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to this while there is nothing to do
 
 export type YouTubeOptions = {
   clientId: string;
@@ -82,6 +101,15 @@ export type YouTubeOptions = {
   pageSize?: number; // maxResults, 200 to 2000
   chatCheckMs?: number; // how often the chat id is checked against the video's active one (videos.list, 1 unit)
   silentWarnMs?: number; // live with viewers and nothing received this long: re-resolve the chat id once and warn
+  // The broadcast recovery (issue #412). Without a live key (or with the test key equal to it) it never runs.
+  streamKey?: string; // YT_STREAM_KEY: the stream a new broadcast is bound to (compared in memory, never logged)
+  testStreamKey?: string; // YT_TEST_STREAM_KEY: never bound
+  restartStream?: () => void; // reconnects fm-stream when auto-start does not fire (the browser-restart trigger file)
+  recordSecurityEvent?: (event: RecoveryEvent) => void;
+  recoverAfterMs?: number; // how long the wait for a broadcast lasts before the recovery looks
+  recoverCheckMs?: number; // how often it looks then (backing off to 30 min while there is nothing to do)
+  autoStartWaitMs?: number; // after the bind, how long auto-start has before the stream is reconnected
+  recreateMinIntervalMs?: number; // at most one broadcast created this often
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown; // the client's timers, setTimeout unless a test drives them
   clearTimer?: (timer: unknown) => void; // clearTimeout unless a test drives them
@@ -256,6 +284,14 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     pageSize: 500,
     chatCheckMs: 3 * 3600_000,
     silentWarnMs: 2 * 3600_000,
+    streamKey: "",
+    testStreamKey: "",
+    restartStream: () => {},
+    recordSecurityEvent: () => {},
+    recoverAfterMs: 6 * 60_000,
+    recoverCheckMs: 2 * 60_000,
+    autoStartWaitMs: 2 * 60_000,
+    recreateMinIntervalMs: 3600_000,
     now: Date.now,
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
@@ -281,6 +317,9 @@ export function youTubeOptionsFromEnv(env: Record<string, string | undefined>): 
   if (env.FM_YOUTUBE_TOKEN_URL) options.tokenUrl = env.FM_YOUTUBE_TOKEN_URL;
   if (env.FM_YOUTUBE_GRPC_TARGET) options.grpcTarget = env.FM_YOUTUBE_GRPC_TARGET;
   if (env.YT_QUOTA_PER_DAY) options.quotaPerDay = Number(env.YT_QUOTA_PER_DAY);
+  // The broadcast recovery's keys (issue #412), from secrets.env like the stream's own.
+  if (env.YT_STREAM_KEY) options.streamKey = env.YT_STREAM_KEY;
+  if (env.YT_TEST_STREAM_KEY) options.testStreamKey = env.YT_TEST_STREAM_KEY;
   return options;
 }
 
@@ -317,12 +356,21 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #checking = false;
   #lastReceivedAt = 0; // the last message delivered, or when the current chat id was set
   #silenceActed = false; // the watchdog re-resolved for this silence: not again until a message arrives
+  // The broadcast recovery (issue #412).
+  #waitingSince: number | null = null; // since when the client waits for a broadcast
+  #recoverNextAt = 0; // the recovery's next look
+  #recoverIdle = 0; // consecutive looks with nothing to do
+  #recoverReason = ""; // the last "nothing to do" reason logged, so it is logged once
+  #recovering = false;
+  #recreatedAt: number | null = null; // the last creation (kept in the cache file)
+  #refusedFor: string | null = null; // the ended broadcast already handled (created from, or refused): one event each
+  #autoStartTimer: unknown = null;
 
   constructor(options: YouTubeOptions) {
     super();
     this.#o = resolveYouTubeOptions(options);
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
-    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null };
+    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
   }
 
   status(): YouTubeStatus {
@@ -346,6 +394,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     this.#o.clearTimer(this.#timer);
     this.#o.clearTimer(this.#checkTimer);
     this.#checkTimer = null;
+    this.#o.clearTimer(this.#autoStartTimer);
+    this.#autoStartTimer = null;
     if (this.#onMessage) this.#saveCache(true);
     this.#onMessage = null;
     this.#closeStream();
@@ -376,6 +426,16 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #set(state: YouTubeState, extra: Partial<YouTubeStatus> = {}) {
     const changed = state !== this.#status.state || (extra.transport && extra.transport !== this.#status.transport);
     this.#status = { ...this.#status, state, ...extra };
+    if (state === "live") {
+      this.#waitingSince = null;
+      this.#recoverNextAt = 0;
+      this.#recoverIdle = 0;
+      this.#recoverReason = "";
+    } else if (state === "waiting-broadcast" && this.#waitingSince === null) {
+      this.#waitingSince = this.#o.now();
+      // The check timer may be armed for much later: it is armed again so the recovery looks in time.
+      if (this.#onMessage && this.#recoveryOn() && this.#quota.exhaustedUntil() === null) this.#armCheck();
+    }
     if (changed) {
       this.#o.log(`youtube: ${state} (${this.#status.transport})${this.#status.lastError && state !== "live" ? ` ${this.#status.lastError}` : ""}`);
       this.emit("status", this.status());
@@ -476,6 +536,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
         return;
       }
       this.#quota.restore(saved.quota);
+      const recovery = saved.recovery || {};
+      const at = Number(recovery.recreatedAt);
+      if (recovery.recreatedAt != null && Number.isFinite(at) && at <= this.#o.now()) this.#recreatedAt = at;
+      if (typeof recovery.refusedFor === "string" && recovery.refusedFor) this.#refusedFor = recovery.refusedFor;
       // A cache with no video id (written before issue #395) may hold the broadcast's stale id: looked up again.
       if (!this.#chat && typeof saved.liveChatId === "string" && saved.liveChatId && typeof saved.videoId === "string" && saved.videoId) {
         this.#chat = { id: saved.liveChatId, botChannel: String(saved.botChannel || ""), videoId: saved.videoId };
@@ -497,7 +561,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const chat = this.#chat ? { liveChatId: this.#chat.id, botChannel: this.#chat.botChannel, videoId: this.#chat.videoId } : {};
     try {
       fs.mkdirSync(path.dirname(this.#o.cacheFile), { recursive: true });
-      fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ ...chat, savedAt: new Date(now).toISOString(), quota: this.#quota.state() })}\n`);
+      // The recovery's cap (issue #412): ids and a time only.
+      const recovery = this.#recreatedAt !== null || this.#refusedFor ? { recovery: { recreatedAt: this.#recreatedAt, refusedFor: this.#refusedFor } } : {};
+      fs.writeFileSync(this.#o.cacheFile, `${JSON.stringify({ ...chat, savedAt: new Date(now).toISOString(), quota: this.#quota.state(), ...recovery })}\n`);
     } catch (err) {
       this.#o.log(`youtube: cache not written: ${(err as Error).message}`);
     }
@@ -558,13 +624,14 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const now = this.#o.now();
     const due = this.#chat ? Math.max(0, this.#nextCheckAt - now) : this.#o.chatCheckMs;
     const watchdog = Math.min(WATCHDOG_MS, this.#o.silentWarnMs);
-    this.#checkTimer = this.#o.setTimer(() => void this.#onCheck(), Math.min(this.#o.chatCheckMs, watchdog, due));
+    this.#checkTimer = this.#o.setTimer(() => void this.#onCheck(), Math.min(this.#o.chatCheckMs, watchdog, due, this.#recoverDue()));
   }
 
   async #onCheck() {
     this.#checkTimer = null;
     if (!this.#onMessage) return;
     try {
+      await this.#recover();
       // A replaced id is read at once: the read tick closes nothing, #forgetChat already closed the stream.
       if (await this.#watchdog()) this.#schedule(0);
       else if (this.#chat && this.#o.now() >= this.#nextCheckAt && (await this.#checkChat())?.replaced) this.#schedule(0);
@@ -621,6 +688,145 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       return { replaced: true, viewers: video.viewers };
     } finally {
       this.#checking = false;
+    }
+  }
+
+  // ---- the broadcast recovery (issue #412) ----------------------------------------------------------------
+
+  // Only with a live key that is not the test key's.
+  #recoveryOn(): boolean {
+    return Boolean(this.#o.streamKey) && this.#o.streamKey !== this.#o.testStreamKey;
+  }
+
+  // How long until the recovery's next look, for the check timer; Infinity when it has nothing to do.
+  #recoverDue(): number {
+    if (!this.#recoveryOn() || this.#status.state !== "waiting-broadcast" || this.#waitingSince === null) return Infinity;
+    return Math.max(0, Math.max(this.#waitingSince + this.#o.recoverAfterMs, this.#recoverNextAt) - this.#o.now());
+  }
+
+  // Nothing to do this time: look again later and later, and log the reason once.
+  #recoverLater(reason: string) {
+    this.#recoverNextAt = this.#o.now() + Math.min(RECOVER_IDLE_MAX_MS, this.#o.recoverCheckMs * 2 ** this.#recoverIdle);
+    this.#recoverIdle++;
+    if (reason !== this.#recoverReason) this.#o.log(`youtube: broadcast recovery: nothing to do (${reason})`);
+    this.#recoverReason = reason;
+  }
+
+  // One look: the live key's stream, then the newest ended broadcast; a new one when the stream pushes and the cap allows.
+  async #recover(): Promise<void> {
+    if (this.#recovering || this.#recoverDue() > 0 || this.#quota.exhaustedUntil() !== null) return;
+    this.#recovering = true;
+    try {
+      const streams = await this.#api("GET", "/liveStreams?part=id,cdn,status&mine=true&maxResults=50", COSTS.liveStreams);
+      const named = (key: string) => (streams.items || []).find((s: any) => key && s?.cdn?.ingestionInfo?.streamName === key);
+      const stream = named(this.#o.streamKey);
+      const testStream = named(this.#o.testStreamKey);
+      if (!stream?.id) return this.#recoverLater("the live key's stream was not found");
+      if (testStream && testStream.id === stream.id) return this.#recoverLater("the live key's stream is the test key's");
+      const pushing = stream.status?.streamStatus === "active" && stream.status?.healthStatus?.status !== "noData";
+      if (!pushing) return this.#recoverLater("the stream is not pushing");
+      const out = await this.#api("GET", "/liveBroadcasts?part=snippet,status,contentDetails&broadcastStatus=completed&broadcastType=all&maxResults=5", COSTS.broadcasts);
+      const ended = (b: any) => Date.parse(b?.snippet?.actualEndTime) || 0;
+      const previous = (out.items || []).filter((b: any) => b?.id).sort((a: any, b: any) => ended(b) - ended(a))[0];
+      if (!previous) return this.#recoverLater("no previous broadcast");
+      // An active broadcast found meanwhile ends the recovery: the read tick takes its chat.
+      if (this.#status.state !== "waiting-broadcast") return;
+      const now = this.#o.now();
+      if (this.#recreatedAt !== null && now - this.#recreatedAt < this.#o.recreateMinIntervalMs) return this.#refuse(String(previous.id), now - this.#recreatedAt);
+      const need = COSTS.videos + COSTS.broadcastInsert + COSTS.bind + COSTS.videoUpdate + COSTS.broadcasts;
+      if (this.#quota.remaining() < need) return this.#recoverLater("not enough quota left today");
+      if (!previous.snippet?.title || !previous.status?.privacyStatus) return this.#recoverLater("the previous broadcast has no title or privacy");
+      await this.#recreate(previous, String(stream.id));
+    } catch (err) {
+      if (err instanceof ApiError && err.reason === "quotaExceeded") throw err;
+      this.#recoverNextAt = this.#o.now() + this.#o.recoverCheckMs;
+      this.#o.log(`youtube: broadcast recovery failed: ${(err as Error).message}`);
+    } finally {
+      this.#recovering = false;
+    }
+  }
+
+  // A creation due within the hour after the last one: no API write, one event for this ended broadcast, and the
+  // next look once the hour is over.
+  #refuse(previousId: string, sinceLast: number) {
+    this.#recoverNextAt = this.#recreatedAt! + this.#o.recreateMinIntervalMs;
+    if (this.#refusedFor === previousId) return;
+    this.#refusedFor = previousId;
+    this.#saveCache(true);
+    const minutes = Math.floor(sinceLast / 60_000);
+    const limit = Math.round(this.#o.recreateMinIntervalMs / 60_000);
+    this.#o.recordSecurityEvent({ type: "broadcast_recreate_refused", severity: "high", details: { previousId, minutesSinceLast: minutes, limitMinutes: limit, reason: `a broadcast was created ${minutes} min ago; at most one every ${limit} min` } });
+    this.#status.broadcastRecovery = { at: this.#o.now(), outcome: "refused", previousId, newId: null, restarted: false };
+    this.#o.log(`youtube: broadcast ${previousId} ended; not recreated, one was created ${minutes} min ago`);
+    this.emit("status", this.status());
+  }
+
+  // insert, bind, videos.update; then auto-start is given autoStartWaitMs before the stream is reconnected.
+  async #recreate(previous: any, streamId: string) {
+    const previousId = String(previous.id);
+    const video = await this.#api("GET", `/videos?${new URLSearchParams({ part: "snippet", id: previousId })}`, COSTS.videos);
+    const categoryId = (video.items || []).find((v: any) => v?.id === previousId)?.snippet?.categoryId;
+    // The previous settings, without what YouTube writes itself; auto-start on, auto-stop off.
+    const { boundStreamId: _bound, boundStreamLastUpdateTimeMs: _updated, ...details } = previous.contentDetails || {};
+    if (details.monitorStream) {
+      const { embedHtml: _embed, ...monitor } = details.monitorStream;
+      details.monitorStream = monitor;
+    }
+    const title = String(previous.snippet.title);
+    const description = String(previous.snippet.description ?? "");
+    const status: Record<string, unknown> = { privacyStatus: previous.status.privacyStatus };
+    if (typeof previous.status.selfDeclaredMadeForKids === "boolean") status.selfDeclaredMadeForKids = previous.status.selfDeclaredMadeForKids;
+    const body = { snippet: { title, description, scheduledStartTime: new Date(this.#o.now()).toISOString() }, status, contentDetails: { ...details, enableAutoStart: true, enableAutoStop: false } };
+    const created = await this.#api("POST", "/liveBroadcasts?part=snippet,status,contentDetails", COSTS.broadcastInsert, body);
+    const newId = String(created.id || "");
+    // From here the attempt counts against the cap, so a half-made broadcast is not repeated within the hour.
+    this.#recreatedAt = this.#o.now();
+    this.#refusedFor = previousId;
+    this.#recoverNextAt = this.#recreatedAt + this.#o.recreateMinIntervalMs;
+    this.#saveCache(true);
+    try {
+      if (!newId) throw new Error("liveBroadcasts.insert answered no id");
+      await this.#api("POST", `/liveBroadcasts/bind?${new URLSearchParams({ id: newId, part: "id,contentDetails", streamId })}`, COSTS.bind);
+      if (categoryId) await this.#api("PUT", "/videos?part=snippet", COSTS.videoUpdate, { id: newId, snippet: { title, description, categoryId } });
+      else this.#o.log(`youtube: broadcast ${newId} keeps YouTube's default category: ${previousId} named none`);
+    } catch (err) {
+      this.#status.broadcastRecovery = { at: this.#o.now(), outcome: "failed", previousId, newId: newId || null, restarted: false };
+      this.emit("status", this.status());
+      throw err;
+    }
+    this.#status.broadcastRecovery = { at: this.#o.now(), outcome: "created", previousId, newId, restarted: false };
+    this.#o.log(`youtube: broadcast ${previousId} ended with the stream pushing; created ${newId} and bound it to the live stream`);
+    this.emit("status", this.status());
+    this.#o.clearTimer(this.#autoStartTimer);
+    this.#autoStartTimer = this.#o.setTimer(() => void this.#confirmLive(previousId, newId), this.#o.autoStartWaitMs);
+  }
+
+  // Auto-start fired, or the stream is reconnected (the music watchdog's trigger file). A failing look reconnects
+  // too: a few seconds of music are cheaper than the radio off YouTube.
+  async #confirmLive(previousId: string, newId: string) {
+    this.#autoStartTimer = null;
+    if (!this.#onMessage) return;
+    let restarted = false;
+    try {
+      const out = await this.#api("GET", `/liveBroadcasts?${new URLSearchParams({ part: "status", id: newId })}`, COSTS.broadcasts);
+      const life = (out.items || []).find((b: any) => b?.id === newId)?.status?.lifeCycleStatus;
+      restarted = life !== "live" && life !== "liveStarting";
+    } catch (err) {
+      if (err instanceof ApiError && err.reason === "quotaExceeded") return this.#quotaExhausted();
+      this.#o.log(`youtube: broadcast ${newId} not looked at: ${(err as Error).message}`);
+      restarted = true;
+    }
+    if (restarted) {
+      this.#o.log(`youtube: broadcast ${newId} did not start on its own; reconnecting the stream`);
+      this.#o.restartStream();
+    }
+    this.#o.recordSecurityEvent({ type: "broadcast_recreated", severity: "high", details: { previousId, newId, restarted } });
+    if (this.#status.broadcastRecovery?.newId === newId) this.#status.broadcastRecovery = { ...this.#status.broadcastRecovery, restarted };
+    this.emit("status", this.status());
+    // The lookup finds the new broadcast's chat: at once when it is live, after the reconnection otherwise.
+    if (!this.#chat) {
+      this.#idle = 0;
+      this.#schedule(restarted ? this.#o.idlePollMs : 0);
     }
   }
 

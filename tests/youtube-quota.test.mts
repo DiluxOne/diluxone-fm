@@ -304,3 +304,13 @@ test("C3: a restart during the back-off waits for the reset without calling YouT
   assert.equal(chat.status().quota.day, "2026-10-25");
   assert.equal(fake.stats().calls.broadcasts, 0, "the saved chat id is reused");
 });
+
+// The broadcast recovery's calls (issue #412), at Google's documented costs, in the same budget.
+test("C1: the broadcast recovery's calls have their costs", () => {
+  const costs = COSTS as Record<string, number>;
+  assert.equal(costs.liveStreams, 1, "liveStreams.list");
+  assert.equal(costs.broadcastInsert, 50, "liveBroadcasts.insert");
+  assert.equal(costs.bind, 50, "liveBroadcasts.bind");
+  assert.equal(costs.videoUpdate, 50, "videos.update");
+  assert.equal(costs.transition, 50, "liveBroadcasts.transition");
+});
