@@ -10,6 +10,9 @@ Environment=DISPLAY=:99
 EnvironmentFile=-/etc/diluxone/display.env
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 Environment=PULSE_SINK=fm
+# 120 ms of PulseAudio latency (#414): on a loaded machine Chromium's output to PulseAudio carried silence while the
+# page played (the home target, load 13 to 21 on 12 cores); with it the air stayed audible. Both targets.
+Environment=PULSE_LATENCY_MSEC=120
 # Only the page, over the whole display (issue #336). With no window manager on Xvfb a window of exactly the screen's
 # size comes out 1279x719, so it is 1280x722 at 0,-1: the scene (16:9, centred) fills it at scale 1 from y 0 to 719,
 # and the extra row above and below is off screen. --disable-infobars hides Chrome for Testing's bar; the UI language

@@ -163,7 +163,7 @@ function home(t: test.TestContext, secrets = SECRETS) {
   // The units provision.sh --home installed, for the music check.
   const units = path.join(s.root, "etc/systemd/system");
   fs.mkdirSync(units, { recursive: true });
-  for (const unit of ["fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
+  for (const unit of ["fm-browser.service", "fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
   // The stream.sh fm-stream runs, for the pointer check while fm-stream is stopped (#369).
   const deployed = path.join(s.root, "opt/diluxone/fm/infra/stream.sh");
   fs.mkdirSync(path.dirname(deployed), { recursive: true });

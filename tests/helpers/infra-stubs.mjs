@@ -433,6 +433,15 @@ function stub(name, args) {
       const units = args.filter((a) => !a.startsWith("-")).slice(1);
       const unit = (u) => (s.units[u] ||= { enabled: false, active: false });
       // systemctl show -p MainPID --value <unit>: state().mainPids[unit], 0 when it is not running.
+      // systemctl show -p Environment --value <unit>: state().environments[unit] when set, else the Environment= lines
+      // of the installed unit file, space-separated, as systemd prints them.
+      if (args[0] === "show" && args.includes("Environment")) {
+        const name = units[units.length - 1];
+        const file = path.join(process.env.FM_PROVISION_ROOT || "/", "etc/systemd/system", name);
+        const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l.startsWith("Environment=")).map((l) => l.slice("Environment=".length)) : [];
+        out(s.environments?.[name] ?? lines.join(" "));
+        return 0;
+      }
       if (args[0] === "show") {
         out(String(s.mainPids?.[units[units.length - 1]] ?? 0));
         return 0;

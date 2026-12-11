@@ -406,6 +406,30 @@ test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh 
   assert.match(bad.stdout, /^FAIL: music: fm-round\.service does not read the on-air level \(PULSE_SERVER, FM_ONAIR_DEVICE\): run provision\.sh again$/m);
 });
 
+// The kiosk's PulseAudio latency (#414): on a loaded machine Chromium's output to PulseAudio carried silence while
+// the page played; 120 ms of latency kept the air audible. The unit carries it, and verify.sh music reads the live
+// environment (drop-ins included) and says so.
+test("fm-browser starts with PULSE_LATENCY_MSEC=120 and verify.sh music says ok for it (#414, C1)", (t) => {
+  const browser = fs.readFileSync(new URL("../infra/systemd/fm-browser.service", import.meta.url), "utf8");
+  assert.match(browser, /^Environment=PULSE_LATENCY_MSEC=120$/m);
+  const s = box(t);
+  // The same unit file on both targets: provision.sh installs it as it is.
+  assert.equal(s.run("provision.sh").status, 0);
+  const installed = path.join(s.root, "etc/systemd/system/fm-browser.service");
+  assert.match(fs.readFileSync(installed, "utf8"), /^Environment=PULSE_LATENCY_MSEC=120$/m, "the installed unit carries it");
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-browser\.service runs with PULSE_LATENCY_MSEC=120$/m);
+  assert.ok(s.calls().some((c) => /^systemctl show .*-p Environment.*fm-browser\.service/.test(c)), "reads the live environment");
+  // Without it (an old unit, or a drop-in that overrides it): FAIL, and run provision.sh again.
+  fs.writeFileSync(installed, fs.readFileSync(installed, "utf8").replace("Environment=PULSE_LATENCY_MSEC=120\n", ""));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-browser\.service runs without PULSE_LATENCY_MSEC=120: run provision\.sh again$/m);
+  // The home target's run includes it.
+  assert.match(read("infra/verify.sh"), /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+});
+
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
   const text = fs.readFileSync(new URL("../infra/verify.sh", import.meta.url), "utf8");
   assert.match(text, new RegExp(`UNITS=\\(${UNITS.join(" ")}\\)`));
