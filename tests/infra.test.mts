@@ -399,7 +399,7 @@ test("the audio and stack restarts: a path unit and a rate-limited root oneshot 
   };
   const steps: Record<string, string> = {
     audio: "fm-audio.service fm-browser.service fm-stream.service",
-    stack: "fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service",
+    stack: "fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service",
   };
   for (const [step, units] of Object.entries(steps)) {
     const watch = keys(`fm-${step}-restart.path`);
@@ -424,7 +424,7 @@ test("the audio and stack restarts: a path unit and a rate-limited root oneshot 
   const ok = s.run("verify.sh", ["music"]);
   assert.equal(ok.status, 0, ok.stdout);
   assert.match(ok.stdout, /^ok: music: fm-audio-restart\.service restarts fm-audio, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
-  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.service restarts fm-xvfb, fm-audio, fm-scene, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.service restarts fm-xvfb, fm-audio, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
   assert.match(ok.stdout, /^ok: music: fm-stack-restart\.path is enabled and watching$/m);
   const file = path.join(s.root, "etc/systemd/system/fm-audio-restart.service");
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("fm-audio.service fm-browser", "fm-browser"));
@@ -433,6 +433,23 @@ test("the audio and stack restarts: a path unit and a rate-limited root oneshot 
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /^FAIL: music: fm-audio-restart\.service is missing or not the repo's: run provision\.sh again$/m);
   assert.match(bad.stdout, /^FAIL: music: fm-stack-restart\.path is not enabled and active: run provision\.sh again$/m);
+});
+
+// The ladder lives in the controller's memory (#414 review): no restart step may restart fm-round, which systemd
+// does when a step restarts a unit fm-round Requires= or BindsTo=, so the top step repeats every 15 minutes.
+test("no restart step restarts the controller or a unit it requires (#414)", () => {
+  const unit = (file: string) => fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8");
+  const needs = unit("fm-round.service")
+    .split("\n")
+    .filter((l) => /^(Requires|BindsTo)=/.test(l))
+    .flatMap((l) => l.replace(/^[A-Za-z]+=/, "").trim().split(/\s+/));
+  assert.ok(needs.includes("fm-scene.service"), "fm-round still requires the scene's server");
+  const forbidden = new Set(["fm-round.service", ...needs]);
+  for (const step of ["browser", "audio", "stack"]) {
+    const exec = unit(`fm-${step}-restart.service`).match(/^ExecStart=\/usr\/bin\/systemctl restart (.*)$/m);
+    assert.ok(exec, step);
+    for (const name of exec[1].trim().split(/\s+/)) assert.ok(!forbidden.has(name), `${step} restarts ${name}, which restarts fm-round`);
+  }
 });
 
 // What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket

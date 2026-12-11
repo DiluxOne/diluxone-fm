@@ -626,7 +626,7 @@ check_music() {
     case "$step" in
       browser) units="fm-browser.service fm-stream.service" what="fm-browser and then fm-stream" ;;
       audio) units="fm-audio.service fm-browser.service fm-stream.service" what="fm-audio, fm-browser and then fm-stream" ;;
-      stack) units="fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service" what="fm-xvfb, fm-audio, fm-scene, fm-browser and then fm-stream" ;;
+      stack) units="fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service" what="fm-xvfb, fm-audio, fm-browser and then fm-stream" ;;
     esac
     if systemctl is-enabled --quiet "fm-$step-restart.path" && systemctl is-active --quiet "fm-$step-restart.path"; then
       ok "music: fm-$step-restart.path is enabled and watching"

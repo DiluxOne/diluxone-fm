@@ -1,6 +1,7 @@
-# Restarts the whole on-air chain (the display, PulseAudio, the scene's server, the browser and the stream) when
-# the on-air watchdog asks (fm-stack-restart.path, #414). It runs one fixed command and never reads the trigger
-# file, so diluxone gains no other power and still has no sudo. At most 2 starts every 15 minutes.
+# Restarts the whole on-air chain (the display, PulseAudio, the browser and the stream) when the on-air watchdog
+# asks (fm-stack-restart.path, #414). It leaves out fm-scene, the static server: fm-round Requires= it, so restarting
+# it would restart the controller and lose the ladder it keeps in memory. It runs one fixed command and never reads
+# the trigger file, so diluxone gains no other power and still has no sudo. At most 2 starts every 15 minutes.
 [Unit]
 Description=DiluxOne FM: restart the on-air chain for the music watchdog
 StartLimitIntervalSec=900
@@ -8,5 +9,5 @@ StartLimitBurst=2
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemctl restart fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service
+ExecStart=/usr/bin/systemctl restart fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service
 NoNewPrivileges=yes
