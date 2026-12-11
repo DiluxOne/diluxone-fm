@@ -241,3 +241,39 @@ test("C3: the cap survives a restart through the cache file", LIMIT, async (t) =
   const raw = fs.readFileSync(cacheFile, "utf8");
   assert.ok(!raw.includes(keys.live) && !raw.includes(keys.test), "no stream key in the cache");
 });
+
+test("C4: a broadcast that ends while the stream is not pushing is not recreated", LIMIT, async (t) => {
+  const { fake, make, events, lines } = await setup(t);
+  const chat = make();
+  chat.start(() => {});
+  await until(() => chat.status().state === "live");
+  (fake as unknown as { setStreamPushing: (on: boolean) => void }).setStreamPushing(false); // fm-stream stopped
+  fake.endBroadcast();
+  await until(() => lines.some((l) => l.includes("not pushing")));
+  await sleep(500);
+  assert.equal(recovery(fake).inserts.length, 0, "nothing created");
+  assert.equal(fake.stats().calls.broadcastInsert + fake.stats().calls.bind, 0, "no write");
+  assert.equal(events.length, 0);
+  assert.equal(lines.filter((l) => l === "youtube: broadcast recovery: nothing to do (the stream is not pushing)").length, 1);
+  assert.equal(chat.status().state, "waiting-broadcast");
+  // fm-stream comes back: the next look recreates it.
+  (fake as unknown as { setStreamPushing: (on: boolean) => void }).setStreamPushing(true);
+  await until(() => events.some((e) => e.type === "broadcast_recreated"), 8000);
+  assert.equal(recovery(fake).inserts.length, 1, "recreated once the stream pushes");
+});
+
+test("C4: never bound to the test key's stream, and nothing without a live key", LIMIT, async (t) => {
+  const { fake, keys, make, events } = await setup(t);
+  fake.endBroadcast();
+  // The test key given as the live one too: nothing.
+  const same = make({ streamKey: keys.test, testStreamKey: keys.test });
+  same.start(() => {});
+  // No live key at all: nothing, and no look.
+  const none = make({ streamKey: undefined });
+  none.start(() => {});
+  await sleep(700);
+  assert.equal(fake.stats().calls.liveStreams, 0, "no look without a usable live key");
+  assert.equal(recovery(fake).inserts.length, 0);
+  assert.equal(events.length, 0);
+  assert.equal(recovery(fake).binds.length, 0, "nothing bound");
+});
