@@ -169,3 +169,20 @@ test("C1: nothing is created when the day's quota does not cover the whole seque
   assert.ok(lines.includes("youtube: broadcast recovery: nothing to do (not enough quota left today)"));
   assert.equal(recovery(fake).inserts.length, 0);
 });
+
+test("C2: a channel that never had a broadcast gets none, and the client keeps waiting with fewer and fewer looks", LIMIT, async (t) => {
+  const { fake, make, events, lines } = await setup(t);
+  (fake as unknown as { clearBroadcasts: () => void }).clearBroadcasts();
+  const chat = make();
+  chat.start(() => {});
+  await sleep(1200);
+  assert.equal(chat.status().state, "waiting-broadcast", "still waiting");
+  assert.equal(recovery(fake).inserts.length, 0, "nothing created");
+  assert.equal(events.length, 0, "no event");
+  assert.equal((chat.status() as unknown as { broadcastRecovery: unknown }).broadcastRecovery, null);
+  const nothing = lines.filter((l) => l === "youtube: broadcast recovery: nothing to do (no previous broadcast)");
+  assert.equal(nothing.length, 1, "the reason is logged once");
+  // Looks at 150 ms, then 50, 100, 200, 400 ms apart and so on: a handful in a second, not one every 50 ms.
+  const looks = fake.stats().calls.liveStreams;
+  assert.ok(looks >= 2 && looks <= 6, `${looks} looks`);
+});
