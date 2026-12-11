@@ -26,7 +26,7 @@ import { startSceneSocket } from "./ws.ts";
 import { createStuckLog } from "./scene-report.ts";
 import { createPublicFeed, type PublicFeed, type PublicFeedOptions } from "./public-feed.ts";
 import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
-import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus } from "./music-health.ts";
+import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus, type RestartStep } from "./music-health.ts";
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 
@@ -53,9 +53,9 @@ export type ControllerOptions = {
   // The round timer's clock; a fake one in tests.
   clock?: Clock;
   log?: (line: string) => void;
-  // The music watchdog's last resort: this file is written to ask systemd to restart the browser
-  // (FM_DATA_DIR/browser-restart on the VM, watched by fm-browser-restart.path). Without it, only the event.
-  browserRestartFile?: string;
+  // The music watchdog's last resort: one file per recovery step, written to ask systemd for that restart
+  // (FM_DATA_DIR/<step>-restart on the VM, watched by fm-<step>-restart.path, #414). A step without one: only the event.
+  restartFiles?: Partial<Record<RestartStep, string>>;
   // What goes on air (#359): the sink's monitor to read every 30 s (FM_ONAIR_DEVICE, fm.monitor on the VM). Without
   // it the check is off; a test may inject its own reader.
   onAirDevice?: string;
@@ -211,9 +211,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
   const musicHealth = createMusicHealth({
     now: () => clock.now(),
     record: (event) => recordSecurityEvent(event),
-    requestBrowserRestart: () => {
-      log(JSON.stringify({ music: "browser_restart_requested" }));
-      if (options.browserRestartFile) writeRestartTrigger(options.browserRestartFile, clock.now(), log);
+    requestRestart: (step) => {
+      log(JSON.stringify({ music: "restart_requested", step }));
+      const file = options.restartFiles?.[step];
+      if (file) writeRestartTrigger(file, clock.now(), log);
     },
     connected: () => socket.clients() > 0,
     log,

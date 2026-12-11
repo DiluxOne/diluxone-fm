@@ -54,7 +54,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the music watchdog (controller/music-health.ts)
   music_recovery: { severity: "info", label: "La música se cortó y la escena la recuperó" },
   music_browser_restart: { severity: "high", label: "La música no volvió: se reinició el navegador" },
-  music_onair_restart: { severity: "high", label: "No salía sonido al aire: se reinició el navegador" },
+  music_onair_restart: { severity: "high", label: "No salía sonido al aire: se reinició el paso del detalle (navegador, audio o toda la radio)" },
   // from storage
   db_size: { severity: "warn", label: "La base de datos pasó el tamaño de aviso" },
 };

@@ -787,6 +787,12 @@ test("#359 C3: Inicio shows the on-air level, the last restart and a silent air 
     await p.show("inicio");
     assert.ok(card(p).textContent.includes(`Último reinicio: ${hhmm(restartAt)} · ${label}`), card(p).textContent);
   }
+  // The on-air ladder's step (#414): which restart ran.
+  for (const [step, label] of [["browser", "reinicio del navegador"], ["audio", "reinicio del audio, el navegador y el stream"], ["stack", "reinicio de toda la radio"]]) {
+    const p = await open({ state: { health: health({ ...base, onAir: { db: -91, at: readAt }, lastRestart: { at: restartAt, source: "on_air", step } }) } });
+    await p.show("inicio");
+    assert.ok(card(p).textContent.includes(`Último reinicio: ${hhmm(restartAt)} · no salía sonido al aire · ${label}.`), card(p).textContent);
+  }
   // The page says it plays, but the air is silent: danger, since when.
   const silentAt = NOW - 45_000;
   const mute = await open({ state: { health: health({ ...base, onAir: { db: -91, at: readAt }, onAirSilentSince: silentAt }) } });

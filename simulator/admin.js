@@ -37,7 +37,9 @@
   const MODEL_NAMES = { haiku: "Haiku", sonnet: "Sonnet" };
   // The music on air (the kiosk's watchdog, controller/music-health.ts): playing, or silent since when, and the
   // last recovery with its time.
-  const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", browser: "reinicio del navegador" };
+  // The restart steps (controller/music-health.ts, #414): the browser, then PulseAudio with it, then the whole radio.
+  const RESTART_STEPS = { browser: "reinicio del navegador", audio: "reinicio del audio, el navegador y el stream", stack: "reinicio de toda la radio" };
+  const RECOVERY_LABELS = { replay: "tema nuevo", restart: "reinicio del motor", reload: "recarga de la página", ...RESTART_STEPS };
   // What goes on air (#359): the level read from the stream's sink, and the last browser restart with its source.
   const ON_AIR_SILENT_DB = -70; // controller/music-health.ts: below it the air is fully silent, no waves either
   const RESTART_SOURCES = { page: "la escena dejó de sonar", on_air: "no salía sonido al aire" };
@@ -46,7 +48,7 @@
     const recovery = m && m.lastRecovery ? `Última recuperación: ${ui.clockTime(m.lastRecovery.at)} · ${RECOVERY_LABELS[m.lastRecovery.stage] || m.lastRecovery.stage}.` : "Sin recuperaciones.";
     const air = m && m.onAir && typeof m.onAir.db === "number" ? m.onAir : null;
     const airLine = air ? `Al aire: ${dbText(air.db)} (${ui.clockTime(air.at)}).` : "Al aire: sin medición.";
-    const restart = m && m.lastRestart ? `Último reinicio: ${ui.clockTime(m.lastRestart.at)} · ${RESTART_SOURCES[m.lastRestart.source] || m.lastRestart.source}.` : "Sin reinicios.";
+    const restart = m && m.lastRestart ? `Último reinicio: ${ui.clockTime(m.lastRestart.at)} · ${RESTART_SOURCES[m.lastRestart.source] || m.lastRestart.source}${m.lastRestart.step ? ` · ${RESTART_STEPS[m.lastRestart.step] || m.lastRestart.step}` : ""}.` : "Sin reinicios.";
     // The kiosk's late notes (#370): only while there are any.
     const lateLine = m && m.lateNotes && m.lateNotes.perMinute > 0 ? ` Notas tarde: ${m.lateNotes.perMinute}/min.` : "";
     const last = `${airLine} ${restart} ${recovery}${lateLine}`;

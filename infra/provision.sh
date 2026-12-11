@@ -35,8 +35,10 @@ main() {
   USER_NAME=diluxone
   PACKAGES=(xvfb pulseaudio ffmpeg jq git unattended-upgrades)
   UNITS=(fm-xvfb fm-audio fm-scene fm-browser fm-stream fm-round)
-  # The music watchdog's browser restart (#347): a path unit, enabled, and the root oneshot it starts.
-  WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service)
+  # The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): a path unit, enabled, and the
+  # root oneshot it starts.
+  WATCH_PATHS=(fm-browser-restart.path fm-audio-restart.path fm-stack-restart.path)
+  WATCH_UNITS=(fm-browser-restart.path fm-browser-restart.service fm-audio-restart.path fm-audio-restart.service fm-stack-restart.path fm-stack-restart.service)
   DEPLOYED=/opt/diluxone/.fm-deployed
   CHANGED=0
   WANT=
@@ -432,16 +434,18 @@ units() {
       echo "$unit: running"
     fi
   done
-  # The watcher: enabled and started once; a changed path unit is restarted. Its service only runs when asked.
-  if ! systemctl is-enabled --quiet fm-browser-restart.path || ! systemctl is-active --quiet fm-browser-restart.path; then
-    systemctl enable --now --quiet fm-browser-restart.path
-    changed "fm-browser-restart.path: enabled and started"
-  elif [[ " ${moved[*]} " == *" fm-browser-restart.path "* ]]; then
-    systemctl restart fm-browser-restart.path
-    changed "fm-browser-restart.path: restarted"
-  else
-    echo "fm-browser-restart.path: watching"
-  fi
+  # The watchers: enabled and started once; a changed path unit is restarted. Their services only run when asked.
+  for unit in "${WATCH_PATHS[@]}"; do
+    if ! systemctl is-enabled --quiet "$unit" || ! systemctl is-active --quiet "$unit"; then
+      systemctl enable --now --quiet "$unit"
+      changed "$unit: enabled and started"
+    elif [[ " ${moved[*]} " == *" $unit "* ]]; then
+      systemctl restart "$unit"
+      changed "$unit: restarted"
+    else
+      echo "$unit: watching"
+    fi
+  done
   if [[ "$now" != "$before" ]]; then
     (umask 022 && printf '%s\n' "$now" >"$R$DEPLOYED")
   fi

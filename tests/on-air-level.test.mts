@@ -68,7 +68,7 @@ test("a failing reader never triggers a restart, however long it fails (C1)", as
   const read = createOnAirReader({ device: "fm.monitor", execFile: (_f, _a, _o, cb) => cb(new Error("Connection refused"), Buffer.alloc(0)), log: () => {} });
   let now = 0;
   let restarts = 0;
-  const health = createMusicHealth({ now: () => now, record: () => {}, requestBrowserRestart: () => restarts++, connected: () => true });
+  const health = createMusicHealth({ now: () => now, record: () => {}, requestRestart: () => restarts++, connected: () => true });
   for (let i = 0; i < 60; i++) {
     health.report({ type: "music_state", scene: { id: "k1", embed: "standalone" }, running: true, transport: "started", db: -20, playing: true });
     (health as any).onAir?.(await read());

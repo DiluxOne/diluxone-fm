@@ -310,7 +310,7 @@ const DEPENDS: Record<string, string[]> = {
   "fm-stream": [], // Wants= the browser (below), so a browser restart never stops the stream (#347)
   "fm-round": ["fm-scene.service"],
 };
-const WATCH_UNITS = ["fm-browser-restart.path", "fm-browser-restart.service"];
+const WATCH_UNITS = ["browser", "audio", "stack"].flatMap((step) => [`fm-${step}-restart.path`, `fm-${step}-restart.service`]); // one pair per step (#414)
 
 test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
@@ -384,6 +384,55 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   const verify = read("infra/verify.sh");
   assert.match(verify, /checks=\(restart display pointer ports secrets music\)/);
   assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
+});
+
+// The on-air ladder's next steps (#414): one path unit and root oneshot per step, each running one fixed restart
+// within the same start limit, never reading its file; provision.sh installs and enables them, verify.sh checks them.
+test("the audio and stack restarts: a path unit and a rate-limited root oneshot each, installed, enabled and verified (#414, C2)", (t) => {
+  const keys = (file: string) => {
+    const out: Record<string, string[]> = {};
+    for (const line of fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8").split("\n")) {
+      const m = line.match(/^([A-Za-z]+)=(.*)$/);
+      if (m) (out[m[1]] ||= []).push(m[2]);
+    }
+    return out;
+  };
+  const steps: Record<string, string> = {
+    audio: "fm-audio.service fm-browser.service fm-stream.service",
+    stack: "fm-xvfb.service fm-audio.service fm-scene.service fm-browser.service fm-stream.service",
+  };
+  for (const [step, units] of Object.entries(steps)) {
+    const watch = keys(`fm-${step}-restart.path`);
+    assert.deepEqual(watch.PathModified, [`/var/lib/diluxone/${step}-restart`]);
+    assert.deepEqual(watch.Unit, [`fm-${step}-restart.service`]);
+    assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
+    const restart = keys(`fm-${step}-restart.service`);
+    assert.deepEqual(restart.Type, ["oneshot"]);
+    assert.deepEqual(restart.ExecStart, [`/usr/bin/systemctl restart ${units}`], "one fixed command");
+    assert.deepEqual(restart.StartLimitIntervalSec, ["900"]);
+    assert.deepEqual(restart.StartLimitBurst, ["2"]);
+    assert.deepEqual(restart.NoNewPrivileges, ["yes"]);
+    assert.equal(restart.User, undefined, "root, so diluxone needs no sudo");
+    assert.equal(restart.EnvironmentFile, undefined, "no secrets");
+  }
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  for (const step of Object.keys(steps)) {
+    assert.deepEqual(s.state().units[`fm-${step}-restart.path`], { enabled: true, active: true });
+    assert.equal(s.state().units[`fm-${step}-restart.service`], undefined, "started only by the path unit");
+  }
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-audio-restart\.service restarts fm-audio, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.service restarts fm-xvfb, fm-audio, fm-scene, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.path is enabled and watching$/m);
+  const file = path.join(s.root, "etc/systemd/system/fm-audio-restart.service");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("fm-audio.service fm-browser", "fm-browser"));
+  s.setState((st: any) => (st.units["fm-stack-restart.path"].active = false));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-audio-restart\.service is missing or not the repo's: run provision\.sh again$/m);
+  assert.match(bad.stdout, /^FAIL: music: fm-stack-restart\.path is not enabled and active: run provision\.sh again$/m);
 });
 
 // What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket
