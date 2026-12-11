@@ -13,7 +13,8 @@
 // reports silent or stops reporting, the page's path above owns the case and this one never fires.
 // The on-air path climbs a ladder (#414): a browser restart that leaves the air silent is not repeated; the next
 // restart (still one every 15 minutes) is `audio` (PulseAudio, the browser and the stream), then `stack` (the display,
-// PulseAudio, the browser and the stream, never fm-scene, whose restart would restart this controller), which repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
+// PulseAudio, the browser and the stream, never fm-scene, whose restart would restart this controller), which
+// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
 // The page's own path stays the browser restart and never moves the ladder. The air audible again for 15 minutes
 // without a break (a failed read is no break) starts the ladder over at `browser`.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when

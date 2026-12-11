@@ -999,3 +999,10 @@ test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or ol
   assert.match(stale.stdout, /^FAIL: onair-frame: the on-air frame is 4[0-9] s old \(more than 10 s\)/m);
   assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music\)/);
 });
+
+test("AGENTS.md keeps #414's permanent rules in its Video rules: the kiosk's latency and the on-air restart ladder", () => {
+  const agents = fs.readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
+  const video = agents.slice(agents.indexOf("## Video rules"), agents.indexOf("## Scene rules"));
+  assert.match(video, /^- The kiosk runs with `PULSE_LATENCY_MSEC=120` .*#414.*`infra\/verify\.sh music`.*$/m);
+  assert.match(video, /^- The on-air watchdog climbs a ladder .*#414.*`browser`.*`audio`.*`stack`.*never `fm-scene`.*15 minutes without a break.*`infra\/systemd\/fm-<step>-restart\.\*`.*$/m);
+});
