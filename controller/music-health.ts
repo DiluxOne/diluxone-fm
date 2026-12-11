@@ -14,7 +14,8 @@
 // The on-air path climbs a ladder (#414): a browser restart that leaves the air silent is not repeated; the next
 // restart (still one every 15 minutes) is `audio` (PulseAudio, the browser and the stream), then `stack` (the whole
 // fm-* chain), which repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
-// The page's own path stays the browser restart and never moves the ladder.
+// The page's own path stays the browser restart and never moves the ladder. The air audible again for 15 minutes
+// without a break (a failed read is no break) starts the ladder over at `browser`.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when
 // they were scheduled, in the last minute): the status keeps the count, and while it is above 0 one log line a
 // minute says it (a count only).
@@ -28,6 +29,9 @@ export const BROWSER_RESTART_EVERY_MS = 15 * 60_000;
 export const MUSIC_CHECK_MS = 5_000;
 export const ON_AIR_SILENT_DB = -70; // below this the air is fully silent: the waves alone are well above it
 export const ON_AIR_SILENT_RESTART_MS = 60_000;
+// The sound back on air without a break for this long starts the restart ladder over (#414): a sound that comes back
+// for a minute or two after a restart and goes again does not.
+export const ON_AIR_RECOVERED_MS = 15 * 60_000;
 export const LATE_LOG_EVERY_MS = 60_000;
 
 export const RESTART_STEPS = ["browser", "audio", "stack"] as const;
@@ -66,6 +70,7 @@ export function createMusicHealth(deps: {
   let onAir: MusicHealthStatus["onAir"] = null;
   let airSilentSince: number | null = null;
   let rung = 0; // the on-air ladder's next step, an index into RESTART_STEPS
+  let airAudibleSince: number | null = null; // since when every measured read was above the silence
   let lateNotes: MusicHealthStatus["lateNotes"] = null;
   let lateLoggedAt: number | null = null;
 
@@ -103,6 +108,10 @@ export function createMusicHealth(deps: {
       // Only a measured silence counts; a failed read (null) breaks the streak, so it can never cause a restart.
       if (db !== null && db < ON_AIR_SILENT_DB) airSilentSince ??= now;
       else airSilentSince = null;
+      if (db === null) return;
+      if (db < ON_AIR_SILENT_DB) airAudibleSince = null;
+      else airAudibleSince ??= now;
+      if (airAudibleSince !== null && now - airAudibleSince >= ON_AIR_RECOVERED_MS) rung = 0;
     },
     check() {
       if (lastReportAt === null) return; // no kiosk ever reported

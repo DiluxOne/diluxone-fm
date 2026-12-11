@@ -10,7 +10,7 @@ import path from "node:path";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
-import { BROWSER_RESTART_EVERY_MS, QUIET_RESTART_MS, SILENT_RESTART_MS, createMusicHealth, writeRestartTrigger, type RestartStep } from "../controller/music-health.ts";
+import { BROWSER_RESTART_EVERY_MS, ON_AIR_RECOVERED_MS, QUIET_RESTART_MS, SILENT_RESTART_MS, createMusicHealth, writeRestartTrigger, type RestartStep } from "../controller/music-health.ts";
 import { validateSceneReport } from "../controller/scene-report.ts";
 import { EVENT_TYPES } from "../controller/security.ts";
 import { useSecurityLog } from "../controller/store/events.ts";
@@ -388,7 +388,6 @@ test("a restart from either path holds the other off for 15 minutes (C2)", () =>
 // The on-air recovery ladder (#414): a browser restart that leaves the air silent is not repeated; the next one
 // restarts PulseAudio with the browser and the stream, then the whole stack, and stays there. Each one is a
 // music_onair_restart with its step. The page's own path stays the browser restart and never moves the ladder.
-const ON_AIR_RECOVERED_MS = 15 * 60_000;
 function silentAir(w: ReturnType<typeof world>, ms: number, db = -91) {
   for (let t = 0; t < ms; t += 5000) {
     w.advance(5000);
@@ -441,6 +440,36 @@ test("the page's own path stays the browser restart and never moves the ladder (
   silentAir(w, BROWSER_RESTART_EVERY_MS);
   assert.deepEqual(w.steps, ["browser", "browser", "browser"]);
   assert.equal(w.events[2].type, "music_onair_restart");
+});
+
+test("the sound comes back and holds 15 minutes: the ladder starts over at the browser restart (C3)", () => {
+  assert.equal(ON_AIR_RECOVERED_MS, 15 * 60_000);
+  const w = world();
+  w.health.report(state() as any);
+  silentAir(w, 65_000);
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio"]);
+  // The air is audible again, without a break, for 15 minutes (a failed read in between is no measurement, not a break).
+  for (let t = 0; t < ON_AIR_RECOVERED_MS; t += ON_AIR_STEP_MS) {
+    w.advance(ON_AIR_STEP_MS);
+    w.health.report(state() as any);
+    onAir(w.health, t === ON_AIR_STEP_MS * 3 ? null : -15);
+    w.health.check();
+  }
+  w.advance(ON_AIR_STEP_MS);
+  w.health.report(state() as any);
+  onAir(w.health, -15);
+  w.health.check();
+  // Then it goes silent again: the first step, not the next one.
+  silentAir(w, 65_000);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser"], "the steps start over from the first");
+  assert.equal(w.events[2].details.step, "browser");
+  // Audible for less than 15 minutes, then silent: the ladder goes on from where it was.
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser", "audio"]);
+  silentAir(w, ON_AIR_RECOVERED_MS - 60_000, -15);
+  silentAir(w, 65_000);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser", "audio", "stack"]);
 });
 
 test("C4: the late notes the kiosk reports are validated, shown in the health and logged once a minute, a count only", () => {
