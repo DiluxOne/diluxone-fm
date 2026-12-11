@@ -277,3 +277,22 @@ test("C4: never bound to the test key's stream, and nothing without a live key",
   assert.equal(events.length, 0);
   assert.equal(recovery(fake).binds.length, 0, "nothing bound");
 });
+
+test("C3: a creation that fails after the insert still counts against the cap, with its event", LIMIT, async (t) => {
+  const { fake, make, events, lines, keys } = await setup(t);
+  fake.fail("server-error", 1, "bind");
+  fake.endBroadcast();
+  const chat = make();
+  chat.start(() => {});
+  await until(() => events.length > 0);
+  await sleep(500); // more looks: no second insert within the hour
+  assert.equal(recovery(fake).inserts.length, 1, "inserted once, not repeated");
+  assert.equal(recovery(fake).binds.length, 0);
+  assert.equal(events.length, 1, "one event");
+  assert.equal(events[0].type, "broadcast_recreated");
+  assert.equal(events[0].details?.failed, true);
+  const status = chat.status() as unknown as { broadcastRecovery: Record<string, unknown> };
+  assert.equal(status.broadcastRecovery.outcome, "failed");
+  assert.ok(lines.includes("youtube: broadcast recovery failed: POST /liveBroadcasts/bind: 503 backendError"), "status and reason only");
+  assertCleanLogs(lines, keys);
+});

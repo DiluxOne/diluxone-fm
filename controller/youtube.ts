@@ -790,6 +790,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       if (categoryId) await this.#api("PUT", "/videos?part=snippet", COSTS.videoUpdate, { id: newId, snippet: { title, description, categoryId } });
       else this.#o.log(`youtube: broadcast ${newId} keeps YouTube's default category: ${previousId} named none`);
     } catch (err) {
+      // A half-made broadcast is a creation too: its event, and Inicio says it failed.
+      this.#o.recordSecurityEvent({ type: "broadcast_recreated", severity: "high", details: { previousId, newId: newId || null, restarted: false, failed: true } });
       this.#status.broadcastRecovery = { at: this.#o.now(), outcome: "failed", previousId, newId: newId || null, restarted: false };
       this.emit("status", this.status());
       throw err;

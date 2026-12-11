@@ -364,6 +364,7 @@ export function startFakeYouTube(options = {}) {
       const b = state.created.find((x) => x.id === url.searchParams.get("id"));
       const streamId = url.searchParams.get("streamId");
       if (!b) return apiError(res, 404, "liveBroadcastNotFound");
+      if (takeFailure("bind") === "server-error") return apiError(res, 503, "backendError");
       if (!liveStreams().some((x) => x.id === streamId)) return apiError(res, 404, "liveStreamNotFound");
       if (!charge(res, COSTS.bind)) return;
       b.streamId = streamId;
