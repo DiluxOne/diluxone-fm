@@ -186,3 +186,58 @@ test("C2: a channel that never had a broadcast gets none, and the client keeps w
   const looks = fake.stats().calls.liveStreams;
   assert.ok(looks >= 2 && looks <= 6, `${looks} looks`);
 });
+
+test("C3: a second end within the hour creates nothing, and one high event says why", LIMIT, async (t) => {
+  const { fake, make, events, lines, keys } = await setup(t);
+  const chat = make();
+  chat.start(() => {});
+  await until(() => chat.status().state === "live");
+  fake.endBroadcast();
+  await until(() => events.some((e) => e.type === "broadcast_recreated") && chat.status().state === "live");
+  const first = recovery(fake).created[0].id;
+  assert.equal(fake.stats().currentId, first, "the recreated broadcast is live");
+  fake.endBroadcast(); // and YouTube ends it too, minutes later
+  await until(() => events.some((e) => e.type === "broadcast_recreate_refused"));
+  await sleep(500); // more looks: the event is not repeated
+  assert.equal(recovery(fake).inserts.length, 1, "no second broadcast");
+  assert.equal(fake.stats().calls.broadcastInsert, 1);
+  const refused = events.filter((e) => e.type === "broadcast_recreate_refused");
+  assert.equal(refused.length, 1, "one event for this ended broadcast");
+  assert.equal(refused[0].severity, "high");
+  assert.equal(refused[0].details?.previousId, first);
+  assert.equal(refused[0].details?.minutesSinceLast, 0);
+  assert.equal(refused[0].details?.limitMinutes, 60);
+  assert.match(String(refused[0].details?.reason), /created 0 min ago; at most one every 60 min/);
+  const status = chat.status() as unknown as { broadcastRecovery: Record<string, unknown> };
+  assert.equal(status.broadcastRecovery.outcome, "refused");
+  assert.equal(status.broadcastRecovery.newId, null);
+  assert.equal(chat.status().state, "waiting-broadcast");
+  assertCleanLogs(lines, keys);
+});
+
+test("C3: the cap survives a restart through the cache file", LIMIT, async (t) => {
+  const { fake, make, events, cacheFile, keys } = await setup(t);
+  fake.endBroadcast();
+  const previous = recovery(fake);
+  assert.equal(previous.current, null);
+  // An earlier run created one ten minutes ago.
+  const at = Date.now() - 10 * 60_000;
+  fs.writeFileSync(cacheFile, JSON.stringify({ savedAt: new Date().toISOString(), recovery: { recreatedAt: at, refusedFor: null } }));
+  const chat = make();
+  chat.start(() => {});
+  await until(() => events.length > 0);
+  assert.equal(recovery(fake).inserts.length, 0, "nothing created");
+  assert.equal(events[0]?.type, "broadcast_recreate_refused");
+  assert.equal(events[0]?.details?.minutesSinceLast, 10);
+  chat.stop();
+  const saved = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
+  assert.equal(saved.recovery.recreatedAt, at, "kept");
+  assert.equal(typeof saved.recovery.refusedFor, "string", "the refused broadcast's id");
+  // A second restart does not repeat the event for the same ended broadcast.
+  const again = make();
+  again.start(() => {});
+  await sleep(500);
+  assert.equal(events.length, 1, "no second event");
+  const raw = fs.readFileSync(cacheFile, "utf8");
+  assert.ok(!raw.includes(keys.live) && !raw.includes(keys.test), "no stream key in the cache");
+});
