@@ -30,7 +30,7 @@ If you change a port, pass the WebSocket URL to the scene: `?ws=ws://127.0.0.1:<
 
 ## Control center
 
-One app, two modes. Needs Node 22.18+ and the `claude` CLI logged in.
+One app, two modes. Needs Node 26.13.1+ (`nvm use` reads `.nvmrc`) and the `claude` CLI logged in.
 
 ```bash
 npm run dev            # development: open http://localhost:8182 (npm run simulate does the same)

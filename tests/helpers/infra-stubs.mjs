@@ -21,6 +21,9 @@ import { fileURLToPath } from "node:url";
 
 const SELF = fileURLToPath(import.meta.url);
 const REPO = path.resolve(path.dirname(SELF), "..", "..");
+// What NodeSource's nodejs package is, per major (the fake apt-get installs it after the fake curl fetched its setup).
+const NODESOURCE = { 22: "v22.18.0", 26: "v26.13.1" };
+
 const COMMANDS = ["az", "apt-get", "dpkg-query", "systemctl", "loginctl", "useradd", "id", "gpasswd", "git", "npm", "npx", "node", "curl", "chown", "stat", "apparmor_parser", "ss", "sudo", "ffmpeg", "powercfg.exe", "cmd.exe", "wslpath", "tailscale.exe"];
 export const REMOTE_COMMIT = "1111111111111111111111111111111111111111";
 export const PUBLIC_IP = "20.30.40.50";
@@ -334,7 +337,8 @@ function stub(name, args) {
       if (args.includes("install")) {
         for (const pkg of args.filter((a) => !a.startsWith("-") && a !== "install")) {
           if (!s.packages.includes(pkg)) s.packages.push(pkg);
-          if (pkg === "nodejs") s.node = "v22.18.0";
+          // NodeSource's repository installs the newest of the major its setup script added.
+          if (pkg === "nodejs") s.node = NODESOURCE[s.nodeSource || "22"] || `v${s.nodeSource}.0.0`;
         }
         save();
       }
@@ -374,6 +378,11 @@ function stub(name, args) {
         else if (!file) process.stdout.write(page.body);
         if (opt("-w")) process.stdout.write(String(page.status));
         return 0;
+      }
+      const nodeSource = url.match(/^https:\/\/deb\.nodesource\.com\/setup_(\d+)\.x$/);
+      if (nodeSource) {
+        s.nodeSource = nodeSource[1];
+        save();
       }
       if (file) fs.writeFileSync(file, "#!/bin/sh\n# the NodeSource setup script\n");
       if (opt("-w")) process.stdout.write(s.httpStatus);

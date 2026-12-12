@@ -3,7 +3,7 @@
 Scripts that set up the VM. Every one is idempotent: a second run changes nothing and exits 0, so running one again is always safe. `create-vm.sh` and `provision.sh` print what they changed and end with `changed: N`.
 
 - `create-vm.sh`: the VM in Azure, with SSH open to one IP only (`docs/SPEC.md` 8).
-- `provision.sh`: everything on the VM: packages, Node.js 22, Chromium, the `diluxone` user, `secrets.env`, the repo and the `fm-*` services (journald: 30 days and 1G at most). With `--home`, the same on a WSL2 Ubuntu at home ("Home trial: WSL2 on Windows", below).
+- `provision.sh`: everything on the VM: packages, Node.js 26, Chromium, the `diluxone` user, `secrets.env`, the repo and the `fm-*` services (journald: 30 days and 1G at most). With `--home`, the same on a WSL2 Ubuntu at home ("Home trial: WSL2 on Windows", below).
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
@@ -41,7 +41,7 @@ ssh dilux@<vm-ip> 'sudo bash -s -- <ref>' < infra/provision.sh   # a branch, tag
 It does only what is missing or different:
 
 1. the journald drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (30 days, 1G), restarting journald when it changed;
-2. the packages `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, installing only the missing ones, and Node.js 22 from NodeSource when `node -v` is not v22. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16);
+2. the packages `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, installing only the missing ones, and Node.js 26 from NodeSource when `node -v` is not v26.13.1 or a later 26 (no Node, Node 22 or an older 26 is moved to the newest 26.x). Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16);
 3. the `diluxone` system user, with no sudo (it is taken out of `sudo` or `admin` if found there) and with linger, and its data directory `/var/lib/diluxone` (mode 750);
 4. `/etc/diluxone/secrets.env`, created only when missing, mode 600, owned by root, with the keys empty: `FM_REPO_TOKEN`, `ANTHROPIC_API_KEY`, `YT_STREAM_KEY`, `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`, `FM_CF_ACCESS_TEAM_DOMAIN`, `FM_CF_ACCESS_AUD`, `FM_SITE_INGEST_URL`, `FM_PUBLIC_FEED_TOKEN`. An existing file is never overwritten; its mode and owner are put back on every run;
 5. the repo, cloned from GitHub into `/opt/diluxone/fm` (owned by root, read-only for the services) at the ref, with `FM_REPO_TOKEN` from `secrets.env` (the repository is private; "The secrets", below). While that key is empty, it stops here, before any git call, with a message naming it: fill it in and run `provision.sh` again. git gets the token only through a `GIT_ASKPASS` helper that reads the file when asked, in a root-only temporary directory removed when the run ends, with no credential store, so it is never on a command line, in an environment, in a remote URL or in the clone's `.git/config`. It runs `npm ci --omit=dev --ignore-scripts` and `npm rebuild better-sqlite3` when the commit changed;
