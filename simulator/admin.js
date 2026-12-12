@@ -81,6 +81,17 @@
     const id = w.replaced ? "El id del chat cambió y ya se lee el nuevo." : "El id del chat era el mismo: revisá el chat en YouTube.";
     return healthCard("Chat de YouTube sin mensajes", `${w.silentMinutes} min sin mensajes`, `${n(viewers)} ${viewers === 1 ? "espectador" : "espectadores"} mirando desde ${ui.clockTime(w.at)}. ${id}`, "warn", "#/monitor");
   }
+  // The broadcast recovery (controller/youtube.ts, #412): YouTube ended the broadcast with the stream still pushing.
+  // Ids only, never a stream key, title or description.
+  function broadcastRecoveryCard(r) {
+    const at = ui.clockTime(r.at);
+    if (r.outcome === "created") {
+      const how = r.restarted ? " El auto-inicio no arrancó solo: se reconectó el stream (y el navegador)." : " Arrancó sola con el auto-inicio.";
+      return healthCard("Transmisión de YouTube", "Recreada", `YouTube terminó ${r.previousId}; a las ${at} se creó ${r.newId} con el mismo título, descripción y privacidad.${how}`, "warn", "#/seguridad");
+    }
+    if (r.outcome === "refused") return healthCard("Transmisión de YouTube", "No recreada", `YouTube terminó ${r.previousId} (${at}) y ya se había creado una en la última hora: se vuelve a probar pasada la hora. Si no vuelve, creala a mano en YouTube Studio.`, "danger", "#/seguridad");
+    return healthCard("Transmisión de YouTube", "Falló", `A las ${at} se intentó reemplazar ${r.previousId}${r.newId ? ` con ${r.newId}` : ""} y no se completó: revisala en YouTube Studio.`, "danger", "#/seguridad");
+  }
   function renderHome() {
     const s = app.state;
     if (!s.settings) return;
@@ -97,6 +108,7 @@
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
+    if (s.youtube && s.youtube.broadcastRecovery) cards.push(broadcastRecoveryCard(s.youtube.broadcastRecovery));
     const b = s.brain;
     const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
     cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));
