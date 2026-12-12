@@ -33,6 +33,7 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.match(html, /Cómo funciona la radio, en vivo/);
   assert.match(html, /radio con IA/, "the AI disclosure");
   assert.match(html, /<script src="\/site.js" defer><\/script>/, "its own script only");
+  assert.match(html, /<script src="\/tabs.js" defer><\/script>/, "the tabs' script (#417)");
   assert.doesNotMatch(html, /<script>/i, "no inline script");
   assert.doesNotMatch(html, /<iframe/, "no channel configured: no embed");
   const csp = r.headers.get("content-security-policy") || "";
@@ -45,10 +46,11 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
-  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/tabs.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
     const f = await fetch(`${base}${file}`);
     assert.equal(f.status, 200, file);
     assert.match(f.headers.get("content-type") || "", type);
+    assert.equal(f.headers.get("content-security-policy"), csp, `${file} carries the same CSP`);
     assert.ok((await f.text()).length > 100);
   }
 });

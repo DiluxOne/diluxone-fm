@@ -9,13 +9,21 @@ header h1 { font-size: 1.6rem; margin: .2rem 0; }
 .live { margin: .2rem 0; color: var(--accent); }
 .weather { margin: 0; color: var(--soft); font-size: .9rem; }
 .credit { opacity: .8; }
-/* 1 to 3 columns (20rem tracks in at most 72rem): the panels that are not wide must be a multiple of 6, so every row is full (#405, tests/site-layout.test.mts). */
-main { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
-.video { grid-column: 1 / -1; aspect-ratio: 16 / 9; background: #000; border-radius: .5rem; overflow: hidden; }
+/* One column (#417, tests/site-layout.test.mts): the video, the tab bar, then the one open panel, full width. */
+main { display: flex; flex-direction: column; gap: 1rem; }
+.video { aspect-ratio: 16 / 9; background: #000; border-radius: .5rem; overflow: hidden; }
 .video iframe { width: 100%; height: 100%; border: 0; }
 .video .no-video { padding: 2rem; text-align: center; }
-.panel { background: var(--panel); border-radius: .5rem; padding: 1rem; min-width: 0; }
-.panel.wide { grid-column: 1 / -1; overflow-x: auto; }
+/* The tab bar scrolls sideways inside itself on a phone, never the page. */
+[role="tablist"] { display: flex; gap: .25rem; overflow-x: auto; min-width: 0; border-bottom: 1px solid rgba(255, 255, 255, .12); scrollbar-width: thin; }
+[role="tab"] { flex: 0 0 auto; white-space: nowrap; font: inherit; font-size: .95rem; color: var(--soft); background: transparent; border: 0; border-bottom: 3px solid transparent; border-radius: .4rem .4rem 0 0; padding: .5rem .8rem; cursor: pointer; }
+[role="tab"]:hover { color: var(--ink); }
+[role="tab"][aria-selected="true"] { color: var(--ink); background: var(--panel); border-bottom-color: var(--accent); }
+[role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+[role="tabpanel"][hidden] { display: none; }
+/* Each panel scrolls its own overflow (a wide table), so none widens the page. */
+.panel { background: var(--panel); border-radius: .5rem; padding: 1rem; min-width: 0; overflow-x: auto; }
+.panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .panel h2 { margin: 0 0 .4rem; font-size: 1.2rem; }
 .panel h3 { margin: .6rem 0 .2rem; font-size: 1rem; }
 .hint, .empty { color: var(--soft); font-size: .9rem; margin: 0 0 .5rem; }
@@ -41,8 +49,6 @@ footer { color: var(--soft); font-size: .85rem; }
 .beach-log { max-height: 24rem; overflow-y: auto; }
 .beach-log li { padding: .15rem 0; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent); }
-/* "Cómo funciona" spans the grid (#405); prose never needs the sideways scroll of a wide table. */
-#how { overflow-x: visible; }
 /* From 60rem up its paragraphs flow in up to three columns of about 18–22rem, so it is no taller than it needs to be. */
 @media (min-width: 60rem) {
   #how { columns: 3 18rem; column-gap: 2rem; }
