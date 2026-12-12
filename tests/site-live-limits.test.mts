@@ -71,3 +71,13 @@ test("an address at its cap of open sockets is refused with 429 and its open soc
   assert.ok(lines.some((l) => /^live: 429 per-address cap \(\d+ refused\)$/.test(l)), "the refusal is counted in the log");
   for (const l of lines.filter((l) => l.startsWith("live:"))) assert.doesNotMatch(l, ADDRESS_LEAK, "no address in the log");
 });
+
+test("while one address holds its cap, a different address is accepted (C2)", async (t) => {
+  const { port } = await site(t, { livePerAddress: 2, livePerMinute: 100 });
+  await Promise.all([connect(port, "203.0.113.7").open, connect(port, "203.0.113.7").open]);
+  await assert.rejects(connect(port, "203.0.113.7").open, /refused 429/, "the first address is at its cap");
+  const other = connect(port, "198.51.100.20");
+  await other.open;
+  await until(() => other.messages.some((m) => m.type === "snapshot"));
+  await connect(port, "198.51.100.20").open;
+});
