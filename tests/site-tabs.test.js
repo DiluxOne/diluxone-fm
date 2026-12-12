@@ -89,3 +89,17 @@ test("C2: a hash change (a pasted link, back) selects its tab", () => {
   assert.deepEqual(p.visible(), ["daily"]);
   assert.equal(p.tab("daily").getAttribute("aria-selected"), "true");
 });
+
+test("C3: a hidden panel keeps updating live, so opening its tab shows the new values at once", () => {
+  const p = open();
+  assert.deepEqual(p.visible(), ["how"]);
+  assert.ok(p.document.getElementById("vote").hidden, "the vote panel is hidden");
+  const vote = { fields: [{ field: "music.genre", onAir: { value: "bossa", label: "bossa" }, values: [{ value: "cumbia/villera", label: "cumbia villera", count: 5 }, { value: "jazz", label: "jazz", count: 1 }] }] };
+  p.sockets[0].emit({ v: 1, type: "vote", at: Date.UTC(2026, 11, 6, 15, 30), data: vote });
+  p.tab("vote").click();
+  assert.deepEqual(p.visible(), ["vote"]);
+  const text = p.document.getElementById("vote").textContent;
+  assert.match(text, /Al aire: bossa/);
+  assert.match(text, /cumbia villera5 votos/);
+  assert.match(text, /jazz1 voto/);
+});
