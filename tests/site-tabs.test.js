@@ -69,3 +69,23 @@ test("C1: an unknown hash falls back to Cómo funciona", () => {
   const p = open("https://radio.example/#nope");
   assert.deepEqual(p.visible(), ["how"]);
 });
+
+test("C2: clicking Votación shows only the vote panel and writes #vote, which a reload opens again", () => {
+  const p = open();
+  p.tab("vote").click();
+  assert.deepEqual(p.visible(), ["vote"]);
+  assert.equal(p.tab("vote").getAttribute("aria-selected"), "true");
+  assert.equal(p.tab("how").getAttribute("aria-selected"), "false");
+  assert.equal(p.window.location.hash, "#vote");
+  const again = open(p.window.location.href);
+  assert.deepEqual(again.visible(), ["vote"]);
+  assert.equal(again.tab("vote").getAttribute("aria-selected"), "true");
+});
+
+test("C2: a hash change (a pasted link, back) selects its tab", () => {
+  const p = open("https://radio.example/#vote");
+  p.window.history.replaceState(null, "", "#daily");
+  p.window.dispatchEvent(new p.window.HashChangeEvent("hashchange"));
+  assert.deepEqual(p.visible(), ["daily"]);
+  assert.equal(p.tab("daily").getAttribute("aria-selected"), "true");
+});

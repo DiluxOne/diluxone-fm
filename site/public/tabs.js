@@ -24,5 +24,16 @@
     });
   }
 
+  // Selects the tab and keeps it in the hash without jumping to the anchor, so a link or a reload opens it.
+  function choose(id) {
+    select(id);
+    if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+  }
+
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener("click", function () { choose(ids[i]); });
+  });
+  window.addEventListener("hashchange", function () { select(pick(location.hash)); });
+
   select(pick(location.hash));
 })();
