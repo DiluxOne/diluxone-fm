@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 423,
+  "prd_sha256": "0406fc6850de0125cb13536d3b5a72536f95cca4ef524d66d7652ddb8ed5d3f0",
+  "prd": "### Problem\n\nWhen a test hangs, the test-first check gives no verdict instead of failing fast. The `node` way in `.github/review-policy.yml` (`repro.ways.node`) runs `node --test` with no per-test timeout, so a test that never settles waits out the way's whole 10 minutes. The check then ends as `limit` (\"could not run ... the check has no verdict\").\n\nThis is what happened on PR #422. In job 150460149161, `tests/youtube.test.mts` hung for the full 10 minutes in its run against the base (02:49:33 to 02:59:35), and passed in seconds against the head. Setup (the Node download and `npm ci`) takes about 10 s, and the sandbox network rejects connections at once, so the wait was code that never settles: a promise or a fake that never answers. The autopilot stopped the pull request with `needs-human`.\n\n### Scope\n\n- Give the `node` way's `run` command a per-test timeout of 60 seconds (`--test-timeout=60000`).\n- Check that no test in `tests/` legitimately needs more than 60 seconds. If one does, give that test its own `timeout` option, and do not raise the global value.\n\n### Out of scope\n\n- Changing `minutes` of the way.\n- Changing `.github/workflows/ci.yml`.\n- Finding why `tests/youtube.test.mts` hung against the base.\n\n### Acceptance criteria\n\n- C1: Given the `node` way in `.github/review-policy.yml`, when its `run` command is read, then it passes `--test-timeout=60000` to `node --test`.\n- C2: Given a test that never settles, when the way runs it, then it fails within about a minute with a timeout, and the check gets a verdict instead of `limit`.\n- C3: Given the current suite, when `npm test` runs with the same timeout, then every test passes.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-12T04:02:04Z",
+  "policy": "DiluxOne/.github@10b89a056851"
+}
