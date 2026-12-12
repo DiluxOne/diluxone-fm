@@ -451,7 +451,7 @@ function streamArgs(dir: string, env: Record<string, string>) {
   return fs.readFileSync(argsFile, "utf8").trimEnd().split("\n");
 }
 
-test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", (t) => {
+test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", { timeout: 180_000 }, (t) => {
   const s = box(t);
   holdDisplay(s.root, 99, 4242, "Xvfb");
   const r = s.run("provision.sh", ["--home"]);

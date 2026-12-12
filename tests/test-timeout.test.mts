@@ -77,3 +77,23 @@ test("C2: under the node way's own flags, a test that never settles fails at the
   assert.ok(elapsed < 2000 + MARGIN, `the run took ${elapsed} ms`);
   assert.match(fs.readFileSync(junit, "utf8"), /timed out/);
 });
+
+// The tests measured above 60 s under the unit runner's 4 workers (#423), by the start of their title: each declares
+// its own `timeout`, above the global one, instead of the global value being raised for them.
+const LONG_TESTS = [
+  { file: "tests/stuck-live-day-3.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
+  { file: "tests/stuck-live-day-7.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
+  { file: "tests/stuck-live-day-9.test.js", title: "C1: six hours of the live beach (visits, friends' dogs, fetch, day into night)" },
+  { file: "tests/home.test.mts", title: "provision.sh --home moves the radio off a display another process holds" },
+];
+
+test("C3: every test that runs longer than 60 s declares its own timeout above 60000", () => {
+  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const { file, title } of LONG_TESTS) {
+    const src = read(file);
+    assert.ok(src.includes(`test("${title}`), `${file}: no test titled "${title}…"`);
+    const m = new RegExp(`test\\("${escape(title)}[^"]*",\\s*\\{\\s*timeout:\\s*([\\d_]+)\\s*\\}`).exec(src);
+    assert.ok(m, `${file}: "${title}…" declares no timeout of its own`);
+    assert.ok(Number(m[1].replace(/_/g, "")) > 60_000, `${file}: "${title}…" has timeout ${m[1]}`);
+  }
+});
