@@ -1,15 +1,14 @@
-// The public page's panel grid (#405), measured in Chromium: the real createSite (site/server.mjs) on plain HTTP at
-// 127.0.0.1, no controller or stack. At 375, 768, 1280 and 1920 px wide no row of the grid ends with an empty cell
-// next to a panel, "Cómo funciona" spans the grid from 768 px up, reads in one column with no sideways scroll on a
-// phone, and at 1920 px flows in columns no taller than the tallest panel above it.
+// The public page's tabs (#417), measured in Chromium: the real createSite (site/server.mjs) on plain HTTP at
+// 127.0.0.1, no controller or stack. At 360, 768, 1280 and 1920 px wide, with a live feed and every tab open in
+// turn, only the open panel shows, full width, and the page never scrolls sideways (the tab bar scrolls inside
+// itself); the arrow keys move between tabs; "Cómo funciona" reads in one column on a phone.
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { pathToFileURL } from "node:url";
 import { test, expect, type Page } from "./fixtures";
 
-type Box = { id: string; x: number; y: number; width: number; height: number };
-type Layout = { main: { left: number; right: number }; boxes: Box[]; scrollWidth: number; innerWidth: number; howColumns: string };
+type Layout = { main: { left: number; right: number }; shown: { id: string; left: number; right: number }[]; scrollWidth: number; innerWidth: number; list: { scrollWidth: number; clientWidth: number } };
 
 let server: Server;
 let base = "";
@@ -53,66 +52,72 @@ const SNAPSHOT = {
   },
 };
 
-async function layout(page: Page, width: number, live = false): Promise<Layout> {
+const IDS = ["how", "beach", "vote", "passes", "block", "spend", "blocked", "daily"];
+
+async function load(page: Page, width: number, live: boolean, hash = "") {
   if (live) await page.routeWebSocket("**/live", (ws) => ws.send(JSON.stringify(SNAPSHOT)));
   await page.setViewportSize({ width, height: 900 });
-  await page.goto(base);
+  await page.goto(base + hash);
   if (live) await expect(page.locator("#passes-body li")).toHaveCount(10);
+}
+
+function measure(page: Page): Promise<Layout> {
   return page.evaluate(() => {
     const main = document.querySelector("main")!;
     const style = getComputedStyle(main);
     const rect = main.getBoundingClientRect();
-    const boxes = [...main.querySelectorAll(":scope > section")].map((el) => {
-      const r = el.getBoundingClientRect();
-      return { id: el.id || el.className, x: r.x, y: r.y + window.scrollY, width: r.width, height: r.height };
-    });
+    const list = document.querySelector('[role="tablist"]')!;
+    const shown = [...document.querySelectorAll('[role="tabpanel"]')]
+      .filter((el) => (el as HTMLElement).offsetParent !== null)
+      .map((el) => ({ id: el.id, left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right }));
     return {
       main: { left: rect.left + parseFloat(style.paddingLeft), right: rect.right - parseFloat(style.paddingRight) },
-      boxes,
+      shown,
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
-      howColumns: getComputedStyle(document.getElementById("how")!).columnCount,
+      list: { scrollWidth: list.scrollWidth, clientWidth: list.clientWidth },
     };
   });
 }
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1;
 
-test("C1: at 1280 px Cómo funciona spans the whole grid, with nothing empty beside it", async ({ page }) => {
-  const { main, boxes } = await layout(page, 1280);
-  const how = boxes.find((b) => b.id === "how")!;
-  expect(near(how.x, main.left), `#how starts at ${how.x}, the grid at ${main.left}`).toBe(true);
-  expect(near(how.x + how.width, main.right), `#how ends at ${how.x + how.width}, the grid at ${main.right}`).toBe(true);
-  expect(boxes.filter((b) => b.id !== "how" && near(b.y, how.y))).toEqual([]);
-});
-
-for (const [width, live] of [375, 768, 1280, 1920].flatMap((w) => [[w, false], [w, true]] as const)) {
-  test(`C2: at ${width} px${live ? " with a live feed" : ""} every row of the panel grid ends at the grid's right edge`, async ({ page }) => {
-    const { main, boxes } = await layout(page, width, live);
-    const rows: Box[][] = [];
-    for (const box of boxes) {
-      const row = rows.find((r) => near(r[0].y, box.y));
-      if (row) row.push(box);
-      else rows.push([box]);
-    }
-    for (const row of rows) {
-      const last = row.reduce((a, b) => (b.x > a.x ? b : a));
-      expect(near(last.x + last.width, main.right), `the row of ${row.map((b) => b.id).join(", ")} ends at ${last.x + last.width}, the grid at ${main.right}`).toBe(true);
+for (const width of [360, 768, 1280, 1920]) {
+  test(`C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll`, async ({ page }) => {
+    await load(page, width, true);
+    for (const id of IDS) {
+      await page.locator(`#tab-${id}`).click();
+      await expect(page).toHaveURL(new RegExp(`#${id}$`));
+      const { main, shown, scrollWidth, innerWidth } = await measure(page);
+      expect(shown.map((s) => s.id), `the open panels with ${id} chosen`).toEqual([id]);
+      expect(near(shown[0].left, main.left) && near(shown[0].right, main.right), `#${id} spans ${shown[0].left}–${shown[0].right}, main ${main.left}–${main.right}`).toBe(true);
+      expect(scrollWidth, `the page's width with #${id} open`).toBeLessThanOrEqual(innerWidth);
     }
   });
 }
 
-test("C3: at 375 px Cómo funciona reads in one column, with no sideways page scroll", async ({ page }) => {
-  const { scrollWidth, innerWidth, howColumns } = await layout(page, 375);
-  expect(["auto", "1"]).toContain(howColumns);
-  expect(scrollWidth, "the page's width").toBeLessThanOrEqual(innerWidth);
+test("C5: at 360 px the tab bar scrolls inside itself and Cómo funciona reads in one column", async ({ page }) => {
+  await load(page, 360, false);
+  const { list, scrollWidth, innerWidth } = await measure(page);
+  expect(list.scrollWidth, "the tabs are wider than the bar").toBeGreaterThan(list.clientWidth);
+  expect(scrollWidth).toBeLessThanOrEqual(innerWidth);
+  expect(["auto", "1"]).toContain(await page.locator("#how").evaluate((el) => getComputedStyle(el).columnCount));
 });
 
-test("C4: at 1920 px Cómo funciona flows in columns, no taller than the tallest panel above it", async ({ page }) => {
-  const { boxes, howColumns } = await layout(page, 1920, true);
-  expect(Number(howColumns)).toBeGreaterThan(1);
-  const how = boxes.find((b) => b.id === "how")!;
-  const above = boxes.filter((b) => b.id !== "how" && b.id !== "video" && b.y < how.y);
-  const tallest = Math.max(...above.map((b) => b.height));
-  expect(how.height, `#how is ${how.height} px tall, the tallest panel above ${tallest} px`).toBeLessThanOrEqual(tallest);
+test("C5: at 1920 px Cómo funciona flows in more than one column", async ({ page }) => {
+  await load(page, 1920, false);
+  expect(Number(await page.locator("#how").evaluate((el) => getComputedStyle(el).columnCount))).toBeGreaterThan(1);
+});
+
+test("C4: in Chromium the right arrow moves focus and selection to the next tab; a reload keeps it (C2)", async ({ page }) => {
+  await load(page, 1280, false);
+  await page.locator("#tab-how").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("#tab-beach")).toBeFocused();
+  await expect(page.locator("#tab-beach")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#beach")).toBeVisible();
+  await expect(page.locator("#how")).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#tab-beach")).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#how")).toBeHidden();
 });

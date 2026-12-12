@@ -23,7 +23,8 @@ import { musicFromSettings } from "./music-settings.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { Storage } from "./storage.ts";
-import { useSecurityLog } from "./store/events.ts";
+import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
+import { writeRestartTrigger } from "./music-health.ts";
 import { UsageLog } from "./usage.ts";
 
 const { publicWsOrigin } = createRequire(import.meta.url)("../scripts/serve-scene.js") as { publicWsOrigin: (value: string) => string | null };
@@ -95,6 +96,11 @@ const chat = youTubeOptions
       ...youTubeOptions,
       cacheFile: path.join(dataDir, "youtube-chat.json"),
       replyReserve: () => settings.get().rounds.repliesPerDay,
+      // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
+      // auto-start does not fire the stream reconnects through the music watchdog's trigger file
+      // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
+      restartStream: () => writeRestartTrigger(path.join(dataDir, "browser-restart"), Date.now(), console.log),
+      recordSecurityEvent,
     })
   : new PendingYouTubeChat();
 // Read on every call: the creative controls and the composer model saved in Administración apply to the next track.
