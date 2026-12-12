@@ -84,7 +84,7 @@ export function createSite(opts = {}) {
   const now = opts.now || Date.now;
   const state = createState({ now, file: opts.dataDir ? path.join(opts.dataDir, "state.json") : "" });
   state.load();
-  const live = createLive({ snapshot: () => ({ v: 1, type: "snapshot", data: state.shown() }), origins: opts.origins || [], maxClients: opts.maxClients, maxPerAddress: opts.livePerAddress, trustProxy: Boolean(opts.trustProxy), log: opts.log || ((line) => console.log(line)) });
+  const live = createLive({ snapshot: () => ({ v: 1, type: "snapshot", data: state.shown() }), origins: opts.origins || [], maxClients: opts.maxClients, maxPerAddress: opts.livePerAddress, perAddressPerMinute: opts.livePerMinute, trustProxy: Boolean(opts.trustProxy), now, log: opts.log || ((line) => console.log(line)) });
   let saveTimer = null;
   const onMessage = (m) => {
     if (!state.apply(m)) return;

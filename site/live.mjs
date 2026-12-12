@@ -5,11 +5,14 @@
 // (503) and per client address (429, #418), the address taken as /ingest takes it, and the Origin must be the site's
 // own (its Host, or one of `origins`). Refusals are logged as counts only, never an address.
 import { createHash } from "node:crypto";
-import { clientAddress } from "./ingest.mjs";
+import { clientAddress, fixedWindow } from "./ingest.mjs";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const DEFAULT_MAX_CLIENTS = 500;
 export const DEFAULT_MAX_PER_ADDRESS = 5;
+export const DEFAULT_PER_ADDRESS_PER_MINUTE = 20;
+const WINDOW_MS = 60_000;
+const MAX_ADDRESSES = 10_000;
 const MAX_IN_FRAME = 1024;
 const PING_MS = 30_000;
 
@@ -42,9 +45,12 @@ function originAllowed(req, origins) {
 }
 
 // opts: snapshot() (the first message a browser gets), origins, maxClients, maxPerAddress (open sockets per address),
-// trustProxy (the address from App Service's X-Forwarded-For), log.
-export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CLIENTS, maxPerAddress = DEFAULT_MAX_PER_ADDRESS, trustProxy = false, log = () => {} }) {
+// perAddressPerMinute (new connections per address a minute), maxAddresses (the minute's addresses before they share
+// one bucket), trustProxy (the address from App Service's X-Forwarded-For), now, log.
+export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CLIENTS, maxPerAddress = DEFAULT_MAX_PER_ADDRESS, perAddressPerMinute = DEFAULT_PER_ADDRESS_PER_MINUTE, maxAddresses = MAX_ADDRESSES, trustProxy = false, now = Date.now, log = () => {} }) {
   const clients = new Set();
+  // Accepted connections per address this minute (refusals do not count, so a retry storm cannot extend a lockout).
+  const minute = fixedWindow(now, WINDOW_MS);
   // Open sockets per address; an entry lives only while its address has one open.
   const openBy = new Map();
   const addressOf = new Map();
@@ -69,6 +75,7 @@ export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CL
     if (String(req.headers.upgrade || "").toLowerCase() !== "websocket" || req.headers["sec-websocket-version"] !== "13" || !/^[A-Za-z0-9+/]{22}==$/.test(key)) return refuse(socket, 400, "Bad Request");
     if (!originAllowed(req, origins)) return refuse(socket, 403, "Forbidden");
     const address = clientAddress(req, trustProxy);
+    if (minute.count(address) >= perAddressPerMinute) return refuseCounted(socket, "per-minute limit", `Retry-After: ${minute.retryAfter()}\r\n`);
     if ((openBy.get(address) || 0) >= maxPerAddress) return refuseCounted(socket, "per-address cap");
     if (clients.size >= maxClients) return refuse(socket, 503, "Service Unavailable");
     const accept = createHash("sha1").update(key + GUID).digest("base64");
@@ -77,6 +84,7 @@ export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CL
     clients.add(socket);
     addressOf.set(socket, address);
     openBy.set(address, (openBy.get(address) || 0) + 1);
+    minute.addKey(address, maxAddresses);
     let buffer = Buffer.alloc(0);
     const drop = () => {
       leave(socket);

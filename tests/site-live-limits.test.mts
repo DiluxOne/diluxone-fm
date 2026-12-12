@@ -81,3 +81,31 @@ test("while one address holds its cap, a different address is accepted (C2)", as
   await until(() => other.messages.some((m) => m.type === "snapshot"));
   await connect(port, "198.51.100.20").open;
 });
+
+test("an address over its new connections a minute is refused until the window rolls over (C3)", async (t) => {
+  const { port, advance, lines } = await site(t, { livePerAddress: 100, livePerMinute: 3 });
+  for (let i = 0; i < 3; i++) {
+    const c = connect(port, "203.0.113.7");
+    await c.open;
+    c.ws.terminate();
+  }
+  // Closed sockets still count in the minute: the fourth is refused, with how long to wait.
+  let retryAfter = "";
+  await assert.rejects(
+    new Promise((resolve, reject) => {
+      const c = connect(port, "203.0.113.7");
+      c.ws.on("unexpected-response", (_req, res) => (retryAfter = String(res.headers["retry-after"] || "")));
+      c.open.then(resolve, reject);
+    }),
+    /refused 429/,
+  );
+  assert.match(retryAfter, /^\d+$/);
+  assert.ok(Number(retryAfter) >= 1 && Number(retryAfter) <= 60);
+  // A refusal does not count, and another address is not affected.
+  await assert.rejects(connect(port, "203.0.113.7").open, /refused 429/);
+  await connect(port, "198.51.100.20").open;
+  advance(60_001);
+  await connect(port, "203.0.113.7").open;
+  assert.ok(lines.some((l) => /^live: 429 per-minute limit \(2 refused\)$/.test(l)), "the refusals are counted in the log");
+  for (const l of lines.filter((l) => l.startsWith("live:"))) assert.doesNotMatch(l, ADDRESS_LEAK, "no address in the log");
+});
