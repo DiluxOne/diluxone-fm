@@ -31,7 +31,7 @@ export function signature(token, timestamp, body) {
 const digest = (s) => createHash("sha256").update(String(s)).digest();
 
 // A fixed window: counts reset when the window rolls over.
-function fixedWindow(now, windowMs) {
+export function fixedWindow(now, windowMs) {
   let start = now();
   let total = 0;
   const byKey = new Map();
@@ -59,7 +59,7 @@ function fixedWindow(now, windowMs) {
 
 // The client's address: the socket's, or behind App Service's front end (trustProxy) the last X-Forwarded-For entry,
 // the one the front end appended (a client can only prepend its own).
-function clientAddress(req, trustProxy) {
+export function clientAddress(req, trustProxy) {
   const forwarded = trustProxy ? String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean) : [];
   const last = forwarded.at(-1);
   if (!last) return req.socket.remoteAddress || "unknown";

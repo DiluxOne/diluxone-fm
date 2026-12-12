@@ -1,12 +1,15 @@
 // GET /live: the read-only WebSocket that carries the radio's feed to the browsers (#331), on node:http with no
 // dependency (RFC 6455, text frames out only). A browser that connects gets the last state first, then each message
 // as it arrives. What browsers send is never read as data: pings get a pong, a close is answered, anything else is
-// ignored, and a frame over 1 KiB (or a masked-frame violation) cuts the connection. Connections are capped, and the
-// Origin must be the site's own (its Host, or one of `origins`).
+// ignored, and a frame over 1 KiB (or a masked-frame violation) cuts the connection. Connections are capped in total
+// (503) and per client address (429, #418), the address taken as /ingest takes it, and the Origin must be the site's
+// own (its Host, or one of `origins`). Refusals are logged as counts only, never an address.
 import { createHash } from "node:crypto";
+import { clientAddress } from "./ingest.mjs";
 
 const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 export const DEFAULT_MAX_CLIENTS = 500;
+export const DEFAULT_MAX_PER_ADDRESS = 5;
 const MAX_IN_FRAME = 1024;
 const PING_MS = 30_000;
 
@@ -38,22 +41,45 @@ function originAllowed(req, origins) {
   return url.host === req.headers.host && (url.protocol === "https:" || url.protocol === "http:");
 }
 
-// opts: snapshot() (the first message a browser gets), origins, maxClients, log.
-export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CLIENTS, log = () => {} }) {
+// opts: snapshot() (the first message a browser gets), origins, maxClients, maxPerAddress (open sockets per address),
+// trustProxy (the address from App Service's X-Forwarded-For), log.
+export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CLIENTS, maxPerAddress = DEFAULT_MAX_PER_ADDRESS, trustProxy = false, log = () => {} }) {
   const clients = new Set();
+  // Open sockets per address; an entry lives only while its address has one open.
+  const openBy = new Map();
+  const addressOf = new Map();
+  const refused = {};
+  const refuseCounted = (socket, reason, headers = "") => {
+    refused[reason] = (refused[reason] || 0) + 1;
+    log(`live: 429 ${reason} (${refused[reason]} refused)`);
+    socket.end(`HTTP/1.1 429 Too Many Requests\r\n${headers}Connection: close\r\nContent-Length: 0\r\n\r\n`);
+  };
+  // A socket leaves the set once, whichever way it goes, and its address's count goes down exactly then.
+  const leave = (socket) => {
+    if (!clients.delete(socket)) return;
+    const address = addressOf.get(socket);
+    addressOf.delete(socket);
+    const n = (openBy.get(address) || 0) - 1;
+    if (n > 0) openBy.set(address, n);
+    else openBy.delete(address);
+  };
 
   function upgrade(req, socket) {
     const key = String(req.headers["sec-websocket-key"] || "");
     if (String(req.headers.upgrade || "").toLowerCase() !== "websocket" || req.headers["sec-websocket-version"] !== "13" || !/^[A-Za-z0-9+/]{22}==$/.test(key)) return refuse(socket, 400, "Bad Request");
     if (!originAllowed(req, origins)) return refuse(socket, 403, "Forbidden");
+    const address = clientAddress(req, trustProxy);
+    if ((openBy.get(address) || 0) >= maxPerAddress) return refuseCounted(socket, "per-address cap");
     if (clients.size >= maxClients) return refuse(socket, 503, "Service Unavailable");
     const accept = createHash("sha1").update(key + GUID).digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.setNoDelay(true);
     clients.add(socket);
+    addressOf.set(socket, address);
+    openBy.set(address, (openBy.get(address) || 0) + 1);
     let buffer = Buffer.alloc(0);
     const drop = () => {
-      clients.delete(socket);
+      leave(socket);
       socket.destroy();
     };
     socket.on("data", (chunk) => {
@@ -79,15 +105,15 @@ export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CL
         buffer = buffer.subarray(offset + 4 + len);
         if (opcode === 0x8) {
           socket.end(frame(0x8, payload.subarray(0, 2)));
-          clients.delete(socket);
+          leave(socket);
           return;
         }
         if (opcode === 0x9) socket.write(frame(0xa, payload));
         // Text, binary and pongs are ignored: the site takes nothing from browsers.
       }
     });
-    socket.on("close", () => clients.delete(socket));
-    socket.on("error", () => clients.delete(socket));
+    socket.on("close", () => leave(socket));
+    socket.on("error", () => leave(socket));
     socket.write(frame(0x1, JSON.stringify(snapshot())));
   }
 
@@ -97,7 +123,7 @@ export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CL
     for (const socket of clients) {
       // A browser that cannot keep up is dropped rather than buffered without end.
       if (socket.writableLength > 1_000_000) {
-        clients.delete(socket);
+        leave(socket);
         socket.destroy();
         continue;
       }
@@ -112,8 +138,10 @@ export function createLive({ snapshot, origins = [], maxClients = DEFAULT_MAX_CL
 
   function close() {
     clearInterval(ping);
-    for (const socket of clients) socket.destroy();
-    clients.clear();
+    for (const socket of [...clients]) {
+      leave(socket);
+      socket.destroy();
+    }
   }
 
   return { upgrade, broadcast, close, clients: () => clients.size, log };
