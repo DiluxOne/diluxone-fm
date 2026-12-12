@@ -104,6 +104,14 @@ test("impersonatesBot: names that are, or look like, the radio's; accents, case,
   for (const name of ["@ana", "Lucía", "Dilo", "moderna", "@mar_azul", "Radio Fan"]) assert.equal(impersonatesBot(name), false, name);
 });
 
+// #421: the radio is DiloFM now, and the old name stays refused, so nobody poses as the radio under either.
+test("impersonatesBot: DiloFM and the old DiluxOne FM, folded, but not a plain Dilo or another FM (C4, #421)", () => {
+  for (const name of ["DiloFM", "DiloFM (IA)", "Dilo FM", "@d1l0fm", "@DiloFM_oficial", "DiluxOne FM", "DiluxOne FM (IA)"]) {
+    assert.equal(impersonatesBot(name), true, name);
+  }
+  for (const name of ["Dilo", "Diego Fm", "@dilon", "Radio FM"]) assert.equal(impersonatesBot(name), false, name);
+});
+
 test("a visitor named like the radio is never painted with that name (C4)", () => {
   const picks = validateInteractions([{ kind: "greet", author: "@ana", name: "Moderador" }, { kind: "pet", author: "@luis", name: "Luis" }], ["@ana", "@luis"]);
   assert.deepEqual(picks.kept.map((k) => k.name), ["Luis"]);

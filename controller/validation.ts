@@ -73,11 +73,12 @@ export function quotesViewer(text: string, messages: string[]): boolean {
   return false;
 }
 
-// A viewer named like the radio ("DiluxOne FM (IA)", "D1lux0ne", "Moderador", "@admin") would read on screen as the
-// radio itself speaking. The name is folded (accents, case, the handle's @, leetspeak, spaces and punctuation) and
-// refused when it holds any of these.
+// A viewer named like the radio ("DiloFM (IA)", "D1l0 FM", the old "DiluxOne FM", "Moderador", "@admin") would read on
+// screen as the radio itself speaking. The name is folded (accents, case, the handle's @, leetspeak, spaces and
+// punctuation) and refused when it holds any of these. "diluxone" stays after the rename (#421) so nobody poses as the
+// radio under its old name; the bare "dilo" is not on the list, as it would catch ordinary names.
 const fold = (name: string) => unmask(name.replace(/^@+/, "")).replace(/[^\p{L}\p{N}]/gu, "");
-const BOT_LIKE = ["diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
+const BOT_LIKE = ["dilofm", "diluxone", "moderador", "moderator", "admin", fold(BOT_NAME)];
 export function impersonatesBot(name: string): boolean {
   const folded = fold(name);
   return BOT_LIKE.some((word) => folded.includes(word));
