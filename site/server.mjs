@@ -1,4 +1,4 @@
-// DiluxOne FM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
+// DiloFM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
 //   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the panels,
@@ -31,8 +31,8 @@ const YOUTUBE = "https://www.youtube-nocookie.com";
 // The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note.
 export function page(channel = "") {
   const embed = /^UC[A-Za-z0-9_-]{22}$/.test(channel)
-    ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="DiluxOne FM en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-    : `<p class="no-video">La transmisión está en YouTube: buscá DiluxOne FM.</p>`;
+    ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="DiloFM en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+    : `<p class="no-video">La transmisión está en YouTube: buscá DiloFM.</p>`;
   return TEMPLATE.replace("<!--youtube-->", embed);
 }
 

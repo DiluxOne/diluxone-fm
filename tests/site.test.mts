@@ -66,6 +66,20 @@ test("with FM_SITE_YOUTUBE_CHANNEL the page embeds that live from youtube-nocook
   assert.doesNotMatch(bad, /<iframe|alert/);
 });
 
+// #421: the radio is DiloFM on its public site too: the title, the tag line, the meta description and the footer, with or
+// without the embed, and no text with the old name.
+test("the page says DiloFM in its title, tag, meta and footer, and never DiluxOne (C2, #421)", async (t) => {
+  for (const opts of [{}, { youtubeChannel: "UC" + "b".repeat(22) }] as SiteOpts[]) {
+    const { base } = await site(t, opts);
+    const html = await (await fetch(`${base}/`)).text();
+    assert.match(html, /<title>DiloFM · radio con IA<\/title>/);
+    assert.match(html, /<meta name="description" content="DiloFM, radio con IA desde Mar de Ajó/);
+    assert.match(html, /<p class="tag">DiloFM · radio con IA<\/p>/);
+    assert.match(html, /<footer>\s*<p>DiloFM · radio con IA desde Mar de Ajó\./);
+    assert.doesNotMatch(html, /diluxone/i);
+  }
+});
+
 test("GET /healthz answers 200 with {ok:true}, HEAD / answers without a body (C2)", async (t) => {
   const { base } = await site(t);
   const r = await fetch(`${base}/healthz`);
