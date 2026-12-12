@@ -109,3 +109,19 @@ test("an address over its new connections a minute is refused until the window r
   assert.ok(lines.some((l) => /^live: 429 per-minute limit \(2 refused\)$/.test(l)), "the refusals are counted in the log");
   for (const l of lines.filter((l) => l.startsWith("live:"))) assert.doesNotMatch(l, ADDRESS_LEAK, "no address in the log");
 });
+
+test("a client's own X-Forwarded-For entries do not dodge the cap: the one App Service appended is counted (C4)", async (t) => {
+  const { port } = await site(t, { livePerAddress: 2, livePerMinute: 100 });
+  // Each socket forges a different first entry; App Service appends the same real address (with its port) last.
+  await connect(port, "10.0.0.1, 203.0.113.7:50001").open;
+  await connect(port, "10.0.0.2, 203.0.113.7:50002").open;
+  await assert.rejects(connect(port, "10.0.0.3, 203.0.113.7:50003").open, /refused 429/);
+  await assert.rejects(connect(port, "203.0.113.7").open, /refused 429/);
+});
+
+test("outside App Service the socket's address is counted, whatever X-Forwarded-For says (C4)", async (t) => {
+  const { port } = await site(t, { trustProxy: false, livePerAddress: 2, livePerMinute: 100 });
+  await connect(port, "203.0.113.1").open;
+  await connect(port, "203.0.113.2").open;
+  await assert.rejects(connect(port, "203.0.113.3").open, /refused 429/);
+});

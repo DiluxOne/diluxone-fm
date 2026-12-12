@@ -77,7 +77,8 @@ const ROUTES = {
 
 // opts: token (FM_PUBLIC_FEED_TOKEN), now, limits (ingest.mjs DEFAULT_LIMITS), trustProxy (the client's address from
 // App Service's X-Forwarded-For), log, dataDir (where the last state is kept; none keeps it in memory only), origins
-// (more pages allowed to open /live besides the site's own host), maxClients, youtubeChannel (FM_SITE_YOUTUBE_CHANNEL,
+// (more pages allowed to open /live besides the site's own host), maxClients, livePerAddress and livePerMinute (the
+// /live caps per client address, live.mjs), youtubeChannel (FM_SITE_YOUTUBE_CHANNEL,
 // the channel whose live the page embeds). The server gets snapshot(): the latest
 // accepted push, or null, and shown(): what the pages show.
 export function createSite(opts = {}) {
