@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 418,
+  "prd_sha256": "26a632be02d91eae2e5699d690a897dcf5ba42ec447a85f0053cad4005443821",
+  "prd": "### Problem\n\nThe public site's live WebSocket (`/live`, `site/live.mjs`) caps connections at 500 in total (`DEFAULT_MAX_CLIENTS`) and has no cap per address. One person opening 500 sockets from one machine, with a valid `Origin` header (trivial outside a browser), fills the cap, and every real visitor then gets 503 and sees no live data until those sockets close. The ping every 30 s keeps them open as long as the attacker answers.\n\n### Scope\n\n- A cap of open `/live` connections per client address (for example 5), the address taken the same way as `/ingest` (`clientAddress` in `site/ingest.mjs`, the last `X-Forwarded-For` entry behind App Service), refused with 429.\n- A cap on new `/live` connections per address per minute.\n- Both limits logged as counts only, never an address.\n\n### Out of scope\n\n- Changing `/ingest` or the feed.\n- Changing `.github/workflows/`.\n\n### Acceptance criteria\n\n- C1: Given one address holds the per-address cap of open connections, when it opens one more, then it is refused with 429 and the others stay open.\n- C2: Given one address holds its cap, when a different address connects, then it is accepted.\n- C3: Given an address goes over the per-minute limit, when it connects again within the minute, then it is refused, and after the window it is accepted.\n- C4: Given the site runs behind App Service, when a client sends its own `X-Forwarded-For`, then the cap still counts the address App Service appended.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-12T01:19:11Z",
+  "policy": "DiluxOne/.github@4d852b9a1138e877f2eb44d20607c568d2b6909e",
+  "how": "own-bug"
+}
