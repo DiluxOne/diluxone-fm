@@ -26,7 +26,7 @@ A 24/7 live stream on YouTube. It shows a beach scene of the Atlantic coast (Mar
 | Drawing | Canvas 2D, fixed internal resolution 1280×720 |
 | Brain | Headless Claude Code (`claude -p`) with Dilo's subscription through `CLAUDE_CODE_OAUTH_TOKEN`. No API key |
 | Model | `haiku` |
-| Controller | Node.js 22.18+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
+| Controller | Node.js 26.13.1+ with TypeScript, run directly through Node's type stripping (erasable syntax only, no build step) |
 | Blocks and passes | The music changes per block (30 min; its vote closes 5 min before the end) by the chat's live count; Claude speaks once a pass (every 5 min), only if there were valid messages and only to read what the classifier could not (`controller/block.ts`) |
 | Chat | YouTube Data API v3: `liveChatMessages.streamList` (gRPC) to read, with `liveChatMessages.list` polling as fallback; `liveChatMessages.insert` to reply |
 | Language | Code, contracts and docs in English. On-air text in Rioplatense Spanish. The chat may write in any language |
@@ -709,7 +709,7 @@ az vm create -g rg-diluxone-fm -n vm-fm \
 
 `infra/create-vm.sh <dilo-ip>` runs all of this from the laptop, creating only what is missing, and adds the NSG `nsg-fm` (passed to `az vm create` with `--nsg`) with one inbound rule, TCP 22 from Dilo's IP only; run again with a new IP, it moves the rule's source.
 
-Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh`): it installs `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, Node.js 22 from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping) and Playwright's Chromium, creates the `diluxone` service user (no sudo, with linger) and an empty `/etc/diluxone/secrets.env` (mode 600, root, never overwritten), clones the repo into `/opt/diluxone/fm` at the ref and installs the services of 4.3. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16). Both scripts are idempotent (a second run ends with `changed: 0`); `infra/README.md` gives the order and what each needs.
+Then `infra/provision.sh [ref]` runs on the VM as root (`ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh`): it installs `xvfb pulseaudio ffmpeg jq git unattended-upgrades`, Node.js 26 (26.13.1 or later) from NodeSource (Ubuntu 24.04's `nodejs` package is 18, too old for type stripping) and Playwright's Chromium, creates the `diluxone` service user (no sudo, with linger) and an empty `/etc/diluxone/secrets.env` (mode 600, root, never overwritten), clones the repo into `/opt/diluxone/fm` at the ref and installs the services of 4.3. Not Claude Code: production runs the `api` engine (`docs/security/audit-2026-10.md`, F-16). Both scripts are idempotent (a second run ends with `changed: 0`); `infra/README.md` gives the order and what each needs.
 
 The services log to journald, and `infra/provision.sh` caps it with the drop-in `/etc/systemd/journald.conf.d/diluxone.conf` (`MaxRetentionSec=30day`, `SystemMaxUse=1G`): 30 days at most, like the security events in SQLite (YouTube API data rules), and never enough to fill the disk. It restarts journald only when the drop-in changed; `journalctl --header` shows the limits. The logs never carry chat text, authors or the bot's reply.
 

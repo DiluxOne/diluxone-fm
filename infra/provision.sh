@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provisions the DiluxOne FM VM (docs/SPEC.md 4.3 and 8): packages, Node.js 22, Chromium, the diluxone user,
+# Provisions the DiluxOne FM VM (docs/SPEC.md 4.3 and 8): packages, Node.js 26, Chromium, the diluxone user,
 # /etc/diluxone/secrets.env, the repo and the fm-* services. Runs on the VM as root:
 #   ssh dilux@<ip> 'sudo bash -s' < infra/provision.sh            (main)
 #   ssh dilux@<ip> 'sudo bash -s -- <ref>' < infra/provision.sh   (a branch, tag or commit)
@@ -155,15 +155,19 @@ packages() {
   changed "packages: installed ${missing[*]}"
 }
 
-# Node.js 22 from NodeSource: Ubuntu 24.04's nodejs is 18, too old for type stripping.
+# Node.js 26 LTS, 26.13.1 or later, from NodeSource: Ubuntu 24.04's nodejs is 18, too old for type stripping. No Node,
+# Node 22 or an older 26 is moved to the newest 26.x; an up-to-date one is left alone.
 nodejs() {
-  if [[ "$(node -v 2>/dev/null || true)" == v22.* ]]; then
-    echo "node: $(node -v)"
+  local current
+  current="$(node -v 2>/dev/null || true)"
+  if [[ "$current" =~ ^v26\.([0-9]+)\.([0-9]+)$ ]] &&
+    ((BASH_REMATCH[1] > 13 || (BASH_REMATCH[1] == 13 && BASH_REMATCH[2] >= 1))); then
+    echo "node: $current"
     return
   fi
   local setup
   setup="$(mktemp)"
-  curl -fsSL https://deb.nodesource.com/setup_22.x -o "$setup"
+  curl -fsSL https://deb.nodesource.com/setup_26.x -o "$setup"
   bash "$setup" </dev/null
   rm -f "$setup"
   DEBIAN_FRONTEND=noninteractive apt-get install -yq nodejs </dev/null

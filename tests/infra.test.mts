@@ -162,7 +162,7 @@ test("provision.sh installs and writes everything on a fresh VM (C2)", (t) => {
   const calls = s.calls();
   const st = s.state();
   for (const pkg of ["xvfb", "pulseaudio", "ffmpeg", "jq", "git", "unattended-upgrades", "nodejs"]) assert.ok(st.packages.includes(pkg), pkg);
-  assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_22.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
+  assert.ok(calls.includes("curl -fsSL https://deb.nodesource.com/setup_26.x -o " + calls.find((c) => c.startsWith("curl "))!.split(" -o ")[1]));
   assert.ok(st.users.diluxone);
   assert.ok(fs.existsSync(path.join(s.root, "var/lib/systemd/linger/diluxone")));
   assert.ok(calls.some((c) => c.startsWith("git -c credential.helper= clone --quiet https://github.com/DiluxOne/diluxone-fm ")));
@@ -196,6 +196,32 @@ test("provision.sh run twice: the second run changes nothing and exits 0 (C2)", 
   assert.match(r.stdout, /\nchanged: 0\n$/);
   assert.deepEqual(s.calls().filter((c) => MUTATING.test(c)), []);
   assert.deepEqual(snapshot(s.root), before);
+});
+
+test("provision.sh moves no Node, Node 22 or an older 26 to Node 26 from NodeSource, and keeps 26.13.1 (C3)", (t) => {
+  for (const before of ["", "v22.18.0", "v22.23.5", "v26.12.0", "v26.9.4"]) {
+    const s = box(t);
+    s.setState((st: any) => (st.node = before));
+    const r = s.run("provision.sh");
+    assert.equal(r.status, 0, r.stderr);
+    const calls = s.calls();
+    const curl = calls.find((c) => c.startsWith("curl -fsSL https://deb.nodesource.com/"));
+    assert.ok(curl?.startsWith("curl -fsSL https://deb.nodesource.com/setup_26.x -o "), `${before || "none"}: ${curl}`);
+    assert.ok(calls.some((c) => /^apt-get install -yq nodejs$/.test(c)), before || "none");
+    assert.equal(s.state().node, "v26.13.1");
+    assert.match(r.stdout, /node: installed v26\.13\.1 from NodeSource/);
+  }
+  for (const current of ["v26.13.1", "v26.14.0"]) {
+    const s = box(t);
+    s.setState((st: any) => {
+      st.node = current;
+      st.packages.push("nodejs");
+    });
+    const r = s.run("provision.sh");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`node: ${current.replace(/\./g, "\\.")}\n`));
+    assert.ok(!s.calls().some((c) => c.startsWith("curl -fsSL https://deb.nodesource.com/") || /^apt-get install .*nodejs/.test(c)), current);
+  }
 });
 
 test("provision.sh redeploys a new commit: checkout, npm ci and a restart of the services (C2)", (t) => {
