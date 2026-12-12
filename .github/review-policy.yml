@@ -32,7 +32,11 @@ pre-pr:
 # How a bug is reproduced (DiluxOne/.github, scripts/repro-ways.py): a failing
 # test proves it before anything is fixed. The runner has no Node of the
 # version this repository needs, so `setup` downloads it under build/, the one
-# folder the test may write.
+# folder the test may write. `run` gives each test 60 s (`--test-timeout`) and
+# ends the test process when the run is over even if a test still holds a
+# server, a socket or a timer (`--test-force-exit`): a test that never settles
+# fails at its timeout, with a JUnit report the check can judge, instead of
+# holding the way for its whole `minutes` with no verdict (#423).
 repro:
   ways:
     node:
@@ -43,7 +47,7 @@ repro:
       setup:
         - mkdir -p build && curl -fsSL https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz | tar -xJ -C build && mv build/node-v24.22.3-linux-x64 build/node
         - PATH="$PWD/build/node/bin:$PATH" npm ci --no-audit --no-fund
-      run: PATH="$PWD/build/node/bin:$PATH" node --test --test-reporter=junit --test-reporter-destination=build/dx-repro-junit.xml {test}
+      run: PATH="$PWD/build/node/bin:$PATH" node --test --test-timeout=60000 --test-force-exit --test-reporter=junit --test-reporter-destination=build/dx-repro-junit.xml {test}
       junit: build/dx-repro-junit.xml
       assertion: ERR_ASSERTION
       minutes: 10
