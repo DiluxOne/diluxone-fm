@@ -89,3 +89,15 @@ test("C1 (#369): nothing on air draws a pointer", () => {
     assert.equal(declarations(selector).cursor, "none !important", `${selector} does not hide the cursor`);
   }
 });
+
+// #421: the radio is DiloFM on air. The logo is "Dilo" with the "FM" badge, "radio con IA" stays under it, and the old
+// name is nowhere in the scene's served HTML.
+test("C1 (#421): the on-air logo reads DiloFM with \"radio con IA\" under it, and no DiluxOne", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  assert.match(html, /<title>DiloFM<\/title>/);
+  const logo = /<div class="logo">([^<]*)<span>([^<]*)<\/span><\/div>\s*<div class="ai-note">radio con IA<\/div>/.exec(html);
+  assert.ok(logo, "the logo with its FM badge, then \"radio con IA\"");
+  assert.equal(logo[2], "FM");
+  assert.equal(`${logo[1]}${logo[2]}`.replace(/\s+/g, ""), "DiloFM");
+  assert.doesNotMatch(html, /diluxone/i);
+});
