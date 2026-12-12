@@ -28,7 +28,7 @@
   - No two overlay elements overlap (the dev-only mute button included) and none of the corner ones crosses the screen's horizontal middle.
   - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
   - It attaches a screenshot of the overlay for the maintainer's review.
-- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack) at 375, 768, 1280 and 1920 px wide, empty and fed a live snapshot (#405).
+- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack) with its tabs (#417) at 360, 768, 1280 and 1920 px wide, fed a live snapshot, every tab open in turn: one panel at a time, full width, no sideways page scroll, and the arrow keys.
   - "Cómo funciona" spans the whole panel grid, with nothing beside it.
   - Every row of the grid ends at its right edge: no empty cell next to a panel.
   - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.

@@ -24,6 +24,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = (file) => fs.readFileSync(path.join(HERE, "public", file), "utf8");
 const TEMPLATE = read("index.html");
 const SCRIPT = read("site.js");
+const TABS = read("tabs.js"); // the panels as tabs (#417)
 const GROUP_LOG = read("group-log.js"); // the beach log's grouping (#332), a copy of scene/group-log.js
 const STYLE = read("site.css");
 const YOUTUBE = "https://www.youtube-nocookie.com";
@@ -70,6 +71,7 @@ export function sendJson(req, res, status, value, extra = {}) {
 
 const ROUTES = {
   "/site.js": { GET: (req, res) => send(req, res, 200, SCRIPT, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
+  "/tabs.js": { GET: (req, res) => send(req, res, 200, TABS, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/group-log.js": { GET: (req, res) => send(req, res, 200, GROUP_LOG, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/site.css": { GET: (req, res) => send(req, res, 200, STYLE, "text/css; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/healthz": { GET: (req, res) => sendJson(req, res, 200, { ok: true }) },
