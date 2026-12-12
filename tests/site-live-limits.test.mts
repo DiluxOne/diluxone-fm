@@ -66,8 +66,17 @@ test("an address at its cap of open sockets is refused with 429 and its open soc
   // Once one closes, the address may open another.
   held[0].ws.close();
   await until(() => held[0].ws.readyState === WebSocket.CLOSED);
-  await new Promise((r) => setTimeout(r, 50));
-  await connect(port, "203.0.113.7").open;
+  // The server counts the close on its own side a moment later: retry until it has, rather than sleep a fixed time.
+  const end = Date.now() + 5000;
+  for (;;) {
+    try {
+      await connect(port, "203.0.113.7").open;
+      break;
+    } catch (err) {
+      if (!/refused 429/.test(String(err)) || Date.now() > end) throw err;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
   assert.ok(lines.some((l) => /^live: 429 per-address cap \(\d+ refused\)$/.test(l)), "the refusal is counted in the log");
   for (const l of lines.filter((l) => l.startsWith("live:"))) assert.doesNotMatch(l, ADDRESS_LEAK, "no address in the log");
 });
