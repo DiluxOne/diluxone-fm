@@ -4,7 +4,7 @@
   "description": "24/7 generative YouTube live stream from Mar de Ajó, starring Estelita",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26.13.1"
   },
   "scripts": {
     "scene": "node scripts/serve-scene.js",

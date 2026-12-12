@@ -20,3 +20,13 @@ test("every setup-node step in ci.yml asks for Node 26, and the suite runs on 26
   for (const step of steps) assert.match(step, /\n\s*node-version: ["']?26["']?\s*\n/);
   assert.ok(atLeast(process.version, FLOOR), `running on ${process.version}, below v26.13.1`);
 });
+
+test("package.json's engines ask for >=26.13.1, which Node 22 does not satisfy, so npm ci warns there (C2)", async () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.engines?.node, ">=26.13.1");
+  // npm checks engines with semver (npm-install-checks), the same library as here.
+  const semver = (await import("semver")).default;
+  assert.equal(semver.satisfies("22.18.0", pkg.engines.node), false);
+  assert.equal(semver.satisfies("26.12.0", pkg.engines.node), false);
+  assert.equal(semver.satisfies("26.13.1", pkg.engines.node), true);
+});
