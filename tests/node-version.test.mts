@@ -30,3 +30,9 @@ test("package.json's engines ask for >=26.13.1, which Node 22 does not satisfy, 
   assert.equal(semver.satisfies("26.12.0", pkg.engines.node), false);
   assert.equal(semver.satisfies("26.13.1", pkg.engines.node), true);
 });
+
+test(".nvmrc selects Node 26 for nvm and fnm (C4)", () => {
+  const nvmrc = new URL("../.nvmrc", import.meta.url);
+  assert.ok(fs.existsSync(nvmrc), ".nvmrc exists");
+  assert.equal(fs.readFileSync(nvmrc, "utf8").trim(), "26");
+});
