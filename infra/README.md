@@ -78,7 +78,7 @@ The X display is set in one place. `fm-xvfb`, `fm-browser` and `fm-stream` have 
 
 ## Going live on YouTube
 
-The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 DiluxOne FM (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
+The live is the channel's own: `fm-round` finds its chat with `liveBroadcasts.list` (`broadcastStatus=active`), which only returns the authorised channel's broadcasts, so the bot writes as the channel that streams. The channel's name may be any (the owner's personal channel too): the AI disclosure in the chat is the prefix `🤖 DiloFM (IA): ` that starts every reply the bot posts. Your own messages from that channel, without the prefix, show in the control center as yours and never vote.
 
 ### 1. The live event, once
 
@@ -126,7 +126,7 @@ All six show `active (running)`. `fm-stream` logs nothing while it streams well 
 
 1. **On air in 2 minutes (C1).** From the restart of step 3, Studio's live control room shows "Excellent" or "Good" and the preview plays the beach with sound within 2 minutes. Stats for nerds on the watch page say `1280x720@30`.
 2. **4 hours with no cut, CPU under 85% (C2).** Leave it running 4 hours. In Studio > the live > Stream health, there is no "No data" gap and no "stream ended". On the VM, during it, `pidstat -u -h 60 > /tmp/cpu.txt` (package `sysstat`), or `top -b -d 60 -n 240 | grep '^%Cpu' > /tmp/cpu.txt`, and check that the total stays under 85% (each line: 100 − idle).
-3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 DiluxOne FM (IA): `.
+3. **The chat moves the scene and the bot answers once (C3).** From another account, write "más olas" in the live chat. At the end of the pass (5 minutes at most) the scene changes (the waves rise, as far as the real weather lets them) and the radio writes one reply in the chat, starting with `🤖 DiloFM (IA): `.
 4. **It comes back on its own (C4).** `sudo systemctl kill -s KILL fm-stream`; systemd starts it again 5 s later, and the live resumes in Studio within a minute, without touching anything there (`journalctl -u fm-stream` shows the restart).
 5. **No key in the logs (C5).** Replace the placeholders with the values in `secrets.env` without echoing them, then search every service's log:
 
