@@ -5,7 +5,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const read = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -35,4 +37,43 @@ test("C1: the node way's run passes --test-timeout=60000 and --test-force-exit t
   const flags = nodeTestFlags(nodeWayRun());
   assert.ok(flags.includes("--test-timeout=60000"), `node --test ${flags.join(" ")}`);
   assert.ok(flags.includes("--test-force-exit"), `node --test ${flags.join(" ")}`);
+});
+
+// A test that holds a server open and awaits a promise that never settles: the usual hang, a fake that never answers.
+const HANGING_TEST = `import test from "node:test";
+import net from "node:net";
+test("never settles", async () => {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise(() => {});
+});
+`;
+
+test("C2: under the node way's own flags, a test that never settles fails at the timeout with a JUnit report", (t) => {
+  const flags = nodeTestFlags(nodeWayRun());
+  const timeout = flags.find((f) => f.startsWith("--test-timeout="));
+  assert.ok(timeout, `the node way sets no --test-timeout: node --test ${flags.join(" ")}`);
+  assert.equal(timeout, "--test-timeout=60000", "about a minute");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dx-test-timeout-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "hang.test.mjs");
+  const junit = path.join(dir, "junit.xml");
+  fs.writeFileSync(file, HANGING_TEST);
+  // The way's flags as they are, but for a 2 s timeout and the report written into the temporary folder.
+  const args = flags.map((f) => {
+    if (f.startsWith("--test-timeout=")) return "--test-timeout=2000";
+    if (f.startsWith("--test-reporter-destination=")) return `--test-reporter-destination=${junit}`;
+    return f;
+  });
+  // Without the outer runner's NODE_TEST_CONTEXT, which would make the child report to it instead of running alone.
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const MARGIN = 15_000;
+  const started = Date.now();
+  const r = spawnSync(process.execPath, ["--test", ...args, file], { cwd: dir, env, encoding: "utf8", timeout: 2000 + MARGIN });
+  const elapsed = Date.now() - started;
+  assert.equal(r.error, undefined, `the run did not end by itself: ${r.error?.message}`);
+  assert.notEqual(r.status, 0, "the hanging test passed");
+  assert.ok(elapsed < 2000 + MARGIN, `the run took ${elapsed} ms`);
+  assert.match(fs.readFileSync(junit, "utf8"), /timed out/);
 });
