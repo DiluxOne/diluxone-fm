@@ -122,6 +122,8 @@ journalctl -u fm-stream -u fm-round -n 50 --no-pager
 
 All six show `active (running)`. `fm-stream` logs nothing while it streams well (ffmpeg only prints warnings), and no longer says `YT_STREAM_KEY is empty`. `fm-round` logs `youtube: live (stream)` once the live is on and it reads its chat.
 
+If YouTube ends the broadcast while `fm-stream` keeps pushing (it did on 2026-12-10, after 16 days, #412), `fm-round` recreates it on its own: about 6 minutes into the wait, when `YT_STREAM_KEY`'s stream is pushing, it creates a broadcast with the last one's title, description, category, privacy and settings, binds it to that stream and, if auto-start has not fired 2 minutes later, writes `/var/lib/diluxone/browser-restart`, so `fm-browser-restart.service` restarts the browser and the stream (a few seconds of music) and the reconnection starts the live. Inicio shows it as "Transmisión de YouTube": "Recreada" (a `high` `broadcast_recreated` event in Seguridad, with the old and new broadcast ids and whether the stream was reconnected), "No recreada" (`broadcast_recreate_refused`: one was already created in the last hour; it tries again once the hour is over, or create it by hand in YouTube Studio) or "Falló" (look at it in YouTube Studio). It never binds `YT_TEST_STREAM_KEY`'s stream and does nothing while the stream is not pushing, so stopping `fm-stream` is how to keep the radio off YouTube on purpose. Its log lines carry ids and reasons only (`youtube: broadcast recovery: ...`).
+
 ### 4. The acceptance checks
 
 1. **On air in 2 minutes (C1).** From the restart of step 3, Studio's live control room shows "Excellent" or "Good" and the preview plays the beach with sound within 2 minutes. Stats for nerds on the watch page say `1280x720@30`.
