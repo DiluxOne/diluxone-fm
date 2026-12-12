@@ -3,7 +3,7 @@
 import { EventEmitter } from "node:events";
 
 // How the bot's replies are named wherever the radio shows them: "(IA)" is part of the AI disclosure.
-export const BOT_NAME = "DiluxOne FM (IA)";
+export const BOT_NAME = "DiloFM (IA)";
 // Every reply the bot posts starts with this: YouTube shows the streaming channel's name on the bot's lines, which
 // may be a person's, so the prefix is what tells viewers the AI wrote it.
 export const BOT_PREFIX = `🤖 ${BOT_NAME}: `;

@@ -29,14 +29,14 @@ test("a reply nearly identical to one posted in the last hour is skipped", async
 });
 
 test("two replies that differ only in the bot's prefix are the same reply", async () => {
-  assert.equal(nearlySame("🤖 DiluxOne FM (IA): Ganaron las olas", "Ganaron las olas"), true);
-  assert.equal(nearlySame("Ganaron las olas", "🤖 DiluxOne FM (IA): Ganaron las olas"), true);
+  assert.equal(nearlySame("🤖 DiloFM (IA): Ganaron las olas", "Ganaron las olas"), true);
+  assert.equal(nearlySame("Ganaron las olas", "🤖 DiloFM (IA): Ganaron las olas"), true);
   // The prefix's own words never count toward the overlap.
-  assert.equal(nearlySame("🤖 DiluxOne FM (IA): Ganaron las olas", "🤖 DiluxOne FM (IA): Estelita duerme la siesta"), false);
+  assert.equal(nearlySame("🤖 DiloFM (IA): Ganaron las olas", "🤖 DiloFM (IA): Estelita duerme la siesta"), false);
   const sent: string[] = [];
   let clock = Date.parse("2026-10-24T20:00:00Z");
   const reply = createReplyLimiter({ send: (t) => void sent.push(t) }, 300, () => clock);
-  assert.equal(await reply("🤖 DiluxOne FM (IA): Ganaron las olas"), true);
+  assert.equal(await reply("🤖 DiloFM (IA): Ganaron las olas"), true);
   clock += 10 * 60_000;
   assert.equal(await reply("Ganaron las olas"), false);
   assert.equal(sent.length, 1);

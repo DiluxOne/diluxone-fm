@@ -57,9 +57,9 @@ test("viewers post on YouTube → a round runs → the scene changes → the bot
   await until(async () => (await stack.youtube.posts()).length === 1);
   const [post] = await stack.youtube.posts();
   // Every reply says it is the AI's, whatever the channel is named.
-  expect(post.text).toBe(`🤖 DiluxOne FM (IA): ${report.decision.chat_reply}`);
-  // The bot answers once, as the radio's channel, named "DiluxOne FM (IA)".
-  expect(post.author).toBe("DiluxOne FM (IA)");
+  expect(post.text).toBe(`🤖 DiloFM (IA): ${report.decision.chat_reply}`);
+  // The bot answers once, as the radio's channel, named "DiloFM (IA)".
+  expect(post.author).toBe("DiloFM (IA)");
   // Its own reply comes back in the chat it reads, and must not be counted as a viewer.
   await stack.chat([{ author: "@nico", text: "gracias!" }]);
   expect((await stack.config()).youtube.received).toBe(3);
