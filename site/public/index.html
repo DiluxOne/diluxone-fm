@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/site.css">
 <script src="/group-log.js" defer></script>
 <script src="/site.js" defer></script>
+<script src="/tabs.js" defer></script>
 </head>
 <body>
 <header>
@@ -21,40 +22,18 @@
     <!--youtube-->
   </section>
 
-  <section id="beach" class="panel" aria-labelledby="beach-title">
-    <h2 id="beach-title">La playa, en vivo</h2>
-    <p class="hint">Lo que pasa en la playa, contado por la escena misma. Del chat no se cuenta ni el nombre ni lo que escribió.</p>
-    <div id="beach-body"></div>
-  </section>
+  <div class="tabs" role="tablist" aria-label="Paneles">
+    <button type="button" role="tab" id="tab-how" aria-controls="how" aria-selected="true">Cómo funciona</button>
+    <button type="button" role="tab" id="tab-beach" aria-controls="beach" aria-selected="false">La playa, en vivo</button>
+    <button type="button" role="tab" id="tab-vote" aria-controls="vote" aria-selected="false">Votación</button>
+    <button type="button" role="tab" id="tab-passes" aria-controls="passes" aria-selected="false">Cómo piensa</button>
+    <button type="button" role="tab" id="tab-block" aria-controls="block" aria-selected="false">Bloque y tema</button>
+    <button type="button" role="tab" id="tab-spend" aria-controls="spend" aria-selected="false">Gasto vs. topes</button>
+    <button type="button" role="tab" id="tab-blocked" aria-controls="blocked" aria-selected="false">Ataques bloqueados</button>
+    <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false">Totales del día</button>
+  </div>
 
-  <section id="vote" class="panel" aria-labelledby="vote-title">
-    <h2 id="vote-title">Votación</h2>
-    <p class="hint">Lo que pide el chat ahora, contado por código. La música cambia cada bloque de 30 minutos; las olas y Estelita, cada pasada de 5.</p>
-    <div id="vote-body"></div>
-  </section>
-
-  <section id="passes" class="panel" aria-labelledby="passes-title">
-    <h2 id="passes-title">Cómo piensa</h2>
-    <p class="hint">Las últimas 10 pasadas: cuánto entendió el código solo, cuánto le quedó a Claude y qué se decidió.</p>
-    <div id="passes-body"></div>
-  </section>
-
-  <section id="block" class="panel" aria-labelledby="block-title">
-    <h2 id="block-title">Bloque y tema</h2>
-    <div id="block-body"></div>
-  </section>
-
-  <section id="blocked" class="panel" aria-labelledby="blocked-title">
-    <h2 id="blocked-title">Ataques bloqueados (24 h)</h2>
-    <div id="blocked-body"></div>
-  </section>
-
-  <section id="spend" class="panel" aria-labelledby="spend-title">
-    <h2 id="spend-title">Gasto vs. topes</h2>
-    <div id="spend-body"></div>
-  </section>
-
-  <section id="how" class="panel wide" aria-labelledby="how-title">
+  <section id="how" class="panel wide" role="tabpanel" aria-labelledby="tab-how" tabindex="0">
     <h2 id="how-title">Cómo funciona</h2>
     <p>La playa de Mar de Ajó está dibujada con código, y la música la genera la computadora en tiempo real. El cielo, la hora y la lluvia son los de verdad.</p>
     <p>El chat de YouTube vota: el código cuenta los pedidos a medida que llegan. Cada 5 minutos hay una pasada que mueve las olas y a Estelita; cada 30 minutos cierra un bloque y cambia la música según lo más votado.</p>
@@ -62,7 +41,40 @@
     <p>Acá no se muestra nada de quién escribe: ni nombres, ni mensajes. Solo cuentas.</p>
   </section>
 
-  <section id="daily" class="panel wide" aria-labelledby="daily-title">
+  <section id="beach" class="panel" role="tabpanel" aria-labelledby="tab-beach" tabindex="0">
+    <h2 id="beach-title">La playa, en vivo</h2>
+    <p class="hint">Lo que pasa en la playa, contado por la escena misma. Del chat no se cuenta ni el nombre ni lo que escribió.</p>
+    <div id="beach-body"></div>
+  </section>
+
+  <section id="vote" class="panel" role="tabpanel" aria-labelledby="tab-vote" tabindex="0">
+    <h2 id="vote-title">Votación</h2>
+    <p class="hint">Lo que pide el chat ahora, contado por código. La música cambia cada bloque de 30 minutos; las olas y Estelita, cada pasada de 5.</p>
+    <div id="vote-body"></div>
+  </section>
+
+  <section id="passes" class="panel" role="tabpanel" aria-labelledby="tab-passes" tabindex="0">
+    <h2 id="passes-title">Cómo piensa</h2>
+    <p class="hint">Las últimas 10 pasadas: cuánto entendió el código solo, cuánto le quedó a Claude y qué se decidió.</p>
+    <div id="passes-body"></div>
+  </section>
+
+  <section id="block" class="panel" role="tabpanel" aria-labelledby="tab-block" tabindex="0">
+    <h2 id="block-title">Bloque y tema</h2>
+    <div id="block-body"></div>
+  </section>
+
+  <section id="spend" class="panel" role="tabpanel" aria-labelledby="tab-spend" tabindex="0">
+    <h2 id="spend-title">Gasto vs. topes</h2>
+    <div id="spend-body"></div>
+  </section>
+
+  <section id="blocked" class="panel" role="tabpanel" aria-labelledby="tab-blocked" tabindex="0">
+    <h2 id="blocked-title">Ataques bloqueados (24 h)</h2>
+    <div id="blocked-body"></div>
+  </section>
+
+  <section id="daily" class="panel wide" role="tabpanel" aria-labelledby="tab-daily" tabindex="0">
     <h2 id="daily-title">Totales del día</h2>
     <div id="daily-body"></div>
   </section>
