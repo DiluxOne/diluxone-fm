@@ -103,3 +103,36 @@ test("C3: a hidden panel keeps updating live, so opening its tab shows the new v
   assert.match(text, /cumbia villera5 votos/);
   assert.match(text, /jazz1 voto/);
 });
+
+const key = (p, el, k) => el.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+test("C4: the right arrow moves focus and selection to the next tab, and wraps from the last to the first", () => {
+  const p = open();
+  p.tab("how").focus();
+  key(p, p.tab("how"), "ArrowRight");
+  assert.equal(p.document.activeElement, p.tab("beach"));
+  assert.equal(p.tab("beach").getAttribute("aria-selected"), "true");
+  assert.equal(p.tab("how").getAttribute("aria-selected"), "false");
+  assert.deepEqual(p.visible(), ["beach"]);
+  assert.equal(p.window.location.hash, "#beach");
+  p.tab("daily").click();
+  p.tab("daily").focus();
+  key(p, p.tab("daily"), "ArrowRight");
+  assert.equal(p.document.activeElement, p.tab("how"));
+  assert.deepEqual(p.visible(), ["how"]);
+});
+
+test("C4: the left arrow goes back and wraps, Home and End go to the first and last, other keys do nothing", () => {
+  const p = open();
+  p.tab("how").focus();
+  key(p, p.tab("how"), "ArrowLeft");
+  assert.equal(p.document.activeElement, p.tab("daily"));
+  assert.deepEqual(p.visible(), ["daily"]);
+  key(p, p.tab("daily"), "Home");
+  assert.equal(p.document.activeElement, p.tab("how"));
+  key(p, p.tab("how"), "End");
+  assert.equal(p.document.activeElement, p.tab("daily"));
+  key(p, p.tab("daily"), "a");
+  assert.equal(p.document.activeElement, p.tab("daily"));
+  assert.deepEqual(p.visible(), ["daily"]);
+});

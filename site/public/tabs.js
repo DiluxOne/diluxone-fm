@@ -32,6 +32,18 @@
 
   tabs.forEach(function (tab, i) {
     tab.addEventListener("click", function () { choose(ids[i]); });
+    // Left/Right move to the previous/next tab, wrapping; Home/End to the first/last (the ARIA tabs pattern).
+    tab.addEventListener("keydown", function (event) {
+      var next;
+      if (event.key === "ArrowRight") next = (i + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") next = (i - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      choose(ids[next]);
+      tabs[next].focus();
+    });
   });
   window.addEventListener("hashchange", function () { select(pick(location.hash)); });
 
