@@ -10,12 +10,18 @@ export const BOT_PREFIX = `🤖 ${BOT_NAME}: `;
 // YouTube's limit for a chat message, in characters (counted here in code points, the emoji being one).
 export const REPLY_MAX = 200;
 
+// The prefix from before the radio was renamed DiloFM (#421): recognised on the radio's own lines (the control center's
+// marking, the YouTube echo drop, the near-repeat check), never written.
+export const LEGACY_BOT_PREFIX = "🤖 DiluxOne FM (IA): ";
+const PREFIXES = [BOT_PREFIX, LEGACY_BOT_PREFIX];
+
 export function hasBotPrefix(text: string): boolean {
-  return text.startsWith(BOT_PREFIX);
+  return PREFIXES.some((p) => text.startsWith(p));
 }
 
 export function stripBotPrefix(text: string): string {
-  return hasBotPrefix(text) ? text.slice(BOT_PREFIX.length) : text;
+  const prefix = PREFIXES.find((p) => text.startsWith(p));
+  return prefix ? text.slice(prefix.length) : text;
 }
 
 // The prefix plus the text, shortened so the whole message is at most `max` code points: cut at the last whitespace

@@ -201,7 +201,7 @@ export function startControlServer(o: ControlServerOptions) {
     ...(o.extraState?.() || {}),
   });
 
-  // A line is the bot's only when it comes from the radio's own channel with the prefix: a viewer named "DiluxOne FM (IA)" is a viewer.
+  // A line is the bot's only when it comes from the radio's own channel with the prefix (the old one too): a viewer named "DiloFM (IA)" is a viewer.
   const chatLine = (m: ChatMessage) => {
     const line = markBot(m, o.chat?.botChannel);
     keep(history, line, HISTORY);
