@@ -75,7 +75,7 @@
       el("button", { type: "button", textContent: "nap", onclick: () => api.message({ type: "status", mode: api.state.mode === "autopilot" ? "normal" : "autopilot" }) }),
     ]);
 
-    node.append(el("h2", { textContent: "DiluxOne FM · debug" }), ...controls.map((c) => c.node), el("h2", { textContent: "Actions" }), actions, status);
+    node.append(el("h2", { textContent: "DiloFM · debug" }), ...controls.map((c) => c.node), el("h2", { textContent: "Actions" }), actions, status);
 
     return {
       sync() {

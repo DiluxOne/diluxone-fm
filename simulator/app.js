@@ -78,7 +78,7 @@
       if ((a.dataset.view === "lab") === lab) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
     }
-    document.title = `${TITLES[page]} · DiluxOne FM (${state.dev ? "desarrollo" : "producción"})`;
+    document.title = `${TITLES[page]} · DiloFM (${state.dev ? "desarrollo" : "producción"})`;
     if (state.dev) window.FMLab.show(lab);
     if (!lab) window.FMAdmin.show(page);
     closeMenu();

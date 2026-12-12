@@ -32,7 +32,7 @@ test("development: the shell reads the config, tags the environment and starts b
   same(p.log.map(([name]) => name).slice(0, 2), ["admin.init", "lab.init"]);
   same(shown(p), ["inicio"]);
   assert.equal(p.window.location.hash, "#/inicio");
-  assert.match(p.document.title, /^Inicio · DiluxOne FM \(desarrollo\)$/);
+  assert.match(p.document.title, /^Inicio · DiloFM \(desarrollo\)$/);
   assert.equal(p.app.state.settings, SETTINGS);
   assert.equal(p.sources()[0].url, "/api/events");
 });
@@ -53,7 +53,7 @@ test("routing: pages are shown by hash, unknown ones fall back to inicio, the la
   const go = (hash) => { p.window.location.hash = hash; p.window.dispatchEvent(new p.window.Event("hashchange")); };
   go("#/monitor");
   assert.equal(shown(p).at(-1), "monitor");
-  assert.equal(p.document.title, "Monitor · DiluxOne FM (desarrollo)");
+  assert.equal(p.document.title, "Monitor · DiloFM (desarrollo)");
   go("#/nada");
   assert.equal(p.window.location.hash, "#/inicio");
   assert.equal(shown(p).at(-1), "inicio");

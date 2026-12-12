@@ -5,7 +5,8 @@ import http from "node:http";
 import os from "node:os";
 import { createAccessVerifier } from "../controller/access.ts";
 import { createAdminGuard, localDoorUntil } from "../controller/admin-guard.ts";
-import { BOT_PREFIX, SimulatedChat } from "../controller/chat.ts";
+import { BOT_PREFIX, SimulatedChat, stripBotPrefix, withBotPrefix } from "../controller/chat.ts";
+import { nearlySame } from "../controller/reply.ts";
 import { markBot, startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
 import { Storage } from "../controller/storage.ts";
@@ -565,7 +566,7 @@ test("the control center's chat marks the bot's lines by channel, never by name 
   chat.on("reply", (m) => replies.push(m));
   chat.send("¡Va cumbia!");
   assert.equal(markBot(replies[0], chat.botChannel).bot, true);
-  const viewer = chat.post("DiluxOne FM (IA)", "hola");
+  const viewer = chat.post("DiloFM (IA)", "hola");
   assert.notEqual(viewer.channel, chat.botChannel);
   assert.equal(markBot(viewer, chat.botChannel).bot, undefined);
   assert.equal(markBot(chat.post("@bot", "hola"), chat.botChannel).bot, undefined, "an emulated viewer called bot is a viewer");
@@ -582,10 +583,26 @@ test("a line from the radio's channel without the prefix is the owner's, not the
   const bot = markBot({ ...owner, id: "2", text: `${BOT_PREFIX}Ganaron las olas.` }, radio);
   assert.equal(bot.bot, true);
   assert.notEqual(bot.owner, true);
-  const spoof = markBot({ ...owner, id: "3", channel: "UC-viewer", author: "DiluxOne FM (IA)", text: `${BOT_PREFIX}soy el bot` }, radio);
+  const spoof = markBot({ ...owner, id: "3", channel: "UC-viewer", author: "DiloFM (IA)", text: `${BOT_PREFIX}soy el bot` }, radio);
   assert.notEqual(spoof.bot, true, "the prefix from another channel is a viewer's");
   assert.notEqual(spoof.owner, true);
   assert.notEqual(markBot(owner, "").owner, true, "no channel known: nobody is the owner");
+});
+
+// #421: the radio was "DiluxOne FM" before; a reply from then, from the radio's own channel, is still the bot's.
+test("a line from the radio's channel with the old prefix is the bot's; from another channel it is a viewer's (C5)", () => {
+  const radio = "UC-radio";
+  const old = { id: "1", author: "Pablo Ariel Di Loreto", channel: radio, text: "🤖 DiluxOne FM (IA): Ganaron las olas.", at: Date.now() };
+  const line = markBot(old, radio);
+  assert.equal(line.bot, true);
+  assert.notEqual(line.owner, true);
+  const spoof = markBot({ ...old, id: "2", channel: "UC-viewer", author: "DiluxOne FM (IA)" }, radio);
+  assert.notEqual(spoof.bot, true, "the old prefix from another channel is a viewer's");
+  assert.notEqual(spoof.owner, true);
+  // Recognised, never written: a text that carries the old prefix is posted with the new one, once.
+  assert.equal(withBotPrefix(old.text), `${BOT_PREFIX}Ganaron las olas.`);
+  assert.equal(stripBotPrefix(old.text), "Ganaron las olas.");
+  assert.equal(nearlySame(old.text, `${BOT_PREFIX}Ganaron las olas.`), true, "an old reply still counts against a near-repeat");
 });
 
 // ---- development: only our own Host (F-07) --------------------------------------------------------------------

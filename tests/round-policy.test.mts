@@ -101,6 +101,8 @@ test("a greeting or a pick from an author named like the radio never goes on scr
     ],
   }));
   runner.receive(msg("DiluxOne FM (IA)", "hola a todos"));
+  runner.receive(msg("DiloFM (IA)", "buenas desde la radio"));
+  runner.receive(msg("Dilo FM", "saludos desde Rosario"));
   runner.receive(msg("@Moderador", "saludos desde Córdoba"));
   runner.receive(msg("@Moderador", "Estelita sos la más linda"));
   runner.receive(msg("@ana", "Estelita sos hermosa"));
@@ -109,7 +111,7 @@ test("a greeting or a pick from an author named like the radio never goes on scr
   const shown = sent.filter((m) => m.type === "greetings").flatMap((m) => m.items.map((i: any) => i.author));
   assert.deepEqual([...new Set(shown)], ["@b", "@ana"]);
   assert.deepEqual(report.greetings.map((m) => m.author), ["@b"]);
-  assert.deepEqual(report.dropped.filter((d) => d.reason === "screen").map((d) => d.message.author), ["DiluxOne FM (IA)", "@Moderador"]);
+  assert.deepEqual(report.dropped.filter((d) => d.reason === "screen").map((d) => d.message.author), ["DiluxOne FM (IA)", "DiloFM (IA)", "Dilo FM", "@Moderador"]);
   assert.deepEqual(report.shown, [{ author: "@ana", text: "Estelita sos hermosa", category: "kind" }]);
 });
 

@@ -859,7 +859,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.equal(p.text("monitor-chat-source"), "emulado (laboratorio)");
   p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
   p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
-  p.handlers.chat({ id: 2, author: "DiluxOne FM (IA)", text: "chau", bot: true });
+  p.handlers.chat({ id: 2, author: "DiloFM (IA)", text: "chau", bot: true });
   assert.equal(p.$("monitor-chat").children.length, 2);
   assert.ok(p.$("monitor-chat").lastChild.classList.contains("bot"));
   assert.match(p.text("monitor-round"), /Ronda4/);
@@ -968,7 +968,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const page = p.document.querySelector('#content > .page[data-page="escucha"]');
   assert.equal(page.hidden, false);
   assert.ok(p.document.body.classList.contains("env-prod"));
-  assert.match(p.document.title, /^Sala de escucha · DiluxOne FM \(producción\)$/);
+  assert.match(p.document.title, /^Sala de escucha · DiloFM \(producción\)$/);
   assert.ok(p.sent("GET", "/api/tracks").length >= 1);
   assert.match(page.textContent, /Mate en la orilla/);
   // Nothing of the Laboratorio: the view is gone, the page has no emulation control and calls no dev route.

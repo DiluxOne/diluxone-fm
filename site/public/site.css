@@ -1,4 +1,4 @@
-/* DiluxOne FM's public page (#331). No external font or asset. */
+/* DiloFM's public page (#331). No external font or asset. */
 :root { color-scheme: dark; --bg: #0d1b2a; --panel: #13263a; --ink: #f1ece2; --soft: #b9c3cc; --accent: #f2b544; --code: #6cc3a0; --claude: #e59a6e; }
 * { box-sizing: border-box; }
 html, body { margin: 0; }

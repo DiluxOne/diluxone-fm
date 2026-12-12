@@ -66,25 +66,28 @@ test("reads new messages in order across pages, skipping the backlog and its own
   const fake = await startFakeYouTube({ pageSize: 5, pollingIntervalMillis: 30 });
   fake.inject("@old", "this was before the radio started");
   const { chat, got } = await connect(fake, { pageSize: 5 }); // full pages are followed right away
-  for (let i = 1; i <= 12; i++) fake.inject(`@viewer${i}`, `más olas ${i}`);
-  await until(() => got.length === 12);
-  assert.deepEqual(got.map((m) => m.text), Array.from({ length: 12 }, (_, i) => `más olas ${i + 1}`));
-  assert.equal(got[0].author, "@viewer1");
+  try {
+    for (let i = 1; i <= 12; i++) fake.inject(`@viewer${i}`, `más olas ${i}`);
+    await until(() => got.length === 12);
+    assert.deepEqual(got.map((m) => m.text), Array.from({ length: 12 }, (_, i) => `más olas ${i + 1}`));
+    assert.equal(got[0].author, "@viewer1");
 
-  const replies: any[] = [];
-  chat.on("reply", (m) => replies.push(m));
-  await chat.send("Ganaron las olas, @viewer1.");
-  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): Ganaron las olas, @viewer1."]);
-  // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
-  assert.ok(chat.botChannel);
-  assert.equal(replies[0].channel, chat.botChannel);
-  assert.ok(got.every((m) => m.channel && m.channel !== chat.botChannel));
-  fake.inject("@viewer13", "que duerma estelita");
-  await until(() => got.length === 13);
-  await new Promise((r) => setTimeout(r, 100));
-  assert.ok(!got.some((m) => m.author === "DiluxOne FM (IA)"), "its own reply must not come back as a request");
-  chat.stop();
-  await fake.close();
+    const replies: any[] = [];
+    chat.on("reply", (m) => replies.push(m));
+    await chat.send("Ganaron las olas, @viewer1.");
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas, @viewer1."]);
+    // The reply carries the broadcast's channel, the one the control center tells the bot by; viewers carry their own.
+    assert.ok(chat.botChannel);
+    assert.equal(replies[0].channel, chat.botChannel);
+    assert.ok(got.every((m) => m.channel && m.channel !== chat.botChannel));
+    fake.inject("@viewer13", "que duerma estelita");
+    await until(() => got.length === 13);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(!got.some((m) => m.author === "DiloFM (IA)"), "its own reply must not come back as a request");
+  } finally {
+    chat.stop();
+    await fake.close();
+  }
 });
 
 test("the owner's own lines reach the control center but never the vote; the bot's echoes are dropped (C3)", async () => {
@@ -111,13 +114,16 @@ test("the owner's own lines reach the control center but never the vote; the bot
 test("every reply posted to YouTube starts with the bot's prefix, and so does the reply event", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 30 });
   const { chat } = await connect(fake);
-  const replies: any[] = [];
-  chat.on("reply", (m) => replies.push(m));
-  await chat.send("Ganaron las olas.");
-  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): Ganaron las olas."]);
-  assert.equal(replies[0].text, "🤖 DiluxOne FM (IA): Ganaron las olas.");
-  chat.stop();
-  await fake.close();
+  try {
+    const replies: any[] = [];
+    chat.on("reply", (m) => replies.push(m));
+    await chat.send("Ganaron las olas.");
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): Ganaron las olas."]);
+    assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
+  } finally {
+    chat.stop();
+    await fake.close();
+  }
 });
 
 test("a SimulatedChat reply starts with the bot's prefix too", () => {
@@ -125,8 +131,8 @@ test("a SimulatedChat reply starts with the bot's prefix too", () => {
   const replies: any[] = [];
   sim.on("reply", (m) => replies.push(m));
   sim.send("Ganaron las olas.");
-  assert.equal(replies[0].text, "🤖 DiluxOne FM (IA): Ganaron las olas.");
-  assert.equal(BOT_PREFIX, "🤖 DiluxOne FM (IA): ");
+  assert.equal(replies[0].text, "🤖 DiloFM (IA): Ganaron las olas.");
+  assert.equal(BOT_PREFIX, "🤖 DiloFM (IA): ");
 });
 
 test("a reply too long for the prefix is cut at a word boundary and still starts with it", async () => {
@@ -162,8 +168,8 @@ test("withBotPrefix: a single long word is the only hard cut, emoji count as one
   assert.ok(waves.startsWith(`${cut} `));
   assert.ok([...withBotPrefix(waves)].length <= 200);
   assert.equal(withBotPrefix(`${BOT_PREFIX}hola`), `${BOT_PREFIX}hola`);
-  assert.equal(withBotPrefix("hola", 30), `${BOT_PREFIX}hola`);
-  assert.equal(withBotPrefix("hola che", 25), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola", [...BOT_PREFIX].length + 10), `${BOT_PREFIX}hola`);
+  assert.equal(withBotPrefix("hola che", [...BOT_PREFIX].length + 5), `${BOT_PREFIX}hola`);
 });
 
 test("refreshes the access token on a 401 and keeps reading", async () => {
@@ -231,11 +237,14 @@ test("when the broadcast ends it waits and picks up the next one", async () => {
 test("replies are skipped, not sent, when there is no live chat or no quota for them", async () => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 20, quotaPerDay: 30 });
   const { chat } = await connect(fake, { quotaPerDay: 30, replyReserve: 0 });
-  await chat.send("primera");
-  await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
-  assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiluxOne FM (IA): primera"]);
-  chat.stop();
-  await fake.close();
+  try {
+    await chat.send("primera");
+    await chat.send("segunda"); // 1 + 5n + 20 already spent: no room for another 20
+    assert.deepEqual(fake.posts().map((p) => p.text), ["🤖 DiloFM (IA): primera"]);
+  } finally {
+    chat.stop();
+    await fake.close();
+  }
 });
 
 test("counts every call against the quota like YouTube does", async () => {

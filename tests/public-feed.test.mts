@@ -70,7 +70,7 @@ function seededReport() {
     accepted: [message, handleMsg],
     dropped: [
       { message: { ...message, id: "m3", text: "mirá https://spam.example " + SECRETS.text }, reason: "link" },
-      { message: { ...message, id: "m4", author: "DiluxOne FM (IA)", text: "hola " + SECRETS.text }, reason: "screen" },
+      { message: { ...message, id: "m4", author: "DiloFM (IA)", text: "hola " + SECRETS.text }, reason: "screen" },
     ],
     greetings: [{ ...message, id: "m5", text: "hola " + SECRETS.text }],
     shown: [{ kind: "kind", author: SECRETS.author, text: SECRETS.text }],

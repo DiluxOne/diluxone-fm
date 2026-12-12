@@ -1,4 +1,4 @@
-# DiluxOne FM
+# DiloFM
 
 24/7 generative YouTube live stream from a beach in Mar de Ajó. The scene and the music are generated in real time with code, Estelita is the star, and the chat votes live: the music changes per block by count, and Claude reads what the counting could not.
 

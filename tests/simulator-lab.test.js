@@ -277,7 +277,7 @@ test("Chat: the composer posts the message, the chat shows what arrives once, hi
   p.click(p.$("random-author"));
   p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
   p.handlers.chat({ id: 1, author: "@luis", text: "hola" });
-  p.handlers.chat({ id: 2, author: "DiluxOne FM (IA)", text: "buenas", bot: true });
+  p.handlers.chat({ id: 2, author: "DiloFM (IA)", text: "buenas", bot: true });
   assert.equal(p.$("lab-chat").children.length, 2);
   assert.ok(p.$("lab-chat").lastChild.classList.contains("bot"));
   p.handlers.history([{ id: 8, author: "@ana", text: "a" }]);
