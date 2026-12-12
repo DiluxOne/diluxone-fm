@@ -1017,6 +1017,45 @@ test("C3: Inicio warns when YouTube's chat has been silent with viewers", async 
   assert.equal(card(quiet), undefined, "no card without a warning");
 });
 
+// The broadcast recovery (#412): Inicio says YouTube's broadcast was recreated, or why not; ids only.
+test("C1: Inicio shows a recreated YouTube broadcast, and C3 a refused one", async () => {
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Transmisión de YouTube"));
+  const resetAt = Date.UTC(2026, 9, 21, 7, 0);
+  const youtube = (broadcastRecovery) => ({ state: "waiting-broadcast", transport: "list", quota: { day: "2026-10-20", used: 300, perDay: 10_000, resetAt, exhaustedUntil: null }, chatWarning: null, broadcastRecovery });
+
+  const created = await open({ state: { youtube: youtube({ at: NOW, outcome: "created", previousId: "old-id", newId: "new-id", restarted: true }) } });
+  await created.show("inicio");
+  assert.ok(card(created), "no broadcast card");
+  assert.match(card(created).textContent, /Recreada/);
+  assert.match(card(created).textContent, /old-id/);
+  assert.match(card(created).textContent, /new-id/);
+  assert.match(card(created).textContent, /se reconectó el stream/);
+  assert.ok(card(created).querySelector(".badge.warn"));
+
+  const auto = await open({ state: { youtube: youtube({ at: NOW, outcome: "created", previousId: "old-id", newId: "new-id", restarted: false }) } });
+  await auto.show("inicio");
+  assert.match(card(auto).textContent, /Arrancó sola/);
+
+  const refused = await open({ state: { youtube: youtube({ at: NOW, outcome: "refused", previousId: "old-id", newId: null, restarted: false }) } });
+  await refused.show("inicio");
+  assert.match(card(refused).textContent, /No recreada/);
+  assert.match(card(refused).textContent, /última hora/);
+  assert.ok(card(refused).querySelector(".badge.danger"));
+
+  const failed = await open({ state: { youtube: youtube({ at: NOW, outcome: "failed", previousId: "old-id", newId: null, restarted: false }) } });
+  await failed.show("inicio");
+  assert.match(card(failed).textContent, /Falló/);
+
+  // Painted as text.
+  const odd = await open({ state: { youtube: youtube({ at: NOW, outcome: "created", previousId: "<b>x</b>", newId: "y", restarted: false }) } });
+  await odd.show("inicio");
+  assert.equal(card(odd).querySelector("b"), null);
+
+  const none = await open({ state: { youtube: youtube(null) } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "no card without a recovery");
+});
+
 // #392: Monitor shows the on-air frame fm-stream writes, never its own copy of the scene, with its state from
 // GET /api/monitor/frame-status polled every 2 s while Monitor is on screen.
 test("C2: Monitor shows the on-air frame with its state, and \"Sin señal\" without the live pill when the output stopped", async () => {

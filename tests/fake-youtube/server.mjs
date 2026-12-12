@@ -1,5 +1,7 @@
 // A fake of the slice of Google's APIs the radio uses: the OAuth token endpoint, liveBroadcasts.list, videos.list
-// (liveStreamingDetails: the video's active chat id and its viewers),
+// (liveStreamingDetails: the video's active chat id and its viewers), and for the broadcast recovery (issue #412)
+// liveStreams.list, completed broadcasts, liveBroadcasts.insert/bind and videos.update, with auto-start firing when
+// the stream reconnects (reconnectStream) or, with autoStartOnBind, as soon as a broadcast is bound to a pushing stream;
 // liveChatMessages.list/insert (REST) and liveChatMessages.streamList (gRPC, controller/stream_list.proto), with
 // real-looking pagination, pollingIntervalMillis, quota and errors. Tests drive it in-process (startFakeYouTube)
 // or over HTTP under /__fake/ (the E2E suite runs it as its own process:
@@ -11,7 +13,7 @@ import * as grpc from "@grpc/grpc-js";
 import protoLoader from "@grpc/proto-loader";
 
 // As Google charges them (controller/youtube.ts COSTS): a streamList connection, and each response it pushes.
-const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5 };
+const COSTS = { broadcasts: 1, videos: 1, list: 5, insert: 20, stream: 5, streamResponse: 5, liveStreams: 1, broadcastInsert: 50, bind: 50, videoUpdate: 50 };
 const BOT_CHANNEL = "UC-diluxone-fm";
 // The radio's channel is named like the bot (infra/README.md): its replies show in the chat under this name.
 const BOT_NAME = "DiloFM (IA)";
@@ -54,6 +56,19 @@ export function startFakeYouTube(options = {}) {
     clientId: options.clientId ?? "fake-client",
     clientSecret: options.clientSecret ?? "fake-secret",
     refreshToken: options.refreshToken ?? "fake-refresh",
+    // The stream keys the radio pushes to: its live key's stream and the test key's.
+    streamKey: options.streamKey ?? "fake-live-key",
+    testStreamKey: options.testStreamKey ?? "fake-test-key",
+    autoStartOnBind: options.autoStartOnBind ?? false, // on 2026-12-10 auto-start fired only after a reconnection
+  };
+  // The previous broadcast's settings, as the channel had them.
+  const FIRST = {
+    title: "DiluxOne FM · en vivo",
+    description: "Radio con IA desde Mar de Ajó.",
+    categoryId: "10",
+    privacyStatus: "public",
+    selfDeclaredMadeForKids: false,
+    contentDetails: { enableAutoStart: true, enableAutoStop: false, enableDvr: true, latencyPreference: "normal", enableClosedCaptions: false, monitorStream: { enableMonitorStream: false } },
   };
 
   let state;
@@ -69,7 +84,15 @@ export function startFakeYouTube(options = {}) {
       seq: 0,
       posts: [],
       quotaUsed: 0,
-      calls: { token: 0, broadcasts: 0, videos: 0, list: 0, insert: 0, stream: 0 },
+      calls: { token: 0, broadcasts: 0, videos: 0, list: 0, insert: 0, stream: 0, liveStreams: 0, broadcastInsert: 0, bind: 0, videoUpdate: 0 },
+      currentId: "", // the live broadcast's id (its video's)
+      current: { ...FIRST }, // the live broadcast's title, description, privacy and settings
+      completed: [], // ended broadcasts, newest last: { id, meta, endedAt }
+      created: [], // broadcasts inserted through the API: { id, meta, streamId, live }
+      inserts: [], // the bodies liveBroadcasts.insert received
+      binds: [], // { id, streamId }
+      videoUpdates: [], // the bodies videos.update received
+      streamsPushing: true, // the live key's stream: active and receiving data
       activeChat: "", // the chat viewers write in: the video's liveStreamingDetails.activeLiveChatId
       broadcastChat: null, // what liveBroadcasts.list says in snippet.liveChatId, when it is another (issue #395)
       viewers: 1, // the video's concurrentViewers
@@ -81,8 +104,10 @@ export function startFakeYouTube(options = {}) {
   function chatId() {
     return state.activeChat;
   }
-  function newBroadcast() {
+  function newBroadcast(id, meta) {
     state.broadcast++;
+    state.currentId = id || `broadcast-${state.broadcast}`;
+    if (meta) state.current = meta;
     state.live = true;
     state.activeChat = `chat-${state.broadcast}`;
     state.broadcastChat = null;
@@ -113,8 +138,48 @@ export function startFakeYouTube(options = {}) {
     const id = chatId();
     const chat = state.chats.get(id);
     if (chat) chat.ended = true;
+    if (state.live) state.completed.push({ id: state.currentId, meta: state.current, endedAt: new Date().toISOString() });
     state.live = false;
     for (const s of streams) if (s.liveChatId === id) s.end(new Date().toISOString());
+  }
+
+  // No broadcast ever existed on the channel: nothing live, nothing completed.
+  function clearBroadcasts() {
+    endBroadcast();
+    state.completed = [];
+  }
+  // Whether the live key's stream is pushing (status.streamStatus active, health good) or not (inactive, noData).
+  function setStreamPushing(pushing = true) {
+    state.streamsPushing = pushing;
+  }
+  function liveStreams() {
+    return [
+      { kind: "youtube#liveStream", id: "stream-live", cdn: { ingestionInfo: { streamName: config.streamKey } }, status: state.streamsPushing ? { streamStatus: "active", healthStatus: { status: "good" } } : { streamStatus: "inactive", healthStatus: { status: "noData" } } },
+      { kind: "youtube#liveStream", id: "stream-test", cdn: { ingestionInfo: { streamName: config.testStreamKey } }, status: { streamStatus: "active", healthStatus: { status: "good" } } },
+    ];
+  }
+  function pushing(streamId) {
+    return streamId === "stream-test" || (streamId === "stream-live" && state.streamsPushing);
+  }
+  // A created broadcast goes live (auto-start): it becomes the channel's live one, with a fresh chat.
+  function goLive(b) {
+    if (b.live || !b.streamId || !b.meta.contentDetails?.enableAutoStart || !pushing(b.streamId)) return;
+    if (state.live) endBroadcast();
+    b.live = true;
+    newBroadcast(b.id, b.meta);
+  }
+  // The stream reconnects (fm-stream restarted): auto-start fires on what is bound to it.
+  function reconnectStream() {
+    for (const b of state.created) goLive(b);
+  }
+  function broadcastResource(id, meta, lifeCycleStatus, extra = {}) {
+    return {
+      kind: "youtube#liveBroadcast",
+      id,
+      snippet: { title: meta.title, description: meta.description, channelId: BOT_CHANNEL, ...extra },
+      status: { lifeCycleStatus, privacyStatus: meta.privacyStatus, selfDeclaredMadeForKids: meta.selfDeclaredMadeForKids },
+      contentDetails: meta.contentDetails,
+    };
   }
 
   function addMessage(liveChatId, author, text, channelId) {
@@ -237,9 +302,12 @@ export function startFakeYouTube(options = {}) {
       const failure = takeFailure("broadcasts");
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.broadcasts)) return;
-      const items = state.live
-        ? [{ kind: "youtube#liveBroadcast", id: `broadcast-${state.broadcast}`, snippet: { title: "DiluxOne FM · en vivo", channelId: BOT_CHANNEL, liveChatId: state.broadcastChat || chatId() }, status: { lifeCycleStatus: "live" } }]
-        : [];
+      const live = () => (state.live ? [broadcastResource(state.currentId, state.current, "live", { liveChatId: state.broadcastChat || chatId() })] : []);
+      const completed = () => state.completed.map((b) => broadcastResource(b.id, b.meta, "complete", { actualEndTime: b.endedAt }));
+      const created = () => state.created.filter((b) => !b.live).map((b) => broadcastResource(b.id, b.meta, b.streamId ? "ready" : "created"));
+      const id = url.searchParams.get("id");
+      const status = url.searchParams.get("broadcastStatus");
+      const items = id ? [...live(), ...completed(), ...created()].filter((b) => b.id === id) : status === "completed" ? completed().reverse() : live();
       return json(res, 200, { kind: "youtube#liveBroadcastListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: 25 } });
     }
 
@@ -251,10 +319,78 @@ export function startFakeYouTube(options = {}) {
       if (failure === "server-error") return apiError(res, 503, "backendError");
       if (!charge(res, COSTS.videos)) return;
       const ids = String(url.searchParams.get("id") || "").split(",");
-      const items = ids.includes(`broadcast-${state.broadcast}`)
-        ? [{ kind: "youtube#video", id: `broadcast-${state.broadcast}`, liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
-        : [];
+      const ended = state.completed.find((b) => ids.includes(b.id) && b.id !== state.currentId);
+      const snippet = (meta) => ({ title: meta.title, description: meta.description, categoryId: meta.categoryId, channelId: BOT_CHANNEL });
+      const items = ids.includes(state.currentId)
+        ? [{ kind: "youtube#video", id: state.currentId, snippet: snippet(state.current), liveStreamingDetails: state.live ? { ...(state.hideActive ? {} : { activeLiveChatId: chatId() }), concurrentViewers: String(state.viewers) } : { actualEndTime: new Date().toISOString() } }]
+        : ended
+          ? [{ kind: "youtube#video", id: ended.id, snippet: snippet(ended.meta), liveStreamingDetails: { actualEndTime: ended.endedAt } }]
+          : [];
       return json(res, 200, { kind: "youtube#videoListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: items.length } });
+    }
+
+    // liveStreams.list?part=id,cdn,status&mine=true: the channel's stream keys' streams and whether they push.
+    if (route === "GET /youtube/v3/liveStreams") {
+      if (!authorized(req, res, COSTS.liveStreams)) return;
+      state.calls.liveStreams++;
+      if (!charge(res, COSTS.liveStreams)) return;
+      const items = liveStreams();
+      return json(res, 200, { kind: "youtube#liveStreamListResponse", items, pageInfo: { totalResults: items.length, resultsPerPage: items.length } });
+    }
+
+    // liveBroadcasts.insert: a new broadcast, not yet bound.
+    if (route === "POST /youtube/v3/liveBroadcasts") {
+      if (!authorized(req, res, COSTS.broadcastInsert)) return;
+      state.calls.broadcastInsert++;
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        return apiError(res, 400, "parseError");
+      }
+      if (!body?.snippet?.title || !body?.snippet?.scheduledStartTime || !body?.status?.privacyStatus) return apiError(res, 400, "invalidValue");
+      if (!charge(res, COSTS.broadcastInsert)) return;
+      state.inserts.push(body);
+      const id = `created-${state.created.length + 1}`;
+      const meta = { title: body.snippet.title, description: body.snippet.description || "", categoryId: "", privacyStatus: body.status.privacyStatus, selfDeclaredMadeForKids: body.status.selfDeclaredMadeForKids, contentDetails: body.contentDetails || {} };
+      state.created.push({ id, meta, streamId: null, live: false });
+      return json(res, 200, broadcastResource(id, meta, "created"));
+    }
+
+    // liveBroadcasts.bind?id=…&streamId=…: the broadcast takes the stream; with autoStartOnBind it goes live at once.
+    if (route === "POST /youtube/v3/liveBroadcasts/bind") {
+      if (!authorized(req, res, COSTS.bind)) return;
+      state.calls.bind++;
+      const b = state.created.find((x) => x.id === url.searchParams.get("id"));
+      const streamId = url.searchParams.get("streamId");
+      if (!b) return apiError(res, 404, "liveBroadcastNotFound");
+      if (takeFailure("bind") === "server-error") return apiError(res, 503, "backendError");
+      if (!liveStreams().some((x) => x.id === streamId)) return apiError(res, 404, "liveStreamNotFound");
+      if (!charge(res, COSTS.bind)) return;
+      b.streamId = streamId;
+      state.binds.push({ id: b.id, streamId });
+      if (config.autoStartOnBind) goLive(b);
+      return json(res, 200, broadcastResource(b.id, b.meta, b.live ? "live" : "ready"));
+    }
+
+    // videos.update?part=snippet: the title, description and category of a broadcast's video.
+    if (route === "PUT /youtube/v3/videos") {
+      if (!authorized(req, res, COSTS.videoUpdate)) return;
+      state.calls.videoUpdate++;
+      let body;
+      try {
+        body = JSON.parse(await readBody(req));
+      } catch {
+        return apiError(res, 400, "parseError");
+      }
+      const b = state.created.find((x) => x.id === body?.id);
+      if (!b) return apiError(res, 404, "videoNotFound");
+      if (!body.snippet?.title || !body.snippet?.categoryId) return apiError(res, 400, "invalidValue");
+      if (!charge(res, COSTS.videoUpdate)) return;
+      state.videoUpdates.push(body);
+      b.meta = { ...b.meta, title: body.snippet.title, description: body.snippet.description || "", categoryId: body.snippet.categoryId };
+      if (b.live && state.currentId === b.id) state.current = b.meta;
+      return json(res, 200, { kind: "youtube#video", id: b.id, snippet: body.snippet });
     }
 
     if (route === "GET /youtube/v3/liveChat/messages") {
@@ -325,6 +461,18 @@ export function startFakeYouTube(options = {}) {
     }
     if (route === "POST /__fake/start-broadcast") {
       newBroadcast();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/clear-broadcasts") {
+      clearBroadcasts();
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/stream-pushing") {
+      setStreamPushing(JSON.parse((await readBody(req)) || "{}").pushing !== false);
+      return json(res, 200, stats());
+    }
+    if (route === "POST /__fake/reconnect-stream") {
+      reconnectStream();
       return json(res, 200, stats());
     }
     if (route === "POST /__fake/split-broadcast-chat") {
@@ -431,7 +579,7 @@ export function startFakeYouTube(options = {}) {
     state.failures.push({ mode, times, on: on || defaults[mode] });
   }
   function stats() {
-    return { liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
+    return { currentId: state.live ? state.currentId : null, liveChatId: state.live ? chatId() : null, broadcastChatId: state.live ? state.broadcastChat || chatId() : null, viewers: state.viewers, broadcast: state.broadcast, quotaUsed: state.quotaUsed, calls: { ...state.calls }, posts: state.posts.length, streams: streams.size };
   }
 
   reset();
@@ -463,7 +611,13 @@ export function startFakeYouTube(options = {}) {
           stats,
           fail,
           endBroadcast,
-          startBroadcast: newBroadcast,
+          startBroadcast: () => newBroadcast(),
+          clearBroadcasts,
+          setStreamPushing,
+          reconnectStream,
+          streamKeys: { live: config.streamKey, test: config.testStreamKey },
+          // What the recovery did (issue #412): the insert bodies, binds, video updates and the created broadcasts.
+          recovery: () => ({ inserts: state.inserts.slice(), binds: state.binds.slice(), videoUpdates: state.videoUpdates.slice(), created: state.created.map((b) => ({ id: b.id, streamId: b.streamId, live: b.live, meta: b.meta })), current: state.live ? { id: state.currentId, ...state.current } : null }),
           splitBroadcastChat,
           switchActiveChat,
           setViewers,
