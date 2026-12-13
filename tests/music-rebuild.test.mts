@@ -138,7 +138,7 @@ function world() {
   const events: any[] = [];
   let restarts = 0;
   let rebuilds = 0;
-  const health = createMusicHealth({ now: () => now, record: (e) => events.push(e), requestBrowserRestart: () => restarts++, requestRebuild: () => rebuilds++, connected: () => true } as any);
+  const health = createMusicHealth({ now: () => now, record: (e) => events.push(e), requestRestart: () => restarts++, requestRebuild: () => rebuilds++, connected: () => true } as any);
   return { health, events, restarts: () => restarts, rebuilds: () => rebuilds, now: () => now, advance: (ms: number) => (now += ms) };
 }
 
