@@ -304,3 +304,8 @@ test("C3 (#435): with no reading the weather message is skipped and the others k
   const after = starts(strip, now + 1, 5 * 60);
   assert.ok(after.length && after.every((s) => s.text === "text a"), "the weather is skipped, the others go on");
 });
+test("C4 (#435): the weather item is a default, on, with no stored text", () => {
+  const w = stripMessages.defaults().find((m) => m.id === "weather");
+  assert.deepEqual(w, { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 });
+  assert.ok(stripMessages.BUILT_IN.includes("weather") && stripMessages.KINDS.includes("weather"));
+});

@@ -20,7 +20,7 @@
     showSec: [3, 120],
   };
   const KINDS = ["ai", "tips", "nap", "weather", "custom"];
-  const BUILT_IN = ["ai", "tips", "nap"];
+  const BUILT_IN = ["ai", "tips", "nap", "weather"];
 
   // Every distinct tip, in the order the strip used to rotate them.
   function tipTexts() {
@@ -34,6 +34,7 @@
       { id: "ai", kind: "ai", enabled: true, texts: ["Esta música es creada con inteligencia artificial en tiempo real"], everySec: 300, showSec: 8 },
       { id: "tips", kind: "tips", enabled: true, texts: tipTexts(), everySec: 200, showSec: 8 },
       { id: "nap", kind: "nap", enabled: true, texts: ["Estelita está de siesta · la radio sigue sola"], everySec: 240, showSec: 10 },
+      { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 },
     ];
   }
 

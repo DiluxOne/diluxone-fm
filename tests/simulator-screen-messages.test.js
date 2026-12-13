@@ -164,3 +164,30 @@ test("C3: a slow save's confirmation outlasts the server's settings event, befor
   p.type(field(p, "ai", "text"), "Otro aviso");
   assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
 });
+
+// #435: the weather is one more strip message. Its text comes from the reading, so the card has no text field.
+test("C4 (#435): Mensajes en pantalla lists \"Clima\" with on/off, how often and how long, and no text field", async () => {
+  const weather = require("../scene/strip-messages.js").defaults().find((m) => m.id === "weather");
+  assert.equal(weather.enabled, true, "on by default");
+  const p = await open();
+  p.app.state.settings.screenMessages.items = [...structuredClone(ITEMS), structuredClone(weather)];
+  p.handlers.settings();
+  const c = card(p, "weather");
+  assert.ok(c, "the weather card");
+  assert.equal(c.querySelector(".check span").textContent, "Clima");
+  assert.match(c.textContent, /Temperatura y cielo de Mar de Ajó, con la fuente \(Open-Meteo\)\. El texto sale de la lectura del clima y no se edita\./);
+  assert.equal(field(p, "weather", "enabled").checked, true);
+  assert.equal(field(p, "weather", "text"), null, "no text field");
+  assert.equal(field(p, "weather", "everySec").value, "4");
+  assert.equal(field(p, "weather", "everySec-unit").value, "min");
+  assert.equal(field(p, "weather", "showSec").value, "8");
+  assert.equal(c.querySelector('[data-action="delete"]'), null, "it cannot be deleted");
+  const toggle = field(p, "weather", "enabled");
+  toggle.checked = false;
+  p.fire(toggle, "change");
+  p.type(field(p, "weather", "showSec"), "12");
+  p.click(p.$("sm-save"));
+  await settle();
+  const sent = saved(p)[0].body.screenMessages.items.find((i) => i.id === "weather");
+  assert.deepEqual(sent, { id: "weather", kind: "weather", enabled: false, texts: [], everySec: 240, showSec: 12 });
+});
