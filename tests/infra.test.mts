@@ -498,27 +498,17 @@ test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh 
   assert.match(bad.stdout, /^FAIL: music: fm-round\.service does not read the on-air level \(PULSE_SERVER, FM_ONAIR_DEVICE\): run provision\.sh again$/m);
 });
 
-// The kiosk's PulseAudio latency (#414): on a loaded machine Chromium's output to PulseAudio carried silence while
-// the page played; 120 ms of latency kept the air audible. The unit carries it, and verify.sh music reads the live
-// environment (drop-ins included) and says so.
-test("fm-browser starts with PULSE_LATENCY_MSEC=120 and verify.sh music says ok for it (#414, C1)", (t) => {
+// The kiosk's PulseAudio latency (#414) did nothing (#428): Chromium sets its own output buffer. The unit no longer
+// sets it, and verify.sh music no longer asks for it.
+test("fm-browser starts without PULSE_LATENCY_MSEC and verify.sh music does not ask for it (#428)", (t) => {
   const browser = fs.readFileSync(new URL("../infra/systemd/fm-browser.service", import.meta.url), "utf8");
-  assert.match(browser, /^Environment=PULSE_LATENCY_MSEC=120$/m);
+  assert.doesNotMatch(browser, /^Environment=PULSE_LATENCY_MSEC/m);
   const s = box(t);
-  // The same unit file on both targets: provision.sh installs it as it is.
   assert.equal(s.run("provision.sh").status, 0);
-  const installed = path.join(s.root, "etc/systemd/system/fm-browser.service");
-  assert.match(fs.readFileSync(installed, "utf8"), /^Environment=PULSE_LATENCY_MSEC=120$/m, "the installed unit carries it");
   const ok = s.run("verify.sh", ["music"]);
   assert.equal(ok.status, 0, ok.stdout);
-  assert.match(ok.stdout, /^ok: music: fm-browser\.service runs with PULSE_LATENCY_MSEC=120$/m);
-  assert.ok(s.calls().some((c) => /^systemctl show .*-p Environment.*fm-browser\.service/.test(c)), "reads the live environment");
-  // Without it (an old unit, or a drop-in that overrides it): FAIL, and run provision.sh again.
-  fs.writeFileSync(installed, fs.readFileSync(installed, "utf8").replace("Environment=PULSE_LATENCY_MSEC=120\n", ""));
-  const bad = s.run("verify.sh", ["music"]);
-  assert.equal(bad.status, 1);
-  assert.match(bad.stdout, /^FAIL: music: fm-browser\.service runs without PULSE_LATENCY_MSEC=120: run provision\.sh again$/m);
-  // The home target's run includes it.
+  assert.doesNotMatch(ok.stdout, /PULSE_LATENCY_MSEC/);
+  // The home target's run includes the music check.
   assert.match(read("infra/verify.sh"), /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
 });
 
@@ -1026,9 +1016,9 @@ test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or ol
   assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music\)/);
 });
 
-test("AGENTS.md keeps #414's permanent rules in its Video rules: the kiosk's latency and the on-air restart ladder", () => {
+test("AGENTS.md keeps #414's permanent rules in its Video rules: no kiosk latency (#428) and the on-air restart ladder", () => {
   const agents = fs.readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
   const video = agents.slice(agents.indexOf("## Video rules"), agents.indexOf("## Scene rules"));
-  assert.match(video, /^- The kiosk runs with `PULSE_LATENCY_MSEC=120` .*#414.*`infra\/verify\.sh music`.*$/m);
+  assert.match(video, /^- The kiosk runs without `PULSE_LATENCY_MSEC` .*#428.*#414.*$/m);
   assert.match(video, /^- The on-air watchdog climbs a ladder .*#414.*`browser`.*`audio`.*`stack`.*never `fm-scene`.*15 minutes without a break.*`infra\/systemd\/fm-<step>-restart\.\*`.*$/m);
 });

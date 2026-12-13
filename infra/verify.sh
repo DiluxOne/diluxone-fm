@@ -645,12 +645,6 @@ check_music() {
   else
     ok "music: fm-stream.service only Wants= the browser"
   fi
-  # The kiosk's PulseAudio latency (#414), from the unit's live environment, drop-ins included.
-  if systemctl show -p Environment --value fm-browser.service 2>/dev/null | tr ' ' '\n' | grep -qx 'PULSE_LATENCY_MSEC=120'; then
-    ok "music: fm-browser.service runs with PULSE_LATENCY_MSEC=120"
-  else
-    bad "music: fm-browser.service runs without PULSE_LATENCY_MSEC=120: run provision.sh again"
-  fi
   # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
   if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&
     grep -qx 'Environment=FM_ONAIR_DEVICE=fm.monitor' "$dir/fm-round.service"; then
