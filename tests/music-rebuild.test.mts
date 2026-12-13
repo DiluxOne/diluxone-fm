@@ -147,7 +147,7 @@ test("C3: after a reset the meter takes the late-note count as its baseline, so 
   const meter = timing.behindMeter();
   const m = { at: 1_000_000, ctx: 0 };
   feed(meter, m, 2_000, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 5 });
-  meter.reset(); // a rebuild: a new context, the per-minute late count unchanged
+  meter.reset(); // a rebuild: a new context, whatever late count the page reports next
   assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 5 }).behind, false, "the same count right after the reset");
   assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 8 }).behind, true, "a count that grows after it");
 });
@@ -180,6 +180,34 @@ test("C3: a rebuild makes a new audio context at the scene's rate, closes the ol
   assert.equal(lag.behind, false, "a fresh context is not behind");
   // Disposed (its ticker and its audio closed), so the test process can end.
   Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
+});
+
+test("C3: a rebuild forgets the old context's late notes, so they never come back once the new clock reaches their times", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { Tone, FM } = require("./helpers/web-audio.js");
+  require("../scene/samples/samples.js");
+  require("../scene/instruments.js");
+  require("../scene/multisample.js");
+  FM.instruments.create = () => ({ ...FM.renderCost.SYNTHS_ONLY });
+  // The page's own counter (the real one), caught as scene/music.js makes it.
+  const made = FM.musicTiming.lateCounter;
+  let counter: any = null;
+  FM.musicTiming.lateCounter = (...args: unknown[]) => (counter = made(...args));
+  try {
+    const music = FM.music.create();
+    await music.start();
+    const { sheet } = FM.renderCost.demoSheet("cumbia", "clasica");
+    music.playSheet(sheet);
+    // The old context had run for hours: its late notes sit near 5000 s on its clock.
+    for (let i = 0; i < timing.LATE_NOTES_MAX_PER_MINUTE + 10; i++) counter.noteAt(5000 + i / 10, 5000.5 + i / 10);
+    assert.ok(counter.perMinute(5010) > timing.LATE_NOTES_MAX_PER_MINUTE, "late before the rebuild");
+    assert.equal(await music.rebuild(sheet, () => {}), true);
+    assert.equal(music.lateNotes(), 0, "right after it");
+    assert.equal(counter.perMinute(5010), 0, "the new clock at the old times: none of the old notes come back");
+  } finally {
+    FM.musicTiming.lateCounter = made;
+    Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
+  }
 });
 
 // ---- the controller: rebuild first, the browser restart only if that did not help ------------------------------
@@ -217,7 +245,11 @@ test("C3: the air silent while the page plays: a rebuild for the kiosk first, no
   assert.equal(w.restarts(), 0, "and the browser is left alone");
   assert.deepEqual(w.events.at(-1), { type: "music_recovery", severity: "high", details: { stage: "rebuild", source: "on_air", db: -91, silentSeconds: REBUILD_AFTER_MS / 1000 } });
   assert.equal(w.health.status().lastRecovery?.stage, "rebuild");
-  run(w, REBUILD_GRACE_MS - 5000, {}, -91);
+  // The page then reports the rebuild it made: the same one, not recorded a second time.
+  const recorded = w.events.length;
+  run(w, 5000, { recovery: { stage: "rebuild", at: w.now() } }, -91);
+  assert.equal(w.events.length, recorded, "the controller's rebuild is recorded once");
+  run(w, REBUILD_GRACE_MS - 10_000, {}, -91);
   assert.equal(w.restarts(), 0, "within the grace");
   run(w, 5000, {}, -91);
   assert.equal(w.restarts(), 1, "still silent 45 s after the rebuild: the browser restart");
@@ -306,6 +338,22 @@ test("C3: the kiosk page rebuilds when the controller asks, at most once every 2
   s.music.behind = true;
   s.advance(250);
   assert.equal(s.named("watchdog.check").at(-1)[0].behind, true);
+  // A new quality rebuilds a built room, which takes the cap; before the room is built it takes nothing.
+  s.advance(director.REBUILD_EVERY_MS);
+  s.music.quality = { sampleRate: 44100 };
+  s.link.onMessage({ type: "audio", quality: { sampleRate: 32000 } });
+  s.link.onMessage({ type: "music_rebuild" });
+  assert.equal(s.named("music.rebuild").length, 2, "a quality change on a built room takes the cap");
+  const fresh = mainSandbox();
+  fresh.link.onConnection(true);
+  fresh.link.onMessage({ type: "hello", mode: "production" });
+  fresh.music.running = true;
+  fresh.music.built = false;
+  fresh.music.quality = { sampleRate: 44100 };
+  fresh.link.onMessage({ type: "audio", quality: { sampleRate: 32000 } });
+  fresh.music.built = true;
+  fresh.link.onMessage({ type: "music_rebuild" });
+  assert.equal(fresh.named("music.rebuild").length, 1, "a quality set before the room is built leaves the cap free");
   const monitor = mainSandbox({ search: "?embed=monitor" });
   monitor.link.onConnection(true);
   monitor.link.onMessage({ type: "music_rebuild" });

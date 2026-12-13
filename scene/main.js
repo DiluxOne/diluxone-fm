@@ -420,9 +420,11 @@
   function onAudioQuality(quality) {
     if (typeof music.setQuality !== "function") return;
     const before = JSON.stringify(music.quality());
+    // Only a built room is rebuilt: before it, the new quality waits for the build and the cap stays free.
+    const rebuilds = typeof music.built !== "function" || music.built();
     Promise.resolve(music.setQuality(quality)).catch(() => {});
     if (JSON.stringify(music.quality()) === before) return;
-    lastRebuildAt = Date.now();
+    if (rebuilds) lastRebuildAt = Date.now();
     renderLoad = null;
     scheduleProbe(PROBE_AFTER_CHANGE_MS);
     reportMusic();

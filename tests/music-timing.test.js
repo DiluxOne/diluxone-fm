@@ -49,6 +49,21 @@ test("the late-note counter: a step whose time has passed is late, counted over 
   assert.equal(late.perMinute(200), 0, "a bad time is not counted");
 });
 
+test("the late-note counter forgets a clock that was replaced: on reset, and when the time goes back", () => {
+  const late = timing().lateCounter();
+  late.noteAt(5000, 5000.5);
+  late.noteAt(5001, 5001.5);
+  late.reset();
+  assert.equal(late.perMinute(5010), 0, "after a reset the old clock's notes are gone");
+  const rewound = timing().lateCounter();
+  rewound.noteAt(5000, 5000.5);
+  assert.equal(rewound.perMinute(2), 0, "a new clock near 0");
+  assert.equal(rewound.perMinute(5010), 0, "and they do not come back when it reaches the old times");
+  rewound.noteAt(3, 3.5);
+  assert.equal(rewound.noteAt(6000, 6000.5), true);
+  assert.equal(rewound.perMinute(6001), 1, "it counts the new clock's notes as before");
+});
+
 test("the frame budget: a long frame turns the effects off until the frames are back under it for a while", () => {
   assert.equal(typeof timing().frameBudget, "function", "scene/music-timing.js has the frame budget");
   const budget = timing().frameBudget({ budgetMs: 20, hold: 3 });

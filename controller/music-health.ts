@@ -116,10 +116,13 @@ export function createMusicHealth(deps: {
       }
       if (r.recovery) {
         const key = `${r.recovery.stage}@${r.recovery.at}`;
+        // The page's report of a rebuild the controller asked for is the same rebuild, already recorded when asked
+        // (the page rebuilds at most once every REBUILD_EVERY_MS, whoever asks, so one inside it is that one).
+        const asked = r.recovery.stage === "rebuild" && rebuildAt !== null && now - rebuildAt < REBUILD_EVERY_MS;
         if (key !== seen) {
           seen = key;
-          lastRecovery = { stage: r.recovery.stage, at: r.recovery.at };
-          deps.record({ type: "music_recovery", severity: "info", details: { stage: r.recovery.stage, db: r.db, silentSeconds: silentSeconds(now) } });
+          if (!asked) lastRecovery = { stage: r.recovery.stage, at: r.recovery.at };
+          if (!asked) deps.record({ type: "music_recovery", severity: "info", details: { stage: r.recovery.stage, db: r.db, silentSeconds: silentSeconds(now) } });
         }
       }
     },

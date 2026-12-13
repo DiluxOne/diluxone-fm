@@ -1022,6 +1022,8 @@
       transport.start();
       graph = { ...room, Tone, transport, bank, player: FM.multisample.create(Tone) };
       if (lag) lag.reset();
+      // The late notes were timed on the old context's clock; the new one starts near 0.
+      if (late && late.reset) late.reset();
     }
 
     function build() {
@@ -1169,6 +1171,8 @@
       activeVoices: (bars) => (engine ? engine.activeVoices(bars) : []),
       restart,
       rebuild,
+      // Whether the room is built: before it is, a new quality only waits for it and nothing is rebuilt.
+      built: () => graph !== null,
       setQuality,
       // The Audio quality the music runs with (null without scene/music-timing.js).
       quality: () => (quality ? { ...quality } : null),

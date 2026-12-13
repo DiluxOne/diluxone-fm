@@ -75,9 +75,21 @@
     function prune(now) {
       if (times.length && times[0] <= now - windowSeconds) times = times.filter((t) => t > now - windowSeconds);
     }
+    // The times are on one audio context's clock: a rebuilt context starts its own near 0, so `reset()` forgets
+    // the old one's (left in, they would all land in one minute once the new clock reached them, hours later), and
+    // a time that goes back does the same, should a new clock come without a reset.
+    function reset() {
+      times = [];
+      last = 0;
+    }
+    function rewound(now) {
+      if (now < last) reset();
+    }
     return {
+      reset,
       noteAt(time, now) {
         if (!Number.isFinite(time) || !Number.isFinite(now)) return false;
+        rewound(now);
         last = Math.max(last, now);
         if (!(now > time)) return false;
         times.push(now);
@@ -85,6 +97,7 @@
         return true;
       },
       perMinute(now) {
+        if (Number.isFinite(now)) rewound(now);
         const at = Number.isFinite(now) ? now : last;
         prune(at);
         return times.filter((t) => t <= at).length;
@@ -119,8 +132,7 @@
     let lowSince = null;
     let movedAt = null;
     let lastTime = null;
-    // The late-note count is per minute and outlives a context: after a reset the first sample only takes it as
-    // the baseline, so a count that stays where it was never reads as rising (a rebuild would trigger the next).
+    // The late-note count is per minute: after a reset the first sample only takes it as the baseline, so a count that stays where it was never reads as rising (a rebuild would trigger the next).
     let lastLate = null;
     function reset() {
       samples = [];

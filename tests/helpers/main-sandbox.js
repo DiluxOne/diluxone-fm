@@ -197,6 +197,7 @@ function mainSandbox(options = {}) {
         return !same;
       }),
       quality: () => (music.quality ? { ...music.quality } : null),
+      built: () => music.built !== false,
       current: () => music.current || null,
       behind: () => ({ behind: Boolean(music.behind), ratio: music.behind ? 0.5 : 1 }),
       transportState: () => music.transport || "started",
