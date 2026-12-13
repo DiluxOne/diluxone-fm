@@ -24,9 +24,10 @@
   - The "Ronda ahora" button.
 - **Retention** (`retention.spec.ts`): a production radio started over old data. Request labels derived from the chat and older than 30 days are pruned from the daily summary; counts stay. The security-events part is `test.fixme` until #56 persists them.
 - **Overlay** (`overlay.spec.ts`): the scene at 1280×720 with the weather line and the live vote showing at once (#320).
-  - The computed font sizes meet the floors that read on a phone: logo 34px, "radio con IA" 18px, the live pill 22px, the weather and attribution line 16px, the vote's labels and counts 17px.
+  - The computed font sizes meet the floors that read on a phone: logo 50px, "radio con IA" 24px, the live pill 22px, the weather and attribution line 18px, the vote's labels and counts 24px. The pill's top is at most 20px from the frame's top, and the weather line sits under "radio con IA" at the top left (#430).
   - No two overlay elements overlap (the dev-only mute button included) and none of the corner ones crosses the screen's horizontal middle.
   - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
+  - Over every position the sun and the moon can take, no persistent element covers their disc without fading out (#430).
   - It attaches a screenshot of the overlay for the maintainer's review.
 - **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack) with its tabs (#417) at 360, 768, 1280 and 1920 px wide, fed a live snapshot, every tab open in turn: one panel at a time, full width, no sideways page scroll, and the arrow keys.
   - "Cómo funciona" spans the whole panel grid, with nothing beside it.

@@ -1,5 +1,6 @@
-// On-air text, kept quiet: the logo with "radio con IA" under it and one small "En vivo · Mar de Ajó · time" pill
-// stay (with "11 °C · nublado · Clima: Open-Meteo.com" under it while the weather shows); the rest
+// On-air text, kept quiet: the logo with "radio con IA" under it (and "11 °C · nublado · Clima: Open-Meteo.com" under
+// that, small, while the weather shows) and one small "En vivo · Mar de Ajó · time" pill against the top edge at the
+// top right stay; the pill and the weather line fade out while they would cover the moon or the sun (#430). The rest
 // shows only at moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat
 // or the brain goes in with textContent, never innerHTML.
 (function (root) {
@@ -9,7 +10,7 @@
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      clock: $("clock"), weather: $("weather"), weatherLine: $("weather-line"),
+      overlay: $("overlay"), live: $("live"), clock: $("clock"), weather: $("weather"), weatherLine: $("weather-line"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
       greetings: $("greetings"), vote: $("vote"),
     };
@@ -37,8 +38,15 @@
       for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
       return `hsl(${h} 75% 72%)`;
     }
+    // The node's box on the 1280×720 stage: its offsets summed up to the overlay (the pill sits inside .top).
     function box(node) {
-      return { x: node.offsetLeft, y: node.offsetTop, w: node.offsetWidth, h: node.offsetHeight };
+      let x = 0;
+      let y = 0;
+      for (let n = node; n && n !== el.overlay; n = n.offsetParent) {
+        x += n.offsetLeft;
+        y += n.offsetTop;
+      }
+      return { x, y, w: node.offsetWidth, h: node.offsetHeight };
     }
 
     function renderStrip(now) {
@@ -146,11 +154,14 @@
       tick() {
         setText(el.clock, FM.clock.hhmm12());
       },
-      // About five times a second: what shows now, and out of the way of the guarded boxes.
-      update(now, guards) {
+      // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
+      // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
+      update(now, guards, sky = []) {
         renderStrip(now);
         renderGreetings(now);
-        const covers = (node) => guards.some((g) => FM.ticker.overlaps(box(node), g));
+        const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
+        if (el.live) el.live.classList.toggle("dodge", covers(el.live, sky));
+        el.weatherLine.classList.toggle("dodge", !el.weatherLine.hidden && covers(el.weatherLine, sky));
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {

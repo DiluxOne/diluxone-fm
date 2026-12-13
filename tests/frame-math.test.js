@@ -60,3 +60,71 @@ test("it loads on `this` when there is no self, as old browsers do", () => {
   const ctx = loadBrowser(["frame-math.js"], { self: undefined });
   assert.equal(typeof ctx.FM.frameMath.guards, "function");
 });
+
+// #430: the pill and the weather line covered the moon. The sun's and the moon's discs, as boxes the overlay keeps clear.
+const beach = loadBrowser(["space.js", "beach.js"]).FM.beach;
+const SUN_R = 34;
+const MOON_R = 22;
+const disc = ([x, y], r, margin) => ({ x: x - r - margin, y: y - r - margin, w: 2 * (r + margin), h: 2 * (r + margin) });
+
+// Every position the sun and the moon can take: every palette pair mixed at k = 0..1.
+function everySky() {
+  const names = Object.keys(beach.PALETTES);
+  const out = [];
+  for (const a of names) for (const b of names) for (let i = 0; i <= 20; i++) out.push(beach.mixPalette(beach.PALETTES[a], beach.PALETTES[b], i / 20));
+  return out;
+}
+
+test("C2 (#430): skyDiscs boxes each visible disc with its margin, and none for a hidden one", () => {
+  assert.equal(typeof frameMath.skyDiscs, "function", "frameMath.skyDiscs");
+  for (const P of everySky()) {
+    const want = [];
+    if (P.sun[2] > 0.01) want.push(disc(P.sun, SUN_R, 6));
+    if (P.moon[2] > 0.01) want.push(disc(P.moon, MOON_R, 6));
+    assert.deepEqual(plain(frameMath.skyDiscs(P)), want);
+  }
+  const night = beach.PALETTES.night;
+  assert.deepEqual(plain(frameMath.skyDiscs(night, 0)), [disc(night.moon, MOON_R, 0)]);
+  assert.deepEqual(plain(frameMath.skyDiscs({ light: 1 })), [], "a palette with no sun or moon");
+});
+
+// The stylesheet's boxes of what is never faded (the logo, "radio con IA") and of the weather line, sized generously:
+// the logo at 6em, "radio con IA" at 0.6em a character, the longest weather line ("-10 °C · parcialmente nublado ·
+// Clima: Open-Meteo.com", 53 characters) at 0.5em a character, about 0.47 measured in Figtree. The real boxes are
+// measured in e2e/overlay.spec.ts.
+test("C2 (#430): the logo, \"radio con IA\" and the weather line never overlap the sun or the moon", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector) => {
+    const out = {};
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!m[1].split(",").map((s) => s.trim()).includes(selector)) continue;
+      for (const d of m[2].split(";")) {
+        const i = d.indexOf(":");
+        if (i > 0) out[d.slice(0, i).trim()] = d.slice(i + 1).trim();
+      }
+    }
+    return out;
+  };
+  const num = (v) => Number(/([\d.]+)px/.exec(v)[1]);
+  const safe = num(rule(":root")["--safe"]);
+  const top = (selector) => {
+    const m = /calc\(var\(--safe\) \+ (\d+)px\)/.exec(rule(selector).top);
+    if (m) return safe + Number(m[1]);
+    return rule(selector).top === "var(--safe)" ? safe : num(rule(selector).top);
+  };
+  const font = (selector) => num(rule(selector)["font-size"]);
+  const boxes = {
+    logo: { x: safe, y: top(".logo"), w: 6 * font(".logo"), h: 1.2 * font(".logo") },
+    "radio con IA": { x: safe, y: top(".ai-note"), w: 12 * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
+    "weather line": { x: safe, y: top(".credit"), w: 53 * 0.5 * font(".credit"), h: 1.2 * font(".credit") },
+  };
+  assert.equal(typeof frameMath.skyDiscs, "function", "frameMath.skyDiscs");
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  for (const P of everySky()) {
+    for (const d of plain(frameMath.skyDiscs(P))) {
+      for (const [name, box] of Object.entries(boxes)) assert.ok(!overlaps(box, d), `${name} overlaps a disc at ${d.x},${d.y}`);
+    }
+  }
+});
