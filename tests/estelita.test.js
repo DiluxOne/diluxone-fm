@@ -304,7 +304,7 @@ test("tailPose: up and fast when playing, mid and slow when walking, up and stil
   const { tailPose } = load(["estelita.js"]).estelita;
   const at = (state, mood = 0.5, speed = 0) => tailPose(state, mood, 0, speed);
   for (const s of ["playing", "greeting", "friend"]) {
-    assert.ok(at(s).height < at("walking").height, s);
+    assert.ok(at(s).height > at("walking").height, `${s}: the most raised (#438)`);
     assert.ok(at(s).hz > 2.5 * at("walking").hz, s);
   }
   for (const s of ["walking", "trotting"]) assert.ok(at(s).hz < 2 && at(s).amp > 0, s);
