@@ -54,7 +54,11 @@
       return null;
     }
   }
-  const watchdog = FM.director.watchdog({ canReload: (at) => FM.director.reloadAllowed(reloadStamp(), at) });
+  const watchdog = FM.director.watchdog({
+    canReload: (at) => FM.director.reloadAllowed(reloadStamp(), at),
+    // One rebuild every REBUILD_EVERY_MS at most, the page's own and the controller's together (#428).
+    canRebuild: (at) => lastRebuildAt === null || at - lastRebuildAt >= FM.director.REBUILD_EVERY_MS,
+  });
   let recovery = null; // the last step the watchdog took: { stage, at }, for the controller
   const reloadedAt = Number(reloadStamp());
   if (reloadStamp() !== null && Number.isFinite(reloadedAt) && Date.now() - reloadedAt < FM.director.RELOAD_EVERY_MS) recovery = { stage: "reload", at: reloadedAt };
@@ -234,6 +238,10 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "music_rebuild") {
+      onRebuildRequest();
+    } else if (m.type === "audio") {
+      onAudioQuality(m.quality);
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
@@ -359,31 +367,117 @@
   // ---- the watchdog: never silence ------------------------------------------------------------------------
 
   // While the music is not heard (the audio running and not muted) the watchdog climbs its ladder
-  // (scene/director.js): at 2 s the generator starts a track for what should be playing; 10 s later the music
-  // engine restarts with the controller's sheet if it still fits (else ours); 30 s after that the page reloads.
+  // (scene/director.js): at 2 s the generator starts a track for what should be playing; 10 s later the music is
+  // rebuilt on a new audio context with the controller's sheet if it still fits (else ours); 30 s after that the
+  // page reloads. When the context falls behind (its clock lags or stops, #428), the rebuild is the first step.
   // The dev center hears each step, and the controller hears it in the music report.
+  let lag = { behind: false, ratio: null }; // the context against the page's clock (scene/music-timing.js)
   setInterval(() => {
     const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
     const db = music.level();
     const running = music.running();
-    const stage = watchdog.check({ at: Date.now(), db, running, muted });
+    lag = typeof music.behind === "function" ? music.behind() : lag;
+    const stage = watchdog.check({ at: Date.now(), db, running, muted, behind: lag.behind });
     if (!stage) return;
     const t = state.target;
     // Every connected scene runs its own watchdog: the line says which one went quiet and where it is embedded.
     FM.activity.emit({ kind: "watchdog", stage, genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(db), running });
     recovery = { stage, at: Date.now() };
-    if (stage === "restart") restartMusic();
+    if (stage === "rebuild") rebuildMusic();
     else if (stage === "reload") reloadPage();
     else playSheet(localSheet());
     reportMusic();
   }, 250);
 
-  function restartMusic() {
+  // The sheet a rebuild plays: the controller's last one if it still fits what plays, else ours.
+  function recoverySheet() {
     const fits = state.controllerSheet && FM.director.onSheet(state.controllerSheet.sheet, state.target) === "play";
-    const sheet = fits ? state.controllerSheet.sheet : localSheet();
-    Promise.resolve(music.restart(sheet, startLine(sheet, fits ? state.controllerSheet.number : undefined))).catch(() => {});
+    return fits ? { sheet: state.controllerSheet.sheet, number: state.controllerSheet.number } : { sheet: localSheet(), number: undefined };
+  }
+
+  let lastRebuildAt = null; // the last rebuild, the page's own or the controller's
+  function rebuildMusic() {
+    const { sheet, number } = recoverySheet();
+    lastRebuildAt = Date.now();
+    Promise.resolve(music.rebuild(sheet, startLine(sheet, number))).catch(() => {});
     holdForFadeIn();
   }
+
+  // The controller's music watchdog asks the kiosk alone (controller/music-health.ts, #428): the air is silent, or
+  // the context behind, while this page says it plays. At most one every 2 minutes, whoever asks.
+  function onRebuildRequest() {
+    if (FM.activity.source.embed !== "standalone") return;
+    if (lastRebuildAt !== null && Date.now() - lastRebuildAt < FM.director.REBUILD_EVERY_MS) return;
+    const t = state.target;
+    FM.activity.emit({ kind: "watchdog", stage: "rebuild", genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(music.level()), running: music.running() });
+    recovery = { stage: "rebuild", at: Date.now() };
+    rebuildMusic();
+    reportMusic();
+  }
+
+  // The Audio quality setting (#428, the controller's `audio`, at hello and on each change): the music is rebuilt on
+  // a new audio context with it when it changes what plays, and the render load is measured again for it.
+  function onAudioQuality(quality) {
+    if (typeof music.setQuality !== "function") return;
+    const before = JSON.stringify(music.quality());
+    // Only a built room is rebuilt: before it, the new quality waits for the build and the cap stays free.
+    const rebuilds = typeof music.built !== "function" || music.built();
+    Promise.resolve(music.setQuality(quality)).catch(() => {});
+    if (JSON.stringify(music.quality()) === before) return;
+    if (rebuilds) lastRebuildAt = Date.now();
+    renderLoad = null;
+    scheduleProbe(PROBE_AFTER_CHANGE_MS);
+    reportMusic();
+  }
+
+  // The render load (#428): the share of real time the music's graph takes to render at this page's Audio quality,
+  // on this machine (scene/load-probe.js, a short offline render of what plays in a hidden frame of its own, so the
+  // live music never changes context for it). The kiosk alone measures it: PROBE_FIRST_MS after it loads,
+  // PROBE_AFTER_CHANGE_MS after a new quality and every PROBE_EVERY_MS; music_state carries it as `load`, and
+  // Administración shows it next to the setting.
+  const PROBE_FIRST_MS = 30_000;
+  const PROBE_AFTER_CHANGE_MS = 15_000;
+  const PROBE_EVERY_MS = 10 * 60_000;
+  const PROBE_TIMEOUT_MS = 30_000;
+  let renderLoad = null;
+  let probing = false;
+  let probeTimer = null;
+  function scheduleProbe(ms) {
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(probeLoad, ms);
+  }
+  function probeLoad() {
+    scheduleProbe(PROBE_EVERY_MS);
+    if (probing || FM.activity.source.embed !== "standalone" || typeof music.quality !== "function" || typeof music.current !== "function") return;
+    const sheet = music.current();
+    if (!sheet) return;
+    probing = true;
+    const quality = music.quality();
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    frame.title = "Medición de la carga del audio";
+    frame.setAttribute("aria-hidden", "true");
+    let timeout = null;
+    const finish = (load) => {
+      if (!probing) return;
+      probing = false;
+      clearTimeout(timeout);
+      removeEventListener("message", onAnswer);
+      frame.remove();
+      // A load measured for a quality that is no longer the page's says nothing.
+      if (Number.isFinite(load) && JSON.stringify(quality) === JSON.stringify(music.quality())) renderLoad = load;
+    };
+    const onAnswer = (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data) return;
+      if (e.data.type === "load_probe_ready") e.source.postMessage({ type: "load_probe", sheet, bpm: state.bpm, quality, seconds: 6 }, location.origin);
+      else if (e.data.type === "load_probe_result") finish(e.data.load);
+    };
+    addEventListener("message", onAnswer);
+    timeout = setTimeout(() => finish(), PROBE_TIMEOUT_MS);
+    frame.src = "load-probe.html";
+    document.body.append(frame);
+  }
+  scheduleProbe(PROBE_FIRST_MS);
 
   // The last step: a fresh page is in effect a fresh browser, and the stream never stops for it. The stamp goes
   // first, so the new page knows; the report has a moment to leave before the page goes.
@@ -391,9 +485,9 @@
     try {
       root.sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
     } catch (err) {
-      // No storage: the guard cannot hold, so no reload (the engine restarts again instead).
-      recovery = { stage: "restart", at: Date.now() };
-      restartMusic();
+      // No storage: the guard cannot hold, so no reload (the music is rebuilt again instead).
+      recovery = { stage: "rebuild", at: Date.now() };
+      rebuildMusic();
       return;
     }
     setTimeout(() => location.reload(), 300);
@@ -415,6 +509,9 @@
       db: FM.activity.roundDb(db),
       playing: db > FM.director.SILENT_DB,
       late: music.lateNotes(), // late notes in the last minute (scene/music-timing.js)
+      behind: lag.behind, // the context does not keep up (#428)
+      ...(lag.ratio !== null && { clockRatio: lag.ratio }),
+      ...(renderLoad !== null && { load: renderLoad }), // the render load at this page's Audio quality
       ...(recovery && { recovery }),
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),

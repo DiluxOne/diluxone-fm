@@ -106,7 +106,7 @@ test("a new style of the same genre needs a bridge too (C4)", () => {
   assert.equal(director.needsBridge({ genre: "cumbia", style: "villera", vibe: "chill" }, { genre: "cumbia", style: "villera", vibe: "chill", bpm: 99 }), false);
 });
 
-test("the ladder: replay at 2 s, the engine restarted 10 s later, the page reloaded 30 s after that", () => {
+test("the ladder: replay at 2 s, the music rebuilt on a new audio context 10 s later (#428), the page reloaded 30 s after that", () => {
   const dog = director.watchdog();
   const quiet = { db: -90, running: true, muted: false };
   const stages = [];
@@ -115,7 +115,7 @@ test("the ladder: replay at 2 s, the engine restarted 10 s later, the page reloa
     if (stage) stages.push([stage, at]);
     if (stage === "replay") dog.hold(at, 8000); // the replay's fade-in hold does not stop the ladder
   }
-  assert.deepEqual(stages, [["replay", 2000], ["restart", 12_000], ["reload", 42_000]]);
+  assert.deepEqual(stages, [["replay", 2000], ["rebuild", 12_000], ["reload", 42_000]]);
   assert.equal(director.REPLAY_SECONDS, 2);
   assert.equal(director.RESTART_SECONDS, 10);
   assert.equal(director.RELOAD_SECONDS, 30);
@@ -131,7 +131,7 @@ test("sound coming back resets the ladder", () => {
   assert.equal(dog.check({ at: 5250, ...quiet }), "replay", "a new silence starts from the first step");
 });
 
-test("a page reloads at most once every 10 minutes: else the engine is restarted again", () => {
+test("a page reloads at most once every 10 minutes: else the music is rebuilt again", () => {
   assert.equal(director.reloadAllowed(null, 0), true);
   assert.equal(director.reloadAllowed(1000, 1000 + 9 * 60_000), false);
   assert.equal(director.reloadAllowed(1000, 1000 + director.RELOAD_EVERY_MS), true);
@@ -143,7 +143,7 @@ test("a page reloads at most once every 10 minutes: else the engine is restarted
     const stage = dog.check({ at, ...quiet });
     if (stage) stages.push([stage, at]);
   }
-  assert.deepEqual(stages, [["replay", 2000], ["restart", 12_000], ["restart", 42_000], ["restart", 72_000]]);
+  assert.deepEqual(stages, [["replay", 2000], ["rebuild", 12_000], ["rebuild", 42_000], ["rebuild", 72_000]]);
 });
 
 // The engine itself, on the Tone stub: a transport stuck (paused, its ticks frozen) plays nothing, whatever the

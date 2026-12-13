@@ -19,6 +19,8 @@ import { createRequire } from "node:module";
 
 const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
 
+// The status but for how the kiosk's audio keeps up (#428, `render`, tested in tests/audio-quality.test.mts).
+const core = ({ render: _, ...s }: any) => s;
 const NO_AIR = { onAir: null, onAirSilentSince: null, lastRestart: null, lateNotes: null }; // no on-air reader (#359), no restart yet, no late-note count (#370)
 const kiosk = { id: "k1", embed: "standalone" } as const;
 const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -22.5, playing: true, ...over });
@@ -62,9 +64,9 @@ test("a music report: validated field by field, in both modes, anything malforme
 test("only the kiosk counts: Monitor, the preview and the lab can neither hide nor fake a silence", () => {
   const w = world();
   for (const embed of ["monitor", "preview", "lab"] as const) w.health.report(validateSceneReport(state({ scene: { id: "m1", embed }, playing: false })) as any);
-  assert.deepEqual(w.health.status(), { state: "unknown", since: null, lastRecovery: null, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "unknown", since: null, lastRecovery: null, ...NO_AIR });
   w.health.report(validateSceneReport(state()) as any);
-  assert.deepEqual(w.health.status(), { state: "playing", since: w.now(), lastRecovery: null, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "playing", since: w.now(), lastRecovery: null, ...NO_AIR });
 });
 
 test("every recovery the page reports is recorded once, with only levels and times", () => {
@@ -79,7 +81,7 @@ test("every recovery the page reports is recorded once, with only levels and tim
   w.health.report(state({ playing: false, db: null, recovery }) as any); // the same recovery, sent again
   assert.equal(w.events.length, 1);
   assert.deepEqual(w.events[0], { type: "music_recovery", severity: "info", details: { stage: "restart", db: null, silentSeconds: 10 } });
-  assert.deepEqual(w.health.status(), { state: "silent", since: silentAt, lastRecovery: recovery, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "silent", since: silentAt, lastRecovery: recovery, ...NO_AIR });
   w.health.report(state({ recovery }) as any);
   assert.equal(w.health.status().state, "playing", "the music is back");
   assert.equal(w.events.length, 1);
@@ -183,7 +185,7 @@ test("in production the controller hears the kiosk, records its recoveries and r
     ws.send(JSON.stringify(state({ playing: false, db: null, recovery: { stage: "reload", at: now - 2000 } })));
     ws.send(JSON.stringify({ type: "activity", kind: "dog", text: "Pasa un perro" })); // still development only
     await settle();
-    assert.deepEqual(controller.musicHealth(), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 }, ...NO_AIR });
+    assert.deepEqual(core(controller.musicHealth()), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 }, ...NO_AIR });
     assert.deepEqual(recorded.map((e) => e.type), ["music_recovery"]);
     assert.deepEqual(changes, ["silent"], "Inicio hears the change once");
     // 90 s later, still silent: the browser restart is asked for through the file.
@@ -217,13 +219,13 @@ test("the page's ladder failing again and again still reaches the browser restar
   const start = s.time.now;
   let fed = 0;
   for (let t = 0; t < 120_000 && restarts === 0; t += 250) {
-    s.watchdog.silent = t % 30_000 === 0 ? "restart" : null;
+    s.watchdog.silent = t % 30_000 === 0 ? "rebuild" : null;
     s.advance(250);
     for (const r of s.link.reported.slice(fed)) if (r.type === "music_state") health.report(validateSceneReport(JSON.parse(JSON.stringify(r))) as any);
     fed = s.link.reported.length;
     if (t % 5000 === 0) health.check();
   }
-  assert.ok(s.named("music.restart").length >= 3, "the page kept restarting its engine");
+  assert.ok(s.named("music.rebuild").length >= 3, "the page kept rebuilding its music");
   assert.equal(restarts, 1, "the controller asked for the browser restart");
   assert.ok(s.time.now - start <= SILENT_RESTART_MS + 10_000, `asked within about 90 s, not ${s.time.now - start} ms`);
 });
@@ -289,7 +291,7 @@ test("music on air, or no measurement at all, never restarts (C1)", () => {
   assert.equal(gap.restarts(), 0, "silent, no reading, silent: not 60 s of measured silence");
 });
 
-test("in production the controller reads the air every 30 s and asks for the browser restart when it stays silent (C1)", async () => {
+test("in production the controller reads the air every 30 s, asks the kiosk to rebuild its music, then for the browser restart when it stays silent (C1, #428)", async () => {
   const [port] = await freePorts(1);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
   const trigger = path.join(dir, "browser-restart");
@@ -315,6 +317,11 @@ test("in production the controller reads the air every 30 s and asks for the bro
   try {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     sockets.add(ws);
+    const rebuilds: unknown[] = [];
+    ws.on("message", (data) => {
+      const m = JSON.parse(String(data));
+      if (m.type === "music_rebuild") rebuilds.push(m);
+    });
     await new Promise((r) => ws.once("open", r));
     for (let i = 0; i < 24 && !fs.existsSync(trigger); i++) {
       ws.send(JSON.stringify(state()));
@@ -327,7 +334,9 @@ test("in production the controller reads the air every 30 s and asks for the bro
       await settle();
     }
     assert.ok(fs.existsSync(trigger), "the trigger file is written");
-    assert.deepEqual(recorded.map((e) => e.type), ["music_onair_restart"]);
+    assert.deepEqual(recorded.map((e) => e.type), ["music_recovery", "music_onair_restart"]);
+    assert.equal(recorded[0].details.stage, "rebuild", "a rebuild first");
+    assert.equal(rebuilds.length, 1, "the kiosk was asked to rebuild its music once");
     const status = controller.musicHealth();
     assert.equal(status.state, "playing");
     assert.equal(status.onAir?.db, -91);

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
+import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
 export type ScheduleWindow = { days: number[]; from: string; to: string }; // Argentina time; 0 is Sunday
@@ -47,6 +48,8 @@ export type Settings = {
   budget: { dailyUsd: number; monthlyUsd: number; stopAtMonthly: boolean };
   // The music's creative controls and the composer model, tuned in Administración (controller/music-settings.ts).
   music: AdminMusicSettings;
+  // What the music's graph costs the browser's audio thread (controller/audio-quality.ts, #428): applied live.
+  audio: AudioQuality;
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -69,6 +72,7 @@ export type SettingsPatch = {
   budget?: Partial<Settings["budget"]>;
   music?: Partial<Omit<Settings["music"], "repertoire">> & { repertoire?: Partial<RepertoireSettings> };
   engine?: EngineSettings | null;
+  audio?: Partial<AudioQuality>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -104,6 +108,7 @@ export const DEFAULTS: Settings = Object.freeze({
   storage: { warnMb: 1500, backupsKept: 14 },
   budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
   music: { ...ADMIN_MUSIC_DEFAULTS },
+  audio: { ...AUDIO_DEFAULTS },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -144,6 +149,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     if (repertoire && typeof repertoire === "object" && !Array.isArray(repertoire)) out.music.repertoire = { ...out.music.repertoire, ...repertoire };
     else if (repertoire !== undefined) out.music.repertoire = repertoire as RepertoireSettings;
   }
+  if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -231,6 +237,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of ["dailyUsd", "monthlyUsd"]) if (!isMoney(budget[key])) errors.push(`budget.${key}: USD from 0 (no budget) to ${MONEY_MAX}`);
   if (!isBool(budget.stopAtMonthly)) errors.push("budget.stopAtMonthly: true or false");
   errors.push(...musicErrors(s.music));
+  errors.push(...audioErrors(s.audio));
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else
