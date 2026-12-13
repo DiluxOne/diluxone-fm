@@ -392,6 +392,65 @@ test("fetching a visitor's ball her tail is up and wagging fast", () => {
   assert.ok(checked > 30 * 5, `fetched for ${(checked / 30).toFixed(1)} s after settling`);
 });
 
+// #438: the raised tail is far from the walking and lying ones, so the height must still ease on its spring:
+// from play to walking, to lying down and back, never more than 0.3 a frame, the wag no more than 0.2.
+test("the tail goes up and down smoothly when play starts and ends, for her and for another dog", () => {
+  const FM = load(["estelita.js"]);
+  const worst = { her: { height: 0, wag: 0 }, rig: { height: 0, wag: 0 } };
+  const track = (who, now, prev) => {
+    worst[who].height = Math.max(worst[who].height, Math.abs(now.height - prev.height));
+    worst[who].wag = Math.max(worst[who].wag, Math.abs(now.wag - prev.wag));
+  };
+  // Estelita: play with a dog, walk, play, lie down by a visitor, play.
+  const dog = FM.estelita.create({ random: seeded(13) });
+  let interest = null;
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, life: { interest: () => interest } };
+  const steps = [
+    () => ({ kind: "dog", id: 1, x: 700, y: 540 }),
+    () => null,
+    () => ({ kind: "dog", id: 1, x: 500, y: 520 }),
+    (me) => ({ kind: "visit", id: 2, x: me.x + 40, y: me.y, spot: [me.x, me.y], gait: "trot", still: "down", wake: true }),
+    () => ({ kind: "dog", id: 1, x: 700, y: 540 }),
+  ];
+  let i = 0;
+  let prev = null;
+  let heights = [];
+  for (const step of steps) {
+    interest = step(dog.info());
+    env.estelita = interest ? "watching_sea" : "trotting";
+    for (let j = 0; j < 30 * 8; j++, i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      const now = dog.sample().tailNow;
+      assert.ok(now && now.height !== undefined, "her tail is sampled");
+      if (prev) track("her", now, prev);
+      prev = now;
+    }
+    heights.push(prev.height);
+  }
+  assert.ok(heights[0] > 2.5 && heights[1] < 1 && heights[3] < 1, `her tail went ${heights.map((h) => h.toFixed(2))}`);
+  // Another dog's rig: play, walk, play, lie down, play.
+  const rig = FM.estelita.createRig(FM.estelita.BREEDS.golden, seeded(4));
+  const states = [[1, 0, "stand"], [0, 60, "stand"], [1, 120, "stand"], [0, 0, "down"], [1, 0, "stand"]]; // [excite, speed, still]
+  let t = 0;
+  prev = null;
+  heights = [];
+  for (const [excite, speed, still] of states) {
+    for (let j = 0; j < 30 * 8; j++) {
+      t += FRAME;
+      rig.update(FRAME / 1000, t, { speed, heading: 0, excite, sniff: false, bpm: 84, still });
+      const now = rig.tail;
+      if (prev) track("rig", now, prev);
+      prev = now;
+    }
+    heights.push(prev.height);
+  }
+  assert.ok(heights[0] > 2.5 && heights[1] < 1 && heights[3] < 1, `the friend's tail went ${heights.map((h) => h.toFixed(2))}`);
+  for (const who of ["her", "rig"]) {
+    assert.ok(worst[who].height <= 0.3, `${who}: the tail's height jumped ${worst[who].height.toFixed(3)} in one frame`);
+    assert.ok(worst[who].wag <= 0.2, `${who}: the wag jumped ${worst[who].wag.toFixed(3)} in one frame`);
+  }
+});
+
 // Rain extras: sheltering under the umbrella the ears go down, and she stays dry (no wet fur, no shaking).
 test("sheltering from the rain: ears down, never wet, no shaking", () => {
   const FM = load(["estelita.js"]);

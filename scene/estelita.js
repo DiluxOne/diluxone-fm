@@ -314,7 +314,7 @@
     spring(st.tailAmp, target.amp, dt, 14, 6);
     spring(st.tailHz, target.hz, dt, 10, 6);
     st.tailPhase = (st.tailPhase + 2 * Math.PI * Math.max(0, st.tailHz.x) * dt) % (2 * Math.PI);
-    v.tail = spring(st.tail, target.height, dt, 40, 7);
+    v.tail = spring(st.tail, target.height, dt, 40, 9);
     v.wag = spring(st.wagS, Math.sin(st.tailPhase) * st.tailAmp.x, dt, 70, 12) * (1 - (hold || 0));
   }
 
