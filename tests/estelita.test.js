@@ -337,6 +337,61 @@ test("the tail wag stays smooth when the state changes, for her and for another 
   assert.ok(worst < 0.2, `wag moved ${worst} in one frame`);
 });
 
+// #438: greeting a visitor or fetching a visitor's ball she carries her tail up over her back, wagging fast.
+function tailRaised(FM, tail, what) {
+  assert.equal(typeof FM.estelita.tailPoints, "function", "tailPoints is exported");
+  assert.ok(tail && tail.hz >= 3, `${what}: her wag at ${tail && tail.hz} Hz`);
+  assert.ok(tail.height > 2.5, `${what}: her tail at ${tail.height.toFixed(2)}, not raised`);
+  const base = [0, 40];
+  for (const wag of [-0.7, 0, 0.7]) {
+    const tip = FM.estelita.tailPoints(base, { wrap: 0 }, { tail: tail.height, wag }).at(-1);
+    assert.ok(tip[2] > base[1], `${what}: the tip at ${tip[2].toFixed(1)} is not above the croup at ${base[1]}`);
+  }
+}
+
+test("greeting someone her tail is up and wagging fast", () => {
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(9) });
+  const greeter = { kind: "greet", id: 1, x: 420, y: 520, spot: [470, 528] };
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, life: { interest: () => greeter } };
+  let checked = 0;
+  for (let i = 0; i < 30 * 12; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    if (i < 30 * 4) continue; // the springs settle
+    tailRaised(FM, dog.sample().tailNow, `greeting at frame ${i}`);
+    checked++;
+  }
+  assert.ok(checked > 0);
+});
+
+test("fetching a visitor's ball her tail is up and wagging fast", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(31) });
+  const dog = FM.estelita.create({ random: seeded(32) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  let since = null;
+  let checked = 0;
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    if (i === 0) FM.life.interaction({ kind: "play", name: "Ana" });
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    const me = dog.info();
+    const it = life.interest(me.x, me.y);
+    const fetching = it && it.kind === "visit" && life.ball && life.ball.x !== undefined;
+    if (!fetching) {
+      since = null;
+      continue;
+    }
+    if (since === null) since = t;
+    if (t - since < 4000) continue; // the springs settle
+    tailRaised(FM, dog.sample().tailNow, `fetching at frame ${i}`);
+    checked++;
+  }
+  assert.ok(checked > 30 * 5, `fetched for ${(checked / 30).toFixed(1)} s after settling`);
+});
+
 // Rain extras: sheltering under the umbrella the ears go down, and she stays dry (no wet fur, no shaking).
 test("sheltering from the rain: ears down, never wet, no shaking", () => {
   const FM = load(["estelita.js"]);
