@@ -140,8 +140,10 @@
       vote(m) {
         if (vote) vote.render(m);
       },
-      // The weather has no fixed line any more (#435).
-      weather() {},
+      // The weather is one of the strip's rotating messages (#435), with the current reading.
+      weather(w) {
+        strip.weather(FM.stripMessages.weatherText(w), Date.now());
+      },
       nap(on) {
         strip.nap(on, Date.now());
       },

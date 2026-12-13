@@ -128,6 +128,28 @@ test("overlay: strip and greetings dodge a guarded box they would cover", () => 
   assert.ok(doc.nodes.greetings.classList.contains("dodge"));
 });
 
+// #435: the weather reading feeds the bottom strip's weather message, with its attribution.
+test("C2 (#435): overlay.weather feeds the strip's weather message", () => {
+  const { overlay, doc } = overlayWorld();
+  const start = Date.now();
+  overlay.messages([{ id: "weather", kind: "weather", enabled: true, texts: [], everySec: 10, showSec: 8 }]);
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  let shown = null;
+  for (let s = 0; s < 120 && !shown; s++) {
+    overlay.update(start + s * 1000, []);
+    if (doc.nodes.strip.classList.contains("on")) shown = doc.nodes["strip-text"].textContent;
+  }
+  assert.equal(shown, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  assert.ok(doc.nodes.strip.classList.contains("tip"));
+});
+
+test("C2 (#435): the scene accepts the weather item only with no stored text", () => {
+  const messages = require("../scene/messages.js");
+  const weather = { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 };
+  assert.deepEqual(plain(messages.validate({ type: "messages", items: [weather] }).items), [weather]);
+  assert.equal(messages.validate({ type: "messages", items: [{ ...weather, texts: ["20 °C"] }] }), null);
+});
+
 test("overlay: the clock shows the hour", () => {
   const { overlay, doc } = overlayWorld();
   overlay.tick();

@@ -251,3 +251,39 @@ test("the nap note follows its own on/off, text and timing", () => {
   strip.setMessages([item("nap", { kind: "nap", enabled: false })], T0 + 600_000);
   assert.ok(starts(strip, T0 + 601_000, 600).length === 0, "off: no more nap notes");
 });
+
+// #435: the weather is one more strip message, built from the current reading, with its attribution in the same text.
+const WEATHER = "20 °C · parcialmente nublado · Clima: Open-Meteo.com";
+const weatherItem = (over = {}) => ({ id: "weather", kind: "weather", enabled: true, texts: [], everySec: 60, showSec: 8, ...over });
+
+test("C2 (#435): with a reading, the strip shows the weather message for its showSec, then goes on to the next", () => {
+  assert.equal(stripMessages.weatherText({ temperature: 20, description: "parcialmente nublado" }), WEATHER);
+  assert.equal(stripMessages.weatherText(null), null);
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([weatherItem(), item("a", { everySec: 60, showSec: 5 })], T0);
+  strip.weather(WEATHER, T0);
+  const seen = starts(strip, T0, 5 * 60);
+  const weather = seen.filter((s) => s.text === WEATHER);
+  assert.ok(weather.length >= 4, `shown ${weather.length} times in 5 minutes`);
+  assert.ok(weather.every((s) => s.ms === 8000), "each for its showSec");
+  assert.ok(seen.some((s) => s.text === "text a"), "the next message comes after it");
+  // On screen it is a tip like the others, with its id, so it fades in and out the same way.
+  let shown = null;
+  for (let s = 0; s < 5 * 60 && !shown; s++) {
+    const c = strip.current(T0 + 600_000 + s * 1000);
+    if (c && c.text === WEATHER) shown = c;
+  }
+  assert.ok(shown, "the weather message shows");
+  assert.equal(shown.kind, "tip");
+  assert.equal(shown.id, "weather");
+  assert.equal(strip.current(shown.until + 1), null, "it ends after its time");
+});
+
+test("C2 (#435): a new reading shows the new text", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([weatherItem({ everySec: 30, showSec: 5 })], T0);
+  strip.weather(WEATHER, T0);
+  assert.equal(starts(strip, T0, 30)[0].text, WEATHER);
+  strip.weather("12 °C · lluvia · Clima: Open-Meteo.com", T0 + 60_000);
+  assert.deepEqual([...new Set(starts(strip, T0 + 60_000, 60).map((s) => s.text))], ["12 °C · lluvia · Clima: Open-Meteo.com"]);
+});

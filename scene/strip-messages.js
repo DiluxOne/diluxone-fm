@@ -1,5 +1,6 @@
 // The messages that rotate in the bottom strip (scene/ticker.js): the AI disclosure, the help tips (scene/help.js),
-// the nap note and any custom ones the control center adds. Each has its own text(s), on/off, how often it comes
+// the nap note, the weather (#435: its text is built from the current reading, never stored) and any custom ones
+// the control center adds. Each has its own text(s), on/off, how often it comes
 // (everySec) and how long it stays (showSec). The defaults live here so the scene and the controller's settings
 // agree; the controller validates and stores the edited list and pushes it to the scene.
 (function (root, factory) {
@@ -18,7 +19,7 @@
     everySec: [10, 86_400],
     showSec: [3, 120],
   };
-  const KINDS = ["ai", "tips", "nap", "custom"];
+  const KINDS = ["ai", "tips", "nap", "weather", "custom"];
   const BUILT_IN = ["ai", "tips", "nap"];
 
   // Every distinct tip, in the order the strip used to rotate them.
@@ -36,5 +37,12 @@
     ];
   }
 
-  return { LIMITS, KINDS, BUILT_IN, defaults, tipTexts };
+  // The weather message's text from a reading, with Open-Meteo's attribution (CC BY 4.0) in the same line; null with
+  // no reading.
+  function weatherText(w) {
+    if (!w) return null;
+    return `${w.temperature} °C · ${w.description} · Clima: Open-Meteo.com`;
+  }
+
+  return { LIMITS, KINDS, BUILT_IN, defaults, tipTexts, weatherText };
 });
