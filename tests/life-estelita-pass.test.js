@@ -4,6 +4,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load, seeded } = require("./helpers/scene-sandbox.js");
+const { simulate } = require("./helpers/stuck-sim.js");
 
 const FILES = ["estelita.js", "human.js", "pier.js", "ball.js", "friends.js", "life.js"];
 const STEP = 1 / 15;
@@ -74,5 +75,76 @@ test("C1: Estelita lying on the dune or the sand, a walker with a leashed dog on
         assert.equal(r.across, 0, `${label}: the dog was across her row from its person`);
       }
     }
+  }
+});
+
+// Is it Estelita that holds e (heldWhat, giveWay's tightest hold), with its partner on the leash (its dog, or its
+// person) not held by anyone else? Then a stand of e is hers: a pair waiting on another walker stands for them.
+function herHold(e, mate) {
+  const her = (x) => Boolean(x && x.heldWhat && x.heldWhat.id === "estelita");
+  const other = (x) => Boolean(x && x.heldWhat && x.heldWhat.id !== "estelita");
+  return (her(e) && !other(mate)) || (her(mate) && !other(e));
+}
+
+// Ten minutes of the beach at max density with Estelita asleep on her bed on the dune, a walker (leashed dogs among
+// them) coming every few seconds from either side on top of the beach's own. Returns the turns made while she held
+// the walker or its dog, the longest stand (within MOVE_PX, while it wants to walk) she held it, and her sleep (frames
+// asleep, and asleep on the dune).
+function crowd(seed, every) {
+  const kinds = ["leash", "person", "leash", "jogger"];
+  const schedule = [];
+  for (let at = 5, i = 0; at < 600; at += every, i++) schedule.push({ at, run: (sim) => sim.FM.life.trigger(kinds[i % kinds.length]) });
+  const prev = new Map();
+  const stands = new Map();
+  const out = { turns: [], longest: 0, who: null, asleep: 0, frames: 0, onDune: 0, walkers: 0 };
+  simulate({
+    seconds: 600,
+    seed,
+    beach: true,
+    density: 2,
+    estelita: "sleeping",
+    schedule,
+    onFrame: (sim) => {
+      out.frames++;
+      if (sim.her.asleep) {
+        out.asleep++;
+        if (sim.FM.beach.liftAt(sim.her.x, sim.her.y) > 0) out.onDune++;
+      }
+      const all = sim.life.entities;
+      for (const e of all) {
+        if (e.kind !== "person" && e.kind !== "dog") continue;
+        const mate = e.kind === "person" ? all.find((d) => d.kind === "dog" && d.leashed && d.owner === e) : e.leashed ? e.owner : null;
+        const held = herHold(e, mate);
+        const was = prev.get(e.id);
+        if (!prev.has(e.id) && e.kind === "person") out.walkers++;
+        // A turn decided while she held it (the frame before): never.
+        if (was && was.dir !== e.dir && !e.leashed && was.held) out.turns.push({ id: e.id, x: Math.round(e.x), at: Math.round(sim.t / 1000) });
+        prev.set(e.id, { dir: e.dir, held });
+        // A stand, as the stuck harness measures it, while she holds it, on screen or a step off it.
+        const s = stands.get(e.id);
+        if (e.x < -40 || e.x > W + 40 || !held || !((e.want || 0) > 0) || !s || Math.hypot(e.x - s.x, e.y - s.y) > MOVE_PX) {
+          stands.set(e.id, { x: e.x, y: e.y, t: sim.t });
+          continue;
+        }
+        const seconds = (sim.t - s.t) / 1000;
+        if (seconds > out.longest) {
+          out.longest = seconds;
+          out.who = { id: e.id, kind: e.kind, x: Math.round(e.x), at: Math.round(s.t / 1000) };
+        }
+      }
+    },
+  });
+  return out;
+}
+
+test("C2: ten minutes of walkers every few seconds by Estelita asleep on the dune: none turns back for her or stands 2 s", () => {
+  for (const [seed, every] of [[1, 4], [2, 6], [3, 5]]) {
+    const r = crowd(seed, every);
+    assert.ok(r.asleep > r.frames / 6, `seed ${seed}: she slept ${((100 * r.asleep) / r.frames).toFixed(0)}% of the run`);
+    // The crowd may nudge her a little (separate), but she sleeps on the dune.
+    assert.ok(r.onDune > 0.9 * r.asleep, `seed ${seed}: she slept off the dune ${(100 - (100 * r.onDune) / r.asleep).toFixed(0)}% of the time`);
+    assert.ok(r.walkers >= 100, `seed ${seed}: only ${r.walkers} walkers`);
+    assert.deepEqual(r.turns, [], `seed ${seed}: turned back while she held them`);
+    assert.ok(r.longest <= STAND_S, `seed ${seed}: a walker she held stood ${r.longest.toFixed(1)} s ${JSON.stringify(r.who)}`);
   }
 });
