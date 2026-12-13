@@ -122,8 +122,10 @@
         if (gone) current.until = Math.min(current.until, now);
       },
       // The weather message's text from the current reading (scene/strip-messages.js weatherText), or null.
-      weather(text) {
+      // With no reading the item is skipped (#435), and one on screen ends, the way a removed item does.
+      weather(text, now) {
         weatherText = text || null;
+        if (!weatherText && current && current.kind === "tip" && current.id === "weather") current.until = Math.min(current.until, now);
       },
       clear() {
         current = null;

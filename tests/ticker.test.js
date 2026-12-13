@@ -287,3 +287,20 @@ test("C2 (#435): a new reading shows the new text", () => {
   strip.weather("12 °C · lluvia · Clima: Open-Meteo.com", T0 + 60_000);
   assert.deepEqual([...new Set(starts(strip, T0 + 60_000, 60).map((s) => s.text))], ["12 °C · lluvia · Clima: Open-Meteo.com"]);
 });
+
+test("C3 (#435): with no reading the weather message is skipped and the others keep rotating", () => {
+  const strip = ticker.createStrip({ start: T0, tips, firstTipMs: 0 });
+  strip.setMessages([weatherItem({ everySec: 20 }), item("a", { everySec: 30, showSec: 5 })], T0);
+  const before = starts(strip, T0, 5 * 60);
+  assert.ok(before.length >= 5 && before.every((s) => s.text === "text a"), "only the other message, never the weather");
+  strip.weather(WEATHER, T0 + 300_000);
+  assert.ok(starts(strip, T0 + 300_000, 60).some((s) => s.text === WEATHER));
+  // The reading goes away: one on screen ends, and no more show.
+  strip.setMessages([weatherItem({ everySec: 10, showSec: 60 }), item("a", { everySec: 30, showSec: 5 })], T0 + 400_000);
+  let now = T0 + 400_000;
+  while (!(strip.current(now) && strip.current(now).id === "weather")) now += 1000;
+  strip.weather(null, now);
+  assert.notEqual((strip.current(now + 1) || {}).id, "weather");
+  const after = starts(strip, now + 1, 5 * 60);
+  assert.ok(after.length && after.every((s) => s.text === "text a"), "the weather is skipped, the others go on");
+});
