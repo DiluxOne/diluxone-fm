@@ -88,11 +88,10 @@ test("C2 (#430): skyDiscs boxes each visible disc with its margin, and none for 
   assert.deepEqual(plain(frameMath.skyDiscs({ light: 1 })), [], "a palette with no sun or moon");
 });
 
-// The stylesheet's boxes of what is never faded (the logo, "radio con IA") and of the weather line, sized generously:
-// the logo at 6em, "radio con IA" at 0.6em a character, the longest weather line ("-10 °C · parcialmente nublado ·
-// Clima: Open-Meteo.com", 53 characters) at 0.5em a character, about 0.47 measured in Figtree. The real boxes are
-// measured in e2e/overlay.spec.ts.
-test("C2 (#430): the logo, \"radio con IA\" and the weather line never overlap the sun or the moon", () => {
+// The stylesheet's boxes of what is never faded (the logo and "Radio con IA", the top left's only lines since #435),
+// sized generously: the logo at 6em, "Radio con IA" at 0.6em a character. The real boxes are measured in
+// e2e/overlay.spec.ts.
+test("C2 (#430): the logo and \"Radio con IA\" never overlap the sun or the moon", () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const css = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -117,8 +116,7 @@ test("C2 (#430): the logo, \"radio con IA\" and the weather line never overlap t
   const font = (selector) => num(rule(selector)["font-size"]);
   const boxes = {
     logo: { x: safe, y: top(".logo"), w: 6 * font(".logo"), h: 1.2 * font(".logo") },
-    "radio con IA": { x: safe, y: top(".ai-note"), w: 12 * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
-    "weather line": { x: safe, y: top(".credit"), w: 53 * 0.5 * font(".credit"), h: 1.2 * font(".credit") },
+    "Radio con IA": { x: safe, y: top(".ai-note"), w: 12 * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
   };
   assert.equal(typeof frameMath.skyDiscs, "function", "frameMath.skyDiscs");
   const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;

@@ -86,7 +86,8 @@
       if (!Array.isArray(m.items) || m.items.length > L.itemsMax) return null;
       const items = [];
       for (const i of m.items) {
-        const max = isObject(i) && i.kind === "tips" ? L.textsMax : 1;
+        // The weather item stores no text: the scene builds it from the reading (#435).
+        const max = !isObject(i) ? 0 : i.kind === "tips" ? L.textsMax : i.kind === "weather" ? 0 : 1;
         if (!isObject(i) || !stripMessages.KINDS.includes(i.kind) || !isText(i.id, 40) || typeof i.enabled !== "boolean") return null;
         if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, L.showSec[0], L.showSec[1])) return null;
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;

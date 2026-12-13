@@ -41,7 +41,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .logo {
   position: absolute;
   left: var(--safe);
-  top: var(--safe);
+  top: 14px; /* the pill's distance from the top edge (.top) */
   font-family: "Bagel Fat One", sans-serif;
   font-size: 50px;
   line-height: 1;
@@ -56,12 +56,11 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   margin-left: 7px;
 }
 
-/* The scene is what people came to see: the overlay is quiet. Only the logo (with "radio con IA" under it, the AI
+/* The scene is what people came to see: the overlay is quiet. Only the logo (with "Radio con IA" under it, the AI
    disclosure, always on) and the "En vivo" pill stay on screen, sized to read on a phone watching the 720p stream
-   (e2e/overlay.spec.ts checks the floors). The pill sits small at the top right against the frame's top edge; the
-   weather sits small under "radio con IA" at the top left, with its source on the same line (Open-Meteo's CC BY 4.0
-   asks for attribution next to the data). Neither ever covers the moon or the sun (#430): scene/overlay.js fades
-   each out while it would. */
+   (e2e/overlay.spec.ts checks the floors). The pill sits small at the top right against the frame's top edge, and the
+   logo at the same distance from the top at the top left (#435). The pill never covers the moon or the sun (#430):
+   scene/overlay.js fades it out while it would. The weather is a bottom strip message (#435), not a line up here. */
 .top {
   position: absolute;
   right: var(--safe);
@@ -70,9 +69,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   flex-direction: column;
   align-items: flex-end;
 }
-.credit, .ai-note { font-weight: 500; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
-.ai-note { position: absolute; left: var(--safe); top: calc(var(--safe) + 62px); font-size: 24px; }
-.credit { position: absolute; left: var(--safe); top: calc(var(--safe) + 96px); font-size: 18px; white-space: nowrap; transition: opacity 0.6s ease; }
+.ai-note { position: absolute; left: var(--safe); top: 76px; /* 62px under the logo's top */ font-size: 24px; font-weight: 500; opacity: 0.9; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7); }
 .live {
   display: flex;
   align-items: center;
@@ -189,14 +186,14 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
 .strip.dodge, .greetings.dodge, .vote.dodge { opacity: 0; }
-/* Out of the sky's way (#430): the pill and the weather line fade out while they would cover the moon or the sun. */
-.live.dodge, .credit.dodge { opacity: 0; }
+/* Out of the sky's way (#430): the pill fades out while it would cover the moon or the sun. */
+.live.dodge { opacity: 0; }
 
 /* Dev mute toggle (see main.js): never on air. */
 .mute {
   position: absolute;
   left: var(--safe);
-  top: 176px; /* under "radio con IA" and the weather line */
+  top: 112px; /* under "Radio con IA" */
   width: 38px;
   height: 38px;
   display: grid;
