@@ -129,3 +129,13 @@ test("C1 (#421): the on-air logo reads DiloFM with \"radio con IA\" under it, an
   assert.equal(`${logo[1]}${logo[2]}`.replace(/\s+/g, ""), "DiloFM");
   assert.doesNotMatch(html, /diluxone/i);
 });
+
+// #430: AGENTS.md's overlay rule says where the pill and the weather line are, and that they never cover the sky's discs.
+test("C3 (#430): AGENTS.md's overlay rule places the pill and the weather line and keeps the moon and the sun clear", () => {
+  const agents = fs.readFileSync(path.join(__dirname, "..", "AGENTS.md"), "utf8");
+  const rule = agents.split("\n").find((l) => l.startsWith("- The overlay is quiet"));
+  assert.ok(rule, "the overlay rule");
+  assert.match(rule, /pill[^.]*top right[^.]*against the frame's top edge/, "the pill at the top right, against the top edge");
+  assert.match(rule, /the weather line, [^;]*sits small under "radio con IA" at the top left/, "the weather line under \"radio con IA\" at the top left");
+  assert.match(rule, /never cover the moon or the sun/, "neither covers the moon or the sun");
+});
