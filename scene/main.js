@@ -234,6 +234,8 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "music_rebuild") {
+      onRebuildRequest();
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
@@ -359,30 +361,52 @@
   // ---- the watchdog: never silence ------------------------------------------------------------------------
 
   // While the music is not heard (the audio running and not muted) the watchdog climbs its ladder
-  // (scene/director.js): at 2 s the generator starts a track for what should be playing; 10 s later the music
-  // engine restarts with the controller's sheet if it still fits (else ours); 30 s after that the page reloads.
+  // (scene/director.js): at 2 s the generator starts a track for what should be playing; 10 s later the music is
+  // rebuilt on a new audio context with the controller's sheet if it still fits (else ours); 30 s after that the
+  // page reloads. When the context falls behind (its clock lags or stops, #428), the rebuild is the first step.
   // The dev center hears each step, and the controller hears it in the music report.
+  let lag = { behind: false, ratio: null }; // the context against the page's clock (scene/music-timing.js)
   setInterval(() => {
     const muted = Boolean(root.Tone && root.Tone.getDestination().mute);
     const db = music.level();
     const running = music.running();
-    const stage = watchdog.check({ at: Date.now(), db, running, muted });
+    lag = typeof music.behind === "function" ? music.behind() : lag;
+    const stage = watchdog.check({ at: Date.now(), db, running, muted, behind: lag.behind });
     if (!stage) return;
     const t = state.target;
     // Every connected scene runs its own watchdog: the line says which one went quiet and where it is embedded.
     FM.activity.emit({ kind: "watchdog", stage, genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(db), running });
     recovery = { stage, at: Date.now() };
-    if (stage === "restart") restartMusic();
+    if (stage === "rebuild") rebuildMusic();
     else if (stage === "reload") reloadPage();
     else playSheet(localSheet());
     reportMusic();
   }, 250);
 
-  function restartMusic() {
+  // The sheet a rebuild plays: the controller's last one if it still fits what plays, else ours.
+  function recoverySheet() {
     const fits = state.controllerSheet && FM.director.onSheet(state.controllerSheet.sheet, state.target) === "play";
-    const sheet = fits ? state.controllerSheet.sheet : localSheet();
-    Promise.resolve(music.restart(sheet, startLine(sheet, fits ? state.controllerSheet.number : undefined))).catch(() => {});
+    return fits ? { sheet: state.controllerSheet.sheet, number: state.controllerSheet.number } : { sheet: localSheet(), number: undefined };
+  }
+
+  let lastRebuildAt = null; // the last rebuild, the page's own or the controller's
+  function rebuildMusic() {
+    const { sheet, number } = recoverySheet();
+    lastRebuildAt = Date.now();
+    Promise.resolve(music.rebuild(sheet, startLine(sheet, number))).catch(() => {});
     holdForFadeIn();
+  }
+
+  // The controller's music watchdog asks the kiosk alone (controller/music-health.ts, #428): the air is silent, or
+  // the context behind, while this page says it plays. At most one every 2 minutes, whoever asks.
+  function onRebuildRequest() {
+    if (FM.activity.source.embed !== "standalone") return;
+    if (lastRebuildAt !== null && Date.now() - lastRebuildAt < FM.director.REBUILD_EVERY_MS) return;
+    const t = state.target;
+    FM.activity.emit({ kind: "watchdog", stage: "rebuild", genre: t.genre, vibe: t.vibe, scene: FM.activity.source, db: FM.activity.roundDb(music.level()), running: music.running() });
+    recovery = { stage: "rebuild", at: Date.now() };
+    rebuildMusic();
+    reportMusic();
   }
 
   // The last step: a fresh page is in effect a fresh browser, and the stream never stops for it. The stamp goes
@@ -391,9 +415,9 @@
     try {
       root.sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
     } catch (err) {
-      // No storage: the guard cannot hold, so no reload (the engine restarts again instead).
-      recovery = { stage: "restart", at: Date.now() };
-      restartMusic();
+      // No storage: the guard cannot hold, so no reload (the music is rebuilt again instead).
+      recovery = { stage: "rebuild", at: Date.now() };
+      rebuildMusic();
       return;
     }
     setTimeout(() => location.reload(), 300);
@@ -415,6 +439,8 @@
       db: FM.activity.roundDb(db),
       playing: db > FM.director.SILENT_DB,
       late: music.lateNotes(), // late notes in the last minute (scene/music-timing.js)
+      behind: lag.behind, // the context does not keep up (#428)
+      ...(lag.ratio !== null && { clockRatio: lag.ratio }),
       ...(recovery && { recovery }),
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),

@@ -215,6 +215,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
       log(JSON.stringify({ music: "browser_restart_requested" }));
       if (options.browserRestartFile) writeRestartTrigger(options.browserRestartFile, clock.now(), log);
     },
+    // The first step (#428): the kiosk alone rebuilds its music on a new audio context; no trigger file.
+    requestRebuild: () => socket.sendToKiosk({ type: "music_rebuild" }),
     connected: () => socket.clients() > 0,
     log,
   });

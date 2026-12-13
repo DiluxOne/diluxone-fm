@@ -214,13 +214,13 @@ test("the page's ladder failing again and again still reaches the browser restar
   const start = s.time.now;
   let fed = 0;
   for (let t = 0; t < 120_000 && restarts === 0; t += 250) {
-    s.watchdog.silent = t % 30_000 === 0 ? "restart" : null;
+    s.watchdog.silent = t % 30_000 === 0 ? "rebuild" : null;
     s.advance(250);
     for (const r of s.link.reported.slice(fed)) if (r.type === "music_state") health.report(validateSceneReport(JSON.parse(JSON.stringify(r))) as any);
     fed = s.link.reported.length;
     if (t % 5000 === 0) health.check();
   }
-  assert.ok(s.named("music.restart").length >= 3, "the page kept restarting its engine");
+  assert.ok(s.named("music.rebuild").length >= 3, "the page kept rebuilding its music");
   assert.equal(restarts, 1, "the controller asked for the browser restart");
   assert.ok(s.time.now - start <= SILENT_RESTART_MS + 10_000, `asked within about 90 s, not ${s.time.now - start} ms`);
 });
@@ -286,7 +286,7 @@ test("music on air, or no measurement at all, never restarts (C1)", () => {
   assert.equal(gap.restarts(), 0, "silent, no reading, silent: not 60 s of measured silence");
 });
 
-test("in production the controller reads the air every 30 s and asks for the browser restart when it stays silent (C1)", async () => {
+test("in production the controller reads the air every 30 s, asks the kiosk to rebuild its music, then for the browser restart when it stays silent (C1, #428)", async () => {
   const [port] = await freePorts(1);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-music-"));
   const trigger = path.join(dir, "browser-restart");
@@ -312,6 +312,11 @@ test("in production the controller reads the air every 30 s and asks for the bro
   try {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     sockets.add(ws);
+    const rebuilds: unknown[] = [];
+    ws.on("message", (data) => {
+      const m = JSON.parse(String(data));
+      if (m.type === "music_rebuild") rebuilds.push(m);
+    });
     await new Promise((r) => ws.once("open", r));
     for (let i = 0; i < 24 && !fs.existsSync(trigger); i++) {
       ws.send(JSON.stringify(state()));
@@ -324,7 +329,9 @@ test("in production the controller reads the air every 30 s and asks for the bro
       await settle();
     }
     assert.ok(fs.existsSync(trigger), "the trigger file is written");
-    assert.deepEqual(recorded.map((e) => e.type), ["music_onair_restart"]);
+    assert.deepEqual(recorded.map((e) => e.type), ["music_recovery", "music_onair_restart"]);
+    assert.equal(recorded[0].details.stage, "rebuild", "a rebuild first");
+    assert.equal(rebuilds.length, 1, "the kiosk was asked to rebuild its music once");
     const status = controller.musicHealth();
     assert.equal(status.state, "playing");
     assert.equal(status.onAir?.db, -91);

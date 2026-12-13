@@ -11,6 +11,12 @@
 // been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
 // PulseAudio, and the same browser restart is asked for, sharing the same 15-minute limit. When the page itself
 // reports silent or stops reporting, the page's path above owns the case and this one never fires.
+// Rebuild first (#428): when the air is silent while the page says it plays, or the page reports its audio context
+// behind (its clock lags or stops: the audio thread cannot keep up), for REBUILD_AFTER_MS, the controller first asks
+// the kiosk alone to rebuild its music on a new audio context (`music_rebuild`, recorded as a `high`
+// `music_recovery` with stage "rebuild"), at most once every 2 minutes. The browser restart follows only if it is
+// still so REBUILD_GRACE_MS after the rebuild was asked for (the kiosk did not answer, or the rebuild did not help);
+// when no rebuild could be asked, the old 60 s rule stands. Without a rebuild channel (requestRebuild), the old rules.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when
 // they were scheduled, in the last minute): the status keeps the count, and while it is above 0 one log line a
 // minute says it (a count only).
@@ -25,6 +31,9 @@ export const MUSIC_CHECK_MS = 5_000;
 export const ON_AIR_SILENT_DB = -70; // below this the air is fully silent: the waves alone are well above it
 export const ON_AIR_SILENT_RESTART_MS = 60_000;
 export const LATE_LOG_EVERY_MS = 60_000;
+export const REBUILD_AFTER_MS = 15_000; // in trouble this long: the rebuild (with the grace, the restart lands at 60 s)
+export const REBUILD_GRACE_MS = 45_000;
+export const REBUILD_EVERY_MS = 2 * 60_000;
 
 export type MusicStage = RecoveryStage | "browser";
 export type MusicHealthStatus = {
@@ -47,6 +56,7 @@ export function createMusicHealth(deps: {
   now: () => number;
   record: (event: SecurityInput) => void;
   requestBrowserRestart: () => void;
+  requestRebuild?: () => void; // sends music_rebuild to the kiosk alone
   connected: () => boolean; // is any scene connected to the socket now
   log?: (line: string) => void;
 }): MusicHealth {
@@ -61,6 +71,8 @@ export function createMusicHealth(deps: {
   let airSilentSince: number | null = null;
   let lateNotes: MusicHealthStatus["lateNotes"] = null;
   let lateLoggedAt: number | null = null;
+  let behindSince: number | null = null; // since when every kiosk report said its context is behind
+  let rebuildAt: number | null = null; // when the last rebuild was asked for
 
   const silentSeconds = (now: number) => (state === "silent" && since !== null ? Math.round((now - since) / 1000) : 0);
 
@@ -75,6 +87,8 @@ export function createMusicHealth(deps: {
         state = next;
         since = now;
       }
+      if (r.behind === true) behindSince ??= now;
+      else behindSince = null;
       if (r.late === undefined) lateNotes = null;
       else if (!lateNotes || lateNotes.perMinute !== r.late) lateNotes = { perMinute: r.late, at: now };
       if (r.late !== undefined && r.late > 0 && (lateLoggedAt === null || now - lateLoggedAt >= LATE_LOG_EVERY_MS)) {
@@ -102,13 +116,29 @@ export function createMusicHealth(deps: {
       const now = deps.now();
       const silent = state === "silent" && since !== null && now - since >= SILENT_RESTART_MS;
       const quiet = deps.connected() && now - lastReportAt >= QUIET_RESTART_MS;
-      // The page says it plays, and the reads of what goes on air were all fully silent for 60 s.
-      const air = !silent && !quiet && state === "playing" && airSilentSince !== null && now - airSilentSince >= ON_AIR_SILENT_RESTART_MS;
+      // The page says it plays, and the air was fully silent (or its context behind) all along since `trouble`.
+      const airSince = state === "playing" ? airSilentSince : null;
+      const lagSince = state === "playing" ? behindSince : null;
+      const trouble = airSince === null ? lagSince : lagSince === null ? airSince : Math.min(airSince, lagSince);
+      let air = false;
+      if (!silent && !quiet && trouble !== null) {
+        const asked = rebuildAt !== null && rebuildAt >= trouble; // a rebuild asked for during this trouble
+        if (!asked && deps.requestRebuild && now - trouble >= REBUILD_AFTER_MS && (rebuildAt === null || now - rebuildAt >= REBUILD_EVERY_MS)) {
+          rebuildAt = now;
+          lastRecovery = { stage: "rebuild", at: now };
+          const source = airSince !== null && airSince === trouble ? "on_air" : "behind";
+          deps.record({ type: "music_recovery", severity: "high", details: { stage: "rebuild", source, db: source === "on_air" ? (onAir?.db ?? null) : lastDb, silentSeconds: Math.round((now - trouble) / 1000) } });
+          deps.log?.(JSON.stringify({ music: "rebuild_requested", source }));
+          deps.requestRebuild();
+          return;
+        }
+        air = asked ? now - rebuildAt! >= REBUILD_GRACE_MS : now - trouble >= ON_AIR_SILENT_RESTART_MS;
+      }
       if (!silent && !quiet && !air) return;
       if (lastRestart !== null && now - lastRestart.at < BROWSER_RESTART_EVERY_MS) return;
       lastRestart = { at: now, source: air ? "on_air" : "page" };
       lastRecovery = { stage: "browser", at: now };
-      if (air) deps.record({ type: "music_onair_restart", severity: "high", details: { db: onAir?.db ?? null, silentSeconds: Math.round((now - airSilentSince!) / 1000), pageState: state } });
+      if (air) deps.record({ type: "music_onair_restart", severity: "high", details: { db: onAir?.db ?? null, silentSeconds: Math.round((now - trouble!) / 1000), pageState: state, ...(lagSince !== null && { behind: true }) } });
       else deps.record({ type: "music_browser_restart", severity: "high", details: { stage: "browser", db: quiet && !silent ? null : lastDb, silentSeconds: silent ? silentSeconds(now) : Math.round((now - lastReportAt) / 1000) } });
       deps.requestBrowserRestart();
     },

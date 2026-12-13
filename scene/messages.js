@@ -169,6 +169,10 @@
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt) || m.closesAt > m.endsAt) return null;
       return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
     },
+    // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
+    music_rebuild() {
+      return { type: "music_rebuild" };
+    },
   };
 
   function validate(m) {

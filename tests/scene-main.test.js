@@ -421,7 +421,7 @@ test("the watchdog starts a track for what should play when the music goes silen
   destination.mute = true;
   s.advance(250);
   const [[check]] = s.named("watchdog.check");
-  assert.deepEqual(plain(check), { at: s.time.now, db: -20, running: true, muted: true });
+  assert.deepEqual(plain(check), { at: s.time.now, db: -20, running: true, muted: true, behind: false });
   assert.equal(s.named("music.playSheet").length, 0);
   s.watchdog.silent = true;
   s.advance(250);
@@ -585,27 +585,27 @@ test("each thunder of the storm reaches the sound effects with its flash's stren
 
 // The watchdog's ladder as main.js wires it (#347): the engine restart plays the controller's sheet if it still
 // fits, the reload is stamped and happens once, and the controller hears the music's state in every mode.
-test("the watchdog's ladder: an engine restart with the controller's sheet, then one stamped reload", () => {
+test("the watchdog's ladder: a rebuild on a new audio context with the controller's sheet, then one stamped reload", () => {
   const { Tone } = fakeTone();
   const s = connected("production", { Tone });
   s.link.onMessage({ type: "track_sheet", number: 12, sheet: SHEET });
   s.clear();
-  s.watchdog.silent = "restart";
+  s.watchdog.silent = "rebuild";
   s.advance(250);
-  const [[sheet, started]] = s.named("music.restart");
+  const [[sheet, started]] = s.named("music.rebuild");
   assert.deepEqual(plain(sheet), SHEET, "the controller's sheet still fits");
   started();
   assert.equal(activity(s).at(-1).kind, "track_started");
-  assert.equal(activity(s).find((e) => e.kind === "watchdog").stage, "restart");
+  assert.equal(activity(s).find((e) => e.kind === "watchdog").stage, "rebuild");
   const report = s.link.reported.at(-1);
   assert.equal(report.type, "music_state");
-  assert.deepEqual(plain(report.recovery), { stage: "restart", at: s.time.now });
+  assert.deepEqual(plain(report.recovery), { stage: "rebuild", at: s.time.now });
   // A sheet that no longer fits: ours.
   s.director.sheet = "skip";
   s.clear();
   s.advance(250);
-  assert.equal(s.named("music.restart").at(-1)[0].title, "Tema local");
-  assert.equal(s.named("music.restart").at(-1)[1], undefined);
+  assert.equal(s.named("music.rebuild").at(-1)[0].title, "Tema local");
+  assert.equal(s.named("music.rebuild").at(-1)[1], undefined);
   s.watchdog.silent = "reload";
   s.advance(250);
   assert.equal(s.storage.get("fm.musicReload"), String(s.time.now - 0), "stamped before it goes");
@@ -617,7 +617,7 @@ test("the watchdog's ladder: an engine restart with the controller's sheet, then
   assert.equal(s.watchdog.options.canReload(s.time.now + 600_000), true);
 });
 
-test("a reloaded page tells the controller it came from a reload; without storage the engine restarts instead", () => {
+test("a reloaded page tells the controller it came from a reload; without storage the music is rebuilt instead", () => {
   const at = 1_700_000_000_000 - 30_000;
   const s = mainSandbox({ sessionStorage: { "fm.musicReload": String(at) } });
   s.link.onConnection(true);
@@ -630,13 +630,13 @@ test("a reloaded page tells the controller it came from a reload; without storag
   full.watchdog.silent = "reload";
   full.advance(250);
   assert.equal(full.named("location.reload").length, 0);
-  assert.equal(full.named("music.restart").length, 1);
-  assert.equal(full.link.reported.at(-1).recovery.stage, "restart");
+  assert.equal(full.named("music.rebuild").length, 1);
+  assert.equal(full.link.reported.at(-1).recovery.stage, "rebuild");
   const none = mainSandbox({ noStorage: true });
   assert.equal(none.watchdog.options.canReload(none.time.now), true, "no stamp to read");
   none.watchdog.silent = "reload";
   none.advance(250);
-  assert.equal(none.named("music.restart").length, 1, "no storage: no reload");
+  assert.equal(none.named("music.rebuild").length, 1, "no storage: no reload");
 });
 
 test("every 5 s, in every mode, the music's state goes to the controller: levels, states and times only", () => {
@@ -649,8 +649,8 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.reported.length = 0;
   s.advance(5000);
   const [report] = plain(s.link.reported);
-  assert.deepEqual(Object.keys(report).sort(), ["db", "late", "playing", "running", "scene", "transport", "type"]);
-  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, scene: undefined });
+  assert.deepEqual(Object.keys(report).sort(), ["behind", "clockRatio", "db", "late", "playing", "running", "scene", "transport", "type"]);
+  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, behind: false, clockRatio: 1, scene: undefined });
   assert.equal(report.scene.embed, "standalone");
   s.music.level = -20;
   s.advance(5000);

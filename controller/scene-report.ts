@@ -21,7 +21,8 @@ export type SceneState = {
   mode: string;
 };
 export const TRANSPORT_STATES = ["started", "stopped", "paused"] as const;
-export const RECOVERY_STAGES = ["replay", "restart", "reload"] as const;
+// "rebuild" (#428): the music rebuilt on a new audio context; "restart" is an older page's engine restart.
+export const RECOVERY_STAGES = ["replay", "restart", "rebuild", "reload"] as const;
 export type RecoveryStage = (typeof RECOVERY_STAGES)[number];
 // A reset of the beach's watchdog (#391): the kind of body and a band of the frame in fifths ("left" is the pier's
 // first piles). Enums only: no names, no coordinates, nothing from the chat.
@@ -40,12 +41,15 @@ export type MusicState = {
   stuck?: number; // how many the beach's watchdog freed since the page loaded
   freed?: Freed[]; // who it freed since the page's last report, and where (at most FREED_MAX)
   late?: number; // late notes in the last minute (scene/music-timing.js, #370); absent from an older page
+  behind?: boolean; // the audio context does not keep up (scene/music-timing.js behindMeter, #428)
+  clockRatio?: number; // how fast its clock ran against the page's over the last seconds, 0 to 2
 };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
 export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog;
 
 const TEXT_MAX = 120;
 export const LATE_MAX = 10_000; // a late-note count above this is not a count
+export const CLOCK_RATIO_MAX = 2;
 const WORD_MAX = 30;
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isWord = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= WORD_MAX;
@@ -91,6 +95,8 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (m.stuck !== undefined && !(Number.isSafeInteger(m.stuck) && m.stuck >= 0)) return null;
     if (m.late !== undefined && !(Number.isSafeInteger(m.late) && m.late >= 0 && m.late <= LATE_MAX)) return null;
     if (m.freed !== undefined && !isFreedList(m.freed)) return null;
+    if (m.behind !== undefined && !isBool(m.behind)) return null;
+    if (m.clockRatio !== undefined && !(isNum(m.clockRatio) && m.clockRatio >= 0 && m.clockRatio <= CLOCK_RATIO_MAX)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -102,6 +108,8 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.stuck !== undefined && { stuck: m.stuck }),
       ...(m.late !== undefined && { late: m.late }),
       ...(m.freed !== undefined && { freed: m.freed.map((f: Freed) => ({ who: f.who, band: f.band })) }),
+      ...(m.behind !== undefined && { behind: m.behind }),
+      ...(m.clockRatio !== undefined && { clockRatio: m.clockRatio }),
     };
   }
   if (m.type === "scene_state") {

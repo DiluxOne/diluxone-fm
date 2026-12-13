@@ -87,7 +87,8 @@ export type SceneMessage =
   | { type: "track_sheet"; number: number; sheet: unknown }
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
-  | { type: "hello"; mode: "development" | "production" };
+  | { type: "hello"; mode: "development" | "production" }
+  | { type: "music_rebuild" }; // to the kiosk alone (controller/music-health.ts, #428)
 
 export type RoundReport = {
   at: number;

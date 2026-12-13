@@ -59,7 +59,52 @@
     };
   }
 
-  const mod = { CONTEXT_OPTIONS, LATE_NOTES_MAX_PER_MINUTE, FRAME_BUDGET_MS, lateCounter, frameBudget };
+  // Whether the music's audio context is behind (#428): its clock, against the page's, over a sliding window. A
+  // context that cannot render in real time either slows its clock or stops it while it still says "running", and
+  // the page goes on scheduling notes that never sound. `sample({ contextTime, now, running, late })` every so often
+  // (contextTime in seconds, now in ms, late the late notes in the last minute) says { behind, ratio }: behind when
+  // the clock ran under `ratioMin` of real time for `holdMs`, stood still for `frozenMs` while running, or the late
+  // notes rose past the stream's tolerance; ratio is how fast the clock ran over the window (0 to 2, two decimals,
+  // null until it has a second of samples). A suspended context is not behind: it is not running.
+  function behindMeter({ windowMs = 10000, ratioMin = 0.9, holdMs = 5000, frozenMs = 2000, lateMax = LATE_NOTES_MAX_PER_MINUTE } = {}) {
+    let samples = [];
+    let lowSince = null;
+    let movedAt = null;
+    let lastTime = null;
+    let lastLate = 0;
+    function reset() {
+      samples = [];
+      lowSince = null;
+      movedAt = null;
+      lastTime = null;
+      lastLate = 0;
+    }
+    return {
+      reset,
+      sample({ contextTime, now, running, late = 0 }) {
+        if (!running || !Number.isFinite(contextTime) || !Number.isFinite(now)) {
+          reset();
+          return { behind: false, ratio: null };
+        }
+        if (lastTime === null || contextTime !== lastTime) movedAt = now;
+        lastTime = contextTime;
+        samples.push({ c: contextTime, t: now });
+        while (samples.length > 2 && now - samples[1].t >= windowMs) samples.shift();
+        const first = samples[0];
+        const span = now - first.t;
+        const ratio = span >= 1000 ? Math.round(Math.min(2, Math.max(0, (contextTime - first.c) / (span / 1000))) * 100) / 100 : null;
+        if (ratio !== null && ratio < ratioMin) lowSince ??= now;
+        else lowSince = null;
+        const rising = Number.isFinite(late) && late > lateMax && late > lastLate;
+        if (Number.isFinite(late)) lastLate = late;
+        const frozen = now - movedAt >= frozenMs;
+        const slow = lowSince !== null && now - lowSince >= holdMs;
+        return { behind: frozen || slow || rising, ratio };
+      },
+    };
+  }
+
+  const mod = { CONTEXT_OPTIONS, LATE_NOTES_MAX_PER_MINUTE, FRAME_BUDGET_MS, lateCounter, frameBudget, behindMeter };
   FM.musicTiming = mod;
   if (typeof module === "object" && module.exports) module.exports = mod;
 })(typeof self !== "undefined" ? self : this);

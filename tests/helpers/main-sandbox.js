@@ -126,6 +126,7 @@ function mainSandbox(options = {}) {
     reloadAllowed: (last, now) => last === null || now - Number(last) >= 600_000,
     SILENT_DB: -70,
     RELOAD_EVERY_MS: 600_000,
+    REBUILD_EVERY_MS: 120_000,
     needsBridge: (before, after) => director.bridge || before.genre !== after.genre || before.vibe !== after.vibe,
     onSheet: record("director.onSheet", () => director.sheet),
   };
@@ -182,6 +183,8 @@ function mainSandbox(options = {}) {
       set: record("music.set"),
       playSheet: record("music.playSheet"),
       restart: record("music.restart", async () => true),
+      rebuild: record("music.rebuild", async () => true),
+      behind: () => ({ behind: Boolean(music.behind), ratio: music.behind ? 0.5 : 1 }),
       transportState: () => music.transport || "started",
       level: () => music.level,
       running: () => music.running,

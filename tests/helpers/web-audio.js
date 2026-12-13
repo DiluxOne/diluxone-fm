@@ -33,7 +33,8 @@ Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
 const genres = require(path.join(ROOT, "scene", "genres.js"));
 root.FM.genres = genres;
 root.FM.sheet = require(path.join(ROOT, "scene", "sheet.js"));
-require(path.join(ROOT, "scene", "music-timing.js"));
+// Set here, not by the module itself: a test may have required it (and cached it) before `self` existed.
+root.FM.musicTiming = require(path.join(ROOT, "scene", "music-timing.js"));
 require(path.join(ROOT, "scene", "music.js"));
 // Absent before #428: the tests that need it say so on an assertion rather than failing to load.
 if (require("node:fs").existsSync(path.join(ROOT, "scene", "render-cost.js"))) require(path.join(ROOT, "scene", "render-cost.js"));

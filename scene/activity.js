@@ -74,7 +74,8 @@
       case "watchdog": {
         const where = e.scene ? ` ${PLACES[e.scene.embed] || PLACES.standalone} (escena ${e.scene.id})` : "";
         if (e.stage === "restart") return `Sigue sin música${where}: se reinicia el motor de música con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
-        if (e.stage === "reload") return `Sigue sin música${where} después de reiniciar el motor: se recarga la página`;
+        if (e.stage === "rebuild") return `Sin sonido o con el audio atrasado${where}: se rehace la música en un audio nuevo con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
+        if (e.stage === "reload") return `Sigue sin música${where} después de rehacer el audio: se recarga la página`;
         return `Sin música por 2 s${where}: arranca el generador con ${GENRES[e.genre] || e.genre} ${VIBES[e.vibe] || e.vibe}`;
       }
       case "track_skipped":

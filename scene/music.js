@@ -990,29 +990,74 @@
     // The late notes of every track, over the last minute (null without scene/music-timing.js).
     const late = FM.musicTiming ? FM.musicTiming.lateCounter() : null;
 
-    function build() {
+    // Whether the context keeps up (scene/music-timing.js behindMeter), sampled by the watchdog (null without it).
+    const lag = FM.musicTiming && FM.musicTiming.behindMeter ? FM.musicTiming.behindMeter() : null;
+    let bank = null;
+
+    // The music's own audio context, the room on it and the transport at the audience's tempo. The sample bank is
+    // made once: its decoded buffers belong to no context, so a rebuilt one plays them as they are.
+    function setup() {
       const Tone = root.Tone;
       // Room for the music (scene/music-timing.js, #370): a context made for playback that schedules each note
       // well ahead, set before any node is made (every node belongs to the context current when it is made).
       newContext(Tone);
       const room = buildGraph(Tone);
-      const { meter, autoGain } = room;
-      const bank = FM.instruments.create(Tone, samplesUrl);
-      bank.load();
+      if (!bank) {
+        bank = FM.instruments.create(Tone, samplesUrl);
+        bank.load();
+      }
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
       graph = { ...room, Tone, transport, bank, player: FM.multisample.create(Tone) };
+      if (lag) lag.reset();
+    }
+
+    function build() {
+      setup();
       // The loudness steering: every half second, a small step toward the target, within -8…+3 dB (it brings
-      // loud genres down more than it pushes quiet ones up: a pause must never be pumped up).
+      // loud genres down more than it pushes quiet ones up: a pause must never be pumped up). It follows the room
+      // a rebuild makes.
       let gainDb = 0;
       setInterval(() => {
-        const db = meter.getValue();
+        if (!graph) return;
+        const db = graph.meter.getValue();
         if (!(db > -50)) return; // silence or a pause: hold
         gainDb = Math.max(-8, Math.min(3, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.03));
-        autoGain.gain.setTargetAtTime(Tone.dbToGain(gainDb), Tone.now(), 1.5);
+        graph.autoGain.gain.setTargetAtTime(graph.Tone.dbToGain(gainDb), graph.Tone.now(), 1.5);
       }, 500);
       if (pending) play(pending, 1, pendingStart);
+    }
+
+    // Every track's step loop and nodes, at once.
+    function disposeTracks() {
+      for (const e of [engine, ...retiring]) if (e) e.dispose();
+      retiring.clear();
+      engine = null;
+      clearTimeout(rampLater);
+      rampEnds = 0;
+    }
+
+    // The watchdogs' first step (#428, scene/director.js and the controller's music_rebuild): every track and node
+    // disposed, the old audio context closed, the room built again on a new context at the scene's rate, and
+    // `sheet` played from the first bar. A context whose audio thread fell behind, or stopped reaching the air while
+    // it said "running", is gone with it; the browser keeps running.
+    async function rebuild(sheet, onStart) {
+      if (!graph) return false;
+      disposeTracks();
+      try {
+        graph.dispose();
+      } catch {
+        // a node of a context that already broke: it goes with the context
+      }
+      graph = null;
+      setup();
+      const { Tone, transport } = graph;
+      await Promise.race([Promise.resolve(Tone.start()).catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+      tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
+      transport.bpm.value = tempo;
+      play(sheet, 1, onStart);
+      return true;
     }
 
     function play(sheet, bars, onStart) {
@@ -1046,11 +1091,7 @@
       transport.stop();
       transport.cancel(0);
       transport.position = 0;
-      for (const e of [engine, ...retiring]) if (e) e.dispose();
-      retiring.clear();
-      engine = null;
-      clearTimeout(rampLater);
-      rampEnds = 0;
+      disposeTracks();
       tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.cancelScheduledValues(0);
       transport.bpm.value = tempo;
@@ -1104,6 +1145,13 @@
       // What the current track sounded with lately (scene/music.js sheetEngine activeVoices).
       activeVoices: (bars) => (engine ? engine.activeVoices(bars) : []),
       restart,
+      rebuild,
+      // Whether the audio context keeps up: { behind, ratio } (scene/music-timing.js behindMeter), sampled now.
+      behind() {
+        if (!graph || !lag) return { behind: false, ratio: null };
+        const context = graph.Tone.getContext();
+        return lag.sample({ contextTime: context.currentTime, now: performance.now(), running: context.state === "running", late: late ? late.perMinute(graph.Tone.immediate()) : 0 });
+      },
       // "started", "stopped" or "paused", for the scene's music report.
       transportState: () => (graph ? graph.transport.state : "stopped"),
       // The audience's music: bpm and vibe apply inside the current track; a genre change needs a new sheet.
