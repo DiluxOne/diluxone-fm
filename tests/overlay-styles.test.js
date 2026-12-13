@@ -123,12 +123,22 @@ test("C1 (#421): the on-air logo reads DiloFM with \"Radio con IA\" under it, an
   assert.doesNotMatch(html, /diluxone/i);
 });
 
-// #430: AGENTS.md's overlay rule says where the pill and the weather line are, and that they never cover the sky's discs.
-test("C3 (#430): AGENTS.md's overlay rule places the pill and the weather line and keeps the moon and the sun clear", () => {
+// #430: AGENTS.md's overlay rule says where the pill is and that it never covers the sky's discs. #435: the logo at the
+// pill's distance from the top with "Radio con IA" under it, and the weather a bottom strip message with its
+// attribution, with no fixed weather line.
+test("C5 (#435): AGENTS.md's overlay rule places the logo and the pill, and the weather in the bottom strip", () => {
   const agents = fs.readFileSync(path.join(__dirname, "..", "AGENTS.md"), "utf8");
   const rule = agents.split("\n").find((l) => l.startsWith("- The overlay is quiet"));
   assert.ok(rule, "the overlay rule");
   assert.match(rule, /pill[^.]*top right[^.]*against the frame's top edge/, "the pill at the top right, against the top edge");
-  assert.match(rule, /the weather line, [^;]*sits small under "radio con IA" at the top left/, "the weather line under \"radio con IA\" at the top left");
-  assert.match(rule, /never cover the moon or the sun/, "neither covers the moon or the sun");
+  assert.match(rule, /logo[^.]*same distance from the top as the pill/, "the logo at the pill's distance from the top");
+  assert.match(rule, /"Radio con IA"/, "\"Radio con IA\" with a capital R");
+  assert.doesNotMatch(rule, /"radio con IA"/, "no lowercase \"radio con IA\"");
+  assert.match(rule, /weather is a bottom strip message[^.]*"20 °C · parcialmente nublado · Clima: Open-Meteo\.com"[^.]*with its attribution/, "the weather as a strip message with its attribution");
+  assert.match(rule, /no fixed weather line/, "no fixed weather line");
+  assert.doesNotMatch(rule, /weather line[^.]*sits small under/, "no weather line under \"Radio con IA\" or the pill");
+  assert.match(rule, /never covers the moon or the sun/, "the pill never covers the moon or the sun");
+  const strip = agents.split("\n").find((l) => l.startsWith("- The bottom strip rotates"));
+  assert.ok(strip, "the strip rule");
+  assert.match(strip, /the weather \([^)]*Open-Meteo[^)]*\)/, "the strip rule lists the weather message");
 });
