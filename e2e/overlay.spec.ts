@@ -178,3 +178,46 @@ test("'radio con IA' and the Open-Meteo attribution show at 0.85 opacity or more
   await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
   await expect(scene.locator(".ai-note")).toHaveText("radio con IA");
 });
+
+// #430: the pill and the weather line covered the moon. Every position the sun and the moon can take (every palette
+// pair mixed at k = 0..1 in 0.05 steps): each persistent element either stays clear of every disc or dodges it.
+test("no persistent overlay element covers the sun or the moon without fading out (C2)", async () => {
+  const problems = await scene.evaluate(() => {
+    const FM = (window as any).FM;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const measure = (node: Element) => {
+      const r = node.getBoundingClientRect();
+      return { x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale };
+    };
+    const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const overlay = FM.overlay.create(document);
+    overlay.weather({ temperature: -10, description: "parcialmente nublado" }); // the longest weather line
+    const elements: Array<[string, string, boolean]> = [
+      ["logo", ".logo", false],
+      ["ai-note", ".ai-note", false],
+      ["live", ".live", true],
+      ["weather", "#weather-line", true],
+    ];
+    const out: string[] = [];
+    const names = Object.keys(FM.beach.PALETTES);
+    const now = Date.now();
+    for (const a of names) {
+      for (const b of names) {
+        for (let i = 0; i <= 20; i++) {
+          const P = FM.beach.mixPalette(FM.beach.PALETTES[a], FM.beach.PALETTES[b], i / 20);
+          const discs = FM.frameMath.skyDiscs(P, 0);
+          overlay.update(now, [], FM.frameMath.skyDiscs(P));
+          for (const [name, selector, mayDodge] of elements) {
+            const node = document.querySelector(selector)!;
+            if (!discs.some((d: any) => overlaps(measure(node), d))) continue;
+            if (!mayDodge || !node.classList.contains("dodge")) out.push(`${name} covers a disc at ${a}→${b} k=${i / 20}`);
+          }
+        }
+      }
+    }
+    overlay.update(now, [], []);
+    return out;
+  });
+  expect(problems).toEqual([]);
+});
