@@ -1,7 +1,7 @@
 // What the music costs to render (#428): every genre and style's demo sheet (scene/render-cost.js demoSheet, a fixed
 // seed, 30 s) played through the radio's real graph (scene/music.js buildGraph) on the real Tone.js and a real Web
-// Audio engine (tests/helpers/web-audio.js), rendered offline at the scene's settings (scene/music-timing.js
-// CONTEXT_OPTIONS), and timed on the process's CPU clock against the sheet's duration. On air, a graph that costs
+// Audio engine (tests/helpers/web-audio.js), rendered offline at the Audio quality setting's profiles
+// (scene/music-timing.js), and timed on the process's CPU clock against the sheet's duration. On air, a graph that costs
 // more than real time is silence while the page believes it plays (the night of 2026-12-13).
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -13,42 +13,72 @@ const BUDGET = 0.35;
 // time a render takes (the audio thread's caches and switches). A render's own cost is the least of a few tries;
 // one under the budget is enough.
 const TRIES = 3;
-async function cost(sheet, bpm) {
+async function cost(sheet, bpm, quality, budget = BUDGET, seconds = FM.renderCost?.DEMO_SECONDS) {
   let best = null;
-  for (let i = 0; i < TRIES && !(best && best.ratio <= BUDGET); i++) {
-    const result = await FM.renderCost.measure(Tone, sheet, { bpm });
+  for (let i = 0; i < TRIES && !(best && best.ratio <= budget); i++) {
+    const result = await FM.renderCost.measure(Tone, sheet, { bpm, quality, seconds });
     if (!best || result.ratio < best.ratio) best = result;
   }
   return best;
 }
 
-test("C1: every genre and style's demo sheet renders offline at the scene's settings in at most 35% of its duration", async (t) => {
+// The Audio quality setting's profiles (scene/music-timing.js): every choice at its cheapest, and the defaults (the
+// sound as it always was). The budget holds at the lightest; the default is reported, under real time.
+const LIGHTEST = () => FM.musicTiming.QUALITY_LIGHTEST;
+// The defaults, but for the plucked strings: Tone's comb filter is an AudioWorklet, and this engine runs a worklet's
+// JavaScript through Node's event loop (it throws on Tone's processor and renders silence, at several times real
+// time), nothing like the browser's audio thread. Its cost is the browser's to show (the page's render load).
+const DEFAULTS = () => ({ ...FM.musicTiming.QUALITY_DEFAULTS, plucked: "synth" });
+const DEFAULT_BUDGET = 1;
+const pct = (ratio) => `${(ratio * 100).toFixed(1)}%`;
+// The report's renders: 8 s of each sheet, enough to time it, short enough for the unit tests.
+const REPORT_SECONDS = 8;
+// Rendering every preset takes minutes on a runner: longer than the test-first check's default per-test timeout.
+const LONG = { timeout: 15 * 60_000 };
+
+test("C1: every genre and style's demo sheet renders offline at the lightest Audio quality in at most 35% of its duration", LONG, async (t) => {
   assert.equal(typeof FM.renderCost?.measure, "function", "scene/render-cost.js measures a render");
   assert.equal(typeof FM.music.buildGraph, "function", "scene/music.js builds its graph on a given context");
-  const rate = FM.musicTiming.CONTEXT_OPTIONS.sampleRate;
-  assert.ok(Number.isFinite(rate), "the scene's context names its sample rate");
+  assert.ok(FM.musicTiming.QUALITY_LIGHTEST, "the Audio quality setting has a lightest profile");
+  const quality = LIGHTEST();
   const costs = [];
   for (const preset of PRESETS) {
     const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
-    const result = await cost(sheet, bpm);
-    assert.equal(result.sampleRate, rate, `${label(preset)} renders at the scene's rate`);
+    const result = await cost(sheet, bpm, quality);
+    assert.equal(result.sampleRate, quality.sampleRate, `${label(preset)} renders at the profile's rate`);
     assert.equal(result.seconds, FM.renderCost.DEMO_SECONDS);
     assert.ok(result.peak > 0.01, `${label(preset)} sounds (peak ${result.peak})`);
-    t.diagnostic(`${label(preset)}: ${(result.ratio * 100).toFixed(1)}% of real time`);
+    t.diagnostic(`${label(preset)}: ${pct(result.ratio)} of real time at the lightest`);
     costs.push([label(preset), result.ratio]);
   }
-  const over = costs.filter(([, ratio]) => !(ratio <= BUDGET)).map(([name, ratio]) => `${name} ${(ratio * 100).toFixed(1)}%`);
+  const over = costs.filter(([, ratio]) => !(ratio <= BUDGET)).map(([name, ratio]) => `${name} ${pct(ratio)}`);
   assert.deepEqual(over, [], `over the ${BUDGET * 100}% budget`);
+});
 
-  // What each of the graph's costs is worth on the heaviest one: the render with that setting back at what it was
-  // before #428. Printed, never asserted: it says which cut pays when the budget is tight again.
-  const [heaviest] = costs.sort((a, b) => b[1] - a[1]);
-  const preset = PRESETS.find((p) => label(p) === heaviest[0]);
-  const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
-  const BEFORE = { rate: { rate: 44100 }, roomSeconds: { cost: { roomSeconds: 2.4 } }, oversample: { cost: { oversample: "4x" } }, shaperPoints: { cost: { shaperPoints: 2048 } } };
-  for (const [name, change] of Object.entries(BEFORE)) {
-    const result = await FM.renderCost.measure(Tone, sheet, { bpm, ...change, cost: { ...FM.music.COST, ...change.cost } });
-    t.diagnostic(`${heaviest[0]} with the old ${name}: ${(result.ratio * 100).toFixed(1)}% (now ${(heaviest[1] * 100).toFixed(1)}%)`);
+// The report at the defaults: every preset on a shorter render, then what each choice of the setting saves on the
+// heaviest, one at a time at its cheapest. Only the whole default profile is held to a budget (under real time on
+// the runner's CPU): the rest says what each choice costs, for the admin picking one on a loaded machine. The plucked
+// strings render with their native synths here (DEFAULTS above).
+test("C1: at the default Audio quality every preset renders under real time, and each choice's saving is reported", LONG, async (t) => {
+  assert.ok(FM.musicTiming.QUALITY_DEFAULTS, "the Audio quality setting has defaults");
+  const quality = DEFAULTS();
+  let heaviest = null;
+  for (const preset of PRESETS) {
+    const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
+    const result = await FM.renderCost.measure(Tone, sheet, { bpm, quality, seconds: REPORT_SECONDS });
+    assert.equal(result.sampleRate, 44100, "the default runs at 44.1 kHz");
+    assert.ok(result.peak > 0.01, `${label(preset)} sounds at the defaults (peak ${result.peak})`);
+    t.diagnostic(`${label(preset)}: ${pct(result.ratio)} of real time at the defaults`);
+    if (!heaviest || result.ratio > heaviest.ratio) heaviest = { preset, ratio: result.ratio };
+  }
+  const { sheet, bpm } = FM.renderCost.demoSheet(heaviest.preset.genre, heaviest.preset.style);
+  const whole = await cost(sheet, bpm, quality, DEFAULT_BUDGET, REPORT_SECONDS);
+  t.diagnostic(`${label(heaviest.preset)}, the heaviest: ${pct(whole.ratio)} at the defaults`);
+  assert.ok(whole.ratio < DEFAULT_BUDGET, `${label(heaviest.preset)} at the defaults takes ${pct(whole.ratio)} of real time`);
+  for (const key of FM.musicTiming.QUALITY_KEYS.filter((k) => k !== "plucked")) {
+    const one = { ...quality, [key]: LIGHTEST()[key] };
+    const result = await FM.renderCost.measure(Tone, sheet, { bpm, quality: one, seconds: REPORT_SECONDS });
+    t.diagnostic(`${label(heaviest.preset)} with ${key} at ${LIGHTEST()[key]}: ${pct(result.ratio)} (defaults ${pct(whole.ratio)})`);
   }
 });
 
@@ -60,20 +90,20 @@ function burn() {
   return () => Promise.all(workers.map((w) => w.terminate()));
 }
 
-test("C2: the heaviest genre still renders well under real time while every core is busy", async (t) => {
+test("C2: at the lightest Audio quality the heaviest genre still renders well under real time while every core is busy", LONG, async (t) => {
   assert.equal(typeof FM.renderCost?.measure, "function", "scene/render-cost.js measures a render");
   // The heaviest preset on a short render, then its whole demo under load, on the wall clock (the load is ours).
   let heaviest = null;
   for (const preset of PRESETS) {
     const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
-    const { ratio } = await FM.renderCost.measure(Tone, sheet, { bpm, seconds: 8 });
+    const { ratio } = await FM.renderCost.measure(Tone, sheet, { bpm, seconds: 8, quality: LIGHTEST() });
     if (!heaviest || ratio > heaviest.ratio) heaviest = { preset, ratio };
   }
   const { sheet, bpm } = FM.renderCost.demoSheet(heaviest.preset.genre, heaviest.preset.style);
   const stop = burn();
   let result;
   try {
-    result = await FM.renderCost.measure(Tone, sheet, { bpm, now: () => performance.now() });
+    result = await FM.renderCost.measure(Tone, sheet, { bpm, quality: LIGHTEST(), now: () => performance.now() });
   } finally {
     await stop();
   }

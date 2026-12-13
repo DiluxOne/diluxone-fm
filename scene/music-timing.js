@@ -6,11 +6,59 @@
 
   // "playback" asks the browser for a larger output buffer (steady over snappy); the lookAhead is how far ahead
   // Tone schedules each note, so the main thread may be busy for up to that long without a note being late. Tone
-  // sets the lookAhead after it builds the context, so music.js sets it again on the context. The music runs at
-  // 24 kHz (#428): its bus is low-passed at 10 kHz, under the 12 kHz this rate carries, and the stream is AAC at
-  // 128 kbps; at 44.1 kHz the graph cost the audio thread nearly twice as much, enough on a loaded machine for it
-  // to miss every callback and play silence (tests/music-render-cost.test.js holds the cost under its budget).
-  const CONTEXT_OPTIONS = Object.freeze({ latencyHint: "playback", lookAhead: 0.3, sampleRate: 24000 });
+  // sets the lookAhead after it builds the context, so music.js sets it again on the context. The sample rate is
+  // the Audio quality setting's (below); this one is its default.
+  const CONTEXT_OPTIONS = Object.freeze({ latencyHint: "playback", lookAhead: 0.3, sampleRate: 44100 });
+
+  // The Audio quality setting (#428, Administración, settings.json `audio`): what the music's graph costs the
+  // browser's audio thread. A graph that costs real time is silence on air while the page believes it plays, so an
+  // admin may trade a little sound for room on a loaded machine; the defaults are the sound as it always was.
+  // sampleRate: the music context's (the bus is low-passed at 10 kHz, so 24 kHz still carries it); reverb: the
+  // room's convolver, "room" (2.4 s) or "short" (1.2 s, about half the cost); oversample: the guitar amps'
+  // distortion; shaperPoints: the master's wave shapers' tables; plucked: the plucked strings' stand-ins until their
+  // samples load, Tone's comb filter ("comb", an AudioWorklet that runs every block) or native synths ("synth");
+  // maxPolyphony: the most voices any polyphonic synth keeps (16 is none lower than each synth's own).
+  const QUALITY_CHOICES = Object.freeze({
+    sampleRate: Object.freeze([24000, 32000, 44100, 48000]),
+    reverb: Object.freeze(["room", "short"]),
+    oversample: Object.freeze(["4x", "2x", "none"]),
+    shaperPoints: Object.freeze([2048, 1024]),
+    plucked: Object.freeze(["comb", "synth"]),
+  });
+  const POLYPHONY_RANGE = Object.freeze([6, 16]);
+  const QUALITY_DEFAULTS = Object.freeze({ sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 });
+  // Every choice at its cheapest: what tests/music-render-cost.test.js holds under its budget.
+  const QUALITY_LIGHTEST = Object.freeze({ sampleRate: 24000, reverb: "short", oversample: "none", shaperPoints: 1024, plucked: "synth", maxPolyphony: 6 });
+  const QUALITY_KEYS = Object.freeze(Object.keys(QUALITY_DEFAULTS));
+
+  // What is wrong with a quality (a whole one, every key): [] when it is valid. The controller checks with this.
+  function qualityErrors(q) {
+    if (!q || typeof q !== "object" || Array.isArray(q)) return ["audio: an object"];
+    const errors = Object.keys(q).filter((k) => !QUALITY_KEYS.includes(k)).map((k) => `audio.${k}: not a setting`);
+    for (const [key, allowed] of Object.entries(QUALITY_CHOICES)) {
+      if (!allowed.includes(q[key])) errors.push(`audio.${key}: one of ${allowed.join(", ")}`);
+    }
+    const [min, max] = POLYPHONY_RANGE;
+    if (!(Number.isInteger(q.maxPolyphony) && q.maxPolyphony >= min && q.maxPolyphony <= max)) errors.push(`audio.maxPolyphony: an integer from ${min} to ${max}`);
+    return errors;
+  }
+
+  // A quality the page can always use: each valid choice kept, anything else at its default.
+  function quality(raw) {
+    const out = { ...QUALITY_DEFAULTS };
+    if (!raw || typeof raw !== "object") return out;
+    for (const key of QUALITY_KEYS) {
+      const one = { ...QUALITY_DEFAULTS, [key]: raw[key] };
+      if (raw[key] !== undefined && qualityErrors(one).length === 0) out[key] = raw[key];
+    }
+    return out;
+  }
+
+  // The graph's costs for a quality (scene/music.js buildGraph and sheetEngine).
+  function graphCost(raw) {
+    const q = quality(raw);
+    return Object.freeze({ roomSeconds: q.reverb === "short" ? 1.2 : 2.4, shaperPoints: q.shaperPoints, oversample: q.oversample, plucked: q.plucked, maxPolyphony: q.maxPolyphony });
+  }
 
   // Late notes a minute the stream tolerates (tests/music-timing.test.js holds a busy scene under it).
   const LATE_NOTES_MAX_PER_MINUTE = 2;
@@ -104,7 +152,7 @@
     };
   }
 
-  const mod = { CONTEXT_OPTIONS, LATE_NOTES_MAX_PER_MINUTE, FRAME_BUDGET_MS, lateCounter, frameBudget, behindMeter };
+  const mod = { CONTEXT_OPTIONS, QUALITY_CHOICES, POLYPHONY_RANGE, QUALITY_DEFAULTS, QUALITY_LIGHTEST, QUALITY_KEYS, qualityErrors, quality, graphCost, LATE_NOTES_MAX_PER_MINUTE, FRAME_BUDGET_MS, lateCounter, frameBudget, behindMeter };
   FM.musicTiming = mod;
   if (typeof module === "object" && module.exports) module.exports = mod;
 })(typeof self !== "undefined" ? self : this);

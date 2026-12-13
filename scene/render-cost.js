@@ -1,6 +1,6 @@
 // What the music costs to render (#428): a sheet played through the radio's own graph (scene/music.js buildGraph and
-// sheetEngine) into an OfflineAudioContext at the scene's settings (scene/music-timing.js CONTEXT_OPTIONS), timed
-// against its duration. A ratio of 1 is real time: the browser's audio thread would miss every callback and play
+// sheetEngine) into an OfflineAudioContext at an Audio quality (scene/music-timing.js, the defaults unless given),
+// timed against its duration. A ratio of 1 is real time: the browser's audio thread would miss every callback and play
 // silence while the page believes it plays. tests/music-render-cost.test.js holds every genre under a budget.
 // Needs FM.music, FM.musicTiming, FM.sheet and FM.genres; Tone is given. No DOM, no network: the instruments play
 // their synths (the sample bank stays empty), which is how every track starts on air.
@@ -32,8 +32,9 @@
     return { sheet: { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } }, bpm };
   }
 
-  // The sample rate the music runs at: the scene's, else the browser's usual one.
-  function sampleRate() {
+  // The sample rate the music runs at with `quality` (the Audio quality setting's, its default when none).
+  function sampleRate(quality) {
+    if (FM.musicTiming && FM.musicTiming.quality) return FM.musicTiming.quality(quality).sampleRate;
     return (FM.musicTiming && FM.musicTiming.CONTEXT_OPTIONS.sampleRate) || 44100;
   }
 
@@ -50,8 +51,9 @@
     return performance.now();
   }
 
-  // `cost`: the graph's cost settings (scene/music.js COST), to measure what each one is worth.
-  async function measure(Tone, sheet, { bpm, seconds = DEMO_SECONDS, vibe = "upbeat", rate = sampleRate(), now = cpuClock, cost } = {}) {
+  // `quality`: the Audio quality to render at (its rate and the graph's costs); `rate` and `cost` override each.
+  async function measure(Tone, sheet, { bpm, seconds = DEMO_SECONDS, vibe = "upbeat", quality, rate = sampleRate(quality), now = cpuClock, cost } = {}) {
+    cost = cost || (FM.musicTiming && FM.musicTiming.graphCost ? FM.musicTiming.graphCost(quality) : undefined);
     // Not Tone.Offline: it puts the previous context back while it renders, and the engine builds voices inside its
     // step callbacks, which would land on that other context.
     const previous = Tone.getContext();

@@ -92,11 +92,10 @@
   // A mono sound through an equal-power panner loses 3 dB at the center: given back where things are panned.
   const PAN_LAW = 3;
   const at = (line, step) => (line ? line[step % line.length] : "-");
-  // What the graph costs to render (#428, tests/music-render-cost.test.js): the room's length (s), the wave
-  // shapers' table size and the amps' oversampling. A render that costs real time is silence on air while the page
-  // believes it plays. The polyphonic synths keep their caps: a lower one drops chords for no saving the render
-  // shows.
-  const COST = Object.freeze({ roomSeconds: 1.2, shaperPoints: 1024, oversample: "2x" });
+  // What the graph costs to render (#428, tests/music-render-cost.test.js), at the Audio quality setting's defaults
+  // (scene/music-timing.js graphCost): the room's length (s), the wave shapers' table size, the amps' oversampling,
+  // the plucked strings' stand-ins and the most voices a polyphonic synth keeps. The page builds with the setting's.
+  const COST = Object.freeze({ roomSeconds: 2.4, shaperPoints: 2048, oversample: "4x", plucked: "comb", maxPolyphony: 16 });
   const PLUCKED_VOICES = 6;
 
   // ---- instruments -----------------------------------------------------------------------------------------
@@ -195,22 +194,30 @@
 
   function synths(c) {
     const { Tone, track, cost } = c;
+    // A synth's own polyphony, under the Audio quality setting's cap.
+    const voices = (own) => Math.min(own, cost.maxPolyphony || own);
     const to = (node, bus) => node.connect(c.outFor(bus));
     const filtered = (type, frequency, Q, bus) => to(track(new Tone.Filter({ type, frequency, Q })), bus);
     const poly = (voice, options, bus, cutoff) => {
       const p = track(new Tone.PolySynth(voice, options));
-      p.maxPolyphony = 10;
+      p.maxPolyphony = voices(10);
       if (cutoff) p.connect(filtered(cutoff[0], cutoff[1], 0.7, bus));
       else to(p, bus);
       return p;
     };
     const mono = (Voice, options, bus) => to(track(new Voice(options)), bus);
-    // Plucked strings (harp, nylon, the clean guitar) until their samples load: a fixed bank of six mono
-    // voices, a bright attack that darkens as it rings (a low-pass that falls from `dampening`), strummed `strum`
-    // seconds apart. Native nodes only: Tone's PluckSynth is a comb filter in an AudioWorklet, JavaScript on the
-    // audio thread that runs every block, sounding or not, which is what made a render cost real time (#428).
-    const plucked = ({ dampening, ring, volume }, out, strum) => {
-      const voices = Array.from({ length: PLUCKED_VOICES }, () =>
+    // Plucked strings (harp, nylon, the clean guitar) until their samples load: a fixed bank of six voices,
+    // strummed `strum` seconds apart. By default (the Audio quality setting's "comb") Tone's PluckSynth, a comb
+    // filter in an AudioWorklet: JavaScript on the audio thread that runs every block, sounding or not, the largest
+    // single cost the render measured (#428). "synth": native mono synths instead, a bright attack that darkens as
+    // it rings (a low-pass that falls from `dampening`).
+    const plucked = ({ dampening, ring, volume, attackNoise, resonance }, out, strum) => {
+      let i = 0;
+      if (cost.plucked !== "synth") {
+        const strings = Array.from({ length: PLUCKED_VOICES }, () => track(new Tone.PluckSynth({ attackNoise, dampening, resonance, release: 1, volume })).connect(out));
+        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => strings[i++ % strings.length].triggerAttack(f, t + k * strum)) };
+      }
+      const strings = Array.from({ length: PLUCKED_VOICES }, () =>
         track(new Tone.MonoSynth({
           oscillator: { type: "sawtooth" },
           envelope: { attack: 0.002, decay: ring, sustain: 0, release: 0.3 },
@@ -219,11 +226,10 @@
           volume: volume - 14,
         })).connect(out),
       );
-      let i = 0;
       return {
         triggerAttackRelease: (notes, d, t, v) =>
           [].concat(notes).forEach((f, k) => {
-            const voice = voices[i++ % voices.length];
+            const voice = strings[i++ % strings.length];
             voice.triggerAttack(f, later(voice, t + k * strum), v);
           }),
       };
@@ -233,7 +239,7 @@
         // Built inside the step loop: started on the audio clock's origin (already running), never "now".
         const trem = to(track(new Tone.Tremolo(3.2, 0.22).start(0)), "comp");
         const p = track(new Tone.PolySynth(Tone.FMSynth, { harmonicity: 1, modulationIndex: 5, envelope: { attack: 0.003, decay: 2, sustain: 0.15, release: 0.8 }, modulationEnvelope: { attack: 0.002, decay: 0.35, sustain: 0.05, release: 0.4 }, volume: -15 }));
-        p.maxPolyphony = 16;
+        p.maxPolyphony = voices(16);
         return p.connect(trem);
       },
       piano: (bus) => poly(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.004, decay: 1.4, sustain: 0.05, release: 0.8 }, volume: -16 }, bus),
@@ -241,10 +247,10 @@
       marimba: (bus) => poly(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: 0.002, decay: 0.35, sustain: 0, release: 0.2 }, volume: -12 }, bus),
       kalimba: (bus) => poly(Tone.FMSynth, { harmonicity: 5.07, modulationIndex: 3, envelope: { attack: 0.002, decay: 0.8, sustain: 0, release: 0.4 }, modulationEnvelope: { decay: 0.1, sustain: 0 }, volume: -16 }, bus),
       harp: (bus) => {
-        return plucked({ dampening: 3800, ring: 1.6, volume: -6 }, c.outFor(bus), 0.03);
+        return plucked({ dampening: 3800, ring: 1.6, volume: -6, attackNoise: 0.5, resonance: 0.97 }, c.outFor(bus), 0.03);
       },
       nylon: () => {
-        return plucked({ dampening: 2600, ring: 1.2, volume: -4 }, filtered("lowpass", 2800, 0.7, "comp"), 0.016);
+        return plucked({ dampening: 2600, ring: 1.2, volume: -4, attackNoise: 0.8, resonance: 0.95 }, filtered("lowpass", 2800, 0.7, "comp"), 0.016);
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
       // Keyboard stabs (cumbia, cuarteto): a layered chord, a square body and a sawtooth bite that dies first, gone
@@ -298,7 +304,7 @@
         const low = track(new Tone.Filter({ type: "lowpass", frequency: 3500, Q: 0.5 })).connect(pan);
         const high = track(new Tone.Filter({ type: "highpass", frequency: 700, Q: 0.7 })).connect(low);
         const chop = track(new Tone.PolySynth(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.03 }, volume: -19 })).connect(high);
-        chop.maxPolyphony = 8;
+        chop.maxPolyphony = voices(8);
         const scratch = track(new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: 0.001, decay: 0.02, sustain: 0, release: 0.01 }, volume: -34 })).connect(high);
         return {
           triggerAttackRelease: (notes, d, t, v) => {
@@ -315,7 +321,7 @@
       guitar: () => {
         const filter = filtered("lowpass", 3800, 0.6, "comp");
         const chorus = track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filter);
-        return plucked({ dampening: 4200, ring: 1.4, volume: -6 }, chorus, 0.012);
+        return plucked({ dampening: 4200, ring: 1.4, volume: -6, attackNoise: 1.2, resonance: 0.96 }, chorus, 0.012);
       },
       // Overdriven rhythm guitar (rock): power chords through a soft-clipping amp and a closed cabinet that
       // rolls off above 3 kHz, so it bites without anything harsh above 5 kHz. Short notes are palm mutes.
@@ -325,7 +331,7 @@
         const tight = track(new Tone.Filter({ type: "highpass", frequency: 90, Q: 0.7 })).connect(body);
         const amp = track(new Tone.Distortion({ distortion: 0.75, oversample: cost.oversample, wet: 1 })).connect(tight);
         const p = track(new Tone.PolySynth(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 12 }, envelope: { attack: 0.003, decay: 0.4, sustain: 0.55, release: 0.12 }, volume: -30 }));
-        p.maxPolyphony = 12;
+        p.maxPolyphony = voices(12);
         p.connect(amp);
         return { triggerAttackRelease: (notes, d, t, v) => p.triggerAttackRelease(notes, d < 0.08 ? 0.06 : d, t, d < 0.08 ? v * 0.8 : v) };
       },
@@ -955,12 +961,13 @@
   }
 
   // A new audio context for the music, made current (scene/music-timing.js CONTEXT_OPTIONS): the browser's own,
-  // at the radio's sample rate (Tone.Context does not pass one on), wrapped by Tone. Tone's previous context is
+  // at `sampleRate` (the Audio quality setting's; Tone.Context does not pass one on), wrapped by Tone. Tone's previous context is
   // disposed and its audio closed, so the page runs one audio context, not two audio threads and two tickers.
-  function newContext(Tone) {
+  function newContext(Tone, rate) {
     const timing = FM.musicTiming;
     if (!timing || typeof Tone.setContext !== "function" || typeof Tone.Context !== "function") return null;
-    const { latencyHint, sampleRate, lookAhead } = timing.CONTEXT_OPTIONS;
+    const { latencyHint, lookAhead } = timing.CONTEXT_OPTIONS;
+    const sampleRate = rate || timing.CONTEXT_OPTIONS.sampleRate;
     const Native = root.AudioContext || root.webkitAudioContext;
     let native = null;
     if (typeof Native === "function") {
@@ -970,7 +977,7 @@
         native = null; // a browser that refuses the rate: Tone's own context, at the device's
       }
     }
-    const context = native ? new Tone.Context({ context: native, latencyHint, lookAhead }) : new Tone.Context(timing.CONTEXT_OPTIONS);
+    const context = native ? new Tone.Context({ context: native, latencyHint, lookAhead }) : new Tone.Context({ ...timing.CONTEXT_OPTIONS, sampleRate });
     context.lookAhead = lookAhead;
     Tone.setContext(context, true);
     return context;
@@ -993,6 +1000,10 @@
     // Whether the context keeps up (scene/music-timing.js behindMeter), sampled by the watchdog (null without it).
     const lag = FM.musicTiming && FM.musicTiming.behindMeter ? FM.musicTiming.behindMeter() : null;
     let bank = null;
+    // The Audio quality setting (scene/music-timing.js, #428): the context's rate and the graph's costs. The
+    // controller sends it (`audio`); until then, and without scene/music-timing.js, the defaults.
+    let quality = FM.musicTiming ? FM.musicTiming.quality(options && options.quality) : null;
+    const cost = () => (quality ? FM.musicTiming.graphCost(quality) : COST);
 
     // The music's own audio context, the room on it and the transport at the audience's tempo. The sample bank is
     // made once: its decoded buffers belong to no context, so a rebuilt one plays them as they are.
@@ -1000,8 +1011,8 @@
       const Tone = root.Tone;
       // Room for the music (scene/music-timing.js, #370): a context made for playback that schedules each note
       // well ahead, set before any node is made (every node belongs to the context current when it is made).
-      newContext(Tone);
-      const room = buildGraph(Tone);
+      newContext(Tone, quality && quality.sampleRate);
+      const room = buildGraph(Tone, cost());
       if (!bank) {
         bank = FM.instruments.create(Tone, samplesUrl);
         bank.load();
@@ -1060,6 +1071,17 @@
       return true;
     }
 
+    // A new Audio quality (the controller's `audio`): kept, and when it changes what plays, the music is rebuilt on
+    // a new context with it, the current sheet from its first bar. Resolves whether it rebuilt.
+    async function setQuality(raw) {
+      if (!FM.musicTiming) return false;
+      const next = FM.musicTiming.quality(raw);
+      if (JSON.stringify(next) === JSON.stringify(quality)) return false;
+      quality = next;
+      if (!graph || !engine) return false;
+      return rebuild(engine.sheet);
+    }
+
     function play(sheet, bars, onStart) {
       if (!graph) {
         pending = sheet;
@@ -1068,7 +1090,7 @@
       }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
-      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed, late });
+      engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed, late, cost: cost() });
       engine.fadeIn(seconds, onStart);
       if (old) {
         retiring.add(old);
@@ -1146,6 +1168,9 @@
       activeVoices: (bars) => (engine ? engine.activeVoices(bars) : []),
       restart,
       rebuild,
+      setQuality,
+      // The Audio quality the music runs with (null without scene/music-timing.js).
+      quality: () => (quality ? { ...quality } : null),
       // Whether the audio context keeps up: { behind, ratio } (scene/music-timing.js behindMeter), sampled now.
       behind() {
         if (!graph || !lag) return { behind: false, ratio: null };
