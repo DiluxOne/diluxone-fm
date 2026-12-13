@@ -205,9 +205,9 @@
     let pendingFriend = null; // what the dev center asked for the next "friend" trigger
     const announce = opts.announce || null;
 
-    function laneY(t, env, x, near) {
+    function laneY(t, env, x, near, random = rnd) {
       const foam = FM.beach.shoreline(t, env.waves, x);
-      return clamp(foam + (near ? 18 + rnd() * 40 : 30 + rnd() * 70), foam + 16, LANE_BOTTOM);
+      return clamp(foam + (near ? 18 + random() * 40 : 30 + random() * 70), foam + 16, LANE_BOTTOM);
     }
 
     // People come in on dry sand: never seaward of the row they must keep (the swash's top, dryLine + 6).
@@ -229,9 +229,14 @@
       const x = dir === 1 ? -70 : W + 70;
       const ms = style === "jog" ? JOG_MS : WALK_MS;
       // Never on a lane through where Estelita lies, when another is free: up to LANE_DRAWS draws, then the free
-      // row of the lane band nearest the last draw; with none free, the last draw stays (#429).
+      // row of the lane band nearest the last draw; with none free, the last draw stays (#429). The draws after the
+      // first come from a stream of their own (gestureRandom's), so the beach's other chances stay as they were.
       let lane = dryRow(env, laneY(t, env, 640, style === "jog"));
-      for (let i = 1; i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) lane = dryRow(env, laneY(t, env, 640, style === "jog"));
+      let redraw = null;
+      for (let i = 1; i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) {
+        redraw = redraw || gestureRandom({ id: nextId }, t);
+        lane = dryRow(env, laneY(t, env, 640, style === "jog", redraw));
+      }
       if (throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
       const person = {
         kind: "person", id: nextId++, x, y: 0, lane, dir, style,
