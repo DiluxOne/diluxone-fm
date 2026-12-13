@@ -617,25 +617,39 @@ check_tailscale() {
   if [[ "$code" == 403 ]]; then ok "tailscale: a request without the login header gets 403"; else bad "tailscale: a request without the login header got ${code:-no answer}, not 403"; fi
 }
 
-# The music watchdog's last resort (#347): the path unit enabled and watching, its service running only the fixed
-# restart of the browser and then the stream within its start limit (#347), and a stream that only Wants= the browser.
+# The music watchdog's restarts (#347), one pair per step of the on-air ladder (#414): each path unit enabled and
+# watching, each service running only its fixed restart within its start limit, and a stream that only Wants= the
+# browser.
 check_music() {
-  local dir="$R/etc/systemd/system"
-  if systemctl is-enabled --quiet fm-browser-restart.path && systemctl is-active --quiet fm-browser-restart.path; then
-    ok "music: fm-browser-restart.path is enabled and watching"
-  else
-    bad "music: fm-browser-restart.path is not enabled and active: run provision.sh again"
-  fi
-  if grep -qx 'ExecStart=/usr/bin/systemctl restart fm-browser.service fm-stream.service' "$dir/fm-browser-restart.service" 2>/dev/null &&
-    grep -qx 'StartLimitBurst=2' "$dir/fm-browser-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-browser-restart.service"; then
-    ok "music: fm-browser-restart.service restarts fm-browser and then fm-stream, at most 2 times in 15 minutes"
-  else
-    bad "music: fm-browser-restart.service is missing or not the repo's: run provision.sh again"
-  fi
+  local dir="$R/etc/systemd/system" step units what
+  for step in browser audio stack; do
+    case "$step" in
+      browser) units="fm-browser.service fm-stream.service" what="fm-browser and then fm-stream" ;;
+      audio) units="fm-audio.service fm-browser.service fm-stream.service" what="fm-audio, fm-browser and then fm-stream" ;;
+      stack) units="fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service" what="fm-xvfb, fm-audio, fm-browser and then fm-stream" ;;
+    esac
+    if systemctl is-enabled --quiet "fm-$step-restart.path" && systemctl is-active --quiet "fm-$step-restart.path"; then
+      ok "music: fm-$step-restart.path is enabled and watching"
+    else
+      bad "music: fm-$step-restart.path is not enabled and active: run provision.sh again"
+    fi
+    if grep -qx "ExecStart=/usr/bin/systemctl restart $units" "$dir/fm-$step-restart.service" 2>/dev/null &&
+      grep -qx 'StartLimitBurst=2' "$dir/fm-$step-restart.service" && grep -qx 'StartLimitIntervalSec=900' "$dir/fm-$step-restart.service"; then
+      ok "music: fm-$step-restart.service restarts $what, at most 2 times in 15 minutes"
+    else
+      bad "music: fm-$step-restart.service is missing or not the repo's: run provision.sh again"
+    fi
+  done
   if grep -q '^Requires=.*fm-browser' "$dir/fm-stream.service" 2>/dev/null; then
     bad "music: fm-stream.service Requires= fm-browser, not the repo's Wants=: run provision.sh again"
   else
     ok "music: fm-stream.service only Wants= the browser"
+  fi
+  # The kiosk's PulseAudio latency (#414), from the unit's live environment, drop-ins included.
+  if systemctl show -p Environment --value fm-browser.service 2>/dev/null | tr ' ' '\n' | grep -qx 'PULSE_LATENCY_MSEC=120'; then
+    ok "music: fm-browser.service runs with PULSE_LATENCY_MSEC=120"
+  else
+    bad "music: fm-browser.service runs without PULSE_LATENCY_MSEC=120: run provision.sh again"
   fi
   # What goes on air (#359): the controller reads the fm sink's monitor through fm-audio's socket.
   if grep -qx 'Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native' "$dir/fm-round.service" 2>/dev/null &&

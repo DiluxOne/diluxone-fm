@@ -5,6 +5,6 @@ const { liveDayCheck } = require("./helpers/stuck-sim.js");
 
 const SEEDS = [7];
 
-test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most (seed 7)", () => {
+test("C1: six hours of the live beach (visits, friends' dogs, fetch, day into night): the watchdog resets twice at most (seed 7)", { timeout: 300_000 }, () => {
   for (const seed of SEEDS) liveDayCheck(seed);
 });

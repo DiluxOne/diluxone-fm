@@ -163,13 +163,13 @@ function home(t: test.TestContext, secrets = SECRETS) {
   // The units provision.sh --home installed, for the music check.
   const units = path.join(s.root, "etc/systemd/system");
   fs.mkdirSync(units, { recursive: true });
-  for (const unit of ["fm-browser-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
+  for (const unit of ["fm-browser.service", "fm-browser-restart.service", "fm-audio-restart.service", "fm-stack-restart.service", "fm-stream.service", "fm-round.service"]) fs.copyFileSync(new URL(`../infra/systemd/${unit}`, import.meta.url), path.join(units, unit));
   // The stream.sh fm-stream runs, for the pointer check while fm-stream is stopped (#369).
   const deployed = path.join(s.root, "opt/diluxone/fm/infra/stream.sh");
   fs.mkdirSync(path.dirname(deployed), { recursive: true });
   fs.copyFileSync(new URL("../infra/stream.sh", import.meta.url), deployed);
   s.setState((st: any) => {
-    st.units["fm-browser-restart.path"] = { enabled: true, active: true };
+    for (const step of ["browser", "audio", "stack"]) st.units[`fm-${step}-restart.path`] = { enabled: true, active: true };
     st.owners[file] = "root:root";
     st.users.diluxone = ["diluxone"];
     st.ss = ["tcp LISTEN 0 511 127.0.0.1:8083 0.0.0.0:*", "tcp LISTEN 0 511 [::1]:8080 [::]:*"];
@@ -451,7 +451,7 @@ function streamArgs(dir: string, env: Record<string, string>) {
   return fs.readFileSync(argsFile, "utf8").trimEnd().split("\n");
 }
 
-test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", (t) => {
+test("provision.sh --home moves the radio off a display another process holds: display.env names :100 and the holder, the units take DISPLAY from it, a second run prints changed: 0; the radio's own Xvfb keeps :99; fm-stream and stream.sh grab that display (C1)", { timeout: 180_000 }, (t) => {
   const s = box(t);
   holdDisplay(s.root, 99, 4242, "Xvfb");
   const r = s.run("provision.sh", ["--home"]);

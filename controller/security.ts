@@ -54,7 +54,7 @@ export const EVENT_TYPES: Record<string, { severity: Severity; label: string }> 
   // from the music watchdog (controller/music-health.ts)
   music_recovery: { severity: "info", label: "La música se cortó y la escena la recuperó" },
   music_browser_restart: { severity: "high", label: "La música no volvió: se reinició el navegador" },
-  music_onair_restart: { severity: "high", label: "No salía sonido al aire: se reinició el navegador" },
+  music_onair_restart: { severity: "high", label: "No salía sonido al aire: se reinició la cadena al aire (el paso está en el detalle)" },
   // from the broadcast recovery (controller/youtube.ts, issue #412)
   broadcast_recreated: { severity: "high", label: "YouTube terminó la transmisión: se creó una nueva" },
   broadcast_recreate_refused: { severity: "high", label: "YouTube terminó la transmisión: no se creó otra (una por hora)" },

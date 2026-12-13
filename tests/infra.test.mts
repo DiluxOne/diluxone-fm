@@ -336,7 +336,7 @@ const DEPENDS: Record<string, string[]> = {
   "fm-stream": [], // Wants= the browser (below), so a browser restart never stops the stream (#347)
   "fm-round": ["fm-scene.service"],
 };
-const WATCH_UNITS = ["fm-browser-restart.path", "fm-browser-restart.service"];
+const WATCH_UNITS = ["browser", "audio", "stack"].flatMap((step) => [`fm-${step}-restart.path`, `fm-${step}-restart.service`]); // one pair per step (#414)
 
 test("the six fm-* units restart always after 5 s, run as diluxone and follow SPEC 4.3's dependencies (C3)", () => {
   const files = fs.readdirSync(new URL("../infra/systemd/", import.meta.url)).sort();
@@ -412,6 +412,72 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
   assert.match(verify, /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
 });
 
+// The on-air ladder's next steps (#414): one path unit and root oneshot per step, each running one fixed restart
+// within the same start limit, never reading its file; provision.sh installs and enables them, verify.sh checks them.
+test("the audio and stack restarts: a path unit and a rate-limited root oneshot each, installed, enabled and verified (#414, C2)", (t) => {
+  const keys = (file: string) => {
+    const out: Record<string, string[]> = {};
+    for (const line of fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8").split("\n")) {
+      const m = line.match(/^([A-Za-z]+)=(.*)$/);
+      if (m) (out[m[1]] ||= []).push(m[2]);
+    }
+    return out;
+  };
+  const steps: Record<string, string> = {
+    audio: "fm-audio.service fm-browser.service fm-stream.service",
+    stack: "fm-xvfb.service fm-audio.service fm-browser.service fm-stream.service",
+  };
+  for (const [step, units] of Object.entries(steps)) {
+    const watch = keys(`fm-${step}-restart.path`);
+    assert.deepEqual(watch.PathModified, [`/var/lib/diluxone/${step}-restart`]);
+    assert.deepEqual(watch.Unit, [`fm-${step}-restart.service`]);
+    assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
+    const restart = keys(`fm-${step}-restart.service`);
+    assert.deepEqual(restart.Type, ["oneshot"]);
+    assert.deepEqual(restart.ExecStart, [`/usr/bin/systemctl restart ${units}`], "one fixed command");
+    assert.deepEqual(restart.StartLimitIntervalSec, ["900"]);
+    assert.deepEqual(restart.StartLimitBurst, ["2"]);
+    assert.deepEqual(restart.NoNewPrivileges, ["yes"]);
+    assert.equal(restart.User, undefined, "root, so diluxone needs no sudo");
+    assert.equal(restart.EnvironmentFile, undefined, "no secrets");
+  }
+  const s = box(t);
+  assert.equal(s.run("provision.sh").status, 0);
+  for (const step of Object.keys(steps)) {
+    assert.deepEqual(s.state().units[`fm-${step}-restart.path`], { enabled: true, active: true });
+    assert.equal(s.state().units[`fm-${step}-restart.service`], undefined, "started only by the path unit");
+  }
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-audio-restart\.service restarts fm-audio, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.service restarts fm-xvfb, fm-audio, fm-browser and then fm-stream, at most 2 times in 15 minutes$/m);
+  assert.match(ok.stdout, /^ok: music: fm-stack-restart\.path is enabled and watching$/m);
+  const file = path.join(s.root, "etc/systemd/system/fm-audio-restart.service");
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("fm-audio.service fm-browser", "fm-browser"));
+  s.setState((st: any) => (st.units["fm-stack-restart.path"].active = false));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-audio-restart\.service is missing or not the repo's: run provision\.sh again$/m);
+  assert.match(bad.stdout, /^FAIL: music: fm-stack-restart\.path is not enabled and active: run provision\.sh again$/m);
+});
+
+// The ladder lives in the controller's memory (#414 review): no restart step may restart fm-round, which systemd
+// does when a step restarts a unit fm-round Requires= or BindsTo=, so the top step repeats every 15 minutes.
+test("no restart step restarts the controller or a unit it requires (#414)", () => {
+  const unit = (file: string) => fs.readFileSync(new URL(`../infra/systemd/${file}`, import.meta.url), "utf8");
+  const needs = unit("fm-round.service")
+    .split("\n")
+    .filter((l) => /^(Requires|BindsTo)=/.test(l))
+    .flatMap((l) => l.replace(/^[A-Za-z]+=/, "").trim().split(/\s+/));
+  assert.ok(needs.includes("fm-scene.service"), "fm-round still requires the scene's server");
+  const forbidden = new Set(["fm-round.service", ...needs]);
+  for (const step of ["browser", "audio", "stack"]) {
+    const exec = unit(`fm-${step}-restart.service`).match(/^ExecStart=\/usr\/bin\/systemctl restart (.*)$/m);
+    assert.ok(exec, step);
+    for (const name of exec[1].trim().split(/\s+/)) assert.ok(!forbidden.has(name), `${step} restarts ${name}, which restarts fm-round`);
+  }
+});
+
 // What goes on air (#359): the controller reads the `fm` sink's monitor itself, through the same PulseAudio socket
 // fm-stream records from, and verify.sh music says so.
 test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh music reports it (#359, C1)", (t) => {
@@ -430,6 +496,30 @@ test("fm-round reads the on-air level from the fm sink's monitor, and verify.sh 
   const bad = s.run("verify.sh", ["music"]);
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /^FAIL: music: fm-round\.service does not read the on-air level \(PULSE_SERVER, FM_ONAIR_DEVICE\): run provision\.sh again$/m);
+});
+
+// The kiosk's PulseAudio latency (#414): on a loaded machine Chromium's output to PulseAudio carried silence while
+// the page played; 120 ms of latency kept the air audible. The unit carries it, and verify.sh music reads the live
+// environment (drop-ins included) and says so.
+test("fm-browser starts with PULSE_LATENCY_MSEC=120 and verify.sh music says ok for it (#414, C1)", (t) => {
+  const browser = fs.readFileSync(new URL("../infra/systemd/fm-browser.service", import.meta.url), "utf8");
+  assert.match(browser, /^Environment=PULSE_LATENCY_MSEC=120$/m);
+  const s = box(t);
+  // The same unit file on both targets: provision.sh installs it as it is.
+  assert.equal(s.run("provision.sh").status, 0);
+  const installed = path.join(s.root, "etc/systemd/system/fm-browser.service");
+  assert.match(fs.readFileSync(installed, "utf8"), /^Environment=PULSE_LATENCY_MSEC=120$/m, "the installed unit carries it");
+  const ok = s.run("verify.sh", ["music"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(ok.stdout, /^ok: music: fm-browser\.service runs with PULSE_LATENCY_MSEC=120$/m);
+  assert.ok(s.calls().some((c) => /^systemctl show .*-p Environment.*fm-browser\.service/.test(c)), "reads the live environment");
+  // Without it (an old unit, or a drop-in that overrides it): FAIL, and run provision.sh again.
+  fs.writeFileSync(installed, fs.readFileSync(installed, "utf8").replace("Environment=PULSE_LATENCY_MSEC=120\n", ""));
+  const bad = s.run("verify.sh", ["music"]);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout, /^FAIL: music: fm-browser\.service runs without PULSE_LATENCY_MSEC=120: run provision\.sh again$/m);
+  // The home target's run includes it.
+  assert.match(read("infra/verify.sh"), /expanded\+=\(keepalive bindings upload ingest display pointer ports secrets music\)/);
 });
 
 test("verify.sh kills each fm-* main PID and wants it back within 10 s (C3)", () => {
@@ -934,4 +1024,11 @@ test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or ol
   assert.equal(stale.status, 1);
   assert.match(stale.stdout, /^FAIL: onair-frame: the on-air frame is 4[0-9] s old \(more than 10 s\)/m);
   assert.match(fs.readFileSync(path.join(import.meta.dirname, "..", "infra", "verify.sh"), "utf8"), /checks=\(restart display pointer ports secrets music\)/);
+});
+
+test("AGENTS.md keeps #414's permanent rules in its Video rules: the kiosk's latency and the on-air restart ladder", () => {
+  const agents = fs.readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
+  const video = agents.slice(agents.indexOf("## Video rules"), agents.indexOf("## Scene rules"));
+  assert.match(video, /^- The kiosk runs with `PULSE_LATENCY_MSEC=120` .*#414.*`infra\/verify\.sh music`.*$/m);
+  assert.match(video, /^- The on-air watchdog climbs a ladder .*#414.*`browser`.*`audio`.*`stack`.*never `fm-scene`.*15 minutes without a break.*`infra\/systemd\/fm-<step>-restart\.\*`.*$/m);
 });

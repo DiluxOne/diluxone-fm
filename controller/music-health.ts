@@ -11,6 +11,12 @@
 // been fully silent (no waves either) for 60 s while the page says it plays, the sound is lost between the page and
 // PulseAudio, and the same browser restart is asked for, sharing the same 15-minute limit. When the page itself
 // reports silent or stops reporting, the page's path above owns the case and this one never fires.
+// The on-air path climbs a ladder (#414): a browser restart that leaves the air silent is not repeated; the next
+// restart (still one every 15 minutes) is `audio` (PulseAudio, the browser and the stream), then `stack` (the display,
+// PulseAudio, the browser and the stream, never fm-scene, whose restart would restart this controller), which
+// repeats. Each step has its own trigger file and root unit (infra/systemd/fm-<step>-restart.*).
+// The page's own path stays the browser restart and never moves the ladder. The air audible again for 15 minutes
+// without a break (a failed read is no break) starts the ladder over at `browser`.
 // The kiosk also counts its late notes (#370, scene/music-timing.js: notes the audio clock had already passed when
 // they were scheduled, in the last minute): the status keeps the count, and while it is above 0 one log line a
 // minute says it (a count only).
@@ -24,16 +30,21 @@ export const BROWSER_RESTART_EVERY_MS = 15 * 60_000;
 export const MUSIC_CHECK_MS = 5_000;
 export const ON_AIR_SILENT_DB = -70; // below this the air is fully silent: the waves alone are well above it
 export const ON_AIR_SILENT_RESTART_MS = 60_000;
+// The sound back on air without a break for this long starts the restart ladder over (#414): a sound that comes back
+// for a minute or two after a restart and goes again does not.
+export const ON_AIR_RECOVERED_MS = 15 * 60_000;
 export const LATE_LOG_EVERY_MS = 60_000;
 
-export type MusicStage = RecoveryStage | "browser";
+export const RESTART_STEPS = ["browser", "audio", "stack"] as const;
+export type RestartStep = (typeof RESTART_STEPS)[number];
+export type MusicStage = RecoveryStage | RestartStep;
 export type MusicHealthStatus = {
   state: "playing" | "silent" | "unknown";
   since: number | null; // when it started playing or went silent
   lastRecovery: { stage: MusicStage; at: number } | null;
   onAir: { db: number | null; at: number } | null; // the last read of the sink's monitor (null db: no measurement)
   onAirSilentSince: number | null; // since when every read was a full silence
-  lastRestart: { at: number; source: "page" | "on_air" } | null;
+  lastRestart: { at: number; source: "page" | "on_air"; step: RestartStep } | null;
   lateNotes: { perMinute: number; at: number } | null; // the kiosk's late notes in the last minute, since when it is that count
 };
 export type MusicHealth = {
@@ -46,7 +57,7 @@ export type MusicHealth = {
 export function createMusicHealth(deps: {
   now: () => number;
   record: (event: SecurityInput) => void;
-  requestBrowserRestart: () => void;
+  requestRestart: (step: RestartStep) => void;
   connected: () => boolean; // is any scene connected to the socket now
   log?: (line: string) => void;
 }): MusicHealth {
@@ -59,6 +70,8 @@ export function createMusicHealth(deps: {
   let lastRestart: MusicHealthStatus["lastRestart"] = null;
   let onAir: MusicHealthStatus["onAir"] = null;
   let airSilentSince: number | null = null;
+  let rung = 0; // the on-air ladder's next step, an index into RESTART_STEPS
+  let airAudibleSince: number | null = null; // since when every measured read was above the silence
   let lateNotes: MusicHealthStatus["lateNotes"] = null;
   let lateLoggedAt: number | null = null;
 
@@ -96,6 +109,10 @@ export function createMusicHealth(deps: {
       // Only a measured silence counts; a failed read (null) breaks the streak, so it can never cause a restart.
       if (db !== null && db < ON_AIR_SILENT_DB) airSilentSince ??= now;
       else airSilentSince = null;
+      if (db === null) return;
+      if (db < ON_AIR_SILENT_DB) airAudibleSince = null;
+      else airAudibleSince ??= now;
+      if (airAudibleSince !== null && now - airAudibleSince >= ON_AIR_RECOVERED_MS) rung = 0;
     },
     check() {
       if (lastReportAt === null) return; // no kiosk ever reported
@@ -106,11 +123,13 @@ export function createMusicHealth(deps: {
       const air = !silent && !quiet && state === "playing" && airSilentSince !== null && now - airSilentSince >= ON_AIR_SILENT_RESTART_MS;
       if (!silent && !quiet && !air) return;
       if (lastRestart !== null && now - lastRestart.at < BROWSER_RESTART_EVERY_MS) return;
-      lastRestart = { at: now, source: air ? "on_air" : "page" };
-      lastRecovery = { stage: "browser", at: now };
-      if (air) deps.record({ type: "music_onair_restart", severity: "high", details: { db: onAir?.db ?? null, silentSeconds: Math.round((now - airSilentSince!) / 1000), pageState: state } });
+      const step: RestartStep = air ? RESTART_STEPS[rung] : "browser";
+      if (air) rung = Math.min(rung + 1, RESTART_STEPS.length - 1);
+      lastRestart = { at: now, source: air ? "on_air" : "page", step };
+      lastRecovery = { stage: step, at: now };
+      if (air) deps.record({ type: "music_onair_restart", severity: "high", details: { step, db: onAir?.db ?? null, silentSeconds: Math.round((now - airSilentSince!) / 1000), pageState: state } });
       else deps.record({ type: "music_browser_restart", severity: "high", details: { stage: "browser", db: quiet && !silent ? null : lastDb, silentSeconds: silent ? silentSeconds(now) : Math.round((now - lastReportAt) / 1000) } });
-      deps.requestBrowserRestart();
+      deps.requestRestart(step);
     },
     status() {
       return { state, since, lastRecovery, onAir, onAirSilentSince: airSilentSince, lastRestart, lateNotes };
@@ -118,7 +137,7 @@ export function createMusicHealth(deps: {
   };
 }
 
-// The trigger: only the time goes in (the root unit that restarts the browser never reads it). A failed write is
+// The trigger: only the time goes in (the root unit that restarts never reads it). A failed write is
 // logged, never thrown: the radio goes on.
 export function writeRestartTrigger(file: string, now: number, log: (line: string) => void = () => {}): void {
   try {
