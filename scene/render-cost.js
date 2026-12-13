@@ -39,7 +39,7 @@
   }
 
   // Renders `sheet` for `seconds` offline and resolves { ratio, renderSeconds, seconds, sampleRate, peak }: the
-  // time the render took on `now` (ms) over the audio time it made.
+  // time the audio's render took on `now` (ms) over the audio time it made.
   // The clock a render is timed on (ms): the process's CPU time where there is one (Node: every thread, the audio
   // engine's and its worklets' included, as the browser runs the whole graph on its one audio thread, and none of
   // another process's load), else the wall clock.
@@ -57,7 +57,7 @@
     // Not Tone.Offline: it puts the previous context back while it renders, and the engine builds voices inside its
     // step callbacks, which would land on that other context.
     const previous = Tone.getContext();
-    const started = now();
+    let started;
     let buffer;
     try {
       const context = new Tone.OfflineContext(2, seconds, rate);
@@ -70,7 +70,13 @@
       transport.start(0);
       const engine = FM.music.sheetEngine(Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: SYNTHS_ONLY, player: NO_PLAYER, vibe, seed: 1, cost });
       engine.fadeIn(0.05);
-      buffer = await context.render(false);
+      // Tone's own render (OfflineContext.render), in its two steps, and only the second is timed: the transport's
+      // ticks are the engine's JavaScript (its step callbacks build and schedule the voices), which the page runs on
+      // its main thread, ahead of the notes; the audio rendered after is the audio thread's work, what falls behind.
+      await context.workletsAreReady();
+      await context._renderClock(false);
+      started = now();
+      buffer = await context.rawContext.startRendering();
     } finally {
       Tone.setContext(previous);
     }

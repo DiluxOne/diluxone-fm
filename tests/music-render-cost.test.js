@@ -1,8 +1,9 @@
 // What the music costs to render (#428): every genre and style's demo sheet (scene/render-cost.js demoSheet, a fixed
 // seed, 30 s) played through the radio's real graph (scene/music.js buildGraph) on the real Tone.js and a real Web
 // Audio engine (tests/helpers/web-audio.js), rendered offline at the Audio quality setting's profiles
-// (scene/music-timing.js), and timed on the process's CPU clock against the sheet's duration. On air, a graph that costs
-// more than real time is silence while the page believes it plays (the night of 2026-12-13).
+// (scene/music-timing.js): the audio's render (not the engine's scheduling, which runs on the page's main thread)
+// timed on the process's CPU clock against the sheet's duration. On air, a graph that costs more than real time is
+// silence while the page believes it plays (the night of 2026-12-13).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Tone, FM, PRESETS, label } = require("./helpers/web-audio.js");
