@@ -158,12 +158,15 @@
         setText(el.clock, FM.clock.hhmm12());
       },
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
-      // and the pill out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
+      // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
         renderStrip(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
-        if (el.live) el.live.classList.toggle("dodge", covers(el.live, sky));
+        // The pill and the weather line under it fade out and back in together (#437).
+        const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
+        if (el.live) el.live.classList.toggle("dodge", onDisc);
+        el.weatherLine.classList.toggle("dodge", onDisc);
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {

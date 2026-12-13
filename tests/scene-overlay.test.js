@@ -173,6 +173,27 @@ test("C3 (#437): with no reading there is no weather line, and it leaves when th
   }
 });
 
+test("C4 (#437): a sky disc under the pill or the line fades both, and they come back together", () => {
+  const { overlay, doc } = overlayWorld();
+  placeTop(doc);
+  const now = Date.now();
+  const { live } = doc.nodes;
+  const line = doc.nodes["weather-line"];
+  const faded = () => [live.classList.contains("dodge"), line.classList.contains("dodge")];
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  overlay.update(now, [], [{ x: 850, y: 62, w: 30, h: 30 }]); // over the line alone
+  assert.deepEqual(faded(), [true, true]);
+  overlay.update(now + 200, [], []);
+  assert.deepEqual(faded(), [false, false]);
+  overlay.update(now + 400, [], [{ x: 1100, y: 0, w: 30, h: 30 }]); // over the pill alone
+  assert.deepEqual(faded(), [true, true]);
+  overlay.update(now + 600, [], [{ x: 200, y: 300, w: 60, h: 60 }]); // the disc leaves
+  assert.deepEqual(faded(), [false, false]);
+  overlay.weather(null); // a hidden line never fades the pill
+  overlay.update(now + 800, [], [{ x: 850, y: 62, w: 30, h: 30 }]);
+  assert.deepEqual(faded(), [false, false]);
+});
+
 test("overlay: the clock shows the hour", () => {
   const { overlay, doc } = overlayWorld();
   overlay.tick();
