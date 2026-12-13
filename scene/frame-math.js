@@ -1,5 +1,5 @@
 // The frame loop's pure arithmetic (scene/main.js): the palette fade between periods of the day and the screen
-// boxes the overlay must not cover. No DOM, no clock: everything comes in as arguments.
+// boxes the overlay must not cover (Estelita and her neighbours, the sun and the moon). No DOM, no clock: everything comes in as arguments.
 (function (root) {
   const FM = (root.FM = root.FM || {});
 
@@ -38,5 +38,20 @@
     return boxes;
   }
 
-  FM.frameMath = { paletteFader, guards };
+  // The sun's and the moon's discs as screen boxes (#430): the pill and the weather line fade out while they would cover
+  // one. Radii as scene/beach.js draws them, plus `margin`. The visibility is the palette's, not the cloud veil's, so a
+  // moon behind thin cloud is still kept clear. A palette with no sun or moon has no discs.
+  const SUN_R = 34;
+  const MOON_R = 22;
+  function skyDiscs(P, margin = 6) {
+    const out = [];
+    for (const [body, r] of [[P.sun, SUN_R], [P.moon, MOON_R]]) {
+      if (!Array.isArray(body) || !(body[2] > 0.01)) continue;
+      const half = r + margin;
+      out.push({ x: body[0] - half, y: body[1] - half, w: 2 * half, h: 2 * half });
+    }
+    return out;
+  }
+
+  FM.frameMath = { paletteFader, guards, skyDiscs };
 })(typeof self !== "undefined" ? self : this);
