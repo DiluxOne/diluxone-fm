@@ -39,3 +39,32 @@ test("C1: every genre and style's demo sheet renders offline at the scene's sett
     t.diagnostic(`${heaviest[0]} with the old ${name}: ${(result.ratio * 100).toFixed(1)}% (now ${(heaviest[1] * 100).toFixed(1)}%)`);
   }
 });
+
+// The load the kiosk plays under (C2: a load average of 10 to 15 on 12 cores at home): one busy thread per core
+// the machine has, at the same priority as the render.
+function burn() {
+  const { Worker } = require("node:worker_threads");
+  const workers = Array.from({ length: require("node:os").availableParallelism() }, () => new Worker("for (;;) {}", { eval: true }));
+  return () => Promise.all(workers.map((w) => w.terminate()));
+}
+
+test("C2: the heaviest genre still renders well under real time while every core is busy", async (t) => {
+  assert.equal(typeof FM.renderCost?.measure, "function", "scene/render-cost.js measures a render");
+  // The heaviest preset on a short render, then its whole demo under load, on the wall clock (the load is ours).
+  let heaviest = null;
+  for (const preset of PRESETS) {
+    const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
+    const { ratio } = await FM.renderCost.measure(Tone, sheet, { bpm, seconds: 8 });
+    if (!heaviest || ratio > heaviest.ratio) heaviest = { preset, ratio };
+  }
+  const { sheet, bpm } = FM.renderCost.demoSheet(heaviest.preset.genre, heaviest.preset.style);
+  const stop = burn();
+  let result;
+  try {
+    result = await FM.renderCost.measure(Tone, sheet, { bpm, now: () => performance.now() });
+  } finally {
+    await stop();
+  }
+  t.diagnostic(`${label(heaviest.preset)} under load: ${(result.ratio * 100).toFixed(1)}% of real time`);
+  assert.ok(result.ratio < 0.7, `${label(heaviest.preset)} under load takes ${(result.ratio * 100).toFixed(1)}% of real time`);
+});
