@@ -152,6 +152,12 @@ test("a new quality rebuilds the music on a new audio context at its rate; the s
   assert.equal(first.rawContext.state, "closed", "the old one is closed");
   assert.equal(music.current(), sheet, "the same sheet plays on");
   assert.deepEqual(music.quality(), AUDIO_LIGHTEST);
+  // Built, nothing playing yet: the room alone is rebuilt at the new rate.
+  const quiet = FM.music.create();
+  await quiet.start();
+  assert.equal(await quiet.setQuality({ ...AUDIO_DEFAULTS, sampleRate: 48000 }), true);
+  assert.equal(Tone.getContext().rawContext.sampleRate, 48000);
+  assert.equal(quiet.current(), null, "nothing plays until a sheet comes");
   Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
 });
 

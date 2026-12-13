@@ -1065,21 +1065,22 @@
       setup();
       const { Tone, transport } = graph;
       await Promise.race([Promise.resolve(Tone.start()).catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+      if (!sheet) return true; // nothing played yet: the room alone, for the next sheet
       tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.value = tempo;
       play(sheet, 1, onStart);
       return true;
     }
 
-    // A new Audio quality (the controller's `audio`): kept, and when it changes what plays, the music is rebuilt on
-    // a new context with it, the current sheet from its first bar. Resolves whether it rebuilt.
+    // A new Audio quality (the controller's `audio`): kept, and when the room is built, the music is rebuilt on a new
+    // context with it, the current sheet (if any) from its first bar. Resolves whether it rebuilt.
     async function setQuality(raw) {
       if (!FM.musicTiming) return false;
       const next = FM.musicTiming.quality(raw);
       if (JSON.stringify(next) === JSON.stringify(quality)) return false;
       quality = next;
-      if (!graph || !engine) return false;
-      return rebuild(engine.sheet);
+      if (!graph) return false;
+      return rebuild(engine ? engine.sheet : null);
     }
 
     function play(sheet, bars, onStart) {
