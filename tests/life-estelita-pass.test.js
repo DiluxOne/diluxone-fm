@@ -148,3 +148,47 @@ test("C2: ten minutes of walkers every few seconds by Estelita asleep on the dun
     assert.ok(r.longest <= STAND_S, `seed ${seed}: a walker she held stood ${r.longest.toFixed(1)} s ${JSON.stringify(r.who)}`);
   }
 });
+
+// Every walker coming onto a quiet beach with Estelita lying at (hx, hy): the lane it starts on, and its leashed
+// dog's, in ground depth at her X, against her footprint there. Returns the closest each came to her row, less
+// the footprints (meters; below 0 the lane runs through her).
+function spawns(seed, hx, hy, n) {
+  const { FM, life, her, env } = beach(seed, hx, hy);
+  const at = FM.space.toGround(hx, hy);
+  const out = { people: 0, dogs: 0, closest: Infinity, worst: null };
+  const check = (who, y, r) => {
+    const gap = Math.abs(FM.space.toGround(hx, y).Z - at.Z) - her.r - r;
+    if (gap < out.closest) {
+      out.closest = gap;
+      out.worst = { who, y: Math.round(y) };
+    }
+  };
+  let t = 0;
+  for (let i = 0; i < n; i++) {
+    FM.life.trigger(["person", "leash", "jogger", "leash"][i % 4]);
+    life.update(STEP, (t += 1000), env, her);
+    for (const e of life.entities) {
+      if (e.kind === "person") {
+        out.people++;
+        check("person", e.lane, FM.space.FOOTPRINT.person);
+      } else if (e.kind === "dog" && e.leashed) {
+        out.dogs++;
+        check("dog", Math.min(e.owner.lane + 8, FM.life.LANE_BOTTOM), e.breed.withers * 0.7);
+      }
+    }
+    life.entities.length = 0; // the next one comes onto an empty beach
+  }
+  return out;
+}
+
+test("C3: Estelita lying in the lane band with free lanes beside her: no walker, nor its dog, starts on a lane through her", () => {
+  // Each spot leaves rows of the walkers' lane band (dry sand to LANE_BOTTOM) clear of her for a leashed pair, on
+  // the dry sand's side or the sea's: at (1150, 540) none is, and the nearest way round applies instead (C1).
+  for (const [hx, hy] of [[640, 530], [420, 545], [900, 520], [1150, 525], [300, 528]]) {
+    for (const seed of [5, 9]) {
+      const r = spawns(seed, hx, hy, 200);
+      assert.ok(r.people === 200 && r.dogs === 100, `her at ${hx},${hy}, seed ${seed}: ${r.people} people, ${r.dogs} dogs`);
+      assert.ok(r.closest >= 0, `her at ${hx},${hy}, seed ${seed}: a ${r.worst.who}'s lane at y ${r.worst.y} ran ${(-r.closest).toFixed(2)} m into her`);
+    }
+  }
+});

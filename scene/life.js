@@ -91,6 +91,7 @@
   // A person who sees someone in the way swerves to a free lane beside them, still walking: they look SWERVE_S
   // of closing ahead (time to finish the lane change at their pace), and their row moves at most ROW_MS in depth.
   const SWERVE_S = 2.5;
+  const LANE_DRAWS = 6; // a walker's lane is drawn at most this many times, to keep clear of her (#429)
   const HER_CREEP = 0.3; // the speed factor round Estelita with no free lane: slowed, never held (#429)
   const SWERVE_LATERAL_MS = 0.6; // m/s in depth, the pace giveWay counts on to clear someone's footprint
   const ROW_MS = 0.9; // m/s in depth: a row never jumps, however far the lane
@@ -227,8 +228,13 @@
       const style = forced || (r < 0.18 && !night ? "jog" : r < 0.38 ? "leash" : r < 0.5 && !night ? "mate" : r < 0.6 && env.period !== "night" ? "chair" : "walk");
       const x = dir === 1 ? -70 : W + 70;
       const ms = style === "jog" ? JOG_MS : WALK_MS;
+      // Never on a lane through where Estelita lies, when another is free: up to LANE_DRAWS draws, then the free
+      // row of the lane band nearest the last draw; with none free, the last draw stays (#429).
+      let lane = dryRow(env, laneY(t, env, 640, style === "jog"));
+      for (let i = 1; i < LANE_DRAWS && throughHer(lane, style === "leash", dogInfo); i++) lane = dryRow(env, laneY(t, env, 640, style === "jog"));
+      if (throughHer(lane, style === "leash", dogInfo)) lane = freeRow(env, lane, style === "leash", dogInfo);
       const person = {
-        kind: "person", id: nextId++, x, y: 0, lane: dryRow(env, laneY(t, env, 640, style === "jog")), dir, style,
+        kind: "person", id: nextId++, x, y: 0, lane, dir, style,
         speed: units((ms[0] + rnd() * (ms[1] - ms[0])) * (raining(weatherOf(env)) ? 1.45 : 1)), vx: 0, heading: dir === 1 ? 0 : Math.PI, drift: rnd() * 10,
         // Cold or wet: long sleeves and long pants (randomLook's night dress).
         human: FM.human.create(FM.human.randomLook(rnd, night || cold(weatherOf(env)) || raining(weatherOf(env)), raining(weatherOf(env)))),
@@ -244,6 +250,27 @@
       entities.push(person);
       report({ kind: "person", style, dir, greets: Boolean(person.greet) });
       if (style === "leash") entities.push(makeDog(t, env, { owner: person }));
+    }
+
+    // Does a walker's lane at row y (and its leashed dog's, a row nearer the camera) run within a footprint of
+    // Estelita at her X, with the room giveWay keeps round her? The dog is not drawn yet: the largest breed's.
+    function throughHer(y, leash, dogInfo) {
+      if (!dogInfo || !Number.isFinite(dogInfo.x) || !Number.isFinite(dogInfo.y)) return false;
+      const her = FM.space.toGround(dogInfo.x, dogInfo.y);
+      const r = leash ? Math.max(FM.space.FOOTPRINT.person, ...Object.values(FM.estelita.BREEDS).map((b) => b.withers * 0.7)) : FM.space.FOOTPRINT.person;
+      const need = r + (dogInfo.r || FM.space.FOOTPRINT.estelita) + 0.2;
+      const rows = leash ? [y, Math.min(y + 8, LANE_BOTTOM)] : [y];
+      return rows.some((row) => Math.abs(FM.space.toGround(dogInfo.x, row).Z - her.Z) < need);
+    }
+
+    // The row of the lane band (dry sand to LANE_BOTTOM) nearest y that runs clear of her, else y.
+    function freeRow(env, y, leash, dogInfo) {
+      const top = Math.min(dryLine(env) + 6, LANE_BOTTOM);
+      let best = y;
+      for (let row = top; row <= LANE_BOTTOM; row += 2) {
+        if (!throughHer(row, leash, dogInfo) && (best === y || Math.abs(row - y) < Math.abs(best - y))) best = row;
+      }
+      return best;
     }
 
     // A viewer's visit: they come in from the side nearer Estelita, on her row, with nothing in their hands but
