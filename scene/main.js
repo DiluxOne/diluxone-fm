@@ -54,7 +54,11 @@
       return null;
     }
   }
-  const watchdog = FM.director.watchdog({ canReload: (at) => FM.director.reloadAllowed(reloadStamp(), at) });
+  const watchdog = FM.director.watchdog({
+    canReload: (at) => FM.director.reloadAllowed(reloadStamp(), at),
+    // One rebuild every REBUILD_EVERY_MS at most, the page's own and the controller's together (#428).
+    canRebuild: (at) => lastRebuildAt === null || at - lastRebuildAt >= FM.director.REBUILD_EVERY_MS,
+  });
   let recovery = null; // the last step the watchdog took: { stage, at }, for the controller
   const reloadedAt = Number(reloadStamp());
   if (reloadStamp() !== null && Number.isFinite(reloadedAt) && Date.now() - reloadedAt < FM.director.RELOAD_EVERY_MS) recovery = { stage: "reload", at: reloadedAt };

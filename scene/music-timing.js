@@ -119,13 +119,15 @@
     let lowSince = null;
     let movedAt = null;
     let lastTime = null;
-    let lastLate = 0;
+    // The late-note count is per minute and outlives a context: after a reset the first sample only takes it as
+    // the baseline, so a count that stays where it was never reads as rising (a rebuild would trigger the next).
+    let lastLate = null;
     function reset() {
       samples = [];
       lowSince = null;
       movedAt = null;
       lastTime = null;
-      lastLate = 0;
+      lastLate = null;
     }
     return {
       reset,
@@ -143,7 +145,7 @@
         const ratio = span >= 1000 ? Math.round(Math.min(2, Math.max(0, (contextTime - first.c) / (span / 1000))) * 100) / 100 : null;
         if (ratio !== null && ratio < ratioMin) lowSince ??= now;
         else lowSince = null;
-        const rising = Number.isFinite(late) && late > lateMax && late > lastLate;
+        const rising = Number.isFinite(late) && lastLate !== null && late > lateMax && late > lastLate;
         if (Number.isFinite(late)) lastLate = late;
         const frozen = now - movedAt >= frozenMs;
         const slow = lowSince !== null && now - lowSince >= holdMs;

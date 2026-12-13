@@ -51,12 +51,37 @@
     return performance.now();
   }
 
+  // The transport's ticks of an OfflineContext, as Tone's own _renderClock runs them, but yielding to the event loop
+  // (a macrotask) whenever a slice has run `sliceMs` on the wall clock: in the kiosk's probe frame the ticks run on
+  // the live page's main thread, and a loop that never yields would freeze the frames, the timers and the music's
+  // step callbacks for the whole render (#428). Without `sliceMs` it never yields, like Tone's `_renderClock(false)`.
+  // `wait`: how it yields (a zero setTimeout). Resolves the longest slice it ran (ms).
+  async function renderClock(context, { sliceMs, clock = () => performance.now(), wait = () => new Promise((r) => setTimeout(r, 0)) } = {}) {
+    const step = 128 / context.sampleRate;
+    let longest = 0;
+    let start = clock();
+    while (context._duration - context._currentTime >= 0) {
+      context.emit("tick");
+      context._currentTime += step;
+      if (sliceMs > 0 && clock() - start >= sliceMs) {
+        longest = Math.max(longest, clock() - start);
+        await wait();
+        start = clock();
+      }
+    }
+    return Math.max(longest, clock() - start);
+  }
+
   // `quality`: the Audio quality to render at (its rate and the graph's costs); `rate` and `cost` override each.
-  async function measure(Tone, sheet, { bpm, seconds = DEMO_SECONDS, vibe = "upbeat", quality, rate = sampleRate(quality), now = cpuClock, cost } = {}) {
+  // `sliceMs`: the ticks yield to the event loop after this long (the probe on the live page; see renderClock).
+  async function measure(Tone, sheet, { bpm, seconds = DEMO_SECONDS, vibe = "upbeat", quality, rate = sampleRate(quality), now = cpuClock, cost, sliceMs, wait } = {}) {
     cost = cost || (FM.musicTiming && FM.musicTiming.graphCost ? FM.musicTiming.graphCost(quality) : undefined);
     // Not Tone.Offline: it puts the previous context back while it renders, and the engine builds voices inside its
     // step callbacks, which would land on that other context.
     const previous = Tone.getContext();
+    // In the probe, the setup's steps yield to the event loop between them too (the graph and the engine are each one
+    // synchronous build).
+    const pause = sliceMs > 0 ? wait || (() => new Promise((r) => setTimeout(r, 0))) : () => undefined;
     let started;
     let buffer;
     try {
@@ -65,16 +90,18 @@
       context.lookAhead = (FM.musicTiming && FM.musicTiming.CONTEXT_OPTIONS.lookAhead) || 0.1;
       Tone.setContext(context);
       const graph = FM.music.buildGraph(Tone, cost);
+      await pause();
       const transport = Tone.getTransport();
       transport.bpm.value = bpm || 100;
       transport.start(0);
       const engine = FM.music.sheetEngine(Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: SYNTHS_ONLY, player: NO_PLAYER, vibe, seed: 1, cost });
       engine.fadeIn(0.05);
+      await pause();
       // Tone's own render (OfflineContext.render), in its two steps, and only the second is timed: the transport's
       // ticks are the engine's JavaScript (its step callbacks build and schedule the voices), which the page runs on
       // its main thread, ahead of the notes; the audio rendered after is the audio thread's work, what falls behind.
       await context.workletsAreReady();
-      await context._renderClock(false);
+      await renderClock(context, { sliceMs, ...(wait && { wait }) });
       started = now();
       buffer = await context.rawContext.startRendering();
     } finally {
@@ -86,7 +113,7 @@
     return { ratio: renderSeconds / seconds, renderSeconds, seconds, sampleRate: buffer.sampleRate, peak };
   }
 
-  const mod = { DEMO_SECONDS, SYNTHS_ONLY, demoSheet, sampleRate, cpuClock, measure };
+  const mod = { DEMO_SECONDS, SYNTHS_ONLY, demoSheet, sampleRate, cpuClock, renderClock, measure };
   FM.renderCost = mod;
   if (typeof module === "object" && module.exports) module.exports = mod;
 })(typeof self !== "undefined" ? self : this);

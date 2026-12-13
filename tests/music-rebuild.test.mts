@@ -98,6 +98,60 @@ test("C3: the page's ladder: behind, the first step is a rebuild; silent, replay
   assert.equal(guarded.check({ at: at + director.RELOAD_SECONDS * 1000, db: -20, running: true, muted: false, behind: true }), "rebuild");
 });
 
+test("C3: the page's own rebuilds: at most one every 2 minutes, even when behind flaps", () => {
+  // scene/main.js's cap, the page's and the controller's rebuilds together.
+  let lastRebuildAt: number | null = null;
+  const canRebuild = (at: number) => lastRebuildAt === null || at - lastRebuildAt >= director.REBUILD_EVERY_MS;
+  const watchdog = director.watchdog({ canReload: () => false, canRebuild });
+  const start = 2_000_000;
+  const rebuilds: number[] = [];
+  // Ten minutes of a meter that flips every 5 s: behind, then caught up and heard.
+  for (let t = 0; t <= 10 * 60_000; t += 250) {
+    const behind = Math.floor(t / 5000) % 2 === 0;
+    const stage = watchdog.check({ at: start + t, db: -20, running: true, muted: false, behind });
+    if (stage === "rebuild") {
+      rebuilds.push(t);
+      lastRebuildAt = start + t;
+    }
+  }
+  assert.ok(rebuilds.length >= 1, "it does rebuild");
+  for (let i = 1; i < rebuilds.length; i++) assert.ok(rebuilds[i] - rebuilds[i - 1] >= director.REBUILD_EVERY_MS, `rebuilds at ${rebuilds.join(", ")} ms`);
+  assert.ok(rebuilds.length <= 6, `at most one every 2 minutes over 10 minutes: ${rebuilds.length}`);
+
+  // A behind that clears for less than CLEAR_SECONDS does not start the ladder over: the next one climbs to the reload.
+  const flapping = director.watchdog();
+  const at = 3_000_000;
+  assert.equal(flapping.check({ at, db: -20, running: true, muted: false, behind: true }), "rebuild");
+  assert.equal(flapping.check({ at: at + 1000, db: -20, running: true, muted: false, behind: false }), false);
+  assert.equal(flapping.check({ at: at + 2000, db: -20, running: true, muted: false, behind: true }), false, "no second rebuild at once");
+  assert.equal(flapping.check({ at: at + director.RELOAD_SECONDS * 1000, db: -20, running: true, muted: false, behind: true }), "reload");
+  // Caught up and heard for CLEAR_SECONDS: the ladder starts over, and the next behind is a rebuild again.
+  const healed = director.watchdog();
+  assert.equal(healed.check({ at, db: -20, running: true, muted: false, behind: true }), "rebuild");
+  for (let t = 250; t <= director.CLEAR_SECONDS * 1000 + 250; t += 250) healed.check({ at: at + t, db: -20, running: true, muted: false, behind: false });
+  assert.equal(healed.check({ at: at + director.CLEAR_SECONDS * 1000 + 500, db: -20, running: true, muted: false, behind: true }), "rebuild");
+
+  // A rebuild the cap refuses waits: the silent ladder takes it when it is allowed.
+  let allowed = false;
+  const capped = director.watchdog({ canRebuild: () => allowed });
+  const stages: string[] = [];
+  for (let t = 0; t <= 20_000; t += 250) {
+    if (t === 16_000) allowed = true;
+    const stage = capped.check({ at: at + t, db: -Infinity, running: true, muted: false, behind: false });
+    if (stage) stages.push(`${stage}@${t}`);
+  }
+  assert.deepEqual(stages, ["replay@2000", "rebuild@16000"]);
+});
+
+test("C3: after a reset the meter takes the late-note count as its baseline, so a count that stays is not rising", () => {
+  const meter = timing.behindMeter();
+  const m = { at: 1_000_000, ctx: 0 };
+  feed(meter, m, 2_000, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 5 });
+  meter.reset(); // a rebuild: a new context, the per-minute late count unchanged
+  assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 5 }).behind, false, "the same count right after the reset");
+  assert.equal(feed(meter, m, 250, 1, { late: timing.LATE_NOTES_MAX_PER_MINUTE + 8 }).behind, true, "a count that grows after it");
+});
+
 test("C3: a rebuild makes a new audio context at the scene's rate, closes the old one and plays the sheet", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] }); // the loudness steering's timer, which Node would keep alive
   const { Tone, FM } = require("./helpers/web-audio.js");

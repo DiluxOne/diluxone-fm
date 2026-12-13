@@ -11,12 +11,14 @@
   const SECONDS = 6;
   const SECONDS_MAX = 10;
   const LOAD_MAX = 10;
+  // The ticks (the engine's JavaScript) run on the live page's main thread: they yield after this long (#428).
+  const SLICE_MS = 4;
 
   async function measure(Tone, request, now) {
     if (!request || typeof request !== "object" || !request.sheet || typeof request.sheet !== "object") return { error: true };
     const seconds = Math.min(SECONDS_MAX, Math.max(1, Number(request.seconds) || SECONDS));
     try {
-      const result = await FM.renderCost.measure(Tone, request.sheet, { bpm: Number(request.bpm) || 100, quality: FM.musicTiming.quality(request.quality), seconds, now });
+      const result = await FM.renderCost.measure(Tone, request.sheet, { bpm: Number(request.bpm) || 100, quality: FM.musicTiming.quality(request.quality), seconds, now, sliceMs: SLICE_MS });
       if (!Number.isFinite(result.ratio)) return { error: true };
       return { load: Math.round(Math.min(LOAD_MAX, Math.max(0, result.ratio)) * 100) / 100 };
     } catch {
@@ -24,7 +26,7 @@
     }
   }
 
-  const mod = { SECONDS, LOAD_MAX, measure };
+  const mod = { SECONDS, LOAD_MAX, SLICE_MS, measure };
   FM.loadProbe = mod;
   if (typeof module === "object" && module.exports) module.exports = mod;
 

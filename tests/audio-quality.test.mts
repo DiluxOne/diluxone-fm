@@ -129,6 +129,49 @@ test("the probe renders what plays at a quality and answers its load; anything e
   assert.deepEqual(await probe.measure(Tone, { sheet: { sections: "broken" }, bpm, quality: AUDIO_LIGHTEST, seconds: 1 }, () => 0), { error: true });
 });
 
+test("the probe never holds the page's main thread: its ticks yield every few milliseconds, and so does its setup", async () => {
+  const { FM } = require("./helpers/web-audio.js");
+  const probe = require("../scene/load-probe.js");
+  // The tick loop on a context whose every tick costs 1 ms of a fake clock: it yields as each slice reaches sliceMs.
+  let clock = 0;
+  let ticks = 0;
+  const yields: number[] = [];
+  const context = { sampleRate: 8192, _duration: 0.5, _currentTime: 0, emit: () => { ticks++; clock += 1; } };
+  const longest = await FM.renderCost.renderClock(context, { sliceMs: 4, clock: () => clock, wait: async () => { yields.push(ticks); } });
+  assert.equal(ticks, 33, "every tick of the duration, as Tone's own clock runs them");
+  assert.ok(longest <= 4, `longest slice ${longest} ms`);
+  assert.ok(yields.length >= 8, `${yields.length} yields`);
+  for (let i = 1; i < yields.length; i++) assert.ok(yields[i] - yields[i - 1] <= 4, "never more than 4 ticks (4 ms) between yields");
+  // Without sliceMs it never yields (the CI's render cost, timed apart from the ticks).
+  const idle = { sampleRate: 8192, _duration: 0.5, _currentTime: 0, emit: () => {} };
+  let waited = 0;
+  await FM.renderCost.renderClock(idle, { wait: async () => { waited++; } });
+  assert.equal(waited, 0);
+
+  // The probe asks for slices of SLICE_MS, a few milliseconds.
+  const measure = FM.renderCost.measure;
+  let asked: any = null;
+  FM.renderCost.measure = async (_tone: unknown, _sheet: unknown, options: any) => {
+    asked = options;
+    return { ratio: 0.2 };
+  };
+  try {
+    assert.deepEqual(await probe.measure({}, { sheet: {}, bpm: 90, seconds: 2 }, () => 0), { load: 0.2 });
+  } finally {
+    FM.renderCost.measure = measure;
+  }
+  assert.ok(probe.SLICE_MS > 0 && probe.SLICE_MS <= 5, `SLICE_MS ${probe.SLICE_MS}`);
+  assert.equal(asked.sliceMs, probe.SLICE_MS);
+
+  // A real render with slices: the setup and the ticks both give the event loop its turn along the way.
+  const { Tone } = require("./helpers/web-audio.js");
+  const { sheet, bpm } = FM.renderCost.demoSheet("bossa", null);
+  let turns = 0;
+  const result = await FM.renderCost.measure(Tone, sheet, { bpm, quality: AUDIO_LIGHTEST, seconds: 6, sliceMs: 1, wait: async () => { turns++; } });
+  assert.ok(result.peak > 0, "it still renders the music");
+  assert.ok(turns >= 3, `${turns} turns`);
+});
+
 test("a new quality rebuilds the music on a new audio context at its rate; the same one changes nothing", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] }); // the loudness steering's timer, which Node would keep alive
   const { Tone, FM } = require("./helpers/web-audio.js");
