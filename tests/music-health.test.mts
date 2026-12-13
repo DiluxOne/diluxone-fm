@@ -10,7 +10,7 @@ import path from "node:path";
 import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startController } from "../controller/controller.ts";
-import { BROWSER_RESTART_EVERY_MS, QUIET_RESTART_MS, SILENT_RESTART_MS, createMusicHealth, writeRestartTrigger } from "../controller/music-health.ts";
+import { BROWSER_RESTART_EVERY_MS, ON_AIR_RECOVERED_MS, QUIET_RESTART_MS, SILENT_RESTART_MS, createMusicHealth, writeRestartTrigger, type RestartStep } from "../controller/music-health.ts";
 import { validateSceneReport } from "../controller/scene-report.ts";
 import { EVENT_TYPES } from "../controller/security.ts";
 import { useSecurityLog } from "../controller/store/events.ts";
@@ -26,12 +26,15 @@ const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", sc
 function world(connected = true) {
   let now = 1_000_000;
   const events: any[] = [];
-  let restarts = 0;
-  const health = createMusicHealth({ now: () => now, record: (e) => events.push(e), requestBrowserRestart: () => restarts++, connected: () => connected });
+  const steps: string[] = []; // each restart asked for, by step (#414)
+  // requestBrowserRestart is the name before the ladder (#414), so a test of the ladder fails on its assertion there.
+  const deps = { now: () => now, record: (e: any) => events.push(e), requestRestart: (step: RestartStep) => steps.push(step), requestBrowserRestart: () => steps.push("browser"), connected: () => connected };
+  const health = createMusicHealth(deps);
   return {
     health,
     events,
-    restarts: () => restarts,
+    steps,
+    restarts: () => steps.length,
     advance(ms: number) {
       now += ms;
     },
@@ -169,7 +172,7 @@ test("in production the controller hears the kiosk, records its recoveries and r
     },
   };
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, browserRestartFile: trigger });
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, restartFiles: { browser: trigger } });
   try {
     assert.equal(controller.mode, "production");
     const changes: any[] = [];
@@ -210,7 +213,7 @@ test("the page's ladder failing again and again still reaches the browser restar
   s.music.level = -Infinity;
   s.link.reported.length = 0;
   let restarts = 0;
-  const health = createMusicHealth({ now: () => s.time.now, record: () => {}, requestBrowserRestart: () => restarts++, connected: () => true });
+  const health = createMusicHealth({ now: () => s.time.now, record: () => {}, requestRestart: () => restarts++, connected: () => true });
   const start = s.time.now;
   let fed = 0;
   for (let t = 0; t < 120_000 && restarts === 0; t += 250) {
@@ -252,9 +255,9 @@ test("the page plays but the air is silent for 60 s: one browser restart, a high
   run(ON_AIR_STEP_MS); // 60 s
   assert.equal(w.restarts(), 1, "silent on air for 60 s while the page says it plays");
   assert.equal(w.events.length, 1);
-  assert.deepEqual(w.events[0], { type: "music_onair_restart", severity: "high", details: { db: -91, silentSeconds: 60, pageState: "playing" } });
+  assert.deepEqual(w.events[0], { type: "music_onair_restart", severity: "high", details: { step: "browser", db: -91, silentSeconds: 60, pageState: "playing" } });
   const status = w.health.status() as any;
-  assert.deepEqual(status.lastRestart, { at: w.now(), source: "on_air" });
+  assert.deepEqual(status.lastRestart, { at: w.now(), source: "on_air", step: "browser" });
   assert.deepEqual(status.onAir, { db: -91, at: w.now() });
   assert.equal(status.lastRecovery?.stage, "browser");
   run(BROWSER_RESTART_EVERY_MS - 5000);
@@ -308,7 +311,7 @@ test("in production the controller reads the air every 30 s, asks the kiosk to r
   };
   let reads = 0;
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, browserRestartFile: trigger, readOnAirLevel: async () => (reads++ === 0 ? null : -91) });
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {}, clock, restartFiles: { browser: trigger }, readOnAirLevel: async () => (reads++ === 0 ? null : -91) });
   try {
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     sockets.add(ws);
@@ -389,6 +392,93 @@ test("a restart from either path holds the other off for 15 minutes (C2)", () =>
   assert.deepEqual(w.events.map((e) => e.type), ["music_onair_restart"]);
 });
 
+// The on-air recovery ladder (#414): a browser restart that leaves the air silent is not repeated; the next one
+// restarts PulseAudio with the browser and the stream, then the whole stack, and stays there. Each one is a
+// music_onair_restart with its step. The page's own path stays the browser restart and never moves the ladder.
+function silentAir(w: ReturnType<typeof world>, ms: number, db = -91) {
+  for (let t = 0; t < ms; t += 5000) {
+    w.advance(5000);
+    w.health.report(state() as any);
+    if (t % ON_AIR_STEP_MS === 0) onAir(w.health, db);
+    w.health.check();
+  }
+}
+
+test("the air stays silent after a browser restart: the next restart is audio, then stack, each recorded with its step (C2)", () => {
+  const w = world();
+  w.health.report(state() as any);
+  silentAir(w, 65_000);
+  assert.deepEqual(w.steps, ["browser"], "the first step is the browser restart");
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio"], "still silent at the next allowed check: PulseAudio, the browser and the stream");
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio", "stack"], "then the whole stack");
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio", "stack", "stack"], "the top step repeats, the only one that does");
+  assert.deepEqual(w.events.map((e) => e.type), ["music_onair_restart", "music_onair_restart", "music_onair_restart", "music_onair_restart"]);
+  assert.deepEqual(w.events.map((e) => e.details.step), w.steps, "each event records its step");
+  assert.deepEqual(w.events[1].details, { step: "audio", db: -91, silentSeconds: w.events[1].details.silentSeconds, pageState: "playing" });
+  for (let i = 1; i < w.steps.length - 1; i++) assert.notEqual(w.steps[i], w.steps[i - 1], "never the same step twice below the top");
+  const status = w.health.status() as any;
+  assert.equal(status.lastRestart.step, "stack", "Inicio shows the last step");
+  assert.equal(status.lastRestart.source, "on_air");
+  // The sound coming back for a moment (1.5 minutes, as on 2026-12-11) does not start the ladder over.
+  const brief = world();
+  brief.health.report(state() as any);
+  silentAir(brief, 65_000);
+  silentAir(brief, 90_000, -15);
+  silentAir(brief, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(brief.steps, ["browser", "audio"]);
+});
+
+test("the page's own path stays the browser restart and never moves the ladder (C2)", () => {
+  const w = world();
+  w.health.report(state({ playing: false, db: null }) as any);
+  for (let t = 0; t < 2 * BROWSER_RESTART_EVERY_MS; t += 5000) {
+    w.advance(5000);
+    w.health.report(state({ playing: false, db: null }) as any);
+    w.health.check();
+  }
+  assert.deepEqual(w.steps, ["browser", "browser"]);
+  assert.deepEqual(w.events.map((e) => e.type), ["music_browser_restart", "music_browser_restart"]);
+  assert.equal((w.health.status() as any).lastRestart.step, "browser");
+  // Then the page plays and the air is silent: the ladder starts at its first step.
+  w.health.report(state() as any);
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "browser", "browser"]);
+  assert.equal(w.events[2].type, "music_onair_restart");
+});
+
+test("the sound comes back and holds 15 minutes: the ladder starts over at the browser restart (C3)", () => {
+  assert.equal(ON_AIR_RECOVERED_MS, 15 * 60_000);
+  const w = world();
+  w.health.report(state() as any);
+  silentAir(w, 65_000);
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio"]);
+  // The air is audible again, without a break, for 15 minutes (a failed read in between is no measurement, not a break).
+  for (let t = 0; t < ON_AIR_RECOVERED_MS; t += ON_AIR_STEP_MS) {
+    w.advance(ON_AIR_STEP_MS);
+    w.health.report(state() as any);
+    onAir(w.health, t === ON_AIR_STEP_MS * 3 ? null : -15);
+    w.health.check();
+  }
+  w.advance(ON_AIR_STEP_MS);
+  w.health.report(state() as any);
+  onAir(w.health, -15);
+  w.health.check();
+  // Then it goes silent again: the first step, not the next one.
+  silentAir(w, 65_000);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser"], "the steps start over from the first");
+  assert.equal(w.events[2].details.step, "browser");
+  // Audible for less than 15 minutes, then silent: the ladder goes on from where it was.
+  silentAir(w, BROWSER_RESTART_EVERY_MS);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser", "audio"]);
+  silentAir(w, ON_AIR_RECOVERED_MS - 60_000, -15);
+  silentAir(w, 65_000);
+  assert.deepEqual(w.steps, ["browser", "audio", "browser", "audio", "stack"]);
+});
+
 test("C4: the late notes the kiosk reports are validated, shown in the health and logged once a minute, a count only", () => {
   const late = state({ late: 4 });
   assert.deepEqual(validateSceneReport(late), late);
@@ -396,7 +486,7 @@ test("C4: the late notes the kiosk reports are validated, shown in the health an
   for (const bad of [-1, 1.5, "4", null, NaN, Infinity, 10_001, true]) assert.equal(validateSceneReport(state({ late: bad })), null, String(bad));
   let now = 1_000_000;
   const lines: string[] = [];
-  const health = createMusicHealth({ now: () => now, record: () => {}, requestBrowserRestart: () => {}, connected: () => true, log: (line) => lines.push(line) });
+  const health = createMusicHealth({ now: () => now, record: () => {}, requestRestart: () => {}, connected: () => true, log: (line) => lines.push(line) });
   health.report(validateSceneReport(state({ scene: { id: "m1", embed: "monitor" }, late: 9 })) as any);
   assert.equal(health.status().lateNotes, null, "only the kiosk counts");
   health.report(validateSceneReport(late) as any);
