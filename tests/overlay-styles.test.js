@@ -88,13 +88,32 @@ test("C1 (#435): the top left shows only the logo, at the pill's distance from t
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
   assert.match(html, /<div class="ai-note">Radio con IA<\/div>/, "\"Radio con IA\" with a capital R");
   assert.doesNotMatch(html, /radio con IA/, "no lowercase \"radio con IA\" on screen");
-  assert.doesNotMatch(html, /weather-line/, "no fixed weather line");
   assert.doesNotMatch(html, /class="credit"/, "no credit line at the top left");
   assert.deepEqual(declarations(".credit"), {}, "no .credit rule left");
 
   const aiNoteTop = px(".ai-note", "top");
   assert.equal(aiNoteTop, px(".logo", "top") + 62, "\"Radio con IA\" 62px under the logo's top");
   assert.ok(px(".mute", "top") >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, "the mute button overlaps \"Radio con IA\"");
+});
+
+// #437: the weather is back at the top right, as one fixed line right under the pill, smaller and fainter than it.
+test("C1 (#437): the weather line sits right under the pill, smaller and fainter, hidden until a reading", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  const top = /<div class="top">([\s\S]*?)\n {6}<\/div>/.exec(html);
+  assert.ok(top, "the .top column");
+  const children = [...top[1].matchAll(/^ {8}<div ([^>]*)>/gm)].map((m) => m[1]);
+  assert.equal(children.length, 2, "the pill and the weather line, nothing else");
+  assert.match(children[0], /id="live"/, "the pill first");
+  assert.match(children[1], /^id="weather-line" class="weather-line" hidden$/, "the weather line right after the pill, hidden by default");
+  assert.equal(declarations(".top")["align-items"], "flex-end", "the column right-aligns the line with the pill");
+
+  const line = declarations(".weather-line");
+  assert.ok(px(".weather-line", "font-size") < px(".live", "font-size"), "the line's text is not smaller than the pill's");
+  assert.ok(Number(line.opacity) < 1, `.weather-line opacity is ${line.opacity}`);
+  assert.ok(Number(line.opacity) >= 0.6, "the line still reads at 720p");
+  assert.equal(line.display, undefined, "a display would beat the hidden attribute");
+  assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line fades with the pill");
+  assert.equal(declarations(".live.dodge").opacity, "0");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the

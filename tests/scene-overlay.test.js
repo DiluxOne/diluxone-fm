@@ -5,12 +5,12 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
-const IDS = ["clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
+const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
 
 function overlayWorld() {
   const timers = [];
   const frames = [];
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: (fn) => frames.push(fn),
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
   });
@@ -128,26 +128,14 @@ test("overlay: strip and greetings dodge a guarded box they would cover", () => 
   assert.ok(doc.nodes.greetings.classList.contains("dodge"));
 });
 
-// #435: the weather reading feeds the bottom strip's weather message, with its attribution.
-test("C2 (#435): overlay.weather feeds the strip's weather message", () => {
+// #437: the weather is one fixed line under the pill, with its attribution, painted with textContent.
+test("C1 (#437): overlay.weather writes the reading and its attribution into the line under the pill", () => {
   const { overlay, doc } = overlayWorld();
-  const start = Date.now();
-  overlay.messages([{ id: "weather", kind: "weather", enabled: true, texts: [], everySec: 10, showSec: 8 }]);
   overlay.weather({ temperature: 20, description: "parcialmente nublado" });
-  let shown = null;
-  for (let s = 0; s < 120 && !shown; s++) {
-    overlay.update(start + s * 1000, []);
-    if (doc.nodes.strip.classList.contains("on")) shown = doc.nodes["strip-text"].textContent;
-  }
-  assert.equal(shown, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
-  assert.ok(doc.nodes.strip.classList.contains("tip"));
-});
-
-test("C2 (#435): the scene accepts the weather item only with no stored text", () => {
-  const messages = require("../scene/messages.js");
-  const weather = { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 };
-  assert.deepEqual(plain(messages.validate({ type: "messages", items: [weather] }).items), [weather]);
-  assert.equal(messages.validate({ type: "messages", items: [{ ...weather, texts: ["20 °C"] }] }), null);
+  const line = doc.nodes["weather-line"];
+  assert.equal(line.textContent, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  assert.equal(line.hidden, false);
+  assert.equal(line.children.length, 0, "text only, never markup");
 });
 
 test("overlay: the clock shows the hour", () => {

@@ -10,7 +10,7 @@
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      overlay: $("overlay"), live: $("live"), clock: $("clock"),
+      overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
       greetings: $("greetings"), vote: $("vote"),
     };
@@ -24,6 +24,7 @@
     let music = null;
     let blockEndsAt = null; // when the block's music changes (controller/block.ts)
     let shownKind = null;
+    el.weatherLine.hidden = true; // until the first reading
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -140,9 +141,11 @@
       vote(m) {
         if (vote) vote.render(m);
       },
-      // The weather is one of the strip's rotating messages (#435), with the current reading.
+      // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
       weather(w) {
-        strip.weather(FM.stripMessages.weatherText(w), Date.now());
+        const text = FM.weatherModel.lineText(w);
+        setText(el.weatherLine, text || "");
+        el.weatherLine.hidden = !text;
       },
       nap(on) {
         strip.nap(on, Date.now());
