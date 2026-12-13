@@ -1,5 +1,5 @@
-// The overlay's text must read on a phone watching the 720p stream (#320, #373): the scene at 1280×720, with the weather
-// line and the live vote showing at the same time, read through getComputedStyle and getBoundingClientRect.
+// The overlay's text must read on a phone watching the 720p stream (#320, #373): the scene at 1280×720, with the live
+// vote showing, read through getComputedStyle and getBoundingClientRect.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 
@@ -8,13 +8,12 @@ let scene: Page;
 
 test.describe.configure({ mode: "serial" });
 
-// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill and the weather line made
-// smaller by #430 so they leave the sky to the moon and the sun.
+// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill made smaller by #430 so it
+// leaves the sky to the moon and the sun. The weather has no line of its own since #435: it is a strip message.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
   ".live": 22,
-  "#weather-line": 18,
   ".vote-head": 20,
   ".vote-label": 24,
   ".vote-count": 24,
@@ -26,7 +25,7 @@ test.beforeAll(async ({ browser }) => {
   scene = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await scene.goto(stack.sceneUrl);
   await expect(scene.locator("#stage")).toHaveAttribute("data-connected", "true");
-  // The weather and a vote, through the scene's own modules, as the scene receives them.
+  // A vote, through the scene's own modules, as the scene receives them.
   await scene.evaluate(() => {
     const FM = (window as any).FM;
     const now = Date.now();
@@ -52,9 +51,7 @@ test.beforeAll(async ({ browser }) => {
     });
     if (!vote) throw new Error("the vote message did not validate");
     FM.vote.create(document, document.getElementById("vote")).render(vote);
-    FM.overlay.create(document).weather({ temperature: 11, description: "nublado" });
   });
-  await expect(scene.locator("#weather-line")).toBeVisible();
   await expect(scene.locator(".vote-label").first()).toBeVisible();
 });
 
@@ -65,7 +62,7 @@ test.afterAll(async () => {
 
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
-  // For the maintainer's review: the overlay with the weather and the vote showing.
+  // For the maintainer's review: the overlay with the vote showing.
   await testInfo.attach("overlay-1280x720.png", { body: await scene.screenshot(), contentType: "image/png" });
 });
 
@@ -90,7 +87,8 @@ async function expectFloors() {
 
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
-  // #430: the pill against the frame's top edge, the weather line under "radio con IA" at the top left.
+  // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Radio con IA" under
+  // it, and no weather line at the top left.
   const at = await scene.evaluate(() => {
     const stage = document.getElementById("stage")!.getBoundingClientRect();
     const scale = stage.width / 1280;
@@ -98,17 +96,19 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
       const b = document.querySelector(s)!.getBoundingClientRect();
       return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale };
     };
-    return { live: r(".live"), aiNote: r(".ai-note"), weather: r("#weather-line") };
+    const top = document.querySelector(".top")!.getBoundingClientRect();
+    return { live: r(".live"), logo: r(".logo"), aiNote: r(".ai-note"), pillTop: (top.top - stage.top) / scale, weatherLine: document.getElementById("weather-line") !== null };
   });
   expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
-  expect(at.weather.y, "the weather line under \"radio con IA\"").toBeGreaterThanOrEqual(at.aiNote.bottom);
-  expect(Math.abs(at.weather.x - at.aiNote.x), "the weather line aligned with \"radio con IA\"").toBeLessThanOrEqual(2);
+  expect(Math.abs(at.logo.y - at.pillTop), "the logo at the pill's distance from the top").toBeLessThanOrEqual(1);
+  expect(at.aiNote.y, "\"Radio con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
+  expect(at.weatherLine, "no fixed weather line").toBe(false);
 });
 
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
-test("with the bigger text, the weather, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)", async () => {
+test("with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)", async () => {
   // Given the bigger text.
   await expectFloors();
   const boxes = await scene.evaluate((longStrip) => {
@@ -130,7 +130,6 @@ test("with the bigger text, the weather, the vote and a two-line strip showing, 
       ["logo", ".logo", "left"],
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
-      ["weather", "#weather-line", "left"],
       ["vote", "#vote", "left"],
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],
@@ -150,7 +149,7 @@ test("with the bigger text, the weather, the vote and a two-line strip showing, 
   }, LONG_STRIP);
   expect(boxes.stripLines, "the strip shows its longest text in two lines").toBe(2);
   const names = boxes.out.map((b) => b.name);
-  for (const required of ["logo", "ai-note", "live", "weather", "vote", "mute", "strip"]) expect(names).toContain(required);
+  for (const required of ["logo", "ai-note", "live", "vote", "mute", "strip"]) expect(names).toContain(required);
 
   for (const b of boxes.out) {
     if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
@@ -168,18 +167,13 @@ test("with the bigger text, the weather, the vote and a two-line strip showing, 
   }
 });
 
-test("'radio con IA' and the Open-Meteo attribution show at 0.85 opacity or more (C3)", async () => {
-  const opacity = await scene.evaluate(() => ({
-    aiNote: parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity),
-    credit: parseFloat(getComputedStyle(document.getElementById("weather-line")!).opacity),
-  }));
-  expect(opacity.aiNote, '"radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
-  expect(opacity.credit, "Open-Meteo attribution opacity").toBeGreaterThanOrEqual(0.85);
-  await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
-  await expect(scene.locator(".ai-note")).toHaveText("radio con IA");
+test("'Radio con IA' shows at 0.85 opacity or more (C3)", async () => {
+  const opacity = await scene.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".ai-note")!).opacity));
+  expect(opacity, '"Radio con IA" opacity').toBeGreaterThanOrEqual(0.85);
+  await expect(scene.locator(".ai-note")).toHaveText("Radio con IA");
 });
 
-// #430: the pill and the weather line covered the moon. Every position the sun and the moon can take (every palette
+// #430: the pill covered the moon. Every position the sun and the moon can take (every palette
 // pair mixed at k = 0..1 in 0.05 steps): each persistent element either stays clear of every disc or dodges it.
 test("no persistent overlay element covers the sun or the moon without fading out (C2)", async () => {
   const problems = await scene.evaluate(() => {
@@ -192,12 +186,10 @@ test("no persistent overlay element covers the sun or the moon without fading ou
     };
     const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     const overlay = FM.overlay.create(document);
-    overlay.weather({ temperature: -10, description: "parcialmente nublado" }); // the longest weather line
     const elements: Array<[string, string, boolean]> = [
       ["logo", ".logo", false],
       ["ai-note", ".ai-note", false],
       ["live", ".live", true],
-      ["weather", "#weather-line", true],
     ];
     const out: string[] = [];
     const names = Object.keys(FM.beach.PALETTES);

@@ -5,7 +5,7 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
-const IDS = ["clock", "weather", "weather-line", "strip", "strip-text", "strip-extra", "greetings", "panel"];
+const IDS = ["clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
 
 function overlayWorld() {
   const timers = [];
@@ -128,11 +128,8 @@ test("overlay: strip and greetings dodge a guarded box they would cover", () => 
   assert.ok(doc.nodes.greetings.classList.contains("dodge"));
 });
 
-test("overlay: the weather line shows with the temperature, and the clock shows the hour", () => {
+test("overlay: the clock shows the hour", () => {
   const { overlay, doc } = overlayWorld();
-  overlay.weather({ temperature: 11, description: "nublado" });
-  assert.equal(doc.nodes.weather.textContent, "11 °C · nublado");
-  assert.equal(doc.nodes["weather-line"].hidden, false);
   overlay.tick();
   assert.match(doc.nodes.clock.textContent, /\d/);
 });
@@ -240,8 +237,8 @@ test("panel: close() removes the controls and hides it for good", () => {
   panel.sync(); // a no-op now
 });
 
-// #430: the pill and the weather line fade out while they would cover the sun's or the moon's disc.
-test("overlay: the pill and the weather line dodge a sky disc they would cover, and come back when it moves", () => {
+// #430: the pill fades out while it would cover the sun's or the moon's disc.
+test("overlay: the pill dodges a sky disc it would cover, and comes back when it moves", () => {
   const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
@@ -250,26 +247,17 @@ test("overlay: the pill and the weather line dodge a sky disc they would cover, 
   const overlay = ctx.FM.overlay.create(doc);
   const top = { offsetLeft: 852, offsetTop: 14, offsetWidth: 380, offsetHeight: 40, offsetParent: doc.nodes.overlay };
   Object.assign(doc.nodes.live, { offsetLeft: 0, offsetTop: 0, offsetWidth: 380, offsetHeight: 40, offsetParent: top });
-  Object.assign(doc.nodes["weather-line"], { offsetLeft: 48, offsetTop: 144, offsetWidth: 400, offsetHeight: 22, offsetParent: doc.nodes.overlay });
-  overlay.weather({ temperature: 11, description: "nublado" });
   const now = Date.now();
   const live = doc.nodes.live.classList;
-  const weather = doc.nodes["weather-line"].classList;
 
   overlay.update(now, [], [{ x: 962, y: 90, w: 56, h: 56 }]); // the moon at night, under the pill
-  assert.ok(!live.contains("dodge") && !weather.contains("dodge"));
+  assert.ok(!live.contains("dodge"));
   overlay.update(now + 1, [], [{ x: 1000, y: 20, w: 56, h: 56 }]); // inside the pill, measured from its parent .top
   assert.ok(live.contains("dodge"));
-  assert.ok(!weather.contains("dodge"));
   overlay.update(now + 2, [], [{ x: 400, y: 130, w: 80, h: 80 }]);
   assert.ok(!live.contains("dodge"));
-  assert.ok(weather.contains("dodge"));
   overlay.update(now + 3, []); // no sky given: nothing dodges
-  assert.ok(!live.contains("dodge") && !weather.contains("dodge"));
-  // A hidden weather line never dodges.
-  doc.nodes["weather-line"].hidden = true;
-  overlay.update(now + 4, [], [{ x: 400, y: 130, w: 80, h: 80 }]);
-  assert.ok(!weather.contains("dodge"));
+  assert.ok(!live.contains("dodge"));
 });
 
 test("overlay: a page without the pill still updates", () => {

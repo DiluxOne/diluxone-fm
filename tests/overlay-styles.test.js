@@ -34,7 +34,6 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
     [".logo", 50],
     [".ai-note", 24],
     [".live", 20],
-    [".credit", 18],
     [".vote-head", 20],
     [".vote-label", 24, ".vote"],
     [".vote-count", 24, ".vote"],
@@ -45,8 +44,8 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
   }
 });
 
-test("C3: \"radio con IA\" and the Open-Meteo attribution are at least 0.85 opaque", () => {
-  for (const selector of [".ai-note", ".credit"]) {
+test("C3: \"Radio con IA\" is at least 0.85 opaque", () => {
+  for (const selector of [".ai-note"]) {
     const opacity = Number(declarations(selector).opacity);
     assert.ok(opacity >= 0.85, `${selector} opacity is ${opacity}`);
   }
@@ -56,14 +55,11 @@ test("C3: \"radio con IA\" and the Open-Meteo attribution are at least 0.85 opaq
 const LINE_BOX = 1.2;
 
 // A proxy over the stylesheet's values only: the real overlap and middle checks are e2e/overlay.spec.ts.
-test("C2: \"radio con IA\" sits under the bigger logo and the mute button under it", () => {
-  const safe = px(":root", "--safe");
-  const top = /calc\(var\(--safe\) \+ (\d+)px\)/.exec(declarations(".ai-note").top);
-  assert.ok(top, ".ai-note top is not under the logo");
-  const aiNoteTop = safe + Number(top[1]);
-  assert.ok(aiNoteTop >= safe + px(".logo", "font-size") * LINE_BOX, ".ai-note overlaps the logo");
+test("C2: \"Radio con IA\" sits under the bigger logo and the mute button under it", () => {
+  const aiNoteTop = px(".ai-note", "top");
+  assert.ok(aiNoteTop >= px(".logo", "top") + px(".logo", "font-size") * LINE_BOX, ".ai-note overlaps the logo");
   const aiNoteBottom = aiNoteTop + px(".ai-note", "font-size") * LINE_BOX;
-  assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"radio con IA\"");
+  assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"Radio con IA\"");
 });
 
 // #373: at 24px the strip may take two lines (the AI disclosure does); the vote box sits above it, left of the middle.
@@ -76,32 +72,29 @@ test("C2: the vote clears a two-line strip and stays left of the screen's middle
   assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
 });
 
-// #430: the pill and the weather line covered the moon. The pill is smaller and against the top edge; the weather line
-// with its attribution moved under "radio con IA" at the top left.
-test("C1 (#430): the pill is about 22px against the top edge, and the weather line sits under \"radio con IA\"", () => {
+// #430: the pill covered the moon, so it is smaller and against the top edge. #435: the top left keeps only the logo,
+// at the pill's distance from the top, and "Radio con IA"; the weather left it for the bottom strip.
+test("C1 (#430): the pill is about 22px against the top edge", () => {
   const live = px(".live", "font-size");
   assert.ok(live >= 20 && live <= 24, `.live font-size is ${live}px, not about 22px`);
   assert.ok(px(".top", "top") <= 20, `.top is ${px(".top", "top")}px from the frame's top`);
   assert.equal(declarations(".top").right, "var(--safe)");
+});
+
+test("C1 (#435): the top left shows only the logo, at the pill's distance from the top, and \"Radio con IA\"", () => {
+  assert.equal(px(".logo", "top"), px(".top", "top"), "the logo is not at the pill's distance from the top");
+  assert.equal(px(".top", "top"), 14);
 
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
-  const line = /<div class="ai-note">radio con IA<\/div>\s*<div id="weather-line" class="credit" hidden><span id="weather"><\/span> · Clima: Open-Meteo\.com<\/div>/;
-  assert.match(html, line, "the weather line, with its attribution, comes right after \"radio con IA\"");
-  const top = /<div class="top">([\s\S]*?)<\/div>\s*<\/div>/.exec(html);
-  assert.ok(top, "the pill's .top block");
-  assert.doesNotMatch(top[1], /weather-line/, "the weather line is no longer in .top");
+  assert.match(html, /<div class="ai-note">Radio con IA<\/div>/, "\"Radio con IA\" with a capital R");
+  assert.doesNotMatch(html, /radio con IA/, "no lowercase \"radio con IA\" on screen");
+  assert.doesNotMatch(html, /weather-line/, "no fixed weather line");
+  assert.doesNotMatch(html, /class="credit"/, "no credit line at the top left");
+  assert.deepEqual(declarations(".credit"), {}, "no .credit rule left");
 
-  const safe = px(":root", "--safe");
-  const credit = declarations(".credit");
-  assert.equal(credit.position, "absolute");
-  assert.equal(credit.left, "var(--safe)");
-  const m = /calc\(var\(--safe\) \+ (\d+)px\)/.exec(credit.top);
-  assert.ok(m, ".credit top is not under \"radio con IA\"");
-  const creditTop = safe + Number(m[1]);
-  const aiNoteTop = safe + Number(/calc\(var\(--safe\) \+ (\d+)px\)/.exec(declarations(".ai-note").top)[1]);
-  assert.ok(creditTop >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, ".credit overlaps \"radio con IA\"");
-  const creditBottom = creditTop + px(".credit", "font-size") * LINE_BOX;
-  assert.ok(px(".mute", "top") >= creditBottom, "the mute button overlaps the weather line");
+  const aiNoteTop = px(".ai-note", "top");
+  assert.equal(aiNoteTop, px(".logo", "top") + 62, "\"Radio con IA\" 62px under the logo's top");
+  assert.ok(px(".mute", "top") >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, "the mute button overlaps \"Radio con IA\"");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the
@@ -118,13 +111,13 @@ test("C1 (#369): nothing on air draws a pointer", () => {
   }
 });
 
-// #421: the radio is DiloFM on air. The logo is "Dilo" with the "FM" badge, "radio con IA" stays under it, and the old
+// #421: the radio is DiloFM on air. The logo is "Dilo" with the "FM" badge, "Radio con IA" stays under it, and the old
 // name is nowhere in the scene's served HTML.
-test("C1 (#421): the on-air logo reads DiloFM with \"radio con IA\" under it, and no DiluxOne", () => {
+test("C1 (#421): the on-air logo reads DiloFM with \"Radio con IA\" under it, and no DiluxOne", () => {
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
   assert.match(html, /<title>DiloFM<\/title>/);
-  const logo = /<div class="logo">([^<]*)<span>([^<]*)<\/span><\/div>\s*<div class="ai-note">radio con IA<\/div>/.exec(html);
-  assert.ok(logo, "the logo with its FM badge, then \"radio con IA\"");
+  const logo = /<div class="logo">([^<]*)<span>([^<]*)<\/span><\/div>\s*<div class="ai-note">Radio con IA<\/div>/.exec(html);
+  assert.ok(logo, "the logo with its FM badge, then \"Radio con IA\"");
   assert.equal(logo[2], "FM");
   assert.equal(`${logo[1]}${logo[2]}`.replace(/\s+/g, ""), "DiloFM");
   assert.doesNotMatch(html, /diluxone/i);

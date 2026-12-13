@@ -8,7 +8,7 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 const messages = require("../scene/messages.js");
 
-const IDS = ["clock", "weather", "weather-line", "strip", "strip-text", "strip-extra", "greetings", "vote"];
+const IDS = ["clock", "strip", "strip-text", "strip-extra", "greetings", "vote"];
 const now = Date.now();
 const VOTE = {
   type: "vote",
