@@ -159,6 +159,20 @@ test("C2 (#437): with a reading the weather line stays on for 10 minutes, never 
   }
 });
 
+test("C3 (#437): with no reading there is no weather line, and it leaves when the reading goes", () => {
+  const { overlay, doc } = overlayWorld();
+  const line = doc.nodes["weather-line"];
+  assert.equal(line.hidden, true, "hidden before the first reading");
+  assert.equal(line.textContent, "");
+  for (const gone of [null, undefined, { description: "nublado" }, { temperature: Number.NaN, description: "nublado" }, { temperature: 20 }]) {
+    overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+    assert.equal(line.hidden, false);
+    overlay.weather(gone);
+    assert.equal(line.hidden, true, `shown for ${JSON.stringify(gone)}`);
+    assert.equal(line.textContent, "", `text left for ${JSON.stringify(gone)}`);
+  }
+});
+
 test("overlay: the clock shows the hour", () => {
   const { overlay, doc } = overlayWorld();
   overlay.tick();
