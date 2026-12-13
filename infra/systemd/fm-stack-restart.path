@@ -1,0 +1,11 @@
+# The on-air watchdog's last step (controller/music-health.ts, #414): when the audio restart left the air silent
+# too, the controller (as diluxone) writes /var/lib/diluxone/stack-restart, and this starts fm-stack-restart.service.
+[Unit]
+Description=DiluxOne FM: watch for the music watchdog's stack restart request
+
+[Path]
+PathModified=/var/lib/diluxone/stack-restart
+Unit=fm-stack-restart.service
+
+[Install]
+WantedBy=multi-user.target

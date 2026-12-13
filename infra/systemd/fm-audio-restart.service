@@ -1,0 +1,12 @@
+# Restarts PulseAudio, then the browser and the stream, which both lose their connection to it, when the on-air
+# watchdog asks (fm-audio-restart.path, #414). It runs one fixed command and never reads the trigger file, so
+# diluxone gains no other power and still has no sudo. At most 2 starts every 15 minutes.
+[Unit]
+Description=DiluxOne FM: restart PulseAudio, the browser and the stream for the music watchdog
+StartLimitIntervalSec=900
+StartLimitBurst=2
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart fm-audio.service fm-browser.service fm-stream.service
+NoNewPrivileges=yes
