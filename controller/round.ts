@@ -1,5 +1,6 @@
 // A round (docs/SPEC.md 4.4 and 6): gather the chat, split the greetings, filter, ask the brain,
 // validate, apply to the scene and reply once.
+import type { AudioQuality } from "./audio-quality.ts";
 import type { ScreenMessage } from "./screen-messages.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
@@ -88,7 +89,8 @@ export type SceneMessage =
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" }
-  | { type: "music_rebuild" }; // to the kiosk alone (controller/music-health.ts, #428)
+  | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
+  | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
 
 export type RoundReport = {
   at: number;

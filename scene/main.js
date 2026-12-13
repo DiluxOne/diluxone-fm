@@ -236,6 +236,8 @@
       overlay.block(m.endsAt);
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
+    } else if (m.type === "audio") {
+      onAudioQuality(m.quality);
     } else if (m.type === "next_pass") {
       mirror({ nextPass: String(m.seconds) });
     } else if (m.type === "dev") {
@@ -409,6 +411,68 @@
     reportMusic();
   }
 
+  // The Audio quality setting (#428, the controller's `audio`, at hello and on each change): the music is rebuilt on
+  // a new audio context with it when it changes what plays, and the render load is measured again for it.
+  function onAudioQuality(quality) {
+    if (typeof music.setQuality !== "function") return;
+    const before = JSON.stringify(music.quality());
+    Promise.resolve(music.setQuality(quality)).catch(() => {});
+    if (JSON.stringify(music.quality()) === before) return;
+    lastRebuildAt = Date.now();
+    renderLoad = null;
+    scheduleProbe(PROBE_AFTER_CHANGE_MS);
+    reportMusic();
+  }
+
+  // The render load (#428): the share of real time the music's graph takes to render at this page's Audio quality,
+  // on this machine (scene/load-probe.js, a short offline render of what plays in a hidden frame of its own, so the
+  // live music never changes context for it). The kiosk alone measures it: PROBE_FIRST_MS after it loads,
+  // PROBE_AFTER_CHANGE_MS after a new quality and every PROBE_EVERY_MS; music_state carries it as `load`, and
+  // Administración shows it next to the setting.
+  const PROBE_FIRST_MS = 30_000;
+  const PROBE_AFTER_CHANGE_MS = 15_000;
+  const PROBE_EVERY_MS = 10 * 60_000;
+  const PROBE_TIMEOUT_MS = 30_000;
+  let renderLoad = null;
+  let probing = false;
+  let probeTimer = null;
+  function scheduleProbe(ms) {
+    clearTimeout(probeTimer);
+    probeTimer = setTimeout(probeLoad, ms);
+  }
+  function probeLoad() {
+    scheduleProbe(PROBE_EVERY_MS);
+    if (probing || FM.activity.source.embed !== "standalone" || typeof music.quality !== "function" || typeof music.current !== "function") return;
+    const sheet = music.current();
+    if (!sheet) return;
+    probing = true;
+    const quality = music.quality();
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    frame.title = "Medición de la carga del audio";
+    frame.setAttribute("aria-hidden", "true");
+    let timeout = null;
+    const finish = (load) => {
+      if (!probing) return;
+      probing = false;
+      clearTimeout(timeout);
+      removeEventListener("message", onAnswer);
+      frame.remove();
+      // A load measured for a quality that is no longer the page's says nothing.
+      if (Number.isFinite(load) && JSON.stringify(quality) === JSON.stringify(music.quality())) renderLoad = load;
+    };
+    const onAnswer = (e) => {
+      if (e.source !== frame.contentWindow || e.origin !== location.origin || !e.data) return;
+      if (e.data.type === "load_probe_ready") e.source.postMessage({ type: "load_probe", sheet, bpm: state.bpm, quality, seconds: 6 }, location.origin);
+      else if (e.data.type === "load_probe_result") finish(e.data.load);
+    };
+    addEventListener("message", onAnswer);
+    timeout = setTimeout(() => finish(), PROBE_TIMEOUT_MS);
+    frame.src = "load-probe.html";
+    document.body.append(frame);
+  }
+  scheduleProbe(PROBE_FIRST_MS);
+
   // The last step: a fresh page is in effect a fresh browser, and the stream never stops for it. The stamp goes
   // first, so the new page knows; the report has a moment to leave before the page goes.
   function reloadPage() {
@@ -441,6 +505,7 @@
       late: music.lateNotes(), // late notes in the last minute (scene/music-timing.js)
       behind: lag.behind, // the context does not keep up (#428)
       ...(lag.ratio !== null && { clockRatio: lag.ratio }),
+      ...(renderLoad !== null && { load: renderLoad }), // the render load at this page's Audio quality
       ...(recovery && { recovery }),
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),

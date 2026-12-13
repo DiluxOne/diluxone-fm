@@ -217,6 +217,57 @@
             </div>
             <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
           </div>
+          <div class="card" id="admin-audio-card">
+            <h2>Calidad de audio</h2>
+            <p class="muted">Cuánto le cuesta la música al navegador que transmite. Si la máquina está cargada y el audio no llega a tiempo, sale silencio al aire: bajar la calidad le da aire. Se aplica en vivo: la escena rehace su audio con lo nuevo. Los valores de fábrica son el sonido de siempre.</p>
+            <p id="admin-audio-load" class="muted" role="status"></p>
+            <div class="field">
+              <label for="admin-audio-sampleRate">Frecuencia de muestreo</label>
+              <select id="admin-audio-sampleRate" class="select" data-audio="sampleRate" data-number>
+                <option value="48000">48 kHz</option>
+                <option value="44100">44,1 kHz (de fábrica)</option>
+                <option value="32000">32 kHz</option>
+                <option value="24000">24 kHz (la más liviana; el filtro de 10 kHz sigue entrando)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-reverb">Reverberación</label>
+              <select id="admin-audio-reverb" class="select" data-audio="reverb">
+                <option value="room">Sala completa, 2,4 s (de fábrica)</option>
+                <option value="short">Sala corta, 1,2 s (cuesta la mitad)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-oversample">Sobremuestreo de la distorsión (guitarras)</label>
+              <select id="admin-audio-oversample" class="select" data-audio="oversample">
+                <option value="4x">4x (de fábrica)</option>
+                <option value="2x">2x</option>
+                <option value="none">Ninguno</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-shaperPoints">Saturación del máster</label>
+              <select id="admin-audio-shaperPoints" class="select" data-audio="shaperPoints" data-number>
+                <option value="2048">Tabla de 2048 puntos (de fábrica)</option>
+                <option value="1024">Tabla de 1024 puntos</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-plucked">Cuerdas pulsadas hasta que cargan sus muestras</label>
+              <select id="admin-audio-plucked" class="select" data-audio="plucked">
+                <option value="comb">Filtro de peine (de fábrica, el más caro)</option>
+                <option value="synth">Sintetizador simple</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="admin-audio-maxPolyphony">Voces a la vez por instrumento (6 a 16)</label>
+              <input id="admin-audio-maxPolyphony" class="input" type="number" min="6" max="16" step="1" inputmode="numeric" data-audio="maxPolyphony" data-number>
+            </div>
+            <div class="btn-row">
+              <button id="admin-audio-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-audio-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
         </div>
         <div class="card" id="account">
           <div class="card-head">

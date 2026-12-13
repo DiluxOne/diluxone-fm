@@ -18,7 +18,7 @@ class FakeNode {
     this.textContent = "";
     this.offsetLeft = 0; this.offsetTop = 0; this.offsetWidth = 0; this.offsetHeight = 0;
   }
-  append(...c) { this.children.push(...c); }
+  append(...c) { this.children.push(...c); for (const x of c) if (x && typeof x === "object") x.parent = this; }
   prepend(c) { this.children.unshift(c); c.parent = this; }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); }
   replaceChildren() { this.children = []; }

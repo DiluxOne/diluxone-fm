@@ -389,6 +389,28 @@
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
+    renderAudio(s.audio, first);
+  }
+  // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
+  // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
+  const AUDIO_DEFAULTS = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
+  const audioFields = () => [...document.querySelectorAll("[data-audio]")];
+  const audioDraft = () => Object.fromEntries(audioFields().map((f) => [f.dataset.audio, f.dataset.number !== undefined ? Number(f.value) : f.value]));
+  function renderAudio(audio, first) {
+    if (!audio || (!first && $("admin-audio-card").contains(document.activeElement))) return;
+    for (const f of audioFields()) f.value = String(audio[f.dataset.audio]);
+  }
+  const share = (x) => `${Math.round(x * 100)} %`;
+  // The line next to the setting: the load the kiosk measured, and its clock when it falls behind.
+  function audioLoadText(m) {
+    const r = m && m.render;
+    if (!r) return "Carga del audio: la escena del stream todavía no informó.";
+    const load = typeof r.load === "number" ? `Carga del audio: ${share(r.load)} del tiempo real con esta calidad${r.load >= 0.7 ? ", cerca del límite: si se corta el sonido, bajá la calidad" : ""}.` : "Carga del audio: midiendo con esta calidad…";
+    const lag = r.behind ? ` El audio no llega a tiempo (su reloj va al ${share(r.clockRatio ?? 0)}).` : "";
+    return `${load}${lag} Último informe a las ${ui.clockTime(r.at)}.`;
+  }
+  function renderAudioLoad() {
+    $("admin-audio-load").textContent = audioLoadText(app.state.health && app.state.health.music);
   }
   // Claude › Música: the creative controls, the composer model and the repertoire (settings.json's `music`).
   const MUSIC_SLIDERS = ["creativity", "repetition", "complexity"];
@@ -539,6 +561,17 @@
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
+    $("admin-audio-save").addEventListener("click", async () => {
+      const res = await api.settings({ audio: audioDraft() });
+      if (res && res.settings) ui.toast("Calidad de audio guardada: la escena rehace su audio con ella");
+    });
+    $("admin-audio-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ audio: { ...AUDIO_DEFAULTS } });
+      if (res && res.settings) {
+        renderAudio(res.settings.audio, true);
+        ui.toast("Calidad de audio de fábrica: el sonido de siempre");
+      }
+    });
     $("admin-music-save").addEventListener("click", async () => {
       const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
@@ -1437,6 +1470,7 @@
       if (current === "registros" && roundsPage === 1) loadRounds(1);
     });
     app.on("state", () => {
+      renderAudioLoad();
       if (current === "inicio") renderHome();
       if (current === "configuracion") renderConfig();
     });
@@ -1458,6 +1492,7 @@
     });
     setInterval(() => current === "inicio" && loadSecurityToday().then(renderHome), 60_000);
     renderSettings();
+    renderAudioLoad();
   }
 
   window.FMAdmin = { init, show };

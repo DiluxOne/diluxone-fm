@@ -1,10 +1,11 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages) {
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming) {
+  // musicTiming(): scene/music-timing.js, which loads after this file in the page, looked up when a message comes.
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -172,6 +173,12 @@
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {
       return { type: "music_rebuild" };
+    },
+    // The Audio quality setting (#428, scene/music-timing.js): a whole valid quality, or nothing.
+    audio(m) {
+      const timing = musicTiming();
+      if (!timing || timing.qualityErrors(m.quality).length) return null;
+      return { type: "audio", quality: timing.quality(m.quality) };
     },
   };
 

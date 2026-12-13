@@ -81,6 +81,34 @@ test("Claude: the block, pass and close controls save through the settings route
   assert.deepEqual(change("replies-per-day", "9"), { rounds: { repliesPerDay: 9 } });
 });
 
+// Calidad de audio (#428): the setting shows what is saved, saves the whole quality, puts the defaults back, and shows
+// the render load the kiosk measured next to it.
+test("Calidad de audio: shows the saved quality and the kiosk's render load, saves the choices and the defaults", async () => {
+  const audio = { sampleRate: 24000, reverb: "short", oversample: "2x", shaperPoints: 1024, plucked: "synth", maxPolyphony: 8 };
+  const render = { load: 0.82, clockRatio: 0.74, behind: true, at: NOW };
+  const p = await open({ routes: { "POST /api/settings": ok() }, state: { settings: { ...settings(), audio }, health: { sceneConnected: true, chat: { source: "simulated", connected: true }, music: { state: "playing", render } } } });
+  assert.equal(p.$("admin-audio-sampleRate").value, "24000");
+  assert.equal(p.$("admin-audio-reverb").value, "short");
+  assert.equal(p.$("admin-audio-maxPolyphony").value, "8");
+  assert.match(p.text("admin-audio-load"), /82 % del tiempo real con esta calidad, cerca del límite/);
+  assert.match(p.text("admin-audio-load"), /no llega a tiempo \(su reloj va al 74 %\)/);
+  p.$("admin-audio-oversample").value = "none";
+  p.click(p.$("admin-audio-save"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { audio: { ...audio, oversample: "none" } });
+  assert.match(p.$("toasts").textContent, /Calidad de audio guardada/);
+  p.click(p.$("admin-audio-defaults"));
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { audio: { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 } });
+  // Measuring, and a kiosk that never reported.
+  p.app.state.health.music.render = { load: null, clockRatio: 1, behind: false, at: NOW };
+  p.handlers.state();
+  assert.match(p.text("admin-audio-load"), /midiendo con esta calidad/);
+  p.app.state.health.music = null;
+  p.handlers.state();
+  assert.match(p.text("admin-audio-load"), /todavía no informó/);
+});
+
 test("Claude: the settings event redraws the switch, the windows, the rounds and the lists", async () => {
   const p = await open();
   const s = settings();

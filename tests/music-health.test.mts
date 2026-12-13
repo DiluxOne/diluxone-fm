@@ -19,6 +19,8 @@ import { createRequire } from "node:module";
 
 const { mainSandbox } = createRequire(import.meta.url)("./helpers/main-sandbox.js");
 
+// The status but for how the kiosk's audio keeps up (#428, `render`, tested in tests/audio-quality.test.mts).
+const core = ({ render: _, ...s }: any) => s;
 const NO_AIR = { onAir: null, onAirSilentSince: null, lastRestart: null, lateNotes: null }; // no on-air reader (#359), no restart yet, no late-note count (#370)
 const kiosk = { id: "k1", embed: "standalone" } as const;
 const state = (over: Record<string, unknown> = {}) => ({ type: "music_state", scene: kiosk, running: true, transport: "started", db: -22.5, playing: true, ...over });
@@ -62,9 +64,9 @@ test("a music report: validated field by field, in both modes, anything malforme
 test("only the kiosk counts: Monitor, the preview and the lab can neither hide nor fake a silence", () => {
   const w = world();
   for (const embed of ["monitor", "preview", "lab"] as const) w.health.report(validateSceneReport(state({ scene: { id: "m1", embed }, playing: false })) as any);
-  assert.deepEqual(w.health.status(), { state: "unknown", since: null, lastRecovery: null, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "unknown", since: null, lastRecovery: null, ...NO_AIR });
   w.health.report(validateSceneReport(state()) as any);
-  assert.deepEqual(w.health.status(), { state: "playing", since: w.now(), lastRecovery: null, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "playing", since: w.now(), lastRecovery: null, ...NO_AIR });
 });
 
 test("every recovery the page reports is recorded once, with only levels and times", () => {
@@ -79,7 +81,7 @@ test("every recovery the page reports is recorded once, with only levels and tim
   w.health.report(state({ playing: false, db: null, recovery }) as any); // the same recovery, sent again
   assert.equal(w.events.length, 1);
   assert.deepEqual(w.events[0], { type: "music_recovery", severity: "info", details: { stage: "restart", db: null, silentSeconds: 10 } });
-  assert.deepEqual(w.health.status(), { state: "silent", since: silentAt, lastRecovery: recovery, ...NO_AIR });
+  assert.deepEqual(core(w.health.status()), { state: "silent", since: silentAt, lastRecovery: recovery, ...NO_AIR });
   w.health.report(state({ recovery }) as any);
   assert.equal(w.health.status().state, "playing", "the music is back");
   assert.equal(w.events.length, 1);
@@ -183,7 +185,7 @@ test("in production the controller hears the kiosk, records its recoveries and r
     ws.send(JSON.stringify(state({ playing: false, db: null, recovery: { stage: "reload", at: now - 2000 } })));
     ws.send(JSON.stringify({ type: "activity", kind: "dog", text: "Pasa un perro" })); // still development only
     await settle();
-    assert.deepEqual(controller.musicHealth(), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 }, ...NO_AIR });
+    assert.deepEqual(core(controller.musicHealth()), { state: "silent", since: now, lastRecovery: { stage: "reload", at: now - 2000 }, ...NO_AIR });
     assert.deepEqual(recorded.map((e) => e.type), ["music_recovery"]);
     assert.deepEqual(changes, ["silent"], "Inicio hears the change once");
     // 90 s later, still silent: the browser restart is asked for through the file.

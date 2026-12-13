@@ -43,6 +43,9 @@ export type MusicState = {
   late?: number; // late notes in the last minute (scene/music-timing.js, #370); absent from an older page
   behind?: boolean; // the audio context does not keep up (scene/music-timing.js behindMeter, #428)
   clockRatio?: number; // how fast its clock ran against the page's over the last seconds, 0 to 2
+  // The render load (#428): the share of real time the music's graph takes to render at the page's Audio quality
+  // (scene/load-probe.js, a short offline render of what plays), 0 to LOAD_MAX; absent until measured.
+  load?: number;
 };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
 export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog;
@@ -50,6 +53,7 @@ export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLo
 const TEXT_MAX = 120;
 export const LATE_MAX = 10_000; // a late-note count above this is not a count
 export const CLOCK_RATIO_MAX = 2;
+export const LOAD_MAX = 10;
 const WORD_MAX = 30;
 const isObject = (v: unknown): v is Record<string, any> => v !== null && typeof v === "object" && !Array.isArray(v);
 const isWord = (v: unknown) => typeof v === "string" && v.length > 0 && v.length <= WORD_MAX;
@@ -97,6 +101,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (m.freed !== undefined && !isFreedList(m.freed)) return null;
     if (m.behind !== undefined && !isBool(m.behind)) return null;
     if (m.clockRatio !== undefined && !(isNum(m.clockRatio) && m.clockRatio >= 0 && m.clockRatio <= CLOCK_RATIO_MAX)) return null;
+    if (m.load !== undefined && !(isNum(m.load) && m.load >= 0 && m.load <= LOAD_MAX)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -110,6 +115,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.freed !== undefined && { freed: m.freed.map((f: Freed) => ({ who: f.who, band: f.band })) }),
       ...(m.behind !== undefined && { behind: m.behind }),
       ...(m.clockRatio !== undefined && { clockRatio: m.clockRatio }),
+      ...(m.load !== undefined && { load: m.load }),
     };
   }
   if (m.type === "scene_state") {

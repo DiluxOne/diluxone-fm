@@ -38,6 +38,7 @@ function mainSandbox(options = {}) {
   let rafs = [];
 
   const doc = fakeDocument(["canvas", "stage", "mute", "panel"]);
+  doc.body = new FakeNode("body");
   doc.nodes.canvas.getContext = () => fakeContext();
   doc.nodes.stage.dataset = {};
   // scene/index.html's <html> starts on air (no pointer); main.js removes the class only in dev mode.
@@ -71,7 +72,7 @@ function mainSandbox(options = {}) {
         },
       };
   const globals = {
-    location: { search: options.search || "", reload: record("location.reload") },
+    location: { search: options.search || "", origin: "http://127.0.0.1:8081", reload: record("location.reload") },
     sessionStorage,
     URLSearchParams,
     document: doc,
@@ -80,6 +81,11 @@ function mainSandbox(options = {}) {
     addEventListener: (type, fn) => (windowListeners[type] = fn),
     setInterval: setTimer(true),
     setTimeout: setTimer(false),
+    clearTimeout: (id) => {
+      const timer = timers.find((t) => t.id === id);
+      if (timer) timer.done = true;
+    },
+    removeEventListener: (type, fn) => windowListeners[type] === fn && delete windowListeners[type],
     requestAnimationFrame: (fn) => rafs.push(fn),
     performance: { now: () => time.perf },
     Date: FakeDate,
@@ -184,6 +190,14 @@ function mainSandbox(options = {}) {
       playSheet: record("music.playSheet"),
       restart: record("music.restart", async () => true),
       rebuild: record("music.rebuild", async () => true),
+      // The Audio quality (#428): kept as the real engine keeps it, rebuilding when it changes.
+      setQuality: record("music.setQuality", async (q) => {
+        const same = JSON.stringify(q) === JSON.stringify(music.quality);
+        music.quality = { ...q };
+        return !same;
+      }),
+      quality: () => (music.quality ? { ...music.quality } : null),
+      current: () => music.current || null,
       behind: () => ({ behind: Boolean(music.behind), ratio: music.behind ? 0.5 : 1 }),
       transportState: () => music.transport || "started",
       level: () => music.level,

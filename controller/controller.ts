@@ -259,6 +259,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
       send({ type: "messages", items: current.screenMessages.items });
+      send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
       // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
       if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
@@ -616,6 +617,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (JSON.stringify(next.blocks) !== JSON.stringify(before.blocks)) events.emit("block", blockInfo());
     checkBrain();
     if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
+    // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
+    if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
     events.emit("settings", next);
   });
 
