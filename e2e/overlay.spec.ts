@@ -8,12 +8,13 @@ let scene: Page;
 
 test.describe.configure({ mode: "serial" });
 
-// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373.
+// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill and the weather line made
+// smaller by #430 so they leave the sky to the moon and the sun.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
-  ".live": 30,
-  "#weather-line": 22,
+  ".live": 22,
+  "#weather-line": 18,
   ".vote-head": 20,
   ".vote-label": 24,
   ".vote-count": 24,
@@ -89,6 +90,19 @@ async function expectFloors() {
 
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
+  // #430: the pill against the frame's top edge, the weather line under "radio con IA" at the top left.
+  const at = await scene.evaluate(() => {
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const r = (s: string) => {
+      const b = document.querySelector(s)!.getBoundingClientRect();
+      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale };
+    };
+    return { live: r(".live"), aiNote: r(".ai-note"), weather: r("#weather-line") };
+  });
+  expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
+  expect(at.weather.y, "the weather line under \"radio con IA\"").toBeGreaterThanOrEqual(at.aiNote.bottom);
+  expect(Math.abs(at.weather.x - at.aiNote.x), "the weather line aligned with \"radio con IA\"").toBeLessThanOrEqual(2);
 });
 
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
@@ -116,7 +130,7 @@ test("with the bigger text, the weather, the vote and a two-line strip showing, 
       ["logo", ".logo", "left"],
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
-      ["weather", "#weather-line", "right"],
+      ["weather", "#weather-line", "left"],
       ["vote", "#vote", "left"],
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],

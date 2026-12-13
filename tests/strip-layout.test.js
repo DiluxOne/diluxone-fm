@@ -45,9 +45,9 @@ test("C3: the strip stays in the bottom-left corner, right edge within the left 
   assert.equal(text["min-width"], "0");
   assert.equal(text.flex, "1 1 auto");
   assert.equal(rule(".strip .extra").flex, "none");
-  // The pill and the weather line under it stay at the top right.
+  // The pill stays at the top right, against the frame's top edge (#430).
   const top = rule(".top");
   assert.equal(top.right, "var(--safe)");
-  assert.equal(top.top, "var(--safe)");
+  assert.equal(top.top, "14px");
   assert.equal(top.left, undefined);
 });

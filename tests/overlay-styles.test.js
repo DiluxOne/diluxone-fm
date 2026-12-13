@@ -33,8 +33,8 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
   const floors = [
     [".logo", 50],
     [".ai-note", 24],
-    [".live", 30],
-    [".credit", 22],
+    [".live", 20],
+    [".credit", 18],
     [".vote-head", 20],
     [".vote-label", 24, ".vote"],
     [".vote-count", 24, ".vote"],
@@ -74,6 +74,34 @@ test("C2: the vote clears a two-line strip and stays left of the screen's middle
   assert.ok(px(".vote", "bottom") >= stripTop, `.vote bottom ${px(".vote", "bottom")} is under a two-line strip's top ${stripTop}`);
   assert.equal(declarations(".vote").left, "var(--safe)");
   assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
+});
+
+// #430: the pill and the weather line covered the moon. The pill is smaller and against the top edge; the weather line
+// with its attribution moved under "radio con IA" at the top left.
+test("C1 (#430): the pill is about 22px against the top edge, and the weather line sits under \"radio con IA\"", () => {
+  const live = px(".live", "font-size");
+  assert.ok(live >= 20 && live <= 24, `.live font-size is ${live}px, not about 22px`);
+  assert.ok(px(".top", "top") <= 20, `.top is ${px(".top", "top")}px from the frame's top`);
+  assert.equal(declarations(".top").right, "var(--safe)");
+
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  const line = /<div class="ai-note">radio con IA<\/div>\s*<div id="weather-line" class="credit" hidden><span id="weather"><\/span> · Clima: Open-Meteo\.com<\/div>/;
+  assert.match(html, line, "the weather line, with its attribution, comes right after \"radio con IA\"");
+  const top = /<div class="top">([\s\S]*?)<\/div>\s*<\/div>/.exec(html);
+  assert.ok(top, "the pill's .top block");
+  assert.doesNotMatch(top[1], /weather-line/, "the weather line is no longer in .top");
+
+  const safe = px(":root", "--safe");
+  const credit = declarations(".credit");
+  assert.equal(credit.position, "absolute");
+  assert.equal(credit.left, "var(--safe)");
+  const m = /calc\(var\(--safe\) \+ (\d+)px\)/.exec(credit.top);
+  assert.ok(m, ".credit top is not under \"radio con IA\"");
+  const creditTop = safe + Number(m[1]);
+  const aiNoteTop = safe + Number(/calc\(var\(--safe\) \+ (\d+)px\)/.exec(declarations(".ai-note").top)[1]);
+  assert.ok(creditTop >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, ".credit overlaps \"radio con IA\"");
+  const creditBottom = creditTop + px(".credit", "font-size") * LINE_BOX;
+  assert.ok(px(".mute", "top") >= creditBottom, "the mute button overlaps the weather line");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the
