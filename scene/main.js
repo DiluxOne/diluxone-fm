@@ -538,7 +538,7 @@
 
     if (t - lastOverlay > 200) {
       lastOverlay = t;
-      overlay.update(now, guards());
+      overlay.update(now, guards(), FM.frameMath.skyDiscs(P));
     }
 
     if (t - lastSea > 100) {

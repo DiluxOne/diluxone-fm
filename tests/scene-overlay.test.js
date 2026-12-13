@@ -239,3 +239,40 @@ test("panel: close() removes the controls and hides it for good", () => {
   assert.equal(doc.nodes.panel.hidden, true);
   panel.sync(); // a no-op now
 });
+
+// #430: the pill and the weather line fade out while they would cover the sun's or the moon's disc.
+test("overlay: the pill and the weather line dodge a sky disc they would cover, and come back when it moves", () => {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+    requestAnimationFrame: () => {},
+    setTimeout: () => {},
+  });
+  const doc = fakeDocument([...IDS, "overlay", "live"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const top = { offsetLeft: 852, offsetTop: 14, offsetWidth: 380, offsetHeight: 40, offsetParent: doc.nodes.overlay };
+  Object.assign(doc.nodes.live, { offsetLeft: 0, offsetTop: 0, offsetWidth: 380, offsetHeight: 40, offsetParent: top });
+  Object.assign(doc.nodes["weather-line"], { offsetLeft: 48, offsetTop: 144, offsetWidth: 400, offsetHeight: 22, offsetParent: doc.nodes.overlay });
+  overlay.weather({ temperature: 11, description: "nublado" });
+  const now = Date.now();
+  const live = doc.nodes.live.classList;
+  const weather = doc.nodes["weather-line"].classList;
+
+  overlay.update(now, [], [{ x: 962, y: 90, w: 56, h: 56 }]); // the moon at night, under the pill
+  assert.ok(!live.contains("dodge") && !weather.contains("dodge"));
+  overlay.update(now + 1, [], [{ x: 1000, y: 20, w: 56, h: 56 }]); // inside the pill, measured from its parent .top
+  assert.ok(live.contains("dodge"));
+  assert.ok(!weather.contains("dodge"));
+  overlay.update(now + 2, [], [{ x: 400, y: 130, w: 80, h: 80 }]);
+  assert.ok(!live.contains("dodge"));
+  assert.ok(weather.contains("dodge"));
+  overlay.update(now + 3, []); // no sky given: nothing dodges
+  assert.ok(!live.contains("dodge") && !weather.contains("dodge"));
+  // A hidden weather line never dodges.
+  doc.nodes["weather-line"].hidden = true;
+  overlay.update(now + 4, [], [{ x: 400, y: 130, w: 80, h: 80 }]);
+  assert.ok(!weather.contains("dodge"));
+});
+
+test("overlay: a page without the pill still updates", () => {
+  const { overlay } = overlayWorld();
+  overlay.update(Date.now(), [], [{ x: 0, y: 0, w: 2000, h: 2000 }]);
+});

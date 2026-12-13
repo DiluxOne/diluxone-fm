@@ -8,12 +8,13 @@ let scene: Page;
 
 test.describe.configure({ mode: "serial" });
 
-// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373.
+// Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill and the weather line made
+// smaller by #430 so they leave the sky to the moon and the sun.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
-  ".live": 30,
-  "#weather-line": 22,
+  ".live": 22,
+  "#weather-line": 18,
   ".vote-head": 20,
   ".vote-label": 24,
   ".vote-count": 24,
@@ -89,6 +90,19 @@ async function expectFloors() {
 
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
+  // #430: the pill against the frame's top edge, the weather line under "radio con IA" at the top left.
+  const at = await scene.evaluate(() => {
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const r = (s: string) => {
+      const b = document.querySelector(s)!.getBoundingClientRect();
+      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale };
+    };
+    return { live: r(".live"), aiNote: r(".ai-note"), weather: r("#weather-line") };
+  });
+  expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
+  expect(at.weather.y, "the weather line under \"radio con IA\"").toBeGreaterThanOrEqual(at.aiNote.bottom);
+  expect(Math.abs(at.weather.x - at.aiNote.x), "the weather line aligned with \"radio con IA\"").toBeLessThanOrEqual(2);
 });
 
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
@@ -116,7 +130,7 @@ test("with the bigger text, the weather, the vote and a two-line strip showing, 
       ["logo", ".logo", "left"],
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
-      ["weather", "#weather-line", "right"],
+      ["weather", "#weather-line", "left"],
       ["vote", "#vote", "left"],
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],
@@ -163,4 +177,47 @@ test("'radio con IA' and the Open-Meteo attribution show at 0.85 opacity or more
   expect(opacity.credit, "Open-Meteo attribution opacity").toBeGreaterThanOrEqual(0.85);
   await expect(scene.locator("#weather-line")).toContainText("Clima: Open-Meteo.com");
   await expect(scene.locator(".ai-note")).toHaveText("radio con IA");
+});
+
+// #430: the pill and the weather line covered the moon. Every position the sun and the moon can take (every palette
+// pair mixed at k = 0..1 in 0.05 steps): each persistent element either stays clear of every disc or dodges it.
+test("no persistent overlay element covers the sun or the moon without fading out (C2)", async () => {
+  const problems = await scene.evaluate(() => {
+    const FM = (window as any).FM;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const measure = (node: Element) => {
+      const r = node.getBoundingClientRect();
+      return { x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale };
+    };
+    const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const overlay = FM.overlay.create(document);
+    overlay.weather({ temperature: -10, description: "parcialmente nublado" }); // the longest weather line
+    const elements: Array<[string, string, boolean]> = [
+      ["logo", ".logo", false],
+      ["ai-note", ".ai-note", false],
+      ["live", ".live", true],
+      ["weather", "#weather-line", true],
+    ];
+    const out: string[] = [];
+    const names = Object.keys(FM.beach.PALETTES);
+    const now = Date.now();
+    for (const a of names) {
+      for (const b of names) {
+        for (let i = 0; i <= 20; i++) {
+          const P = FM.beach.mixPalette(FM.beach.PALETTES[a], FM.beach.PALETTES[b], i / 20);
+          const discs = FM.frameMath.skyDiscs(P, 0);
+          overlay.update(now, [], FM.frameMath.skyDiscs(P));
+          for (const [name, selector, mayDodge] of elements) {
+            const node = document.querySelector(selector)!;
+            if (!discs.some((d: any) => overlaps(measure(node), d))) continue;
+            if (!mayDodge || !node.classList.contains("dodge")) out.push(`${name} covers a disc at ${a}→${b} k=${i / 20}`);
+          }
+        }
+      }
+    }
+    overlay.update(now, [], []);
+    return out;
+  });
+  expect(problems).toEqual([]);
 });
