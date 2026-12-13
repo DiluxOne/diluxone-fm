@@ -318,6 +318,31 @@ test("tailPose: up and fast when playing, mid and slow when walking, up and stil
   assert.ok(tailPose("playing", 5, 0, 0).amp <= 0.7 && tailPose("walking", -1, 0, -3).hz > 0, "inputs are clamped");
 });
 
+// #438: only play raises the tail; the calm states keep exactly their height, wag size and frequency.
+test("tailPose: walking, trotting, alert, sniffing, resting and sleeping keep their tail", () => {
+  const { tailPose, tailPoints, BREEDS } = load(["estelita.js"]).estelita;
+  assert.equal(typeof tailPoints, "function", "tailPoints is exported");
+  const pick = ({ height, amp, hz }) => ({ height, amp, hz });
+  for (const m of [0, 0.3, 1]) {
+    for (const sp of [0, 120, 400]) {
+      assert.deepEqual(pick(tailPose("walking", m, 0, sp)), { height: 0.4, amp: 0.2, hz: 1.0 + 0.4 * m });
+      assert.deepEqual(pick(tailPose("trotting", m, 0, sp)), { height: 0.4, amp: 0.24, hz: 1.4 + 0.5 * m + 0.4 * Math.min(1, sp / 240) });
+      assert.deepEqual(pick(tailPose("alert", m, 0, sp)), { height: 0.1, amp: 0, hz: 0 });
+      assert.deepEqual(pick(tailPose("sniffing", m, 0, sp)), { height: 0.2, amp: 0, hz: 0 });
+      assert.deepEqual(pick(tailPose("resting", m, 0, sp)), { height: 0.55, amp: 0.05 * m, hz: 0.5 });
+      assert.deepEqual(pick(tailPose("sleeping", m, 0, sp)), { height: 0.55, amp: 0, hz: 0.5 });
+    }
+  }
+  // Walking, the drawn tail hangs: its tip stays below the croup over the whole wag, for every long tail.
+  const base = [0, 40];
+  for (const breed of [undefined, ...Object.values(BREEDS).filter((b) => b.tail !== "curl")]) {
+    for (const wag of [-0.2, 0, 0.2]) {
+      const tip = tailPoints(base, { wrap: 0 }, { tail: 0.4, wag }, breed).at(-1);
+      assert.ok(tip[2] < base[1], `${breed ? breed.tail : "her"} tail walking: tip at ${tip[2].toFixed(1)}`);
+    }
+  }
+});
+
 test("the tail wag stays smooth when the state changes, for her and for another dog", () => {
   const FM = load(["estelita.js"]);
   const rig = FM.estelita.createRig(FM.estelita.BREEDS.lab, seeded(3));
