@@ -92,6 +92,12 @@
   // A mono sound through an equal-power panner loses 3 dB at the center: given back where things are panned.
   const PAN_LAW = 3;
   const at = (line, step) => (line ? line[step % line.length] : "-");
+  // What the graph costs to render (#428, tests/music-render-cost.test.js): the room's length (s), the wave
+  // shapers' table size and the amps' oversampling. A render that costs real time is silence on air while the page
+  // believes it plays. The polyphonic synths keep their caps: a lower one drops chords for no saving the render
+  // shows.
+  const COST = Object.freeze({ roomSeconds: 1.2, shaperPoints: 1024, oversample: "2x" });
+  const PLUCKED_VOICES = 6;
 
   // ---- instruments -----------------------------------------------------------------------------------------
 
@@ -188,7 +194,7 @@
   }
 
   function synths(c) {
-    const { Tone, track } = c;
+    const { Tone, track, cost } = c;
     const to = (node, bus) => node.connect(c.outFor(bus));
     const filtered = (type, frequency, Q, bus) => to(track(new Tone.Filter({ type, frequency, Q })), bus);
     const poly = (voice, options, bus, cutoff) => {
@@ -199,6 +205,29 @@
       return p;
     };
     const mono = (Voice, options, bus) => to(track(new Voice(options)), bus);
+    // Plucked strings (harp, nylon, the clean guitar) until their samples load: a fixed bank of six mono
+    // voices, a bright attack that darkens as it rings (a low-pass that falls from `dampening`), strummed `strum`
+    // seconds apart. Native nodes only: Tone's PluckSynth is a comb filter in an AudioWorklet, JavaScript on the
+    // audio thread that runs every block, sounding or not, which is what made a render cost real time (#428).
+    const plucked = ({ dampening, ring, volume }, out, strum) => {
+      const voices = Array.from({ length: PLUCKED_VOICES }, () =>
+        track(new Tone.MonoSynth({
+          oscillator: { type: "sawtooth" },
+          envelope: { attack: 0.002, decay: ring, sustain: 0, release: 0.3 },
+          filter: { type: "lowpass", rolloff: -12, Q: 0.5 },
+          filterEnvelope: { attack: 0.001, decay: ring / 4, sustain: 0.15, release: 0.3, baseFrequency: dampening / 8, octaves: 3 },
+          volume: volume - 14,
+        })).connect(out),
+      );
+      let i = 0;
+      return {
+        triggerAttackRelease: (notes, d, t, v) =>
+          [].concat(notes).forEach((f, k) => {
+            const voice = voices[i++ % voices.length];
+            voice.triggerAttack(f, later(voice, t + k * strum), v);
+          }),
+      };
+    };
     return {
       rhodes: () => {
         // Built inside the step loop: started on the audio clock's origin (already running), never "now".
@@ -212,15 +241,10 @@
       marimba: (bus) => poly(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: 0.002, decay: 0.35, sustain: 0, release: 0.2 }, volume: -12 }, bus),
       kalimba: (bus) => poly(Tone.FMSynth, { harmonicity: 5.07, modulationIndex: 3, envelope: { attack: 0.002, decay: 0.8, sustain: 0, release: 0.4 }, modulationEnvelope: { decay: 0.1, sustain: 0 }, volume: -16 }, bus),
       harp: (bus) => {
-        const voices = Array.from({ length: 6 }, () => to(track(new Tone.PluckSynth({ attackNoise: 0.5, dampening: 3800, resonance: 0.97, release: 1, volume: -6 })), bus));
-        let i = 0;
-        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.03)) };
+        return plucked({ dampening: 3800, ring: 1.6, volume: -6 }, c.outFor(bus), 0.03);
       },
       nylon: () => {
-        const filter = filtered("lowpass", 2800, 0.7, "comp");
-        const voices = Array.from({ length: 6 }, () => track(new Tone.PluckSynth({ attackNoise: 0.8, dampening: 2600, resonance: 0.95, release: 1, volume: -4 })).connect(filter));
-        let i = 0;
-        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.016)) };
+        return plucked({ dampening: 2600, ring: 1.2, volume: -4 }, filtered("lowpass", 2800, 0.7, "comp"), 0.016);
       },
       stabs: () => poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: 0.008, decay: 0.12, sustain: 0, release: 0.08 }, volume: -25 }, "comp", ["lowpass", 2400]),
       // Keyboard stabs (cumbia, cuarteto): a layered chord, a square body and a sawtooth bite that dies first, gone
@@ -291,9 +315,7 @@
       guitar: () => {
         const filter = filtered("lowpass", 3800, 0.6, "comp");
         const chorus = track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filter);
-        const voices = Array.from({ length: 6 }, () => track(new Tone.PluckSynth({ attackNoise: 1.2, dampening: 4200, resonance: 0.96, release: 1, volume: -6 })).connect(chorus));
-        let i = 0;
-        return { triggerAttackRelease: (notes, d, t) => [].concat(notes).forEach((f, k) => voices[i++ % voices.length].triggerAttack(f, t + k * 0.012)) };
+        return plucked({ dampening: 4200, ring: 1.4, volume: -6 }, chorus, 0.012);
       },
       // Overdriven rhythm guitar (rock): power chords through a soft-clipping amp and a closed cabinet that
       // rolls off above 3 kHz, so it bites without anything harsh above 5 kHz. Short notes are palm mutes.
@@ -301,7 +323,7 @@
         const cabinet = filtered("lowpass", 3000, 0.9, "comp");
         const body = track(new Tone.Filter({ type: "peaking", frequency: 900, Q: 0.8, gain: 3 })).connect(cabinet);
         const tight = track(new Tone.Filter({ type: "highpass", frequency: 90, Q: 0.7 })).connect(body);
-        const amp = track(new Tone.Distortion({ distortion: 0.75, oversample: "4x", wet: 1 })).connect(tight);
+        const amp = track(new Tone.Distortion({ distortion: 0.75, oversample: cost.oversample, wet: 1 })).connect(tight);
         const p = track(new Tone.PolySynth(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 12 }, envelope: { attack: 0.003, decay: 0.4, sustain: 0.55, release: 0.12 }, volume: -30 }));
         p.maxPolyphony = 12;
         p.connect(amp);
@@ -311,14 +333,14 @@
       // any other lead (the chicha's) through a tremolo and a short dark echo, a spring reverb's color.
       guitarChain: (part, genre) => {
         if (part === "comp") return track(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.45, wet: 0.45 }).start()).connect(filtered("lowpass", 3800, 0.6, "comp"));
-        if (genre === "rock") return track(new Tone.Distortion({ distortion: 0.55, oversample: "4x", wet: 1 })).connect(filtered("lowpass", 2800, 0.9, "lead"));
+        if (genre === "rock") return track(new Tone.Distortion({ distortion: 0.55, oversample: cost.oversample, wet: 1 })).connect(filtered("lowpass", 2800, 0.9, "lead"));
         const spring = track(new Tone.FeedbackDelay({ delayTime: 0.032, feedback: 0.45, wet: 0.22 })).connect(filtered("lowpass", 3000, 0.7, "lead"));
         return track(new Tone.Tremolo(6, 0.35).start(0)).connect(spring);
       },
       // Overdriven lead guitar: a sustained line with vibrato through the same kind of amp.
       guitarLead: () => {
         const cabinet = filtered("lowpass", 2800, 0.9, "lead");
-        const amp = track(new Tone.Distortion({ distortion: 0.55, oversample: "4x", wet: 1 })).connect(cabinet);
+        const amp = track(new Tone.Distortion({ distortion: 0.55, oversample: cost.oversample, wet: 1 })).connect(cabinet);
         const vib = track(new Tone.Vibrato(5.2, 0.05)).connect(amp);
         return track(new Tone.Synth({ oscillator: { type: "fatsawtooth", count: 2, spread: 8 }, envelope: { attack: 0.01, decay: 0.3, sustain: 0.7, release: 0.3 }, volume: -28 })).connect(vib);
       },
@@ -583,7 +605,8 @@
     const heard = (part, instrument, db, busName) => {
       heardVoices.set(`${part}:${instrument}`, { part, instrument, source: db === null ? "synth" : "sample", gainDb: db === null ? null : db + busDb(busName || "comp"), step });
     };
-    const c = { Tone, track, bank, player: opts.player, outFor, heard, instrumentOf };
+    const cost = opts.cost || COST;
+    const c = { Tone, track, bank, player: opts.player, outFor, heard, instrumentOf, cost };
 
     const make = synths(c);
     // Reggae extras: the organ bubble and a dub delay for the throws at phrase ends.
@@ -883,6 +906,76 @@
     }
   }
 
+  // The radio's room on the context current now (the live one, or an OfflineAudioContext for scene/render-cost.js):
+  // the master and its tone shaping, the reverb, the delay and the sea. The track engines connect to `bus`,
+  // `reverbIn` and `delay`; `dispose()` frees every node.
+  function buildGraph(Tone, cost = COST) {
+    const nodes = [];
+    const n = (node) => (nodes.push(node), node);
+    // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
+    const ceiling = n(new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), cost.shaperPoints)).toDestination();
+    const limiter = n(new Tone.Limiter(-2)).connect(ceiling);
+    const master = n(new Tone.Gain(2)).connect(limiter); // about +6 dB, the limiter catches the peaks
+    // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
+    const air = n(new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 })).connect(master);
+    const soften = n(new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 })).connect(air);
+    // Warmth: a touch of body under 110 Hz and a little tape-like saturation in parallel.
+    const warm = n(new Tone.Filter({ type: "lowshelf", frequency: 110, gain: 1.5 })).connect(soften);
+    const tape = n(new Tone.WaveShaper((x) => Math.tanh(1.6 * x) / Math.tanh(1.6), cost.shaperPoints));
+    tape.connect(n(new Tone.Gain(0.18)).connect(warm));
+    // The music's level, steered slowly toward a steady loudness (about -14 LUFS on air): quiet genres come
+    // up, loud ones down, like a radio's processor. The sea keeps its own level.
+    const autoGain = n(new Tone.Gain(1)).connect(warm);
+    autoGain.connect(tape);
+    const level = n(new Tone.Gain(0.68)).connect(autoGain);
+    const meter = n(new Tone.Meter({ smoothing: 0.8 }));
+    level.connect(meter);
+    const glue = n(new Tone.Compressor({ threshold: -20, ratio: 2, attack: 0.03, release: 0.3, knee: 12 })).connect(level);
+    const bus = n(new Tone.Gain(1)).connect(glue);
+    // One room for the whole band: every part sends to the same space, each at its own amount (the mix).
+    const reverb = n(new Tone.Convolver(roomImpulse(Tone, cost.roomSeconds))).connect(n(new Tone.Filter(180, "highpass")).connect(n(new Tone.Filter(6500, "lowpass")).connect(glue)));
+    const reverbIn = n(new Tone.Gain(1)).connect(reverb);
+    const delay = n(new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.32, wet: 1 })).connect(reverbIn);
+    const delayOut = n(new Tone.Filter(350, "highpass")).connect(bus);
+    delay.connect(delayOut);
+
+    // Sea: a low rumble that swells with each breaker, and a hiss for the foam.
+    const seaGain = n(new Tone.Gain(0)).connect(master);
+    const seaFilter = n(new Tone.Filter(300, "lowpass")).connect(seaGain);
+    n(new Tone.Noise("brown")).connect(seaFilter).start();
+    const foamGain = n(new Tone.Gain(0)).connect(master);
+    const foamFilter = n(new Tone.Filter(1800, "bandpass")).connect(foamGain);
+    n(new Tone.Noise("pink")).connect(foamFilter).start();
+    return {
+      bus, reverbIn, delay, seaGain, seaFilter, foamGain, meter, autoGain, soften, air,
+      dispose() {
+        for (const node of nodes.splice(0)) node.dispose();
+      },
+    };
+  }
+
+  // A new audio context for the music, made current (scene/music-timing.js CONTEXT_OPTIONS): the browser's own,
+  // at the radio's sample rate (Tone.Context does not pass one on), wrapped by Tone. Tone's previous context is
+  // disposed and its audio closed, so the page runs one audio context, not two audio threads and two tickers.
+  function newContext(Tone) {
+    const timing = FM.musicTiming;
+    if (!timing || typeof Tone.setContext !== "function" || typeof Tone.Context !== "function") return null;
+    const { latencyHint, sampleRate, lookAhead } = timing.CONTEXT_OPTIONS;
+    const Native = root.AudioContext || root.webkitAudioContext;
+    let native = null;
+    if (typeof Native === "function") {
+      try {
+        native = new Native({ latencyHint, sampleRate });
+      } catch {
+        native = null; // a browser that refuses the rate: Tone's own context, at the device's
+      }
+    }
+    const context = native ? new Tone.Context({ context: native, latencyHint, lookAhead }) : new Tone.Context(timing.CONTEXT_OPTIONS);
+    context.lookAhead = lookAhead;
+    Tone.setContext(context, true);
+    return context;
+  }
+
   // `options.samples`: where scene/samples/ is served ("samples/" next to the scene; the control page's Listening
   // room loads it from elsewhere).
   function create(options) {
@@ -901,55 +994,15 @@
       const Tone = root.Tone;
       // Room for the music (scene/music-timing.js, #370): a context made for playback that schedules each note
       // well ahead, set before any node is made (every node belongs to the context current when it is made).
-      const timing = FM.musicTiming;
-      if (timing && typeof Tone.setContext === "function" && typeof Tone.Context === "function") {
-        const context = new Tone.Context(timing.CONTEXT_OPTIONS);
-        context.lookAhead = timing.CONTEXT_OPTIONS.lookAhead;
-        // Tone made its own "interactive" context when it loaded: dispose it (and close its audio), so the page runs
-        // one audio context, not two audio threads and two tickers on the busy main thread.
-        Tone.setContext(context, true);
-      }
-      // The radio master: a soft clipper keeps every peak under -1 dBFS after the limiter.
-      const ceiling = new Tone.WaveShaper((x) => 0.89 * Math.tanh(x / 0.89), 2048).toDestination();
-      const limiter = new Tone.Limiter(-2).connect(ceiling);
-      const master = new Tone.Gain(2).connect(limiter); // about +6 dB, the limiter catches the peaks
-      // Tone shaping on the music: nothing bright can pierce (a radio for hours, often on headphones).
-      const air = new Tone.Filter({ type: "lowpass", frequency: 10000, rolloff: -24 }).connect(master);
-      const soften = new Tone.Filter({ type: "highshelf", frequency: 4500, gain: -6 }).connect(air);
-      // Warmth: a touch of body under 110 Hz and a little tape-like saturation in parallel.
-      const warm = new Tone.Filter({ type: "lowshelf", frequency: 110, gain: 1.5 }).connect(soften);
-      const tape = new Tone.WaveShaper((x) => Math.tanh(1.6 * x) / Math.tanh(1.6), 2048);
-      tape.connect(new Tone.Gain(0.18).connect(warm));
-      // The music's level, steered slowly toward a steady loudness (about -14 LUFS on air): quiet genres come
-      // up, loud ones down, like a radio's processor. The sea keeps its own level.
-      const autoGain = new Tone.Gain(1).connect(warm);
-      autoGain.connect(tape);
-      const level = new Tone.Gain(0.68).connect(autoGain);
-      const meter = new Tone.Meter({ smoothing: 0.8 });
-      level.connect(meter);
-      const glue = new Tone.Compressor({ threshold: -20, ratio: 2, attack: 0.03, release: 0.3, knee: 12 }).connect(level);
-      const bus = new Tone.Gain(1).connect(glue);
-      // One room for the whole band: every part sends to the same space, each at its own amount (the mix).
-      const reverb = new Tone.Convolver(roomImpulse(Tone, 2.4)).connect(new Tone.Filter(180, "highpass").connect(new Tone.Filter(6500, "lowpass").connect(glue)));
-      const reverbIn = new Tone.Gain(1).connect(reverb);
-      const delay = new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.32, wet: 1 }).connect(reverbIn);
-      const delayOut = new Tone.Filter(350, "highpass").connect(bus);
-      delay.connect(delayOut);
-
-      // Sea: a low rumble that swells with each breaker, and a hiss for the foam.
-      const seaGain = new Tone.Gain(0).connect(master);
-      const seaFilter = new Tone.Filter(300, "lowpass").connect(seaGain);
-      new Tone.Noise("brown").connect(seaFilter).start();
-      const foamGain = new Tone.Gain(0).connect(master);
-      const foamFilter = new Tone.Filter(1800, "bandpass").connect(foamGain);
-      new Tone.Noise("pink").connect(foamFilter).start();
-
+      newContext(Tone);
+      const room = buildGraph(Tone);
+      const { meter, autoGain } = room;
       const bank = FM.instruments.create(Tone, samplesUrl);
       bank.load();
       const transport = Tone.getTransport();
       transport.bpm.value = music.bpm;
       transport.start();
-      graph = { Tone, transport, bus, reverbIn, delay, seaGain, seaFilter, foamGain, bank, meter, player: FM.multisample.create(Tone) };
+      graph = { ...room, Tone, transport, bank, player: FM.multisample.create(Tone) };
       // The loudness steering: every half second, a small step toward the target, within -8…+3 dB (it brings
       // loud genres down more than it pushes quiet ones up: a pause must never be pumped up).
       let gainDb = 0;
@@ -1072,5 +1125,5 @@
     };
   }
 
-  FM.music = { create, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
+  FM.music = { create, buildGraph, sheetEngine, COST, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
 })(typeof self !== "undefined" ? self : this);

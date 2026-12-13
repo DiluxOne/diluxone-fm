@@ -1,0 +1,84 @@
+// What the music costs to render (#428): a sheet played through the radio's own graph (scene/music.js buildGraph and
+// sheetEngine) into an OfflineAudioContext at the scene's settings (scene/music-timing.js CONTEXT_OPTIONS), timed
+// against its duration. A ratio of 1 is real time: the browser's audio thread would miss every callback and play
+// silence while the page believes it plays. tests/music-render-cost.test.js holds every genre under a budget.
+// Needs FM.music, FM.musicTiming, FM.sheet and FM.genres; Tone is given. No DOM, no network: the instruments play
+// their synths (the sample bank stays empty), which is how every track starts on air.
+(function (root) {
+  const FM = (root.FM = root.FM || {});
+
+  const DEMO_SECONDS = 30;
+
+  // The bank with nothing loaded: every voice plays its synth stand-in.
+  const SYNTHS_ONLY = Object.freeze({
+    load() {},
+    pitched: () => null,
+    hit: () => null,
+    kit: () => null,
+    layered: () => null,
+    hasLayered: () => false,
+    failed: () => 0,
+    ready: () => 0,
+    total: () => 0,
+  });
+  const NO_PLAYER = Object.freeze({ hit() {}, note() {} });
+
+  // A genre's (or style's) demo sheet, the way the Listening room makes its demos (simulator/listening.js): the
+  // procedural generator at the "upbeat" vibe and the preset's tempo, seed 1, the preset's first instruments.
+  function demoSheet(genre, style, seconds = DEMO_SECONDS) {
+    const preset = FM.genres.get(genre, style);
+    const bpm = preset.vibes.upbeat.bpm;
+    const generated = FM.sheet.generate({ genre, ...(style && { style }), vibe: "upbeat", bpm, minutes: seconds / 60, seed: 1 });
+    return { sheet: { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } }, bpm };
+  }
+
+  // The sample rate the music runs at: the scene's, else the browser's usual one.
+  function sampleRate() {
+    return (FM.musicTiming && FM.musicTiming.CONTEXT_OPTIONS.sampleRate) || 44100;
+  }
+
+  // Renders `sheet` for `seconds` offline and resolves { ratio, renderSeconds, seconds, sampleRate, peak }: the
+  // time the render took on `now` (ms) over the audio time it made.
+  // The clock a render is timed on (ms): the process's CPU time where there is one (Node: every thread, the audio
+  // engine's and its worklets' included, as the browser runs the whole graph on its one audio thread, and none of
+  // another process's load), else the wall clock.
+  function cpuClock() {
+    if (typeof process === "object" && process && typeof process.cpuUsage === "function") {
+      const { user, system } = process.cpuUsage();
+      return (user + system) / 1000;
+    }
+    return performance.now();
+  }
+
+  // `cost`: the graph's cost settings (scene/music.js COST), to measure what each one is worth.
+  async function measure(Tone, sheet, { bpm, seconds = DEMO_SECONDS, vibe = "upbeat", rate = sampleRate(), now = cpuClock, cost } = {}) {
+    // Not Tone.Offline: it puts the previous context back while it renders, and the engine builds voices inside its
+    // step callbacks, which would land on that other context.
+    const previous = Tone.getContext();
+    const started = now();
+    let buffer;
+    try {
+      const context = new Tone.OfflineContext(2, seconds, rate);
+      // The live context's lookAhead (Tone's offline one has none): the steps are scheduled as far ahead as on air.
+      context.lookAhead = (FM.musicTiming && FM.musicTiming.CONTEXT_OPTIONS.lookAhead) || 0.1;
+      Tone.setContext(context);
+      const graph = FM.music.buildGraph(Tone, cost);
+      const transport = Tone.getTransport();
+      transport.bpm.value = bpm || 100;
+      transport.start(0);
+      const engine = FM.music.sheetEngine(Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: SYNTHS_ONLY, player: NO_PLAYER, vibe, seed: 1, cost });
+      engine.fadeIn(0.05);
+      buffer = await context.render(false);
+    } finally {
+      Tone.setContext(previous);
+    }
+    const renderSeconds = (now() - started) / 1000;
+    let peak = 0;
+    for (let ch = 0; ch < buffer.numberOfChannels; ch++) for (const v of buffer.getChannelData(ch)) if (Math.abs(v) > peak) peak = Math.abs(v);
+    return { ratio: renderSeconds / seconds, renderSeconds, seconds, sampleRate: buffer.sampleRate, peak };
+  }
+
+  const mod = { DEMO_SECONDS, SYNTHS_ONLY, demoSheet, sampleRate, cpuClock, measure };
+  FM.renderCost = mod;
+  if (typeof module === "object" && module.exports) module.exports = mod;
+})(typeof self !== "undefined" ? self : this);

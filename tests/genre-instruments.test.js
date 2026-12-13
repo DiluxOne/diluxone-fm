@@ -72,11 +72,15 @@ test("rock: overdriven power chords and palm mutes through an amp that stays und
   assert.ok(lead && played.some((p) => p.node === lead), "the lead guitar sings");
 });
 
+// A plucked string's stand-in (#428): a mono synth with a sharp attack and a falling 12 dB low-pass, native nodes
+// only (Tone's PluckSynth is an AudioWorklet that runs on the audio thread every block).
+const plucked = (p) => p.type === "MonoSynth" && p.node.options.envelope.attack === 0.002 && p.node.options.filter && p.node.options.filter.rolloff === -12;
+
 test("rock and pop: the clean guitar strums plucked strings through a chorus", async () => {
   for (const genre of ["rock", "pop"]) {
     const { built, played } = await play(one(genre, 3, { instruments: { comp: "guitar", lead: "piano", bass: "round" } }));
     assert.ok(built.some((n) => n.type === "Chorus"), genre);
-    assert.ok(played.filter((p) => p.type === "PluckSynth" && p.method === "triggerAttack").length > 8, genre);
+    assert.ok(played.filter((p) => plucked(p) && p.method === "triggerAttack").length > 8, genre);
   }
 });
 
@@ -101,7 +105,7 @@ test("folklore: the violin bows, the bombo legüero hits skin and rim on the 12/
   assert.ok(skin.length > 4 && rim.length > 4, "skin and rim");
   const humanize = genres.get("chacarera").swing.humanize;
   // Steps 1 and 2 of each beat are the 2nd and 3rd triplet eighths; the 4th step never sounds.
-  for (const hit of [...skin, ...rim, ...played.filter((p) => p.type === "PluckSynth")]) {
+  for (const hit of [...skin, ...rim, ...played.filter(plucked)]) {
     const s = hit.step % 4;
     assert.notEqual(s, 3, "nothing on the 4th step");
     const late = hit.offset - [0, STEP / 3, (2 * STEP) / 3][s];
@@ -114,7 +118,7 @@ test("zamba: its night leaves the skin out except in the fills", async () => {
   const night = sheetFor("zamba", "night");
   const { played } = await play({ ...night, sections: night.sections.map((s) => ({ ...s, fill: false })) });
   assert.ok(!played.some((p) => p.type === "MembraneSynth" && p.notes === "D2"), "no skin at night");
-  assert.ok(played.some((p) => p.type === "PluckSynth" || p.type === "PolySynth"));
+  assert.ok(played.some((p) => plucked(p) || p.type === "PolySynth"));
 });
 
 test("cuarteto: the tunga-tunga, güira scrapes and timbaleta in the fills", async () => {
