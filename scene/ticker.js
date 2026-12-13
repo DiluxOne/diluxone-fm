@@ -28,7 +28,6 @@
     let queue = [];
     let lastEnd = o.start - o.gapMs;
     let napOn = false;
-    let weatherText = null; // the weather message's current text (#435), null while there is no reading
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
     // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
     let rotation = [
@@ -41,7 +40,6 @@
     }
     const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs }[item.kind];
     const textOf = (r) => (r.pick ? r.pick(r.idx++) : r.texts[r.idx++ % r.texts.length]);
-    const hasText = (r) => (r.pick ? Boolean(r.pick(r.idx)) : r.texts.length > 0);
 
     function step(now) {
       if (current && now >= current.until) {
@@ -58,7 +56,7 @@
         show({ kind: "nap", text: nap.text }, now, nap.showMs);
         nap.nextAt = now + nap.everyMs;
       } else {
-        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r)).sort((a, b) => a.nextAt - b.nextAt)[0];
+        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && (r.pick || r.texts.length)).sort((a, b) => a.nextAt - b.nextAt)[0];
         if (!due) return;
         show({ kind: "tip", text: textOf(due), id: due.id }, now, due.showMs);
         due.nextAt = now + due.everyMs;
@@ -114,18 +112,12 @@
           const old = before.get(m.id);
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
-            id: m.id, texts: m.texts, ...(m.kind === "weather" && { pick: () => weatherText }), idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
+            id: m.id, texts: m.texts, idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
             nextAt: Math.min(old ? old.nextAt : first, now + everyMs),
           });
         }
         const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled));
         if (gone) current.until = Math.min(current.until, now);
-      },
-      // The weather message's text from the current reading (scene/strip-messages.js weatherText), or null.
-      // With no reading the item is skipped (#435), and one on screen ends, the way a removed item does.
-      weather(text, now) {
-        weatherText = text || null;
-        if (!weatherText && current && current.kind === "tip" && current.id === "weather") current.until = Math.min(current.until, now);
       },
       clear() {
         current = null;

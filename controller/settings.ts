@@ -4,7 +4,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
 
@@ -381,8 +381,10 @@ export class SettingsStore extends EventEmitter {
         const reset = options.target === "home" && sameRates(merged.infra.rates, DEFAULTS.infra.rates);
         if (reset) merged.infra.rates = { ...ZERO_RATES };
         // A strip text saved under an older, longer limit is shortened rather than losing the whole file (#373).
-        const short = shortenScreenMessages(merged.screenMessages);
-        // A built-in message added since the file was saved (#435: the weather) comes from the defaults.
+        // A message of a kind the strip no longer has (#437: the weather) is dropped, never the whole file.
+        const retired = withoutRetired(merged.screenMessages);
+        const short = shortenScreenMessages(retired.value);
+        // A built-in message added since the file was saved comes from the defaults.
         const built = withBuiltIns(short.value);
         merged.screenMessages = built.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
@@ -393,8 +395,9 @@ export class SettingsStore extends EventEmitter {
           if (reset) options.log?.("settings: home target, default VM rates reset to 0");
           this.#shortened = short.shortened;
           if (short.shortened.length) options.log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
+          if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
-          if (reset || short.shortened.length || built.added.length || dated(check.settings) !== dated(merged)) this.#save();
+          if (reset || short.shortened.length || retired.dropped.length || built.added.length || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);
