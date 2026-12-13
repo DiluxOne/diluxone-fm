@@ -138,6 +138,27 @@ test("C1 (#437): overlay.weather writes the reading and its attribution into the
   assert.equal(line.children.length, 0, "text only, never markup");
 });
 
+// The pill and the line where they sit at 1280×720 (e2e/overlay.spec.ts measures the real ones).
+function placeTop(doc) {
+  Object.assign(doc.nodes.live, { offsetLeft: 980, offsetTop: 14, offsetWidth: 252, offsetHeight: 40 });
+  Object.assign(doc.nodes["weather-line"], { offsetLeft: 810, offsetTop: 58, offsetWidth: 422, offsetHeight: 22 });
+}
+
+test("C2 (#437): with a reading the weather line stays on for 10 minutes, never on a timer", () => {
+  const { overlay, doc } = overlayWorld();
+  placeTop(doc);
+  const start = Date.now();
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  const line = doc.nodes["weather-line"];
+  const moon = [{ x: 900, y: 200, w: 60, h: 60 }]; // a disc in the sky, away from the pill and the line
+  for (let t = 0; t <= 10 * 60_000; t += 200) {
+    overlay.update(start + t, [], moon);
+    assert.equal(line.hidden, false, `hidden at ${t} ms`);
+    assert.ok(!line.classList.contains("dodge"), `faded at ${t} ms`);
+    assert.equal(line.textContent, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  }
+});
+
 test("overlay: the clock shows the hour", () => {
   const { overlay, doc } = overlayWorld();
   overlay.tick();
