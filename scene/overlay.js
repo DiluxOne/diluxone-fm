@@ -1,8 +1,9 @@
 // On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
-// time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435); the pill
-// fades out while it would cover the moon or the sun (#430). The weather is one of the bottom strip's messages
-// (#435). The rest shows only at moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat
-// or the brain goes in with textContent, never innerHTML.
+// time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
+// there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
+// the pill and that line fade out together while either would cover the moon or the sun (#430). The rest shows only at
+// moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat or the brain goes in
+// with textContent, never innerHTML.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
