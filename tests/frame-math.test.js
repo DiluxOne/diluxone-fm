@@ -113,7 +113,12 @@ test("C2 (#430): the logo and \"Radio con IA\" never overlap the sun or the moon
     if (m) return safe + Number(m[1]);
     return rule(selector).top === "var(--safe)" ? safe : num(rule(selector).top);
   };
-  const font = (selector) => num(rule(selector)["font-size"]);
+  // #441: on-air sizes are the type scale's custom properties on :root.
+  const font = (selector) => {
+    const v = rule(selector)["font-size"];
+    const scaled = /^var\((--[\w-]+)\)$/.exec(v);
+    return num(scaled ? rule(":root")[scaled[1]] : v);
+  };
   const boxes = {
     logo: { x: safe, y: top(".logo"), w: 6 * font(".logo"), h: 1.2 * font(".logo") },
     "Radio con IA": { x: safe, y: top(".ai-note"), w: 12 * 0.6 * font(".ai-note"), h: 1.2 * font(".ai-note") },
