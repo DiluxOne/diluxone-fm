@@ -3,9 +3,9 @@
 // devFeedConfig (controller/dev-feed.ts) when FM_SITE_INGEST_URL is set, the same feed as production's.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -129,4 +129,27 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   assert.match(out, /public feed: off/);
   assert.doesNotMatch(out, /public feed: on/);
   assert.deepEqual(requests, [], "nothing reached the site");
+});
+
+test("npm run dev:site twice: the same token, mode 600, never tracked by git (C3)", async (t) => {
+  const { ensureDevToken } = await import("../scripts/dev-site.mjs");
+  const dir = path.join(tempDir(t), "site");
+  const first = ensureDevToken(dir);
+  const second = ensureDevToken(dir);
+  assert.equal(second, first, "the same token both times");
+  assert.ok(first.length >= 32, "at least 32 characters");
+  const file = path.join(dir, "feed-token");
+  assert.equal(statSync(file).mode & 0o777, 0o600, "mode 600");
+  assert.equal(statSync(dir).mode & 0o777, 0o700, "in a mode-700 dir");
+  chmodSync(file, 0o644);
+  assert.equal(ensureDevToken(dir), first, "a loosened file keeps its token");
+  assert.equal(statSync(file).mode & 0o777, 0o600, "and gets mode 600 back");
+  writeFileSync(file, "short\n");
+  assert.throws(() => ensureDevToken(dir), /no valid token/, "an invalid file is refused");
+  assert.equal(readFileSync(file, "utf8"), "short\n", "and never overwritten");
+
+  assert.equal(spawnSync("git", ["check-ignore", "-q", "data/dev/site/feed-token"], { cwd: ROOT }).status, 0, "git ignores the token file");
+  assert.equal(spawnSync("git", ["ls-files", "data/dev/site"], { cwd: ROOT, encoding: "utf8" }).stdout, "", "and tracks nothing there");
+  const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  assert.equal(pkg.scripts["dev:site"], "node scripts/dev-site.mjs");
 });
