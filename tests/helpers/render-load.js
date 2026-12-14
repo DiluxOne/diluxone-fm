@@ -1,7 +1,8 @@
 // The loaded render check (#453, first #428's C2): the heaviest genre at the lightest Audio quality, rendered while
 // one busy process per core loads the machine, timed on this process's CPU clock (scene/render-cost.js cpuClock,
-// `process.cpuUsage`) against the same graph twice as costly. It lives here, used only by tests/music-render-load.test.cjs, which the `test` script runs
-// alone after every other test file has finished, so its load slows no other file.
+// `process.cpuUsage`) against the same graph twice as costly. It lives here, used only by
+// tests/music-render-load.test.cjs, which the `test` script runs alone after every other test file has finished, so
+// its load slows no other file.
 "use strict";
 const os = require("node:os");
 const { spawn } = require("node:child_process");
