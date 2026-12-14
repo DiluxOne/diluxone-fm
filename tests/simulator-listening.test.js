@@ -435,3 +435,82 @@ test("C1 #457: each demo's ▶ plays it, its button shows ■ Detener only once 
   assert.equal(p.window.FMListening.isPlaying(), null);
   assert.equal(p.timers.pending(), 0, "no timer left behind");
 });
+
+// #457: loading never waits forever. A script, the sheet, the audio's start and the first samples share one 15-second
+// budget from the click; past it the button goes back to "▶ Escuchar" and the row says why, with "Reintentar".
+// The browser's console gets the step and the file, never user data.
+function holdScript(p, file) {
+  const append = p.document.head.append;
+  const held = [];
+  let holding = true;
+  p.document.head.append = (node) => (holding && node.getAttribute("src") === file ? held.push(node) : append(node));
+  return { held, release: () => (holding = false) };
+}
+const warnings = (p) => {
+  const seen = [];
+  p.window.console.warn = (...args) => seen.push(args);
+  return seen;
+};
+const retryButton = (p) => p.document.querySelector(".listen-error button");
+
+test("C3 #457: a demo whose engine script never answers gives up at 15 s, names the file, and Reintentar plays it once it loads", async () => {
+  const p = open();
+  const seen = warnings(p);
+  const hold = holdScript(p, "/scene/genres.js");
+  p.window.FMListening.load(1);
+  await settle();
+  const demo = () => demoItem(p, "zamba").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  assert.equal(demo().textContent, "Cargando…");
+  p.timers.tick(14999);
+  await settle();
+  assert.equal(demo().textContent, "Cargando…", "still waiting before 15 s");
+  p.timers.tick(1);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  const shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/genres.js (se cortó a los 15 segundos)");
+  assert.ok(demoItem(p, "zamba").contains(shown[0]));
+  assert.equal(hold.held[0].isConnected, false, "the hanging <script> is taken out");
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "script", file: "/scene/genres.js", elapsedMs: 15000 }]]);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+  // The request goes through: Reintentar loads what was missing, not the files that loaded, and plays it.
+  hold.release();
+  const before = p.scripts.length;
+  assert.equal(retryButton(p).textContent, "Reintentar");
+  assert.ok(demoItem(p, "zamba").contains(retryButton(p)));
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.scripts[before], "/scene/genres.js", "it starts again from the file that did not load");
+  assert.ok(!p.scripts.slice(before).includes("/scene/vendor/Tone.js"));
+  assert.equal(p.window.FMListening.isPlaying(), "demo:zamba");
+  assert.equal(demo().textContent, "■ Detener");
+  assert.equal(alerts(p).length, 0);
+});
+
+test("C3 #457: no instrument sample 15 s after the click says so with Reintentar, and the synths keep playing", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.samples = { ready: 0, total: 4, failed: 0 };
+  p.click(demoItem(p, "cuarteto").querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  p.timers.tick(14000);
+  assert.equal(alerts(p).length, 0);
+  p.timers.tick(1000);
+  const shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, "Los sonidos de los instrumentos no llegaron en 15 segundos: suena con sintetizadores");
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cuarteto", "it keeps playing");
+  p.engine.samples = { ready: 4, total: 4, failed: 0 };
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cuarteto", "Reintentar plays it again");
+  assert.equal(alerts(p).length, 0);
+});

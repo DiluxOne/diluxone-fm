@@ -33,6 +33,7 @@
   ];
   const DEMO_SECONDS = 30;
   const SAMPLES_POLL_MS = 1000; // how often a playing track checks its samples (#389)
+  const LOAD_MS = 15000; // a demo's or a track's whole load, from the click to the sound (#457)
   const RUNNING_POLL_MS = 100; // how often a play waits for the browser to let the audio run (#457)
   const demoKey = ([genre, style]) => (style ? `${genre}/${style}` : genre);
 
@@ -41,7 +42,6 @@
   let rows = [];
   let playing = null; // the id of the track that sounds, or "demo:<genre>[/<style>]"
   let engine = null;
-  let loading = null;
   let demoTimer = null; // the demo's 30-second stop
   let samplesTimer = null; // while it plays, until every instrument loaded: did any sample fail?
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
@@ -52,34 +52,59 @@
   const valueLabel = (field, v) => (field === "genre" ? genreLabel(v) : field === "vibe" ? vibeLabel(v) : BPM_LABELS[v] || v);
 
   // ---- the player ------------------------------------------------------------------------------------------
-  function script(src) {
-    return new Promise((resolve, reject) => {
-      const s = el("script");
-      s.src = src;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error(`no se pudo cargar ${src}`));
-      document.head.append(s);
+  // #457: loading never waits forever. A play's steps (each engine script, the track's sheet, the audio's start)
+  // share one budget of LOAD_MS from the click; a step that fails or runs out rejects with its `step` ("script",
+  // "sheet", "start") and its `file`, and the row says why with "Reintentar".
+  function failure(step, file, message) {
+    const err = new Error(message);
+    err.step = step;
+    err.file = file;
+    return err;
+  }
+  // `promise`, or `late()`'s error once the deadline passes; the timer is cleared either way.
+  function within(deadline, promise, late) {
+    let timer = null;
+    const out = new Promise((_, reject) => (timer = setTimeout(() => reject(late()), Math.max(0, deadline - Date.now()))));
+    return Promise.race([promise, out]).finally(() => clearTimeout(timer));
+  }
+  const loaded = new Set(); // the engine files that ran
+  const pending = {}; // file → { node, done } while its <script> loads
+  function script(src, deadline) {
+    if (loaded.has(src)) return Promise.resolve();
+    if (!pending[src]) {
+      const node = el("script");
+      node.src = src;
+      const done = new Promise((resolve, reject) => {
+        node.onload = () => (delete pending[src], loaded.add(src), resolve());
+        node.onerror = () => (delete pending[src], reject(failure("script", src, `no se pudo cargar ${src}`)));
+      });
+      pending[src] = { node, done };
+      document.head.append(node);
+    }
+    const { node, done } = pending[src];
+    // Run out: the hanging <script> goes, so the next try adds a fresh one.
+    return within(deadline, done, () => {
+      node.onload = node.onerror = null;
+      node.remove();
+      if (pending[src] && pending[src].node === node) delete pending[src];
+      return failure("script", src, `no se pudo cargar ${src} (se cortó a los ${LOAD_MS / 1000} segundos)`);
     });
   }
-  // #457: "■ Detener" only once the browser lets the audio context run; until then the button says "Cargando…".
+  async function loadEngine(deadline) {
+    for (const f of ENGINE) await script(`/scene/${f}`, deadline);
+    engine = engine || window.FM.music.create({ samples: SAMPLES });
+  }
+  // "■ Detener" only once the browser lets the audio context run; until then the button says "Cargando…".
   function audioRuns() {
     return new Promise((resolve) => {
       const check = () => (engine.running() ? resolve() : setTimeout(check, RUNNING_POLL_MS));
       check();
     });
   }
-  function loadEngine() {
-    loading =
-      loading ||
-      ENGINE.reduce((p, f) => p.then(() => script(`/scene/${f}`)), Promise.resolve()).then(() => {
-        engine = window.FM.music.create({ samples: SAMPLES });
-      });
-    loading.catch(() => (loading = null));
-    return loading;
-  }
 
   // #389: what was asked for and does not sound says why, on its own row or demo, in a role="alert" line written
-  // with textContent. `where` is the track's id or "demo:<genre>[/<style>]"; one error at a time.
+  // with textContent, with "Reintentar" when trying again can help. `where` is the track's id or
+  // "demo:<genre>[/<style>]"; one error at a time.
   function holder(where) {
     if (typeof where === "string") {
       const b = document.querySelector(`[data-demo="${where.slice("demo:".length)}"]`);
@@ -91,24 +116,41 @@
   function clearError() {
     for (const e of document.querySelectorAll(".listen-error")) e.remove();
   }
-  function showError(where, text) {
+  function showError(where, text, retry) {
     clearError();
     const box = holder(where);
     if (!box) return;
-    const line = el("p", "listen-error", text);
-    line.setAttribute("role", "alert");
+    const line = el("div", "listen-error");
+    const said = el("p", "", text);
+    said.setAttribute("role", "alert");
+    line.append(said);
+    if (retry) {
+      const again = ui.button("Reintentar", () => {
+        again.disabled = true;
+        retry();
+      }, { className: "btn sm" });
+      line.append(again);
+    }
     box.append(line);
   }
   const samplesText = (n) =>
     `${n === 1 ? "No se pudo cargar 1 sonido" : `No se pudieron cargar ${n} sonidos`} de los instrumentos (error del servidor); probá de nuevo en un minuto`;
+  const NO_SAMPLES = `Los sonidos de los instrumentos no llegaron en ${LOAD_MS / 1000} segundos: suena con sintetizadores`;
   // The engine loads its samples in the background and plays synths meanwhile: a sample the server refused
-  // (a 429, a 5xx) would only sound as a thinner track, so the page asks the engine once a second.
-  function watchSamples(key) {
+  // (a 429, a 5xx) would only sound as a thinner track, so the page asks the engine once a second. No sample at all
+  // by the deadline says so too (#457); the synths keep playing.
+  function watchSamples(key, deadline, retry) {
+    let late = false;
     const check = () => {
       if (playing !== key) return clearInterval(samplesTimer);
       const s = engine.samples();
       if (s.failed > 0) showError(key, samplesText(s.failed));
       else if (s.total > 0 && s.ready >= s.total) clearInterval(samplesTimer);
+      else if (!late && s.total > 0 && s.ready === 0 && Date.now() >= deadline) {
+        late = true;
+        console.warn("[listening] load failed", { step: "samples", file: SAMPLES, elapsedMs: Date.now() - (deadline - LOAD_MS) });
+        showError(key, NO_SAMPLES, retry);
+      }
     };
     clearInterval(samplesTimer);
     samplesTimer = setInterval(check, SAMPLES_POLL_MS);
@@ -129,71 +171,69 @@
     paintButtons();
   }
 
-  async function play(track) {
-    if (playing === track.id) return stop();
+  // One play, a track's or a demo's: `prepare(deadline)` loads what it needs and gives { music, sheet }; then it
+  // sounds. A failure puts the button back, says why on its row with "Reintentar" (`again`), and goes to the console
+  // with its step and file only.
+  async function attempt(key, button, prepare, again) {
     if (playing !== null) stop();
     clearError();
-    const button = document.querySelector(`[data-play="${track.id}"]`);
     if (button) {
       button.disabled = true;
       button.textContent = "Cargando…";
     }
+    const startedAt = Date.now();
+    const deadline = startedAt + LOAD_MS;
+    const retry = () => {
+      if (playing === key) stop();
+      again();
+    };
     try {
-      const [raw] = await Promise.all([api.trackSheet(track.id), loadEngine()]);
-      // The same check the scene makes before it plays a sheet.
-      const sheet = window.FM.sheet.validate(raw, { genre: track.genre, vibe: track.vibe, bpm: track.bpm });
-      if (!sheet) throw new Error("la partitura no se puede tocar");
+      const { music, sheet } = await prepare(deadline);
       await engine.start();
       await audioRuns();
       const Tone = window.Tone;
       Tone.getDestination().mute = false;
       Tone.getTransport().start();
-      engine.set({ genre: track.genre, vibe: track.vibe, bpm: track.bpm });
+      engine.set(music);
       engine.playSheet(sheet);
-      playing = track.id;
-      watchSamples(track.id);
+      playing = key;
+      if (typeof key === "string") demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
+      watchSamples(key, deadline, retry);
     } catch (err) {
+      console.warn("[listening] load failed", { step: err.step || "play", file: err.file || null, elapsedMs: Date.now() - startedAt });
       ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
-      showError(track.id, `No se pudo escuchar: ${err.message}`);
+      showError(key, `No se pudo escuchar: ${err.message}`, retry);
     }
     paintButtons();
   }
 
+  function play(track) {
+    if (playing === track.id) return stop();
+    return attempt(track.id, document.querySelector(`[data-play="${track.id}"]`), async (deadline) => {
+      const late = () => failure("sheet", null, `la partitura no llegó (se cortó a los ${LOAD_MS / 1000} segundos)`);
+      const [raw] = await Promise.all([within(deadline, api.trackSheet(track.id), late), loadEngine(deadline)]);
+      // The same check the scene makes before it plays a sheet.
+      const sheet = window.FM.sheet.validate(raw, { genre: track.genre, vibe: track.vibe, bpm: track.bpm });
+      if (!sheet) throw failure("sheet", null, "la partitura no se puede tocar");
+      return { music: { genre: track.genre, vibe: track.vibe, bpm: track.bpm }, sheet };
+    }, () => play(track));
+  }
+
   // A demo: its sheet generated here (the procedural generator, a fixed seed so it is the same demo every time) with
   // the style's own instruments (the first of each in its preset), played in the page, stopped after 30 seconds.
-  async function playDemo(demo) {
+  function playDemo(demo) {
     const key = `demo:${demoKey(demo)}`;
     if (playing === key) return stop();
-    if (playing !== null) stop();
-    clearError();
     const [genre, style] = demo;
-    const button = document.querySelector(`[data-demo="${demoKey(demo)}"]`);
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Cargando…";
-    }
-    try {
-      await loadEngine();
+    return attempt(key, document.querySelector(`[data-demo="${demoKey(demo)}"]`), async (deadline) => {
+      await loadEngine(deadline);
       const FM = window.FM;
       const preset = FM.genres.get(genre, style);
       const bpm = preset.vibes.upbeat.bpm;
       const generated = FM.sheet.generate({ genre, ...(style && { style }), vibe: "upbeat", bpm, minutes: DEMO_SECONDS / 60, seed: 1 });
       const sheet = { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } };
-      await engine.start();
-      await audioRuns();
-      const Tone = window.Tone;
-      Tone.getDestination().mute = false;
-      Tone.getTransport().start();
-      engine.set({ genre, vibe: "upbeat", bpm });
-      engine.playSheet(sheet);
-      playing = key;
-      demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
-      watchSamples(key);
-    } catch (err) {
-      ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
-      showError(key, `No se pudo escuchar: ${err.message}`);
-    }
-    paintButtons();
+      return { music: { genre, vibe: "upbeat", bpm }, sheet };
+    }, () => playDemo(demo));
   }
 
   function paintButtons() {

@@ -45,6 +45,25 @@ async function playsAndStops(page: Page, button: string) {
   await expect(b).toHaveText("▶ Escuchar");
 }
 
+// The page's "[listening] load failed" records: what the console got, step and file.
+function loadFailures(page: Page): Record<string, unknown>[] {
+  const seen: Record<string, unknown>[] = [];
+  page.on("console", async (msg) => {
+    if (msg.type() === "warning" && msg.text().startsWith("[listening] load failed")) seen.push(await msg.args()[1].jsonValue());
+  });
+  return seen;
+}
+
+// A button that gave up loading: it went through "Cargando…" and is back to "▶ Escuchar" within 15 s of the click.
+async function givesUp(page: Page, button: string) {
+  const b = page.locator(button);
+  const clicked = Date.now();
+  await b.click();
+  await expect(b).toHaveText("Cargando…");
+  await expect(b).toHaveText("▶ Escuchar", { timeout: 16_000 });
+  expect(Date.now() - clicked).toBeLessThan(16_500);
+}
+
 for (const mode of ["development", "production"] as Mode[]) {
   test.describe(`Sala de escucha · ${mode}`, () => {
     test.describe.configure({ mode: "serial" });
@@ -91,6 +110,29 @@ for (const mode of ["development", "production"] as Mode[]) {
       } finally {
         for (const other of others) await other.close();
       }
+    });
+
+    test("C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through", async ({ page }) => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let requests = 0;
+      await page.route("**/scene/genres.js", async (route) => {
+        if (requests++ === 0) await gate;
+        await route.continue().catch(() => {});
+      });
+      const failures = loadFailures(page);
+      await openRoom(page, stack.controlUrl);
+      const button = `[data-demo="zamba"]`;
+      await givesUp(page, button);
+      const item = page.locator("#listening-demos li", { has: page.locator(button) });
+      await expect(item.getByRole("alert")).toHaveText("No se pudo escuchar: no se pudo cargar /scene/genres.js (se cortó a los 15 segundos)");
+      await expect.poll(() => failures).toContainEqual(expect.objectContaining({ step: "script", file: "/scene/genres.js" }));
+      release();
+      await item.getByRole("button", { name: "Reintentar" }).click();
+      await expect(page.locator(button)).toHaveText("■ Detener", { timeout: 10_000 });
+      expect(await level(page)).toBeGreaterThan(-70);
+      await expect(item.getByRole("alert")).toHaveCount(0);
+      await page.locator(button).click();
     });
   });
 }
