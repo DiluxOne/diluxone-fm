@@ -28,3 +28,21 @@ test("no file under docs/ names the radio DiluxOne FM", () => {
   }
   assert.deepEqual(found, []);
 });
+
+// The privacy policies and the channel description name the radio as viewers see it,
+// quote the bot as the chat shows it, and keep the AI disclosure.
+const DISCLOSURE = {
+  "docs/privacy-policy.es.md": "inteligencia artificial",
+  "docs/privacy-policy.en.md": "artificial intelligence",
+  "docs/youtube-description.es.md": "inteligencia artificial",
+};
+
+test("the privacy policies and the YouTube description name the radio DiloFM and disclose the AI", () => {
+  for (const [f, ai] of Object.entries(DISCLOSURE)) {
+    const text = read(f);
+    assert.ok(text.includes("DiloFM"), `${f} names the radio DiloFM`);
+    assert.ok(text.includes('"DiloFM (IA)') || text.includes('"🤖 DiloFM (IA):'), `${f} quotes the bot as DiloFM (IA)`);
+    assert.ok(text.toLowerCase().includes("radio con ia"), `${f} says radio con IA`);
+    assert.ok(text.includes(ai), `${f} says ${ai}`);
+  }
+});
