@@ -185,3 +185,30 @@ test("C4: greeting and dedication bubbles are 22 px, at the bottom right corner,
   assert.ok(Number(/^(\d+)px$/.exec(greetings.width)[1]) + 48 <= 640, "the greetings column never reaches the middle");
   assert.equal(declarations(".greetings.dodge").opacity, "0", "the greetings fade while they would cover Estelita");
 });
+
+// The canvas scale's keys as the CSS custom properties' names: voteHead is --type-vote-head.
+const cssName = (key) => `--type-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+
+test("C5: every on-air font size comes from the one scale, and the canvas copy equals it", () => {
+  for (const [selector, value] of onAirSizes()) assert.match(value, /^var\(--type-[\w-]+\)$/, `${selector} font-size ${value} is not from the scale`);
+
+  const FM = load(["type-scale.js"]);
+  const css = Object.fromEntries(Object.entries(scale()).filter(([k]) => k.startsWith("--type-")).map(([k, v]) => [k, resolvePx(v)]));
+  const canvas = Object.fromEntries(Object.entries(FM.typeScale).map(([k, v]) => [cssName(k), v]));
+  assert.deepEqual(canvas, css, "FM.typeScale is not the CSS scale");
+  for (const v of Object.values(css)) assert.ok(v >= FLOOR, `a scale step of ${v}px is under ${FLOOR}px`);
+
+  // Every canvas font reads the scale; the one exception is Estelita's snore "z", a drawing, not text.
+  for (const file of ["scene/life.js", "scene/estelita.js"]) {
+    for (const m of read(file).matchAll(/\bctx\.font\s*=\s*([^;]+);/g)) {
+      if (file === "scene/estelita.js" && m[1] === '"600 15px Figtree, sans-serif"') continue;
+      assert.match(m[1], /FM\.typeScale|\bsize\b/, `${file}: ${m[0]} is not from the scale`);
+      assert.doesNotMatch(m[1], /\d+px/, `${file}: ${m[0]} has a literal size`);
+    }
+  }
+  assert.match(read("scene/life.js"), /const size = \(FM\.typeScale && FM\.typeScale\.tag\)/, "the name tag reads FM.typeScale.tag");
+
+  const html = read("scene/index.html");
+  const at = (src) => html.indexOf(`<script src="${src}"></script>`);
+  assert.ok(at("type-scale.js") > 0 && at("type-scale.js") < at("estelita.js") && at("type-scale.js") < at("life.js"), "type-scale.js loads before its readers");
+});
