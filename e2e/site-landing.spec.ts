@@ -1,5 +1,12 @@
 // The public page as a landing page (#477), in Chromium: the real createSite (site/server.mjs) on plain HTTP at
-// 127.0.0.1. Above the fold at 1366×768 come the one sentence, the video and the 4 live numbers.
+// 127.0.0.1. Above the fold at 1366×768 come the one sentence, the video and the 4 live numbers (C1); the header's
+// switch picks light or dark, kept over a reload, and with no choice the system decides (C2); nothing scrolls
+// sideways at 360 to 1908 px (C3); the dev site's feed (npm run dev:site) changes the 4 numbers live (C4); and the
+// fonts and link colours are the blog's (C5).
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test, expect } from "./fixtures";
 import { load, startSite } from "./site-feed";
 
@@ -82,3 +89,57 @@ for (const width of [360, 390, 768, 1366, 1908]) {
     expect(got.outside, "elements past the right edge").toEqual([]);
   });
 }
+
+// The dev site (scripts/dev-site.mjs, what `npm run dev:site` runs) in a temp dir on a free port, and a signed push to
+// its /ingest as the radio's feed sends it (site/ingest.mjs).
+async function devSite() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dilofm-e2e-dev-site-"));
+  const { startDevSite } = await import(pathToFileURL(path.join(__dirname, "..", "scripts", "dev-site.mjs")).href);
+  const { signature } = await import(pathToFileURL(path.join(__dirname, "..", "site", "ingest.mjs")).href);
+  const dev = await startDevSite({ dir, port: 0, log: () => {} });
+  let seq = 0;
+  const push = async (type: string, data: unknown) => {
+    const body = JSON.stringify({ v: 1, messages: [{ v: 1, type, at: Date.now(), seq: ++seq, data }] });
+    const ts = String(Date.now());
+    const r = await fetch(`http://127.0.0.1:${dev.port}/ingest`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${dev.token}`, "X-FM-Timestamp": ts, "X-FM-Signature": signature(dev.token, ts, body) }, body });
+    expect(r.status, `${type} accepted`).toBe(202);
+  };
+  return {
+    base: `http://127.0.0.1:${dev.port}/`,
+    push,
+    close: async () => {
+      await dev.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+test("C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness", async ({ page }) => {
+  const dev = await devSite();
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(dev.base);
+    const value = (id: string) => page.locator(`#${id} .stat-value`);
+    const age = (id: string) => page.locator(`#${id} .stat-age`);
+    // The socket is open once the empty snapshot has painted the blocked count.
+    await expect(value("stat-blocked")).toHaveText("0");
+    const navigations: string[] = [];
+    page.on("framenavigated", (f) => navigations.push(f.url()));
+
+    await dev.push("block", { number: 4, genre: "cumbia", style: "villera", vibe: "night", bpm: 96, composedBy: "claude", track: 31 });
+    await expect(value("stat-now")).toHaveText("cumbia villera · de noche");
+    await dev.push("vote", { fields: [{ field: "music.genre", onAir: { value: "cumbia/villera", label: "cumbia villera" }, values: [{ value: "reggae", label: "reggae", count: 5 }, { value: "jazz", label: "jazz", count: 2 }] }] });
+    await expect(value("stat-vote")).toHaveText("reggae · 5 votos");
+    await dev.push("spend", { todayUsd: 0.5, monthUsd: 7.25, dailyCapUsd: 2, monthlyCapUsd: 30 });
+    await expect(value("stat-spend")).toHaveText("US$ 0,50 de US$ 2,00");
+    await dev.push("blocked", { kinds: { link: 2, injection: 1, impersonation: 0, abuse: 0 } });
+    await expect(value("stat-blocked")).toHaveText("3");
+    for (const id of ["stat-now", "stat-vote", "stat-spend", "stat-blocked"]) await expect(age(id)).toHaveText(/^hace \d+ s$/);
+
+    await dev.push("vote", { fields: [{ field: "music.genre", onAir: { value: "cumbia/villera", label: "cumbia villera" }, values: [{ value: "reggae", label: "reggae", count: 5 }, { value: "jazz", label: "jazz", count: 7 }] }] });
+    await expect(value("stat-vote")).toHaveText("jazz · 7 votos");
+    expect(navigations, "no reload").toEqual([]);
+  } finally {
+    await dev.close();
+  }
+});

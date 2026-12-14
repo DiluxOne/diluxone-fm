@@ -27,6 +27,7 @@ function open() {
   dom.window.WebSocket = FakeWebSocket;
   const timers = [];
   dom.window.setTimeout = (fn, ms) => (timers.push({ fn, ms }), timers.length);
+  dom.window.setInterval = () => 0; // the live numbers' freshness timer (#477), driven by tests/site-stats.test.js
   for (const script of ["group-log.js"]) vm.runInContext(fs.readFileSync(path.join(DIR, script), "utf8"), dom.getInternalVMContext(), { filename: path.join(DIR, script) });
   const filename = path.join(DIR, "site.js");
   vm.runInContext(fs.readFileSync(filename, "utf8"), dom.getInternalVMContext(), { filename });

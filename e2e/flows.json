@@ -209,16 +209,20 @@
       "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#stat-blocked": [
-      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-now": [
-      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-spend": [
-      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-vote": [
-      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#theme-toggle": [
       "C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload"
