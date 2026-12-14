@@ -1,6 +1,6 @@
 # Music research (genre bible)
 
-Copied verbatim on 2026-10-25 from the DiluxOne FM music research (`diluxone-fm-research`). It is the source the genre presets in `presets/genres/` are ported from. Each preset names the bible preset it comes from in its `research` field.
+Copied verbatim on 2026-10-25 from the DiloFM music research (`diluxone-fm-research`). It is the source the genre presets in `presets/genres/` are ported from. Each preset names the bible preset it comes from in its `research` field.
 
 - `genres.json`: 55 genre presets, validated by `genre-preset.schema.json`.
 - `genres.md`: the same genres for people, with grids, composer rules, engine requirements, the synth recipes and the review of the engine's first 6 genres.
