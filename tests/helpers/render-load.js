@@ -7,8 +7,12 @@ const os = require("node:os");
 const { Worker } = require("node:worker_threads");
 const { Tone, FM, PRESETS } = require("./web-audio.js");
 
-// The share of real time the heaviest genre may take under load. Fixed: it never moves to get a run through.
-const LOADED_BUDGET = 0.7;
+// The share of real time the heaviest genre may take under load. Fixed: it never moves to get a run through. It was
+// 70% while the check ran beside the parallel test files, whose work it read as its own (71-72% on docs-only pull
+// requests). Alone, the same measure under the same load puts the heaviest demo near 35% and a graph twice as costly
+// near 68%: 70% would no longer tell them apart. 45% keeps the margin of the real graph and fails the doubled one
+// (#453, the maintainer's choice).
+const LOADED_BUDGET = 0.45;
 // A shared runner's own neighbours add to our load: the least of a few tries, one under the bound being enough.
 const TRIES = 3;
 // The short render that finds the heaviest preset.
