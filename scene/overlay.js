@@ -1,10 +1,10 @@
 // On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
-// time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435); the pill
-// fades out while it would cover the moon or the sun (#430). The weather is one of the bottom strip's messages
-// (#435). The bottom carries the radio's activity (#443): the strip at the bottom left (what plays, the vote, how to
-// take part, the rotating messages and the moments) and the greeting bubbles at the bottom right, each fading while it
-// would cover Estelita (scene/ticker.js). Everything that comes from the chat
-// or the brain goes in with textContent, never innerHTML.
+// time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
+// there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
+// the pill and that line fade out together while either would cover the moon or the sun (#430). The bottom carries the
+// radio's activity (#443): the strip at the bottom left (what plays, the vote, how to take part, the rotating messages
+// and the moments) and the greeting bubbles at the bottom right, each fading while it would cover Estelita
+// (scene/ticker.js). Everything that comes from the chat or the brain goes in with textContent, never innerHTML.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
@@ -15,7 +15,7 @@
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
     const el = {
-      overlay: $("overlay"), live: $("live"), clock: $("clock"),
+      overlay: $("overlay"), live: $("live"), clock: $("clock"), weatherLine: $("weather-line"),
       strip: $("strip"), stripText: $("strip-text"), stripExtra: $("strip-extra"),
       greetings: $("greetings"), vote: $("vote"),
     };
@@ -30,6 +30,7 @@
     let music = null;
     let blockEndsAt = null; // when the block's music changes (controller/block.ts)
     let shownKind = null;
+    el.weatherLine.hidden = true; // until the first reading
 
     function setText(node, text) {
       if (node.textContent !== text) node.textContent = text;
@@ -157,9 +158,11 @@
         const any = m.fields.some((f) => f.values.length);
         strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
       },
-      // The weather is one of the strip's rotating messages (#435), with the current reading.
+      // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
       weather(w) {
-        strip.weather(FM.stripMessages.weatherText(w), Date.now());
+        const text = FM.weatherModel.lineText(w);
+        setText(el.weatherLine, text || "");
+        el.weatherLine.hidden = !text;
       },
       nap(on) {
         strip.nap(on, Date.now());
@@ -173,12 +176,15 @@
         setText(el.clock, FM.clock.hhmm12());
       },
       // About five times a second: what shows now, out of the way of the guarded boxes (Estelita and her neighbours),
-      // and the pill out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
+      // and the pill and the weather line out of the way of the sun's and the moon's discs (FM.frameMath.skyDiscs).
       update(now, guards, sky = []) {
         renderStrip(now);
         renderGreetings(now);
         const covers = (node, boxes = guards) => boxes.some((g) => FM.ticker.overlaps(box(node), g));
-        if (el.live) el.live.classList.toggle("dodge", covers(el.live, sky));
+        // The pill and the weather line under it fade out and back in together (#437).
+        const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
+        if (el.live) el.live.classList.toggle("dodge", onDisc);
+        el.weatherLine.classList.toggle("dodge", onDisc);
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {

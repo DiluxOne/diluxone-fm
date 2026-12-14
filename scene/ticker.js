@@ -33,7 +33,6 @@
     let queue = [];
     let lastEnd = o.start - o.gapMs;
     let napOn = false;
-    let weatherText = null; // the weather message's current text (#435), null while there is no reading
     let playingText = null; // "Suena: …" for the music on air (#443), null before the first track
     let voteText = null; // (now) => the vote line, or null with no votes (#443)
     let idleIdx = 0;
@@ -43,7 +42,7 @@
     let rotation = [
       { id: "tips", pick: o.tips, idx: 0, enabled: true, everyMs: o.tipEveryMs, showMs: o.tipMs, nextAt: o.start + o.firstTipMs },
     ];
-    const PICK = { weather: () => weatherText, playing: () => playingText, vote: (_, now) => (voteText && voteText(now)) || null };
+    const PICK = { playing: () => playingText, vote: (_, now) => (voteText && voteText(now)) || null };
     const nap = { text: NAP_TEXT, enabled: true, everyMs: o.napEveryMs, showMs: o.napMs, nextAt: 0 };
 
     function show(item, now, ms) {
@@ -168,12 +167,6 @@
         }
         const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled) || (current.kind === "visit" && !on.visits) || (current.kind === "reply" && !on.reply));
         if (gone) current.until = Math.min(current.until, now);
-      },
-      // The weather message's text from the current reading (scene/strip-messages.js weatherText), or null.
-      // With no reading the item is skipped (#435), and one on screen ends, the way a removed item does.
-      weather(text, now) {
-        weatherText = text || null;
-        if (!weatherText && current && current.kind === "tip" && current.id === "weather") current.until = Math.min(current.until, now);
       },
       clear() {
         current = null;

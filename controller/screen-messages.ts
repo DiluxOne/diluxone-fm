@@ -1,7 +1,7 @@
 // "Mensajes en pantalla": the messages that rotate in the scene's bottom strip (scene/strip-messages.js has the
 // defaults). Validation for the settings file: each item has its texts, an on/off, how often it comes and how
 // long it stays. Texts go through the same checks as the screen line (no links, artists or promotion). The weather
-// item (#435) stores no text: the scene builds it from the reading. #443's activity kinds: playing and vote are built
+// is not one of them: it is a fixed line under the live pill (#437). #443's activity kinds: playing and vote are built
 // from live data, howto has editable texts like the tips, and greetings, visits and reply only switch their line on
 // or off and say how long it stays (a greeting bubble at least 8 s).
 import stripMessages from "../scene/strip-messages.js";
@@ -9,9 +9,9 @@ import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "weather" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
+  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
   enabled: boolean;
-  texts: string[]; // one, except the tips item, which rotates through all of them, and the weather item, none
+  texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
   showSec: number;
 };
@@ -58,7 +58,21 @@ export function shortenScreenMessages(value: any): { value: any; shortened: Shor
   return { value: shortened.length ? { ...value, items } : value, shortened };
 }
 
-// A list saved before a built-in item existed (#435: the weather) gets it from the defaults, after its own items, so
+// Kinds the strip no longer has: #435's weather message, a fixed line under the live pill since #437.
+const RETIRED_KINDS = ["weather"];
+
+// A list saved with a retired kind's item loses that item, so the file still loads instead of failing on an unknown
+// kind; only the kind decides, so a custom item someone named "weather" stays. The list is left as it is when it is
+// not one.
+export function withoutRetired(value: any): { value: any; dropped: string[] } {
+  if (!Array.isArray(value?.items)) return { value, dropped: [] };
+  const retired = (m: any) => RETIRED_KINDS.includes(m?.kind);
+  const dropped = value.items.filter(retired).map((m: any) => String(m.id));
+  if (!dropped.length) return { value, dropped };
+  return { value: { ...value, items: value.items.filter((m: any) => !retired(m)) }, dropped };
+}
+
+// A list saved before a built-in item existed gets it from the defaults, after its own items, so
 // the file still loads instead of failing "cannot be removed". The list is left as it is when it is not one.
 export function withBuiltIns(value: any): { value: any; added: string[] } {
   if (!Array.isArray(value?.items)) return { value, added: [] };
@@ -78,7 +92,7 @@ export function validateScreenMessages(value: any): string[] {
     if (!m || typeof m.id !== "string" || !ID.test(m.id)) errors.push(`${at}.id: lowercase letters, digits and dashes`);
     else if (ids.has(m.id)) errors.push(`${at}.id: repeated`);
     else ids.add(m.id);
-    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ${stripMessages.KINDS.join(", ")}`);
+    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ${stripMessages.KINDS.slice(0, -1).join(", ")} or custom`);
     else if (stripMessages.BUILT_IN.includes(m.kind) && m.id !== m.kind) errors.push(`${at}.id: ${m.kind} keeps the id ${m.kind}`);
     else if (m.kind === "custom" && stripMessages.BUILT_IN.includes(m.id)) errors.push(`${at}.id: reserved`);
     if (typeof m?.enabled !== "boolean") errors.push(`${at}.enabled: true or false`);
@@ -87,7 +101,7 @@ export function validateScreenMessages(value: any): string[] {
     const [s0, s1] = stripMessages.showRange(m?.kind);
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
     if (stripMessages.NO_TEXT.includes(m?.kind)) {
-      if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, ${m.kind === "weather" ? "the weather message is built from the reading" : `the ${m.kind} message has no stored text`}`);
+      if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the ${m.kind} message has no stored text`);
       return;
     }
     const max = stripMessages.MANY_TEXTS.includes(m?.kind) ? SCREEN_LIMITS.textsMax : 1;

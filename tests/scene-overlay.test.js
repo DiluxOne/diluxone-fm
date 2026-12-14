@@ -5,12 +5,12 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 
 const plain = (x) => JSON.parse(JSON.stringify(x)); // objects built inside the vm context have another prototype
-const IDS = ["clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
+const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "panel"];
 
 function overlayWorld() {
   const timers = [];
   const frames = [];
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "overlay.js"], {
     requestAnimationFrame: (fn) => frames.push(fn),
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
   });
@@ -168,26 +168,70 @@ test("overlay: strip and greetings dodge a guarded box they would cover", () => 
   assert.ok(doc.nodes.greetings.classList.contains("dodge"));
 });
 
-// #435: the weather reading feeds the bottom strip's weather message, with its attribution.
-test("C2 (#435): overlay.weather feeds the strip's weather message", () => {
+// #437: the weather is one fixed line under the pill, with its attribution, painted with textContent.
+test("C1 (#437): overlay.weather writes the reading and its attribution into the line under the pill", () => {
   const { overlay, doc } = overlayWorld();
-  const start = Date.now();
-  overlay.messages([{ id: "weather", kind: "weather", enabled: true, texts: [], everySec: 10, showSec: 8 }]);
   overlay.weather({ temperature: 20, description: "parcialmente nublado" });
-  let shown = null;
-  for (let s = 0; s < 120 && !shown; s++) {
-    overlay.update(start + s * 1000, []);
-    if (doc.nodes.strip.classList.contains("on")) shown = doc.nodes["strip-text"].textContent;
-  }
-  assert.equal(shown, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
-  assert.ok(doc.nodes.strip.classList.contains("tip"));
+  const line = doc.nodes["weather-line"];
+  assert.equal(line.textContent, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  assert.equal(line.hidden, false);
+  assert.equal(line.children.length, 0, "text only, never markup");
 });
 
-test("C2 (#435): the scene accepts the weather item only with no stored text", () => {
-  const messages = require("../scene/messages.js");
-  const weather = { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 };
-  assert.deepEqual(plain(messages.validate({ type: "messages", items: [weather] }).items), [weather]);
-  assert.equal(messages.validate({ type: "messages", items: [{ ...weather, texts: ["20 °C"] }] }), null);
+// The pill and the line where they sit at 1280×720 (e2e/overlay.spec.ts measures the real ones).
+function placeTop(doc) {
+  Object.assign(doc.nodes.live, { offsetLeft: 980, offsetTop: 14, offsetWidth: 252, offsetHeight: 40 });
+  Object.assign(doc.nodes["weather-line"], { offsetLeft: 810, offsetTop: 58, offsetWidth: 422, offsetHeight: 22 });
+}
+
+test("C2 (#437): with a reading the weather line stays on for 10 minutes, never on a timer", () => {
+  const { overlay, doc } = overlayWorld();
+  placeTop(doc);
+  const start = Date.now();
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  const line = doc.nodes["weather-line"];
+  const moon = [{ x: 900, y: 200, w: 60, h: 60 }]; // a disc in the sky, away from the pill and the line
+  for (let t = 0; t <= 10 * 60_000; t += 200) {
+    overlay.update(start + t, [], moon);
+    assert.equal(line.hidden, false, `hidden at ${t} ms`);
+    assert.ok(!line.classList.contains("dodge"), `faded at ${t} ms`);
+    assert.equal(line.textContent, "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  }
+});
+
+test("C3 (#437): with no reading there is no weather line, and it leaves when the reading goes", () => {
+  const { overlay, doc } = overlayWorld();
+  const line = doc.nodes["weather-line"];
+  assert.equal(line.hidden, true, "hidden before the first reading");
+  assert.equal(line.textContent, "");
+  for (const gone of [null, undefined, { description: "nublado" }, { temperature: Number.NaN, description: "nublado" }, { temperature: 20 }]) {
+    overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+    assert.equal(line.hidden, false);
+    overlay.weather(gone);
+    assert.equal(line.hidden, true, `shown for ${JSON.stringify(gone)}`);
+    assert.equal(line.textContent, "", `text left for ${JSON.stringify(gone)}`);
+  }
+});
+
+test("C4 (#437): a sky disc under the pill or the line fades both, and they come back together", () => {
+  const { overlay, doc } = overlayWorld();
+  placeTop(doc);
+  const now = Date.now();
+  const { live } = doc.nodes;
+  const line = doc.nodes["weather-line"];
+  const faded = () => [live.classList.contains("dodge"), line.classList.contains("dodge")];
+  overlay.weather({ temperature: 20, description: "parcialmente nublado" });
+  overlay.update(now, [], [{ x: 850, y: 62, w: 30, h: 30 }]); // over the line alone
+  assert.deepEqual(faded(), [true, true]);
+  overlay.update(now + 200, [], []);
+  assert.deepEqual(faded(), [false, false]);
+  overlay.update(now + 400, [], [{ x: 1100, y: 0, w: 30, h: 30 }]); // over the pill alone
+  assert.deepEqual(faded(), [true, true]);
+  overlay.update(now + 600, [], [{ x: 200, y: 300, w: 60, h: 60 }]); // the disc leaves
+  assert.deepEqual(faded(), [false, false]);
+  overlay.weather(null); // a hidden line never fades the pill
+  overlay.update(now + 800, [], [{ x: 850, y: 62, w: 30, h: 30 }]);
+  assert.deepEqual(faded(), [false, false]);
 });
 
 test("overlay: the clock shows the hour", () => {

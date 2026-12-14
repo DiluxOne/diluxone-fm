@@ -9,7 +9,7 @@ let scene: Page;
 test.describe.configure({ mode: "serial" });
 
 // Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill made smaller by #430 so it
-// leaves the sky to the moon and the sun. The weather has no line of its own since #435: it is a strip message.
+// leaves the sky to the moon and the sun. #437: the weather line under the pill, smaller and fainter than it.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
@@ -18,6 +18,7 @@ const FLOORS: Record<string, number> = {
   ".vote-label": 24,
   ".vote-count": 24,
   "#strip-text": 24,
+  ".weather-line": 16,
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -88,21 +89,37 @@ async function expectFloors() {
 test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   await expectFloors();
   // #430: the pill against the frame's top edge. #435: the logo as far from the top as the pill, "Radio con IA" under
-  // it, and no weather line at the top left.
+  // it. #437: the weather line right under the pill, right-aligned with it, smaller and fainter than it.
   const at = await scene.evaluate(() => {
+    const line = document.getElementById("weather-line")!;
+    const before = { hidden: line.hidden, text: line.textContent };
+    line.textContent = (window as any).FM.weatherModel.lineText({ temperature: -10, description: "parcialmente nublado" });
+    line.hidden = false;
     const stage = document.getElementById("stage")!.getBoundingClientRect();
     const scale = stage.width / 1280;
     const r = (s: string) => {
       const b = document.querySelector(s)!.getBoundingClientRect();
-      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale };
+      return { x: (b.left - stage.left) / scale, y: (b.top - stage.top) / scale, right: (b.right - stage.left) / scale, bottom: (b.bottom - stage.top) / scale };
     };
     const top = document.querySelector(".top")!.getBoundingClientRect();
-    return { live: r(".live"), logo: r(".logo"), aiNote: r(".ai-note"), pillTop: (top.top - stage.top) / scale, weatherLine: document.getElementById("weather-line") !== null };
+    const shown = { line: r("#weather-line"), lineSize: parseFloat(getComputedStyle(line).fontSize), lineOpacity: parseFloat(getComputedStyle(line).opacity) };
+    line.hidden = true;
+    const gone = { height: line.getBoundingClientRect().height, top: top.height, after: document.querySelector(".top")!.getBoundingClientRect().height };
+    line.hidden = before.hidden;
+    line.textContent = before.text;
+    return { live: r(".live"), logo: r(".logo"), aiNote: r(".ai-note"), pillTop: (top.top - stage.top) / scale, liveSize: parseFloat(getComputedStyle(document.querySelector(".live")!).fontSize), ...shown, gone };
   });
   expect(at.live.y, "the pill's top").toBeLessThanOrEqual(20);
   expect(Math.abs(at.logo.y - at.pillTop), "the logo at the pill's distance from the top").toBeLessThanOrEqual(1);
   expect(at.aiNote.y, "\"Radio con IA\" under the logo").toBeGreaterThanOrEqual(at.logo.bottom);
-  expect(at.weatherLine, "no fixed weather line").toBe(false);
+  expect(at.line.y, "the weather line under the pill").toBeGreaterThanOrEqual(at.live.bottom);
+  expect(at.line.y - at.live.bottom, "right under the pill").toBeLessThanOrEqual(8);
+  expect(Math.abs(at.line.right - at.live.right), "right-aligned with the pill").toBeLessThanOrEqual(1);
+  expect(at.line.x, "the weather line stays right of the middle").toBeGreaterThanOrEqual(640);
+  expect(at.lineSize, "the weather line's text smaller than the pill's").toBeLessThan(at.liveSize);
+  expect(at.lineOpacity, "the weather line fainter than the pill").toBeLessThan(1);
+  expect(at.gone.height, "no box while there is no reading").toBe(0);
+  expect(at.gone.after, "no gap under the pill while there is no reading").toBeLessThan(at.gone.top);
 });
 
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
@@ -116,6 +133,11 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
     const mute = document.getElementById("mute")!;
     const muteHidden = mute.hidden;
     mute.hidden = false;
+    // #437: the weather line with its longest reading, under the pill.
+    const line = document.getElementById("weather-line")!;
+    const lineBefore = { hidden: line.hidden, text: line.textContent };
+    line.textContent = (window as any).FM.weatherModel.lineText({ temperature: -10, description: "parcialmente nublado" });
+    line.hidden = false;
     // The strip with its longest text, set and measured in this one task so the ticker cannot replace it meanwhile.
     const strip = document.getElementById("strip")!;
     const stripText = document.getElementById("strip-text")!;
@@ -130,6 +152,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
       ["logo", ".logo", "left"],
       ["ai-note", ".ai-note", "left"],
       ["live", ".live", "right"],
+      ["weather-line", "#weather-line", "right"],
       ["vote", "#vote", "left"],
       ["mute", "#mute", "left"],
       ["strip", "#strip.on", null],
@@ -142,6 +165,8 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
       out.push({ name, side, x: (r.left - stage.left) / scale, y: (r.top - stage.top) / scale, w: r.width / scale, h: r.height / scale });
     }
     mute.hidden = muteHidden;
+    line.hidden = lineBefore.hidden;
+    line.textContent = lineBefore.text;
     strip.className = before.className;
     stripText.textContent = before.text;
     strip.style.transition = before.transition;
@@ -149,7 +174,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
   }, LONG_STRIP);
   expect(boxes.stripLines, "the strip shows its longest text in two lines").toBe(2);
   const names = boxes.out.map((b) => b.name);
-  for (const required of ["logo", "ai-note", "live", "vote", "mute", "strip"]) expect(names).toContain(required);
+  for (const required of ["logo", "ai-note", "live", "weather-line", "vote", "mute", "strip"]) expect(names).toContain(required);
 
   for (const b of boxes.out) {
     if (b.side === "left") expect(b.x + b.w, `${b.name} stays left of the middle`).toBeLessThanOrEqual(640);
@@ -186,10 +211,12 @@ test("no persistent overlay element covers the sun or the moon without fading ou
     };
     const overlaps = (a: any, b: any) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     const overlay = FM.overlay.create(document);
+    overlay.weather({ temperature: -10, description: "parcialmente nublado" }); // the longest the line gets, showing
     const elements: Array<[string, string, boolean]> = [
       ["logo", ".logo", false],
       ["ai-note", ".ai-note", false],
       ["live", ".live", true],
+      ["weather-line", "#weather-line", true],
     ];
     const out: string[] = [];
     const names = Object.keys(FM.beach.PALETTES);
@@ -204,11 +231,14 @@ test("no persistent overlay element covers the sun or the moon without fading ou
             const node = document.querySelector(selector)!;
             if (!discs.some((d: any) => overlaps(measure(node), d))) continue;
             if (!mayDodge || !node.classList.contains("dodge")) out.push(`${name} covers a disc at ${a}→${b} k=${i / 20}`);
+            // #437: the pill and the weather line fade together.
+            if (mayDodge && document.querySelector(".live")!.classList.contains("dodge") !== document.getElementById("weather-line")!.classList.contains("dodge")) out.push(`the pill and the weather line part at ${a}→${b} k=${i / 20}`);
           }
         }
       }
     }
     overlay.update(now, [], []);
+    overlay.weather(null);
     return out;
   });
   expect(problems).toEqual([]);

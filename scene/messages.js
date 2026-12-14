@@ -87,8 +87,8 @@
       if (!Array.isArray(m.items) || m.items.length > L.itemsMax) return null;
       const items = [];
       for (const i of m.items) {
-        // The weather, playing and vote items store no text: the scene builds it (#435, #443); greetings, visits and
-        // reply have no line to edit.
+        // The playing and vote items store no text: the scene builds it (#443); greetings, visits and reply have no
+        // line to edit.
         if (!isObject(i) || !stripMessages.KINDS.includes(i.kind) || !isText(i.id, 40) || typeof i.enabled !== "boolean") return null;
         const max = stripMessages.MANY_TEXTS.includes(i.kind) ? L.textsMax : stripMessages.NO_TEXT.includes(i.kind) ? 0 : 1;
         const show = stripMessages.showRange(i.kind);

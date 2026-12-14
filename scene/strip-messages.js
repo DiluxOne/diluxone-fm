@@ -1,6 +1,6 @@
 // The messages that rotate in the bottom strip (scene/ticker.js): the AI disclosure, the help tips (scene/help.js),
-// the nap note, the weather (#435: its text is built from the current reading, never stored) and any custom ones
-// the control center adds. Since #443 the strip also carries the radio's activity: what is playing and the vote (built
+// the nap note and any custom ones the control center adds (the weather is a fixed line under the live pill, #437,
+// not a strip message). Since #443 the strip also carries the radio's activity: what is playing and the vote (built
 // from live data, never stored), how to take part (editable texts), and three kinds with no text that only switch
 // something on or off and say how long it stays: the greeting bubbles, the visit lines and the reply line. Each has its own text(s), on/off, how often it comes
 // (everySec) and how long it stays (showSec). The defaults live here so the scene and the controller's settings
@@ -23,10 +23,10 @@
     // A greeting bubble stays at least 8 seconds at any setting (#443 C3).
     showSecOf: { greetings: [8, 120] },
   };
-  const KINDS = ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply", "custom"];
-  const BUILT_IN = ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply"];
-  // The kinds whose text the scene builds (weather, playing, vote) or that have no line of their own: none is stored.
-  const NO_TEXT = ["weather", "playing", "vote", "greetings", "visits", "reply"];
+  const KINDS = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "custom"];
+  const BUILT_IN = ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  // The kinds whose text the scene builds (playing, vote) or that have no line of their own: none is stored.
+  const NO_TEXT = ["playing", "vote", "greetings", "visits", "reply"];
   // The kinds with several texts that rotate.
   const MANY_TEXTS = ["tips", "howto"];
   const REPLY_TEXT = "La radio le respondió al chat";
@@ -45,7 +45,6 @@
       { id: "ai", kind: "ai", enabled: true, texts: ["Esta música es creada con inteligencia artificial en tiempo real"], everySec: 300, showSec: 8 },
       { id: "tips", kind: "tips", enabled: true, texts: tipTexts(), everySec: 200, showSec: 8 },
       { id: "nap", kind: "nap", enabled: true, texts: ["Estelita está de siesta · la radio sigue sola"], everySec: 240, showSec: 10 },
-      { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 },
       { id: "playing", kind: "playing", enabled: true, texts: [], everySec: 40, showSec: 8 },
       { id: "vote", kind: "vote", enabled: true, texts: [], everySec: 30, showSec: 8 },
       { id: "howto", kind: "howto", enabled: true, texts: HOWTO.slice(), everySec: 45, showSec: 8 },
@@ -86,12 +85,5 @@
     return `Votación: ${values.join(" · ")} · ${left}`.slice(0, LIMITS.textMax);
   }
 
-  // The weather message's text from a reading, with Open-Meteo's attribution (CC BY 4.0) in the same line; null with
-  // no reading.
-  function weatherText(w) {
-    if (!w) return null;
-    return `${w.temperature} °C · ${w.description} · Clima: Open-Meteo.com`;
-  }
-
-  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, showRange, defaults, tipTexts, weatherText, playingText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, showRange, defaults, tipTexts, playingText, voteText };
 });

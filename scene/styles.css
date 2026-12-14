@@ -59,8 +59,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 /* The scene is what people came to see: the overlay is quiet. Only the logo (with "Radio con IA" under it, the AI
    disclosure, always on) and the "En vivo" pill stay on screen, sized to read on a phone watching the 720p stream
    (e2e/overlay.spec.ts checks the floors). The pill sits small at the top right against the frame's top edge, and the
-   logo at the same distance from the top at the top left (#435). The pill never covers the moon or the sun (#430):
-   scene/overlay.js fades it out while it would. The weather is a bottom strip message (#435), not a line up here. */
+   logo at the same distance from the top at the top left (#435). The weather sits in one small, fainter line right under
+   the pill (#437). Neither ever covers the moon or the sun (#430): scene/overlay.js fades both out while either would. */
 .top {
   position: absolute;
   right: var(--safe);
@@ -89,6 +89,18 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
   background: var(--live);
   box-shadow: 0 0 0 3px rgba(229, 72, 77, 0.25);
   animation: pulse 2s ease-in-out infinite;
+}
+/* The weather (#437): one fixed line right under the pill, smaller and fainter than it, with Open-Meteo's attribution
+   (CC BY 4.0) in the same line. No display of its own, so the hidden attribute leaves no gap while there is no
+   reading. */
+.weather-line {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  opacity: 0.75;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  transition: opacity 0.6s ease;
 }
 .live b { font-weight: 700; font-variant-numeric: tabular-nums; }
 .live .soft { opacity: 0.8; font-weight: 500; }
@@ -194,8 +206,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 
 /* Out of Estelita's way: anything that would cover her (or someone next to her) fades out meanwhile. */
 .strip.dodge, .greetings.dodge, .vote.dodge { opacity: 0; }
-/* Out of the sky's way (#430): the pill fades out while it would cover the moon or the sun. */
-.live.dodge { opacity: 0; }
+/* Out of the sky's way (#430): the pill and the weather line fade out together while either would cover the moon or the sun. */
+.live.dodge, .weather-line.dodge { opacity: 0; }
 
 /* Dev mute toggle (see main.js): never on air. */
 .mute {
