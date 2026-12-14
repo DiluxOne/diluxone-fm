@@ -1,7 +1,8 @@
 // What the music costs to render (#428): a sheet played through the radio's own graph (scene/music.js buildGraph and
 // sheetEngine) into an OfflineAudioContext at an Audio quality (scene/music-timing.js, the defaults unless given),
 // timed against its duration. A ratio of 1 is real time: the browser's audio thread would miss every callback and play
-// silence while the page believes it plays. tests/music-render-cost.test.js holds every genre under a budget.
+// silence while the page believes it plays. tests/music-render-cost.test.cjs holds every genre under a budget, and
+// tests/music-render-load.test.cjs the heaviest under load; both run after the parallel unit run, one at a time (#453).
 // Needs FM.music, FM.musicTiming, FM.sheet and FM.genres; Tone is given. No DOM, no network: the instruments play
 // their synths (the sample bank stays empty), which is how every track starts on air.
 (function (root) {
