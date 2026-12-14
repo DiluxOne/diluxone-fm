@@ -226,3 +226,19 @@ for (const scheme of ["light", "dark"] as const) {
     expect(c.bg).toBe(scheme === "light" ? "rgb(244, 242, 236)" : "rgb(11, 11, 18)");
   });
 }
+
+// C6 is Dilo's review against pablodiloreto.com: these are the phone and desktop screenshots, light and dark, with a
+// live feed, attached to the test (and in its output folder) for the pull request.
+for (const scheme of ["light", "dark"] as const) {
+  for (const [name, width] of [["phone", 360], ["desktop", 1280]] as const) {
+    test(`C6: the ${name} screenshot in ${scheme}, for review against the blog`, async ({ page }, testInfo) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await load(page, width, true);
+      await page.evaluate(() => document.fonts.ready);
+      const file = testInfo.outputPath(`site-${name}-${scheme}.png`);
+      const shot = await page.screenshot({ path: file, fullPage: true });
+      expect(shot.length).toBeGreaterThan(10_000);
+      await testInfo.attach(`site-${name}-${scheme}`, { path: file, contentType: "image/png" });
+    });
+  }
+}
