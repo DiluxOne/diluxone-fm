@@ -1,0 +1,34 @@
+// Every user-facing flow has its E2E (#459): the control center's routes and controls, the scene's overlay and the
+// public site's tabs and live panels, read from the sources, are each listed in e2e/flows.json with the E2E tests that
+// drive them in a real browser, or in e2e/flows-missing.json, the baseline that only shrinks.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { compareFlows, repoInventory, repoTitles, type FlowsFile, type MissingFile } from "./helpers/flows-inventory.mts";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
+const flows = (): FlowsFile => readJson("e2e/flows.json");
+const missing = (): MissingFile => readJson("e2e/flows-missing.json");
+
+test("C1: every route, control, overlay element and site panel has an entry in flows.json or flows-missing.json", () => {
+  const inventory = repoInventory(ROOT);
+  const kinds = new Set(inventory.map((f) => f.key.split(":")[0]));
+  assert.deepEqual([...kinds].sort(), ["control", "overlay", "route", "site"], "the inventory finds every kind of flow");
+  for (const key of ["route:#/moderacion", "route:#/pantalla", "control:moderation-save", "control:menu-toggle", "overlay:#strip-text", "site:#tab-vote"]) {
+    assert.ok(inventory.some((f) => f.key === key), `the inventory finds ${key}`);
+  }
+  const problems = compareFlows(inventory, flows(), missing(), repoTitles(ROOT));
+  assert.deepEqual(problems, []);
+});
+
+test("C1: the two files are disjoint, sorted and point at this issue", () => {
+  const covered = Object.keys(flows().flows);
+  const baseline = missing().missing;
+  assert.equal(new Set(baseline).size, baseline.length, "no key twice in the baseline");
+  assert.deepEqual(baseline, [...baseline].sort(), "the baseline is sorted");
+  assert.deepEqual(covered, [...covered].sort(), "flows.json's keys are sorted");
+  assert.match(missing().issue ?? "", /\/issues\/459$/);
+});
