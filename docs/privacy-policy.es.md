@@ -1,12 +1,12 @@
-# Política de privacidad de DiluxOne FM
+# Política de privacidad de DiloFM
 
 > Se publica en https://diluxone.com/es/radio/privacidad/ (versión en inglés: https://diluxone.com/fm/privacy/). Última actualización: [fecha de publicación].
 
-DiluxOne FM es una transmisión en vivo en YouTube: una playa de Mar de Ajó dibujada con código, música generativa y Estelita, una galga de verdad, como protagonista. El público pide cambios por el chat y una inteligencia artificial decide qué cambia y contesta. Esta política explica qué datos usa la transmisión, para qué y por cuánto tiempo.
+DiloFM es una transmisión en vivo en YouTube: una playa de Mar de Ajó dibujada con código, música generativa y Estelita, una galga de verdad, como protagonista. El público pide cambios por el chat y una inteligencia artificial decide qué cambia y contesta. Esta política explica qué datos usa la transmisión, para qué y por cuánto tiempo.
 
 ## Quién es responsable
 
-DiluxOne FM es un proyecto de DiluxOne, a cargo de Pablo Di Loreto. Más sobre el proyecto en https://diluxone.com/es/radio/. Para cualquier consulta sobre esta política o sobre tus datos, escribí a hola@diluxone.com.
+DiloFM es un proyecto de DiluxOne, a cargo de Pablo Di Loreto. Más sobre el proyecto en https://diluxone.com/es/radio/. Para cualquier consulta sobre esta política o sobre tus datos, escribí a hola@diluxone.com.
 
 ## Qué datos leemos
 
@@ -27,7 +27,7 @@ No leemos ni pedimos tu correo, tu ubicación, tu historial ni ningún otro dato
 
 ## Quién procesa los mensajes
 
-Para decidir los cambios y escribir las respuestas, los mensajes del chat se envían a un proveedor de servicios de inteligencia artificial, que los procesa por cuenta de DiluxOne FM. Solo recibe el nombre visible y el texto de los mensajes de cada ronda, sin ningún otro dato tuyo.
+Para decidir los cambios y escribir las respuestas, los mensajes del chat se envían a un proveedor de servicios de inteligencia artificial, que los procesa por cuenta de DiloFM. Solo recibe el nombre visible y el texto de los mensajes de cada ronda, sin ningún otro dato tuyo.
 
 No vendemos ni compartimos tus datos con nadie más.
 
@@ -41,7 +41,7 @@ No vendemos ni compartimos tus datos con nadie más.
 
 ## Cómo revocar el acceso
 
-El acceso de DiluxOne FM a YouTube lo autoriza el dueño del canal, no cada espectador. Si autorizaste a DiluxOne FM con tu cuenta de Google, podés revocar ese acceso cuando quieras en [la página de permisos de tu cuenta de Google](https://security.google.com/settings/security/permissions).
+El acceso de DiloFM a YouTube lo autoriza el dueño del canal, no cada espectador. Si autorizaste a DiloFM con tu cuenta de Google, podés revocar ese acceso cuando quieras en [la página de permisos de tu cuenta de Google](https://security.google.com/settings/security/permissions).
 
 Si querés que borremos un evento de seguridad asociado a tu @usuario antes de los 30 días, escribí a hola@diluxone.com.
 
@@ -53,7 +53,7 @@ La transmisión no está pensada para niños ni está marcada como contenido par
 
 Las respuestas en el chat, las decisiones sobre la escena y la música de la transmisión son generadas por inteligencia artificial y por algoritmos de música generativa. Pueden contener errores; no son la opinión de ninguna persona.
 
-Lo avisamos siempre a la vista: en la pantalla, debajo del logo, dice "radio con IA"; en el chat, las respuestas de la radio salen como "DiluxOne FM (IA)"; y la descripción del canal lo explica.
+Lo avisamos siempre a la vista: en la pantalla, debajo del logo, dice "radio con IA"; en el chat, las respuestas de la radio salen como "DiloFM (IA)"; y la descripción del canal lo explica.
 
 ## YouTube y Google
 
