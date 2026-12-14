@@ -1,7 +1,7 @@
-// The loaded render test (#453): the heaviest genre at the lightest Audio quality, under load, costs well under the
-// same graph twice as costly. Its measure is the render's own CPU time (`process.cpuUsage`), the load being other
-// processes, and the gate is relative (real against doubled, interleaved under one load), so contention hits both
-// sides alike. The `test` script runs this file alone, in its own `node --test` after every other test file has
+// The loaded render test (#453): the heaviest genre at the lightest Audio quality, under load, costs well under a
+// fixed calibration render that does not use the radio's graph. Its measure is the render's own CPU time
+// (`process.cpuUsage`), the load being other processes, and the gate is relative (real against the calibration,
+// interleaved under one load), so contention hits both sides alike while a costlier graph does not move the reference. The `test` script runs this file alone, in its own `node --test` after every other test file has
 // finished (tests/suite-isolation.test.mts), so its load slows no other file. The `.cjs` keeps it out of the parallel glob.
 "use strict";
 const test = require("node:test");
@@ -35,29 +35,57 @@ test("C1: the busy loops run in other processes, outside the CPU time the render
   assert.ok(ms < 300, `this process spent ${ms.toFixed(0)} ms of CPU in 1 s while the machine was loaded`);
 });
 
+// A child that cannot start emits `error`: burn() handles it, and its stop still resolves.
+test("C1: the busy loops survive a child that fails to start", async () => {
+  const stop = load.burn(1, "/nonexistent/node-for-the-render-load-test");
+  await new Promise((r) => setTimeout(r, 200));
+  await stop();
+});
+
+// The reference never depends on the graph under test (#453's review): with the radio's graph and render out of
+// reach, the calibration still renders, so a costlier graph cannot make the reference costlier too.
+test("C3: the calibration render does not use the radio's graph", LONG, async () => {
+  assert.equal(typeof load.calibrationRender, "function", "tests/helpers/render-load.js has a fixed calibration render");
+  const { FM } = require("./helpers/web-audio.js");
+  const { buildGraph, sheetEngine } = FM.music;
+  const { measure } = FM.renderCost;
+  const away = () => {
+    throw new Error("the calibration used the radio's graph");
+  };
+  FM.music.buildGraph = FM.music.sheetEngine = FM.renderCost.measure = away;
+  try {
+    const result = await load.calibrationRender(null, { seconds: 1 });
+    assert.equal(result.seconds, 1);
+    assert.ok(result.renderSeconds > 0, "the calibration takes CPU time");
+  } finally {
+    Object.assign(FM.music, { buildGraph, sheetEngine });
+    FM.renderCost.measure = measure;
+  }
+});
+
 // The maintainer's measure (#453): CPU time still moves with a shared runner's contention (31.0% against a fixed 30%),
-// so the gate is relative. Under one load, in this process, the real graph and the doubled-cost stand-in are rendered
-// interleaved, the least of TRIES each; the real one must take under RELATIVE_BOUND of the doubled one's time.
+// so the gate is relative. Under one load, in this process, the real graph and the fixed calibration are rendered
+// interleaved, the least of TRIES each; the real one must take under RELATIVE_BOUND of the calibration's time.
 // Contention hits both sides alike. A loose absolute bound only says the real render stays well under real time.
-test("C1: under load the heaviest genre at the lightest Audio quality costs well under a graph twice as costly", LONG, async (t) => {
-  assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with a doubled one under load");
-  assert.equal(load.RELATIVE_BOUND, 0.7, "the real graph takes under 70% of the doubled graph's CPU time");
+test("C1: under load the heaviest genre at the lightest Audio quality costs well under the calibration", LONG, async (t) => {
+  assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
+  assert.equal(load.RELATIVE_BOUND, 0.7, "the real graph takes under 70% of the calibration's CPU time");
   assert.equal(load.SANITY_BUDGET, 0.5, "the loose absolute bound is 50% of real time");
   const top = await heaviest();
   const result = await load.compare(top.sheet, { bpm: top.bpm });
-  t.diagnostic(`${label(top.preset)} under load: ${pct(result.candidate.ratio)} of real time, doubled ${pct(result.reference.ratio)}, relative ${pct(result.relative)}`);
-  assert.ok(result.relative < load.RELATIVE_BOUND, `${label(top.preset)} takes ${pct(result.relative)} of a doubled graph's time under load`);
+  t.diagnostic(`${label(top.preset)} under load: ${pct(result.candidate.ratio)} of real time, calibration ${pct(result.reference.ratio)}, relative ${pct(result.relative)}`);
+  assert.ok(result.relative < load.RELATIVE_BOUND, `${label(top.preset)} takes ${pct(result.relative)} of the calibration's time under load`);
   assert.ok(result.candidate.ratio < load.SANITY_BUDGET, `${label(top.preset)} under load takes ${pct(result.candidate.ratio)} of real time`);
 });
 
-// C3 (#453): the relative check tells a costlier graph apart. The heaviest sheet rendered through a stand-in twice as
-// costly (the real render run twice back to back, for the test only), against the same reference under the same
-// load, is reported over the relative bound.
+// C3 (#453): the loaded check tells a costlier graph apart. The heaviest sheet rendered through a stand-in twice as
+// costly (the real render run twice back to back, for the test only), against the same fixed calibration under the
+// same load, is reported over the relative bound.
 test("C3: a music graph twice as costly fails the loaded check", LONG, async (t) => {
   assert.equal(typeof load.doubledRender, "function", "tests/helpers/render-load.js has a doubled-cost stand-in");
-  assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with a doubled one under load");
+  assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
   const top = await heaviest();
   const result = await load.compare(top.sheet, { bpm: top.bpm, candidate: load.doubledRender });
   t.diagnostic(`${label(top.preset)} at twice the cost under load: relative ${pct(result.relative)}`);
-  assert.ok(result.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(result.relative)} of the reference`);
+  assert.ok(result.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(result.relative)} of the calibration`);
 });
