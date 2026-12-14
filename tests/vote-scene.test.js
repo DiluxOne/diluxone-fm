@@ -8,7 +8,7 @@ const { loadBrowser } = require("./helpers/browser-module.js");
 const { fakeDocument } = require("./helpers/fake-dom.js");
 const messages = require("../scene/messages.js");
 
-const IDS = ["clock", "strip", "strip-text", "strip-extra", "greetings", "vote"];
+const IDS = ["live", "weather-line", "clock", "strip", "strip-text", "strip-extra", "greetings", "vote"];
 const now = Date.now();
 const VOTE = {
   type: "vote",
@@ -24,7 +24,7 @@ const VOTE = {
 };
 
 function world() {
-  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "strip-messages.js", "ticker.js", "vote.js", "overlay.js"], {
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "ticker.js", "vote.js", "overlay.js"], {
     requestAnimationFrame: () => {},
     setTimeout: () => {},
   });

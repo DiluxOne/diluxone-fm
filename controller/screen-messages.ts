@@ -1,15 +1,15 @@
 // "Mensajes en pantalla": the messages that rotate in the scene's bottom strip (scene/strip-messages.js has the
 // defaults). Validation for the settings file: each item has its texts, an on/off, how often it comes and how
 // long it stays. Texts go through the same checks as the screen line (no links, artists or promotion). The weather
-// item (#435) stores no text: the scene builds it from the reading.
+// is not one of them: it is a fixed line under the live pill (#437).
 import stripMessages from "../scene/strip-messages.js";
 import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "weather" | "custom";
+  kind: "ai" | "tips" | "nap" | "custom";
   enabled: boolean;
-  texts: string[]; // one, except the tips item, which rotates through all of them, and the weather item, none
+  texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
   showSec: number;
 };
@@ -49,7 +49,21 @@ export function shortenScreenMessages(value: any): { value: any; shortened: Shor
   return { value: shortened.length ? { ...value, items } : value, shortened };
 }
 
-// A list saved before a built-in item existed (#435: the weather) gets it from the defaults, after its own items, so
+// Kinds the strip no longer has: #435's weather message, a fixed line under the live pill since #437.
+const RETIRED_KINDS = ["weather"];
+
+// A list saved with a retired kind's item loses that item, so the file still loads instead of failing on an unknown
+// kind; only the kind decides, so a custom item someone named "weather" stays. The list is left as it is when it is
+// not one.
+export function withoutRetired(value: any): { value: any; dropped: string[] } {
+  if (!Array.isArray(value?.items)) return { value, dropped: [] };
+  const retired = (m: any) => RETIRED_KINDS.includes(m?.kind);
+  const dropped = value.items.filter(retired).map((m: any) => String(m.id));
+  if (!dropped.length) return { value, dropped };
+  return { value: { ...value, items: value.items.filter((m: any) => !retired(m)) }, dropped };
+}
+
+// A list saved before a built-in item existed gets it from the defaults, after its own items, so
 // the file still loads instead of failing "cannot be removed". The list is left as it is when it is not one.
 export function withBuiltIns(value: any): { value: any; added: string[] } {
   if (!Array.isArray(value?.items)) return { value, added: [] };
@@ -69,7 +83,7 @@ export function validateScreenMessages(value: any): string[] {
     if (!m || typeof m.id !== "string" || !ID.test(m.id)) errors.push(`${at}.id: lowercase letters, digits and dashes`);
     else if (ids.has(m.id)) errors.push(`${at}.id: repeated`);
     else ids.add(m.id);
-    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ai, tips, nap, weather or custom`);
+    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ai, tips, nap or custom`);
     else if (stripMessages.BUILT_IN.includes(m.kind) && m.id !== m.kind) errors.push(`${at}.id: ${m.kind} keeps the id ${m.kind}`);
     else if (m.kind === "custom" && stripMessages.BUILT_IN.includes(m.id)) errors.push(`${at}.id: reserved`);
     if (typeof m?.enabled !== "boolean") errors.push(`${at}.enabled: true or false`);
@@ -77,10 +91,6 @@ export function validateScreenMessages(value: any): string[] {
     if (!Number.isInteger(m?.everySec) || m.everySec < e0 || m.everySec > e1) errors.push(`${at}.everySec: whole seconds from ${e0} to ${e1}`);
     const [s0, s1] = SCREEN_LIMITS.showSec;
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
-    if (m?.kind === "weather") {
-      if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the weather message is built from the reading`);
-      return;
-    }
     const max = m?.kind === "tips" ? SCREEN_LIMITS.textsMax : 1;
     if (!Array.isArray(m?.texts) || m.texts.length < 1 || m.texts.length > max) errors.push(`${at}.texts: ${max === 1 ? "one text" : `1 to ${max} texts`}`);
     else

@@ -68,9 +68,6 @@ test("C1: every default message shows whole, in at most two lines, at 1280×720"
   for (const item of stripMessages.defaults()) {
     for (const text of item.texts) wholeIn(await show(page, text, kinds[item.kind]), text, item.kind === "ai" ? 2 : 1);
   }
-  // #435: the weather message stores no text; its longest reading shows whole as a tip.
-  const weather = stripMessages.weatherText({ temperature: -10, description: "parcialmente nublado" });
-  wholeIn(await show(page, weather, "tip"), weather, 2);
 });
 
 test("C2: a custom message at the form's maximum length shows whole, in at most two lines", async ({ page }) => {
