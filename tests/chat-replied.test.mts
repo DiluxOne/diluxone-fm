@@ -88,3 +88,19 @@ test("C5: with the reply kind off, the line does not show", () => {
   strip.reply(T0 + 60_000);
   assert.notEqual(strip.current(T0 + 60_000)?.kind, "reply");
 });
+
+test("C5: after a pass, the reply line waits for the pass's result and the new track, and then shows", () => {
+  const T0 = 1_000_000;
+  const strip = ticker.createStrip({ start: T0 });
+  strip.setMessages(stripMessages.defaults(), T0);
+  const t = T0 + 60_000;
+  strip.round("Ganó la cumbia", t);
+  strip.reply(t + 100);
+  strip.track("♪ Cumbia tranqui · La ola", t + 1600);
+  const order: string[] = [];
+  for (let s = t; s < t + 60_000; s += 250) {
+    const c = strip.current(s);
+    if (c && c.kind !== order.at(-1)) order.push(c.kind);
+  }
+  assert.deepEqual(order.slice(0, 3), ["round", "track", "reply"]);
+});

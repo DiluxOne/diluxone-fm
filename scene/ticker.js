@@ -12,7 +12,8 @@
   const REPLY_TEXT = "La radio le respondió al chat";
   // The summary line for a crowd of greetings (#443): a count from a fixed template, never a name.
   const greetingsSummary = (n) => `${n} personas saludaron a Estelita`;
-  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4, reply: 4 };
+  // The reply line (#443) waits for a pass's result and its new track, which come first; it only cuts a rotating line.
+  const PRIORITY = { tip: 1, reply: 1.5, track: 2, nap: 2, round: 3, visit: 4 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
   // The activity items that fill the strip when nothing else is due, in this order (#443).
   const IDLE = ["playing", "vote", "howto"];
