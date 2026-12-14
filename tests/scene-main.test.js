@@ -312,6 +312,50 @@ test("a clock or time-of-day command starts the palette fade when it arrives, ev
   assert.equal(drawn().k, 1);
 });
 
+// #454: development mirrors when the palette fade and the weather easing are done, so the E2E suite waits on them
+// instead of a fixed time; production carries neither attribute.
+test("C3 (#454): the settled attributes are development only, and turn false the moment a new hour or weather arrives", () => {
+  const prod = connected("production");
+  prod.frames(20);
+  assert.equal("paletteSettled" in prod.stage, false, "no palette-settled attribute in production");
+  assert.equal("weatherSettled" in prod.stage, false, "no weather-settled attribute in production");
+  prod.link.onMessage({ type: "weather", description: "nublado", forced: true });
+  prod.frames(20);
+  assert.equal("paletteSettled" in prod.stage, false);
+  assert.equal("weatherSettled" in prod.stage, false);
+
+  const s = connected();
+  let period = "night";
+  s.FM.weatherModel.periodAt = () => period;
+  s.frames(20);
+  assert.equal(s.stage.paletteSettled, "true");
+  assert.equal(s.stage.weatherSettled, "true");
+  // A new hour: false at once, before any frame, and true again only once the fade is done.
+  period = "day";
+  dev(s, "clock", { hour: 13, speed: 1 });
+  assert.equal(s.stage.paletteSettled, "false", "the clock change marks the palette unsettled in the same step");
+  s.frames(30);
+  assert.equal(s.stage.paletteSettled, "false", "one second into a 12 s fade");
+  s.time.now += 13_000;
+  s.time.perf += 13_000;
+  s.frames(10);
+  assert.equal(s.stage.paletteSettled, "true", "the fade is done");
+  dev(s, "scene", { time_of_day: "night" });
+  assert.equal(s.stage.paletteSettled, "false", "a forced time of day does the same");
+  // A new weather: false at once, true once the scene says its easing arrived.
+  let eased = false;
+  s.FM.skyWeather.settled = () => eased;
+  s.link.onMessage({ type: "weather", description: "tormenta", forced: true });
+  assert.equal(s.stage.weatherSettled, "false", "the weather message marks the weather unsettled in the same step");
+  eased = true;
+  s.frames(10);
+  assert.equal(s.stage.weatherSettled, "true");
+  // A production hello takes both off at once.
+  s.link.onMessage({ type: "hello", mode: "production" });
+  assert.equal("paletteSettled" in s.stage, false);
+  assert.equal("weatherSettled" in s.stage, false);
+});
+
 test("music chosen a mano holds through rounds until auto brings the latest back", () => {
   const s = connected();
   dev(s, "music", { genre: "jazz" });
