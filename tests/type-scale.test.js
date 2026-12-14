@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { load } = require("./helpers/scene-sandbox.js");
+const { load, seeded } = require("./helpers/scene-sandbox.js");
 
 const ROOT = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
@@ -86,4 +86,80 @@ test("C1: no on-air text in the stylesheet or on the canvas is under 18 px", () 
   FM.life.nameTag(ctx, "joao rio", 640, 400, { light: 1 });
   assert.ok(rec.fonts.length > 0, "the tag sets its font");
   for (const font of rec.fonts) assert.ok(fontPx(font) >= FLOOR, `the canvas font ${font} is under ${FLOOR}px`);
+});
+
+// A context that records like recordingContext and accepts every other call.
+function sceneContext() {
+  const { ctx, rec } = recordingContext();
+  const noop = () => {};
+  const gradient = { addColorStop: noop };
+  const extra = { createRadialGradient: () => gradient, createLinearGradient: () => gradient };
+  return {
+    rec,
+    ctx: new Proxy(ctx, {
+      get: (target, key) => (key in target ? target[key] : extra[key] || noop),
+      set: (target, key, value) => {
+        if (key === "font") target.font = value;
+        return true;
+      },
+    }),
+  };
+}
+
+// Each tag painted with `name`: its font, background and text, from the recording.
+function tagsOf(rec, name) {
+  return rec.texts.filter((t) => t.text === name).map((t) => ({ ...t, rect: rec.rects.find((r) => t.x > r.x && t.x < r.x + r.w && t.y > r.y && t.y < r.y + r.h) }));
+}
+
+function assertTag(tag, label) {
+  assert.equal(fontPx(tag.font), FLOOR, `${label}: the tag's text is ${tag.font}, not 18px`);
+  const r = tag.rect;
+  assert.ok(r, `${label}: the tag has no background under its text`);
+  assert.ok(r.w > tag.width + 8, `${label}: the background (${r.w}) does not fit the text (${tag.width}) and its padding`);
+  assert.ok(r.h > FLOOR, `${label}: the background is ${r.h}px high`);
+  assert.ok(r.x >= 0 && r.x + r.w <= W && r.y >= 0 && r.y + r.h <= H, `${label}: the tag ${JSON.stringify(r)} leaves the frame`);
+  assert.ok(tag.x >= r.x && tag.x + tag.width <= r.x + r.w, `${label}: the text overflows its background`);
+}
+
+const FRAME = 1000 / 30;
+
+// Runs the beach with one request and records every tag painted with NAME.
+function tagsDuring(request, name, seconds) {
+  const FM = load(["type-scale.js", "estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(3) });
+  const dog = FM.estelita.create({ random: seeded(4) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  const { ctx, rec } = sceneContext();
+  FM.life.interaction(request);
+  for (let i = 0; i < 30 * seconds; i++) {
+    const t = i * FRAME;
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    if (i % 15 === 0) {
+      life.draw(ctx, t, env, "back", dog.info().y);
+      life.draw(ctx, t, env, "front", dog.info().y);
+    }
+  }
+  return tagsOf(rec, name);
+}
+
+test("C2: a visitor's and a walker's name tag are 18 px, on a background that fits them, inside the frame", () => {
+  const visitor = tagsDuring({ kind: "greet", name: "joao rio" }, "joao rio", 60);
+  assert.ok(visitor.length > 0, "the visitor's tag was drawn");
+  for (const tag of visitor) assertTag(tag, "visitor");
+
+  const walker = tagsDuring({ kind: "play_friend", name: "Rogelio", friend: { name: "Toby", breed: "golden", color: "golden" } }, "Rogelio", 90);
+  assert.ok(walker.length > 0, "the walker's tag was drawn");
+  for (const tag of walker) assertTag(tag, "walker");
+
+  // Near every edge of the frame, the tag stays whole inside it.
+  const FM = load(["type-scale.js", "estelita.js", "human.js", "life.js"]);
+  const long = "un nombre bastante largo";
+  for (const [cx, bottom] of [[0, 400], [W, 400], [640, 0], [640, H + 40], [0, 0], [W, H]]) {
+    const { ctx, rec } = recordingContext();
+    FM.life.nameTag(ctx, long, cx, bottom, { light: 0.2 });
+    const [tag] = tagsOf(rec, long);
+    assertTag(tag, `at (${cx}, ${bottom})`);
+  }
 });
