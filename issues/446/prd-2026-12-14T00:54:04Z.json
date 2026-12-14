@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 446,
+  "prd_sha256": "1d0ab5dc03aa6aab7908905f24170683a031ab16e6f337f9e0723470b167e953",
+  "prd": "### Problem\n\nThe radio was renamed DiloFM on air, on the site and in the chat (#421), but three documents still say \"DiluxOne FM (IA)\": `docs/privacy-policy.es.md`, `docs/privacy-policy.en.md` and `docs/youtube-description.es.md`. What the privacy policy and the channel description say must match what viewers see.\n\n### Scope\n\n- Replace the radio's on-air name with \"DiloFM\" in those three files, keeping the bot's name as the chat shows it today and the AI disclosure.\n- Search the rest of `docs/` for the old name as the radio's name and fix it too; \"DiluxOne\" as the organisation stays.\n\n### Out of scope\n\n- Code, and the domain radio.pablodiloreto.com.\n\n### Acceptance criteria\n\n- C1: Given the repository, when `docs/` is searched for \"DiluxOne FM\", then no file uses it as the radio's name.\n- C2: Given the three documents, when they are read, then they name the radio \"DiloFM\" and still disclose that the music and the replies are made with AI.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-14T00:54:04Z",
+  "policy": "DiluxOne/.github@0b5af979774e"
+}
