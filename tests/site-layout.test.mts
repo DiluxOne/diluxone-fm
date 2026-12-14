@@ -127,3 +127,35 @@ test("C3: the header bar wraps on a phone, so the brand and the blog link never 
   assert.equal(bar.get("display"), "flex");
   assert.equal(bar.get("flex-wrap"), "wrap", "the links drop under the brand when there is no room");
 });
+
+// #477: no sideways scroll at any width from 360 to 1920 px. No tab bar, the cards grid fits its columns into any
+// width (`minmax(min(100%, …), 1fr)`), nothing scrolls sideways inside itself, every grid child can shrink, and the
+// daily table becomes a stacked list of rows on a phone. e2e/site-landing.spec.ts measures 360, 390, 768, 1366 and
+// 1908 px in Chromium.
+test("C3: there is no tab bar, and the cards grid fits any width with minmax(min(100%, …), 1fr)", () => {
+  assert.doesNotMatch(HTML, /role="tab(list|panel)?"/);
+  assert.doesNotMatch(CSS, /role="tab/);
+  const cards = declarations(top, ".cards");
+  assert.equal(cards.get("display"), "grid");
+  assert.match(cards.get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,\s*[\d.]+rem\),\s*1fr\)\)$/);
+  assert.equal(declarations(top, ".card.wide").get("grid-column"), "1 / -1", "the wide cards span the row");
+});
+
+test("C3: no element scrolls sideways: no overflow-x: auto or scroll anywhere", () => {
+  assert.doesNotMatch(CSS, /overflow-x\s*:\s*(auto|scroll)/);
+  assert.doesNotMatch(CSS, /overflow\s*:\s*(auto|scroll)/, "no two-axis scrolling box either");
+});
+
+test("C3: every child of a grid can shrink (min-width: 0), and long words wrap", () => {
+  for (const child of [".hero-text", ".video", ".stat", ".card"]) assert.equal(declarations(top, child).get("min-width"), "0", child);
+  assert.equal(declarations(top, "body").get("overflow-wrap"), "anywhere");
+  for (const grid of [".stats", ".cards"]) assert.equal(declarations(top, grid).get("display"), "grid", grid);
+});
+
+test("C3: below 40rem the daily table stacks its rows, each cell labelled by its column from data-label", () => {
+  const narrow = media.get("(max-width: 40rem)");
+  assert.ok(narrow, "a (max-width: 40rem) block");
+  assert.equal(declarations(narrow, "thead").get("display"), "none");
+  for (const sel of ["tr", "td"]) assert.equal(declarations(narrow, sel).get("display"), "block", sel);
+  assert.equal(declarations(narrow, "td::before").get("content"), "attr(data-label)");
+});

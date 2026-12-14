@@ -190,3 +190,10 @@ test("C3: repeated beach events show as one grouped line, as the control center 
   const items = [...p.document.querySelectorAll("#beach-body li")].map((li) => li.textContent);
   assert.deepEqual(items, ["12:31 Pasaron varias personas ×20", "12:30 Llega un pescador al muelle"]);
 });
+
+test("C3: each cell of the daily table carries its column's name in data-label, for the stacked rows on a phone (#477)", () => {
+  const p = open();
+  p.sockets[0].emit(msg("daily", DAILY));
+  const cells = [...p.document.querySelectorAll("#daily tbody td")];
+  assert.deepEqual(cells.map((td) => td.dataset.label), ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"]);
+});

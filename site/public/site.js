@@ -166,14 +166,21 @@
     if (!shown.days.length) return fill("daily-body", empty("Todavía no hay totales del día."));
     const table = el("table");
     const head = el("tr");
-    for (const h of ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"]) head.append(el("th", h));
+    const columns = ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"];
+    for (const h of columns) head.append(el("th", h));
     const thead = el("thead");
     thead.append(head);
     const body = el("tbody");
     for (const d of shown.days) {
       const tr = el("tr");
       const blocked = d.blocked.link + d.blocked.injection + d.blocked.impersonation + d.blocked.abuse;
-      for (const cell of [d.date === (shown.today && shown.today.date) ? "Hoy" : d.date, n(d.passes), top(d.genres, genreValue), top(d.vibes, (v) => VIBES[v] || v), top(d.genreMinutes, genreValue), n(blocked), n(d.tokens.input + d.tokens.output), usd(d.costUsd)]) tr.append(el("td", cell));
+      const cells = [d.date === (shown.today && shown.today.date) ? "Hoy" : d.date, n(d.passes), top(d.genres, genreValue), top(d.vibes, (v) => VIBES[v] || v), top(d.genreMinutes, genreValue), n(blocked), n(d.tokens.input + d.tokens.output), usd(d.costUsd)];
+      // Each cell names its column (a fixed string), which a phone shows when the rows stack (#477).
+      cells.forEach((cell, i) => {
+        const td = el("td", cell);
+        td.dataset.label = columns[i];
+        tr.append(td);
+      });
       body.append(tr);
     }
     table.append(thead, body);

@@ -61,3 +61,24 @@ test("C2: with no choice the page follows prefers-color-scheme; picking dark in 
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   expect(await bg(page)).not.toBe(DARK_BG);
 });
+
+for (const width of [360, 390, 768, 1366, 1908]) {
+  test(`C3: at ${width} px with a live feed the page never scrolls sideways, and no element has a horizontal scrollbar`, async ({ page }) => {
+    await load(page, site.base, width);
+    await page.evaluate(() => document.fonts.ready);
+    const got = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      // An element scrolls sideways when its content is wider than its box and its overflow-x lets it scroll.
+      scrollers: [...document.querySelectorAll("body *")]
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowX))
+        .map((el) => `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${el.className}`),
+      outside: [...document.querySelectorAll("body *")]
+        .filter((el) => (el as HTMLElement).offsetParent !== null && el.getBoundingClientRect().right > window.innerWidth + 1)
+        .map((el) => `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}`),
+    }));
+    expect(got.scrollWidth, "the page's width").toBe(got.innerWidth);
+    expect(got.scrollers, "elements with a horizontal scrollbar").toEqual([]);
+    expect(got.outside, "elements past the right edge").toEqual([]);
+  });
+}

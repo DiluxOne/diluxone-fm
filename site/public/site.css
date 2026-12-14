@@ -89,7 +89,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .field .bar { position: absolute; inset: 0 auto 0 0; background: var(--tint); border-radius: .3rem; z-index: 0; }
 .field .label, .field .count { position: relative; z-index: 1; min-width: 0; }
 .on-air { margin: 0; color: var(--soft); font-size: .9rem; }
-.passes { max-height: 26rem; overflow-y: auto; }
+.passes { max-height: 26rem; overflow-y: auto; overflow-x: hidden; }
 .passes li { border-left: 3px solid var(--line); padding: .2rem .7rem; margin: 0 0 .7rem; }
 .passes li.called { border-left-color: var(--accent); }
 .pass-head time { font-variant-numeric: tabular-nums; color: var(--accent-strong); }
@@ -102,7 +102,7 @@ progress { width: 100%; height: .7rem; accent-color: var(--accent); }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 th { color: var(--soft); font-weight: 600; }
-.beach-log { max-height: 20rem; overflow-y: auto; }
+.beach-log { max-height: 20rem; overflow-y: auto; overflow-x: hidden; }
 .beach-log li { padding: .2rem 0; border-bottom: 1px solid var(--line); }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent-strong); }
 
@@ -110,6 +110,14 @@ th { color: var(--soft); font-weight: 600; }
 .site-footer { border-top: 1px solid var(--line); color: var(--soft); font-size: .85rem; }
 .site-footer > div { padding-top: 1.25rem; padding-bottom: 1.5rem; }
 .site-footer p { margin: 0 0 .4rem; }
+
+/* On a phone the daily table stacks: one block per day, each value under its column's name (data-label, site.js). */
+@media (max-width: 40rem) {
+  thead { display: none; }
+  tr { display: block; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+  td { display: block; border-bottom: 0; padding: .15rem 0; }
+  td::before { content: attr(data-label); display: block; color: var(--soft); font-size: .78rem; }
+}
 
 @media (min-width: 48rem) {
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
