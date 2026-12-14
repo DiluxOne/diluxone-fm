@@ -207,3 +207,48 @@ test("C3: on a fresh page the first track fades in and sounds into the music bus
     }
   }
 });
+
+// #442: pop, rock and cumbia's new sheets cost no more voices than the sheets before it (#433's render cost held).
+// A voice is a synth or sampler built, a polyphonic one counted as its maxPolyphony. A genre's count is the most
+// any of its generated sheets builds, over every vibe and every comp, lead and bass of its palette, at the default
+// Audio quality; each sheet also plays every groove, fill and solo first, so every voice built on a cue is built
+// whatever the seed wrote. The figures before #442 are held here.
+const VOICES_BEFORE = { pop: 27, rock: 30, cumbia: 26 };
+const VOICE_TYPES = new Set(["Synth", "FMSynth", "MonoSynth", "MembraneSynth", "PluckSynth", "NoiseSynth", "Sampler", "PolySynth"]);
+async function voicesOf(sheet, music) {
+  const builtFrom = fake.built.length;
+  const repeatFrom = fake.repeats.length;
+  const engine = FM.music.create();
+  await engine.start();
+  engine.set(music);
+  engine.playSheet(sheet);
+  run(fake.clock.now, sheet.sections.reduce((n, s) => n + s.bars, 0) * 16, repeatFrom);
+  return fake.built
+    .slice(builtFrom)
+    .filter((n) => VOICE_TYPES.has(n.type))
+    .reduce((sum, n) => sum + (n.type === "PolySynth" ? n.maxPolyphony || 32 : 1), 0);
+}
+
+test("C6: a pop, a rock and a cumbia track build no more voices than before #442", async () => {
+  assertStrictGraph();
+  for (const genre of ["pop", "rock", "cumbia"]) {
+    const style = genres.playing(genre, null);
+    const p = genres.get(genre, style).instruments;
+    let most = 0;
+    for (const vibe of catalog.VIBES) {
+      const sheet = sheetFor({ genre, style }, vibe, 2);
+      for (const comp of p.comp) {
+        for (const lead of p.lead) {
+          for (const bass of p.bass) {
+            const instruments = { comp, lead, bass };
+            const sections = [...everyGroove({ genre, style }, vibe, instruments).sections, ...sheet.sections];
+            const voices = await voicesOf({ ...sheet, instruments, sections }, { genre, style, vibe, bpm: bpmOf(genre, style, vibe) });
+            most = Math.max(most, voices);
+          }
+        }
+      }
+    }
+    assert.ok(most > 0, `${genre}: it builds voices`);
+    assert.ok(most <= VOICES_BEFORE[genre], `${genre}: ${most} voices, ${VOICES_BEFORE[genre]} before`);
+  }
+});
