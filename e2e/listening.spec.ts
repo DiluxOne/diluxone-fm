@@ -29,10 +29,13 @@ async function level(page: Page, ms = 3000): Promise<number> {
   }, ms);
 }
 
+// The seeded track's ▶ (the radio may have recorded others since it started).
+const TRACK = `#listening-table tbody tr:has-text("Cumbia de prueba") [data-play]`;
+
 async function openRoom(page: Page, url: string) {
   await page.goto(`${url}/#/escucha`);
   await expect(page.locator("[data-demo]").first()).toBeVisible();
-  await expect(page.locator("#listening-table [data-play]").first()).toBeVisible();
+  await expect(page.locator(TRACK).first()).toBeVisible();
 }
 
 // Plays what the button plays, checks it sounds, and stops it with the same button.
@@ -162,6 +165,41 @@ for (const mode of ["development", "production"] as Mode[]) {
       await expect(item.getByRole("alert")).toHaveText("No se pudo escuchar: el navegador no dejó arrancar el audio");
       await expect(item.getByRole("button", { name: "Reintentar" })).toBeVisible();
       await expect.poll(() => failures).toContainEqual(expect.objectContaining({ step: "start" }));
+    });
+
+    test("C5: a track from the list plays within 10 s, is not silent, and stops when pressed again", async ({ page }) => {
+      await openRoom(page, stack.controlUrl);
+      await playsAndStops(page, TRACK);
+    });
+
+    test("C5: a track whose engine script never answers gives up within 15 s on its row, and Reintentar plays it", async ({ page }) => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let requests = 0;
+      await page.route("**/scene/genres.js", async (route) => {
+        if (requests++ === 0) await gate;
+        await route.continue().catch(() => {});
+      });
+      await openRoom(page, stack.controlUrl);
+      const button = TRACK;
+      await givesUp(page, button);
+      const row = page.locator("#listening-table tbody tr", { hasText: "Cumbia de prueba" });
+      await expect(row.getByRole("alert")).toHaveText("No se pudo escuchar: no se pudo cargar /scene/genres.js (se cortó a los 15 segundos)");
+      release();
+      await row.getByRole("button", { name: "Reintentar" }).click();
+      await expect(page.locator(button)).toHaveText("■ Detener", { timeout: 10_000 });
+      expect(await level(page)).toBeGreaterThan(-70);
+      await page.locator(button).click();
+    });
+
+    test("C5: a track whose Tone.start() never resolves gives up within 15 s and says the browser did not let the audio start", async ({ page }) => {
+      await stubToneStart(page);
+      await openRoom(page, stack.controlUrl);
+      const button = TRACK;
+      await givesUp(page, button);
+      const row = page.locator("#listening-table tbody tr", { hasText: "Cumbia de prueba" });
+      await expect(row.getByRole("alert")).toHaveText("No se pudo escuchar: el navegador no dejó arrancar el audio");
+      await expect(row.getByRole("button", { name: "Reintentar" })).toBeVisible();
     });
   });
 }

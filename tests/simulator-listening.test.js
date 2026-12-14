@@ -559,3 +559,69 @@ test("C4 #457: an audio context that never runs gives up at 15 s with the same r
   await settle();
   assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/peruana");
 });
+
+test("C5 #457: a track's ▶ shows ■ Detener only once the audio runs, and a second press stops it", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.running = false;
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "Cargando…");
+  p.engine.running = true;
+  p.timers.tick(100);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "■ Detener");
+  assert.equal(p.window.Tone.getDestination().mute, false);
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.timers.pending(), 0);
+});
+
+test("C5 #457: a track whose engine script never answers gives up at 15 s on its row, and Reintentar plays it", async () => {
+  const p = open();
+  const seen = warnings(p);
+  const hold = holdScript(p, "/scene/sheet.js");
+  p.window.FMListening.load(1);
+  await settle();
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/sheet.js (se cortó a los 15 segundos)");
+  assert.ok(row(p, 0).contains(alerts(p)[0]), "on the track's own row");
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "script", file: "/scene/sheet.js", elapsedMs: 15000 }]]);
+  hold.release();
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), 7);
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "■ Detener");
+});
+
+test("C5 #457: a track whose audio never starts, or whose sheet never comes, gives up at 15 s and says why", async () => {
+  const p = open({ "GET /api/tracks/6/sheet": () => new Promise(() => {}) });
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.start = () => new Promise(() => {});
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.ok(row(p, 0).contains(alerts(p)[0]));
+  p.engine.start = async () => {};
+  p.click(row(p, 1).querySelector("[data-play]"));
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 1).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, "No se pudo escuchar: la partitura no llegó (se cortó a los 15 segundos)");
+  assert.ok(row(p, 1).contains(alerts(p)[0]));
+  assert.equal(p.timers.pending(), 0);
+});
