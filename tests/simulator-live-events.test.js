@@ -11,6 +11,7 @@ const { openSimulator, settle } = require("./helpers/simulator-page");
 function browser() {
   const world = { queue: [], channels: new Set(), sources: [] };
   const grant = () => {
+    if (world.held) return; // the browser has not run the lock's callback yet
     const head = world.queue[0];
     if (head && !head.granted) {
       head.granted = true;
@@ -61,6 +62,11 @@ function browser() {
     return { ...p, id, got, listen, close };
   };
   world.open = () => world.sources.filter((s) => !s.closed);
+  world.hold = () => (world.held = true);
+  world.release = () => {
+    world.held = false;
+    grant();
+  };
   return world;
 }
 
@@ -113,7 +119,7 @@ test("C2: a page that opens asks for a fresh hello: the leader gets one on a sho
   assert.equal(snapshot.closed, true, "closed once the hello came");
   assert.deepEqual(second.got, [["hello", { n: 2 }]]);
   assert.deepEqual(first.got, [["hello", { n: 1 }]], "the other pages keep theirs");
-  assert.deepEqual(other.got, [["hello", { n: 0 }], ["hello", { n: 1 }]]);
+  assert.deepEqual(other.got, [["hello", { n: 0 }]], "the leader's own first hello stays with it");
   // One that never answers is closed after 30 s.
   const third = b.page();
   third.listen("hello");
@@ -128,6 +134,8 @@ test("C2: when the leading page closes, another takes over and opens the one str
   const b = browser();
   const pages = [b.page(), b.page(), b.page()];
   for (const p of pages) p.listen("state");
+  await settle();
+  for (const s of b.open().slice(1)) s.emit("hello", {}); // each page's own snapshot
   await settle();
   pages[0].close();
   await settle();
@@ -178,4 +186,77 @@ test("C2: the control center's scripts all listen through the shared stream", ()
   }
   const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
   assert.ok(html.indexOf('src="live-events.js"') >= 0 && html.indexOf('src="live-events.js"') < html.indexOf('src="app.js"'), "index.html loads live-events.js before app.js");
+});
+
+test("C2: a listener that throws on the leading page does not keep the event from the other pages or its other listeners", async () => {
+  const b = browser();
+  const leader = b.page();
+  const follower = b.page();
+  leader.window.FMLiveEvents.source().addEventListener("state", () => {
+    throw new Error("render bug");
+  });
+  const errors = [];
+  leader.window.console.error = (...a) => errors.push(a.join(" "));
+  leader.listen("state");
+  follower.listen("state");
+  await settle();
+  b.open()[0].emit("state", { x: 2 });
+  await settle();
+  assert.deepEqual(leader.got.at(-1), ["state", { x: 2 }], "the leader's next listener still runs");
+  assert.deepEqual(follower.got.at(-1), ["state", { x: 2 }], "the follower still gets it");
+  assert.equal(leader.window.FMLiveEvents.status().errors, 1);
+  assert.equal(errors.length, 1);
+  assert.doesNotMatch(errors[0], /x|render bug/, "the event's name only, never its data");
+});
+
+test("C2: a follower's throwing listener does not stop its other listeners", async () => {
+  const b = browser();
+  b.page();
+  const follower = b.page();
+  follower.window.console.error = () => {};
+  follower.window.FMLiveEvents.source().addEventListener("state", () => {
+    throw new Error("bad");
+  });
+  follower.listen("state");
+  await settle();
+  b.open()[0].emit("state", { y: 1 });
+  await settle();
+  assert.deepEqual(follower.got, [["state", { y: 1 }]]);
+});
+
+test("C2: a new leader keeps its stream's first hello, and relays a later one (the stream reconnected)", async () => {
+  const b = browser();
+  const pages = [b.page(), b.page(), b.page()];
+  for (const p of pages) p.listen("hello");
+  await settle();
+  for (const s of b.open().slice(1)) s.emit("hello", { own: true });
+  await settle();
+  pages[0].close();
+  await settle();
+  const main = b.open()[0];
+  assert.equal(main.page, pages[1].id);
+  main.emit("hello", { n: 1 });
+  await settle();
+  assert.deepEqual(pages[1].got.at(-1), ["hello", { n: 1 }]);
+  assert.deepEqual(pages[2].got, [["hello", { own: true }]], "not sent to a page that has its own");
+  main.emit("hello", { n: 2 });
+  await settle();
+  assert.deepEqual(pages[2].got.at(-1), ["hello", { n: 2 }], "a reconnect's hello reaches every page");
+});
+
+test("C2: a page that asked for its hello before any page led asks the leader again", async () => {
+  const b = browser();
+  b.hold();
+  const pages = [b.page(), b.page()];
+  for (const p of pages) p.listen("hello");
+  await settle();
+  assert.equal(b.open().length, 0, "nobody leads yet");
+  b.release();
+  await settle();
+  assert.equal(b.open().length, 2, "the leader's stream and one for the page that asked");
+  const snapshot = b.open()[1];
+  assert.equal(snapshot.page, pages[0].id);
+  snapshot.emit("hello", { n: 1 });
+  await settle();
+  assert.deepEqual(pages[1].got, [["hello", { n: 1 }]]);
 });

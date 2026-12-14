@@ -5,7 +5,8 @@
 // wrote it, to the other pages over a BroadcastChannel of the same origin. When it closes, its lock is released and
 // the next page takes over with a stream of its own. A page that opens asks for a fresh `hello` (the full
 // snapshot): the leader opens a short second stream for it and sends its `hello` to the pages that asked, alone (the
-// others already have theirs, and Laboratorio adds a hello's activity to its list). Without locks or BroadcastChannel the
+// others already have theirs, and Laboratorio adds a hello's activity to its list); a page that asked before any page
+// led asks again when one does, and a new leader keeps its stream's first `hello` to itself. Without locks or BroadcastChannel the
 // page opens its own stream, as before. Inside a page, every script listens through the same `source()`.
 (function () {
   const URL = "/api/events";
@@ -15,12 +16,21 @@
   const KNOWN = ["hello", "chat", "report", "running", "next", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity", "reset", "composing", "composition", "track_result"];
 
   const handlers = {}; // event name → this page's listeners
-  const status = { role: null, events: 0 };
+  const status = { role: null, events: 0, errors: 0 };
   let hub = null;
 
+  // Each listener on its own, as the browser does for an EventSource's: one that throws does not stop the others,
+  // and is counted (the event's name only, never its data).
   function dispatch(name, data) {
     status.events++;
-    for (const fn of handlers[name] || []) fn({ data });
+    for (const fn of handlers[name] || []) {
+      try {
+        fn({ data });
+      } catch (err) {
+        status.errors++;
+        console.error(`live-events: a "${name}" listener failed`);
+      }
+    }
   }
 
   // An EventSource that listens to every name it is given, before or after it opens, and can reopen.
@@ -55,6 +65,7 @@
     const me = Math.random().toString(36).slice(2); // this page, for a `hello` sent to it alone
     const channel = new BroadcastChannel(NAME);
     let leader = null;
+    let hasHello = false; // whether this page got a `hello` (its own snapshot, or the stream it leads)
     let asking = null; // the leader's short stream for new pages' `hello`: { ids, source, timer }
     const doneAsking = () => {
       if (!asking) return;
@@ -74,17 +85,30 @@
     const forMe = (m) => !Array.isArray(m.to) || m.to.includes(me);
     channel.onmessage = ({ data: m }) => {
       if (!m || typeof m !== "object") return;
-      if (m.type === "event" && !leader && typeof m.name === "string" && typeof m.data === "string" && forMe(m)) dispatch(m.name, m.data);
+      if (m.type === "event" && !leader && typeof m.name === "string" && typeof m.data === "string" && forMe(m)) {
+        if (m.name === "hello") hasHello = true;
+        dispatch(m.name, m.data);
+      }
       else if (m.type === "names" && leader && Array.isArray(m.names)) {
         for (const name of m.names) if (typeof name === "string") leader.add(name);
       } else if (m.type === "hello" && leader && typeof m.from === "string") snapshotFor(m.from);
-      else if (m.type === "leader" && !leader) channel.postMessage({ type: "names", names: [...local] });
+      else if (m.type === "leader" && !leader) {
+        channel.postMessage({ type: "names", names: [...local] });
+        // A page whose request went out before any page led (many tabs restored at once) asks the new leader again.
+        if (!hasHello) channel.postMessage({ type: "hello", from: me });
+      }
     };
     navigator.locks.request(NAME, () => {
       status.role = "leader";
+      let opened = false; // whether this stream's first `hello` came
       leader = stream((name, data) => {
+        // Relayed first, so nothing on this page can keep it from the others. The first `hello` of the stream stays
+        // here: the other pages have theirs, and one that has not asks for it. A later one (the stream reconnected,
+        // the controller restarted) is news for every page.
+        const first = name === "hello" && !opened;
+        if (name === "hello") opened = hasHello = true;
+        if (!first) channel.postMessage({ type: "event", name, data });
         dispatch(name, data);
-        channel.postMessage({ type: "event", name, data });
       });
       for (const name of [...KNOWN, ...local]) leader.add(name);
       leader.open();
