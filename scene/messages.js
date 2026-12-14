@@ -120,7 +120,7 @@
       const sheet = sheets.validate(m.sheet);
       return sheet ? { type: "track_sheet", number: m.number, sheet } : null;
     },
-    // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a tiny tag, look as
+    // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a small tag, look as
     // they said), a group of up to four, or a greeting to the whole audience (a few names and a count).
     interaction(m) {
       if (INTERACTIONS.includes(m.kind)) {
