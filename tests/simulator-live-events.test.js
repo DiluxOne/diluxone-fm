@@ -18,7 +18,7 @@ function browser() {
     }
   };
   world.page = ({ shared = true } = {}) => {
-    const p = openSimulator({ clock: false });
+    const p = openSimulator();
     const id = Symbol("page");
     class EventSource {
       constructor(url) {
@@ -73,6 +73,9 @@ test("C2: 8 control-center pages in one browser hold one live stream, and every 
     p.listen("state");
     pages.push(p);
     await settle();
+    // The leader's short stream for this page's snapshot gets its hello and closes.
+    for (const s of b.open().slice(1)) s.emit("hello", { page: i });
+    await settle();
   }
   assert.equal(b.open().length, 1, "one EventSource for the 8 pages");
   assert.equal(b.open()[0].url, "/api/events");
@@ -82,25 +85,43 @@ test("C2: 8 control-center pages in one browser hold one live stream, and every 
   for (const [i, p] of pages.entries()) assert.deepEqual(p.got.at(-1), ["state", { running: true }], `page ${i} got the event`);
   assert.equal(pages[0].window.FMLiveEvents.status().role, "leader");
   assert.equal(pages[3].window.FMLiveEvents.status().role, "follower");
-  assert.equal(pages[3].window.FMLiveEvents.status().events, pages[0].window.FMLiveEvents.status().events);
+  assert.ok(pages[3].window.FMLiveEvents.status().events > 0);
 });
 
-test("C2: a page that opens asks for a fresh hello: the leader reopens its stream and the snapshot reaches the new page", async () => {
+test("C2: a page that opens asks for a fresh hello: the leader gets one on a short stream and sends it to that page alone", async () => {
   const b = browser();
   const first = b.page();
+  const other = b.page();
   first.listen("hello");
+  other.listen("hello");
   await settle();
-  const before = b.open()[0];
-  before.emit("hello", { n: 1 });
+  b.open()[1].emit("hello", { n: 0 }); // the second page's own snapshot
+  await settle();
+  const main = b.open()[0];
+  assert.equal(b.open().length, 1);
+  main.emit("hello", { n: 1 });
+  await settle();
   const second = b.page();
   second.listen("hello");
   await settle();
-  assert.equal(before.closed, true, "the old stream is closed");
-  assert.equal(b.open().length, 1, "still one stream");
-  b.open()[0].emit("hello", { n: 2 });
+  assert.equal(main.closed, false, "the leader keeps its stream");
+  assert.equal(b.open().length, 2, "and opens a second one for the snapshot");
+  const snapshot = b.open()[1];
+  assert.equal(snapshot.page, first.id);
+  snapshot.emit("hello", { n: 2 });
   await settle();
+  assert.equal(snapshot.closed, true, "closed once the hello came");
   assert.deepEqual(second.got, [["hello", { n: 2 }]]);
-  assert.deepEqual(first.got, [["hello", { n: 1 }], ["hello", { n: 2 }]]);
+  assert.deepEqual(first.got, [["hello", { n: 1 }]], "the other pages keep theirs");
+  assert.deepEqual(other.got, [["hello", { n: 0 }], ["hello", { n: 1 }]]);
+  // One that never answers is closed after 30 s.
+  const third = b.page();
+  third.listen("hello");
+  await settle();
+  assert.equal(b.open().length, 2);
+  first.timers.tick(30000);
+  assert.equal(b.open().length, 1);
+  assert.equal(first.timers.pending(), 0);
 });
 
 test("C2: when the leading page closes, another takes over and opens the one stream", async () => {

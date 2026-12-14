@@ -4,11 +4,13 @@
 // leads, elected with the Web Locks API: only it holds the EventSource, and it relays every event, as the server
 // wrote it, to the other pages over a BroadcastChannel of the same origin. When it closes, its lock is released and
 // the next page takes over with a stream of its own. A page that opens asks for a fresh `hello` (the full
-// snapshot): the leader reopens its stream, which sends one to every page. Without locks or BroadcastChannel the
+// snapshot): the leader opens a short second stream for it and sends its `hello` to the pages that asked, alone (the
+// others already have theirs, and Laboratorio adds a hello's activity to its list). Without locks or BroadcastChannel the
 // page opens its own stream, as before. Inside a page, every script listens through the same `source()`.
 (function () {
   const URL = "/api/events";
   const NAME = "fm-events"; // the lock's and the channel's name
+  const SNAPSHOT_MS = 30000; // how long the leader waits on a new page's `hello` before it closes that stream
   // The events the control center listens to, so a new leader hears them before the other pages say theirs.
   const KNOWN = ["hello", "chat", "report", "running", "next", "settings", "brain", "usage", "state", "visits", "scene", "crowd", "activity", "reset", "composing", "composition", "track_result"];
 
@@ -37,10 +39,6 @@
         names.add(name);
         if (source) hear(name);
       },
-      reopen() {
-        if (source && source.close) source.close();
-        open();
-      },
     };
   }
 
@@ -54,14 +52,32 @@
   function shared() {
     status.role = "follower";
     const local = new Set();
+    const me = Math.random().toString(36).slice(2); // this page, for a `hello` sent to it alone
     const channel = new BroadcastChannel(NAME);
     let leader = null;
+    let asking = null; // the leader's short stream for new pages' `hello`: { ids, source, timer }
+    const doneAsking = () => {
+      if (!asking) return;
+      clearTimeout(asking.timer);
+      asking.source.close();
+      asking = null;
+    };
+    const snapshotFor = (id) => {
+      if (asking) return asking.ids.add(id);
+      asking = { ids: new Set([id]), source: new EventSource(URL), timer: setTimeout(doneAsking, SNAPSHOT_MS) };
+      asking.source.addEventListener("hello", (e) => {
+        if (!asking) return;
+        channel.postMessage({ type: "event", name: "hello", data: e.data, to: [...asking.ids] });
+        doneAsking();
+      });
+    };
+    const forMe = (m) => !Array.isArray(m.to) || m.to.includes(me);
     channel.onmessage = ({ data: m }) => {
       if (!m || typeof m !== "object") return;
-      if (m.type === "event" && !leader && typeof m.name === "string" && typeof m.data === "string") dispatch(m.name, m.data);
+      if (m.type === "event" && !leader && typeof m.name === "string" && typeof m.data === "string" && forMe(m)) dispatch(m.name, m.data);
       else if (m.type === "names" && leader && Array.isArray(m.names)) {
         for (const name of m.names) if (typeof name === "string") leader.add(name);
-      } else if (m.type === "hello" && leader) leader.reopen();
+      } else if (m.type === "hello" && leader && typeof m.from === "string") snapshotFor(m.from);
       else if (m.type === "leader" && !leader) channel.postMessage({ type: "names", names: [...local] });
     };
     navigator.locks.request(NAME, () => {
@@ -75,7 +91,7 @@
       channel.postMessage({ type: "leader" });
       return new Promise(() => {}); // held while the page lives
     });
-    channel.postMessage({ type: "hello" });
+    channel.postMessage({ type: "hello", from: me });
     return {
       add(name) {
         if (local.has(name)) return;
