@@ -198,3 +198,53 @@ test("C3: with greetings switched off no bubble shows, and the ones on screen go
   g.feed([{ author: "Leo", text: "buenas" }], T0 + 2000);
   assert.equal(onScreen(g, T0 + 2000, 30).size, 0);
 });
+
+const crowd = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ author: `Viewer ${from + i}`, text: `hola desde la ciudad ${from + i}` }));
+
+test("C4: more than 5 greetings at once show a summary line with the count, and nothing queues for minutes", () => {
+  const g = bubbles();
+  g.feed(crowd(12), T0);
+  const shown = [];
+  let lastAt = 0;
+  for (let s = 0; s < 120; s++) {
+    for (const b of g.visible(T0 + s * 1000).bubbles) {
+      if (!shown.some((x) => x.key === b.key)) shown.push(b);
+      lastAt = s;
+    }
+  }
+  const summary = shown.find((b) => b.summary);
+  assert.ok(summary, "a summary bubble");
+  assert.equal(summary.text, "12 personas saludaron a Estelita");
+  assert.equal(shown.indexOf(summary), 0, "the summary comes first");
+  // A few of the latest by name, the rest only in the count; all of it gone within half a minute.
+  const named = shown.filter((b) => !b.summary);
+  assert.ok(named.length <= 3, `${named.length} named bubbles`);
+  assert.deepEqual(named.map((b) => b.author), ["Viewer 9", "Viewer 10", "Viewer 11"]);
+  assert.ok(lastAt < 30, `bubbles until ${lastAt} s`);
+});
+
+test("C4: 5 greetings or fewer show one by one, with no summary", () => {
+  const g = bubbles();
+  g.feed(crowd(5), T0);
+  const keys = onScreen(g, T0, 60);
+  assert.equal(keys.size, 5);
+  assert.ok(![...keys.keys()].some((k) => k.startsWith("summary")));
+});
+
+test("C4: a crowd arriving over several reads adds up into one summary, and the controller's repeated list counts once", () => {
+  const g = bubbles();
+  // The controller sends its kept list (the last 10) each time: the repeats are not new.
+  const kept = [];
+  const shown = [];
+  for (let read = 0; read < 4; read++) {
+    kept.push(...crowd(4, read * 4));
+    g.feed(kept.slice(-10), T0 + read * 3000);
+    for (let s = 0; s < 3; s++) for (const b of g.visible(T0 + read * 3000 + s * 1000).bubbles) if (!shown.some((x) => x.key === b.key)) shown.push(b);
+  }
+  for (let s = 12; s < 120; s++) for (const b of g.visible(T0 + s * 1000).bubbles) if (!shown.some((x) => x.key === b.key)) shown.push(b);
+  const summaries = shown.filter((b) => b.summary);
+  assert.ok(summaries.length >= 1);
+  assert.ok(shown.length <= 10, `${shown.length} bubbles for 16 greetings`);
+  const counted = summaries.reduce((n, b) => n + Number(b.text.split(" ")[0]), 0) + shown.filter((b) => !b.summary).length;
+  assert.ok(counted >= 16, `${counted} greetings told`);
+});

@@ -202,6 +202,8 @@
       spacingMs: 2500,
       max: 2,
       queueMax: 20,
+      many: 5, // more greetings waiting than this: one summary line and the latest few by name (#443)
+      keep: 3,
       ctaFirstMs: 90_000,
       ctaEveryMs: 300_000,
       ctaQuietMs: 150_000,
@@ -219,6 +221,7 @@
     let cta = null;
     let ctaIndex = 0;
     let enabled = true;
+    let summaries = 0;
 
     return {
       // The greetings kind of Mensajes en pantalla: on/off and how long a bubble stays. Off, the bubbles go at once.
@@ -239,6 +242,15 @@
           seen.add(key);
           queue.push({ key, author: g.author, text: g.text });
         }
+        // A crowd: "12 personas saludaron a Estelita" first, then the latest few by name, the rest only in the count,
+        // so nothing waits for minutes. A summary still waiting takes in the new ones.
+        const named = queue.filter((q) => !q.summary);
+        if (named.length > o.many) {
+          const authors = new Set(queue.filter((q) => q.summary).flatMap((q) => q.authors));
+          for (const q of named) authors.add(q.author);
+          const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: `${authors.size} personas saludaron a Estelita` };
+          queue = [summary, ...named.slice(-o.keep)];
+        }
         if (queue.length > o.queueMax) queue = queue.slice(-o.queueMax);
       },
       clear() {
@@ -249,6 +261,7 @@
         ctaUntil = 0;
       },
       visible(now) {
+        if (!enabled) return { bubbles: [], cta: null }; // nor the call to greet: greetings would not show
         bubbles = bubbles.filter((b) => now - b.since < o.showMs);
         if (queue.length && bubbles.length < o.max && now - lastAddedAt >= o.spacingMs) {
           bubbles.push({ ...queue.shift(), since: now });

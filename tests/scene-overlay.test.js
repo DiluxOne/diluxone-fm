@@ -127,6 +127,23 @@ test("overlay: greetings come in as bubbles with the author's name set as text, 
   assert.equal(doc.nodes.greetings.children.length, 0);
 });
 
+test("overlay: a crowd of greetings shows a summary bubble with the count, and switching greetings off clears them (#443)", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.greetings(Array.from({ length: 8 }, (_, i) => ({ author: `@v${i}`, text: `hola ${i}` })));
+  overlay.update(now, []);
+  const [first] = doc.nodes.greetings.children;
+  assert.ok(first.classList.contains("summary"));
+  assert.equal(first.textContent, "8 personas saludaron a Estelita");
+  const items = JSON.parse(JSON.stringify(require("../scene/strip-messages.js").defaults()));
+  overlay.messages(items.map((m) => (m.kind === "greetings" ? { ...m, enabled: false } : m)));
+  overlay.update(now + 100, []);
+  assert.ok(first.classList.contains("out"));
+  overlay.greetings([{ author: "@late", text: "hola!" }]);
+  overlay.update(now + 3000, []);
+  assert.ok(![...doc.nodes.greetings.children].some((b) => !b.classList.contains("out")));
+});
+
 test("overlay: after a quiet while with nothing to show, the call to action shows", () => {
   const { overlay, doc } = overlayWorld();
   overlay.greetings([]);

@@ -91,6 +91,11 @@
       for (const g of visible) {
         keep.add(g.key);
         bubble(g.key, (node) => {
+          if (g.summary) {
+            node.classList.add("summary");
+            node.textContent = g.text; // a count from a fixed template, no name
+            return;
+          }
           const who = doc.createElement("span");
           who.className = "who";
           who.textContent = g.author;
