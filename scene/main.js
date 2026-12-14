@@ -36,7 +36,6 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
-  overlay.playing(state.target); // what plays from the start: the strip's "Suena: …" line (#443)
   // The barks are recorded takes from scene/samples/ (scene/sfx.js), loaded in the background.
   const sfx = FM.sfx.create({ baseUrl: "samples/" });
   // The storm's thunder, a couple of seconds after each flash (scene/sky-weather.js).
@@ -155,6 +154,7 @@
   function playSheet(sheet, number, bridge) {
     const started = startLine(sheet, number, bridge);
     music.playSheet(sheet, started);
+    overlay.playing(sheet); // the strip's "Suena: …" line (#443) names what plays, never what is only planned
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
     holdForFadeIn();
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);

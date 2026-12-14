@@ -11,7 +11,7 @@
   const NAP_TEXT = "Estelita está de siesta · la radio sigue sola";
   const REPLY_TEXT = "La radio le respondió al chat";
   // The summary line for a crowd of greetings (#443): a count from a fixed template, never a name.
-  const greetingsSummary = (n) => `${n} personas saludaron a Estelita`;
+  const greetingsSummary = (n) => (n === 1 ? "1 persona saludó a Estelita" : `${n} personas saludaron a Estelita`);
   // The reply line (#443) waits for a pass's result and its new track, which come first; it only cuts a rotating line.
   const PRIORITY = { tip: 1, reply: 1.5, track: 2, nap: 2, round: 3, visit: 4 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
@@ -195,10 +195,13 @@
   function createGreetings(options) {
     const o = {
       showMs: 10_000, // the greetings kind's showSec (scene/strip-messages.js), 8 s at least (#443)
-      spacingMs: 2500,
+      spacingMs: 2000,
       max: 2,
-      queueMax: 20,
-      many: 5, // more greetings waiting than this: one summary line and the latest few by name (#443)
+      // C3 of #443: every greeting shows within `deadlineMs` of arriving and stays `minMs` at least. While others wait,
+      // a bubble leaves after `minMs` whatever its setting; when even so one would wait longer, the waiting ones fold
+      // into one summary line, followed by the latest few (`keep` at most) that still make it in time.
+      deadlineMs: 10_000,
+      minMs: 8000,
       keep: 3,
       ctaFirstMs: 90_000,
       ctaEveryMs: 300_000,
@@ -219,6 +222,24 @@
     let enabled = true;
     let summaries = 0;
 
+    // Whether every greeting in `waiting` would show within the deadline of its arrival: the bubbles on screen leave
+    // after `minMs` when a slot is needed, one comes in every `spacingMs` at most, `max` at once (as `visible` does).
+    function inTime(waiting, now) {
+      let ends = bubbles.map((b) => b.since + Math.min(o.showMs, o.minMs));
+      let last = lastAddedAt;
+      for (const q of waiting) {
+        ends.sort((a, b) => a - b);
+        let t = Math.max(now, last + o.spacingMs);
+        ends = ends.filter((e) => e > t);
+        while (ends.length >= o.max) t = Math.max(t, ends.shift());
+        ends = ends.filter((e) => e > t);
+        if (t > q.at + o.deadlineMs) return false;
+        ends.push(t + o.minMs);
+        last = t;
+      }
+      return true;
+    }
+
     return {
       // The greetings kind of Mensajes en pantalla: on/off and how long a bubble stays. Off, the bubbles go at once.
       configure(item) {
@@ -230,24 +251,24 @@
           bubbles = [];
         }
       },
-      feed(items) {
+      feed(items, now) {
         if (!enabled) return;
         for (const g of items) {
           const key = `${g.author}|${g.text}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          queue.push({ key, author: g.author, text: g.text });
+          queue.push({ key, author: g.author, text: g.text, at: now });
         }
-        // A crowd: "12 personas saludaron a Estelita" first, then the latest few by name, the rest only in the count,
-        // so nothing waits for minutes. A summary still waiting takes in the new ones.
+        if (inTime(queue, now)) return;
+        // A crowd: "12 personas saludaron a Estelita" first, in the slot the oldest waiting one had, then the latest
+        // few by name that still show in time, the rest only in the count. A summary still waiting takes in the new ones.
         const named = queue.filter((q) => !q.summary);
-        if (named.length > o.many) {
-          const authors = new Set(queue.filter((q) => q.summary).flatMap((q) => q.authors));
-          for (const q of named) authors.add(q.author);
-          const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: greetingsSummary(authors.size) };
-          queue = [summary, ...named.slice(-o.keep)];
-        }
-        if (queue.length > o.queueMax) queue = queue.slice(-o.queueMax);
+        const authors = new Set(queue.filter((q) => q.summary).flatMap((q) => q.authors));
+        for (const q of named) authors.add(q.author);
+        const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: greetingsSummary(authors.size), at: queue[0].at };
+        let keep = Math.min(o.keep, named.length);
+        while (keep > 0 && !inTime([summary, ...named.slice(-keep)], now)) keep--;
+        queue = [summary, ...(keep ? named.slice(-keep) : [])];
       },
       clear() {
         seen.clear();
@@ -259,6 +280,7 @@
       visible(now) {
         if (!enabled) return { bubbles: [], cta: null }; // nor the call to greet: greetings would not show
         bubbles = bubbles.filter((b) => now - b.since < o.showMs);
+        if (queue.length && bubbles.length >= o.max) bubbles = bubbles.filter((b) => now - b.since < o.minMs);
         if (queue.length && bubbles.length < o.max && now - lastAddedAt >= o.spacingMs) {
           bubbles.push({ ...queue.shift(), since: now });
           lastAddedAt = now;

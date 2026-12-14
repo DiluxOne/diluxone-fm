@@ -42,6 +42,18 @@ test("at start it fits the stage, plays its own track, follows the autopilot and
   assert.equal(mainSandbox({ search: "?ws=ws://example.test:9" }).link.url, "ws://example.test:9");
 });
 
+test("the strip's \"Suena\" line names only music that plays: never before the first sheet, always the sheet played", () => {
+  const s = mainSandbox();
+  const order = s.calls.filter((c) => c[0] === "overlay.playing" || c[0] === "music.playSheet");
+  assert.equal(order[0][0], "music.playSheet", "nothing told before a sheet plays");
+  let sheet = null;
+  for (const [name, arg] of order) {
+    if (name === "music.playSheet") sheet = plain(arg);
+    else assert.deepEqual({ genre: arg.genre, vibe: arg.vibe }, { genre: sheet.genre, vibe: sheet.vibe });
+  }
+  assert.ok(order.some(([name]) => name === "overlay.playing"));
+});
+
 test("a round applies its scene and music and shows its line", () => {
   const s = mainSandbox();
   s.link.onConnection(true);

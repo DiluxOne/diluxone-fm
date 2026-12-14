@@ -223,12 +223,77 @@ test("C4: more than 5 greetings at once show a summary line with the count, and 
   assert.ok(lastAt < 30, `bubbles until ${lastAt} s`);
 });
 
-test("C4: 5 greetings or fewer show one by one, with no summary", () => {
+test("C4: 4 greetings or fewer show one by one, with no summary", () => {
   const g = bubbles();
-  g.feed(crowd(5), T0);
+  g.feed(crowd(4), T0);
   const keys = onScreen(g, T0, 60);
-  assert.equal(keys.size, 5);
+  assert.equal(keys.size, 4);
   assert.ok(![...keys.keys()].some((k) => k.startsWith("summary")));
+});
+
+// Every bubble of a burst shows within 10 s of its arrival and stays at least 8 s; each greeting is either shown by
+// name or counted in a summary that showed.
+function assertBurst(g, arrivals, seconds = 120) {
+  const seen = onScreen(g, T0, seconds);
+  const summaries = [...seen.keys()].filter((k) => k.startsWith("summary"));
+  for (const [key, at] of seen) {
+    const arrived = key.startsWith("summary") ? 0 : arrivals.get(key);
+    assert.ok(at.first - arrived <= 10, `${key} waited ${at.first - arrived} s`);
+    assert.ok(at.last - at.first + 1 >= 8, `${key} stayed ${at.last - at.first + 1} s`);
+  }
+  for (const key of arrivals.keys()) assert.ok(seen.has(key) || summaries.length, `${key} neither shown nor counted`);
+  return seen;
+}
+
+for (const n of [3, 4, 5, 6, 8, 12]) {
+  test(`C3: a burst of ${n} greetings at once: each bubble shows within 10 seconds and stays at least 8`, () => {
+    for (const showSec of [8, 10, 120]) {
+      const g = bubbles(stripMessages.defaults().map((m) => (m.kind === "greetings" ? { ...m, showSec } : m)));
+      const items = crowd(n);
+      g.feed(items, T0);
+      const seen = assertBurst(g, new Map(items.map((i) => [`${i.author}|${i.text}`, 0])));
+      if (n <= 4) assert.equal(seen.size, n, "a few show one by one");
+    }
+  });
+}
+
+test("C3: greetings arriving while two bubbles show still come within 10 seconds", () => {
+  const g = bubbles();
+  const arrivals = new Map();
+  const feeds = [
+    [0, crowd(2)],
+    [3, crowd(3, 2)],
+    [5, crowd(2, 5)],
+    [9, crowd(1, 7)],
+  ];
+  const seen = new Map();
+  let fed = 0;
+  for (let s = 0; s < 120; s++) {
+    while (fed < feeds.length && feeds[fed][0] === s) {
+      const [at, items] = feeds[fed++];
+      for (const i of items) arrivals.set(`${i.author}|${i.text}`, at);
+      g.feed(items, T0 + s * 1000);
+    }
+    for (const b of g.visible(T0 + s * 1000).bubbles) {
+      const at = seen.get(b.key) || { first: s, last: s, arrived: b.summary ? s : arrivals.get(b.key) };
+      at.last = s;
+      seen.set(b.key, at);
+    }
+  }
+  const summaries = [...seen.keys()].filter((k) => k.startsWith("summary"));
+  for (const [key, at] of seen) {
+    if (!key.startsWith("summary")) assert.ok(at.first - at.arrived <= 10, `${key} waited ${at.first - at.arrived} s`);
+    assert.ok(at.last - at.first + 1 >= 8, `${key} stayed ${at.last - at.first + 1} s`);
+  }
+  for (const key of arrivals.keys()) assert.ok(seen.has(key) || summaries.length, `${key} neither shown nor counted`);
+});
+
+test("C4: one viewer's many greetings are told as one person, never \"1 personas\"", () => {
+  const g = bubbles();
+  g.feed(Array.from({ length: 7 }, (_, i) => ({ author: "Ana", text: `hola ${i}` })), T0);
+  const [summary] = g.visible(T0).bubbles;
+  assert.equal(summary.text, "1 persona saludó a Estelita");
+  assert.equal(ticker.greetingsSummary(2), "2 personas saludaron a Estelita");
 });
 
 test("C4: a crowd arriving over several reads adds up into one summary, and the controller's repeated list counts once", () => {
