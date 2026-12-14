@@ -143,12 +143,16 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .strip .extra { flex: none; white-space: nowrap; font-size: 17px; font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
-/* Greetings: small bubbles at the bottom right, like a stream chat, two at most, with a summary for a crowd (#443). */
+/* Greetings: small bubbles at the bottom right, like a stream chat, two at most, with a summary for a crowd (#443).
+   Never in the frame's middle third (#443 C6): the box starts right of x 853 and its height is capped so its top stays
+   below y 480; a rare pair of very long greetings is clipped at the bottom, the older one, which leaves first. */
 .greetings {
   position: absolute;
   right: var(--safe);
   bottom: 40px;
   width: 340px;
+  max-height: 200px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
