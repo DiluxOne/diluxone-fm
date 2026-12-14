@@ -9,7 +9,8 @@ let scene: Page;
 test.describe.configure({ mode: "serial" });
 
 // Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill made smaller by #430 so it
-// leaves the sky to the moon and the sun. #437: the weather line under the pill, smaller and fainter than it.
+// leaves the sky to the moon and the sun. #437: the weather line under the pill, smaller and fainter than it. #441:
+// one type scale, no on-air text under 18 px.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
@@ -18,7 +19,8 @@ const FLOORS: Record<string, number> = {
   ".vote-label": 24,
   ".vote-count": 24,
   "#strip-text": 24,
-  ".weather-line": 16,
+  ".weather-line": 18,
+  ".strip .extra": 18,
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -118,6 +120,7 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   expect(at.line.x, "the weather line stays right of the middle").toBeGreaterThanOrEqual(640);
   expect(at.lineSize, "the weather line's text smaller than the pill's").toBeLessThan(at.liveSize);
   expect(at.lineOpacity, "the weather line fainter than the pill").toBeLessThan(1);
+  expect(at.lineOpacity, "the weather line still reads (#441)").toBeGreaterThanOrEqual(0.9);
   expect(at.gone.height, "no box while there is no reading").toBe(0);
   expect(at.gone.after, "no gap under the pill while there is no reading").toBeLessThan(at.gone.top);
 });

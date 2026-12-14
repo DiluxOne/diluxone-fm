@@ -163,3 +163,16 @@ test("C2: a visitor's and a walker's name tag are 18 px, on a background that fi
     assertTag(tag, `at (${cx}, ${bottom})`);
   }
 });
+
+const weight = (selector) => Number(declarations(selector)["font-weight"] || 400);
+const opacity = (selector) => Number(declarations(selector).opacity ?? 1);
+
+test("C3: the weather line is 18 px, at least 0.9 opaque, and still quieter than the pill", () => {
+  const line = resolvePx(declarations(".weather-line")["font-size"]);
+  const pill = resolvePx(declarations(".live")["font-size"]);
+  assert.equal(line, 18, "the weather line's size");
+  assert.ok(opacity(".weather-line") >= 0.9, `.weather-line opacity is ${opacity(".weather-line")}`);
+  assert.ok(line <= pill, "the weather line is bigger than the pill");
+  assert.ok(weight(".weather-line") < weight(".live") || opacity(".weather-line") < opacity(".live"), "the weather line is as loud as the pill");
+  assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line still fades over the moon or the sun");
+});
