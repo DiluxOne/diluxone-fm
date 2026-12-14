@@ -126,6 +126,9 @@
       "the overlay's text meets the size floors at 1280×720 (C1)",
       "no persistent overlay element covers the sun or the moon without fading out (C2)"
     ],
+    "overlay:canvas:life.js:nameTag": [
+      "a visitor's name tag is painted at 18 px inside the frame (C2)"
+    ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
