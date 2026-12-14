@@ -7,7 +7,7 @@
 //
 // Viewers' visits (FM.life.interaction(m), from the controller's "interaction" message), one at a time; the next
 // ones wait in a short line, and a visit wakes her up:
-// - { kind: "greet" | "play" | "treat" | "pet", name, look? }: someone walks in with a tiny name tag (and the
+// - { kind: "greet" | "play" | "treat" | "pet", name, look? }: someone walks in with a name tag (and the
 //   look they described) and greets Estelita, plays fetch with her, gives her a treat or rubs her belly.
 // - { kind: "greet_group", people: [{ name, look? }, …4] }: a few come together and stand in a loose arc; she
 //   goes from one to the next, some pet her, the others wave or clap; they leave together.
@@ -2102,7 +2102,7 @@
         for (const e of entities) if (e.kind === "person" && e.visit) drawTag(ctx, e, env);
         if (friend) {
           friend.draw(ctx, env, lastDog, (c) => tint(c, env.light));
-          // Tiny tags while they play: the dog's name, and who brought it (from the chat).
+          // Name tags while they play: the dog's name, and who brought it (from the chat).
           if (friend.phase !== "arriving" && friend.dog && friend.dog.head) {
             if (friend.name) nameTag(ctx, friend.name, friend.dog.head[0], friend.dog.head[1] - 12, env);
             if (friend.ownerName && friend.owner) {
