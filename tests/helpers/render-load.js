@@ -1,22 +1,25 @@
 // The loaded render check (#453, first #428's C2): the heaviest genre at the lightest Audio quality, rendered while
 // one busy process per core loads the machine, timed on this process's CPU clock (scene/render-cost.js cpuClock,
-// `process.cpuUsage`). It lives here, used only by tests/music-render-load.test.cjs, which the `test` script runs
+// `process.cpuUsage`) against the same graph twice as costly. It lives here, used only by tests/music-render-load.test.cjs, which the `test` script runs
 // alone after every other test file has finished, so its load slows no other file.
 "use strict";
 const os = require("node:os");
 const { spawn } = require("node:child_process");
 const { Tone, FM, PRESETS } = require("./web-audio.js");
 
-// The share of real time the heaviest genre may take under load, on the render's own CPU time. Fixed: it never moves
-// to get a run through. It was 70% on the wall clock, beside the parallel test files, whose work the wall clock read
-// as the render's own (71-72% on docs-only pull requests). The CPU time counts only what this process spends on the
-// render, whatever the scheduler does with the busy processes (they are other processes, so their CPU is not
-// counted): what the load still adds is what it costs the render itself (caches, shared cores). 30% keeps the real
-// graph under it and fails a graph twice as costly (#453, the maintainer's choice).
-const LOADED_BUDGET = 0.3;
-// A shared runner's own neighbours can still inflate even the CPU time: the least of a few tries, one under the bound
-// being enough.
+// The gate is relative (#453, the maintainer's answer): CPU time still moved with a shared runner's contention (31.0%
+// against a fixed 30% bound in run 49231835812), so no fixed share of real time decides it. Under one load, in this
+// process, the real graph and the doubled-cost stand-in are rendered interleaved, the least of TRIES each, and the
+// real one must take under RELATIVE_BOUND of the doubled one's CPU time: contention hits both sides alike, the real
+// graph sits near 50% and a graph twice as costly near 100%. Fixed: neither bound moves to get a run through.
+const RELATIVE_BOUND = 0.7;
+// A loose absolute sanity bound on the real render alone: well under real time even under load.
+const SANITY_BUDGET = 0.5;
+// The least of a few renders on each side, interleaved so both meet the same moments of the runner.
 const TRIES = 3;
+// The length of each loaded render: the relative measure is the same on 10 s as on the whole demo (0.50 real against
+// doubled, 1.00 doubled against doubled, locally), at a third of the time the whole demo takes (#453, C4).
+const LOADED_SECONDS = 10;
 // The short render that finds the heaviest preset.
 const SEARCH_SECONDS = 8;
 const LIGHTEST = () => FM.musicTiming.QUALITY_LIGHTEST;
@@ -56,20 +59,24 @@ async function heaviest(render = realRender) {
   return top;
 }
 
-// Renders `sheet` through `render` while every core is busy: the least of up to TRIES, stopping at the first one
-// under the bound. The busy processes always stop, whatever the render does.
-async function loaded(sheet, { bpm, seconds = FM.renderCost.DEMO_SECONDS, render = realRender, budget = LOADED_BUDGET } = {}) {
+// Renders `sheet` through `candidate` and through `reference` while every core is busy, interleaved, TRIES times
+// each, and keeps the least of each side: `relative` is the candidate's CPU time over the reference's. The busy
+// processes always stop, whatever the render does.
+async function compare(sheet, { bpm, seconds = LOADED_SECONDS, candidate = realRender, reference = doubledRender } = {}) {
+  const options = { bpm, seconds, quality: LIGHTEST() };
+  const least = (best, tried) => (!best || tried.ratio < best.ratio ? tried : best);
   const stop = burn();
-  let result = null;
+  let mine = null;
+  let theirs = null;
   try {
-    for (let i = 0; i < TRIES && !(result && result.ratio < budget); i++) {
-      const tried = await render(sheet, { bpm, seconds, quality: LIGHTEST() });
-      if (!result || tried.ratio < result.ratio) result = tried;
+    for (let i = 0; i < TRIES; i++) {
+      mine = least(mine, await candidate(sheet, options));
+      theirs = least(theirs, await reference(sheet, options));
     }
   } finally {
     await stop();
   }
-  return result;
+  return { candidate: mine, reference: theirs, relative: mine.renderSeconds / theirs.renderSeconds };
 }
 
 // A graph twice as costly, for the test only: the real render run twice back to back, its two times added up over
@@ -81,4 +88,4 @@ async function doubledRender(sheet, options) {
   return { ...one, renderSeconds, ratio: renderSeconds / one.seconds };
 }
 
-module.exports = { LOADED_BUDGET, TRIES, SEARCH_SECONDS, burn, realRender, heaviest, loaded, doubledRender };
+module.exports = { RELATIVE_BOUND, SANITY_BUDGET, TRIES, LOADED_SECONDS, SEARCH_SECONDS, burn, realRender, heaviest, compare, doubledRender };
