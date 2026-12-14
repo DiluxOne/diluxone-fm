@@ -49,11 +49,33 @@ test("overlay: the vote reaches the strip as labels, counts and the time left, w
   assert.notEqual(seen, null);
   assert.match(doc.nodes["strip-text"].textContent, /^Votación: jazz 3 · cierra en \d:\d\d$/);
   assert.equal(doc.nodes["strip-extra"].textContent, "");
-  assert.ok(doc.nodes.strip.classList.contains("vote"));
+  assert.ok(doc.nodes.strip.classList.contains("vote-line"));
+  assert.ok(!doc.nodes.strip.classList.contains("vote"), "the vote panel's own class would move the strip");
   // Nobody voted: the line ends.
   overlay.vote({ type: "vote", fields: [{ ...fields[0], values: [] }], endsAt: now + 600_000, closesAt: now + 300_000 });
   overlay.update(now + seen * 1000 + 1000, []);
   assert.ok(!doc.nodes["strip-text"].textContent.startsWith("Votación:") || !doc.nodes.strip.classList.contains("on"));
+});
+
+// The strip's kind classes style only the strip: a rule that names one of them without `.strip` in the same compound
+// selector (the vote panel's `.vote`, say) would move the strip on air while that kind shows.
+test("overlay: no rule in styles.css but the strip's own matches a class the strip can carry (#443)", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const source = fs.readFileSync(path.join(__dirname, "..", "scene", "overlay.js"), "utf8");
+  const kinds = JSON.parse(source.match(/const STRIP_KINDS = (\[[^\]]*\]);/)[1]);
+  assert.ok(kinds.length > 5);
+  const css = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(",").map((x) => x.trim())).filter((x) => !x.startsWith("@"));
+  const clashes = [];
+  for (const selector of selectors) {
+    for (const compound of selector.split(/[\s>+~]+/)) {
+      const classes = [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+      if (classes.includes("strip") || compound.includes("#strip")) continue;
+      for (const kind of kinds) if (classes.includes(kind)) clashes.push(`${selector} (${kind})`);
+    }
+  }
+  assert.deepEqual(clashes, []);
 });
 
 test("overlay: the strip kind switches classes, and a visit outranks a round", () => {

@@ -137,7 +137,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip.nap { border-left-color: #9ecbff; }
 /* #443's activity lines: the current sizes (strip 24px), only the accent changes. */
 .strip.playing { border-left-color: var(--sea); }
-.strip.vote { border-left-color: var(--sun); }
+.strip.vote-line { border-left-color: var(--sun); }
 .strip.howto { font-weight: 500; }
 .strip.visit, .strip.reply { border-left-color: #ffd28a; }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }

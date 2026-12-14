@@ -218,6 +218,16 @@ test("withBuiltIns: a list missing a built-in item gets it from the defaults, af
   assert.deepEqual(withBuiltIns(undefined), { value: undefined, added: [] });
 });
 
+test("withBuiltIns: a list full before #443's six activity kinds still loads with them added", () => {
+  const d = screenMessageDefaults().items;
+  // The old limit was 30 items with three built-in ones: 27 custom messages fit.
+  const older = { items: [...d.slice(0, 3), ...Array.from({ length: 27 }, (_, i) => custom({ id: `c${i}` }))] };
+  const out = withBuiltIns(older);
+  assert.equal(out.added.length, 6);
+  assert.deepEqual(validateScreenMessages(out.value), []);
+  assert.ok(SCREEN_LIMITS.itemsMax >= d.length + 27, "the room for custom messages did not shrink");
+});
+
 // ---- #443 C7: an activity kind switched off in Mensajes en pantalla stops showing live, and the change is audited --
 
 const ACTIVITY = ["playing", "vote", "howto", "greetings", "visits", "reply"];

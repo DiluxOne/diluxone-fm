@@ -36,7 +36,7 @@
   const MANY_TEXTS = ["tips", "howto"];
   const SHOW_MIN = { greetings: 8 };
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
-  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
+  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 36, everySec: [10, 86_400], showSec: [3, 120] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
 
   let app = null;

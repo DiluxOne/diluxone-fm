@@ -8,9 +8,10 @@
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
-  // The strip's class: its kind, or for the activity items their own (#443).
-  const STRIP_CLASS = { playing: "playing", vote: "vote", howto: "howto" };
-  const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote", "howto"];
+  // The strip's class: its kind, or for the activity items their own (#443); never a class another element's rule
+  // positions (the vote panel is `.vote`), which would move the strip.
+  const STRIP_CLASS = { playing: "playing", vote: "vote-line", howto: "howto" };
+  const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);

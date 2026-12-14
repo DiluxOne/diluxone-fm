@@ -93,8 +93,8 @@ test("Agregar adds an empty own message, focuses its text and stops at the limit
   assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
   p.click(added.querySelector('[data-action="delete"]'));
   assert.equal(p.$("sm-list").children.length, 3);
-  for (let i = 0; i < 30; i++) p.$("sm-add").click(); // the native click skips a disabled button
-  assert.equal(p.$("sm-list").children.length, 30);
+  for (let i = 0; i < 36; i++) p.$("sm-add").click(); // the native click skips a disabled button
+  assert.equal(p.$("sm-list").children.length, 36);
   assert.equal(p.$("sm-add").disabled, true);
 });
 

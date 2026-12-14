@@ -604,6 +604,36 @@ test("C3 (#443): greetings go to the scene between passes, with the same checks,
   assert.equal(events.filter((e) => e.author === "@limeño").length, 0, "a link is not a security event");
 });
 
+test("C3 (#443): one viewer shows one greeting a pass, even across separate chat reads", async () => {
+  const sent: Sent[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => ({ ok: true, decision: answerFor(input), durationMs: 5 }),
+    broadcast: (m) => sent.push(m as Sent),
+    reply: () => {},
+  });
+  runner.receive(msg("@lean", "hola!"));
+  assert.equal(runner.takeGreetings(), 1);
+  runner.receive(msg("@lean", "buenas buenas"));
+  assert.equal(runner.takeGreetings(), 0);
+  runner.receive(msg("@lean", "hola a todos"));
+  runner.receive(msg("@sofi", "saludos desde Rosario"));
+  assert.equal(runner.takeGreetings(), 1);
+  // At the pass, another greeting of the same viewer stays off too; one that also asks still counts as a request.
+  runner.receive(msg("@lean", "buenas noches a todos"));
+  runner.receive(msg("@sofi", "hola de nuevo! pongan cumbia"));
+  const report = await runner.runPass();
+  // The scene's queue carries every greeting kept: one of each viewer.
+  const shown = (sent.filter((m) => m.type === "greetings").at(-1) as any).items.map((i: any) => i.author);
+  assert.deepEqual(shown, ["@lean", "@sofi"]);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@lean", "@sofi"]);
+  assert.equal(report.greetingsShown, 2);
+  assert.deepEqual(report.dropped.map((d) => [d.message.author, d.reason]), [["@lean", "repeat"], ["@lean", "repeat"], ["@lean", "repeat"]]);
+  assert.deepEqual(report.accepted.map((m) => m.author), ["@sofi"]);
+  // A new pass starts over.
+  runner.receive(msg("@lean", "hola a todos de nuevo"));
+  assert.equal(runner.takeGreetings(), 1);
+});
+
 test("C3 (#443): with greetings off screen the early intake shows nothing, and a harmful greeting still strikes", async () => {
   const sent: Sent[] = [];
   const events: any[] = [];

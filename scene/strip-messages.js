@@ -17,7 +17,7 @@
     // A saved text over it is shortened on load (controller/settings.ts).
     textMax: 90,
     textsMax: 60, // lines of the tips item
-    itemsMax: 30,
+    itemsMax: 36, // the 9 built-in items and the 27 custom ones the old limit of 30 left room for (#443)
     everySec: [10, 86_400],
     showSec: [3, 120],
     // A greeting bubble stays at least 8 seconds at any setting (#443 C3).

@@ -186,6 +186,9 @@ export type WeatherMessage = {
 export type SecurityEvent = { at: number; reason: DropReason; author: string; excerpt: string };
 export const SECURITY_EXCERPT_MAX = 200;
 
+type Early = { greetings: ChatMessage[]; dropped: Dropped[]; shown: number; struck: string[]; greeted: Set<string> };
+const emptyEarly = (): Early => ({ greetings: [], dropped: [], shown: 0, struck: [], greeted: new Set() });
+
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
   music: Music = { genre: "bossa", vibe: "chill", bpm: genres.get("bossa").vibes.chill.bpm };
@@ -200,7 +203,10 @@ export class RoundRunner extends EventEmitter {
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: { author: string; text: string }[] = [];
-  #early: { greetings: ChatMessage[]; dropped: Dropped[]; shown: number; struck: string[] } = { greetings: [], dropped: [], shown: 0, struck: [] };
+  // The greetings taken between passes (takeGreetings), reported with the next one; `greeted` holds the viewers
+  // (voterKey) already taken since the last pass, so one viewer shows one greeting a pass, as filterMessages gives a
+  // batch.
+  #early: Early = emptyEarly();
   #visits = new VisitPlanner();
   #strikes = new Map<string, { day: string; count: number }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
@@ -452,16 +458,19 @@ export class RoundRunner extends EventEmitter {
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = this.#checkGreetings(greeting, policy);
+    const greet = this.#checkGreetings(greeting, policy, this.#early.greeted);
     const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
     const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    // A greeting that also asks and was a repeat on screen still counts as a request: it is not a drop.
+    const asked = new Set(accepted.map(voterKey));
+    const greetDropped = greet.dropped.filter((d) => !(d.reason === "repeat" && asksSomething(d.message.text) && asked.has(voterKey(d.message))));
+    const dropped = [...greetDropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
     const struck = this.#punish(dropped, now);
     const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
     if (greetingsShown) this.#showOnScreen(greet.accepted);
     // The greetings already taken since the last pass (takeGreetings) are reported with this one.
     const early = this.#early;
-    this.#early = { greetings: [], dropped: [], shown: 0, struck: [] };
+    this.#early = emptyEarly();
     const allStruck = [...early.struck, ...struck];
     const base = {
       accepted,
@@ -477,16 +486,22 @@ export class RoundRunner extends EventEmitter {
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
   // stays off), and one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)",
   // "Moderador") never goes on screen: it would read as the radio speaking.
-  #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy): { accepted: ChatMessage[]; dropped: Dropped[] } {
+  // A viewer already in `greeted` (taken since the last pass) is a `repeat`; the ones accepted join it.
+  #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy, greeted: Set<string>): { accepted: ChatMessage[]; dropped: Dropped[] } {
     const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
     const greet = filterMessages(greeting, blocked, policy.blockedWords, new Set(policy.blockedChannels));
     const offScreen: Dropped[] = [];
     const accepted = greet.accepted.filter((message) => {
+      if (greeted.has(voterKey(message))) {
+        offScreen.push({ message, reason: "repeat" });
+        return false;
+      }
       const named = impersonatesBot(message.author);
       const problem = named ? null : screenTextProblem(message.text);
       if (named || problem) offScreen.push({ message, reason: named || problem!.startsWith("names ") ? "screen" : "link" });
       return !named && !problem;
     });
+    for (const message of accepted) greeted.add(voterKey(message));
     return { accepted, dropped: [...greet.dropped, ...offScreen] };
   }
 
@@ -509,7 +524,7 @@ export class RoundRunner extends EventEmitter {
     const taken = new Set(pure);
     this.#queue = this.#queue.filter((m) => !taken.has(m));
     const policy = this.#policy();
-    const greet = this.#checkGreetings(pure, policy);
+    const greet = this.#checkGreetings(pure, policy, this.#early.greeted);
     const struck = this.#punish(greet.dropped, this.#now());
     const shown = policy.onScreen.greetings ? greet.accepted.length : 0;
     if (shown) this.#showOnScreen(greet.accepted);
