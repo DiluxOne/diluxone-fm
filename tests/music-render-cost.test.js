@@ -106,37 +106,5 @@ test("C1: at the default Audio quality every preset renders under real time, and
   }
 });
 
-// The load the kiosk plays under (C2: a load average of 10 to 15 on 12 cores at home): one busy thread per core
-// the machine has, at the same priority as the render.
-const LOADED_BUDGET = 0.7;
-function burn() {
-  const { Worker } = require("node:worker_threads");
-  const workers = Array.from({ length: require("node:os").availableParallelism() }, () => new Worker("for (;;) {}", { eval: true }));
-  return () => Promise.all(workers.map((w) => w.terminate()));
-}
-
-test("C2: at the lightest Audio quality the heaviest genre still renders well under real time while every core is busy", LONG, async (t) => {
-  assert.equal(typeof FM.renderCost?.measure, "function", "scene/render-cost.js measures a render");
-  // The heaviest preset on a short render, then its whole demo under load, on the wall clock (the load is ours).
-  let heaviest = null;
-  for (const preset of PRESETS) {
-    const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
-    const { ratio } = await FM.renderCost.measure(Tone, sheet, { bpm, seconds: 8, quality: LIGHTEST() });
-    if (!heaviest || ratio > heaviest.ratio) heaviest = { preset, ratio };
-  }
-  const { sheet, bpm } = FM.renderCost.demoSheet(heaviest.preset.genre, heaviest.preset.style);
-  // On the wall clock a shared runner's own neighbours add to our load: the least of a few tries, as in cost() above,
-  // one under the bound being enough (the bound itself never moves).
-  const stop = burn();
-  let result = null;
-  try {
-    for (let i = 0; i < TRIES && !(result && result.ratio < LOADED_BUDGET); i++) {
-      const tried = await FM.renderCost.measure(Tone, sheet, { bpm, quality: LIGHTEST(), now: () => performance.now() });
-      if (!result || tried.ratio < result.ratio) result = tried;
-    }
-  } finally {
-    await stop();
-  }
-  t.diagnostic(`${label(heaviest.preset)} under load: ${(result.ratio * 100).toFixed(1)}% of real time`);
-  assert.ok(result.ratio < LOADED_BUDGET, `${label(heaviest.preset)} under load takes ${(result.ratio * 100).toFixed(1)}% of real time`);
-});
+// The loaded check (the heaviest genre under real time while every core is busy) runs alone, after every other test
+// file: tests/music-render-load.test.cjs (#453).
