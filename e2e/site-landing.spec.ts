@@ -31,3 +31,33 @@ test("C1: at 1366×768 in light mode the sentence, the video, the live state and
   await expect(page.locator("#live-status")).toContainText("En vivo");
   await expect(page.locator(".cta-chat")).toHaveAttribute("href", /^https:\/\/www\.youtube\.com\//);
 });
+
+const DARK_BG = "rgb(11, 11, 18)";
+const bg = (page: import("./fixtures").Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+
+test("C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await load(page, site.base, 1366, false, 768);
+  expect(await page.locator("html").getAttribute("data-theme"), "no choice made").toBeNull();
+  expect(await bg(page), "the system's dark").toBe(DARK_BG);
+  await expect(page.locator("#theme-toggle")).toHaveAttribute("aria-pressed", "true");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("#theme-toggle")).toHaveAttribute("aria-pressed", "false");
+  expect(await bg(page), "the system's light").not.toBe(DARK_BG);
+
+  await page.locator("#theme-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("#theme-toggle")).toHaveAttribute("aria-label", "Modo claro");
+  expect(await bg(page), "picked dark on a light system").toBe(DARK_BG);
+  expect(await page.evaluate(() => localStorage.getItem("dilofm-theme"))).toBe("dark");
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("#theme-toggle")).toHaveAttribute("aria-pressed", "true");
+  expect(await bg(page), "the choice survives a reload").toBe(DARK_BG);
+
+  await page.locator("#theme-toggle").click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await bg(page)).not.toBe(DARK_BG);
+});

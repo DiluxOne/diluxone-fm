@@ -5,10 +5,13 @@
 @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 400; font-display: swap; src: url("/fonts/space-grotesk-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 700; font-display: swap; src: url("/fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); }
 
-/* Light is the default; the dark block follows the system setting. */
+/* Light is the default. The dark palette applies when the visitor picks it (data-theme="dark", theme.js) or, with no
+   choice, when the system prefers it; the two dark rules hold the same tokens (tests/site-contrast.test.mts). */
 :root { color-scheme: light dark; --bg: #F4F2EC; --card: #FFFFFF; --ink: #0B0B12; --soft: #3a3a3a; --accent: #7C3AED; --accent-strong: #7C3AED; --link: #7C3AED; --on-accent: #F4F2EC; --line: #CFCDD6; --control: #757575; --focus: #7C3AED; --tint: rgba(124, 58, 237, .14); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --bg: #0B0B12; --card: #15141E; --ink: #F4F2EC; --soft: #CFCDD6; --accent: #A78BFA; --accent-strong: #C4B5FD; --link: #C4B5FD; --on-accent: #0B0B12; --line: #3a3a3a; --control: #757575; --focus: #A78BFA; --tint: rgba(167, 139, 250, .2); }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0B0B12; --card: #15141E; --ink: #F4F2EC; --soft: #CFCDD6; --accent: #A78BFA; --accent-strong: #C4B5FD; --link: #C4B5FD; --on-accent: #0B0B12; --line: #3a3a3a; --control: #757575; --focus: #A78BFA; --tint: rgba(167, 139, 250, .2); }
+  :root:not([data-theme="light"]) { --bg: #0B0B12; --card: #15141E; --ink: #F4F2EC; --soft: #CFCDD6; --accent: #A78BFA; --accent-strong: #C4B5FD; --link: #C4B5FD; --on-accent: #0B0B12; --line: #3a3a3a; --control: #757575; --focus: #A78BFA; --tint: rgba(167, 139, 250, .2); }
 }
 
 * { box-sizing: border-box; }
@@ -35,6 +38,11 @@ p { margin: 0; }
 .header-nav { display: flex; align-items: center; gap: 1rem; min-width: 0; }
 .blog-link { color: var(--ink); text-decoration: none; font-size: .95rem; }
 .blog-link:hover { color: var(--accent-strong); text-decoration: underline; }
+/* The sun/moon switch: the moon offers dark, the sun offers light. */
+.theme-toggle { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 1px solid var(--control); border-radius: 999px; background: transparent; color: var(--ink); cursor: pointer; }
+.theme-toggle:hover { border-color: var(--accent); color: var(--accent-strong); }
+.theme-toggle .icon-sun, .theme-toggle[aria-pressed="true"] .icon-moon { display: none; }
+.theme-toggle[aria-pressed="true"] .icon-sun { display: block; }
 
 /* The pill buttons: filled primary and outlined. */
 .button { display: inline-flex; align-items: center; gap: .4rem; padding: .6rem 1.25rem; border: 1px solid var(--control); border-radius: 999px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: .95rem; }

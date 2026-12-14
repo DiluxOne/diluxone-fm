@@ -46,7 +46,7 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
-  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/theme.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
     const f = await fetch(`${base}${file}`);
     assert.equal(f.status, 200, file);
     assert.match(f.headers.get("content-type") || "", type);

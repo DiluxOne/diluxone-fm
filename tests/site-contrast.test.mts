@@ -1,5 +1,6 @@
 // The public page's contrast (#445): the light and dark tokens are read from site/public/site.css (the custom
-// properties on :root, and on :root inside the prefers-color-scheme: dark block), and each pair the page uses is
+// properties on :root, and the dark ones on :root[data-theme="dark"] and inside the prefers-color-scheme: dark block,
+// #477), and each pair the page uses is
 // checked against WCAG 2.x AA: text 4.5:1, focus outlines and control borders 3:1 (non-text contrast).
 // e2e/site-layout.spec.ts reads the same colours computed in Chromium under each scheme.
 import test from "node:test";
@@ -9,11 +10,12 @@ import path from "node:path";
 
 const CSS = fs.readFileSync(path.join(import.meta.dirname, "..", "site", "public", "site.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-// The custom properties of the :root rules in `css` (nested blocks left out), in order.
-function rootTokens(css: string): Map<string, string> {
+// The custom properties of the rules in `css` whose whole selector is `selector` (nested blocks left out), in order.
+function rootTokens(css: string, selector = ":root"): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of css.matchAll(/(?:^|[}\s]):root\s*\{([^{}]*)\}/g)) {
-    for (const decl of m[1].split(";")) {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim() !== selector) continue;
+    for (const decl of m[2].split(";")) {
       const colon = decl.indexOf(":");
       if (colon > 0 && decl.trim().startsWith("--")) out.set(decl.slice(0, colon).trim(), decl.slice(colon + 1).trim());
     }
@@ -36,11 +38,21 @@ function mediaBody(css: string, condition: RegExp): string {
   return css.slice(open + 1, j - 1);
 }
 
+// The dark palette applies two ways (#477): picked by the visitor (`:root[data-theme="dark"]`), or by the system with
+// no choice (`:root:not([data-theme="light"])` inside the prefers-color-scheme block). Both hold the same tokens.
 const DARK_RE = /@media\s*\(prefers-color-scheme:\s*dark\)/;
 const darkBody = mediaBody(CSS, DARK_RE);
 const outside = darkBody ? CSS.replace(darkBody, "") : CSS;
 const LIGHT = rootTokens(outside);
-const DARK = new Map([...LIGHT, ...rootTokens(darkBody)]);
+const SYSTEM_DARK = rootTokens(darkBody, ':root:not([data-theme="light"])');
+const PICKED_DARK = rootTokens(outside, ':root[data-theme="dark"]');
+const DARK = new Map([...LIGHT, ...SYSTEM_DARK]);
+
+test("C2: the dark palette is the same picked by the visitor and followed from the system", () => {
+  assert.ok(SYSTEM_DARK.size >= 10, "the system's dark tokens");
+  assert.deepEqual(Object.fromEntries(PICKED_DARK), Object.fromEntries(SYSTEM_DARK));
+  assert.ok(rootTokens(outside, ':root[data-theme="light"]').size === 0, "a light choice keeps the light tokens of :root");
+});
 
 function rgb(hex: string): [number, number, number] {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());

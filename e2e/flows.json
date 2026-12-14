@@ -220,6 +220,9 @@
     "site:#stat-vote": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
+    "site:#theme-toggle": [
+      "C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload"
+    ],
     "site:#vote": [
       "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ]

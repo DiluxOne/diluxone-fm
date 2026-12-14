@@ -97,8 +97,9 @@ test("C1: the accents are the blog's violets, light and dark", () => {
   assert.equal(token(top, ":root", "--accent").toUpperCase(), "#7C3AED");
   const dark = media.get(DARK);
   assert.ok(dark, `a ${DARK} block`);
-  assert.equal(token(dark, ":root", "--accent").toUpperCase(), "#A78BFA");
-  assert.equal(token(dark, ":root", "--accent-strong").toUpperCase(), "#C4B5FD");
+  const SYSTEM_DARK = ':root:not([data-theme="light"])';
+  assert.equal(token(dark, SYSTEM_DARK, "--accent").toUpperCase(), "#A78BFA");
+  assert.equal(token(dark, SYSTEM_DARK, "--accent-strong").toUpperCase(), "#C4B5FD");
   for (const v of ["--accent", "--accent-strong"]) assert.ok(new RegExp(`var\\(${v}\\)`).test(top), `${v} is used`);
 });
 
