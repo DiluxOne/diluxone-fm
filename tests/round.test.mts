@@ -272,10 +272,32 @@ test("while on autopilot the brain sees what the scene is showing", async () => 
   fail = false;
   runner.receive(msg("@a", "más olas"));
   await runner.runRound();
-  // 17:00 in Argentina is the afternoon slot of the autopilot: cumbia or reggae, "arriba".
+  // 17:00 in Argentina is the autopilot's reggae hour, "arriba" (scene/autopilot.js).
   assert.equal(inputs[1].current_state.music.vibe, "upbeat");
   assert.ok(["cumbia", "reggae"].includes(inputs[1].current_state.music.genre));
   assert.equal(inputs[1].current_state.scene.time_of_day, "auto");
+});
+
+test("C2: a vote for another genre wins over the autopilot's when the block ends, in normal and in autopilot mode", async () => {
+  const sceneAutopilot = (await import("../scene/autopilot.js")).default;
+  for (const mode of ["normal", "autopilot"]) {
+    const { runner } = setup(mode === "autopilot" ? () => ({ ok: false, error: "usage limit reached", usageLimit: true, durationMs: 1 }) : undefined);
+    if (mode === "autopilot") {
+      runner.receive(msg("@a", "más olas"));
+      await runner.runRound();
+      assert.equal(runner.mode, "autopilot");
+    }
+    // 17:00 in Argentina: the autopilot asks for its hour's genre; the chat votes another.
+    const planned = sceneAutopilot.musicAt(17);
+    const asked = planned.genre === "rock" ? "jazz" : "rock";
+    for (const a of ["@b", "@c", "@d"]) runner.receive(msg(a, asked));
+    await runner.runPass();
+    const next = runner.closeBlock();
+    assert.equal(next.music.genre, asked, mode);
+    runner.startBlock();
+    assert.equal(runner.music.genre, asked, mode);
+    assert.notEqual(runner.music.genre, planned.genre, mode);
+  }
 });
 
 test("caps the rounds per hour", async () => {
