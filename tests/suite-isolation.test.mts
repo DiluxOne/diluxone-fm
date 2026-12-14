@@ -22,20 +22,37 @@ const parallelFiles = (glob: string) => fs.globSync(glob, { cwd: ROOT }).map((f)
 // A busy thread: a worker started on an endless loop, or the render-load helper's `burn`, which starts them.
 const BUSY = [/new\s+Worker\s*\(\s*["'`]\s*(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(true|1)\s*\))/, /\bburn\s*\(/, /helpers\/render-load/];
 
-test("C2: the `test` script runs the loaded render test in its own node --test, after the parallel one", () => {
+test("C2: the `test` script runs the loaded render test in its own node --test, after the parallel one, one file at a time", () => {
   const [parallel, loaded, ...rest] = runs();
   assert.deepEqual(rest, [], `the test script has more than two runs: ${script()}`);
   assert.match(parallel ?? "", /^node --test --test-concurrency=\d+ "/, `the first run is the parallel one: ${parallel}`);
-  assert.equal(loaded, `node --test ${LOADED}`, "the second run is the loaded test alone, with no concurrency flag");
+  assert.match(loaded ?? "", /^node --test --test-concurrency=1 /, `the second run runs one file at a time: ${loaded}`);
+  assert.ok(loaded.endsWith(` ${LOADED}`), `the second run runs the loaded test: ${loaded}`);
 });
 
 test("C2: the parallel glob does not match the loaded test, and no file it matches starts busy workers", () => {
   const glob = parallelGlob(runs()[0]);
   const files = parallelFiles(glob);
-  assert.ok(files.includes("tests/music-render-cost.test.js"), `the parallel glob ${glob} still runs the render-cost budget`);
+  assert.ok(files.length > 0, `the parallel glob ${glob} matches no file`);
   assert.ok(!files.includes(LOADED), `the parallel glob ${glob} matches ${LOADED}`);
   const busy = files
     .filter((f) => f !== "tests/suite-isolation.test.mts")
     .filter((f) => BUSY.some((re) => re.test(fs.readFileSync(path.join(ROOT, f), "utf8"))));
   assert.deepEqual(busy, [], "parallel test files that load the machine");
+});
+
+// C4 (#453): the `test` job no longer runs longer than before #433. Beside three other files on a runner with few
+// cores, the render-cost budget (every preset's demo rendered, its CPU time inflated past the budget, tried again and
+// waiting for a quiet machine) became the parallel run's longest file, 11 minutes of a 17-minute run. The files that
+// render every preset run after the parallel one, one at a time, where nothing inflates them.
+const RENDERS = ["tests/music-render-cost.test.cjs", LOADED];
+const rendersEveryPreset = (source: string) => /\bof PRESETS\b/.test(source) && /renderCost\.measure|helpers\/render-load/.test(source);
+
+test("C4: the files that render every preset run after the parallel run, one at a time", () => {
+  const [, alone] = runs();
+  assert.equal(alone, `node --test --test-concurrency=1 ${RENDERS.join(" ")}`, "the second run is the render files, one at a time");
+  const files = parallelFiles(parallelGlob(runs()[0]));
+  const rendering = files.filter((f) => rendersEveryPreset(fs.readFileSync(path.join(ROOT, f), "utf8")));
+  assert.deepEqual(rendering, [], "parallel test files that render every preset");
+  for (const f of RENDERS) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
 });

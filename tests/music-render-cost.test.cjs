@@ -10,9 +10,9 @@ const { Tone, FM, PRESETS, label } = require("./helpers/web-audio.js");
 
 // The share of the sheet's duration a render may take (the PRD's C1).
 const BUDGET = 0.35;
-// The unit tests run four files at a time on a runner with few cores: the other files' work inflates even the CPU
-// time a render takes (the audio thread's caches and switches). A render's own cost is the least of a few tries;
-// one under the budget is enough.
+// This file runs after the parallel unit run, one file at a time (#453), but a shared runner's neighbours can still
+// inflate even the CPU time a render takes (the audio thread's caches and switches). A render's own cost is the least
+// of a few tries; one under the budget is enough.
 const TRIES = 3;
 async function cost(sheet, bpm, quality, budget = BUDGET, seconds = FM.renderCost?.DEMO_SECONDS) {
   let best = null;
@@ -65,9 +65,9 @@ test("C1: every genre and style's demo sheet renders offline at the lightest Aud
     t.diagnostic(`${label(preset)}: ${pct(result.ratio)} of real time at the lightest`);
     costs.push({ preset, sheet, bpm, ratio: result.ratio });
   }
-  // A preset over the budget is measured again at the end, once the suite's other files (which share the runner's
-  // few cores with this one, and inflate even its CPU time: twice its cost alone on a 2-core runner beside the beach
-  // simulations) have let the machine go quiet, or QUIET_WAIT_MS has passed. The budget never moves.
+  // A preset over the budget is measured again at the end, once the machine has gone quiet (whatever else shares the
+  // runner inflates even its CPU time: twice its cost alone on a 2-core runner beside the beach simulations), or
+  // QUIET_WAIT_MS has passed. The budget never moves.
   const again = costs.filter((c) => !(c.ratio <= BUDGET));
   if (again.length) t.diagnostic(`waited ${Math.round((await quiet()) / 1000)} s for a quiet machine`);
   for (const entry of again) {
@@ -106,5 +106,5 @@ test("C1: at the default Audio quality every preset renders under real time, and
   }
 });
 
-// The loaded check (the heaviest genre under real time while every core is busy) runs alone, after every other test
-// file: tests/music-render-load.test.cjs (#453).
+// The loaded check (the heaviest genre under real time while every core is busy) runs after this file, alone:
+// tests/music-render-load.test.cjs (#453).
