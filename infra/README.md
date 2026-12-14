@@ -385,6 +385,10 @@ Any process on the same machine (Windows host or WSL) can reach loopback and set
 
 The public site for technical viewers, `https://radio.pablodiloreto.com`, is the small Node app in `site/` (`site/README.md`), hosted on the maintainer's existing Linux App Service plan. It is separate from the control center, which stays closed (Cloudflare Access on the VM, Tailscale at home): the site only receives what the radio pushes to `POST /ingest`, never opens a connection to the radio and has no route to the control center. What the site shows is a later feature; for now it is a placeholder page and `/healthz`.
 
+### Desarrollo local
+
+Before anything reaches the App Service, the site and the feed run together on the laptop (#444). Run `npm run dev:site` in one terminal: the site (`scripts/dev-site.mjs`, never deployed with `site/`) listens on `http://127.0.0.1:8183` with its state in `data/dev/site`, and generates its feed token once in `data/dev/site/feed-token` (mode 600, git-ignored, never logged). In another terminal run `FM_SITE_INGEST_URL=http://127.0.0.1:8183/ingest npm run dev`: the simulator reads that token when `FM_PUBLIC_FEED_TOKEN` is unset (`controller/dev-feed.ts`), logs `public feed: on` and pushes the same feed as production. Open `http://127.0.0.1:8183` and the panels fill at each pass. Without `FM_SITE_INGEST_URL`, `npm run dev` pushes nothing (`public feed: off`).
+
 ### Prerequisites
 
 - `az` logged in on the laptop, on the subscription of the existing App Service plan (Linux), and the plan's resource group and name.
