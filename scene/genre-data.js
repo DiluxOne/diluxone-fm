@@ -343,7 +343,8 @@
             "minLevel": 1,
             "sixths": true,
             "tritoneSubs": true,
-            "passingDim": true
+            "passingDim": true,
+            "chromatic": true
           },
           "harmonicRhythm": "1 acorde por compás",
           "notes": "Voicings de jazz con 9nas; loops de 4."
@@ -807,7 +808,8 @@
             "minorSixths": true,
             "richDominants": true,
             "tritoneSubs": true,
-            "passingDim": true
+            "passingDim": true,
+            "chromatic": true
           },
           "harmonicRhythm": "1 acorde cada compás de 2/2 (a veces 2)",
           "notes": "Voice leading cromático en voces internas; bajo a veces pedal."
@@ -1307,12 +1309,6 @@
             ],
             [
               0,
-              6,
-              5,
-              4
-            ],
-            [
-              0,
               4,
               4,
               0
@@ -1329,17 +1325,45 @@
               3,
               4
             ],
-            [
-              0,
-              6,
-              0,
-              4
-            ]
+            {
+              "degrees": [
+                0,
+                6,
+                5,
+                4
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                6,
+                2,
+                4
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                6,
+                0,
+                4
+              ],
+              "modes": [
+                "minor"
+              ]
+            }
           ],
           "color": {
             "minLevel": 0,
-            "plainDominant": true,
-            "passingDim": true
+            "maxLevel": 1,
+            "chromatic": false,
+            "plainDominant": true
           },
           "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
           "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
@@ -1859,7 +1883,8 @@
           ],
           "color": {
             "minLevel": 0,
-            "slow": true
+            "slow": true,
+            "chromatic": true
           },
           "harmonicRhythm": "1 acorde cada 1-2 compases",
           "notes": "Poca armonía, mucho groove; acordes en registro medio-agudo para dejarle lugar al bajo."
@@ -2372,7 +2397,8 @@
             "minLevel": 0,
             "sus": 0.4,
             "slow": true,
-            "passingDim": true
+            "passingDim": true,
+            "chromatic": true
           },
           "harmonicRhythm": "1 acorde cada 1-2 compases",
           "notes": "Acordes de stab con 9 y 11."
@@ -2851,7 +2877,8 @@
             "minorSixths": true,
             "richDominants": true,
             "tritoneSubs": true,
-            "passingDim": true
+            "passingDim": true,
+            "chromatic": true
           },
           "harmonicRhythm": "1-2 acordes por compás",
           "notes": "Guide tones (3ra y 7ma) por grado conjunto."
@@ -3289,51 +3316,107 @@
               "use": "himno"
             },
             {
-              "roman": "I – iii – IV – iv",
-              "use": "toque spinetteano"
-            },
-            {
               "roman": "vi – IV – I – V",
               "use": "estribillo"
             },
             {
+              "roman": "I – IV – V – IV",
+              "use": "riff de estrofa"
+            },
+            {
               "roman": "I – bVII – IV – I",
               "use": "mixolidio"
+            },
+            {
+              "roman": "i – VI – III – VII",
+              "use": "menor, el rock de hoy"
+            },
+            {
+              "roman": "i – iv – VII – III",
+              "use": "menor, estrofa"
             }
           ],
           "extensions": [
+            "tríadas",
+            "quintas",
             "add9",
-            "maj7",
-            "sus4",
-            "iv menor prestado"
+            "sus4"
           ],
           "harmonicRhythm": "1 acorde por compás",
-          "notes": "Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico.",
+          "notes": "Progresiones de cuatro que resuelven, una por sección; el bajo sigue la fundamental de cada acorde.",
           "generator": [
-            [
-              0,
-              4,
-              5,
-              3
-            ],
-            [
-              5,
-              3,
-              0,
-              4
-            ],
-            [
-              0,
-              3,
-              4,
-              3
-            ],
+            {
+              "degrees": [
+                0,
+                4,
+                5,
+                3
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                5,
+                3,
+                0,
+                4
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                3,
+                4,
+                3
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                5,
+                3,
+                4
+              ],
+              "modes": [
+                "major"
+              ]
+            },
             {
               "degrees": [
                 0,
                 6,
                 3,
                 0
+              ],
+              "modes": [
+                "mixolydian"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                3,
+                6,
+                3
+              ],
+              "modes": [
+                "mixolydian"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                6,
+                3,
+                3
               ],
               "modes": [
                 "mixolydian"
@@ -3353,9 +3436,31 @@
             {
               "degrees": [
                 0,
+                3,
+                6,
+                2
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
                 6,
                 5,
                 6
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                5,
+                6,
+                0
               ],
               "modes": [
                 "minor"
@@ -3364,7 +3469,8 @@
           ],
           "color": {
             "minLevel": 0,
-            "plainDominant": true,
+            "maxLevel": 1,
+            "chromatic": false,
             "sus": 0.3
           }
         },
@@ -3801,49 +3907,83 @@
           },
           "progressions": [
             {
-              "roman": "i – VI – III – VII",
-              "use": "loop"
+              "roman": "I – V – vi – IV",
+              "use": "el estribillo pop de hoy"
             },
             {
               "roman": "vi – IV – I – V",
-              "use": "estribillo"
+              "use": "estribillo, arranca en la menor relativa"
+            },
+            {
+              "roman": "I – vi – IV – V",
+              "use": "estrofa"
+            },
+            {
+              "roman": "IV – I – V – vi",
+              "use": "pre-estribillo"
+            },
+            {
+              "roman": "i – VI – III – VII",
+              "use": "menor pop, la romántica"
             },
             {
               "roman": "i – iv – VII – III",
-              "use": "loop"
+              "use": "menor, loop"
             }
           ],
           "extensions": [
+            "tríadas",
             "add9",
+            "maj7",
             "m7"
           ],
           "harmonicRhythm": "1 acorde por compás",
-          "notes": "Loops de 4.",
+          "notes": "Loops de 4 que resuelven, uno por sección: el estribillo repite el suyo con el gancho.",
           "generator": [
-            [
-              0,
-              4,
-              5,
-              3
-            ],
-            [
-              5,
-              3,
-              0,
-              4
-            ],
-            [
-              0,
-              3,
-              0,
-              4
-            ],
-            [
-              0,
-              5,
-              3,
-              4
-            ],
+            {
+              "degrees": [
+                0,
+                4,
+                5,
+                3
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                5,
+                3,
+                0,
+                4
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                5,
+                3,
+                4
+              ],
+              "modes": [
+                "major"
+              ]
+            },
+            {
+              "degrees": [
+                3,
+                0,
+                4,
+                5
+              ],
+              "modes": [
+                "major"
+              ]
+            },
             {
               "degrees": [
                 0,
@@ -3865,10 +4005,34 @@
               "modes": [
                 "minor"
               ]
+            },
+            {
+              "degrees": [
+                5,
+                6,
+                0,
+                0
+              ],
+              "modes": [
+                "minor"
+              ]
+            },
+            {
+              "degrees": [
+                0,
+                6,
+                5,
+                6
+              ],
+              "modes": [
+                "minor"
+              ]
             }
           ],
           "color": {
             "minLevel": 0,
+            "maxLevel": 1,
+            "chromatic": false,
             "sus": 0.2
           }
         },
@@ -4351,7 +4515,8 @@
           ],
           "color": {
             "minLevel": 0,
-            "plainDominant": true
+            "plainDominant": true,
+            "chromatic": true
           }
         },
         "instruments": {
@@ -4852,7 +5017,8 @@
           ],
           "color": {
             "minLevel": 0,
-            "plainDominant": true
+            "plainDominant": true,
+            "chromatic": true
           }
         },
         "instruments": {
@@ -5353,7 +5519,8 @@
           ],
           "color": {
             "minLevel": 1,
-            "plainDominant": true
+            "plainDominant": true,
+            "chromatic": true
           }
         },
         "instruments": {
@@ -5785,12 +5952,6 @@
               ],
               [
                 0,
-                6,
-                5,
-                4
-              ],
-              [
-                0,
                 4,
                 4,
                 0
@@ -5807,17 +5968,45 @@
                 3,
                 4
               ],
-              [
-                0,
-                6,
-                0,
-                4
-              ]
+              {
+                "degrees": [
+                  0,
+                  6,
+                  5,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  6,
+                  2,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  6,
+                  0,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              }
             ],
             "color": {
               "minLevel": 0,
-              "plainDominant": true,
-              "passingDim": true
+              "maxLevel": 1,
+              "chromatic": false,
+              "plainDominant": true
             },
             "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
             "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
@@ -6143,12 +6332,17 @@
                 4,
                 0
               ],
-              [
-                0,
-                6,
-                5,
-                4
-              ],
+              {
+                "degrees": [
+                  0,
+                  6,
+                  5,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
               [
                 0,
                 3,
@@ -6164,6 +6358,8 @@
             ],
             "color": {
               "minLevel": 0,
+              "maxLevel": 1,
+              "chromatic": false,
               "plainDominant": true
             },
             "harmonicRhythm": "1 acorde cada 2 compases de 4/4; vamps de dos acordes",
@@ -6497,6 +6693,8 @@
             ],
             "color": {
               "minLevel": 0,
+              "maxLevel": 1,
+              "chromatic": false,
               "sus": 0.2
             },
             "harmonicRhythm": "1 acorde por compás",
@@ -6793,18 +6991,28 @@
                 4,
                 0
               ],
-              [
-                0,
-                6,
-                2,
-                4
-              ],
-              [
-                0,
-                3,
-                6,
-                2
-              ],
+              {
+                "degrees": [
+                  0,
+                  6,
+                  2,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
+              {
+                "degrees": [
+                  0,
+                  3,
+                  6,
+                  2
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
               {
                 "degrees": [
                   0,
@@ -6815,12 +7023,24 @@
                 "modes": [
                   "major"
                 ]
+              },
+              {
+                "degrees": [
+                  0,
+                  5,
+                  3,
+                  4
+                ],
+                "modes": [
+                  "major"
+                ]
               }
             ],
             "color": {
               "minLevel": 0,
-              "plainDominant": true,
-              "passingDim": true
+              "maxLevel": 1,
+              "chromatic": false,
+              "plainDominant": true
             },
             "harmonicRhythm": "1 acorde por compás de 4/4",
             "notes": "Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde."
@@ -7094,12 +7314,17 @@
               "V7"
             ],
             "generator": [
-              [
-                0,
-                6,
-                5,
-                4
-              ],
+              {
+                "degrees": [
+                  0,
+                  6,
+                  5,
+                  4
+                ],
+                "modes": [
+                  "minor"
+                ]
+              },
               [
                 0,
                 3,
@@ -7121,6 +7346,8 @@
             ],
             "color": {
               "minLevel": 0,
+              "maxLevel": 1,
+              "chromatic": false,
               "plainDominant": true
             },
             "harmonicRhythm": "1 acorde por compás",
@@ -7432,6 +7659,8 @@
             ],
             "color": {
               "minLevel": 0,
+              "maxLevel": 1,
+              "chromatic": false,
               "plainDominant": true,
               "slow": true
             },

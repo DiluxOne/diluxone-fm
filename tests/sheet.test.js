@@ -240,10 +240,16 @@ test("C3: validate keeps a cumbia villera sheet inside villera's tempo and instr
 
 test("C4: with no ratings the generator writes today's sheets exactly (pinned), and empty lists change nothing", () => {
   const crypto = require("node:crypto");
-  const all = [];
-  for (const genre of catalog.GENRES) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
-  // Re-pinned when the Latin presets got their sampled instruments (#372): only their instrument names changed.
-  assert.equal(crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex"), "7766832d5092ddcd7dff6ddc3c961e2902e8809a4107246123e6375db3dc07de");
+  const pin = (list) => {
+    const all = [];
+    for (const genre of list) for (const vibe of catalog.VIBES) for (let seed = 1; seed <= 5; seed++) all.push(sheet.generate({ genre, vibe, bpm: 84, minutes: 4, seed, settings: { creativity: seed / 5 } }));
+    return crypto.createHash("sha256").update(JSON.stringify(all)).digest("hex");
+  };
+  // Pop, rock and cumbia play their bank progressions straight and in song forms since #442; the chromatic
+  // genres write exactly the sheets they wrote before it.
+  const latin = ["pop", "rock", "cumbia"];
+  assert.equal(pin(catalog.GENRES.filter((g) => !latin.includes(g))), "0c7d194ba9c35b63cde143b57c3fe9c3ed7bd433f66106f040d6b07226c2adb2");
+  assert.equal(pin(latin), "a30a945783a10a84293f423c7b0297e8f9f5752b984a0e272ad70463c743d246");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
 });
 
@@ -348,4 +354,66 @@ test("a cell's held notes keep their length, and a preset without cells keeps th
   assert.ok(motif.every((m) => m.len >= 1 && m.len <= 8));
   const plain = sheet.makeMotif({ melody: {}, swing: { type: "straight" } }, { repetition: 0.5, creativity: 0.5, complexity: 0.5 }, rnd);
   assert.ok(plain.length >= 3 && plain.reduce((t, m) => t + m.len, 0) <= 32);
+});
+
+// #442: pop, rock and every cumbia style play current progressions straight, in a song form with a chorus hook.
+const genres = require("../scene/genres.js");
+const LATIN_FIRST = [
+  { genre: "pop" },
+  { genre: "rock" },
+  ...genres.STYLES.cumbia.map((style) => ({ genre: "cumbia", style })),
+];
+// A chord's family: the triad under its extensions ("sus" stands on the V).
+const FAMILY = { maj: "maj", maj7: "maj", maj9: "maj", 6: "maj", 7: "maj", 9: "maj", 13: "maj", "7b9": "maj", min: "min", m7: "min", m9: "min", m6: "min", m7b5: "dim", dim7: "dim", sus: "sus" };
+// Each bank progression's chords in the key and mode, as root and family (the V major in minor and dorian).
+function bankChords(preset, key, mode) {
+  const scale = sheet.MODES[mode];
+  const keyPc = sheet.KEYS.indexOf(key);
+  const fitting = preset.harmony.generator.filter((g) => Array.isArray(g) || g.modes.includes(mode)).map((g) => (Array.isArray(g) ? g : g.degrees));
+  const bank = fitting.length ? fitting : preset.harmony.generator.map((g) => (Array.isArray(g) ? g : g.degrees));
+  const at = (i) => scale[i % 7] + 12 * Math.floor(i / 7);
+  const chord = (d) => {
+    const third = (at(d + 2) - at(d) + 12) % 12;
+    const fifth = (at(d + 4) - at(d) + 12) % 12;
+    let family = third === 4 ? "maj" : fifth === 6 ? "dim" : "min";
+    if ((mode === "minor" || mode === "dorian") && d === 4) family = "maj";
+    return { pc: (keyPc + scale[d % 7]) % 12, family, degree: d };
+  };
+  return bank.map((degrees) => degrees.map(chord));
+}
+function sameAs(names, expected) {
+  if (names.length !== expected.length) return false;
+  return names.every((name, i) => {
+    const c = sheet.parseChord(name);
+    const want = expected[i];
+    if (!c || c.pc !== want.pc) return false;
+    const family = FAMILY[c.quality];
+    return family === want.family || (family === "sus" && want.degree === 4);
+  });
+}
+function latinSheets(each) {
+  for (const music of LATIN_FIRST) {
+    for (const vibe of catalog.VIBES) {
+      for (const settings of SETTINGS) {
+        for (let seed = 1; seed <= 25; seed++) {
+          const s = sheet.generate({ ...music, vibe, bpm: genres.get(music.genre, music.style).vibes[vibe].bpm, minutes: 4, seed, settings, history: [] });
+          each(s, `${music.genre}/${music.style || ""} ${vibe} seed ${seed} creativity ${settings.creativity}`);
+        }
+      }
+    }
+  }
+}
+
+test("C3: pop, rock and every cumbia style: each section plays one bank progression, diatonic, no chromatic substitute", () => {
+  latinSheets((s, label) => {
+    const preset = genres.get(s.genre, s.style);
+    const bank = bankChords(preset, s.key, s.mode);
+    for (const section of s.sections) {
+      const names = preset.harmony.color.slow ? section.chords.filter((_, i) => i % 2 === 0) : section.chords;
+      assert.ok(
+        bank.some((expected) => sameAs(names, expected)),
+        `${label} ${s.key} ${s.mode} ${section.name}: ${section.chords.join(" ")}`,
+      );
+    }
+  });
 });

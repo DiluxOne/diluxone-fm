@@ -342,7 +342,8 @@
       "minLevel": 0,
       "sus": 0.4,
       "slow": true,
-      "passingDim": true
+      "passingDim": true,
+      "chromatic": true
     },
     "harmonicRhythm": "1 acorde cada 1-2 compases",
     "notes": "Acordes de stab con 9 y 11."

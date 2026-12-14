@@ -186,6 +186,8 @@
     ],
     "color": {
       "minLevel": 0,
+      "maxLevel": 1,
+      "chromatic": false,
       "sus": 0.2
     },
     "harmonicRhythm": "1 acorde por compás",

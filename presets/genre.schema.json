@@ -481,6 +481,17 @@
             "slow": {
               "type": "boolean",
               "description": "Each chord lasts two bars."
+            },
+            "maxLevel": {
+              "enum": [
+                1,
+                2
+              ],
+              "description": "1: sevenths at most, never a 9th (pop, rock, cumbia: triads, maj7 and m7)."
+            },
+            "chromatic": {
+              "type": "boolean",
+              "description": "The generator's random reharmonizations (secondary dominant, tritone substitute with tritoneSubs, borrowed iv, bVII, passing dim7 with passingDim) and a bridge a fourth up. False (the default): every section plays one bank progression exactly, diatonic, the minor's V always borrowed (#442)."
             }
           }
         }

@@ -213,7 +213,8 @@
     ],
     "color": {
       "minLevel": 0,
-      "plainDominant": true
+      "plainDominant": true,
+      "chromatic": true
     }
   },
   "instruments": {

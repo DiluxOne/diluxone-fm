@@ -184,51 +184,107 @@
         "use": "himno"
       },
       {
-        "roman": "I – iii – IV – iv",
-        "use": "toque spinetteano"
-      },
-      {
         "roman": "vi – IV – I – V",
         "use": "estribillo"
       },
       {
+        "roman": "I – IV – V – IV",
+        "use": "riff de estrofa"
+      },
+      {
         "roman": "I – bVII – IV – I",
         "use": "mixolidio"
+      },
+      {
+        "roman": "i – VI – III – VII",
+        "use": "menor, el rock de hoy"
+      },
+      {
+        "roman": "i – iv – VII – III",
+        "use": "menor, estrofa"
       }
     ],
     "extensions": [
+      "tríadas",
+      "quintas",
       "add9",
-      "maj7",
-      "sus4",
-      "iv menor prestado"
+      "sus4"
     ],
     "harmonicRhythm": "1 acorde por compás",
-    "notes": "Préstamos modales (iv, bVII) y bajos en movimiento son el sello melódico.",
+    "notes": "Progresiones de cuatro que resuelven, una por sección; el bajo sigue la fundamental de cada acorde.",
     "generator": [
-      [
-        0,
-        4,
-        5,
-        3
-      ],
-      [
-        5,
-        3,
-        0,
-        4
-      ],
-      [
-        0,
-        3,
-        4,
-        3
-      ],
+      {
+        "degrees": [
+          0,
+          4,
+          5,
+          3
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          5,
+          3,
+          0,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          3,
+          4,
+          3
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          3,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
       {
         "degrees": [
           0,
           6,
           3,
           0
+        ],
+        "modes": [
+          "mixolydian"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          3,
+          6,
+          3
+        ],
+        "modes": [
+          "mixolydian"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          3,
+          3
         ],
         "modes": [
           "mixolydian"
@@ -248,9 +304,31 @@
       {
         "degrees": [
           0,
+          3,
+          6,
+          2
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
           6,
           5,
           6
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          6,
+          0
         ],
         "modes": [
           "minor"
@@ -259,7 +337,8 @@
     ],
     "color": {
       "minLevel": 0,
-      "plainDominant": true,
+      "maxLevel": 1,
+      "chromatic": false,
       "sus": 0.3
     }
   },

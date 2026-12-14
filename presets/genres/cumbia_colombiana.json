@@ -153,6 +153,8 @@
     ],
     "color": {
       "minLevel": 0,
+      "maxLevel": 1,
+      "chromatic": false,
       "plainDominant": true,
       "slow": true
     },

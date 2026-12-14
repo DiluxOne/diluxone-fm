@@ -326,7 +326,8 @@
     ],
     "color": {
       "minLevel": 0,
-      "slow": true
+      "slow": true,
+      "chromatic": true
     },
     "harmonicRhythm": "1 acorde cada 1-2 compases",
     "notes": "Poca armonía, mucho groove; acordes en registro medio-agudo para dejarle lugar al bajo."

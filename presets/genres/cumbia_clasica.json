@@ -245,12 +245,6 @@
       ],
       [
         0,
-        6,
-        5,
-        4
-      ],
-      [
-        0,
         4,
         4,
         0
@@ -267,17 +261,45 @@
         3,
         4
       ],
-      [
-        0,
-        6,
-        0,
-        4
-      ]
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          2,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          0,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      }
     ],
     "color": {
       "minLevel": 0,
-      "plainDominant": true,
-      "passingDim": true
+      "maxLevel": 1,
+      "chromatic": false,
+      "plainDominant": true
     },
     "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
     "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."

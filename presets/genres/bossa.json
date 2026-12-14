@@ -302,7 +302,8 @@
       "minorSixths": true,
       "richDominants": true,
       "tritoneSubs": true,
-      "passingDim": true
+      "passingDim": true,
+      "chromatic": true
     },
     "harmonicRhythm": "1 acorde cada compás de 2/2 (a veces 2)",
     "notes": "Voice leading cromático en voces internas; bajo a veces pedal."

@@ -110,12 +110,14 @@
     const fifth = (at(degree + 4) - root + 12) % 12;
     const seventh = (at(degree + 6) - root + 12) % 12;
     let kind = third === 4 ? (seventh === 11 ? "major" : "dominant") : fifth === 6 ? "half" : "minor";
-    // Minor keys borrow the dominant V.
-    if ((mode === "minor" || mode === "dorian") && degree === 4 && rnd() < 0.8) kind = "dominant";
-    const level = rnd() < complexity ? (rnd() < complexity ? 2 : 1) : color.minLevel;
+    // Minor keys borrow the dominant V (always, cadential, when the genre is not chromatic).
+    if ((mode === "minor" || mode === "dorian") && degree === 4 && (rnd() < 0.8 || !color.chromatic)) kind = "dominant";
+    const level = Math.min(rnd() < complexity ? (rnd() < complexity ? 2 : 1) : color.minLevel, color.maxLevel ?? 2);
+    // A genre that is not chromatic plays its V as a plain triad at the lowest level, unless it asks for the 7.
+    const plainV = !color.chromatic && level === 0 && !color.plainDominant;
     const table = {
       major: [level === 0 ? "maj" : level === 1 ? (color.sixths && rnd() < 0.3 ? "6" : "maj7") : "maj9"],
-      dominant: [level < 2 ? "7" : color.richDominants ? (rnd() < 0.5 ? "13" : "7b9") : "9"],
+      dominant: [plainV ? "maj" : level < 2 ? "7" : color.richDominants ? (rnd() < 0.5 ? "13" : "7b9") : "9"],
       minor: [level === 0 ? "min" : level === 1 ? (color.minorSixths && rnd() < 0.2 ? "m6" : "m7") : "m9"],
       half: ["m7b5"],
     };
@@ -125,7 +127,8 @@
   }
 
   // A progression from the genre's bank (those marked for some modes only there: reggae's bVII is not in
-  // major), reharmonized by creativity.
+  // major), reharmonized by creativity only in a chromatic genre (`harmony.color.chromatic`: jazz, bossa...);
+  // the others (pop, rock, cumbia) play it exactly, diatonic (#442).
   function progression(preset, keyPc, mode, settings, rnd, avoid) {
     const { generator, color } = preset.harmony;
     const fitting = generator.filter((g) => Array.isArray(g) || g.modes.includes(mode)).map((g) => (Array.isArray(g) ? g : g.degrees));
@@ -133,7 +136,7 @@
     let degrees = bank[Math.floor(rnd() * bank.length)];
     for (let i = 0; i < 4 && avoid && avoid.has(degrees.join()); i++) degrees = bank[Math.floor(rnd() * bank.length)];
     let chords = degrees.map((d) => diatonic(keyPc, mode, d, settings.complexity, color, rnd));
-    if (rnd() < settings.creativity * 0.7) {
+    if (color.chromatic && rnd() < settings.creativity * 0.7) {
       const i = Math.floor(rnd() * chords.length);
       const next = chords[(i + 1) % chords.length];
       const move = rnd();
@@ -269,9 +272,13 @@
     let progA = progression(preset, keyPc, mode, settings, rnd, avoid);
     for (let i = 0; i < 6 && badProgressions.has(progA.names.join(" ")); i++) progA = progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), ...avoid]));
     let progB = progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), ...avoid]));
-    // The bridge leans to the subdominant area.
-    const progC = progression(preset, (keyPc + 5) % 12, mode === "minor" ? "minor" : "major", { ...settings, complexity: Math.min(1, settings.complexity + 0.2) }, rnd, null);
-    if (progB.names.join() === progA.names.join()) progB = { ...progB, names: [...progB.names.slice(1), progB.names[0]] };
+    const chromatic = Boolean(preset.harmony.color.chromatic);
+    // The bridge: in a chromatic genre it leans to the subdominant area; otherwise another progression of the
+    // bank in the home key.
+    const progC = chromatic
+      ? progression(preset, (keyPc + 5) % 12, mode === "minor" ? "minor" : "major", { ...settings, complexity: Math.min(1, settings.complexity + 0.2) }, rnd, null)
+      : progression(preset, keyPc, mode, settings, rnd, new Set([progA.degrees.join(), progB.degrees.join()]));
+    if (chromatic && progB.names.join() === progA.names.join()) progB = { ...progB, names: [...progB.names.slice(1), progB.names[0]] };
 
     const grooves = preset.grooves.length;
     // The worst-rated grooves are skipped, unless they are all there is.
@@ -312,7 +319,9 @@
     const sections = names.map((name, i) => {
       const last = i === names.length - 1;
       const firstChords = progA.names.slice(0, 2);
-      const chords = name === "B" || name === "solo" ? progB.names : name === "C" ? progC.names : name === "intro" ? firstChords : name === "outro" ? [...progA.names.slice(-2), progA.names[0]] : name === "break" ? (rnd() < 0.5 ? firstChords : [progA.names[0]]) : progA.names;
+      // A genre that is not chromatic plays a whole progression in every section, the intro and outro too.
+      const edge = (cut) => (chromatic ? cut() : progA.names);
+      const chords = name === "B" || name === "solo" ? progB.names : name === "C" ? progC.names : name === "intro" ? edge(() => firstChords) : name === "outro" ? edge(() => [...progA.names.slice(-2), progA.names[0]]) : name === "break" ? edge(() => (rnd() < 0.5 ? firstChords : [progA.names[0]])) : progA.names;
       const groove = name === "B" || name === "solo" ? grooveB : name === "break" || name === "intro" ? (grooveA + 1) % grooves : name === "C" ? pickGroove() : grooveA;
       const build = (i / names.length) * 0.15;
       const energy = round2(clamp(ENERGY[name] + vibeShift + build + (rnd() - 0.5) * 0.1, 0.1, 1));

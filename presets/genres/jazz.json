@@ -316,7 +316,8 @@
       "minorSixths": true,
       "richDominants": true,
       "tritoneSubs": true,
-      "passingDim": true
+      "passingDim": true,
+      "chromatic": true
     },
     "harmonicRhythm": "1-2 acordes por compás",
     "notes": "Guide tones (3ra y 7ma) por grado conjunto."

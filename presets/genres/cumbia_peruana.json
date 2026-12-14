@@ -130,12 +130,17 @@
       "V7"
     ],
     "generator": [
-      [
-        0,
-        6,
-        5,
-        4
-      ],
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
       [
         0,
         3,
@@ -157,6 +162,8 @@
     ],
     "color": {
       "minLevel": 0,
+      "maxLevel": 1,
+      "chromatic": false,
       "plainDominant": true
     },
     "harmonicRhythm": "1 acorde por compás",

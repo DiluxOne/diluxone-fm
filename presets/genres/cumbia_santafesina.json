@@ -143,18 +143,28 @@
         4,
         0
       ],
-      [
-        0,
-        6,
-        2,
-        4
-      ],
-      [
-        0,
-        3,
-        6,
-        2
-      ],
+      {
+        "degrees": [
+          0,
+          6,
+          2,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          3,
+          6,
+          2
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
       {
         "degrees": [
           0,
@@ -165,12 +175,24 @@
         "modes": [
           "major"
         ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          3,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
       }
     ],
     "color": {
       "minLevel": 0,
-      "plainDominant": true,
-      "passingDim": true
+      "maxLevel": 1,
+      "chromatic": false,
+      "plainDominant": true
     },
     "harmonicRhythm": "1 acorde por compás de 4/4",
     "notes": "Armonía simple que se mueve más que la villera: pasa por la relativa mayor, y el bajo cantado arpegia cada acorde."

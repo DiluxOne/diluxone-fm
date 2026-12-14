@@ -147,12 +147,17 @@
         4,
         0
       ],
-      [
-        0,
-        6,
-        5,
-        4
-      ],
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          4
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
       [
         0,
         3,
@@ -168,6 +173,8 @@
     ],
     "color": {
       "minLevel": 0,
+      "maxLevel": 1,
+      "chromatic": false,
       "plainDominant": true
     },
     "harmonicRhythm": "1 acorde cada 2 compases de 4/4; vamps de dos acordes",

@@ -333,7 +333,8 @@
       "minLevel": 1,
       "sixths": true,
       "tritoneSubs": true,
-      "passingDim": true
+      "passingDim": true,
+      "chromatic": true
     },
     "harmonicRhythm": "1 acorde por compás",
     "notes": "Voicings de jazz con 9nas; loops de 4."

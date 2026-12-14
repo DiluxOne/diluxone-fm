@@ -179,49 +179,83 @@
     },
     "progressions": [
       {
-        "roman": "i – VI – III – VII",
-        "use": "loop"
+        "roman": "I – V – vi – IV",
+        "use": "el estribillo pop de hoy"
       },
       {
         "roman": "vi – IV – I – V",
-        "use": "estribillo"
+        "use": "estribillo, arranca en la menor relativa"
+      },
+      {
+        "roman": "I – vi – IV – V",
+        "use": "estrofa"
+      },
+      {
+        "roman": "IV – I – V – vi",
+        "use": "pre-estribillo"
+      },
+      {
+        "roman": "i – VI – III – VII",
+        "use": "menor pop, la romántica"
       },
       {
         "roman": "i – iv – VII – III",
-        "use": "loop"
+        "use": "menor, loop"
       }
     ],
     "extensions": [
+      "tríadas",
       "add9",
+      "maj7",
       "m7"
     ],
     "harmonicRhythm": "1 acorde por compás",
-    "notes": "Loops de 4.",
+    "notes": "Loops de 4 que resuelven, uno por sección: el estribillo repite el suyo con el gancho.",
     "generator": [
-      [
-        0,
-        4,
-        5,
-        3
-      ],
-      [
-        5,
-        3,
-        0,
-        4
-      ],
-      [
-        0,
-        3,
-        0,
-        4
-      ],
-      [
-        0,
-        5,
-        3,
-        4
-      ],
+      {
+        "degrees": [
+          0,
+          4,
+          5,
+          3
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          5,
+          3,
+          0,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          5,
+          3,
+          4
+        ],
+        "modes": [
+          "major"
+        ]
+      },
+      {
+        "degrees": [
+          3,
+          0,
+          4,
+          5
+        ],
+        "modes": [
+          "major"
+        ]
+      },
       {
         "degrees": [
           0,
@@ -243,10 +277,34 @@
         "modes": [
           "minor"
         ]
+      },
+      {
+        "degrees": [
+          5,
+          6,
+          0,
+          0
+        ],
+        "modes": [
+          "minor"
+        ]
+      },
+      {
+        "degrees": [
+          0,
+          6,
+          5,
+          6
+        ],
+        "modes": [
+          "minor"
+        ]
       }
     ],
     "color": {
       "minLevel": 0,
+      "maxLevel": 1,
+      "chromatic": false,
       "sus": 0.2
     }
   },
