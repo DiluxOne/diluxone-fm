@@ -7,7 +7,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(11);
+const PORTS = await freePorts(12);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -150,6 +150,32 @@ test("C3 (#465): in production a scene's hello burst carries no dev message and 
     assert.equal(scene.messages.filter((m) => m.forced).length, 0);
     scene.close();
   } finally {
+    controller.close();
+  }
+});
+
+// The E2E "Hora y clima" (#465) reproduced: Noche, then Día, the scene reloads in the middle, and its first
+// message after hello is the forced day, so the sky fades to day whatever the real hour.
+test("C4 (#465): Noche, Día, a scene reload in the middle: the reloaded scene gets Día's hour right after hello", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[11], weather: false, log: () => {}, mode: "development" });
+  try {
+    const lab = await listen(PORTS[11]);
+    await settle();
+    controller.setClock({ hour: 22, speed: 1 }); // "Noche"
+    controller.setClock({ hour: 13, speed: 1 }); // "Día"
+    await settle();
+    // The open scene got each clock once.
+    assert.deepEqual(lab.messages.filter((m) => m.command === "clock").map((m) => m.hour), [22, 13]);
+    lab.close();
+    const reloaded = await listen(PORTS[11]);
+    await settle();
+    assert.equal(reloaded.messages[0].type, "hello");
+    assert.deepEqual(reloaded.messages[1], { type: "dev", command: "clock", hour: 13, speed: 1 });
+    assert.equal(reloaded.messages.filter((m) => m.command === "clock").length, 1);
+    reloaded.close();
+  } finally {
+    controller.setClock(null);
     controller.close();
   }
 });
