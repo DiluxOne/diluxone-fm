@@ -304,7 +304,7 @@ test("tailPose: up and fast when playing, mid and slow when walking, up and stil
   const { tailPose } = load(["estelita.js"]).estelita;
   const at = (state, mood = 0.5, speed = 0) => tailPose(state, mood, 0, speed);
   for (const s of ["playing", "greeting", "friend"]) {
-    assert.ok(at(s).height < at("walking").height, s);
+    assert.ok(at(s).height > at("walking").height, `${s}: the most raised (#438)`);
     assert.ok(at(s).hz > 2.5 * at("walking").hz, s);
   }
   for (const s of ["walking", "trotting"]) assert.ok(at(s).hz < 2 && at(s).amp > 0, s);
@@ -316,6 +316,31 @@ test("tailPose: up and fast when playing, mid and slow when walking, up and stil
   for (const s of ["resting", "sleeping"]) assert.ok(at(s).height > at("walking").height && at(s).amp < 0.1, s);
   assert.deepEqual(tailPose("walking", 0.3, 1234, 40), tailPose("walking", 0.3, 1234, 40));
   assert.ok(tailPose("playing", 5, 0, 0).amp <= 0.7 && tailPose("walking", -1, 0, -3).hz > 0, "inputs are clamped");
+});
+
+// #438: only play raises the tail; the calm states keep exactly their height, wag size and frequency.
+test("tailPose: walking, trotting, alert, sniffing, resting and sleeping keep their tail", () => {
+  const { tailPose, tailPoints, BREEDS } = load(["estelita.js"]).estelita;
+  assert.equal(typeof tailPoints, "function", "tailPoints is exported");
+  const pick = ({ height, amp, hz }) => ({ height, amp, hz });
+  for (const m of [0, 0.3, 1]) {
+    for (const sp of [0, 120, 400]) {
+      assert.deepEqual(pick(tailPose("walking", m, 0, sp)), { height: 0.4, amp: 0.2, hz: 1.0 + 0.4 * m });
+      assert.deepEqual(pick(tailPose("trotting", m, 0, sp)), { height: 0.4, amp: 0.24, hz: 1.4 + 0.5 * m + 0.4 * Math.min(1, sp / 240) });
+      assert.deepEqual(pick(tailPose("alert", m, 0, sp)), { height: 0.1, amp: 0, hz: 0 });
+      assert.deepEqual(pick(tailPose("sniffing", m, 0, sp)), { height: 0.2, amp: 0, hz: 0 });
+      assert.deepEqual(pick(tailPose("resting", m, 0, sp)), { height: 0.55, amp: 0.05 * m, hz: 0.5 });
+      assert.deepEqual(pick(tailPose("sleeping", m, 0, sp)), { height: 0.55, amp: 0, hz: 0.5 });
+    }
+  }
+  // Walking, the drawn tail hangs: its tip stays below the croup over the whole wag, for every long tail.
+  const base = [0, 40];
+  for (const breed of [undefined, ...Object.values(BREEDS).filter((b) => b.tail !== "curl")]) {
+    for (const wag of [-0.2, 0, 0.2]) {
+      const tip = tailPoints(base, { wrap: 0 }, { tail: 0.4, wag }, breed).at(-1);
+      assert.ok(tip[2] < base[1], `${breed ? breed.tail : "her"} tail walking: tip at ${tip[2].toFixed(1)}`);
+    }
+  }
 });
 
 test("the tail wag stays smooth when the state changes, for her and for another dog", () => {
@@ -335,6 +360,120 @@ test("the tail wag stays smooth when the state changes, for her and for another 
     }
   }
   assert.ok(worst < 0.2, `wag moved ${worst} in one frame`);
+});
+
+// #438: greeting a visitor or fetching a visitor's ball she carries her tail up over her back, wagging fast.
+function tailRaised(FM, tail, what) {
+  assert.equal(typeof FM.estelita.tailPoints, "function", "tailPoints is exported");
+  assert.ok(tail && tail.hz >= 3, `${what}: her wag at ${tail && tail.hz} Hz`);
+  assert.ok(tail.height > 2.5, `${what}: her tail at ${tail.height.toFixed(2)}, not raised`);
+  const base = [0, 40];
+  for (const wag of [-0.7, 0, 0.7]) {
+    const tip = FM.estelita.tailPoints(base, { wrap: 0 }, { tail: tail.height, wag }).at(-1);
+    assert.ok(tip[2] > base[1], `${what}: the tip at ${tip[2].toFixed(1)} is not above the croup at ${base[1]}`);
+  }
+}
+
+test("greeting someone her tail is up and wagging fast", () => {
+  const FM = load(["estelita.js"]);
+  const dog = FM.estelita.create({ random: seeded(9) });
+  const greeter = { kind: "greet", id: 1, x: 420, y: 520, spot: [470, 528] };
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, life: { interest: () => greeter } };
+  let checked = 0;
+  for (let i = 0; i < 30 * 12; i++) {
+    dog.update(1 / 30, i * FRAME, env);
+    if (i < 30 * 4) continue; // the springs settle
+    tailRaised(FM, dog.sample().tailNow, `greeting at frame ${i}`);
+    checked++;
+  }
+  assert.ok(checked > 0);
+});
+
+test("fetching a visitor's ball her tail is up and wagging fast", () => {
+  const FM = load(["estelita.js", "human.js", "life.js"]);
+  const life = FM.life.create({ random: seeded(31) });
+  const dog = FM.estelita.create({ random: seeded(32) });
+  FM.life.setDensity(0);
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+  let since = null;
+  let checked = 0;
+  for (let i = 0; i < 30 * 120; i++) {
+    const t = i * FRAME;
+    if (i === 0) FM.life.interaction({ kind: "play", name: "Ana" });
+    dog.update(1 / 30, t, env);
+    life.update(1 / 30, t, env, dog.info());
+    const me = dog.info();
+    const it = life.interest(me.x, me.y);
+    const fetching = it && it.kind === "visit" && life.ball && life.ball.x !== undefined;
+    if (!fetching) {
+      since = null;
+      continue;
+    }
+    if (since === null) since = t;
+    if (t - since < 4000) continue; // the springs settle
+    tailRaised(FM, dog.sample().tailNow, `fetching at frame ${i}`);
+    checked++;
+  }
+  assert.ok(checked > 30 * 5, `fetched for ${(checked / 30).toFixed(1)} s after settling`);
+});
+
+// #438: the raised tail is far from the walking and lying ones, so the height must still ease on its spring:
+// from play to walking, to lying down and back, never more than 0.3 a frame, the wag no more than 0.2.
+test("the tail goes up and down smoothly when play starts and ends, for her and for another dog", () => {
+  const FM = load(["estelita.js"]);
+  const worst = { her: { height: 0, wag: 0 }, rig: { height: 0, wag: 0 } };
+  const track = (who, now, prev) => {
+    worst[who].height = Math.max(worst[who].height, Math.abs(now.height - prev.height));
+    worst[who].wag = Math.max(worst[who].wag, Math.abs(now.wag - prev.wag));
+  };
+  // Estelita: play with a dog, walk, play, lie down by a visitor, play.
+  const dog = FM.estelita.create({ random: seeded(13) });
+  let interest = null;
+  const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, life: { interest: () => interest } };
+  const steps = [
+    () => ({ kind: "dog", id: 1, x: 700, y: 540 }),
+    () => null,
+    () => ({ kind: "dog", id: 1, x: 500, y: 520 }),
+    (me) => ({ kind: "visit", id: 2, x: me.x + 40, y: me.y, spot: [me.x, me.y], gait: "trot", still: "down", wake: true }),
+    () => ({ kind: "dog", id: 1, x: 700, y: 540 }),
+  ];
+  let i = 0;
+  let prev = null;
+  let heights = [];
+  for (const step of steps) {
+    interest = step(dog.info());
+    env.estelita = interest ? "watching_sea" : "trotting";
+    for (let j = 0; j < 30 * 8; j++, i++) {
+      dog.update(1 / 30, i * FRAME, env);
+      const now = dog.sample().tailNow;
+      assert.ok(now && now.height !== undefined, "her tail is sampled");
+      if (prev) track("her", now, prev);
+      prev = now;
+    }
+    heights.push(prev.height);
+  }
+  assert.ok(heights[0] > 2.5 && heights[1] < 1 && heights[3] < 1, `her tail went ${heights.map((h) => h.toFixed(2))}`);
+  // Another dog's rig: play, walk, play, lie down, play.
+  const rig = FM.estelita.createRig(FM.estelita.BREEDS.golden, seeded(4));
+  const states = [[1, 0, "stand"], [0, 60, "stand"], [1, 120, "stand"], [0, 0, "down"], [1, 0, "stand"]]; // [excite, speed, still]
+  let t = 0;
+  prev = null;
+  heights = [];
+  for (const [excite, speed, still] of states) {
+    for (let j = 0; j < 30 * 8; j++) {
+      t += FRAME;
+      rig.update(FRAME / 1000, t, { speed, heading: 0, excite, sniff: false, bpm: 84, still });
+      const now = rig.tail;
+      if (prev) track("rig", now, prev);
+      prev = now;
+    }
+    heights.push(prev.height);
+  }
+  assert.ok(heights[0] > 2.5 && heights[1] < 1 && heights[3] < 1, `the friend's tail went ${heights.map((h) => h.toFixed(2))}`);
+  for (const who of ["her", "rig"]) {
+    assert.ok(worst[who].height <= 0.3, `${who}: the tail's height jumped ${worst[who].height.toFixed(3)} in one frame`);
+    assert.ok(worst[who].wag <= 0.2, `${who}: the wag jumped ${worst[who].wag.toFixed(3)} in one frame`);
+  }
 });
 
 // Rain extras: sheltering under the umbrella the ears go down, and she stays dry (no wet fur, no shaking).

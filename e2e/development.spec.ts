@@ -147,6 +147,16 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
   await page.waitForTimeout(1_000);
   // Noon, so the sun is up where the presets can hide it (560, 96 in the scene).
   await times.getByRole("button", { name: "Día", exact: true }).click();
+  // #465: the scene reloads in the middle (its music watchdog does under load): the controller replays the forced
+  // noon right after hello, so the sky still fades to day whatever the real hour.
+  const frame = (await (await page.locator("#lab-scene").elementHandle())!.contentFrame())!;
+  const forcedHour = () => frame.evaluate(() => (window as any).FM?.debug?.state().clock.hour ?? null);
+  await expect.poll(forcedHour, { timeout: 5_000 }).not.toBeNull();
+  const noon = await forcedHour();
+  await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
+  await expect(stage()).toHaveAttribute("data-dev", "true", { timeout: 10_000 }); // its hello came back
+  await expect.poll(forcedHour, { timeout: 2_000 }).toBe(noon);
+  await page.locator("#lab-scene").scrollIntoViewIfNeeded();
   await page.waitForTimeout(13_000); // the palette fades into the new hour over 12 s
   const SUN: [number, number] = [560, 96];
   const SKY: [number, number] = [200, 60];
