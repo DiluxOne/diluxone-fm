@@ -73,7 +73,7 @@ test("C2: the vote clears a two-line strip and stays left of the screen's middle
 });
 
 // #430: the pill covered the moon, so it is smaller and against the top edge. #435: the top left keeps only the logo,
-// at the pill's distance from the top, and "Radio con IA"; the weather left it for the bottom strip.
+// at the pill's distance from the top, and "Radio con IA"; the weather left it (for a line under the pill, #437).
 test("C1 (#430): the pill is about 22px against the top edge", () => {
   const live = px(".live", "font-size");
   assert.ok(live >= 20 && live <= 24, `.live font-size is ${live}px, not about 22px`);
@@ -88,13 +88,32 @@ test("C1 (#435): the top left shows only the logo, at the pill's distance from t
   const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
   assert.match(html, /<div class="ai-note">Radio con IA<\/div>/, "\"Radio con IA\" with a capital R");
   assert.doesNotMatch(html, /radio con IA/, "no lowercase \"radio con IA\" on screen");
-  assert.doesNotMatch(html, /weather-line/, "no fixed weather line");
   assert.doesNotMatch(html, /class="credit"/, "no credit line at the top left");
   assert.deepEqual(declarations(".credit"), {}, "no .credit rule left");
 
   const aiNoteTop = px(".ai-note", "top");
   assert.equal(aiNoteTop, px(".logo", "top") + 62, "\"Radio con IA\" 62px under the logo's top");
   assert.ok(px(".mute", "top") >= aiNoteTop + px(".ai-note", "font-size") * LINE_BOX, "the mute button overlaps \"Radio con IA\"");
+});
+
+// #437: the weather is back at the top right, as one fixed line right under the pill, smaller and fainter than it.
+test("C1 (#437): the weather line sits right under the pill, smaller and fainter, hidden until a reading", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "scene", "index.html"), "utf8");
+  const top = /<div class="top">([\s\S]*?)\n {6}<\/div>/.exec(html);
+  assert.ok(top, "the .top column");
+  const children = [...top[1].matchAll(/^ {8}<div ([^>]*)>/gm)].map((m) => m[1]);
+  assert.equal(children.length, 2, "the pill and the weather line, nothing else");
+  assert.match(children[0], /id="live"/, "the pill first");
+  assert.match(children[1], /^id="weather-line" class="weather-line" hidden$/, "the weather line right after the pill, hidden by default");
+  assert.equal(declarations(".top")["align-items"], "flex-end", "the column right-aligns the line with the pill");
+
+  const line = declarations(".weather-line");
+  assert.ok(px(".weather-line", "font-size") < px(".live", "font-size"), "the line's text is not smaller than the pill's");
+  assert.ok(Number(line.opacity) < 1, `.weather-line opacity is ${line.opacity}`);
+  assert.ok(Number(line.opacity) >= 0.6, "the line still reads at 720p");
+  assert.equal(line.display, undefined, "a display would beat the hidden attribute");
+  assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line fades with the pill");
+  assert.equal(declarations(".live.dodge").opacity, "0");
 });
 
 // #369: the mouse pointer showed in the middle of the stream. ffmpeg grabs without it and the
@@ -124,21 +143,19 @@ test("C1 (#421): the on-air logo reads DiloFM with \"Radio con IA\" under it, an
 });
 
 // #430: AGENTS.md's overlay rule says where the pill is and that it never covers the sky's discs. #435: the logo at the
-// pill's distance from the top with "Radio con IA" under it, and the weather a bottom strip message with its
-// attribution, with no fixed weather line.
-test("C5 (#435): AGENTS.md's overlay rule places the logo and the pill, and the weather in the bottom strip", () => {
+// pill's distance from the top with "Radio con IA" under it. #437: the weather is one fixed line right under the pill,
+// with its attribution, and no longer a strip message.
+test("C6 (#437): AGENTS.md's overlay rule puts the weather in a fixed line under the pill, and the strip rule drops it", () => {
   const agents = fs.readFileSync(path.join(__dirname, "..", "AGENTS.md"), "utf8");
   const rule = agents.split("\n").find((l) => l.startsWith("- The overlay is quiet"));
   assert.ok(rule, "the overlay rule");
   assert.match(rule, /pill[^.]*top right[^.]*against the frame's top edge/, "the pill at the top right, against the top edge");
   assert.match(rule, /logo[^.]*same distance from the top as the pill/, "the logo at the pill's distance from the top");
   assert.match(rule, /"Radio con IA"/, "\"Radio con IA\" with a capital R");
-  assert.doesNotMatch(rule, /"radio con IA"/, "no lowercase \"radio con IA\"");
-  assert.match(rule, /weather is a bottom strip message[^.]*"20 °C · parcialmente nublado · Clima: Open-Meteo\.com"[^.]*with its attribution/, "the weather as a strip message with its attribution");
-  assert.match(rule, /no fixed weather line/, "no fixed weather line");
-  assert.doesNotMatch(rule, /weather line[^.]*sits small under/, "no weather line under \"Radio con IA\" or the pill");
+  assert.match(rule, /weather is one fixed[^.]*line right under the pill[^.]*"20 °C · parcialmente nublado · Clima: Open-Meteo\.com"[^.]*attribution/, "the weather as a fixed line under the pill with its attribution");
   assert.match(rule, /never covers the moon or the sun/, "the pill never covers the moon or the sun");
+  assert.doesNotMatch(rule, /bottom strip message|no fixed weather line/, "no strip weather left in the overlay rule");
   const strip = agents.split("\n").find((l) => l.startsWith("- The bottom strip rotates"));
   assert.ok(strip, "the strip rule");
-  assert.match(strip, /the weather \([^)]*Open-Meteo[^)]*\)/, "the strip rule lists the weather message");
+  assert.doesNotMatch(strip, /weather|Open-Meteo|Clima/i, "the strip rule no longer names the weather");
 });

@@ -98,3 +98,13 @@ test("dev presets are complete readings", () => {
   }
   assert.ok(model.PRESETS.tormenta && model.PRESETS.niebla && model.PRESETS.dia_soleado);
 });
+
+// #437: the fixed line under the live pill, with Open-Meteo's attribution in the same line; none with no reading.
+test("C3 (#437): lineText builds the weather line, and nothing without a reading", () => {
+  assert.equal(model.lineText({ temperature: 20, description: "parcialmente nublado" }), "20 °C · parcialmente nublado · Clima: Open-Meteo.com");
+  assert.equal(model.lineText({ temperature: -10, description: "nublado" }), "-10 °C · nublado · Clima: Open-Meteo.com");
+  assert.equal(model.lineText({ temperature: 0, description: "despejado" }), "0 °C · despejado · Clima: Open-Meteo.com");
+  for (const none of [null, undefined, {}, { temperature: 20 }, { temperature: 20, description: "" }, { description: "nublado" }, { temperature: "20", description: "nublado" }, { temperature: Infinity, description: "nublado" }]) {
+    assert.equal(model.lineText(none), null, JSON.stringify(none));
+  }
+});
