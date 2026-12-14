@@ -3151,11 +3151,11 @@
               "hat": "x-o-x-o-x-o-x-o-",
               "snareGhost": "-------.------.-"
             },
-            "bass": "R~R~R~5~R~R~3~a~",
+            "bass": "R~R~R~5~R~R~3~d~",
             "comp": "x-mmx-mmx-mmx~~-",
             "variations": [
               {
-                "bass": "R~R~R~5~R~RR3~a~"
+                "bass": "R~R~R~5~R~RR3~d~"
               },
               {
                 "bass": "R~R~R~5~R~R~3~N~"
@@ -3170,11 +3170,11 @@
               "ride": "x-o-x-o-x-o-x-o-",
               "hatOpen": "--------------o-"
             },
-            "bass": "R~~~R~~~R~~~5~a~",
+            "bass": "R~~~R~~~R~~~5~d~",
             "comp": "X~~~~~~~X~~~~~x-",
             "variations": [
               {
-                "bass": "R~~~R~~~R~R~5~a~"
+                "bass": "R~~~R~~~R~R~5~d~"
               },
               {
                 "bass": "R~~~R~~~R~~~5~N~"
@@ -3188,11 +3188,11 @@
               "snare": "----x-------x---",
               "hat": "x-x-x-x-x-x-x-x-"
             },
-            "bass": "R-R-R-R-R-R-5-a-",
+            "bass": "R-R-R-R-R-R-5-d-",
             "comp": "m-mmx-mmm-mmx-m-",
             "variations": [
               {
-                "bass": "R-R-R-R-RRR-5-a-"
+                "bass": "R-R-R-R-RRR-5-d-"
               },
               {
                 "bass": "R-R-R-R-R-R-5-N-"
@@ -3836,11 +3836,11 @@
               "snare": "----x-------x---",
               "hat": "x-x-x-x-x-x-x-x-"
             },
-            "bass": "R~R~R~R~R~R~5~a~",
+            "bass": "R~R~R~R~R~R~5~d~",
             "comp": "x-x-x-x-x-x-x-x-",
             "variations": [
               {
-                "bass": "R~R~R~R~R~R~55a~"
+                "bass": "R~R~R~R~R~R~55d~"
               },
               {
                 "bass": "R~R~R~R~R~R~5~N~"
@@ -3854,11 +3854,11 @@
               "clap": "----x-------x---",
               "tambourine": "--o---o---o---o-"
             },
-            "bass": "R-R-R~--5-5-5~a-",
+            "bass": "R-R-R~--5-5-5~d-",
             "comp": "--x---x---x---x-",
             "variations": [
               {
-                "bass": "R-R-R~-55-5-5~a-"
+                "bass": "R-R-R~-55-5-5~d-"
               },
               {
                 "bass": "R-R-R~--5-5-5~N-"

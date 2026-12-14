@@ -142,6 +142,18 @@ Licencias: [Loyola IPBytes](https://blogs.luc.edu/ipbytes/is-a-rhythm-copyrighta
 
 **Pendientes de verificación recomendados:** Sherrod (USM) y Carlos Rivero, *Percusión Folklórica Argentina* (aro/parche exacto de chacarera y zamba); un método de cajón afroperuano (festejo); transcripciones de tambora (merengue), caja vallenata y tamborito; un método de charango para la célula del huayno.
 
+## Progresiones y forma actuales (#442)
+
+Referencias estándar, no abiertas en esta sesión (**contexto**): la progresión y la forma son genéricas y no protegibles.
+
+| Fuente | Estado | Usada en |
+|---|---|---|
+| [Wikipedia (en) — I–V–vi–IV progression](https://en.wikipedia.org/wiki/I%E2%80%93V%E2%80%93vi%E2%80%93IV_progression) | contexto | `pop`, `rock`, `cumbia_pop`: I–V–vi–IV y su rotación vi–IV–I–V |
+| [Wikipedia (en) — Andalusian cadence](https://en.wikipedia.org/wiki/Andalusian_cadence) | contexto | `cumbia_argentina`, `cumbia_villera`, `cumbia_peruana`: i–VII–VI–V |
+| [Wikipedia (en) — Verse–chorus form](https://en.wikipedia.org/wiki/Verse%E2%80%93chorus_form) | contexto | `forms` de pop, rock y cumbia |
+| [Wikipedia (en) — Hook (music)](https://en.wikipedia.org/wiki/Hook_(music)) | contexto | el gancho del estribillo (`prompts/track.md`) |
+| [DiluxOne FM — issue #442: la música suena computacional (escucha al aire, 2026-12-14)](https://github.com/DiluxOne/diluxone-fm/issues/442) | contexto | el pedido: pop, rock y cumbia primero, progresiones actuales, forma con estribillo |
+
 ## Perfiles de artistas
 
 

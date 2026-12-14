@@ -128,6 +128,18 @@ Segunda tanda sugerida: `roots_reggae` y `dub` (ya están como base de reggae_ar
 6. **Fallback procedural.** Si la IA falla, `scene/sheet.js` genera desde el mismo preset: progresión al azar de `harmony.progressions`, primer patrón de bajo/comping, células de `melody.cells`, arreglo de la plantilla. El preset garantiza que hasta el fallback suene idiomático.
 7. **Licencias.** Ritmos y géneros no son protegibles en general; melodías y letras sí. El compositor nunca reproduce melodías, letras, riffs o hooks conocidos, ni loops/samples de discos (el dembow tiene un litigio abierto en EE.UU.: patrón genérico sí, el loop 'Fish Market'/'Dem Bow' no).
 
+## Progresiones y forma actuales (pop, rock y cumbia, #442)
+
+Lo que hace que un tema suene "de hoy" y no "de computadora" está menos en los acordes raros que en la forma: una progresión de cuatro que resuelve y se repite, un estribillo que vuelve con el mismo gancho y un groove limpio. El generador (`scene/sheet.js`) y el compositor (`prompts/track.md`) lo toman de los presets así:
+
+- **Progresiones.** Una por sección, tocada tal cual, diatónica (en menor, la V mayor de la menor armónica, que es cadencial). Pop y rock: I–V–vi–IV, vi–IV–I–V, I–vi–IV–V, IV–I–V–vi en mayor; i–VI–III–VII, i–iv–VII–III, VI–VII–i, i–VII–VI–VII en menor; rock suma I–IV–V–IV y el mixolidio I–bVII–IV–I. Cumbia: I–IV–V–I e i–iv–V–i, i–VII–VI–V (la cadencia andaluza del estribillo), i–VII–III–V; la cumbia pop usa los loops del pop. Cada progresión del banco (`harmony.generator`) lleva los modos en que suena bien: i–VII–VI–V no se toca en mayor, donde el VII es disminuido.
+- **Sin cromatismo al azar.** Pop, rock y cumbia dejan `harmony.color.chromatic` en falso: nada de dominantes secundarias, sustitutos tritonales, iv prestado, bVII ni dim7 de paso al azar. Jazz, bossa y lofi (y reggae, electrónica, cuarteto y el folklore, que no cambian en #442) lo conservan. El puente toma otra progresión del banco en la tonalidad, no la misma una cuarta arriba.
+- **Voicings.** Tríadas, maj7 y m7 a lo sumo (`maxLevel` 1, `minLevel` 0); la V como tríada en el pop, V7 en la cumbia (`plainDominant`).
+- **Forma.** Verso–estribillo: intro, A (verso), B (estribillo), A, B, C (puente) o break o solo, B, outro (`forms` del preset; los estilos de la cumbia heredan los de la cumbia). El estribillo vuelve al menos dos veces con los mismos acordes y el gancho (el motivo, `melody: "motif"`); los versos responden (`answer`, `vary`). Para alargar se suma un verso y un estribillo; para acortar se quitan versos, puente e intro antes que un estribillo.
+- **Producción.** Los grooves y los instrumentos son los de los presets, sin instrumentos ni voces nuevas (el costo de #433 se mantiene): el bajo sigue la fundamental de cada acorde y la batería marca el backbeat.
+
+Fuentes en `SOURCES.md` (sección de #442). Todo es armonía y forma genéricas: el compositor nunca cita una melodía, riff, gancho o letra.
+
 ## Revisión de los 6 géneros actuales del motor (`scene/music.js`)
 
 Chequeo de idiomaticidad de lo que ya suena hoy. Resumen: **lofi, cumbia, electrónica y jazz están bien**; **bossa tiene grillas mezcladas** (dos resoluciones distintas y una clave no estándar); **a reggae le falta el bubble de órgano y el swing está en el lugar equivocado**.

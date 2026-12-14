@@ -96,11 +96,11 @@
         "snare": "----x-------x---",
         "hat": "x-x-x-x-x-x-x-x-"
       },
-      "bass": "R~R~R~R~R~R~5~a~",
+      "bass": "R~R~R~R~R~R~5~d~",
       "comp": "x-x-x-x-x-x-x-x-",
       "variations": [
         {
-          "bass": "R~R~R~R~R~R~55a~"
+          "bass": "R~R~R~R~R~R~55d~"
         },
         {
           "bass": "R~R~R~R~R~R~5~N~"
@@ -114,11 +114,11 @@
         "clap": "----x-------x---",
         "tambourine": "--o---o---o---o-"
       },
-      "bass": "R-R-R~--5-5-5~a-",
+      "bass": "R-R-R~--5-5-5~d-",
       "comp": "--x---x---x---x-",
       "variations": [
         {
-          "bass": "R-R-R~-55-5-5~a-"
+          "bass": "R-R-R~-55-5-5~d-"
         },
         {
           "bass": "R-R-R~--5-5-5~N-"
