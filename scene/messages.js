@@ -174,6 +174,10 @@
       return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
     },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
+    // The bot replied in the chat after a pass (#443): no fields, so a forged frame has nothing to carry.
+    chat_replied() {
+      return { type: "chat_replied" };
+    },
     music_rebuild() {
       return { type: "music_rebuild" };
     },

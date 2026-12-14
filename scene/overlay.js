@@ -141,6 +141,10 @@
       visit(text) {
         strip.visit(text, Date.now());
       },
+      // The bot replied in the chat after a pass (#443): the fixed line, never the reply's text.
+      reply() {
+        strip.reply(Date.now());
+      },
       screen(text) {
         if (text) strip.round(text, Date.now());
         else strip.clear();

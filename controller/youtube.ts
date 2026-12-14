@@ -406,21 +406,29 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
 
   // One reply per round (the controller's limiter caps the day). Skipped, never queued, when there is no live
   // chat or no quota left for it.
-  async send(text: string): Promise<void> {
+  // false when the reply was not posted: the round then shows no "La radio le respondió al chat" (#443).
+  async send(text: string): Promise<boolean> {
     const message = withBotPrefix(text, REPLY_MAX);
-    if (!this.#chat) return this.#o.log("youtube: reply skipped, no live chat");
-    if (this.#quota.exhaustedUntil() !== null) return this.#o.log("youtube: reply skipped, quota exhausted until the reset");
-    if (this.#quota.remaining() < COSTS.insert) return this.#o.log("youtube: reply skipped, no quota left today");
+    if (!this.#chat) return this.#skip("youtube: reply skipped, no live chat");
+    if (this.#quota.exhaustedUntil() !== null) return this.#skip("youtube: reply skipped, quota exhausted until the reset");
+    if (this.#quota.remaining() < COSTS.insert) return this.#skip("youtube: reply skipped, no quota left today");
     const chat = this.#chat;
     const body = { snippet: { liveChatId: chat.id, type: "textMessageEvent", textMessageDetails: { messageText: message } } };
     try {
       const item = await this.#api("POST", "/liveChat/messages?part=snippet", COSTS.insert, body, true);
       this.#status.replies++;
       this.emit("reply", { id: item.id || `yt-reply-${Date.now()}`, author: BOT_NAME, channel: chat.botChannel, text: message, at: this.#o.now() });
+      return true;
     } catch (err) {
       this.#o.log(`youtube: reply failed: ${(err as Error).message}`);
       if (err instanceof ApiError && err.reason === "quotaExceeded") this.#quotaExhausted();
+      return false;
     }
+  }
+
+  #skip(line: string): false {
+    this.#o.log(line);
+    return false;
   }
 
   #set(state: YouTubeState, extra: Partial<YouTubeStatus> = {}) {

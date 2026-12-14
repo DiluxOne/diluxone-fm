@@ -239,6 +239,8 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "chat_replied") {
+      overlay.reply();
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
     } else if (m.type === "audio") {

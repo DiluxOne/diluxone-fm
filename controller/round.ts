@@ -89,6 +89,7 @@ export type SceneMessage =
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" }
+  | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
 
@@ -140,7 +141,7 @@ const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, k
 export type RoundDeps = {
   brain: Brain;
   broadcast: (message: SceneMessage) => void;
-  reply: (text: string) => unknown;
+  reply: (text: string) => unknown; // true when the reply really went out (controller/reply.ts)
   now?: () => number;
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
@@ -416,7 +417,7 @@ export class RoundRunner extends EventEmitter {
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
-    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
     if (result.ok && !rejected) this.#health.success();
     else this.#health.failure(!result.ok && result.usageLimit);
     this.refreshStatus();
@@ -657,7 +658,7 @@ export class RoundRunner extends EventEmitter {
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
-    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
     if (result?.ok && !rejected) this.#health.success();
     else if (result) this.#health.failure(!result.ok && result.usageLimit);
     this.refreshStatus();
@@ -793,6 +794,12 @@ export class RoundRunner extends EventEmitter {
   }
 
   // Greetings and the brain's picks share the scene's small on-screen queue.
+  // The bot's reply goes to the chat; when it really went out (the limiter let it through and the post was made), the
+  // scene says so in a fixed line (#443). The message has no fields: the reply's text never goes to the scene.
+  async #replyInChat(text: string): Promise<void> {
+    if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
+  }
+
   #showOnScreen(items: { author: string; text: string }[]): void {
     this.#greetings = [...this.#greetings, ...items.map((m) => ({ author: m.author, text: m.text }))].slice(-GREETINGS_KEPT);
     this.#deps.broadcast({ type: "greetings", items: this.#greetings });

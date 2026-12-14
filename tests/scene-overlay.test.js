@@ -370,3 +370,11 @@ test("overlay: a page without the pill still updates", () => {
   const { overlay } = overlayWorld();
   overlay.update(Date.now(), [], [{ x: 0, y: 0, w: 2000, h: 2000 }]);
 });
+
+test("overlay: the bot's reply shows as the fixed line on the strip (#443 C5)", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.reply();
+  overlay.update(Date.now(), []);
+  assert.equal(doc.nodes["strip-text"].textContent, "La radio le respondió al chat");
+  assert.ok(doc.nodes.strip.classList.contains("reply"));
+});
