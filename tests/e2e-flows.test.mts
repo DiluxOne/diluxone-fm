@@ -106,3 +106,17 @@ test("C4: an entry the sources no longer have fails in either file, so both stay
     "flows-missing.json: control:old-toggle is not in the sources any more: remove it from the baseline",
   ]);
 });
+
+test("C5: AGENTS.md's Way of working says a user-facing change carries its E2E in a real browser, and jsdom alone does not count", () => {
+  const agents = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
+  const start = agents.indexOf("## Way of working");
+  assert.ok(start >= 0, "AGENTS.md has a Way of working section");
+  const next = agents.indexOf("\n## ", start + 1);
+  const section = agents.slice(start, next < 0 ? undefined : next);
+  const rule = section.split("\n").find((l) => l.includes("e2e/flows.json"));
+  assert.ok(rule, "a bullet names e2e/flows.json");
+  assert.match(rule!, /every user-facing change carries the E2E that drives it in a real browser/i);
+  assert.match(rule!, /jsdom test alone does not count for UI/i);
+  assert.match(rule!, /review checks it/i);
+  assert.match(rule!, /e2e\/flows-missing\.json` only shrinks/);
+});
