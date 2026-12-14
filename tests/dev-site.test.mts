@@ -3,7 +3,9 @@
 // devFeedConfig (controller/dev-feed.ts) when FM_SITE_INGEST_URL is set, the same feed as production's.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -90,4 +92,41 @@ test("npm run dev with the site's URL and token: a pass shows on the dev site's 
   assert.match(source, /import \{ devFeedConfig \} from "\.\/dev-feed\.ts"/);
   assert.match(source, /publicFeed = devFeedConfig\(env, /, "the simulator builds the feed with devFeedConfig");
   assert.match(source, /startController\(\{ publicFeed,/, "and passes it to the controller");
+});
+
+test("npm run dev without the site's URL and token: no feed, nothing pushed, it starts as before (C2)", async (t) => {
+  const { devFeedConfig } = await import("../controller/dev-feed.ts");
+  const dir = tempDir(t);
+  const tokenFile = path.join(dir, "feed-token");
+  assert.equal(devFeedConfig({}, tokenFile), null, "no URL and no token file");
+  writeFileSync(tokenFile, "a".repeat(64) + "\n", { mode: 0o600 });
+  assert.equal(devFeedConfig({}, tokenFile), null, "no URL, even with the dev site's token file");
+  assert.equal(devFeedConfig({ FM_PUBLIC_FEED_TOKEN: "b".repeat(64) }, tokenFile), null, "a token alone is no feed");
+  assert.throws(() => devFeedConfig({ FM_SITE_INGEST_URL: "ftp://127.0.0.1/ingest" }, tokenFile), /must be https/);
+  assert.throws(() => devFeedConfig({ FM_SITE_INGEST_URL: "http://127.0.0.1/ingest", FM_PUBLIC_FEED_TOKEN: "short" }, tokenFile), /shorter than 32/);
+
+  // A site listening, and the simulator started with neither variable: it says the feed is off and sends nothing.
+  const requests: string[] = [];
+  const site = http.createServer((req, res) => (requests.push(req.url || ""), res.end()));
+  const [sitePort, scenePort, wsPort, simPort] = await freePorts(4);
+  await new Promise<void>((resolve) => site.listen(sitePort, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
+  const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
+  const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
+    env: { ...base, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  sim.stdout.on("data", (d) => (out += d));
+  sim.stderr.on("data", (d) => (out += d));
+  const exited = new Promise((resolve) => sim.on("exit", resolve));
+  t.after(() => sim.kill("SIGKILL"));
+  for (let i = 0; i < 300 && !/control center \(development\) on/.test(out) && sim.exitCode === null; i++) await sleep(50);
+  assert.match(out, /control center \(development\) on/, "it starts");
+  await sleep(500);
+  sim.kill("SIGTERM");
+  await exited;
+  assert.match(out, /public feed: off/);
+  assert.doesNotMatch(out, /public feed: on/);
+  assert.deepEqual(requests, [], "nothing reached the site");
 });
