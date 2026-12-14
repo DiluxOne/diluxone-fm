@@ -144,6 +144,28 @@ test("a greeting bubble is 22 px at the bottom right corner (C4)", async () => {
   expect(at.bottom, "the bubble in the bottom half").toBeGreaterThan(360);
 });
 
+// #441: a viewer's visit walks in under an 18 px name tag (life.js nameTag), painted on the live canvas inside the frame.
+test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () => {
+  await scene.evaluate(() => {
+    const w = window as any;
+    w.__tags = [];
+    const proto = CanvasRenderingContext2D.prototype;
+    const fill = proto.fillText;
+    proto.fillText = function (this: CanvasRenderingContext2D, text: string, x: number, y: number, ...rest: any[]) {
+      if (text === "Zoe") w.__tags.push({ font: this.font, x, y, width: this.canvas.width, height: this.canvas.height });
+      return (fill as any).call(this, text, x, y, ...rest);
+    };
+    if (!w.FM.life.interaction({ kind: "greet", name: "Zoe" })) throw new Error("the visit did not start");
+  });
+  await expect.poll(() => scene.evaluate(() => (window as any).__tags.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  const tag = await scene.evaluate(() => (window as any).__tags[0]);
+  expect(Number(/(\d+(?:\.\d+)?)px/.exec(tag.font)?.[1]), "the tag's font size").toBe(18);
+  expect(tag.x, "the tag inside the frame").toBeGreaterThanOrEqual(0);
+  expect(tag.x, "the tag inside the frame").toBeLessThan(tag.width);
+  expect(tag.y, "the tag inside the frame").toBeGreaterThanOrEqual(0);
+  expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
+});
+
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 

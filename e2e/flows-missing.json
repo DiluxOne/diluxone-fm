@@ -155,8 +155,6 @@
     "control:window-add",
     "overlay:#overlay",
     "overlay:canvas:estelita.js:drawSnore",
-    "overlay:canvas:life.js:drawLabel",
-    "overlay:canvas:life.js:drawTag",
     "site:#live-status"
   ]
 }
