@@ -172,3 +172,57 @@ test("C3: at 360 px the page never scrolls sideways, the tabs scroll inside thei
   expect(got.link.left).toBeGreaterThanOrEqual(0);
   expect(got.link.right).toBeLessThanOrEqual(got.innerWidth);
 });
+
+// The WCAG 2.x contrast of two computed rgb() colours.
+function ratio(a: string, b: string): number {
+  const lum = (c: string) => {
+    const [r, g, bl] = (c.match(/[\d.]+/g) || []).slice(0, 3).map((v) => {
+      const s = Number(v) / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`C4: in ${scheme}, the computed text and control colours pass WCAG AA`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await load(page, 1280, false);
+    const c = await page.evaluate(() => {
+      const css = (sel: string) => getComputedStyle(document.querySelector(sel)!);
+      return {
+        bg: css("body").backgroundColor,
+        text: css("body").color,
+        card: css("#how").backgroundColor,
+        cardText: css("#how p").color,
+        tag: css(".tag").color,
+        link: css(".blog-link").color,
+        live: css(".live").color,
+        liveBg: css(".live").backgroundColor,
+        tab: css('[role="tab"][aria-selected="false"]').color,
+        tabBg: css('[role="tab"][aria-selected="false"]').backgroundColor,
+        tabBorder: css('[role="tab"][aria-selected="false"]').borderTopColor,
+        selected: css('[role="tab"][aria-selected="true"]').color,
+        selectedBg: css('[role="tab"][aria-selected="true"]').backgroundColor,
+        footer: css(".site-footer").color,
+        footerLink: css(".site-footer a").color,
+      };
+    });
+    const pairs: [string, string, number, string][] = [
+      [c.text, c.bg, 4.5, "text on the page"],
+      [c.cardText, c.card, 4.5, "text on a card"],
+      [c.tag, c.bg, 4.5, "the tag line"],
+      [c.link, c.bg, 4.5, "the blog link"],
+      [c.live, c.liveBg, 4.5, "the live state"],
+      [c.tab, c.tabBg, 4.5, "a tab"],
+      [c.selected, c.selectedBg, 4.5, "the selected tab"],
+      [c.footer, c.bg, 4.5, "the footer"],
+      [c.footerLink, c.bg, 4.5, "the footer's link"],
+      [c.tabBorder, c.bg, 3, "a tab's border"],
+    ];
+    for (const [fg, bg, min, what] of pairs) expect(ratio(fg, bg), `${scheme}: ${what}, ${fg} on ${bg}`).toBeGreaterThanOrEqual(min);
+    expect(c.bg).toBe(scheme === "light" ? "rgb(244, 242, 236)" : "rgb(11, 11, 18)");
+  });
+}
