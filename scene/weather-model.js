@@ -130,5 +130,12 @@
     noche_luna_llena: { label: "Noche de luna llena", temperature: 14, description: "despejado", code: 0, cloud: 0, precipitation: dry, wind: calm, visibility: 40_000, moon: 0.5, hour: 23 },
   };
 
-  return { moonPhase, periodAt, sunHours, hours, visuals, wavesRange, clampWaves, validate, PRESETS };
+  // The fixed line under the live pill (#437): the reading with Open-Meteo's attribution (CC BY 4.0) in the same
+  // line; null with no reading.
+  function lineText(w) {
+    if (!w || !Number.isFinite(w.temperature) || typeof w.description !== "string" || !w.description) return null;
+    return `${w.temperature} °C · ${w.description} · Clima: Open-Meteo.com`;
+  }
+
+  return { lineText, moonPhase, periodAt, sunHours, hours, visuals, wavesRange, clampWaves, validate, PRESETS };
 });
