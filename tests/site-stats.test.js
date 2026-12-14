@@ -72,6 +72,18 @@ test("C4: a snapshot paints the 4 numbers, each fresh from the snapshot's update
   assert.equal(Number(bar.max), 2);
 });
 
+test("C4: an empty snapshot paints a 0 for the attacks and no freshness under a dash", () => {
+  const p = open();
+  p.clock.now = AT + 5_000;
+  p.ws().emit({ v: 1, type: "snapshot", data: { vote: null, block: null, spend: null, blocked24h: { link: 0, injection: 0, impersonation: 0, abuse: 0 }, updatedAt: AT } });
+  assert.equal(p.value("stat-blocked"), "0");
+  assert.equal(p.age("stat-blocked"), "hace 5 s");
+  for (const id of ["stat-now", "stat-vote", "stat-spend"]) {
+    assert.equal(p.value(id), "—", id);
+    assert.equal(p.age(id), "", id);
+  }
+});
+
 test("C4: a block, vote, spend or blocked message changes its own number and only its freshness", () => {
   const p = open();
   p.ws().emit({ v: 1, type: "snapshot", data: { vote: VOTE, block: BLOCK, spend: SPEND, blocked24h: { link: 2, injection: 0, impersonation: 0, abuse: 0 }, updatedAt: AT } });

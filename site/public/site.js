@@ -288,7 +288,8 @@
       case "snapshot":
         shown = { ...shown, ...d, blocked24h: d.blocked24h || blankKinds(), passes: d.passes || [], days: d.days || [], beach: d.beach || [] };
         blockedKnown = true;
-        stamp(Object.keys(ages), d.updatedAt);
+        // Only the tiles the snapshot fills get its time: a "—" never reads as fresh.
+        stamp(["blocked"].concat(shown.vote ? ["vote"] : [], shown.block || shown.vote ? ["now"] : [], shown.spend ? ["spend"] : []), d.updatedAt);
         break;
       case "vote":
         shown.vote = d;
