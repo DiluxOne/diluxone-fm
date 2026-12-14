@@ -7,7 +7,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(10);
+const PORTS = await freePorts(11);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -90,6 +90,45 @@ test("C1 (#465): a scene that reconnects after setClock gets the forced clock ba
     await settle();
     assert.deepEqual(again.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
     again.close();
+  } finally {
+    controller.setClock(null);
+    controller.close();
+  }
+});
+
+test("C2 (#465): a scene that reconnects gets the forced clock and weather in its first state after hello, before next_pass", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[9], weather: false, log: () => {}, mode: "development" });
+  try {
+    controller.setClock({ hour: 12, speed: 1 });
+    controller.setWeather({ temperature: 28, description: "despejado" });
+    controller.sendToScene({ type: "dev", command: "estelita_state", state: "sleeping" });
+    controller.sendToScene({ type: "dev", command: "life", kind: "dog" }); // one-shot: never replayed
+    const scene = await listen(PORTS[9]);
+    await settle();
+    const types = scene.messages.map((m) => (m.type === "dev" ? `dev:${m.command}` : m.type));
+    assert.equal(types[0], "hello");
+    // The held overrides come right after hello, in the replay's order.
+    assert.deepEqual(scene.messages.slice(1, 4), [
+      { type: "dev", command: "clock", hour: 12, speed: 1 },
+      { type: "weather", temperature: 28, description: "despejado", forced: true },
+      { type: "dev", command: "estelita_state", state: "sleeping" },
+    ]);
+    assert.ok(types.indexOf("dev:clock") < types.indexOf("next_pass"));
+    assert.ok(types.indexOf("weather") < types.indexOf("next_pass"));
+    assert.equal(types.filter((t) => t === "weather").length, 1, "the weather is sent once");
+    assert.equal(types.includes("dev:life"), false);
+    scene.close();
+
+    // Back to real: nothing is held any more.
+    controller.setClock(null);
+    controller.setWeather(null);
+    controller.sendToScene({ type: "dev", command: "estelita_state", state: "auto" });
+    const later = await listen(PORTS[9]);
+    await settle();
+    assert.equal(later.messages.filter((m) => m.type === "dev").length, 0);
+    assert.equal(later.messages.filter((m) => m.type === "weather").length, 0);
+    later.close();
   } finally {
     controller.setClock(null);
     controller.close();
