@@ -24,7 +24,11 @@ function declarations(selector) {
 function px(selector, prop, inherited) {
   const value = declarations(selector)[prop] ?? (inherited && declarations(inherited)[prop]);
   assert.ok(value, `${selector} has no ${prop}`);
-  const m = /^([\d.]+)px$/.exec(value);
+  // #441: on-air sizes come from the type scale, custom properties on :root.
+  const v = /^var\((--[\w-]+)\)$/.exec(value);
+  const resolved = v ? declarations(":root")[v[1]] : value;
+  assert.ok(resolved, `${selector} ${prop} is ${value}, not in :root`);
+  const m = /^([\d.]+)px$/.exec(resolved);
   assert.ok(m, `${selector} ${prop} is ${value}, not px`);
   return Number(m[1]);
 }
@@ -38,6 +42,9 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
     [".vote-label", 24, ".vote"],
     [".vote-count", 24, ".vote"],
     [".strip", 24],
+    [".weather-line", 18],
+    [".strip .extra", 18],
+    [".bubble", 22],
   ];
   for (const [selector, floor, inherited] of floors) {
     assert.ok(px(selector, "font-size", inherited) >= floor, `${selector} font-size is under ${floor}px`);

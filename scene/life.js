@@ -25,6 +25,7 @@
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const W = 1280;
+  const FRAME_H = 720;
   // The watchdog's report: at most FREED_MAX resets at a time, each in a band of the frame in fifths ("left" is the
   // pier's first piles), x on screen (#391).
   const FREED_MAX = 8;
@@ -141,6 +142,29 @@
   const report = (event) => FM.activity && FM.activity.emit(event);
   const lerp = (a, b, k) => a + (b - a) * k;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  // A name tag whose bottom edge is at (cx, bottom), at the on-air type scale's tag size (#441): a pill-shaped
+  // background sized to the text, kept inside the frame on every side. Never mid-screen text.
+  function nameTag(ctx, text, cx, bottom, env) {
+    const size = (FM.typeScale && FM.typeScale.tag) || 18;
+    const h = Math.round(size * 1.35);
+    const pad = Math.round(size * 0.45);
+    ctx.save();
+    ctx.font = `600 ${size}px system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 2 * pad;
+    const x = clamp(cx - w / 2, 4, W - w - 4);
+    const y = clamp(bottom - h, 4, FRAME_H - h - 4);
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = env.light > 0.5 ? "rgba(255,255,255,0.85)" : "rgba(20,26,44,0.8)";
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, h / 2);
+    else ctx.rect(x, y, w, h);
+    ctx.fill();
+    ctx.fillStyle = env.light > 0.5 ? "#1f2a3a" : "#f1ece2";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + pad, y + h / 2);
+    ctx.restore();
+  }
 
   // Screen pixels per shared unit on ground row y, and units for a speed in meters per second.
   function scaleAt(y) {
@@ -1700,45 +1724,13 @@
       if (q) FM.ball.paint(ctx, q, ball.state !== "carried", (c) => tint(c, env.light));
     }
 
-    // A tiny name tag at (x, bottom): small, never mid-screen text.
-    function drawLabel(ctx, text, cx, bottom, env) {
-      ctx.save();
-      ctx.font = "600 11px system-ui, sans-serif";
-      const w = ctx.measureText(text).width + 12;
-      const x = clamp(cx - w / 2, 4, W - w - 4);
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = env.light > 0.5 ? "rgba(255,255,255,0.85)" : "rgba(20,26,44,0.8)";
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, bottom - 14, w, 16, 8);
-      else ctx.rect(x, bottom - 14, w, 16);
-      ctx.fill();
-      ctx.fillStyle = env.light > 0.5 ? "#1f2a3a" : "#f1ece2";
-      ctx.textBaseline = "middle";
-      ctx.fillText(text, x + 6, bottom - 6);
-      ctx.restore();
-    }
-
-    // A tiny name tag over the visitor's head while they are with her: small, never mid-screen text.
+    // The tag over the visitor's head while they are with her.
     function drawTag(ctx, p, env) {
       const v = p.visit;
       if (v.state === "walking" || v.state === "leaving") return;
       const s = scaleAt(p.y);
       const H = p.human.look.H;
-      const top = p.y - H * s * (1.08 - 0.32 * p.crouch) - 8;
-      ctx.save();
-      ctx.font = "600 11px system-ui, sans-serif";
-      const w = ctx.measureText(v.name).width + 12;
-      const x = clamp(p.x - w / 2, 4, W - w - 4);
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = env.light > 0.5 ? "rgba(255,255,255,0.85)" : "rgba(20,26,44,0.8)";
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(x, top - 14, w, 16, 8);
-      else ctx.rect(x, top - 14, w, 16);
-      ctx.fill();
-      ctx.fillStyle = env.light > 0.5 ? "#1f2a3a" : "#f1ece2";
-      ctx.textBaseline = "middle";
-      ctx.fillText(v.name, x + 6, top - 6);
-      ctx.restore();
+      nameTag(ctx, v.name, p.x, p.y - H * s * (1.08 - 0.32 * p.crouch) - 6, env);
     }
 
     // ---- leashes ------------------------------------------------------------------------------------------
@@ -2112,10 +2104,10 @@
           friend.draw(ctx, env, lastDog, (c) => tint(c, env.light));
           // Tiny tags while they play: the dog's name, and who brought it (from the chat).
           if (friend.phase !== "arriving" && friend.dog && friend.dog.head) {
-            if (friend.name) drawLabel(ctx, friend.name, friend.dog.head[0], friend.dog.head[1] - 14, env);
+            if (friend.name) nameTag(ctx, friend.name, friend.dog.head[0], friend.dog.head[1] - 12, env);
             if (friend.ownerName && friend.owner) {
               const o = friend.owner;
-              drawLabel(ctx, friend.ownerName, o.x, o.y - o.human.look.H * scaleAt(o.y) * (1.08 - 0.32 * o.crouch) - 8, env);
+              nameTag(ctx, friend.ownerName, o.x, o.y - o.human.look.H * scaleAt(o.y) * (1.08 - 0.32 * o.crouch) - 6, env);
             }
           }
         }
@@ -2452,7 +2444,7 @@
   }
 
   FM.life = {
-    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, dryLine, throwBounds,
+    create, RATES, CAPS, LANE_BOTTOM, TRIGGERS, VISITS, LEASH_M, dryLine, throwBounds, nameTag,
     trigger: (kind, options) => Boolean(live && live.trigger(kind, options)),
     interaction: (m) => Boolean(live && live.interaction(m)),
     // Who is visiting Estelita right now ({ kind, name, state, throws }), for the dev center.
