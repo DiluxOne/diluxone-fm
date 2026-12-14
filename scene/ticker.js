@@ -1,6 +1,7 @@
-// What the quiet overlay shows and when. The scene is clean by default: a slim strip at the bottom left
-// appears only at moments (a round result, a new track, the nap note, now and then a tip), and greetings show
-// as one small bubble at a time at the bottom right. Pure timing logic, tested in tests/ticker.test.js.
+// What the overlay shows and when. A slim strip at the bottom left carries the radio's activity (#443): a round
+// result, a new track, a visit or the reply line when they happen, the rotating messages when they are due, and
+// between them an idle cycle of what is playing, the vote and how to take part, so it never goes empty while one of
+// those is on. Greetings show as small bubbles at the bottom right. Pure timing logic, tested in tests/ticker.test.js.
 (function (root, factory) {
   const mod = factory();
   if (typeof module === "object" && module.exports) module.exports = mod;
@@ -8,8 +9,14 @@
 })(typeof self !== "undefined" ? self : this, function () {
   // "visit": Estelita greeting the whole audience, shown while it happens.
   const NAP_TEXT = "Estelita está de siesta · la radio sigue sola";
-  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4 };
-  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000 };
+  const REPLY_TEXT = "La radio le respondió al chat";
+  // The summary line for a crowd of greetings (#443): a count from a fixed template, never a name.
+  const greetingsSummary = (n) => (n === 1 ? "1 persona saludó a Estelita" : `${n} personas saludaron a Estelita`);
+  // The reply line (#443) waits for a pass's result and its new track, which come first; it only cuts a rotating line.
+  const PRIORITY = { tip: 1, reply: 1.5, track: 2, nap: 2, round: 3, visit: 4 };
+  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
+  // The activity items that fill the strip when nothing else is due, in this order (#443).
+  const IDLE = ["playing", "vote", "howto"];
 
   function createStrip(options) {
     const o = {
@@ -18,6 +25,7 @@
       tipMs: 8000,
       roundMs: 10_000,
       visitMs: 8000,
+      replyMs: 8000,
       trackMs: 10_000,
       napMs: 10_000,
       napEveryMs: 240_000,
@@ -28,18 +36,39 @@
     let queue = [];
     let lastEnd = o.start - o.gapMs;
     let napOn = false;
+    let playingText = null; // "Suena: …" for the music on air (#443), null before the first track
+    let voteText = null; // (now) => the vote line, or null with no votes (#443)
+    let idleIdx = 0;
+    const on = { visits: true, reply: true }; // the kinds with no line of their own in the rotation
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
     // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
     let rotation = [
       { id: "tips", pick: o.tips, idx: 0, enabled: true, everyMs: o.tipEveryMs, showMs: o.tipMs, nextAt: o.start + o.firstTipMs },
     ];
+    const PICK = { playing: () => playingText, vote: (_, now) => (voteText && voteText(now)) || null };
     const nap = { text: NAP_TEXT, enabled: true, everyMs: o.napEveryMs, showMs: o.napMs, nextAt: 0 };
 
     function show(item, now, ms) {
-      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }) };
+      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }), ...(item.live && { live: item.live }) };
     }
-    const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs }[item.kind];
-    const textOf = (r) => (r.pick ? r.pick(r.idx++) : r.texts[r.idx++ % r.texts.length]);
+    const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs, reply: o.replyMs }[item.kind];
+    const textOf = (r, now) => (r.pick ? r.pick(r.idx++, now) : r.texts[r.idx++ % r.texts.length]);
+    const hasText = (r, now) => (r.pick ? Boolean(r.pick(r.idx, now)) : r.texts.length > 0);
+    function showRotation(r, now) {
+      show({ kind: "tip", text: textOf(r, now), id: r.id, ...(r.id === "vote" && { live: (t) => (voteText && voteText(t)) || null }) }, now, r.showMs);
+      r.nextAt = now + r.everyMs;
+      if (IDLE.includes(r.id)) idleIdx = (IDLE.indexOf(r.id) + 1) % IDLE.length; // the cycle goes on after it
+    }
+    const rank = (r) => (r.id === "vote" ? 0 : r.id === "playing" ? 1 : 2);
+    // The next idle item that is on and has something to say, round-robin from the last one.
+    function idle(now) {
+      for (let i = 0; i < IDLE.length; i++) {
+        const id = IDLE[(idleIdx + i) % IDLE.length];
+        const r = rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
+        if (r) return r;
+      }
+      return null;
+    }
 
     function step(now) {
       if (current && now >= current.until) {
@@ -56,10 +85,10 @@
         show({ kind: "nap", text: nap.text }, now, nap.showMs);
         nap.nextAt = now + nap.everyMs;
       } else {
-        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && (r.pick || r.texts.length)).sort((a, b) => a.nextAt - b.nextAt)[0];
-        if (!due) return;
-        show({ kind: "tip", text: textOf(due), id: due.id }, now, due.showMs);
-        due.nextAt = now + due.everyMs;
+        // The vote, then what plays, go first when due: the activity the strip is for (#443).
+        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
+        const next = due || idle(now);
+        if (next) showRotation(next, now);
       }
     }
 
@@ -67,6 +96,9 @@
       step(now);
       const item = { kind, text, at: now, ...(ms && { ms }) };
       if (current && PRIORITY[kind] > PRIORITY[current.kind]) {
+        // A rotating line cut before half its time comes back as soon as the strip is free.
+        const cut = current.kind === "tip" && now - current.since < (current.until - current.since) / 2 && rotation.find((r) => r.id === current.id);
+        if (cut) cut.nextAt = Math.min(cut.nextAt, now);
         show(item, now, duration(item));
         return;
       }
@@ -77,7 +109,20 @@
 
     return {
       visit(text, now) {
-        push("visit", text, now);
+        if (on.visits) push("visit", text, now);
+      },
+      // The radio answered the chat after a pass (#443): a fixed line, never the reply's text.
+      reply(now) {
+        if (on.reply) push("reply", REPLY_TEXT, now);
+      },
+      // "Suena: …" for the music on air, or null.
+      playing(text) {
+        playingText = text || null;
+      },
+      // The vote line as a function of the time (its countdown runs), or null with no votes: one on screen ends.
+      vote(fn, now) {
+        voteText = fn || null;
+        if (!voteText && current && current.kind === "tip" && current.id === "vote") current.until = Math.min(current.until, now);
       },
       round(screen, now) {
         push("round", screen, now);
@@ -109,14 +154,21 @@
             nap.nextAt = Math.min(nap.nextAt, now + everyMs);
             continue;
           }
+          if (m.kind === "visits" || m.kind === "reply") {
+            on[m.kind] = m.enabled;
+            o[`${m.kind === "visits" ? "visit" : "reply"}Ms`] = m.showSec * 1000;
+            queue = queue.filter((q) => on[q.kind === "visit" ? "visits" : q.kind] !== false);
+            continue;
+          }
+          if (m.kind === "greetings") continue; // the bubbles (createGreetings)
           const old = before.get(m.id);
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
-            id: m.id, texts: m.texts, idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
-            nextAt: Math.min(old ? old.nextAt : first, now + everyMs),
+            id: m.id, texts: m.texts, ...(PICK[m.kind] && { pick: PICK[m.kind] }), idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
+            nextAt: Math.min(old ? old.nextAt : IDLE.includes(m.kind) ? now + everyMs : first, now + everyMs),
           });
         }
-        const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled));
+        const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled) || (current.kind === "visit" && !on.visits) || (current.kind === "reply" && !on.reply));
         if (gone) current.until = Math.min(current.until, now);
       },
       clear() {
@@ -126,7 +178,10 @@
       },
       current(now) {
         step(now);
-        return current ? { ...current } : null;
+        if (!current) return null;
+        const { live, ...shown } = current;
+        if (live) shown.text = live(now) || shown.text;
+        return shown;
       },
     };
   }
@@ -139,10 +194,15 @@
 
   function createGreetings(options) {
     const o = {
-      showMs: 6000,
-      spacingMs: 2500,
+      showMs: 10_000, // the greetings kind's showSec (scene/strip-messages.js), 8 s at least (#443)
+      spacingMs: 2000,
       max: 2,
-      queueMax: 20,
+      // C3 of #443: every greeting shows within `deadlineMs` of arriving and stays `minMs` at least. While others wait,
+      // a bubble leaves after `minMs` whatever its setting; when even so one would wait longer, the waiting ones fold
+      // into one summary line, followed by the latest few (`keep` at most) that still make it in time.
+      deadlineMs: 10_000,
+      minMs: 8000,
+      keep: 3,
       ctaFirstMs: 90_000,
       ctaEveryMs: 300_000,
       ctaQuietMs: 150_000,
@@ -159,16 +219,56 @@
     let ctaUntil = 0;
     let cta = null;
     let ctaIndex = 0;
+    let enabled = true;
+    let summaries = 0;
+
+    // Whether every greeting in `waiting` would show within the deadline of its arrival: the bubbles on screen leave
+    // after `minMs` when a slot is needed, one comes in every `spacingMs` at most, `max` at once (as `visible` does).
+    function inTime(waiting, now) {
+      let ends = bubbles.map((b) => b.since + Math.min(o.showMs, o.minMs));
+      let last = lastAddedAt;
+      for (const q of waiting) {
+        ends.sort((a, b) => a - b);
+        let t = Math.max(now, last + o.spacingMs);
+        ends = ends.filter((e) => e > t);
+        while (ends.length >= o.max) t = Math.max(t, ends.shift());
+        ends = ends.filter((e) => e > t);
+        if (t > q.at + o.deadlineMs) return false;
+        ends.push(t + o.minMs);
+        last = t;
+      }
+      return true;
+    }
 
     return {
-      feed(items) {
+      // The greetings kind of Mensajes en pantalla: on/off and how long a bubble stays. Off, the bubbles go at once.
+      configure(item) {
+        if (!item) return;
+        enabled = item.enabled !== false;
+        o.showMs = Math.max(8, item.showSec) * 1000;
+        if (!enabled) {
+          queue = [];
+          bubbles = [];
+        }
+      },
+      feed(items, now) {
+        if (!enabled) return;
         for (const g of items) {
           const key = `${g.author}|${g.text}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          queue.push({ key, author: g.author, text: g.text });
+          queue.push({ key, author: g.author, text: g.text, at: now });
         }
-        if (queue.length > o.queueMax) queue = queue.slice(-o.queueMax);
+        if (inTime(queue, now)) return;
+        // A crowd: "12 personas saludaron a Estelita" first, in the slot the oldest waiting one had, then the latest
+        // few by name that still show in time, the rest only in the count. A summary still waiting takes in the new ones.
+        const named = queue.filter((q) => !q.summary);
+        const authors = new Set(queue.filter((q) => q.summary).flatMap((q) => q.authors));
+        for (const q of named) authors.add(q.author);
+        const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: greetingsSummary(authors.size), at: queue[0].at };
+        let keep = Math.min(o.keep, named.length);
+        while (keep > 0 && !inTime([summary, ...named.slice(-keep)], now)) keep--;
+        queue = [summary, ...(keep ? named.slice(-keep) : [])];
       },
       clear() {
         seen.clear();
@@ -178,7 +278,9 @@
         ctaUntil = 0;
       },
       visible(now) {
+        if (!enabled) return { bubbles: [], cta: null }; // nor the call to greet: greetings would not show
         bubbles = bubbles.filter((b) => now - b.since < o.showMs);
+        if (queue.length && bubbles.length >= o.max) bubbles = bubbles.filter((b) => now - b.since < o.minMs);
         if (queue.length && bubbles.length < o.max && now - lastAddedAt >= o.spacingMs) {
           bubbles.push({ ...queue.shift(), since: now });
           lastAddedAt = now;
@@ -202,5 +304,5 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
 
-  return { createStrip, createGreetings, overlaps, CTA };
+  return { createStrip, createGreetings, overlaps, greetingsSummary, CTA, REPLY_TEXT };
 });

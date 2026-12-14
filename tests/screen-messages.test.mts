@@ -13,7 +13,7 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-sm-")), "s
 test("defaults: the AI disclosure is on, every 5 minutes, and does not name the vendor", () => {
   const d = screenMessageDefaults();
   assert.deepEqual(validateScreenMessages(d), []);
-  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap"]);
+  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   const ai = d.items[0];
   assert.equal(ai.texts[0], "Esta música es creada con inteligencia artificial en tiempo real");
   assert.equal(ai.enabled, true);
@@ -104,12 +104,12 @@ test("the store: edits, adds and deletes persist, announce the change and surviv
   store.update({ screenMessages: { items: [...edited, custom()] } });
   assert.equal(changes, 1);
   let again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "c1"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1"]);
   assert.equal(again[0].texts[0], "Música hecha con IA, al instante");
   assert.equal(again[0].enabled, false);
   store.update({ screenMessages: { items: edited } }); // deleting the custom one
   again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   // Reset to the defaults.
   store.update({ screenMessages: screenMessageDefaults() });
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -130,7 +130,7 @@ test("the store refuses a bad list and keeps the old one", () => {
 test("the scene accepts the controller's list and drops a malformed one whole", async () => {
   const { default: messages } = await import("../scene/messages.js");
   const items = screenMessageDefaults().items;
-  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap"]);
+  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
@@ -164,10 +164,9 @@ test("C1: a settings file with a text saved under the old 110-character limit st
   const store = new SettingsStore({ file });
   const got = store.get();
   assert.equal(got.rounds.repliesPerDay, 7, "the rest of the file is kept");
-  const texts = got.screenMessages.items.map((m) => m.texts[0]);
-  assert.equal(texts[0], shortenScreenText(`${old} ok`.slice(0, 110)));
-  assert.equal(texts[3], shortenScreenText(old));
-  assert.ok(texts.every((t) => t.length <= SCREEN_LIMITS.textMax));
+  assert.equal(got.screenMessages.items[0].texts[0], shortenScreenText(`${old} ok`.slice(0, 110)));
+  assert.equal(got.screenMessages.items.find((m) => m.id === "c1")?.texts[0], shortenScreenText(old));
+  assert.ok(got.screenMessages.items.flatMap((m) => m.texts).every((t) => t.length <= SCREEN_LIMITS.textMax));
   // Written back, so the next start finds nothing to shorten.
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages, got.screenMessages);
   assert.deepEqual(new SettingsStore({ file }).loadAudit(), []);
@@ -189,7 +188,7 @@ const WEATHER = { id: "weather", kind: "weather", enabled: true, texts: [], ever
 test("C5 (#437): the strip has no weather message, and a list that still sends one is refused", () => {
   assert.ok(!screenMessageDefaults().items.some((m) => m.id === "weather" || (m.kind as string) === "weather"));
   const errors = validateScreenMessages(withItem(WEATHER as any));
-  assert.ok(errors.some((e) => /kind: ai, tips, nap or custom/.test(e)), errors.join("; "));
+  assert.ok(errors.some((e) => /kind: ai, tips, nap, .* or custom/.test(e)), errors.join("; "));
   const store = new SettingsStore({});
   assert.throws(() => store.update({ screenMessages: withItem(WEATHER as any) }), /kind/);
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -201,8 +200,8 @@ test("C5 (#437): withoutRetired drops only the weather kind's items, and leaves 
   const items = [...screenMessageDefaults().items, WEATHER, custom({ id: "weather-2" })];
   const out = withoutRetired({ items });
   assert.deepEqual(out.dropped, ["weather"]);
-  assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "weather-2"]);
-  assert.equal(items.length, 5, "the input is not changed");
+  assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), [...screenMessageDefaults().items.map((m) => m.id), "weather-2"]);
+  assert.equal(items.length, screenMessageDefaults().items.length + 2, "the input is not changed");
   const kept = withItem(custom({ id: "weather" }));
   assert.deepEqual(withoutRetired(kept), { value: kept, dropped: [] }, "a custom item named weather stays");
   for (const odd of [undefined, null, {}, { items: "no" }]) assert.deepEqual(withoutRetired(odd), { value: odd, dropped: [] });
@@ -212,8 +211,161 @@ test("withBuiltIns: a list missing a built-in item gets it from the defaults, af
   const d = screenMessageDefaults().items;
   const older = { items: [d[0], d[1], custom()] };
   const out = withBuiltIns(older);
-  assert.deepEqual(out.added, ["nap"]);
-  assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "c1", "nap"]);
+  const rest = ["nap", "playing", "vote", "howto", "greetings", "visits", "reply"];
+  assert.deepEqual(out.added, rest);
+  assert.deepEqual(out.value.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "c1", ...rest]);
   assert.deepEqual(withBuiltIns({ items: d }), { value: { items: d }, added: [] });
   assert.deepEqual(withBuiltIns(undefined), { value: undefined, added: [] });
+});
+
+test("withBuiltIns: a list full before #443's six activity kinds still loads with them added", () => {
+  const d = screenMessageDefaults().items;
+  // The old limit was 30 items with three built-in ones: 27 custom messages fit.
+  const older = { items: [...d.slice(0, 3), ...Array.from({ length: 27 }, (_, i) => custom({ id: `c${i}` }))] };
+  const out = withBuiltIns(older);
+  assert.equal(out.added.length, 6);
+  assert.deepEqual(validateScreenMessages(out.value), []);
+  assert.ok(SCREEN_LIMITS.itemsMax >= d.length + 27, "the room for custom messages did not shrink");
+});
+
+// ---- #443 C7: an activity kind switched off in Mensajes en pantalla stops showing live, and the change is audited --
+
+const ACTIVITY = ["playing", "vote", "howto", "greetings", "visits", "reply"];
+const offOnly = (kind: string) => screenMessageDefaults().items.map((m) => (m.kind === kind ? { ...m, enabled: false } : m));
+
+test("C7: every activity kind is a built-in item that can be switched off and timed, and only howto keeps texts", () => {
+  const d = screenMessageDefaults().items;
+  for (const kind of ACTIVITY) {
+    const item = d.find((m) => m.kind === kind)!;
+    assert.ok(item, kind);
+    assert.equal(item.enabled, true, `${kind} is on by default`);
+    assert.deepEqual(validateScreenMessages({ items: offOnly(kind) }), [], `${kind} off is valid`);
+    assert.ok(validateScreenMessages({ items: d.filter((m) => m.kind !== kind) }).some((e) => /cannot be removed/.test(e)), `${kind} cannot be removed`);
+    if (kind === "howto") assert.ok(item.texts.length > 1);
+    else assert.ok(validateScreenMessages({ items: d.map((m) => (m.kind === kind ? { ...m, texts: ["un texto"] } : m)) }).some((e) => /texts: no text/.test(e)), `${kind} takes no text`);
+  }
+  // A greeting bubble stays at least 8 seconds at any setting (C3).
+  assert.ok(validateScreenMessages({ items: d.map((m) => (m.kind === "greetings" ? { ...m, showSec: 7 } : m)) }).some((e) => /showSec/.test(e)));
+  // The how-to texts pass the screen line's checks like any custom text.
+  assert.ok(validateScreenMessages({ items: d.map((m) => (m.kind === "howto" ? { ...m, texts: ["Seguinos en www.ejemplo.com"] } : m)) }).length);
+});
+
+test("C7: a kind switched off stops showing on the strip at once, and never comes back while it is off", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const ticker = require("../scene/ticker.js");
+  const T0 = 1_000_000;
+  const vote = { closesAt: T0 + 3_600_000, endsAt: T0 + 3_700_000, fields: [{ field: "music.genre", values: [{ value: "cumbia", label: "cumbia", votes: 4 }] }] };
+  for (const kind of ["playing", "vote", "howto", "visits", "reply"]) {
+    const strip = ticker.createStrip({ start: T0 });
+    strip.setMessages(screenMessageDefaults().items, T0);
+    strip.playing("Suena: cumbia tranqui");
+    strip.vote((now: number) => `Votación: cumbia 4 · cierra en ${Math.round((vote.closesAt - now) / 1000)}`, T0);
+    const which = (c: any) => (c ? (c.kind === "tip" ? c.id : c.kind === "visit" ? "visits" : c.kind) : null);
+    // On: it shows within a few minutes.
+    let t = T0;
+    let seen = false;
+    for (; t < T0 + 300_000 && !seen; t += 1000) {
+      if (kind === "visits" && t === T0 + 60_000) strip.visit("Estelita saluda al chat", t);
+      if (kind === "reply" && t === T0 + 60_000) strip.reply(t);
+      seen = which(strip.current(t)) === kind;
+    }
+    assert.ok(seen, `${kind} shows while on`);
+    // Switched off while on screen: it goes now, and nothing of it shows for ten minutes.
+    strip.setMessages(offOnly(kind), t);
+    assert.notEqual(which(strip.current(t)), kind, `${kind} leaves at once`);
+    for (let s = t; s < t + 600_000; s += 1000) {
+      if (s % 60_000 === 0) (kind === "visits" ? strip.visit("Estelita saluda al chat", s) : kind === "reply" ? strip.reply(s) : null);
+      assert.notEqual(which(strip.current(s)), kind, `${kind} at ${s - t} ms`);
+    }
+  }
+});
+
+test("C7: greetings switched off take the bubbles off at once and show no new one; on again, they come back", async () => {
+  const { createRequire } = await import("node:module");
+  const require = createRequire(import.meta.url);
+  const ticker = require("../scene/ticker.js");
+  const T0 = 1_000_000;
+  const g = ticker.createGreetings({ start: T0 });
+  g.configure(screenMessageDefaults().items.find((m) => m.kind === "greetings"));
+  g.feed([{ author: "@ana", text: "hola Estelita" }], T0);
+  assert.equal(g.visible(T0).bubbles.length, 1);
+  g.configure(offOnly("greetings").find((m) => m.kind === "greetings"));
+  assert.equal(g.visible(T0 + 100).bubbles.length, 0);
+  g.feed([{ author: "@leo", text: "buenas" }], T0 + 200);
+  assert.equal(g.visible(T0 + 3000).bubbles.length, 0);
+  g.configure(screenMessageDefaults().items.find((m) => m.kind === "greetings"));
+  g.feed([{ author: "@leo", text: "buenas de nuevo" }], T0 + 4000);
+  assert.equal(g.visible(T0 + 4000).bubbles.length, 1);
+});
+
+test("C7: through Administración's settings route, switching a kind off is audited with who did it and reaches the scene live", async () => {
+  const crypto = await import("node:crypto");
+  const http = await import("node:http");
+  const { WebSocket } = await import("ws");
+  const { createAccessVerifier } = await import("../controller/access.ts");
+  const { createAdminGuard } = await import("../controller/admin-guard.ts");
+  const { SimulatedChat } = await import("../controller/chat.ts");
+  const { startControlServer } = await import("../controller/control-server.ts");
+  const { startController } = await import("../controller/controller.ts");
+  const { Storage } = await import("../controller/storage.ts");
+  const { UsageLog } = await import("../controller/usage.ts");
+  const { freePorts } = await import("./helpers/free-ports.mjs");
+  const TEAM = "diluxone.cloudflareaccess.com";
+  const AUD = "a1b2c3d4e5f6";
+  const NOW = Date.parse("2026-12-14T21:00:00-03:00");
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...(publicKey.export({ format: "jwk" }) as object), kid: "sm-key", alg: "RS256", use: "sig" };
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const h = b64({ alg: "RS256", kid: "sm-key", typ: "JWT" });
+  const p = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "dilo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
+  const jwt = `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
+
+  const [wsPort] = await freePorts(1);
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort, weather: false, log: () => {}, mode: "production", storage });
+  const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch: async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }), now: () => NOW });
+  const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: "https://fm.example.com", rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => NOW });
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), storage, guard });
+  await new Promise((r) => control.server.once("listening", r));
+  const port = (control.server.address() as { port: number }).port;
+  const headers = { "cf-access-jwt-assertion": jwt, "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc", "content-type": "application/json", origin: "https://fm.example.com" };
+  const post = (body: unknown) =>
+    new Promise<{ status: number; body: string }>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port, path: "/api/settings", method: "POST", headers }, (res) => {
+        let text = "";
+        res.on("data", (d) => (text += d));
+        res.on("end", () => resolve({ status: res.statusCode || 0, body: text }));
+      });
+      req.end(JSON.stringify(body));
+    });
+  const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+  try {
+    const got: any[] = [];
+    ws.on("message", (data) => got.push(JSON.parse(String(data))));
+    await new Promise((r) => ws.once("open", r));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(got.some((m) => m.type === "messages" && m.items.find((i: ScreenMessage) => i.kind === "howto")?.enabled), "the scene starts with how-to on");
+    got.length = 0;
+    const saved = await post({ screenMessages: { items: offOnly("howto") } });
+    assert.equal(saved.status, 200, saved.body);
+    await new Promise((r) => setTimeout(r, 80));
+    // Live: the scene gets the new list without a restart.
+    const sent = got.filter((m) => m.type === "messages");
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].items.find((i: ScreenMessage) => i.kind === "howto").enabled, false);
+    assert.equal(controller.store.get().screenMessages.items.find((i) => i.kind === "howto")?.enabled, false);
+    // Audited, with who made it and what changed.
+    const audit = storage.auditPage({ action: "settings.update" }, NOW).items;
+    assert.equal(audit.length, 1);
+    assert.equal(audit[0].actor, "dilo@example.com");
+    assert.equal(audit[0].target, "screenMessages");
+    assert.equal(audit[0].details.changed.screenMessages.items.find((i: ScreenMessage) => i.kind === "howto").enabled, false);
+  } finally {
+    ws.close();
+    control.close();
+    controller.close();
+  }
 });

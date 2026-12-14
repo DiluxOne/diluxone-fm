@@ -1,12 +1,17 @@
 // On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
 // time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435), and, while
 // there is a reading, the weather in one small fixed line right under the pill with its Open-Meteo attribution (#437);
-// the pill and that line fade out together while either would cover the moon or the sun (#430). The rest shows only at
-// moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat or the brain goes in
-// with textContent, never innerHTML.
+// the pill and that line fade out together while either would cover the moon or the sun (#430). The bottom carries the
+// radio's activity (#443): the strip at the bottom left (what plays, the vote, how to take part, the rotating messages
+// and the moments) and the greeting bubbles at the bottom right, each fading while it would cover Estelita
+// (scene/ticker.js). Everything that comes from the chat or the brain goes in with textContent, never innerHTML.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
+  // The strip's class: its kind, or for the activity items their own (#443); never a class another element's rule
+  // positions (the vote panel is `.vote`), which would move the strip.
+  const STRIP_CLASS = { playing: "playing", vote: "vote-line", howto: "howto" };
+  const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote-line", "howto"];
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -21,6 +26,7 @@
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
     const greetings = FM.ticker.createGreetings({ start });
+    greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let blockEndsAt = null; // when the block's music changes (controller/block.ts)
@@ -55,12 +61,14 @@
       const current = strip.current(now);
       if (current) {
         setText(el.stripText, current.text);
-        const left = blockEndsAt ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
+        // The vote line carries its own countdown.
+        const left = blockEndsAt && current.id !== "vote" ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
         setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
-        if (current.kind !== shownKind) {
-          el.strip.classList.remove("round", "track", "tip", "nap");
-          el.strip.classList.add(current.kind);
-          shownKind = current.kind;
+        const kind = STRIP_CLASS[current.id] || current.kind;
+        if (kind !== shownKind) {
+          el.strip.classList.remove(...STRIP_KINDS);
+          el.strip.classList.add(kind);
+          shownKind = kind;
         }
       }
       el.strip.classList.toggle("on", Boolean(current));
@@ -85,6 +93,11 @@
       for (const g of visible) {
         keep.add(g.key);
         bubble(g.key, (node) => {
+          if (g.summary) {
+            node.classList.add("summary");
+            node.textContent = g.text; // a count from a fixed template, no name
+            return;
+          }
           const who = doc.createElement("span");
           who.className = "who";
           who.textContent = g.author;
@@ -118,7 +131,8 @@
         }, TRACK_DELAY_MS);
       },
       playing(next) {
-        music = next;
+        music = { genre: next.genre, style: next.style, vibe: next.vibe };
+        strip.playing(FM.stripMessages.playingText(music));
       },
       round(screen) {
         strip.round(screen, Date.now());
@@ -127,6 +141,10 @@
       // Estelita greeting the whole audience: on the strip right away, for a few seconds.
       visit(text) {
         strip.visit(text, Date.now());
+      },
+      // The bot replied in the chat after a pass (#443): the fixed line, never the reply's text.
+      reply() {
+        strip.reply(Date.now());
       },
       screen(text) {
         if (text) strip.round(text, Date.now());
@@ -141,6 +159,9 @@
       },
       vote(m) {
         if (vote) vote.render(m);
+        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
+        const any = m.fields.some((f) => f.values.length);
+        strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.
       weather(w) {
@@ -154,6 +175,7 @@
       // The rotating messages of the control center (Mensajes en pantalla).
       messages(items) {
         strip.setMessages(items, Date.now());
+        greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {
         setText(el.clock, FM.clock.hhmm12());

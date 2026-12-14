@@ -89,6 +89,7 @@ export type SceneMessage =
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" }
+  | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
   | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
 
@@ -140,7 +141,7 @@ const OPEN_POLICY: RoundPolicy = { brainOn: true, onScreen: { greetings: true, k
 export type RoundDeps = {
   brain: Brain;
   broadcast: (message: SceneMessage) => void;
-  reply: (text: string) => unknown;
+  reply: (text: string) => unknown; // true when the reply really went out (controller/reply.ts)
   now?: () => number;
   maxPerHour?: number;
   blocked?: ReadonlySet<string>;
@@ -185,6 +186,9 @@ export type WeatherMessage = {
 export type SecurityEvent = { at: number; reason: DropReason; author: string; excerpt: string };
 export const SECURITY_EXCERPT_MAX = 200;
 
+type Early = { greetings: ChatMessage[]; dropped: Dropped[]; shown: number; struck: string[]; greeted: Set<string> };
+const emptyEarly = (): Early => ({ greetings: [], dropped: [], shown: 0, struck: [], greeted: new Set() });
+
 export class RoundRunner extends EventEmitter {
   scene: Scene = { waves: 0.5, estelita: "watching_sea", time_of_day: "auto" };
   music: Music = { genre: "bossa", vibe: "chill", bpm: genres.get("bossa").vibes.chill.bpm };
@@ -199,6 +203,10 @@ export class RoundRunner extends EventEmitter {
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: { author: string; text: string }[] = [];
+  // The greetings taken between passes (takeGreetings), reported with the next one; `greeted` holds the viewers
+  // (voterKey) already taken since the last pass, so one viewer shows one greeting a pass, as filterMessages gives a
+  // batch.
+  #early: Early = emptyEarly();
   #visits = new VisitPlanner();
   #strikes = new Map<string, { day: string; count: number }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
@@ -415,7 +423,7 @@ export class RoundRunner extends EventEmitter {
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
-    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
     if (result.ok && !rejected) this.#health.success();
     else this.#health.failure(!result.ok && result.usageLimit);
     this.refreshStatus();
@@ -450,29 +458,81 @@ export class RoundRunner extends EventEmitter {
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = filterMessages(greeting, blocked, policy.blockedWords, channels);
-    // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
+    const greet = this.#checkGreetings(greeting, policy, this.#early.greeted);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
+    const accepted = requests.accepted;
+    // A greeting that also asks and was a repeat on screen still counts as a request: it is not a drop.
+    const asked = new Set(accepted.map(voterKey));
+    const greetDropped = greet.dropped.filter((d) => !(d.reason === "repeat" && asksSomething(d.message.text) && asked.has(voterKey(d.message))));
+    const dropped = [...greetDropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    const struck = this.#punish(dropped, now);
+    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (greetingsShown) this.#showOnScreen(greet.accepted);
+    // The greetings already taken since the last pass (takeGreetings) are reported with this one.
+    const early = this.#early;
+    this.#early = emptyEarly();
+    const allStruck = [...early.struck, ...struck];
+    const base = {
+      accepted,
+      dropped: [...early.dropped, ...dropped],
+      greetings: [...early.greetings, ...greet.accepted],
+      greetingsShown: early.shown + greetingsShown,
+      ...(allStruck.length && { struck: allStruck }),
+      ...(overflow && { overflow }),
+    };
+    return { base, accepted, requests };
+  }
+
+  // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
+  // stays off), and one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)",
+  // "Moderador") never goes on screen: it would read as the radio speaking.
+  // A viewer already in `greeted` (taken since the last pass) is a `repeat`; the ones accepted join it.
+  #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy, greeted: Set<string>): { accepted: ChatMessage[]; dropped: Dropped[] } {
+    const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
+    const greet = filterMessages(greeting, blocked, policy.blockedWords, new Set(policy.blockedChannels));
     const offScreen: Dropped[] = [];
-    // And one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)", "Moderador") never goes on screen: it would
-    // read as the radio speaking.
-    greet.accepted = greet.accepted.filter((message) => {
+    const accepted = greet.accepted.filter((message) => {
+      if (greeted.has(voterKey(message))) {
+        offScreen.push({ message, reason: "repeat" });
+        return false;
+      }
       const named = impersonatesBot(message.author);
       const problem = named ? null : screenTextProblem(message.text);
       if (named || problem) offScreen.push({ message, reason: named || problem!.startsWith("names ") ? "screen" : "link" });
       return !named && !problem;
     });
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
-    const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...offScreen, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    for (const message of accepted) greeted.add(voterKey(message));
+    return { accepted, dropped: [...greet.dropped, ...offScreen] };
+  }
+
+  // Strikes and security events for what was dropped; the authors blocked by it.
+  #punish(dropped: Dropped[], now: number): string[] {
     const struck = this.#strike(dropped, now);
     for (const d of dropped) {
       if (!SECURITY_REASONS.has(d.reason)) continue;
       this.#deps.recordSecurityEvent?.({ at: now, reason: d.reason, author: d.message.author, excerpt: d.message.text.slice(0, SECURITY_EXCERPT_MAX) });
     }
-    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
-    if (greetingsShown) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }), ...(overflow && { overflow }) };
-    return { base, accepted, requests };
+    return struck;
+  }
+
+  // #443: the greetings read since the last look go to the scene now, not at the next pass, through the same checks,
+  // strikes and security events as a pass. Only a greeting that asks for nothing: one that also asks waits for the
+  // pass, which counts it. What it took is reported with the next pass. Returns how many went on screen.
+  takeGreetings(): number {
+    const pure = this.#queue.filter((m) => isGreeting(m.text) && !asksSomething(m.text));
+    if (!pure.length) return 0;
+    const taken = new Set(pure);
+    this.#queue = this.#queue.filter((m) => !taken.has(m));
+    const policy = this.#policy();
+    const greet = this.#checkGreetings(pure, policy, this.#early.greeted);
+    const struck = this.#punish(greet.dropped, this.#now());
+    const shown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (shown) this.#showOnScreen(greet.accepted);
+    this.#early.greetings.push(...greet.accepted);
+    this.#early.dropped.push(...greet.dropped);
+    this.#early.shown += shown;
+    this.#early.struck.push(...struck);
+    return shown;
   }
 
   // Claude wrote an insult, a threat, harm or sexual content (a jailbreak got through): one `manipulation` event per
@@ -613,7 +673,7 @@ export class RoundRunner extends EventEmitter {
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
     this.playInteraction();
-    if (decision.chat_reply) await this.#deps.reply(decision.chat_reply);
+    if (decision.chat_reply) await this.#replyInChat(decision.chat_reply);
     if (result?.ok && !rejected) this.#health.success();
     else if (result) this.#health.failure(!result.ok && result.usageLimit);
     this.refreshStatus();
@@ -746,6 +806,12 @@ export class RoundRunner extends EventEmitter {
       }
     }
     return blocked;
+  }
+
+  // The bot's reply goes to the chat; when it really went out (the limiter let it through and the post was made), the
+  // scene says so in a fixed line (#443). The message has no fields: the reply's text never goes to the scene.
+  async #replyInChat(text: string): Promise<void> {
+    if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
   }
 
   // Greetings and the brain's picks share the scene's small on-screen queue.
