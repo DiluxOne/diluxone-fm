@@ -121,3 +121,41 @@ test("C4: in Chromium the right arrow moves focus and selection to the next tab;
   await expect(page.locator("#tab-beach")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#how")).toBeHidden();
 });
+
+// #445: the blog's look. The computed fonts and accents, and every font and stylesheet the page asks for comes from
+// the site's own origin.
+const VIOLETS: Record<string, string> = { light: "rgb(124, 58, 237)", dark: "rgb(167, 139, 250)" };
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`C1: in ${scheme}, headings are Space Grotesk, text is Inter, both loaded, and the accent is the blog's violet`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await load(page, 1280, false);
+    await page.evaluate(() => document.fonts.ready);
+    const got = await page.evaluate(() => ({
+      body: getComputedStyle(document.body).fontFamily,
+      h1: getComputedStyle(document.querySelector("h1")!).fontFamily,
+      h2: getComputedStyle(document.querySelector("#how h2")!).fontFamily,
+      selected: getComputedStyle(document.querySelector('[role="tab"][aria-selected="true"]')!).backgroundColor,
+      accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toUpperCase(),
+      loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
+    }));
+    expect(got.body).toMatch(/^"?Inter"?,/);
+    expect(got.h1).toMatch(/^"?Space Grotesk"?,/);
+    expect(got.h2).toMatch(/^"?Space Grotesk"?,/);
+    expect(got.selected).toBe(VIOLETS[scheme]);
+    expect(got.accent).toBe(scheme === "light" ? "#7C3AED" : "#A78BFA");
+    for (const face of ["Inter 400", "Space Grotesk 700"]) expect(got.loaded).toContain(face);
+  });
+}
+
+test("C2: every font and stylesheet request comes from the site's own origin", async ({ page }) => {
+  const requests: { type: string; url: string }[] = [];
+  page.on("request", (r) => requests.push({ type: r.resourceType(), url: r.url() }));
+  await load(page, 1280, false);
+  await page.evaluate(() => document.fonts.ready);
+  const origin = new URL(base).origin;
+  const assets = requests.filter((r) => r.type === "font" || r.type === "stylesheet");
+  expect(assets.filter((r) => r.type === "font").length, "the fonts load").toBeGreaterThanOrEqual(2);
+  expect(assets.filter((r) => r.type === "stylesheet").length).toBe(1);
+  for (const r of assets) expect(new URL(r.url).origin, r.url).toBe(origin);
+});
