@@ -189,8 +189,12 @@ test("C1: under load the heaviest genre at the lightest Audio quality costs well
 test("C3: a music graph twice as costly fails the loaded check", LONG, async (t) => {
   assert.equal(typeof load.doubledRender, "function", "tests/helpers/render-load.js has a doubled-cost stand-in");
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
+  // Against the calibration made of the graph's own kinds of node (#475), not #453's oscillator voices, whose share
+  // of the graph moved 2.4 times from one CPU family to another.
+  assert.equal(typeof load.NODE_INVENTORY, "object", "the calibration is built from the graph's frozen node inventory");
+  assert.equal(load.RELATIVE_BOUND, 0.7, "a doubled graph takes at least 70% of the calibration's CPU time");
   const { top, result } = await loaded();
   const doubled = result.candidates.doubled;
-  t.diagnostic(`${label(top.preset)} at twice the cost under load: relative ${pct(doubled.relative)}`);
+  t.diagnostic(`${label(top.preset)} at twice the cost under load: ${pct(doubled.ratio)} of real time, relative ${pct(doubled.relative)}`);
   assert.ok(doubled.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(doubled.relative)} of the calibration`);
 });

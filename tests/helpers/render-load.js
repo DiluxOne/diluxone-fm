@@ -56,8 +56,14 @@ const AUTOMATION_INVENTORY = Object.freeze({
   exponentialRampToValueAtTime: 23,
 });
 // How many of that graph the calibration builds: sized so the heaviest real graph costs about half of it on the same
-// machine.
-const CALIBRATION_SCALE = 4.5;
+// machine, where the 70% bound sits as far from it as from a graph twice as costly (0.7 / r = 2r / 0.7, r near 0.5).
+// On a 2-core AMD EPYC 7763 under load, four runs measured the real graph at 49% to 55% and the doubled one at 95% to
+// 108%.
+const CALIBRATION_SCALE = 2.4;
+// The calibration's wiring, as the radio's graph is wired: each constant source into this many gains (Tone's signals,
+// about three each), and the gains left over in chains of this many into the channel strips.
+const SIGNAL_FANOUT = 3;
+const CHAIN = 4;
 // The calibration's short renders that time nothing under load: the one that shows it does not use the radio's graph
 // and the one that counts what it builds (tests/music-render-load.test.cjs).
 const CHECK_SECONDS = 1;
@@ -112,9 +118,11 @@ async function heaviest(render = realRender) {
 // OfflineAudioContext (no Tone, no scene/music.js), so a costlier radio graph never makes it costlier. `sheet` is
 // ignored; it renders `seconds` at the quality's sample rate, timed on the same CPU clock as the real render. It is
 // NODE_INVENTORY times `scale`, wired the way the radio's graph is: a master chain (compressors, shapers, a splitter
-// and a merger, analysers) with a delay and a room as sends, panned channel strips, chains of gains that the constant
-// sources drive as Tone's signals drive params, and the notes (oscillators and buffer sources, some through a
-// filter, each through an envelope gain) spread over the render, with AUTOMATION_INVENTORY's calls on their envelopes.
+// and a merger, analysers) with a delay and a room as sends, panned channel strips, Tone's signals (a constant source
+// into gains that drive the oscillators' and filters' params at audio rate), chains of gains, and the notes
+// (oscillators and buffer sources, some through a filter, each through an envelope gain) spread over the render,
+// with AUTOMATION_INVENTORY's calls on their envelopes. Wired as a fixed graph of #453's kind was (nothing driving the
+// params), the calibration cost half as much per node as the radio's graph.
 async function calibrationRender(_sheet, { seconds = LOADED_SECONDS, quality = LIGHTEST(), scale = CALIBRATION_SCALE } = {}) {
   const rate = FM.renderCost.sampleRate(quality);
   const context = new OfflineAudioContext(2, Math.round(seconds * rate), rate);
@@ -199,10 +207,33 @@ async function calibrationRender(_sheet, { seconds = LOADED_SECONDS, quality = L
     return filter;
   });
   const envelopes = sources.map(() => gain());
+  // The signals, as Tone builds its Signal and Param: a constant source into a few gains, each gain into a param it
+  // drives (the oscillators' frequency and detune, the filters' frequency, detune, Q and gain, the next signal's
+  // offset), and into the destination as Tone's are. Every oscillator and filter param is driven at audio rate, as on
+  // air.
+  const driven = [
+    ...sources.filter((source) => source instanceof OscillatorNode).flatMap((osc) => [osc.frequency, osc.frequency, osc.detune, osc.detune]),
+    ...filters.flatMap((filter) => [filter.frequency, filter.detune, filter.Q, filter.gain, filter.frequency, filter.detune, filter.Q, filter.gain]),
+  ];
+  const signals = times(count("ConstantSource"), () => context.createConstantSource());
+  let drivenAt = 0;
+  signals.forEach((signal, i) => {
+    signal.offset.value = 1;
+    for (let k = 0; k < SIGNAL_FANOUT && gainAt < gains.length; k++) {
+      const scaled = gain();
+      scaled.gain.value = 0.5;
+      signal.connect(scaled);
+      if (k < SIGNAL_FANOUT - 1) {
+        scaled.connect(driven[drivenAt++ % driven.length]);
+        scaled.connect(context.destination);
+      } else if (i + 1 < signals.length) scaled.connect(signals[i + 1].offset);
+      else scaled.connect(envelopes[0].gain);
+    }
+    signal.start(0);
+  });
   // The chains: the gains left, in series of a few, each into a strip.
   const chained = gains.slice(gainAt);
   const heads = [];
-  const CHAIN = 4;
   for (let i = 0; i < chained.length; i += CHAIN) {
     const chain = chained.slice(i, i + CHAIN);
     for (let j = 1; j < chain.length; j++) chain[j - 1].connect(chain[j]);
@@ -217,17 +248,6 @@ async function calibrationRender(_sheet, { seconds = LOADED_SECONDS, quality = L
     node.connect(envelopes[i]).connect(heads.length ? heads[i % heads.length] : strips[i % strips.length]);
     source.start(start);
     source.stop(start + 0.4);
-  });
-  // The signals: constant sources into the chained gains' params, as Tone's signals drive theirs.
-  const driven = chained.length ? chained : gains;
-  times(count("ConstantSource"), (i) => {
-    const signal = context.createConstantSource();
-    const param = driven[i % driven.length].gain;
-    param.value = 0;
-    signal.offset.value = 1;
-    signal.connect(param);
-    signal.start(0);
-    return signal;
   });
   // The automation, spread over the envelopes in time order within each note.
   const calls = Object.entries(AUTOMATION_INVENTORY).flatMap(([method, n]) => times(Math.round(n * scale), () => method));
