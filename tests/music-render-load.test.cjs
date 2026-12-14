@@ -83,6 +83,10 @@ test("C4: the serial render files render at most 480 s of audio in all", () => {
   assert.equal(typeof load.plannedSeconds, "function", "tests/helpers/render-load.js says what the render files render");
   const { PRESETS } = require("./helpers/web-audio.js");
   const planned = load.plannedSeconds(PRESETS.length);
+  // The calibration's short checks (#475: the one that counts what it builds, and the one that shows it does not use
+  // the radio's graph) are counted too, and the calibration renders no longer than the real graph.
+  assert.equal(typeof load.CHECK_SECONDS, "number", "tests/helpers/render-load.js says how long the calibration's short checks render");
+  assert.equal(planned.load, PRESETS.length * load.SEARCH_SECONDS + 2 * load.CHECK_SECONDS + load.TRIES * load.LOADED_SECONDS * 4, "the loaded file's renders are all counted");
   assert.ok(planned.total <= PLANNED_BUDGET_SECONDS, `the render files render ${planned.total} s of audio (load ${planned.load} s, cost ${planned.cost} s)`);
 });
 
