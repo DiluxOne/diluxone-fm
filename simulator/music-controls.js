@@ -246,7 +246,7 @@
     renderSheet([...compositions].reverse().find((x) => x.started) || compositions.at(-1));
     if (c.composing) onComposing(c.composing);
     setInterval(renderPlaying, 5000);
-    const events = new EventSource("/api/events");
+    const events = window.FMLiveEvents.source();
     events.addEventListener("state", (e) => renderSettings(JSON.parse(e.data).music));
     events.addEventListener("composing", (e) => onComposing(JSON.parse(e.data)));
     events.addEventListener("composition", (e) => onComposition(JSON.parse(e.data)));

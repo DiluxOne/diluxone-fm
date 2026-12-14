@@ -74,5 +74,23 @@ for (const mode of ["development", "production"] as Mode[]) {
       await expect(first).toHaveText("■ Detener", { timeout: 10_000 });
       await expect(first).toHaveText("▶ Escuchar", { timeout: 35_000 });
     });
+
+    test("C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays", async ({ page }) => {
+      const others: Page[] = [];
+      try {
+        for (let i = 0; i < 7; i++) {
+          const other = await page.context().newPage();
+          await other.goto(`${stack.controlUrl}/#/inicio`);
+          others.push(other);
+        }
+        for (const other of others) await expect.poll(() => other.evaluate(() => (window as any).FMLiveEvents.status().events)).toBeGreaterThan(0);
+        await openRoom(page, stack.controlUrl);
+        await playsAndStops(page, `[data-demo="cumbia/clasica"]`);
+        const roles = await Promise.all([page, ...others].map((p) => p.evaluate(() => (window as any).FMLiveEvents.status().role)));
+        expect(roles.filter((r) => r === "leader")).toHaveLength(1);
+      } finally {
+        for (const other of others) await other.close();
+      }
+    });
   });
 }

@@ -1,0 +1,160 @@
+// The control center's one live event stream (simulator/live-events.js, #457): every page of the control center open
+// in the browser shares one EventSource. One page leads (the Web Locks API), holds the stream and relays every event
+// to the others over a BroadcastChannel; when it closes another takes over. Without locks or BroadcastChannel each
+// page opens its own stream, as before. Several pages are several jsdom windows sharing a fake browser: its locks,
+// its channels and its event streams.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { openSimulator, settle } = require("./helpers/simulator-page");
+
+// What the pages of one browser share: the lock queue, the channels, and every stream any page opened.
+function browser() {
+  const world = { queue: [], channels: new Set(), sources: [] };
+  const grant = () => {
+    const head = world.queue[0];
+    if (head && !head.granted) {
+      head.granted = true;
+      queueMicrotask(() => head.fn({ name: head.name }));
+    }
+  };
+  world.page = ({ shared = true } = {}) => {
+    const p = openSimulator({ clock: false });
+    const id = Symbol("page");
+    class EventSource {
+      constructor(url) {
+        Object.assign(this, { url, page: id, handlers: {}, closed: false });
+        world.sources.push(this);
+      }
+      addEventListener(name, fn) { (this.handlers[name] = this.handlers[name] || []).push(fn); }
+      close() { this.closed = true; }
+      emit(name, data) { for (const fn of this.handlers[name] || []) fn({ data: JSON.stringify(data) }); }
+    }
+    class BroadcastChannel {
+      constructor(name) {
+        Object.assign(this, { name, page: id, onmessage: null });
+        world.channels.add(this);
+      }
+      postMessage(data) {
+        const copy = JSON.parse(JSON.stringify(data));
+        for (const c of world.channels) if (c !== this && c.name === this.name) queueMicrotask(() => c.onmessage && c.onmessage({ data: copy }));
+      }
+      close() { world.channels.delete(this); }
+    }
+    p.window.EventSource = EventSource;
+    if (shared) {
+      p.window.BroadcastChannel = BroadcastChannel;
+      Object.defineProperty(p.window.navigator, "locks", {
+        value: { request: (name, fn) => (world.queue.push({ name, fn, page: id }), grant(), new Promise(() => {})) },
+      });
+    }
+    p.load("live-events.js");
+    const got = [];
+    const listen = (name) => p.window.FMLiveEvents.source().addEventListener(name, (e) => got.push([name, JSON.parse(e.data)]));
+    const close = () => {
+      for (const c of [...world.channels]) if (c.page === id) world.channels.delete(c);
+      for (const s of world.sources) if (s.page === id) s.closed = true;
+      const led = world.queue[0] && world.queue[0].page === id;
+      world.queue = world.queue.filter((e) => e.page !== id);
+      if (led) grant();
+      p.window.close();
+    };
+    return { ...p, id, got, listen, close };
+  };
+  world.open = () => world.sources.filter((s) => !s.closed);
+  return world;
+}
+
+test("C2: 8 control-center pages in one browser hold one live stream, and every event reaches all of them", async () => {
+  const b = browser();
+  const pages = [];
+  for (let i = 0; i < 8; i++) {
+    const p = b.page();
+    p.listen("hello");
+    p.listen("state");
+    pages.push(p);
+    await settle();
+  }
+  assert.equal(b.open().length, 1, "one EventSource for the 8 pages");
+  assert.equal(b.open()[0].url, "/api/events");
+  assert.equal(b.open()[0].page, pages[0].id, "the first page leads");
+  b.open()[0].emit("state", { running: true });
+  await settle();
+  for (const [i, p] of pages.entries()) assert.deepEqual(p.got.at(-1), ["state", { running: true }], `page ${i} got the event`);
+  assert.equal(pages[0].window.FMLiveEvents.status().role, "leader");
+  assert.equal(pages[3].window.FMLiveEvents.status().role, "follower");
+  assert.equal(pages[3].window.FMLiveEvents.status().events, pages[0].window.FMLiveEvents.status().events);
+});
+
+test("C2: a page that opens asks for a fresh hello: the leader reopens its stream and the snapshot reaches the new page", async () => {
+  const b = browser();
+  const first = b.page();
+  first.listen("hello");
+  await settle();
+  const before = b.open()[0];
+  before.emit("hello", { n: 1 });
+  const second = b.page();
+  second.listen("hello");
+  await settle();
+  assert.equal(before.closed, true, "the old stream is closed");
+  assert.equal(b.open().length, 1, "still one stream");
+  b.open()[0].emit("hello", { n: 2 });
+  await settle();
+  assert.deepEqual(second.got, [["hello", { n: 2 }]]);
+  assert.deepEqual(first.got, [["hello", { n: 1 }], ["hello", { n: 2 }]]);
+});
+
+test("C2: when the leading page closes, another takes over and opens the one stream", async () => {
+  const b = browser();
+  const pages = [b.page(), b.page(), b.page()];
+  for (const p of pages) p.listen("state");
+  await settle();
+  pages[0].close();
+  await settle();
+  assert.equal(b.open().length, 1);
+  assert.equal(b.open()[0].page, pages[1].id, "the next page leads");
+  b.open()[0].emit("state", { x: 1 });
+  await settle();
+  assert.deepEqual(pages[1].got.at(-1), ["state", { x: 1 }]);
+  assert.deepEqual(pages[2].got.at(-1), ["state", { x: 1 }]);
+});
+
+test("C2: an event a follower listens to later is announced, and the leader relays it", async () => {
+  const b = browser();
+  const leader = b.page();
+  const follower = b.page();
+  leader.listen("state");
+  await settle();
+  follower.listen("my_own_event");
+  await settle();
+  b.open()[0].emit("my_own_event", { ok: 1 });
+  await settle();
+  assert.deepEqual(follower.got, [["my_own_event", { ok: 1 }]]);
+});
+
+test("C2: without locks or BroadcastChannel each page opens its own stream, one for all its listeners", async () => {
+  const b = browser();
+  const p = b.page({ shared: false });
+  p.listen("state");
+  p.listen("hello");
+  p.window.FMLiveEvents.source().addEventListener("state", () => p.got.push(["second listener"]));
+  assert.equal(b.open().length, 1);
+  b.open()[0].emit("state", { y: 2 });
+  assert.deepEqual(p.got, [["state", { y: 2 }], ["second listener"]]);
+  assert.equal(p.window.FMLiveEvents.status().role, "own");
+  const q = b.page({ shared: false });
+  q.listen("state");
+  assert.equal(b.open().length, 2);
+});
+
+test("C2: the control center's scripts all listen through the shared stream", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const dir = path.join(__dirname, "..", "simulator");
+  for (const file of ["app.js", "music-controls.js", "engine-controls.js"]) {
+    const source = fs.readFileSync(path.join(dir, file), "utf8");
+    assert.doesNotMatch(source, /new EventSource\(/, `${file} opens no stream of its own`);
+    assert.match(source, /FMLiveEvents\.source\(\)/, `${file} uses the shared stream`);
+  }
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  assert.ok(html.indexOf('src="live-events.js"') >= 0 && html.indexOf('src="live-events.js"') < html.indexOf('src="app.js"'), "index.html loads live-events.js before app.js");
+});
