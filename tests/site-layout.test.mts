@@ -111,3 +111,42 @@ test("C5: on a phone Cómo funciona reads in one column; its columns come only f
   assert.equal(declarations(body, "#how h2").get("column-span"), "all");
   assert.equal(declarations(body, "#how p").get("break-inside"), "avoid");
 });
+
+// #445: the blog's look (pablodiloreto.com): headings in Space Grotesk, text in Inter, both self-hosted, and the
+// blog's violets as the accents.
+function fontFaces(css: string): { family: string; weight: string; src: string }[] {
+  return [...css.matchAll(/@font-face\s*\{([^{}]*)\}/g)].map((m) => {
+    const get = (prop: string) => new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`).exec(m[1])?.[1].trim() || "";
+    return { family: get("font-family").replace(/["']/g, ""), weight: get("font-weight"), src: get("src") };
+  });
+}
+
+// The value of a custom property in the rules for `selector` (inside `css`).
+const token = (css: string, selector: string, name: string) => declarations(css, selector).get(name) || "";
+const DARK = "(prefers-color-scheme: dark)";
+
+test("C1: the CSS declares Space Grotesk 400/700 and Inter 400, self-hosted under /fonts/, with swap", () => {
+  const faces = fontFaces(CSS);
+  for (const [family, weight, file] of [["Space Grotesk", "400", "space-grotesk-latin-400-normal.woff2"], ["Space Grotesk", "700", "space-grotesk-latin-700-normal.woff2"], ["Inter", "400", "inter-latin-400-normal.woff2"]]) {
+    const face = faces.find((f) => f.family === family && f.weight === weight);
+    assert.ok(face, `@font-face ${family} ${weight}`);
+    assert.match(face.src, new RegExp(`^url\\("/fonts/${file.replace(/\./g, "\\.")}"\\) format\\("woff2"\\)$`));
+  }
+  assert.equal(faces.length, 3, "only the three faces");
+  assert.match(CSS, /font-display:\s*swap/);
+});
+
+test("C1: headings are Space Grotesk, the body is Inter", () => {
+  const body = declarations(top, "body");
+  assert.match(body.get("font-family") || body.get("font") || "", /^(?:.*\s)?"Inter",/);
+  for (const h of ["h1", "h2", "h3"]) assert.match(declarations(top, h).get("font-family") || "", /^"Space Grotesk",/, h);
+});
+
+test("C1: the accents are the blog's violets, light and dark", () => {
+  assert.equal(token(top, ":root", "--accent").toUpperCase(), "#7C3AED");
+  const dark = media.get(DARK);
+  assert.ok(dark, `a ${DARK} block`);
+  assert.equal(token(dark, ":root", "--accent").toUpperCase(), "#A78BFA");
+  assert.equal(token(dark, ":root", "--accent-strong").toUpperCase(), "#C4B5FD");
+  for (const v of ["--accent", "--accent-strong"]) assert.ok(new RegExp(`var\\(${v}\\)`).test(top), `${v} is used`);
+});
