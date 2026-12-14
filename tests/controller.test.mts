@@ -7,7 +7,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(8);
+const PORTS = await freePorts(10);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -70,6 +70,28 @@ test("dev controls: weather override, block settings and messages to the scene",
     scene.close();
     late.close();
   } finally {
+    controller.close();
+  }
+});
+
+// #465: a clock forced from the dev center reaches a scene that (re)connects, not only the scenes open when it was set.
+test("C1 (#465): a scene that reconnects after setClock gets the forced clock back", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[8], weather: false, log: () => {}, mode: "development" });
+  try {
+    const first = await listen(PORTS[8]);
+    await settle();
+    controller.setClock({ hour: 12, speed: 1 });
+    await settle();
+    assert.deepEqual(first.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
+    first.close();
+    // The page reloads: its new socket gets the clock again.
+    const again = await listen(PORTS[8]);
+    await settle();
+    assert.deepEqual(again.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
+    again.close();
+  } finally {
+    controller.setClock(null);
     controller.close();
   }
 });
