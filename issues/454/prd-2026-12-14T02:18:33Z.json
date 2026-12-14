@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 454,
+  "prd_sha256": "b3e44aaa88678107f18cc1d4926522842c0d2bdbe87be88098ae7d82ea53a1dc",
+  "prd": "### Problem\n\nThe development E2E test \"Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real\" (`e2e/development.spec.ts:138`) fails at random on loaded runners. On 2026-12-14 it failed twice in the merge queue for #439, with \"the sun shines on a clear day\" (expected luminance over 0.9 at the sun's point 560, 96). It also failed in the autopilot's pre-pr for #451, with a sun luminance of 0.12, meaning the sky was still night. Run alone, it passes. The test switches to \"Noche\", then \"D\u00eda\", and waits a fixed 13 s for the 12 s palette fade, then 4 s more after each preset. On a loaded 2-core runner the scene paints fewer frames and the fade is not done when the test samples the pixels.\n\n### Scope\n\n- The test waits for the scene's state instead of fixed times: the scene exposes when the hour's palette fade and the weather's easing are done (for example a `data-palette-settled` or `data-weather-settled` attribute on the stage, only in development), and the test waits on that with a generous timeout before sampling pixels.\n- The assertions and their thresholds stay as they are.\n\n### Out of scope\n\n- The scene's look, the fade durations, and production.\n- Changing `.github/workflows/ci.yml`.\n\n### Acceptance criteria\n\n- C1: Given the development stack with every core busy (a load like `tests/music-render-cost.test.js` puts on), when the \"Hora y clima\" test runs 5 times, then it passes all 5 times.\n- C2: Given the test's source, when it is read, then it has no fixed wait before sampling the sun and the sky, only waits on the scene's settled state.\n- C3: Given production mode, when the stage is read, then it carries no development-only settled attribute.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-14T02:18:33Z",
+  "policy": "DiluxOne/.github@0b5af979774ef9bd30b0a599928bf44f07b8a4c0",
+  "how": "own-bug"
+}
