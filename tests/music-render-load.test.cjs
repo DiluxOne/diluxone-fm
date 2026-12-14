@@ -1,7 +1,8 @@
 // The loaded render test (#453): the heaviest genre at the lightest Audio quality renders well under real time while
-// every core is busy. The `test` script runs this file alone, in its own `node --test` after every other test file
-// has finished (tests/suite-isolation.test.mts): its measure is the wall clock under a load of its own, which the
-// parallel files would inflate and which would slow them down. The `.cjs` keeps it out of the parallel glob.
+// every core is busy. Its measure is the render's own CPU time (`process.cpuUsage`), the load being other processes,
+// so the scheduler does not move it. The `test` script runs this file alone, in its own `node --test` after every
+// other test file has finished (tests/suite-isolation.test.mts), so its load slows no other file. The `.cjs` keeps it
+// out of the parallel glob.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -18,9 +19,25 @@ const pct = (ratio) => `${(ratio * 100).toFixed(1)}%`;
 let top = null;
 const heaviest = async () => (top ??= await load.heaviest());
 
+// The load is other processes: while it is up, this process's CPU clock (the one the render is timed on) barely
+// moves, so the busy loops are never read as the render's cost.
+test("C1: the busy loops run in other processes, outside the CPU time the render is measured on", async () => {
+  assert.equal(typeof load.burn, "function", "tests/helpers/render-load.js loads the machine");
+  const stop = load.burn(2);
+  const from = process.cpuUsage();
+  try {
+    await new Promise((r) => setTimeout(r, 1000));
+  } finally {
+    await stop();
+  }
+  const { user, system } = process.cpuUsage(from);
+  const ms = (user + system) / 1000;
+  assert.ok(ms < 300, `this process spent ${ms.toFixed(0)} ms of CPU in 1 s while the machine was loaded`);
+});
+
 test("C1: at the lightest Audio quality the heaviest genre still renders well under real time while every core is busy", LONG, async (t) => {
   assert.equal(typeof load.loaded, "function", "tests/helpers/render-load.js measures a render under load");
-  assert.equal(load.LOADED_BUDGET, 0.45, "the loaded bound is 45% of real time");
+  assert.equal(load.LOADED_BUDGET, 0.3, "the loaded bound is 30% of real time");
   const top = await heaviest();
   const result = await load.loaded(top.sheet, { bpm: top.bpm });
   t.diagnostic(`${label(top.preset)} under load: ${pct(result.ratio)} of real time`);

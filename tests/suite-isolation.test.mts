@@ -1,5 +1,5 @@
-// #453: the loaded render test burns one busy thread per core and times a render on the wall clock. Beside the
-// parallel unit run it slowed every other file and read their load as its own (71% against a 70% bound on docs-only
+// #453: the loaded render test burns one busy process per core (it used to time the render on the wall clock). Beside
+// the parallel unit run it slowed every other file and read their load as its own (71% against a 70% bound on docs-only
 // pull requests, a `test` job cancelled at its 30-minute limit). It runs alone, in a second `node --test` after the
 // parallel one, and no file of the parallel run loads the machine.
 import test from "node:test";
@@ -19,8 +19,9 @@ const parallelGlob = (run: string) => {
 };
 const parallelFiles = (glob: string) => fs.globSync(glob, { cwd: ROOT }).map((f) => f.split(path.sep).join("/"));
 
-// A busy thread: a worker started on an endless loop, or the render-load helper's `burn`, which starts them.
-const BUSY = [/new\s+Worker\s*\(\s*["'`]\s*(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(true|1)\s*\))/, /\bburn\s*\(/, /helpers\/render-load/];
+// A busy loop: a worker or a child process started on an endless loop given as a string, or the render-load helper's
+// `burn`, which starts them.
+const BUSY = [/["'`]\s*(for\s*\(\s*;\s*;\s*\)|while\s*\(\s*(true|1)\s*\))\s*\{\s*\}?\s*["'`]/, /\bburn\s*\(/, /helpers\/render-load/];
 
 test("C2: the `test` script runs the loaded render test in its own node --test, after the parallel one, one file at a time", () => {
   const [parallel, loaded, ...rest] = runs();
