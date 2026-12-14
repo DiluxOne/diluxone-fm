@@ -135,6 +135,25 @@ test("C2 (#465): a scene that reconnects gets the forced clock and weather in it
   }
 });
 
+test("C3 (#465): in production a scene's hello burst carries no dev message and no clock, and setClock refuses", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[10], weather: false, log: () => {}, mode: "production" });
+  try {
+    assert.throws(() => controller.setClock({ hour: 12, speed: 1 }), /development only/);
+    assert.throws(() => controller.setWeather({ temperature: 28, description: "despejado" }), /development only/);
+    assert.throws(() => controller.sendToScene({ type: "dev", command: "clock", hour: 12, speed: 1 }), /development only/);
+    const scene = await listen(PORTS[10]);
+    await settle();
+    assert.deepEqual(scene.messages[0], { type: "hello", mode: "production" });
+    assert.equal(scene.messages.filter((m) => m.type === "dev").length, 0);
+    assert.equal(scene.messages.filter((m) => m.command === "clock" || "hour" in m).length, 0);
+    assert.equal(scene.messages.filter((m) => m.forced).length, 0);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
+
 test("reset: a fresh stream, as if the controller had just started", async () => {
   const chat = new SimulatedChat();
   let fail = false;
