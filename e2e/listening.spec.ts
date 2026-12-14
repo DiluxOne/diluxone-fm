@@ -1,0 +1,78 @@
+// Administración > Sala de escucha (#457): every demo the page lists, and a track from the list, plays in a real
+// Chromium with the scene's engine, in both modes. The button goes to "■ Detener", the page's audio graph is not
+// silent, and it stops when pressed again or after the demo's 30 seconds.
+import { execFileSync } from "node:child_process";
+import { test, expect, type Page } from "./fixtures";
+import { ROOT, startStack, type Mode, type Stack } from "./stack";
+
+// One track that played, so the list has something to play (e2e/helpers/records.mts track).
+const seedTrack = (dataDir: string) => {
+  execFileSync(process.execPath, ["e2e/helpers/records.mts", "track", dataDir], { cwd: ROOT });
+};
+
+// The loudest level (dBFS) the page's output reaches over `ms`, read with a Tone.Meter on the destination.
+async function level(page: Page, ms = 3000): Promise<number> {
+  return page.evaluate(async (ms) => {
+    const Tone = (window as any).Tone;
+    const meter = new Tone.Meter();
+    Tone.getDestination().connect(meter);
+    let max = -Infinity;
+    for (let t = 0; t < ms; t += 100) {
+      await new Promise((r) => setTimeout(r, 100));
+      const v = meter.getValue();
+      max = Math.max(max, ...(Array.isArray(v) ? v : [v]));
+      if (max > -40) break;
+    }
+    Tone.getDestination().disconnect(meter);
+    meter.dispose();
+    return max;
+  }, ms);
+}
+
+async function openRoom(page: Page, url: string) {
+  await page.goto(`${url}/#/escucha`);
+  await expect(page.locator("[data-demo]").first()).toBeVisible();
+  await expect(page.locator("#listening-table [data-play]").first()).toBeVisible();
+}
+
+// Plays what the button plays, checks it sounds, and stops it with the same button.
+async function playsAndStops(page: Page, button: string) {
+  const b = page.locator(button);
+  await b.click();
+  await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
+  expect(await level(page), `${button} is not silent`).toBeGreaterThan(-70);
+  await b.click();
+  await expect(b).toHaveText("▶ Escuchar");
+}
+
+for (const mode of ["development", "production"] as Mode[]) {
+  test.describe(`Sala de escucha · ${mode}`, () => {
+    test.describe.configure({ mode: "serial" });
+    let stack: Stack;
+
+    test.beforeAll(async () => {
+      stack = await startStack(mode, {}, seedTrack);
+    });
+
+    test.afterAll(async () => {
+      await stack?.stop();
+    });
+
+    test.afterEach(async ({}, testInfo) => {
+      if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+    });
+
+    test("C1: every demo listed plays within 10 s, is not silent, and stops when pressed again or at 30 s", async ({ page }) => {
+      test.setTimeout(240_000);
+      await openRoom(page, stack.controlUrl);
+      const keys = await page.locator("[data-demo]").evaluateAll((all) => all.map((b) => (b as HTMLElement).dataset.demo!));
+      expect(keys.length).toBeGreaterThanOrEqual(9);
+      for (const key of keys) await playsAndStops(page, `[data-demo="${key}"]`);
+      // The demo's own stop, 30 seconds after it starts.
+      const first = page.locator(`[data-demo="${keys[0]}"]`);
+      await first.click();
+      await expect(first).toHaveText("■ Detener", { timeout: 10_000 });
+      await expect(first).toHaveText("▶ Escuchar", { timeout: 35_000 });
+    });
+  });
+}

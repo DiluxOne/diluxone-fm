@@ -33,6 +33,7 @@
   ];
   const DEMO_SECONDS = 30;
   const SAMPLES_POLL_MS = 1000; // how often a playing track checks its samples (#389)
+  const RUNNING_POLL_MS = 100; // how often a play waits for the browser to let the audio run (#457)
   const demoKey = ([genre, style]) => (style ? `${genre}/${style}` : genre);
 
   let app = null;
@@ -58,6 +59,13 @@
       s.onload = resolve;
       s.onerror = () => reject(new Error(`no se pudo cargar ${src}`));
       document.head.append(s);
+    });
+  }
+  // #457: "■ Detener" only once the browser lets the audio context run; until then the button says "Cargando…".
+  function audioRuns() {
+    return new Promise((resolve) => {
+      const check = () => (engine.running() ? resolve() : setTimeout(check, RUNNING_POLL_MS));
+      check();
     });
   }
   function loadEngine() {
@@ -136,6 +144,7 @@
       const sheet = window.FM.sheet.validate(raw, { genre: track.genre, vibe: track.vibe, bpm: track.bpm });
       if (!sheet) throw new Error("la partitura no se puede tocar");
       await engine.start();
+      await audioRuns();
       const Tone = window.Tone;
       Tone.getDestination().mute = false;
       Tone.getTransport().start();
@@ -171,6 +180,7 @@
       const generated = FM.sheet.generate({ genre, ...(style && { style }), vibe: "upbeat", bpm, minutes: DEMO_SECONDS / 60, seed: 1 });
       const sheet = { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } };
       await engine.start();
+      await audioRuns();
       const Tone = window.Tone;
       Tone.getDestination().mute = false;
       Tone.getTransport().start();

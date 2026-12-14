@@ -27,7 +27,7 @@ function open(routes = {}) {
   p.window.FMListening.init({ state: { config: { catalog } } });
   // The scene's engine as the page loads it: each <script> the player adds is recorded and "loads".
   const scripts = [];
-  const engine = { started: 0, played: [], set: [], generated: [], samples: { ready: 0, total: 0, failed: 0 } };
+  const engine = { started: 0, played: [], set: [], generated: [], samples: { ready: 0, total: 0, failed: 0 }, running: true, start: async () => {} };
   p.document.head.append = (node) => {
     scripts.push(node.getAttribute("src"));
     if (node.getAttribute("src") === "/scene/music.js") {
@@ -40,7 +40,7 @@ function open(routes = {}) {
           generate: (context) => (engine.generated.push(context), { generated: true, genre: context.genre, style: context.style, vibe: context.vibe }),
         },
         genres: { get: (genre, style) => ({ id: genre, style, vibes: { upbeat: { bpm: genre === "zamba" ? 70 : 96 } }, instruments: { comp: ["keyboard", "piano"], lead: [`${style || genre}-lead`, "accordion"], bass: ["finger", "electric"] } }) },
-        music: { create: (options) => ((engine.options = options), { start: async () => engine.started++, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s), samples: () => engine.samples }) },
+        music: { create: (options) => ((engine.options = options), { start: () => (engine.started++, engine.start()), running: () => engine.running, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s), samples: () => engine.samples }) },
       };
     }
     queueMicrotask(() => node.onload());
@@ -395,4 +395,43 @@ test("C3 #389: an engine script that fails to load shows the error on the track'
   assert.equal(shown.length, 1, "the track's error is gone, the demo's is shown");
   assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/vendor/Tone.js");
   assert.ok(demoItem(p, "cumbia/pop").contains(shown[0]));
+});
+
+// #457: every demo the page lists plays, and the button says "■ Detener" only once the audio really runs.
+test("C1 #457: each demo's ▶ plays it, its button shows ■ Detener only once the audio runs, and a second press or 30 s stop it", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  const keys = demoRows(p).map((b) => b.dataset.demo);
+  assert.ok(keys.length >= DEMOS.length, "every demo is listed");
+  for (const key of keys) {
+    p.engine.running = false; // the browser has not let the audio run yet
+    const before = p.engine.played.length;
+    p.click(demoRows(p).find((b) => b.dataset.demo === key));
+    await settle();
+    await settle();
+    const button = () => demoRows(p).find((b) => b.dataset.demo === key);
+    assert.equal(button().textContent, "Cargando…", `${key}: not ■ Detener while the audio does not run`);
+    assert.equal(p.window.FMListening.isPlaying(), null);
+    p.engine.running = true;
+    p.timers.tick(200);
+    await settle();
+    assert.equal(button().textContent, "■ Detener", `${key} plays`);
+    assert.equal(p.window.FMListening.isPlaying(), `demo:${key}`);
+    assert.equal(p.engine.played.length, before + 1);
+    assert.equal(p.window.Tone.getDestination().mute, false, "the page's audio is not muted");
+    assert.equal(p.window.Tone.getTransport().state, "started");
+    p.click(button());
+    await settle();
+    assert.equal(p.window.FMListening.isPlaying(), null, `${key}: a second press stops it`);
+    assert.equal(button().textContent, "▶ Escuchar");
+  }
+  // And 30 seconds stop one by itself.
+  p.click(demoRows(p)[0]);
+  await settle();
+  await settle();
+  assert.equal(demoRows(p)[0].textContent, "■ Detener");
+  p.timers.tick(30000);
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
 });

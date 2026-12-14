@@ -34,6 +34,8 @@
   - Every row of the grid ends at its right edge: no empty cell next to a panel.
   - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.
   - At 1920 px, fed a running radio's snapshot through the `/live` socket, "Cómo funciona" flows in more than one text column and is no taller than the tallest panel above it.
+- **Listening room** (`listening.spec.ts`): Administración > Sala de escucha in both modes, over a seeded track (`helpers/records.mts track`) (#457).
+  - Every demo the page lists (its `[data-demo]` buttons) and the track play: the button shows "■ Detener" within 10 s, a `Tone.Meter` on the page's output reads above −70 dB, a second press stops it, and a demo stops by itself at 30 s.
 - **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
   - the page scrolls to its end;
