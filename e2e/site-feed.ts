@@ -31,7 +31,7 @@ export function snapshot(at = AT) {
       weather: { temperature: 21.5, description: "parcialmente nublado", precipitation: 0, timeOfDay: "day" },
       today: DAILY,
       days: [DAILY, { ...DAILY, date: "2026-12-05", passes: 70 }],
-      beach: Array.from({ length: 8 }, (_, i) => ({ at: at - i * 60_000, kind: i % 2 ? "bark" : "fisherman", text: i % 2 ? "Estelita ladró" : "Llega un pescador al muelle" })),
+      beach: Array.from({ length: 8 }, (_, i) => ({ at: at - (7 - i) * 60_000, kind: i % 2 ? "bark" : "fisherman", text: i % 2 ? "Estelita ladró" : "Llega un pescador al muelle" })),
       updatedAt: at,
     },
   };
