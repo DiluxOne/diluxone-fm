@@ -514,3 +514,48 @@ test("C3 #457: no instrument sample 15 s after the click says so with Reintentar
   assert.equal(p.window.FMListening.isPlaying(), "demo:cuarteto", "Reintentar plays it again");
   assert.equal(alerts(p).length, 0);
 });
+
+const NO_START = "No se pudo escuchar: el navegador no dejó arrancar el audio";
+test("C4 #457: engine.start() that never resolves gives up at 15 s and says the browser did not let the audio start", async () => {
+  const p = open();
+  const seen = warnings(p);
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.start = () => new Promise(() => {});
+  const demo = () => demoItem(p, "chacarera").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  await settle();
+  p.timers.tick(14999);
+  await settle();
+  assert.equal(demo().textContent, "Cargando…");
+  p.timers.tick(1);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.ok(demoItem(p, "chacarera").contains(alerts(p)[0]));
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "start", file: null, elapsedMs: 15000 }]]);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+  assert.ok(retryButton(p), "with Reintentar");
+});
+
+test("C4 #457: an audio context that never runs gives up at 15 s with the same reason, and Reintentar plays once it runs", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.running = false;
+  const demo = () => demoItem(p, "cumbia/peruana").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.equal(p.timers.pending(), 0, "the wait for the audio stopped");
+  p.engine.running = true;
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/peruana");
+});

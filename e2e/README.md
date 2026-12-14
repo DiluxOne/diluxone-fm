@@ -38,6 +38,7 @@
   - Every demo the page lists (its `[data-demo]` buttons) and the track play: the button shows "■ Detener" within 10 s, a `Tone.Meter` on the page's output reads above −70 dB, a second press stops it, and a demo stops by itself at 30 s.
   - With 7 other control-center pages open in the same browser, each with its live state up (`FMLiveEvents.status()`), a demo still plays: the pages share one live stream (`simulator/live-events.js`), so they no longer take every connection the browser allows to the host.
   - An engine script whose request the spec holds (`/scene/genres.js`) gives up within 15 s: the button is back to "▶ Escuchar", the item's alert line names the file, the console gets `[listening] load failed` with its step and file, and "Reintentar" plays once the request goes through.
+  - `Tone.start()` that never resolves, with an audio context that never runs (an init script wraps `window.Tone` as the page defines it): within 15 s the alert line says the browser did not let the audio start, with "Reintentar".
 - **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
   - the page scrolls to its end;

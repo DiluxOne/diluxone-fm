@@ -94,10 +94,17 @@
     for (const f of ENGINE) await script(`/scene/${f}`, deadline);
     engine = engine || window.FM.music.create({ samples: SAMPLES });
   }
-  // "■ Detener" only once the browser lets the audio context run; until then the button says "Cargando…".
-  function audioRuns() {
-    return new Promise((resolve) => {
-      const check = () => (engine.running() ? resolve() : setTimeout(check, RUNNING_POLL_MS));
+  // The audio's start: "■ Detener" only once the browser lets the audio context run (until then the button says
+  // "Cargando…"), and not past the deadline.
+  const noStart = () => failure("start", null, "el navegador no dejó arrancar el audio");
+  async function startAudio(deadline) {
+    await within(deadline, engine.start(), noStart);
+    await new Promise((resolve, reject) => {
+      const check = () => {
+        if (engine.running()) resolve();
+        else if (Date.now() >= deadline) reject(noStart());
+        else setTimeout(check, Math.min(RUNNING_POLL_MS, deadline - Date.now()));
+      };
       check();
     });
   }
@@ -189,8 +196,7 @@
     };
     try {
       const { music, sheet } = await prepare(deadline);
-      await engine.start();
-      await audioRuns();
+      await startAudio(deadline);
       const Tone = window.Tone;
       Tone.getDestination().mute = false;
       Tone.getTransport().start();

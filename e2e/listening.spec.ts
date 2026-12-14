@@ -64,6 +64,23 @@ async function givesUp(page: Page, button: string) {
   expect(Date.now() - clicked).toBeLessThan(16_500);
 }
 
+// Tone.start() that never resolves, and an audio context that never says it runs: Tone is wrapped as the page
+// defines it (its exports are getters, so a Proxy, not an assignment).
+async function stubToneStart(page: Page) {
+  await page.addInitScript(() => {
+    let tone: any;
+    Object.defineProperty(window, "Tone", {
+      configurable: true,
+      get: () => tone,
+      set(real: any) {
+        const context = Object.getPrototypeOf(real.getContext());
+        Object.defineProperty(context, "state", { configurable: true, get: () => "suspended" });
+        tone = new Proxy(real, { get: (target, key) => (key === "start" ? () => new Promise(() => {}) : Reflect.get(target, key)) });
+      },
+    });
+  });
+}
+
 for (const mode of ["development", "production"] as Mode[]) {
   test.describe(`Sala de escucha · ${mode}`, () => {
     test.describe.configure({ mode: "serial" });
@@ -133,6 +150,18 @@ for (const mode of ["development", "production"] as Mode[]) {
       expect(await level(page)).toBeGreaterThan(-70);
       await expect(item.getByRole("alert")).toHaveCount(0);
       await page.locator(button).click();
+    });
+
+    test("C4: Tone.start() that never resolves gives up within 15 s and says the browser did not let the audio start", async ({ page }) => {
+      await stubToneStart(page);
+      const failures = loadFailures(page);
+      await openRoom(page, stack.controlUrl);
+      const button = `[data-demo="chacarera"]`;
+      await givesUp(page, button);
+      const item = page.locator("#listening-demos li", { has: page.locator(button) });
+      await expect(item.getByRole("alert")).toHaveText("No se pudo escuchar: el navegador no dejó arrancar el audio");
+      await expect(item.getByRole("button", { name: "Reintentar" })).toBeVisible();
+      await expect.poll(() => failures).toContainEqual(expect.objectContaining({ step: "start" }));
     });
   });
 }
