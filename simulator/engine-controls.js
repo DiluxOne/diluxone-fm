@@ -111,7 +111,7 @@
   fetch("/api/config").then((r) => r.json()).then((c) => {
     if (c.mode !== "development") return;
     render(c);
-    const events = new EventSource("/api/events");
+    const events = window.FMLiveEvents.source();
     events.addEventListener("state", (e) => render(JSON.parse(e.data)));
   });
 })();

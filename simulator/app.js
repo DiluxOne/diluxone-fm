@@ -123,7 +123,7 @@
 
   // ---- startup and live events -----------------------------------------------------------------------------
   function listen() {
-    const events = new EventSource("/api/events");
+    const events = window.FMLiveEvents.source();
     const on = (name, fn) => events.addEventListener(name, (e) => fn(e.data ? JSON.parse(e.data) : {}));
     on("hello", (data) => {
       applyState(data);

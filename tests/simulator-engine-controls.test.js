@@ -6,7 +6,7 @@ const ENGINE = { engine: "api", billing: "api", roundModel: "sonnet", roundEffor
 
 async function open(config, posts = {}) {
   const p = openSimulator({
-    scripts: ["ui.js", "engine-controls.js"],
+    scripts: ["ui.js", "live-events.js", "engine-controls.js"],
     routes: { "GET /api/config": config, "POST /api/engine": { ok: true }, "POST /api/bench": { ok: true }, ...posts },
   });
   await settle();
