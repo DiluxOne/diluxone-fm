@@ -147,6 +147,9 @@
       },
       vote(m) {
         if (vote) vote.render(m);
+        // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
+        const any = m.fields.some((f) => f.values.length);
+        strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
       },
       // The weather is one of the strip's rotating messages (#435), with the current reading.
       weather(w) {

@@ -55,16 +55,15 @@
     function showRotation(r, now) {
       show({ kind: "tip", text: textOf(r, now), id: r.id, ...(r.id === "vote" && { live: (t) => (voteText && voteText(t)) || null }) }, now, r.showMs);
       r.nextAt = now + r.everyMs;
+      if (IDLE.includes(r.id)) idleIdx = (IDLE.indexOf(r.id) + 1) % IDLE.length; // the cycle goes on after it
     }
+    const rank = (r) => (r.id === "vote" ? 0 : r.id === "playing" ? 1 : 2);
     // The next idle item that is on and has something to say, round-robin from the last one.
     function idle(now) {
       for (let i = 0; i < IDLE.length; i++) {
         const id = IDLE[(idleIdx + i) % IDLE.length];
         const r = rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
-        if (r) {
-          idleIdx = (IDLE.indexOf(id) + 1) % IDLE.length;
-          return r;
-        }
+        if (r) return r;
       }
       return null;
     }
@@ -84,8 +83,8 @@
         show({ kind: "nap", text: nap.text }, now, nap.showMs);
         nap.nextAt = now + nap.everyMs;
       } else {
-        // The vote, when due, goes first: it changes as the chat writes and its time runs out (#443 C2).
-        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r, now)).sort((a, b) => (b.id === "vote") - (a.id === "vote") || a.nextAt - b.nextAt)[0];
+        // The vote, then what plays, go first when due: the activity the strip is for (#443).
+        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
         const next = due || idle(now);
         if (next) showRotation(next, now);
       }
@@ -95,6 +94,9 @@
       step(now);
       const item = { kind, text, at: now, ...(ms && { ms }) };
       if (current && PRIORITY[kind] > PRIORITY[current.kind]) {
+        // A rotating line cut before half its time comes back as soon as the strip is free.
+        const cut = current.kind === "tip" && now - current.since < (current.until - current.since) / 2 && rotation.find((r) => r.id === current.id);
+        if (cut) cut.nextAt = Math.min(cut.nextAt, now);
         show(item, now, duration(item));
         return;
       }

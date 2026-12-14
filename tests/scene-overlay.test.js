@@ -35,6 +35,27 @@ test("overlay: a pass line shows on the strip with the countdown to the music ch
   assert.ok(!doc.nodes.strip.classList.contains("round"));
 });
 
+test("overlay: the vote reaches the strip as labels, counts and the time left, without the block countdown (#443)", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.block(now + 600_000);
+  const fields = [{ field: "music.genre", onAir: { value: "bossa", label: "bossa" }, values: [{ value: "jazz", label: "jazz", votes: 3, share: 1 }] }];
+  overlay.vote({ type: "vote", fields, endsAt: now + 600_000, closesAt: now + 300_000 });
+  let seen = null;
+  for (let s = 0; s < 60 && !seen; s++) {
+    overlay.update(now + s * 1000, []);
+    if (doc.nodes["strip-text"].textContent.startsWith("Votación:")) seen = s;
+  }
+  assert.notEqual(seen, null);
+  assert.match(doc.nodes["strip-text"].textContent, /^Votación: jazz 3 · cierra en \d:\d\d$/);
+  assert.equal(doc.nodes["strip-extra"].textContent, "");
+  assert.ok(doc.nodes.strip.classList.contains("vote"));
+  // Nobody voted: the line ends.
+  overlay.vote({ type: "vote", fields: [{ ...fields[0], values: [] }], endsAt: now + 600_000, closesAt: now + 300_000 });
+  overlay.update(now + seen * 1000 + 1000, []);
+  assert.ok(!doc.nodes["strip-text"].textContent.startsWith("Votación:") || !doc.nodes.strip.classList.contains("on"));
+});
+
 test("overlay: the strip kind switches classes, and a visit outranks a round", () => {
   const { overlay, doc } = overlayWorld();
   const now = Date.now();

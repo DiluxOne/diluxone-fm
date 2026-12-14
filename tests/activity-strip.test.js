@@ -88,3 +88,58 @@ test("C1: without music on air yet the playing line is skipped", () => {
   assert.equal(stripMessages.playingText(null), null);
   assert.equal(stripMessages.playingText({ genre: "nope", vibe: "chill" }), null);
 });
+
+// A vote message as controller/block.ts sends it: labels and counts only.
+function voteMessage(at) {
+  return {
+    type: "vote",
+    endsAt: at + 20 * 60_000,
+    closesAt: at + 15 * 60_000,
+    fields: [
+      { field: "music.genre", onAir: { value: "bossa", label: "bossa" }, values: [{ value: "cumbia", label: "cumbia", votes: 4, share: 0.67 }, { value: "reggae", label: "reggae", votes: 2, share: 0.33 }] },
+      { field: "music.vibe", onAir: { value: "chill", label: "tranqui" }, values: [{ value: "upbeat", label: "arriba", votes: 1, share: 1 }] },
+    ],
+  };
+}
+
+test("C2: with votes in the open block, every minute shows the vote with its counts and the time left", () => {
+  const strip = onAir();
+  const vote = voteMessage(T0);
+  strip.vote((now) => stripMessages.voteText(vote, now), T0);
+  // A busy chat: a round line each pass and a new track every few minutes, the nap note now and then.
+  const shown = timeline(strip, T0, 15 * 60, (now, s) => {
+    if (s % 300 === 100) strip.round("Ronda · más olas", now);
+    if (s % 240 === 30) strip.track("♪ Cumbia tranqui · Médano", now);
+    if (s === 400) strip.nap(true, now);
+  });
+  everyMinute(shown, (t) => /^Votación: cumbia 4 · reggae 2 · cierra en \d+:\d\d$/.test(t), "vote line");
+  everyMinute(shown, (t) => t.startsWith("Suena:"), "playing line");
+  // The countdown runs while the line is on.
+  const at = shown.findIndex((t) => t && t.startsWith("Votación:"));
+  assert.notEqual(shown[at], shown[at + 2]);
+  assert.equal(stripMessages.voteText(vote, T0 + 60_000), "Votación: cumbia 4 · reggae 2 · cierra en 14:00");
+});
+
+test("C2: the vote line carries labels and counts only, and says when the music changes once it is closed", () => {
+  const vote = voteMessage(T0);
+  const text = stripMessages.voteText({ ...vote, fields: vote.fields.map((f) => ({ ...f, author: "Rogelio", values: f.values.map((v) => ({ ...v, author: "Rogelio" })) })) }, T0);
+  assert.ok(!/Rogelio/.test(text));
+  assert.equal(stripMessages.voteText(vote, vote.closesAt + 1000), "Votación: cumbia 4 · reggae 2 · la música cambia en 4:59");
+  assert.equal(stripMessages.voteText({ ...vote, fields: [] }, T0), null);
+  assert.equal(stripMessages.voteText(null, T0), null);
+  // Long labels are cut down to what fits in the strip.
+  const long = { ...vote, fields: [{ ...vote.fields[0], values: [1, 2, 3].map((n) => ({ value: `v${n}`, label: "x".repeat(30), votes: n, share: 0.3 })) }] };
+  assert.ok(stripMessages.voteText(long, T0).length <= stripMessages.LIMITS.textMax);
+});
+
+test("C2: with no votes the vote line is skipped; a vote on screen ends when the votes go", () => {
+  const strip = onAir();
+  const vote = voteMessage(T0);
+  strip.vote((now) => stripMessages.voteText(vote, now), T0);
+  const shown = timeline(strip, T0, 60);
+  const at = shown.findIndex((t) => t && t.startsWith("Votación:"));
+  assert.ok(at >= 0);
+  strip.vote(null, T0 + at * 1000 + 1000);
+  const after = timeline(strip, T0 + at * 1000 + 1000, 5 * 60);
+  assert.ok(!after.some((t) => t && t.startsWith("Votación:")));
+});
