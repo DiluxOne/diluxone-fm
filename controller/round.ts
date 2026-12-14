@@ -199,6 +199,7 @@ export class RoundRunner extends EventEmitter {
   #roundsAt: number[] = [];
   #pending: string[] = [];
   #greetings: { author: string; text: string }[] = [];
+  #early: { greetings: ChatMessage[]; dropped: Dropped[]; shown: number; struck: string[] } = { greetings: [], dropped: [], shown: 0, struck: [] };
   #visits = new VisitPlanner();
   #strikes = new Map<string, { day: string; count: number }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
@@ -450,29 +451,72 @@ export class RoundRunner extends EventEmitter {
     // Greetings never vote: they go straight to the scene's on-screen queue, when the control center allows it.
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
-    const greet = filterMessages(greeting, blocked, policy.blockedWords, channels);
-    // On screen a greeting gets the screen line's checks too: one with a link, an artist or a promotion stays off.
+    const greet = this.#checkGreetings(greeting, policy);
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
+    const accepted = requests.accepted;
+    const dropped = [...greet.dropped, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    const struck = this.#punish(dropped, now);
+    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (greetingsShown) this.#showOnScreen(greet.accepted);
+    // The greetings already taken since the last pass (takeGreetings) are reported with this one.
+    const early = this.#early;
+    this.#early = { greetings: [], dropped: [], shown: 0, struck: [] };
+    const allStruck = [...early.struck, ...struck];
+    const base = {
+      accepted,
+      dropped: [...early.dropped, ...dropped],
+      greetings: [...early.greetings, ...greet.accepted],
+      greetingsShown: early.shown + greetingsShown,
+      ...(allStruck.length && { struck: allStruck }),
+      ...(overflow && { overflow }),
+    };
+    return { base, accepted, requests };
+  }
+
+  // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion
+  // stays off), and one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)",
+  // "Moderador") never goes on screen: it would read as the radio speaking.
+  #checkGreetings(greeting: ChatMessage[], policy: RoundPolicy): { accepted: ChatMessage[]; dropped: Dropped[] } {
+    const blocked = new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]);
+    const greet = filterMessages(greeting, blocked, policy.blockedWords, new Set(policy.blockedChannels));
     const offScreen: Dropped[] = [];
-    // And one from an author named like the radio ("DiloFM (IA)", the old "DiluxOne FM (IA)", "Moderador") never goes on screen: it would
-    // read as the radio speaking.
-    greet.accepted = greet.accepted.filter((message) => {
+    const accepted = greet.accepted.filter((message) => {
       const named = impersonatesBot(message.author);
       const problem = named ? null : screenTextProblem(message.text);
       if (named || problem) offScreen.push({ message, reason: named || problem!.startsWith("names ") ? "screen" : "link" });
       return !named && !problem;
     });
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
-    const accepted = requests.accepted;
-    const dropped = [...greet.dropped, ...offScreen, ...requests.dropped.filter((d) => !greeting.includes(d.message))];
+    return { accepted, dropped: [...greet.dropped, ...offScreen] };
+  }
+
+  // Strikes and security events for what was dropped; the authors blocked by it.
+  #punish(dropped: Dropped[], now: number): string[] {
     const struck = this.#strike(dropped, now);
     for (const d of dropped) {
       if (!SECURITY_REASONS.has(d.reason)) continue;
       this.#deps.recordSecurityEvent?.({ at: now, reason: d.reason, author: d.message.author, excerpt: d.message.text.slice(0, SECURITY_EXCERPT_MAX) });
     }
-    const greetingsShown = policy.onScreen.greetings ? greet.accepted.length : 0;
-    if (greetingsShown) this.#showOnScreen(greet.accepted);
-    const base = { accepted, dropped, greetings: greet.accepted, greetingsShown, ...(struck.length && { struck }), ...(overflow && { overflow }) };
-    return { base, accepted, requests };
+    return struck;
+  }
+
+  // #443: the greetings read since the last look go to the scene now, not at the next pass, through the same checks,
+  // strikes and security events as a pass. Only a greeting that asks for nothing: one that also asks waits for the
+  // pass, which counts it. What it took is reported with the next pass. Returns how many went on screen.
+  takeGreetings(): number {
+    const pure = this.#queue.filter((m) => isGreeting(m.text) && !asksSomething(m.text));
+    if (!pure.length) return 0;
+    const taken = new Set(pure);
+    this.#queue = this.#queue.filter((m) => !taken.has(m));
+    const policy = this.#policy();
+    const greet = this.#checkGreetings(pure, policy);
+    const struck = this.#punish(greet.dropped, this.#now());
+    const shown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (shown) this.#showOnScreen(greet.accepted);
+    this.#early.greetings.push(...greet.accepted);
+    this.#early.dropped.push(...greet.dropped);
+    this.#early.shown += shown;
+    this.#early.struck.push(...struck);
+    return shown;
   }
 
   // Claude wrote an insult, a threat, harm or sexual content (a jailbreak got through): one `manipulation` event per

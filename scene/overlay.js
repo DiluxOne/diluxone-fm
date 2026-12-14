@@ -25,6 +25,7 @@
     const strip = FM.ticker.createStrip({ start, tips: FM.help.tip });
     strip.setMessages(FM.stripMessages.defaults(), start); // until the controller sends its own list
     const greetings = FM.ticker.createGreetings({ start });
+    greetings.configure(FM.stripMessages.defaults().find((m) => m.kind === "greetings"));
     const bubbles = new Map(); // key → node on screen
     let music = null;
     let blockEndsAt = null; // when the block's music changes (controller/block.ts)
@@ -161,6 +162,7 @@
       // The rotating messages of the control center (Mensajes en pantalla).
       messages(items) {
         strip.setMessages(items, Date.now());
+        greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {
         setText(el.clock, FM.clock.hhmm12());

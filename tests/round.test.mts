@@ -571,3 +571,56 @@ test("a visit name Claude wrote with an insult falls back to the handle and reco
     useSecurityLog(null);
   }
 });
+
+// #443 C3: a greeting goes to the scene as soon as the chat is read, not at the next pass, through the same checks.
+test("C3 (#443): greetings go to the scene between passes, with the same checks, and the next pass reports them", async () => {
+  const events: any[] = [];
+  const sent: Sent[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => ({ ok: true, decision: answerFor(input), durationMs: 5 }),
+    broadcast: (m) => sent.push(m as Sent),
+    reply: () => {},
+    recordSecurityEvent: (e) => events.push(e),
+  });
+  runner.receive(msg("@lean", "saludos desde Córdoba!"));
+  runner.receive(msg("DiloFM (IA)", "hola a todos!"));
+  runner.receive(msg("@limeño", "hola desde Lima, entren a mipagina.com"));
+  runner.receive(msg("@mar_azul", "más olas!!"));
+  runner.receive(msg("@mixto", "saludos desde Salta! pongan cumbia"));
+  assert.equal(runner.takeGreetings(), 1);
+  assert.deepEqual((sent.filter((m) => m.type === "greetings").at(-1) as any).items, [{ author: "@lean", text: "saludos desde Córdoba!" }]);
+  // Nothing new: nothing sent again.
+  assert.equal(runner.takeGreetings(), 0);
+  assert.equal(sent.filter((m) => m.type === "greetings").length, 1);
+  const report = await runner.runPass();
+  // The early one and the mixed one, which went on screen at the pass.
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@lean", "@mixto"]);
+  assert.equal(report.greetingsShown, 2);
+  const reasons = Object.fromEntries(report.dropped.map((d) => [d.message.author, d.reason]));
+  assert.deepEqual(reasons, { "DiloFM (IA)": "screen", "@limeño": "link" });
+  // The requests are the pass's, the mixed greeting a request too.
+  assert.deepEqual(report.accepted.map((m) => m.author).sort(), ["@mar_azul", "@mixto"]);
+  assert.equal(sent.filter((m) => m.type === "greetings").length, 2, "the mixed greeting goes on screen at the pass");
+  assert.equal(events.filter((e) => e.author === "@limeño").length, 0, "a link is not a security event");
+});
+
+test("C3 (#443): with greetings off screen the early intake shows nothing, and a harmful greeting still strikes", async () => {
+  const sent: Sent[] = [];
+  const events: any[] = [];
+  const runner = new RoundRunner({
+    brain: async (input) => ({ ok: true, decision: answerFor(input), durationMs: 5 }),
+    broadcast: (m) => sent.push(m as Sent),
+    reply: () => {},
+    recordSecurityEvent: (e) => events.push(e),
+    policy: () => ({ brainOn: true, onScreen: { greetings: false, kind: true, dedications: false }, blockedAuthors: [], blockedChannels: [], blockedWords: [] }),
+  });
+  runner.receive(msg("@lean", "saludos desde Córdoba!"));
+  runner.receive(msg("@malo", "saludos desde Córdoba, envenenen a la perra"));
+  assert.equal(runner.takeGreetings(), 0);
+  assert.ok(!sent.some((m) => m.type === "greetings"));
+  assert.ok(events.some((e) => e.author === "@malo"), "the harmful greeting is a security event at once");
+  const report = await runner.runPass();
+  assert.equal(report.greetingsShown, 0);
+  assert.deepEqual(report.greetings.map((m) => m.author), ["@lean"]);
+  assert.ok(report.dropped.some((d) => d.message.author === "@malo"));
+});

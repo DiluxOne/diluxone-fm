@@ -143,3 +143,58 @@ test("C2: with no votes the vote line is skipped; a vote on screen ends when the
   const after = timeline(strip, T0 + at * 1000 + 1000, 5 * 60);
   assert.ok(!after.some((t) => t && t.startsWith("Votación:")));
 });
+
+// The greeting bubbles as the overlay builds them, with the Mensajes en pantalla settings.
+function bubbles(settings = stripMessages.defaults()) {
+  const g = ticker.createGreetings({ start: T0 });
+  g.configure(settings.find((m) => m.kind === "greetings"));
+  return g;
+}
+// When each greeting key is on screen, second by second.
+function onScreen(g, from, seconds) {
+  const seen = new Map();
+  for (let s = 0; s < seconds; s++) {
+    for (const b of g.visible(from + s * 1000).bubbles) {
+      const at = seen.get(b.key) || { first: s, last: s };
+      at.last = s;
+      seen.set(b.key, at);
+    }
+  }
+  return seen;
+}
+
+test("C3: a greeting that passed the filter shows within 10 seconds and stays at least 8", () => {
+  const g = bubbles();
+  g.visible(T0);
+  const arrives = T0 + 30_000;
+  g.feed([{ author: "Lean", text: "saludos desde Córdoba!" }], arrives);
+  const seen = onScreen(g, arrives, 60);
+  const at = seen.get("Lean|saludos desde Córdoba!");
+  assert.ok(at, "the greeting showed");
+  assert.ok(at.first <= 10, `shown after ${at.first} s`);
+  assert.ok(at.last - at.first + 1 >= 8, `stayed ${at.last - at.first + 1} s`);
+  // Longer than the old 6 seconds by default.
+  assert.equal(stripMessages.defaults().find((m) => m.kind === "greetings").showSec, 10);
+});
+
+test("C3: a second greeting while one shows still comes within 10 seconds; the shortest setting is 8 seconds", () => {
+  const g = bubbles(stripMessages.defaults().map((m) => (m.kind === "greetings" ? { ...m, showSec: 8 } : m)));
+  g.feed([{ author: "Ana", text: "hola!" }], T0);
+  g.visible(T0);
+  g.feed([{ author: "Leo", text: "buenas desde Lima" }], T0 + 1000);
+  const seen = onScreen(g, T0 + 1000, 40);
+  const leo = seen.get("Leo|buenas desde Lima");
+  assert.ok(leo.first <= 10);
+  assert.ok(leo.last - leo.first + 1 >= 8);
+  assert.deepEqual(stripMessages.showRange("greetings"), [8, 120]);
+});
+
+test("C3: with greetings switched off no bubble shows, and the ones on screen go", () => {
+  const g = bubbles();
+  g.feed([{ author: "Ana", text: "hola!" }], T0);
+  assert.equal(g.visible(T0).bubbles.length, 1);
+  g.configure({ enabled: false, showSec: 10 });
+  assert.equal(g.visible(T0 + 1000).bubbles.length, 0);
+  g.feed([{ author: "Leo", text: "buenas" }], T0 + 2000);
+  assert.equal(onScreen(g, T0 + 2000, 30).size, 0);
+});

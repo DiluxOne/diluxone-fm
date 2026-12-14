@@ -119,9 +119,9 @@ test("overlay: greetings come in as bubbles with the author's name set as text, 
   assert.ok(bubble.classList.contains("in"));
   overlay.update(now, []); // the same greeting does not duplicate
   assert.equal(doc.nodes.greetings.children.length, 1);
-  overlay.update(now + 7000, []);
+  overlay.update(now + 11_000, []); // a bubble stays 10 s (#443)
   assert.ok(bubble.classList.contains("out"));
-  overlay.update(now + 7100, []); // already leaving: not scheduled twice
+  overlay.update(now + 11_100, []); // already leaving: not scheduled twice
   assert.equal(timers.length, 1);
   timers[0].fn();
   assert.equal(doc.nodes.greetings.children.length, 0);

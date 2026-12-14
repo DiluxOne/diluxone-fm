@@ -380,6 +380,24 @@ test("the third strike blocks the channel, and its next message under a new name
   }
 });
 
+test("C3 (#443): a greeting reaches the scene as soon as the chat is read, before any pass", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[7], weather: false, log: () => {} });
+  try {
+    const scene = await listen(PORTS[7]);
+    await settle();
+    chat.post("@lean", "saludos desde Córdoba!");
+    chat.post("@ana", "hola desde Mendoza");
+    chat.post("@mar_azul", "más olas!!");
+    await settle();
+    const sent = scene.messages.filter((m) => m.type === "greetings");
+    assert.equal(sent.length, 1, "one message for the whole read");
+    assert.deepEqual(sent[0].items.map((g: any) => g.author), ["@lean", "@ana"]);
+  } finally {
+    controller.close();
+  }
+});
+
 test("the daily job drops the authors blocked more than 30 days ago and not renewed (C1)", async () => {
   const { Storage } = await import("../controller/storage.ts");
   const storage = Storage.open(":memory:");

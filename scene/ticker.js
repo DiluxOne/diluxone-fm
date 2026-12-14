@@ -198,7 +198,7 @@
 
   function createGreetings(options) {
     const o = {
-      showMs: 6000,
+      showMs: 10_000, // the greetings kind's showSec (scene/strip-messages.js), 8 s at least (#443)
       spacingMs: 2500,
       max: 2,
       queueMax: 20,
@@ -218,9 +218,21 @@
     let ctaUntil = 0;
     let cta = null;
     let ctaIndex = 0;
+    let enabled = true;
 
     return {
+      // The greetings kind of Mensajes en pantalla: on/off and how long a bubble stays. Off, the bubbles go at once.
+      configure(item) {
+        if (!item) return;
+        enabled = item.enabled !== false;
+        o.showMs = Math.max(8, item.showSec) * 1000;
+        if (!enabled) {
+          queue = [];
+          bubbles = [];
+        }
+      },
       feed(items) {
+        if (!enabled) return;
         for (const g of items) {
           const key = `${g.author}|${g.text}`;
           if (seen.has(key)) continue;
