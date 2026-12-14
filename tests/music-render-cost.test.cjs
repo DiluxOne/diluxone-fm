@@ -2,11 +2,14 @@
 // seed, 30 s) played through the radio's real graph (scene/music.js buildGraph) on the real Tone.js and a real Web
 // Audio engine (tests/helpers/web-audio.js), rendered offline at the Audio quality setting's profiles
 // (scene/music-timing.js): the audio's render (not the engine's scheduling, which runs on the page's main thread)
-// timed on the process's CPU clock against the sheet's duration. On air, a graph that costs more than real time is
-// silence while the page believes it plays (the night of 2026-12-13).
+// timed on the process's CPU clock against the audio it made (its first seconds, #453's C4). On air, a graph that
+// costs more than real time is silence while the page believes it plays (the night of 2026-12-13).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Tone, FM, PRESETS, label } = require("./helpers/web-audio.js");
+// The render lengths (#453, C4), kept with the loaded check's in the helper so tests/suite-isolation.test.mts holds
+// what both serial files render under one budget.
+const { BUDGET_SECONDS, REPORT_SECONDS } = require("./helpers/render-load.js");
 
 // The share of the sheet's duration a render may take (the PRD's C1).
 const BUDGET = 0.35;
@@ -14,7 +17,7 @@ const BUDGET = 0.35;
 // inflate even the CPU time a render takes (the audio thread's caches and switches). A render's own cost is the least
 // of a few tries; one under the budget is enough.
 const TRIES = 3;
-async function cost(sheet, bpm, quality, budget = BUDGET, seconds = FM.renderCost?.DEMO_SECONDS) {
+async function cost(sheet, bpm, quality, budget = BUDGET, seconds = BUDGET_SECONDS) {
   let best = null;
   for (let i = 0; i < TRIES && !(best && best.ratio <= budget); i++) {
     const result = await FM.renderCost.measure(Tone, sheet, { bpm, quality, seconds });
@@ -32,12 +35,11 @@ const LIGHTEST = () => FM.musicTiming.QUALITY_LIGHTEST;
 const DEFAULTS = () => ({ ...FM.musicTiming.QUALITY_DEFAULTS, plucked: "synth" });
 const DEFAULT_BUDGET = 1;
 const pct = (ratio) => `${(ratio * 100).toFixed(1)}%`;
-// The report's renders: 8 s of each sheet, enough to time it, short enough for the unit tests.
-const REPORT_SECONDS = 8;
 // Rendering every preset takes minutes on a runner: longer than the test-first check's default per-test timeout.
 const LONG = { timeout: 15 * 60_000 };
-// The C1 budget's test may also wait for a quiet machine before it measures again.
-const QUIET_WAIT_MS = 10 * 60_000;
+// The C1 budget's test may also wait for a quiet machine before it measures again, briefly: this file runs before
+// the end-to-end suite in the same `test` job (#453, C4).
+const QUIET_WAIT_MS = 2 * 60_000;
 const LONGER = { timeout: LONG.timeout + QUIET_WAIT_MS };
 
 // Waits until the machine's load (the last minute's average) is under its cores, at most `limitMs`; this process
@@ -60,7 +62,7 @@ test("C1: every genre and style's demo sheet renders offline at the lightest Aud
     const { sheet, bpm } = FM.renderCost.demoSheet(preset.genre, preset.style);
     const result = await cost(sheet, bpm, quality);
     assert.equal(result.sampleRate, quality.sampleRate, `${label(preset)} renders at the profile's rate`);
-    assert.equal(result.seconds, FM.renderCost.DEMO_SECONDS);
+    assert.equal(result.seconds, BUDGET_SECONDS);
     assert.ok(result.peak > 0.01, `${label(preset)} sounds (peak ${result.peak})`);
     t.diagnostic(`${label(preset)}: ${pct(result.ratio)} of real time at the lightest`);
     costs.push({ preset, sheet, bpm, ratio: result.ratio });

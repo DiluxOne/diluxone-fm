@@ -20,14 +20,21 @@ const RELATIVE_BOUND = 0.7;
 const SANITY_BUDGET = 0.5;
 // The least of a few renders on each side, interleaved so both meet the same moments of the runner.
 const TRIES = 3;
-// The length of each loaded render, a third of the whole demo (#453, C4).
-const LOADED_SECONDS = 10;
-// The short render that finds the heaviest preset.
+// The length of each loaded render (#453, C4: the serial render files must not lengthen the `test` job). Both tests'
+// renders share one loaded session (compare's `candidates`), so the load is up once. Shorter renders read the
+// sheets' lighter first seconds: at 4 s the real graph fell to about 35% of the calibration and the doubled one to
+// 70%, on the bound; at 8 s they sit near 47% and 94%.
+const LOADED_SECONDS = 8;
 // The calibration's size: voices of oscillator, filter, envelope and panner into one bus, a 1.2 s convolver (the
 // lightest profile's room) and a 1024-point wave shaper (its shapers). Sized so the heaviest real graph costs about
 // half of it on the same machine.
 const CALIBRATION_VOICES = 384;
+// The render, without load, that finds the heaviest preset (shorter ones pick a preset whose first seconds are busy).
 const SEARCH_SECONDS = 8;
+// The length of tests/music-render-cost.test.cjs's renders (#453, C4): its budget's at the lightest profile and its
+// report's at the defaults, the first seconds of each demo sheet.
+const BUDGET_SECONDS = 10;
+const REPORT_SECONDS = 4;
 const LIGHTEST = () => FM.musicTiming.QUALITY_LIGHTEST;
 
 // The load the kiosk plays under (a load average of 10 to 15 on 12 cores at home): one busy process per core the
@@ -119,24 +126,41 @@ async function calibrationRender(_sheet, { seconds = LOADED_SECONDS, quality = L
   return { ratio: renderSeconds / seconds, renderSeconds, seconds, sampleRate: buffer.sampleRate };
 }
 
-// Renders `sheet` through `candidate` and through `reference` while every core is busy, interleaved, TRIES times
-// each, and keeps the least of each side: `relative` is the candidate's CPU time over the reference's. The busy
-// processes always stop, whatever the render does.
-async function compare(sheet, { bpm, seconds = LOADED_SECONDS, candidate = realRender, reference = calibrationRender } = {}) {
+// Renders `sheet` through every one of `candidates` (named render functions) and through `reference` while every core
+// is busy, interleaved, TRIES times each, and keeps the least of each: each candidate's `relative` is its CPU time over
+// the reference's. One loaded session serves every candidate, so the load is started once. The busy processes always
+// stop, whatever the render does.
+async function compare(sheet, { bpm, seconds = LOADED_SECONDS, candidates = { real: realRender }, reference = calibrationRender } = {}) {
   const options = { bpm, seconds, quality: LIGHTEST() };
   const least = (best, tried) => (!best || tried.ratio < best.ratio ? tried : best);
-  const stop = burn();
-  let mine = null;
+  const names = Object.keys(candidates);
+  const best = {};
   let theirs = null;
+  const stop = burn();
   try {
     for (let i = 0; i < TRIES; i++) {
-      mine = least(mine, await candidate(sheet, options));
+      for (const name of names) best[name] = least(best[name], await candidates[name](sheet, options));
       theirs = least(theirs, await reference(sheet, options));
     }
   } finally {
     await stop();
   }
-  return { candidate: mine, reference: theirs, relative: mine.renderSeconds / theirs.renderSeconds };
+  const results = {};
+  for (const name of names) results[name] = { ...best[name], relative: best[name].renderSeconds / theirs.renderSeconds };
+  return { reference: theirs, candidates: results };
+}
+
+// The audio seconds the two serial render files render (#453, C4), from their lengths: what tests/suite-isolation
+// holds under a budget so they cannot grow back into the `test` job's time. `presets`: how many presets there are.
+function plannedSeconds(presets) {
+  const search = presets * SEARCH_SECONDS;
+  // Per try: the real graph, the doubled stand-in (two real renders) and the calibration.
+  const loaded = TRIES * LOADED_SECONDS * (1 + 2 + 1);
+  // The budget: every preset once (a retry only when one is over it); the report: every preset, the heaviest again
+  // and once per quality key but the plucked strings.
+  const budget = presets * BUDGET_SECONDS;
+  const report = (presets + 1 + FM.musicTiming.QUALITY_KEYS.length - 1) * REPORT_SECONDS;
+  return { load: search + loaded, cost: budget + report, total: search + loaded + budget + report };
 }
 
 // A graph twice as costly, for the test only: the real render run twice back to back, its two times added up over
@@ -154,6 +178,8 @@ module.exports = {
   TRIES,
   LOADED_SECONDS,
   SEARCH_SECONDS,
+  BUDGET_SECONDS,
+  REPORT_SECONDS,
   CALIBRATION_VOICES,
   burn,
   realRender,
@@ -161,4 +187,5 @@ module.exports = {
   calibrationRender,
   compare,
   doubledRender,
+  plannedSeconds,
 };

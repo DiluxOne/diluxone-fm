@@ -1,8 +1,10 @@
 // The loaded render test (#453): the heaviest genre at the lightest Audio quality, under load, costs well under a
 // fixed calibration render that does not use the radio's graph. Its measure is the render's own CPU time
 // (`process.cpuUsage`), the load being other processes, and the gate is relative (real against the calibration,
-// interleaved under one load), so contention hits both sides alike while a costlier graph does not move the reference. The `test` script runs this file alone, in its own `node --test` after every other test file has
-// finished (tests/suite-isolation.test.mts), so its load slows no other file. The `.cjs` keeps it out of the parallel glob.
+// interleaved under one load), so contention hits both sides alike while a costlier graph does not move the
+// reference. The `test` script runs this file alone, in its own `node --test` after every other test file has
+// finished (tests/suite-isolation.test.mts), so its load slows no other file. The `.cjs` keeps it out of the parallel
+// glob.
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -15,9 +17,26 @@ const load = fs.existsSync(HELPER) ? require(HELPER) : {};
 const { label } = require("./helpers/web-audio.js");
 const LONG = { timeout: 15 * 60_000 };
 const pct = (ratio) => `${(ratio * 100).toFixed(1)}%`;
-// The heaviest preset, searched once for both tests (the search renders every preset).
-let top = null;
-const heaviest = async () => (top ??= await load.heaviest());
+// The heaviest preset, searched once (the search renders every preset), and one loaded session for both tests: the
+// real graph and the doubled stand-in, interleaved with the calibration under the same load (#453, C4).
+let session = null;
+const loaded = () =>
+  (session ??= (async () => {
+    const top = await load.heaviest();
+    const result = await load.compare(top.sheet, { bpm: top.bpm, candidates: { real: load.realRender, doubled: load.doubledRender } });
+    return { top, result };
+  })());
+
+// C4 (#453): the two serial render files ran ahead of the end-to-end suite long enough to push the `test` job past its
+// 30-minute limit (run 49250453098). What they render, in seconds of audio, stays under a budget: about half of what
+// they rendered then (934 s, now 472 s), so a longer render, another try or another loaded session shows here first.
+const PLANNED_BUDGET_SECONDS = 480;
+test("C4: the serial render files render at most 480 s of audio in all", () => {
+  assert.equal(typeof load.plannedSeconds, "function", "tests/helpers/render-load.js says what the render files render");
+  const { PRESETS } = require("./helpers/web-audio.js");
+  const planned = load.plannedSeconds(PRESETS.length);
+  assert.ok(planned.total <= PLANNED_BUDGET_SECONDS, `the render files render ${planned.total} s of audio (load ${planned.load} s, cost ${planned.cost} s)`);
+});
 
 // The load is other processes: while it is up, this process's CPU clock (the one the render is timed on) barely
 // moves, so the busy loops are never read as the render's cost.
@@ -71,21 +90,21 @@ test("C1: under load the heaviest genre at the lightest Audio quality costs well
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
   assert.equal(load.RELATIVE_BOUND, 0.7, "the real graph takes under 70% of the calibration's CPU time");
   assert.equal(load.SANITY_BUDGET, 0.5, "the loose absolute bound is 50% of real time");
-  const top = await heaviest();
-  const result = await load.compare(top.sheet, { bpm: top.bpm });
-  t.diagnostic(`${label(top.preset)} under load: ${pct(result.candidate.ratio)} of real time, calibration ${pct(result.reference.ratio)}, relative ${pct(result.relative)}`);
-  assert.ok(result.relative < load.RELATIVE_BOUND, `${label(top.preset)} takes ${pct(result.relative)} of the calibration's time under load`);
-  assert.ok(result.candidate.ratio < load.SANITY_BUDGET, `${label(top.preset)} under load takes ${pct(result.candidate.ratio)} of real time`);
+  const { top, result } = await loaded();
+  const real = result.candidates.real;
+  t.diagnostic(`${label(top.preset)} under load: ${pct(real.ratio)} of real time, calibration ${pct(result.reference.ratio)}, relative ${pct(real.relative)}`);
+  assert.ok(real.relative < load.RELATIVE_BOUND, `${label(top.preset)} takes ${pct(real.relative)} of the calibration's time under load`);
+  assert.ok(real.ratio < load.SANITY_BUDGET, `${label(top.preset)} under load takes ${pct(real.ratio)} of real time`);
 });
 
 // C3 (#453): the loaded check tells a costlier graph apart. The heaviest sheet rendered through a stand-in twice as
-// costly (the real render run twice back to back, for the test only), against the same fixed calibration under the
-// same load, is reported over the relative bound.
+// costly (the real render run twice back to back, for the test only), against the same fixed calibration in the same
+// loaded session, is reported over the relative bound.
 test("C3: a music graph twice as costly fails the loaded check", LONG, async (t) => {
   assert.equal(typeof load.doubledRender, "function", "tests/helpers/render-load.js has a doubled-cost stand-in");
   assert.equal(typeof load.compare, "function", "tests/helpers/render-load.js compares the graph with the calibration under load");
-  const top = await heaviest();
-  const result = await load.compare(top.sheet, { bpm: top.bpm, candidate: load.doubledRender });
-  t.diagnostic(`${label(top.preset)} at twice the cost under load: relative ${pct(result.relative)}`);
-  assert.ok(result.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(result.relative)} of the calibration`);
+  const { top, result } = await loaded();
+  const doubled = result.candidates.doubled;
+  t.diagnostic(`${label(top.preset)} at twice the cost under load: relative ${pct(doubled.relative)}`);
+  assert.ok(doubled.relative >= load.RELATIVE_BOUND, `a doubled graph passes the loaded check at ${pct(doubled.relative)} of the calibration`);
 });
