@@ -248,3 +248,13 @@ test("C4: a crowd arriving over several reads adds up into one summary, and the 
   const counted = summaries.reduce((n, b) => n + Number(b.text.split(" ")[0]), 0) + shown.filter((b) => !b.summary).length;
   assert.ok(counted >= 16, `${counted} greetings told`);
 });
+
+test("C4: the summary line is a fixed template with the count, never an author's name", () => {
+  const g = bubbles();
+  g.feed(crowd(7), T0);
+  const [summary] = g.visible(T0).bubbles;
+  assert.equal(summary.text, ticker.greetingsSummary(7));
+  assert.equal(summary.author, undefined);
+  for (let i = 0; i < 7; i++) assert.ok(!summary.text.includes(`Viewer ${i}`));
+  assert.ok(summary.text.length <= stripMessages.LIMITS.textMax);
+});

@@ -10,6 +10,8 @@
   // "visit": Estelita greeting the whole audience, shown while it happens.
   const NAP_TEXT = "Estelita está de siesta · la radio sigue sola";
   const REPLY_TEXT = "La radio le respondió al chat";
+  // The summary line for a crowd of greetings (#443): a count from a fixed template, never a name.
+  const greetingsSummary = (n) => `${n} personas saludaron a Estelita`;
   const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4, reply: 4 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
   // The activity items that fill the strip when nothing else is due, in this order (#443).
@@ -241,7 +243,7 @@
         if (named.length > o.many) {
           const authors = new Set(queue.filter((q) => q.summary).flatMap((q) => q.authors));
           for (const q of named) authors.add(q.author);
-          const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: `${authors.size} personas saludaron a Estelita` };
+          const summary = { key: `summary|${++summaries}`, summary: true, authors: [...authors], text: greetingsSummary(authors.size) };
           queue = [summary, ...named.slice(-o.keep)];
         }
         if (queue.length > o.queueMax) queue = queue.slice(-o.queueMax);
@@ -279,5 +281,5 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
 
-  return { createStrip, createGreetings, overlaps, CTA, REPLY_TEXT };
+  return { createStrip, createGreetings, overlaps, greetingsSummary, CTA, REPLY_TEXT };
 });
