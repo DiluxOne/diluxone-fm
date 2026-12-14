@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { chmodSync, copyFileSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -45,6 +45,13 @@ function fakeClock(start: number) {
   };
 }
 
+// The change's own modules, looked up first so that their absence fails an assertion, not the import.
+async function load(rel: string) {
+  const file = path.join(ROOT, rel);
+  assert.ok(existsSync(file), `${rel} exists`);
+  return import(file);
+}
+
 function tempDir(t: test.TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "dev-site-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -53,8 +60,8 @@ function tempDir(t: test.TestContext) {
 
 // C1's run, shared with C4: the dev site, the simulator's controller pushing to it, a pass, and every log line.
 async function pushOnePass(t: test.TestContext) {
-  const { startDevSite } = await import("../scripts/dev-site.mjs");
-  const { devFeedConfig } = await import("../controller/dev-feed.ts");
+  const { startDevSite } = await load("scripts/dev-site.mjs");
+  const { devFeedConfig } = await load("controller/dev-feed.ts");
   const dir = tempDir(t);
   const [sitePort, wsPort] = await freePorts(2);
   const siteLog: string[] = [];
@@ -95,7 +102,7 @@ test("npm run dev with the site's URL and token: a pass shows on the dev site's 
 });
 
 test("npm run dev without the site's URL and token: no feed, nothing pushed, it starts as before (C2)", async (t) => {
-  const { devFeedConfig } = await import("../controller/dev-feed.ts");
+  const { devFeedConfig } = await load("controller/dev-feed.ts");
   const dir = tempDir(t);
   const tokenFile = path.join(dir, "feed-token");
   assert.equal(devFeedConfig({}, tokenFile), null, "no URL and no token file");
@@ -132,7 +139,7 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
 });
 
 test("npm run dev:site twice: the same token, mode 600, never tracked by git (C3)", async (t) => {
-  const { ensureDevToken } = await import("../scripts/dev-site.mjs");
+  const { ensureDevToken } = await load("scripts/dev-site.mjs");
   const dir = path.join(tempDir(t), "site");
   const first = ensureDevToken(dir);
   const second = ensureDevToken(dir);
