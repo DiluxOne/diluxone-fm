@@ -92,7 +92,7 @@
   // A mono sound through an equal-power panner loses 3 dB at the center: given back where things are panned.
   const PAN_LAW = 3;
   const at = (line, step) => (line ? line[step % line.length] : "-");
-  // What the graph costs to render (#428, tests/music-render-cost.test.js), at the Audio quality setting's defaults
+  // What the graph costs to render (#428, tests/music-render-cost.test.cjs), at the Audio quality setting's defaults
   // (scene/music-timing.js graphCost): the room's length (s), the wave shapers' table size, the amps' oversampling,
   // the plucked strings' stand-ins and the most voices a polyphonic synth keeps. The page builds with the setting's.
   const COST = Object.freeze({ roomSeconds: 2.4, shaperPoints: 2048, oversample: "4x", plucked: "comb", maxPolyphony: 16 });

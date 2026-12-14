@@ -11,7 +11,7 @@
     "simulate": "node controller/simulate.ts",
     "fake-round": "node scripts/fake-round.js",
     "vendor": "node scripts/vendor.js",
-    "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\"",
+    "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs",
     "e2e": "playwright test",
     "dev": "node controller/simulate.ts",
     "dev:site": "node scripts/dev-site.mjs",
