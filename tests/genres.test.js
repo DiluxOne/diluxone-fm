@@ -115,7 +115,7 @@ test("tempo: a new genre starts at its typical bpm, the same one stays inside it
   const autopilot = require("../scene/autopilot.js");
   for (let h = 0; h < 24; h++) {
     const m = autopilot.musicAt(h);
-    assert.equal(m.bpm, genres.get(m.genre).vibes[m.vibe].bpm, `hour ${h}`);
+    assert.equal(m.bpm, genres.get(m.genre, m.style).vibes[m.vibe].bpm, `hour ${h}`);
   }
 });
 

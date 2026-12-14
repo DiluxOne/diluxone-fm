@@ -6,13 +6,34 @@
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).autopilot = mod;
 })(typeof self !== "undefined" ? self : this, function (clock, genres) {
-  // Music slots by Argentina hour; the genre alternates hour by hour inside each slot, at its preset's bpm for
-  // the vibe (reggae arriba at 78, never at cumbia's 98).
+  // Music by Argentina hour (#442): Latin American styles first, cumbia (and its styles), pop and rock take 16 of
+  // the 24 hours; every other genre keeps at least one. Night from 21 to 6, tranqui in the morning and at dusk,
+  // arriba in the afternoon. Each hour plays at its preset's (or style's) bpm for the vibe.
   const MUSIC = [
-    { from: 6, to: 12, genres: ["bossa", "lofi"], vibe: "chill" },
-    { from: 12, to: 18.5, genres: ["cumbia", "reggae"], vibe: "upbeat" },
-    { from: 18.5, to: 20.5, genres: ["jazz", "bossa"], vibe: "chill" },
-    { from: 20.5, to: 30, genres: ["lofi", "electronic"], vibe: "night" },
+    ["pop", "night"], // 0
+    ["lofi", "night"],
+    ["rock", "night"],
+    ["electronic", "night"],
+    ["cumbia", "night"],
+    ["pop", "night"], // 5
+    ["bossa", "chill"],
+    ["pop", "chill"],
+    ["cumbia", "chill"],
+    ["rock", "chill"],
+    ["pop", "chill"], // 10
+    ["zamba", "chill"],
+    ["cumbia", "upbeat"],
+    ["pop", "upbeat"],
+    ["cuarteto", "upbeat"],
+    ["rock", "upbeat"], // 15
+    ["cumbia", "upbeat", "villera"],
+    ["reggae", "upbeat"],
+    ["cumbia", "upbeat", "santafesina"],
+    ["jazz", "chill"],
+    ["chacarera", "chill"], // 20
+    ["pop", "night"],
+    ["rock", "night"],
+    ["cumbia", "night", "pop"],
   ];
   const WAVES = { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 };
 
@@ -26,10 +47,8 @@
   const BLOCK_SECONDS = 150;
 
   function musicAt(h) {
-    const wrapped = h < 6 ? h + 24 : h;
-    const slot = MUSIC.find((s) => wrapped >= s.from && wrapped < s.to);
-    const genre = slot.genres[Math.floor(h) % slot.genres.length];
-    return { genre, vibe: slot.vibe, bpm: genres.get(genre).vibes[slot.vibe].bpm };
+    const [genre, vibe, style] = MUSIC[((Math.floor(h) % 24) + 24) % 24];
+    return { genre, ...(style && { style }), vibe, bpm: genres.get(genre, style).vibes[vibe].bpm };
   }
 
   function estelitaAt(h, block) {

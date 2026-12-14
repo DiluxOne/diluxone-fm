@@ -136,16 +136,25 @@ test("time of day by Argentina hour", () => {
 });
 
 test("autopilot schedule", () => {
-  // Morning bossa/lofi tranqui, afternoon cumbia/reggae arriba, dusk jazz/bossa tranqui, night lofi/electrónica.
-  const at = (h) => autopilot.musicAt(h);
-  assert.ok(["bossa", "lofi"].includes(at(7).genre) && at(7).vibe === "chill");
-  assert.ok(["bossa", "lofi"].includes(at(10.5).genre) && at(10.5).vibe === "chill");
-  assert.ok(["cumbia", "reggae"].includes(at(15).genre) && at(15).vibe === "upbeat");
-  assert.ok(["jazz", "bossa"].includes(at(19).genre) && at(19).vibe === "chill");
-  assert.ok(["lofi", "electronic"].includes(at(22).genre) && at(22).vibe === "night");
-  assert.ok(["lofi", "electronic"].includes(at(2).genre) && at(2).vibe === "night");
-  // Both genres of a slot show up across the hours.
-  assert.deepEqual(new Set([at(12).genre, at(13).genre, at(14).genre]), new Set(["cumbia", "reggae"]));
+  // Latin American styles first (#442): cumbia (any style), pop and rock take most of the day; every other
+  // enabled genre still plays at some hour; night 0-6 and from 21, tranqui in the morning and at dusk, arriba in
+  // the afternoon; the bpm is the preset's (or the style's) for the vibe.
+  const genres = require("../scene/genres.js");
+  const hours = {};
+  for (let h = 0; h < 24; h++) {
+    const m = autopilot.musicAt(h);
+    hours[m.genre] = (hours[m.genre] || 0) + 1;
+    const vibe = h < 6 || h >= 21 ? "night" : h >= 12 && h < 19 ? "upbeat" : "chill";
+    assert.equal(m.vibe, vibe, `hour ${h}`);
+    if (m.style !== undefined) assert.ok(genres.styleOf(m.genre, m.style) && m.style !== genres.STYLES[m.genre][0], `hour ${h}: ${m.style}`);
+    assert.equal(m.bpm, genres.get(m.genre, m.style).vibes[m.vibe].bpm, `hour ${h}`);
+    // Inside the hour the music holds.
+    assert.deepEqual(autopilot.musicAt(h + 0.75), m, `hour ${h}.75`);
+  }
+  assert.ok((hours.cumbia || 0) + (hours.pop || 0) + (hours.rock || 0) >= 14, JSON.stringify(hours));
+  for (const id of genres.ORDER) assert.ok(hours[id] >= 1, `${id} never plays`);
+  // Some cumbia hours play another style than clásica.
+  assert.ok([...Array(24).keys()].some((h) => autopilot.musicAt(h).style));
   assert.equal(autopilot.estelitaAt(2, 0), "sleeping");
   assert.equal(autopilot.estelitaAt(5.9, 3), "sleeping");
   assert.notEqual(autopilot.estelitaAt(12, 0), "sleeping");
