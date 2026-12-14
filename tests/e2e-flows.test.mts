@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareFlows, repoInventory, repoTitles, type FlowsFile, type MissingFile } from "./helpers/flows-inventory.mts";
+import { compareFlows, htmlControls, repoInventory, repoTitles, scriptControls, unique, type FlowsFile, type MissingFile } from "./helpers/flows-inventory.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
@@ -31,4 +31,35 @@ test("C1: the two files are disjoint, sorted and point at this issue", () => {
   assert.deepEqual(baseline, [...baseline].sort(), "the baseline is sorted");
   assert.deepEqual(covered, [...covered].sort(), "flows.json's keys are sorted");
   assert.match(missing().issue ?? "", /\/issues\/459$/);
+});
+
+// The real inventory with simulator/index.html or a script swapped for a changed copy.
+function withPage(index: string, scripts: Record<string, string> = {}) {
+  const inventory = repoInventory(ROOT).filter((f) => !f.where.startsWith("index.html#") && !Object.keys(scripts).some((s) => f.where.startsWith(`${s}:`)));
+  inventory.push(...htmlControls(index, "index.html"));
+  for (const [file, source] of Object.entries(scripts)) inventory.push(...scriptControls(source, file));
+  return compareFlows(unique(inventory), flows(), missing(), repoTitles(ROOT));
+}
+const INDEX = () => readFileSync(join(ROOT, "simulator/index.html"), "utf8");
+
+test("C2: a new button with no entry on an Administración page fails and names the button and its page", () => {
+  const page = INDEX().replace('<button id="moderation-save"', '<button class="btn danger" type="button">Borrar todo</button>\n          <button id="moderation-save"');
+  const problems = withPage(page);
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /no E2E: control:index\.html#moderacion:"Borrar todo" \(in index\.html#moderacion\)/);
+});
+
+test("C2: a new button with an id or a data hook is named by it", () => {
+  const page = INDEX().replace('<button id="moderation-save"', '<button id="moderation-purge" type="button">Vaciar</button><button data-purge="all" type="button">Vaciar todo</button><button id="moderation-save"');
+  const problems = withPage(page);
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:moderation-purge (in index.html#moderacion)")), problems.join("\n"));
+  assert.ok(problems.some((p) => p.startsWith("no E2E: control:index.html#moderacion:[data-purge=all]")), problems.join("\n"));
+});
+
+test("C2: a button a script builds with no entry fails and names it, with its file and function", () => {
+  const admin = readFileSync(join(ROOT, "simulator/admin.js"), "utf8");
+  const changed = admin.replace("function renderPedidos(", 'function purgeAll(host) {\n    host.append(ui.button("Vaciar los pedidos", () => {}));\n  }\n  function renderPedidos(');
+  const problems = withPage(INDEX(), { "admin.js": changed });
+  assert.equal(problems.length, 1, problems.join("\n"));
+  assert.match(problems[0], /no E2E: control:admin\.js:purgeAll:"Vaciar los pedidos"/);
 });
