@@ -308,3 +308,25 @@ test("any other /fonts/ path is 404: no folder is served (C2)", async (t) => {
   assert.equal(r.status, 405);
   await r.arrayBuffer();
 });
+
+// #445: the restyle keeps the page's content: the live, the eight tabs and their panels, the AI disclosure, the
+// weather's CC BY credit, and the header links to the blog.
+test("the page keeps the live, every tab panel, the AI disclosure and the credits, and the header links to the blog (C5)", async (t) => {
+  const channel = "UC" + "d".repeat(22);
+  const { base } = await site(t, { youtubeChannel: channel });
+  const html = await (await fetch(`${base}/`)).text();
+  assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`), "the YouTube live");
+  const ids = ["how", "beach", "vote", "passes", "block", "spend", "blocked", "daily"];
+  const panels = [...html.matchAll(/<section id="([a-z]+)" class="panel" role="tabpanel" aria-labelledby="tab-\1"/g)].map((m) => m[1]);
+  assert.deepEqual(panels, ids, "the eight panels, in order");
+  for (const id of ids) assert.match(html, new RegExp(`<button type="button" role="tab" id="tab-${id}" aria-controls="${id}"`), `the ${id} tab`);
+  for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.match(html, /radio con IA/);
+  assert.match(html, /inteligencia artificial en tiempo real/);
+  const header = /<header\b[\s\S]*?<\/header>/.exec(html)?.[0] || "";
+  assert.match(header, /<a\b[^>]*\bhref="https:\/\/pablodiloreto\.com"/, "the header links to the blog");
+  assert.match(header, /radio con IA/, "the AI disclosure in the header");
+  const footer = /<footer\b[\s\S]*?<\/footer>/.exec(html)?.[0] || "";
+  assert.ok(footer.includes("Clima: Open-Meteo.com (CC BY 4.0)"), "the weather's CC BY credit in the footer");
+  assert.match(footer, /inteligencia artificial en tiempo real/);
+});
