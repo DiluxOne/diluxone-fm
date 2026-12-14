@@ -27,7 +27,7 @@
   });
   const POLYPHONY_RANGE = Object.freeze([6, 16]);
   const QUALITY_DEFAULTS = Object.freeze({ sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 });
-  // Every choice at its cheapest: what tests/music-render-cost.test.js holds under its budget.
+  // Every choice at its cheapest: what tests/music-render-cost.test.cjs holds under its budget.
   const QUALITY_LIGHTEST = Object.freeze({ sampleRate: 24000, reverb: "short", oversample: "none", shaperPoints: 1024, plucked: "synth", maxPolyphony: 6 });
   const QUALITY_KEYS = Object.freeze(Object.keys(QUALITY_DEFAULTS));
 
