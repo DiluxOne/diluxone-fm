@@ -1,17 +1,16 @@
 // Administración, Mensajes en pantalla: the messages that rotate in the scene's bottom strip (the AI disclosure,
-// the help tips, the nap note, the weather and custom ones). Each has an on/off, its text, how often it comes and how long it
+// the help tips, the nap note and custom ones). Each has an on/off, its text, how often it comes and how long it
 // stays (seconds or minutes). Saved with the rest of the settings (audited) and pushed live to the scene.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $, el } = ui;
-  const NAMES = { ai: "Aviso de inteligencia artificial", tips: "Consejos de ayuda", nap: "Nota de siesta", weather: "Clima" };
+  const NAMES = { ai: "Aviso de inteligencia artificial", tips: "Consejos de ayuda", nap: "Nota de siesta" };
   const HINTS = {
     ai: "Dice que la música la crea una IA en tiempo real. Conviene dejarlo prendido.",
     tips: "Un consejo por vez, rotando; uno por línea.",
     nap: "Sale solo cuando Claude está apagado y la radio sigue sola.",
-    weather: "Temperatura y cielo de Mar de Ajó, con la fuente (Open-Meteo). El texto sale de la lectura del clima y no se edita.",
   };
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
   const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
@@ -88,14 +87,6 @@
     }
     c.append(head);
     if (HINTS[item.kind]) c.append(el("p", "muted", HINTS[item.kind]));
-    const row = el("div", "form-row");
-    row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
-    // The weather's text comes from the reading (#435): no text field, and it is saved with none.
-    if (item.kind === "weather") {
-      item.texts = [];
-      c.append(row);
-      return c;
-    }
 
     const multi = item.kind === "tips";
     const text = el(multi ? "textarea" : "input");
@@ -111,6 +102,8 @@
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
+    const row = el("div", "form-row");
+    row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
     c.append(field, row);
     return c;
   }
