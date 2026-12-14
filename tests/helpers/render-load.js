@@ -48,6 +48,7 @@ const NODE_INVENTORY = Object.freeze({
   Convolver: 1,
   ChannelMerger: 1,
 });
+// Their automation per node (4.15 on average, 3.19 to 5.42 among them), in electronic's mix of methods.
 const AUTOMATION_INVENTORY = Object.freeze({
   setValueAtTime: 4100,
   cancelScheduledValues: 1010,
