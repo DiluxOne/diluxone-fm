@@ -27,7 +27,7 @@ function open(routes = {}) {
   p.window.FMListening.init({ state: { config: { catalog } } });
   // The scene's engine as the page loads it: each <script> the player adds is recorded and "loads".
   const scripts = [];
-  const engine = { started: 0, played: [], set: [], generated: [], samples: { ready: 0, total: 0, failed: 0 } };
+  const engine = { started: 0, played: [], set: [], generated: [], samples: { ready: 0, total: 0, failed: 0 }, running: true, start: async () => {} };
   p.document.head.append = (node) => {
     scripts.push(node.getAttribute("src"));
     if (node.getAttribute("src") === "/scene/music.js") {
@@ -40,7 +40,7 @@ function open(routes = {}) {
           generate: (context) => (engine.generated.push(context), { generated: true, genre: context.genre, style: context.style, vibe: context.vibe }),
         },
         genres: { get: (genre, style) => ({ id: genre, style, vibes: { upbeat: { bpm: genre === "zamba" ? 70 : 96 } }, instruments: { comp: ["keyboard", "piano"], lead: [`${style || genre}-lead`, "accordion"], bass: ["finger", "electric"] } }) },
-        music: { create: (options) => ((engine.options = options), { start: async () => engine.started++, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s), samples: () => engine.samples }) },
+        music: { create: (options) => ((engine.options = options), { start: () => (engine.started++, engine.start()), running: () => engine.running, set: (m) => engine.set.push(m), playSheet: (s) => engine.played.push(s), samples: () => engine.samples }) },
       };
     }
     queueMicrotask(() => node.onload());
@@ -395,4 +395,233 @@ test("C3 #389: an engine script that fails to load shows the error on the track'
   assert.equal(shown.length, 1, "the track's error is gone, the demo's is shown");
   assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/vendor/Tone.js");
   assert.ok(demoItem(p, "cumbia/pop").contains(shown[0]));
+});
+
+// #457: every demo the page lists plays, and the button says "■ Detener" only once the audio really runs.
+test("C1 #457: each demo's ▶ plays it, its button shows ■ Detener only once the audio runs, and a second press or 30 s stop it", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  const keys = demoRows(p).map((b) => b.dataset.demo);
+  assert.ok(keys.length >= DEMOS.length, "every demo is listed");
+  for (const key of keys) {
+    p.engine.running = false; // the browser has not let the audio run yet
+    const before = p.engine.played.length;
+    p.click(demoRows(p).find((b) => b.dataset.demo === key));
+    await settle();
+    await settle();
+    const button = () => demoRows(p).find((b) => b.dataset.demo === key);
+    assert.equal(button().textContent, "Cargando…", `${key}: not ■ Detener while the audio does not run`);
+    assert.equal(p.window.FMListening.isPlaying(), null);
+    p.engine.running = true;
+    p.timers.tick(200);
+    await settle();
+    assert.equal(button().textContent, "■ Detener", `${key} plays`);
+    assert.equal(p.window.FMListening.isPlaying(), `demo:${key}`);
+    assert.equal(p.engine.played.length, before + 1);
+    assert.equal(p.window.Tone.getDestination().mute, false, "the page's audio is not muted");
+    assert.equal(p.window.Tone.getTransport().state, "started");
+    p.click(button());
+    await settle();
+    assert.equal(p.window.FMListening.isPlaying(), null, `${key}: a second press stops it`);
+    assert.equal(button().textContent, "▶ Escuchar");
+  }
+  // And 30 seconds stop one by itself.
+  p.click(demoRows(p)[0]);
+  await settle();
+  await settle();
+  assert.equal(demoRows(p)[0].textContent, "■ Detener");
+  p.timers.tick(30000);
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+});
+
+// #457: loading never waits forever. A script, the sheet, the audio's start and the first samples share one 15-second
+// budget from the click; past it the button goes back to "▶ Escuchar" and the row says why, with "Reintentar".
+// The browser's console gets the step and the file, never user data.
+function holdScript(p, file) {
+  const append = p.document.head.append;
+  const held = [];
+  let holding = true;
+  p.document.head.append = (node) => (holding && node.getAttribute("src") === file ? held.push(node) : append(node));
+  return { held, release: () => (holding = false) };
+}
+const warnings = (p) => {
+  const seen = [];
+  p.window.console.warn = (...args) => seen.push(args);
+  return seen;
+};
+const retryButton = (p) => p.document.querySelector(".listen-error button");
+
+test("C3 #457: a demo whose engine script never answers gives up at 15 s, names the file, and Reintentar plays it once it loads", async () => {
+  const p = open();
+  const seen = warnings(p);
+  const hold = holdScript(p, "/scene/genres.js");
+  p.window.FMListening.load(1);
+  await settle();
+  const demo = () => demoItem(p, "zamba").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  assert.equal(demo().textContent, "Cargando…");
+  p.timers.tick(14999);
+  await settle();
+  assert.equal(demo().textContent, "Cargando…", "still waiting before 15 s");
+  p.timers.tick(1);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  const shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/genres.js (se cortó a los 15 segundos)");
+  assert.ok(demoItem(p, "zamba").contains(shown[0]));
+  assert.equal(hold.held[0].isConnected, false, "the hanging <script> is taken out");
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "script", file: "/scene/genres.js", elapsedMs: 15000 }]]);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+  // The request goes through: Reintentar loads what was missing, not the files that loaded, and plays it.
+  hold.release();
+  const before = p.scripts.length;
+  assert.equal(retryButton(p).textContent, "Reintentar");
+  assert.ok(demoItem(p, "zamba").contains(retryButton(p)));
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.scripts[before], "/scene/genres.js", "it starts again from the file that did not load");
+  assert.ok(!p.scripts.slice(before).includes("/scene/vendor/Tone.js"));
+  assert.equal(p.window.FMListening.isPlaying(), "demo:zamba");
+  assert.equal(demo().textContent, "■ Detener");
+  assert.equal(alerts(p).length, 0);
+});
+
+test("C3 #457: no instrument sample 15 s after the click says so with Reintentar, and the synths keep playing", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.samples = { ready: 0, total: 4, failed: 0 };
+  p.click(demoItem(p, "cuarteto").querySelector("[data-demo]"));
+  await settle();
+  await settle();
+  p.timers.tick(14000);
+  assert.equal(alerts(p).length, 0);
+  p.timers.tick(1000);
+  const shown = alerts(p);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].textContent, "Los sonidos de los instrumentos no llegaron en 15 segundos: suena con sintetizadores");
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cuarteto", "it keeps playing");
+  p.engine.samples = { ready: 4, total: 4, failed: 0 };
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cuarteto", "Reintentar plays it again");
+  assert.equal(alerts(p).length, 0);
+});
+
+const NO_START = "No se pudo escuchar: el navegador no dejó arrancar el audio";
+test("C4 #457: engine.start() that never resolves gives up at 15 s and says the browser did not let the audio start", async () => {
+  const p = open();
+  const seen = warnings(p);
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.start = () => new Promise(() => {});
+  const demo = () => demoItem(p, "chacarera").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  await settle();
+  p.timers.tick(14999);
+  await settle();
+  assert.equal(demo().textContent, "Cargando…");
+  p.timers.tick(1);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.ok(demoItem(p, "chacarera").contains(alerts(p)[0]));
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "start", file: null, elapsedMs: 15000 }]]);
+  assert.equal(p.timers.pending(), 0, "no timer left behind");
+  assert.ok(retryButton(p), "with Reintentar");
+});
+
+test("C4 #457: an audio context that never runs gives up at 15 s with the same reason, and Reintentar plays once it runs", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.running = false;
+  const demo = () => demoItem(p, "cumbia/peruana").querySelector("[data-demo]");
+  p.click(demo());
+  await settle();
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(demo().textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.equal(p.timers.pending(), 0, "the wait for the audio stopped");
+  p.engine.running = true;
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), "demo:cumbia/peruana");
+});
+
+test("C5 #457: a track's ▶ shows ■ Detener only once the audio runs, and a second press stops it", async () => {
+  const p = open();
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.running = false;
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "Cargando…");
+  p.engine.running = true;
+  p.timers.tick(100);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "■ Detener");
+  assert.equal(p.window.Tone.getDestination().mute, false);
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), null);
+  assert.equal(p.timers.pending(), 0);
+});
+
+test("C5 #457: a track whose engine script never answers gives up at 15 s on its row, and Reintentar plays it", async () => {
+  const p = open();
+  const seen = warnings(p);
+  const hold = holdScript(p, "/scene/sheet.js");
+  p.window.FMListening.load(1);
+  await settle();
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, "No se pudo escuchar: no se pudo cargar /scene/sheet.js (se cortó a los 15 segundos)");
+  assert.ok(row(p, 0).contains(alerts(p)[0]), "on the track's own row");
+  assert.deepEqual(JSON.parse(JSON.stringify(seen)), [["[listening] load failed", { step: "script", file: "/scene/sheet.js", elapsedMs: 15000 }]]);
+  hold.release();
+  p.click(retryButton(p));
+  await settle();
+  await settle();
+  assert.equal(p.window.FMListening.isPlaying(), 7);
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "■ Detener");
+});
+
+test("C5 #457: a track whose audio never starts, or whose sheet never comes, gives up at 15 s and says why", async () => {
+  const p = open({ "GET /api/tracks/6/sheet": () => new Promise(() => {}) });
+  p.window.FMListening.load(1);
+  await settle();
+  p.engine.start = () => new Promise(() => {});
+  p.click(row(p, 0).querySelector("[data-play]"));
+  await settle();
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 0).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, NO_START);
+  assert.ok(row(p, 0).contains(alerts(p)[0]));
+  p.engine.start = async () => {};
+  p.click(row(p, 1).querySelector("[data-play]"));
+  await settle();
+  p.timers.tick(15000);
+  await settle();
+  assert.equal(row(p, 1).querySelector("[data-play]").textContent, "▶ Escuchar");
+  assert.equal(alerts(p)[0].textContent, "No se pudo escuchar: la partitura no llegó (se cortó a los 15 segundos)");
+  assert.ok(row(p, 1).contains(alerts(p)[0]));
+  assert.equal(p.timers.pending(), 0);
 });

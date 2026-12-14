@@ -86,7 +86,6 @@
     "control:lab.js:setupEstelita:[data-value]",
     "control:lab.js:setupMusic:[data-value]",
     "control:lab.js:sliders:input",
-    "control:listening.js:paintDemos:[data-demo]",
     "control:listening.js:paintDemos:[data-rating]",
     "control:listening.js:rateGroup:[data-rating]",
     "control:minutes",
@@ -155,8 +154,6 @@
     "control:window-add",
     "overlay:#overlay",
     "overlay:canvas:estelita.js:drawSnore",
-    "overlay:canvas:life.js:drawLabel",
-    "overlay:canvas:life.js:drawTag",
     "site:#live-status"
   ]
 }

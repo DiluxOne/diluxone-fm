@@ -3,7 +3,9 @@
 //   node e2e/helpers/records.mts seed <dataDir> <daysAgo...>
 //   node e2e/helpers/records.mts tables <dataDir> <count>  → requests we don't cover and saved review cases
 //   node e2e/helpers/records.mts inspect <dataDir>    → JSON on stdout
+//   node e2e/helpers/records.mts track <dataDir>      → one track that played, with a generated sheet (#457)
 import path from "node:path";
+import { createRequire } from "node:module";
 import { Storage } from "../../controller/storage.ts";
 import { argentinaDate, emptyDay } from "../../controller/usage.ts";
 
@@ -37,6 +39,11 @@ if (command === "seed") {
     storage.recordUncovered({ at, uncovered: [{ kind: i % 2 ? "artist" : "genre", name: `pedido largo número ${i} con varias palabras`, mapped_to: "bossa", votes: i + 1, example: `poné algo ${i}` }] });
     storage.addReview({ at, text: `un mensaje que la radio entendió mal, el número ${i}, con bastantes palabras`, understood: { intents: ["chatter"] }, expected: { intents: ["music"], music: { genre: "bossa" } } });
   }
+} else if (command === "track") {
+  // A procedural cumbia sheet, the scene's own generator, so the Listening room has a track to play.
+  const sheets = createRequire(import.meta.url)("../../scene/sheet.js");
+  const sheet = { ...sheets.generate({ genre: "cumbia", vibe: "upbeat", bpm: 96, minutes: 0.5, seed: 1 }), title: "Cumbia de prueba" };
+  storage.recordTrack({ at: Date.now(), number: 1, sheet, bpm: 96, source: "procedural" });
 } else if (command === "inspect") {
   const window = { from: argentinaDate(Date.now() - 400 * DAY), to: argentinaDate(Date.now()) };
   const security = storage.security.page({ ...window, pageSize: 500 }).items.map((e: any) => ({ at: e.at, author: e.actor, excerpt: e.excerpt }));

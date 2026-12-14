@@ -8,7 +8,7 @@ const CONFIG = { mode: "development", scenePort: 8081, wsPort: 8082, usage: { to
 
 // The two views are other files; the shell is tested against stand-ins that note what it asks of them.
 async function open({ config = CONFIG, hash = "", now } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js"], hash, now, routes: { "GET /api/config": config } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "live-events.js"], hash, now, routes: { "GET /api/config": config } });
   const log = [];
   p.window.FMAdmin = { init: (app) => log.push(["admin.init", app]), show: (page) => log.push(["admin.show", page]) };
   p.window.FMLab = { init: (app) => log.push(["lab.init", app]), show: (on) => log.push(["lab.show", on]) };

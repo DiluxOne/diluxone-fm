@@ -14,6 +14,7 @@
     "test": "node --test --test-concurrency=4 \"tests/**/*.test.{js,mts}\" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs",
     "e2e": "playwright test",
     "dev": "node controller/simulate.ts",
+    "dev:site": "node scripts/dev-site.mjs",
     "control": "node controller/control.ts",
     "bench:brain": "node controller/bench.ts",
     "eval:understanding": "node controller/eval-understanding.ts",

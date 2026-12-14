@@ -1,7 +1,7 @@
 // The bottom strip's geometry as scene/styles.css writes it, and the character budgets that follow from it
 // (#318, #373). Measured in Chromium with Figtree 600: ordinary Rioplatense sentences (accents, capitals, commas)
 // average under 0.47em a character (11.3px at the strip's 24px), and the countdown on the right ("la música
-// cambia en 29:59") is about 12.13em of its own font size (206px at 17px). e2e/strip.spec.ts checks the same thing
+// cambia en 29:59") is about 12.13em of its own font size (206px at 17px, 218px at the type scale's 18px since #441). e2e/strip.spec.ts checks the same thing
 // rendered.
 const fs = require("node:fs");
 const path = require("node:path");
@@ -27,9 +27,15 @@ function rule(selector) {
 
 const SAFE = Number(rule(":root")["--safe"].replace("px", ""));
 
-// A length in px: "805px", "var(--safe)" or a calc() adding and subtracting px values and var(--safe).
+const ROOT = rule(":root");
+
+// A length in px: "805px", a custom property of :root ("var(--safe)", the type scale's "var(--type-small)", #441) or a
+// calc() adding and subtracting px values and those properties.
 function px(value) {
-  const expr = value.trim().replace(/var\(--safe\)/g, `${SAFE}px`).replace(/^calc\((.*)\)$/, "$1");
+  const expr = value
+    .trim()
+    .replace(/var\((--[\w-]+)\)/g, (all, name) => (ROOT[name] && /^[\d.]+px$/.test(ROOT[name]) ? ROOT[name] : all))
+    .replace(/^calc\((.*)\)$/, "$1");
   const terms = expr.match(/^\s*(-?[\d.]+)px((?:\s+[+-]\s+[\d.]+px)*)\s*$/);
   if (!terms) throw new Error(`not a px length: ${value}`);
   let total = Number(terms[1]);

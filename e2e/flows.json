@@ -19,6 +19,14 @@
     "control:listening.js:listenCell:[data-play]": [
       "Sala de escucha opens, lists what played and plays a track in the page"
     ],
+    "control:listening.js:paintDemos:[data-demo]": [
+      "C1: every demo listed plays within 10 s, is not silent, and stops when pressed again or at 30 s",
+      "C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays"
+    ],
+    "control:listening.js:showError:\"Reintentar\"": [
+      "C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through",
+      "C5: a track whose engine script never answers gives up within 15 s on its row, and Reintentar plays it"
+    ],
     "control:menu-toggle": [
       "C2: closed, the menu's links are not in the accessibility tree; opened, they are back",
       "C3: Menú opens the menu on its first link, and closing it brings focus back to Menú"
@@ -117,6 +125,9 @@
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
       "no persistent overlay element covers the sun or the moon without fading out (C2)"
+    ],
+    "overlay:canvas:life.js:nameTag": [
+      "a visitor's name tag is painted at 18 px inside the frame (C2)"
     ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page"

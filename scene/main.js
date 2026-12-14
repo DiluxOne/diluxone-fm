@@ -154,6 +154,7 @@
   function playSheet(sheet, number, bridge) {
     const started = startLine(sheet, number, bridge);
     music.playSheet(sheet, started);
+    overlay.playing(sheet); // the strip's "Suena: …" line (#443) names what plays, never what is only planned
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
     holdForFadeIn();
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
@@ -238,6 +239,8 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "chat_replied") {
+      overlay.reply();
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
     } else if (m.type === "audio") {
