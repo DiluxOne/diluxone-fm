@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareFlows, htmlControls, repoInventory, repoTitles, scriptControls, unique, type FlowsFile, type MissingFile } from "./helpers/flows-inventory.mts";
+import { compareFlows, htmlControls, repoInventory, repoTitles, scriptControls, testTitles, titleMatches, unique, type FlowsFile, type MissingFile } from "./helpers/flows-inventory.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
@@ -62,4 +62,25 @@ test("C2: a button a script builds with no entry fails and names it, with its fi
   const problems = withPage(INDEX(), { "admin.js": changed });
   assert.equal(problems.length, 1, problems.join("\n"));
   assert.match(problems[0], /no E2E: control:admin\.js:purgeAll:"Vaciar los pedidos"/);
+});
+
+test("C3: an entry naming a test title not found in e2e/ fails and names the entry and the title", () => {
+  const changed = flows();
+  changed.flows["control:moderation-save"] = ["Moderación: saving the blocked words keeps them"];
+  const baseline = missing();
+  baseline.missing = baseline.missing.filter((k) => k !== "control:moderation-save");
+  const problems = compareFlows(repoInventory(ROOT), changed, baseline, repoTitles(ROOT));
+  assert.deepEqual(problems, ['flows.json: control:moderation-save names a test title not found in e2e/: "Moderación: saving the blocked words keeps them"']);
+});
+
+test("C3: a template title matches its concrete expansions, and nothing else", () => {
+  const titles = testTitles('test(`C5: at ${width} px, every tab`, () => {});\ntest("plain \\"one\\"", () => {});\ntest.fixme("not yet", () => {});');
+  assert.deepEqual(titles, ["C5: at ${width} px, every tab", 'plain "one"']);
+  assert.ok(titleMatches("C5: at 360 px, every tab", titles));
+  assert.ok(titleMatches("C5: at ${width} px, every tab", titles));
+  assert.ok(!titleMatches("C5: at 360 px, one tab", titles));
+  assert.ok(!titleMatches("not yet", titles), "a test.fixme covers nothing");
+  const changed = flows();
+  changed.flows["route:#/inicio"] = [];
+  assert.deepEqual(compareFlows(repoInventory(ROOT), changed, missing(), repoTitles(ROOT)), ["flows.json: route:#/inicio names no test title"]);
 });
