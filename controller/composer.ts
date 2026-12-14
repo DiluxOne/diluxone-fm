@@ -76,8 +76,12 @@ export function genreRules(genre: string, vibe: string, style?: string) {
     modes: p.harmony.modes,
     progressions: p.harmony.progressions.map((x: { roman: string; use?: string }) => (x.use ? `${x.roman} (${x.use})` : x.roman)),
     extensions: p.harmony.extensions,
+    // Whether chromatic reharmonization fits the genre (jazz, bossa); pop, rock and cumbia play their progressions straight (#442).
+    chromatic: Boolean(p.harmony.color.chromatic),
     ...(p.harmony.harmonicRhythm && { harmonic_rhythm: p.harmony.harmonicRhythm }),
     melody: { range: p.melody.range, cells: p.melody.cells, ornaments: p.melody.ornaments, ...(p.melody.secondVoice && { second_voice: p.melody.secondVoice }) },
+    // Song forms, as section names: B is the chorus, which comes back with the hook.
+    ...(p.forms && { forms: p.forms.map((f: string[]) => f.join(" ")) }),
     arrangement: (p.arrangement || []).map((s: { section: string; bars: number; energy: number }) => `${s.section}${s.bars}@${s.energy}`).join(" "),
     surprises: p.surprises,
     vibe: p.vibes[vibe].changes,

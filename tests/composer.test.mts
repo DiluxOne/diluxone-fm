@@ -394,6 +394,29 @@ test("C4: the track prompt explains references and avoid", () => {
   assert.match(prompt, /"avoid"/);
 });
 
+test("C5: the track prompt asks for a hook that comes back in every chorus, a song form and the genre's progressions, and keeps it original", () => {
+  const prompt = fs.readFileSync(path.join(import.meta.dirname, "..", "prompts", "track.md"), "utf8");
+  // A memorable hook, the motif, back in every chorus (B).
+  assert.match(prompt, /hook/i);
+  assert.match(prompt, /every chorus/i);
+  assert.match(prompt, /"B"[^.\n]*chorus|chorus[^.\n]*"B"/i);
+  // The song form, scaled to target_bars.
+  assert.match(prompt, /intro, verse, chorus, verse, chorus, bridge, chorus/i);
+  assert.match(prompt, /"rules\.forms"/);
+  // Harmony that follows the genre's progressions, one per section, chromatic only where the rules allow it.
+  assert.match(prompt, /one progression (from|of) "rules\.progressions" per section/i);
+  assert.match(prompt, /"rules\.chromatic"/);
+  // Still original: never quote a melody, riff, hook or lyric, never name an artist.
+  assert.match(prompt, /never quote or imitate a known melody, riff, hook or lyric/i);
+  assert.match(prompt, /never name a real artist or song/i);
+  // The rules carry what the prompt reads.
+  assert.equal(genreRules("pop", "upbeat").chromatic, false);
+  assert.equal(genreRules("jazz", "chill").chromatic, true);
+  assert.ok(genreRules("pop", "upbeat").forms!.every((f: string) => f.split(" ").filter((n) => n === "B").length >= 2));
+  assert.deepEqual(genreRules("cumbia", "upbeat", "villera").forms, genreRules("cumbia", "upbeat").forms);
+  assert.equal(genreRules("jazz", "chill").forms, undefined);
+});
+
 test("C3: a cumbia villera track is composed with villera's palette, rules and tempo, by Claude or the generator", async () => {
   const genres = require("../scene/genres.js");
   const villera = genres.get("cumbia", "villera");
