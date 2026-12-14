@@ -153,3 +153,15 @@ test("npm run dev:site twice: the same token, mode 600, never tracked by git (C3
   const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(pkg.scripts["dev:site"], "node scripts/dev-site.mjs");
 });
+
+test("the simulator pushing to the dev site: its log carries counts and reasons only, never the token or the payload (C4)", async (t) => {
+  const { siteLog, token, sitePort, state } = await pushOnePass(t);
+  assert.ok(state.passes.length, "the pass arrived");
+  assert.ok(siteLog.some((l) => /^ingest: 202 /.test(l)), "the accepted pushes are logged");
+  for (const line of siteLog) {
+    assert.ok(!line.includes(token), "never the token");
+    assert.ok(!/[{}]|seq|cumbia|viewer|UCviewer/.test(line), `never the payload: ${line}`);
+    assert.match(line, new RegExp(`^(ingest: \\d{3} [a-z_-]+ \\(\\d+ of \\d+ pushes\\)|site \\(development\\) on http://127\\.0\\.0\\.1:${sitePort} · data .+)$`), line);
+  }
+  assert.equal(siteLog.filter((l) => l.startsWith("site (development)")).length, 1, "one start line");
+});
