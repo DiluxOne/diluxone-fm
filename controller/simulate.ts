@@ -13,6 +13,7 @@ import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
+import { devFeedConfig } from "./dev-feed.ts";
 import { engineDefaults, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
@@ -89,7 +90,17 @@ type CompositionLine = Omit<Composition, "sheet"> & { number: number; at: number
 const compositions: CompositionLine[] = [];
 // The scene's socket opens only to the scene's and the dev center's own pages (F-07).
 const ownOrigins = (...ports: number[]) => ports.flatMap((p) => [`http://127.0.0.1:${p}`, `http://localhost:${p}`]);
-const controller = await startController({ chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
+// The public feed to a local site (#444, `npm run dev:site`): on only with FM_SITE_INGEST_URL, its token from
+// FM_PUBLIC_FEED_TOKEN or the dev site's file; http: allowed, a bad value stops the start, as production's does.
+let publicFeed;
+try {
+  publicFeed = devFeedConfig(env, path.join(ROOT, "data", "dev", "site", "feed-token")) ?? undefined;
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or the feed's token missing)");
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: ownOrigins(scenePort, simPort), settings, usage, storage, mode, composer, musicSettings: () => musicSettings, engine: () => engine });
 const crowd = new CrowdEmulator((author, text) => chat.post(author, text));
 // A simulated weather from "Hora y clima" (a preset or the fields), or null for the real one.
 let weatherOverride: Record<string, unknown> | null = null;
