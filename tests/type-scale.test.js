@@ -212,3 +212,10 @@ test("C5: every on-air font size comes from the one scale, and the canvas copy e
   const at = (src) => html.indexOf(`<script src="${src}"></script>`);
   assert.ok(at("type-scale.js") > 0 && at("type-scale.js") < at("estelita.js") && at("type-scale.js") < at("life.js"), "type-scale.js loads before its readers");
 });
+
+test("C6: AGENTS.md's overlay rule says no on-air text is under 18 px at 1280×720", () => {
+  const rule = read("AGENTS.md").split("\n").find((l) => l.startsWith("- The overlay is quiet"));
+  assert.ok(rule, "the overlay rule");
+  assert.match(rule, /No on-air text is under 18 px at 1280×720/, "the 18 px minimum");
+  assert.match(rule, /`scene\/styles\.css`[^.]*`scene\/type-scale\.js`/, "where the one type scale lives");
+});
