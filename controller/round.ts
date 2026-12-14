@@ -793,13 +793,13 @@ export class RoundRunner extends EventEmitter {
     return blocked;
   }
 
-  // Greetings and the brain's picks share the scene's small on-screen queue.
   // The bot's reply goes to the chat; when it really went out (the limiter let it through and the post was made), the
   // scene says so in a fixed line (#443). The message has no fields: the reply's text never goes to the scene.
   async #replyInChat(text: string): Promise<void> {
     if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
   }
 
+  // Greetings and the brain's picks share the scene's small on-screen queue.
   #showOnScreen(items: { author: string; text: string }[]): void {
     this.#greetings = [...this.#greetings, ...items.map((m) => ({ author: m.author, text: m.text }))].slice(-GREETINGS_KEPT);
     this.#deps.broadcast({ type: "greetings", items: this.#greetings });
