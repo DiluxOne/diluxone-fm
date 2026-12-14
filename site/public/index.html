@@ -11,12 +11,17 @@
 <script src="/tabs.js" defer></script>
 </head>
 <body>
-<header>
-  <p class="tag">DiloFM · radio con IA</p>
-  <h1>Cómo funciona la radio, en vivo</h1>
+<header class="site-header">
+  <div class="masthead">
+    <p class="brand"><span class="brand-name">DiloFM</span> <span class="tag">radio con IA</span></p>
+    <a class="blog-link" href="https://pablodiloreto.com">pablodiloreto.com</a>
+  </div>
+</header>
+<section class="hero" aria-labelledby="page-title">
+  <h1 id="page-title">Cómo funciona la radio, en vivo</h1>
   <p id="live-status" class="live" aria-live="polite">Conectando…</p>
   <p id="weather-body" class="weather"></p>
-</header>
+</section>
 <main>
   <section class="video" aria-label="La transmisión en vivo">
     <!--youtube-->
@@ -79,8 +84,12 @@
     <div id="daily-body"></div>
   </section>
 </main>
-<footer>
-  <p>DiloFM · radio con IA desde Mar de Ajó. Música creada con inteligencia artificial en tiempo real.</p>
+<footer class="site-footer">
+  <div>
+    <p>DiloFM · radio con IA desde Mar de Ajó. Música creada con inteligencia artificial en tiempo real.</p>
+    <p class="credit">Clima: Open-Meteo.com (CC BY 4.0)</p>
+    <p><a href="https://pablodiloreto.com">pablodiloreto.com</a></p>
+  </div>
 </footer>
 </body>
 </html>

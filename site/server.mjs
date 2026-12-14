@@ -2,7 +2,8 @@
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
 //   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the panels,
-//                  under strict security headers; /site.js and /site.css are its script and style
+//                  under strict security headers; /site.js and /site.css are its script and style, /fonts/<file>
+//                  its self-hosted fonts and their OFL licenses (#445), from a fixed allow-list
 //   GET  /healthz  200 {"ok":true}, what App Service and the deploy's health step ask
 //   POST /ingest   the radio's pushes, authenticated with FM_PUBLIC_FEED_TOKEN and signed, rate- and size-limited,
 //                  each message checked against public-feed.schema.json (ingest.mjs, #331)
@@ -28,6 +29,12 @@ const TABS = read("tabs.js"); // the panels as tabs (#417)
 const GROUP_LOG = read("group-log.js"); // the beach log's grouping (#332), a copy of scene/group-log.js
 const STYLE = read("site.css");
 const YOUTUBE = "https://www.youtube-nocookie.com";
+// The blog's fonts (#445), from a fixed allow-list read once at startup: no folder is served and no path from the
+// request reaches the filesystem. Their sources and checksums are public/fonts/README.md.
+const FONT_FILES = ["inter-latin-400-normal.woff2", "space-grotesk-latin-400-normal.woff2", "space-grotesk-latin-700-normal.woff2"];
+const FONT_LICENSES = ["OFL-Inter.txt", "OFL-SpaceGrotesk.txt"];
+const FONTS = Object.fromEntries(FONT_FILES.map((file) => [file, fs.readFileSync(path.join(HERE, "public", "fonts", file))]));
+const LICENSES = Object.fromEntries(FONT_LICENSES.map((file) => [file, read(path.join("fonts", file))]));
 
 // The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note.
 export function page(channel = "") {
@@ -74,6 +81,8 @@ const ROUTES = {
   "/tabs.js": { GET: (req, res) => send(req, res, 200, TABS, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/group-log.js": { GET: (req, res) => send(req, res, 200, GROUP_LOG, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/site.css": { GET: (req, res) => send(req, res, 200, STYLE, "text/css; charset=utf-8", { "Cache-Control": "no-cache" }) },
+  ...Object.fromEntries(FONT_FILES.map((file) => [`/fonts/${file}`, { GET: (req, res) => send(req, res, 200, FONTS[file], "font/woff2", { "Cache-Control": "no-cache" }) }])),
+  ...Object.fromEntries(FONT_LICENSES.map((file) => [`/fonts/${file}`, { GET: (req, res) => send(req, res, 200, LICENSES[file], "text/plain; charset=utf-8", { "Cache-Control": "no-cache" }) }])),
   "/healthz": { GET: (req, res) => sendJson(req, res, 200, { ok: true }) },
 };
 

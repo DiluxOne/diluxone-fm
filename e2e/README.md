@@ -54,6 +54,12 @@
   - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
   - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
 
+## Every flow has its E2E
+
+`flows.json` maps every user-facing flow to the E2E test titles that drive it in a real browser: each route (`route:#/<page>`) and control (`control:<id>`, else where it is and its `data-*` hook, radio name and value, label or tag) of the control center, each overlay element of the scene (`overlay:#<id>`, `overlay:canvas:<file>:<function>` for a canvas label) and each tab and live panel of the public site (`site:#<id>`). A title written as a template literal matches any of its expansions. `flows-missing.json` is the baseline of the flows no E2E drives yet; it only shrinks.
+
+`tests/e2e-flows.test.mts` (in `npm test`) reads the flows from `simulator/`, `scene/` and `site/public/` and fails when one is in neither file, when a title in `flows.json` is not in `e2e/`, when a baseline flow is also covered, and when an entry names a flow the sources no longer have. A new page, control or overlay element comes with the E2E that drives it and its entry in `flows.json`; a jsdom test alone does not count.
+
 ## The stack
 
 `stack.ts` starts the fake YouTube, the controller and the control center on free ports the OS hands out (CI jobs share a runner machine) with a temporary data directory and its own fake brain, and stops them after the spec. Every spec starts its stacks in `beforeAll` or in a test and stops them in `afterAll` or that test (`tests/e2e-parallel.test.mts` checks it), so spec files run on several workers at once (`playwright.config.ts`: `FM_E2E_WORKERS`, else three quarters of the cores, 2 to 4) while the tests inside a file stay serial on its one stack. A start that lost a port to another worker (`EADDRINUSE`, `helpers/ports.ts`) is retried once with fresh ports.
