@@ -532,7 +532,7 @@ test("production: a demo's rating needs a valid Access JWT, our origin and JSON,
     assert.equal((await p.request("GET", "/api/demos", stranger)).status, 403);
     assert.equal((await p.request("POST", "/api/demos/rate", { ...stranger, ...json }, body)).status, 403);
     assert.equal((await p.request("POST", "/api/demos/rate", { ...p.jwt, "content-type": "application/json", origin: "https://evil.example" }, body)).status, 403);
-    for (const bad of [{ genre: "rock", style: null, rating: 4 }, { genre: "cumbia", style: "metal", rating: 4 }, { genre: "zamba", style: "villera", rating: 4 }, { genre: "cumbia", style: "villera", rating: 6 }, { genre: "cumbia", style: "villera", rating: 2.5 }]) {
+    for (const bad of [{ genre: "jazz", style: null, rating: 4 }, { genre: "cumbia", style: "metal", rating: 4 }, { genre: "zamba", style: "villera", rating: 4 }, { genre: "cumbia", style: "villera", rating: 6 }, { genre: "cumbia", style: "villera", rating: 2.5 }]) {
       const r = await p.request("POST", "/api/demos/rate", { ...p.jwt, ...json }, JSON.stringify(bad));
       assert.equal(r.status, 400, JSON.stringify(bad));
     }

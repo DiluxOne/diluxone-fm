@@ -195,12 +195,12 @@ test("C2: a refused rating changes nothing on the page", async () => {
   assert.equal(row(p, 0).querySelector('[data-rating="5"]').getAttribute("aria-pressed"), "false");
 });
 
-// The demos (#372): a 30-second demo of each cumbia style, cuarteto, chacarera and zamba, generated and played in
+// The demos (#372, #442): a 30-second demo of each cumbia style, cuarteto, chacarera, zamba, pop and rock, generated and played in
 // the page itself with the scene's engine, never through the server or the stream.
-const DEMOS = [["cumbia", "clasica", "Cumbia"], ["cumbia", "villera", "Cumbia villera"], ["cumbia", "pop", "Cumbia pop"], ["cumbia", "santafesina", "Cumbia santafesina"], ["cumbia", "peruana", "Cumbia peruana"], ["cumbia", "colombiana", "Cumbia colombiana"], ["cuarteto", null, "Cuarteto"], ["chacarera", null, "Chacarera"], ["zamba", null, "Zamba"]];
+const DEMOS = [["cumbia", "clasica", "Cumbia"], ["cumbia", "villera", "Cumbia villera"], ["cumbia", "pop", "Cumbia pop"], ["cumbia", "santafesina", "Cumbia santafesina"], ["cumbia", "peruana", "Cumbia peruana"], ["cumbia", "colombiana", "Cumbia colombiana"], ["cuarteto", null, "Cuarteto"], ["chacarera", null, "Chacarera"], ["zamba", null, "Zamba"], ["pop", null, "Pop"], ["rock", null, "Rock"]];
 const demoRows = (p) => [...p.document.querySelectorAll("#listening-demos [data-demo]")];
 
-test("C3: the Sala de escucha has a 30-second demo for each cumbia style, cuarteto, chacarera and zamba", async () => {
+test("C3: the Sala de escucha has a 30-second demo for each cumbia style, cuarteto, chacarera, zamba, pop and rock", async () => {
   const p = open();
   p.window.FMListening.load(1);
   await settle();

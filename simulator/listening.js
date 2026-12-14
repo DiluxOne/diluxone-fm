@@ -30,6 +30,8 @@
     ["cuarteto", null, "Cuarteto"],
     ["chacarera", null, "Chacarera"],
     ["zamba", null, "Zamba"],
+    ["pop", null, "Pop"],
+    ["rock", null, "Rock"],
   ];
   const DEMO_SECONDS = 30;
   const SAMPLES_POLL_MS = 1000; // how often a playing track checks its samples (#389)

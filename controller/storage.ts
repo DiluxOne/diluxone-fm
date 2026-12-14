@@ -156,8 +156,8 @@ export type TrackRow = {
 };
 export type TrackPage = { page: number; pageSize: number; total: number; items: TrackRow[] };
 export const RATINGS = [1, 2, 3, 4, 5] as const;
-// The Sala de escucha's demos: every cumbia style (the bare genre is its first), cuarteto, chacarera and zamba.
-export const DEMOS: [string, string | null][] = [...(genres.STYLES.cumbia as string[]).map((s): [string, string | null] => ["cumbia", s]), ["cuarteto", null], ["chacarera", null], ["zamba", null]];
+// The Sala de escucha's demos: every cumbia style (the bare genre is its first), cuarteto, chacarera, zamba, pop and rock.
+export const DEMOS: [string, string | null][] = [...(genres.STYLES.cumbia as string[]).map((s): [string, string | null] => ["cumbia", s]), ["cuarteto", null], ["chacarera", null], ["zamba", null], ["pop", null], ["rock", null]];
 // The version of the samples a demo plays with: the start of the sha256 of scene/samples/INVENTORY.json.
 let samplesHash: string | null = null;
 export function samplesVersion(): string {
@@ -581,7 +581,7 @@ export class Storage {
     return r ? { id, old: r.old, rating: rating as number | null } : null;
   }
 
-  // The Sala de escucha's demos (#372): each cumbia style, cuarteto, chacarera and zamba (simulator/listening.js),
+  // The Sala de escucha's demos (#372, #442): each cumbia style, cuarteto, chacarera, zamba, pop and rock (simulator/listening.js),
   // rated 1 to 5 for the samples they played with (`samplesVersion`). The composer never reads them.
   demoRatings(): { samples: string; items: { genre: string; style: string | null; rating: number; ratedAt: number }[] } {
     const samples = samplesVersion();
