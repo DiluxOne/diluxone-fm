@@ -302,3 +302,31 @@ test("blocks: a settings file from before blocks still loads; its round timing k
   // A patch with retired keys only keeps what is known.
   assert.deepEqual(mergeSettings(DEFAULTS, { rounds: { roundSeconds: 60, repliesPerDay: 9 }, blocks: { passMinutes: 3, extra: 1 } } as any).blocks, { blockMinutes: 30, passMinutes: 3, closeMinutes: 5 });
 });
+
+// #437: the weather left the strip for a fixed line under the pill. A file saved with #435's weather item still loads:
+// the item is dropped, never the whole file, and the file is saved once without it.
+test("C5 (#437): a settings file saved with the strip's weather item loads without it, the rest kept", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-settings-")), "settings.json");
+  const saved = JSON.parse(JSON.stringify(DEFAULTS));
+  saved.rounds.repliesPerDay = 42;
+  saved.screenMessages.items[0].texts = ["Música hecha con IA, al instante"];
+  saved.screenMessages.items.splice(2, 0, { id: "weather", kind: "weather", enabled: true, texts: [], everySec: 240, showSec: 8 });
+  saved.screenMessages.items.push({ id: "c1", kind: "custom", enabled: true, texts: ["Gracias por escuchar"], everySec: 600, showSec: 8 });
+  fs.writeFileSync(file, JSON.stringify(saved));
+  const logs: string[] = [];
+  const got = new SettingsStore({ file, log: (l: string) => logs.push(l) }).get();
+  const ids = DEFAULTS.screenMessages.items.map((m) => m.id);
+  assert.deepEqual(got.screenMessages.items.map((m) => m.id), [...ids, "c1"]);
+  assert.ok(!got.screenMessages.items.some((m) => (m.kind as string) === "weather"), "no weather item");
+  assert.equal(got.screenMessages.items[0].texts[0], "Música hecha con IA, al instante", "the other items stay");
+  assert.equal(got.rounds.repliesPerDay, 42, "the other settings stay");
+  assert.ok(logs.some((l) => /screen message\(s\) dropped: weather/.test(l)), logs.join("\n"));
+  assert.ok(!logs.some((l) => /ignored/.test(l)), logs.join("\n"));
+  const onDisk = fs.readFileSync(file, "utf8");
+  assert.deepEqual(JSON.parse(onDisk).screenMessages.items.map((m: { id: string }) => m.id), [...ids, "c1"], "saved without the item");
+  // Saved once: loading the saved file again drops nothing and leaves it as it is.
+  const again: string[] = [];
+  new SettingsStore({ file, log: (l: string) => again.push(l) });
+  assert.ok(!again.some((l) => /dropped/.test(l)), again.join("\n"));
+  assert.equal(fs.readFileSync(file, "utf8"), onDisk);
+});
