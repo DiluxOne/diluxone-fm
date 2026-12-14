@@ -176,3 +176,12 @@ test("C3: the weather line is 18 px, at least 0.9 opaque, and still quieter than
   assert.ok(weight(".weather-line") < weight(".live") || opacity(".weather-line") < opacity(".live"), "the weather line is as loud as the pill");
   assert.equal(declarations(".weather-line.dodge").opacity, "0", "the line still fades over the moon or the sun");
 });
+
+test("C4: greeting and dedication bubbles are 22 px, at the bottom right corner, fading over Estelita", () => {
+  assert.equal(resolvePx(declarations(".bubble")["font-size"]), 22, "the bubble's text size");
+  const greetings = declarations(".greetings");
+  assert.equal(greetings.right, "var(--safe)", "the greetings column at the right edge");
+  assert.ok(greetings.bottom && greetings.top === undefined && greetings.left === undefined, "the greetings column anchored at the bottom");
+  assert.ok(Number(/^(\d+)px$/.exec(greetings.width)[1]) + 48 <= 640, "the greetings column never reaches the middle");
+  assert.equal(declarations(".greetings.dodge").opacity, "0", "the greetings fade while they would cover Estelita");
+});

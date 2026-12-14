@@ -125,6 +125,25 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   expect(at.gone.after, "no gap under the pill while there is no reading").toBeLessThan(at.gone.top);
 });
 
+// #441: a greeting or dedication bubble reads at 22 px, at the bottom right corner.
+test("a greeting bubble is 22 px at the bottom right corner (C4)", async () => {
+  const at = await scene.evaluate(() => {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble in";
+    bubble.textContent = "Hola Estelita";
+    document.getElementById("greetings")!.appendChild(bubble);
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const b = bubble.getBoundingClientRect();
+    const out = { size: parseFloat(getComputedStyle(bubble).fontSize), x: (b.left - stage.left) / scale, bottom: (b.bottom - stage.top) / scale };
+    bubble.remove();
+    return out;
+  });
+  expect(at.size, "the bubble's text size").toBe(22);
+  expect(at.x, "the bubble right of the middle").toBeGreaterThanOrEqual(640);
+  expect(at.bottom, "the bubble in the bottom half").toBeGreaterThan(360);
+});
+
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
