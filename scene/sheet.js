@@ -292,23 +292,38 @@
     const grooveA = leanGroove !== undefined ? leanGroove : pickGroove();
     const grooveB = rnd() < settings.creativity ? pickGroove() : grooveA;
 
-    // Form sized to the track length.
-    let names = FORMS[Math.floor(rnd() * FORMS.length)].slice();
+    // Form sized to the track length. A genre with song forms (`forms`: pop, rock, cumbia, #442) plays one of
+    // its own, where B is the chorus: it keeps two at least, and grows by a verse and a chorus at a time.
+    const forms = preset.forms;
+    const bank = forms || FORMS;
+    let names = bank[Math.floor(rnd() * bank.length)].slice();
     if (settings.repetition > 0.7 && rnd() < 0.5) names = names.map((n) => (n === "C" ? "A" : n));
     if (settings.creativity < 0.2) names = names.map((n) => (n === "solo" || n === "C" ? "B" : n));
     const target = targetBars(bpm, minutes);
     const lengthOf = (n) => (n === "intro" || n === "outro" || n === "break" ? 4 : n === "C" ? 4 : 8);
     let bars = names.map(lengthOf);
     let sum = () => bars.reduce((a, b) => a + b, 0);
-    while (sum() < target * 0.9 && names.length < 14) {
+    while (sum() < target * 0.9 && names.length < (forms ? 13 : 14)) {
       const at = Math.max(1, names.length - 1);
+      if (forms) {
+        names.splice(at, 0, "A", "B");
+        bars.splice(at, 0, 8, 8);
+        continue;
+      }
       const extra = rnd() < 0.5 ? "A" : "B";
       names.splice(at, 0, extra);
       bars.splice(at, 0, 8);
     }
     for (let i = bars.length - 1; sum() > target * 1.12 && i >= 0; i--) if (bars[i] === 8) bars[i] = 4;
+    // What a song form gives up first when the track is short: a verse, the bridge or a break, the intro and
+    // outro, a chorus past the second.
+    const spare = () => {
+      for (const kind of ["A", "C", "solo", "break", "intro", "outro"]) if (names.includes(kind)) return names.lastIndexOf(kind);
+      return names.filter((n) => n === "B").length > 2 ? names.lastIndexOf("B") : -1;
+    };
     while (sum() > target * 1.12 && names.length > 3) {
-      const i = names.lastIndexOf("A") > 0 ? names.lastIndexOf("A") : names.length - 2;
+      const i = forms ? spare() : names.lastIndexOf("A") > 0 ? names.lastIndexOf("A") : names.length - 2;
+      if (i < 0) break;
       names.splice(i, 1);
       bars.splice(i, 1);
     }
@@ -326,7 +341,9 @@
       const build = (i / names.length) * 0.15;
       const energy = round2(clamp(ENERGY[name] + vibeShift + build + (rnd() - 0.5) * 0.1, 0.1, 1));
       let melody;
-      if (name === "A") {
+      if (forms && name === "B") melody = "motif"; // the chorus: the hook, every time
+      else if (forms && name === "A") melody = rnd() < 0.5 ? "answer" : "vary"; // the verses lead to it
+      else if (name === "A") {
         melody = seenA === 0 || rnd() < settings.repetition ? "motif" : ["vary", "answer", "rhythm_shift"][Math.floor(rnd() * 3)];
         seenA++;
       } else if (name === "B") melody = rnd() < settings.repetition * 0.5 ? "motif" : ["answer", "sequence_up", "sequence_down", "invert", "vary"][Math.floor(rnd() * 5)];

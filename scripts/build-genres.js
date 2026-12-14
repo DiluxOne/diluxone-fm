@@ -23,7 +23,7 @@ const OUT = {
 // What the scene and the controller use; the long texts stay in the preset files.
 // A style keeps its own engine fields; the ones it leaves out come from its genre (scene/genres.js get).
 const STYLE_FIELDS = ["style", "styleOf"];
-const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
+const ENGINE_FIELDS = ["id", "name", "mood", "research", "description", "meter", "tempo", "swing", "grooves", "fills", "defining", "kick", "fx", "mix", "harmony", "forms", "instruments", "melody", "arrangement", "surprises", "vibes", "keywords"];
 
 function load() {
   const check = new Ajv2020({ allErrors: true, strict: false }).compile(require(path.join(ROOT, "presets", "genre.schema.json")));

@@ -1368,6 +1368,49 @@
           "harmonicRhythm": "1 acorde cada 1-2 compases de 4/4",
           "notes": "Armonía simple; el color está en el ritmo y el acordeón/teclado."
         },
+        "forms": [
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "solo",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "A",
+            "B",
+            "A",
+            "B",
+            "break",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "C",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "B",
+            "A",
+            "B",
+            "solo",
+            "A",
+            "B",
+            "outro"
+          ]
+        ],
         "instruments": {
           "comp": [
             "keyboard",
@@ -3474,6 +3517,40 @@
             "sus": 0.3
           }
         },
+        "forms": [
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "C",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "A",
+            "B",
+            "A",
+            "B",
+            "solo",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "break",
+            "B",
+            "B",
+            "outro"
+          ]
+        ],
         "instruments": {
           "comp": [
             "drive",
@@ -4036,6 +4113,49 @@
             "sus": 0.2
           }
         },
+        "forms": [
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "C",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "A",
+            "B",
+            "A",
+            "B",
+            "break",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "B",
+            "A",
+            "B",
+            "A",
+            "B",
+            "outro"
+          ],
+          [
+            "intro",
+            "A",
+            "B",
+            "A",
+            "B",
+            "break",
+            "B",
+            "B",
+            "outro"
+          ]
+        ],
         "instruments": {
           "comp": [
             "piano",

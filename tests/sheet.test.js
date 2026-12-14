@@ -249,7 +249,7 @@ test("C4: with no ratings the generator writes today's sheets exactly (pinned), 
   // genres write exactly the sheets they wrote before it.
   const latin = ["pop", "rock", "cumbia"];
   assert.equal(pin(catalog.GENRES.filter((g) => !latin.includes(g))), "0c7d194ba9c35b63cde143b57c3fe9c3ed7bd433f66106f040d6b07226c2adb2");
-  assert.equal(pin(latin), "a30a945783a10a84293f423c7b0297e8f9f5752b984a0e272ad70463c743d246");
+  assert.equal(pin(latin), "fd4b8104596fbd7da6a35806610c9886057a880b14680865c8dfe0f1ab4f22e6");
   for (let seed = 1; seed <= 20; seed++) assert.deepEqual(sheet.generate({ ...base, seed, references: [], avoid: [] }), sheet.generate({ ...base, seed }));
 });
 
@@ -416,4 +416,24 @@ test("C3: pop, rock and every cumbia style: each section plays one bank progress
       );
     }
   });
+});
+
+test("C4: pop, rock and every cumbia style have a chorus that comes back at least twice with the same hook", () => {
+  latinSheets((s, label) => {
+    const choruses = s.sections.filter((x) => x.name === "B");
+    assert.ok(choruses.length >= 2, `${label}: ${s.sections.map((x) => x.name).join(" ")}`);
+    for (const b of choruses) {
+      assert.equal(b.melody, "motif", `${label}: a chorus plays the hook`);
+      assert.deepEqual(b.chords, choruses[0].chords, `${label}: every chorus plays the same chords`);
+    }
+    assert.ok(sheet.validate(s, { genre: s.genre, style: s.style, vibe: s.vibe }), `${label}: playable`);
+  });
+  // Short tracks too (a 30-second demo), and long ones.
+  for (const minutes of [0.5, 1, 8]) {
+    for (const music of LATIN_FIRST) {
+      const s = sheet.generate({ ...music, vibe: "upbeat", bpm: genres.get(music.genre, music.style).vibes.upbeat.bpm, minutes, seed: 3 });
+      assert.ok(s.sections.filter((x) => x.name === "B").length >= 2, `${music.genre}/${music.style} ${minutes} min`);
+      assert.ok(sheet.validate(s, { genre: s.genre, style: s.style, vibe: s.vibe }));
+    }
+  }
 });

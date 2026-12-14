@@ -308,6 +308,49 @@
       "sus": 0.2
     }
   },
+  "forms": [
+    [
+      "intro",
+      "A",
+      "B",
+      "A",
+      "B",
+      "C",
+      "B",
+      "outro"
+    ],
+    [
+      "intro",
+      "A",
+      "A",
+      "B",
+      "A",
+      "B",
+      "break",
+      "B",
+      "outro"
+    ],
+    [
+      "intro",
+      "B",
+      "A",
+      "B",
+      "A",
+      "B",
+      "outro"
+    ],
+    [
+      "intro",
+      "A",
+      "B",
+      "A",
+      "B",
+      "break",
+      "B",
+      "B",
+      "outro"
+    ]
+  ],
   "instruments": {
     "comp": [
       "piano",
