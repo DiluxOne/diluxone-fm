@@ -1,6 +1,6 @@
-# DiluxOne FM · Biblia de géneros
+# DiloFM · Biblia de géneros
 
-Presets de géneros argentinos y latinoamericanos (y la familia reggae, más los 6 géneros que ya tiene el motor) para el motor generativo de DiluxOne FM (Tone.js, grillas de pasos). Cada género tiene una sección para leer y su objeto en `genres.json`, validado contra `genre-preset.schema.json`. Las fuentes de cada género están al pie de su sección y todas juntas en `SOURCES.md`.
+Presets de géneros argentinos y latinoamericanos (y la familia reggae, más los 6 géneros que ya tiene el motor) para el motor generativo de DiloFM (Tone.js, grillas de pasos). Cada género tiene una sección para leer y su objeto en `genres.json`, validado contra `genre-preset.schema.json`. Las fuentes de cada género están al pie de su sección y todas juntas en `SOURCES.md`.
 
 Generado el 2026-10-25 · 63 presets · versión 1.0.0.
 

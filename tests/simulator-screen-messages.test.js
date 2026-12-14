@@ -93,8 +93,8 @@ test("Agregar adds an empty own message, focuses its text and stops at the limit
   assert.equal(p.$("sm-saved").textContent, "Hay cambios sin guardar.");
   p.click(added.querySelector('[data-action="delete"]'));
   assert.equal(p.$("sm-list").children.length, 3);
-  for (let i = 0; i < 30; i++) p.$("sm-add").click(); // the native click skips a disabled button
-  assert.equal(p.$("sm-list").children.length, 30);
+  for (let i = 0; i < 36; i++) p.$("sm-add").click(); // the native click skips a disabled button
+  assert.equal(p.$("sm-list").children.length, 36);
   assert.equal(p.$("sm-add").disabled, true);
 });
 
@@ -174,4 +174,40 @@ test("C5 (#437): Mensajes en pantalla does not list the weather", async () => {
   assert.equal(p.$("sm-list").children.length, defaults.length);
   assert.equal(card(p, "weather"), null, "no weather card");
   assert.doesNotMatch(p.$("sm-list").textContent, /Clima|Open-Meteo/);
+});
+
+// #443 C7: the activity kinds are cards of their own in Mensajes en pantalla: a name and a hint in Spanish, the on/off and
+// the times, and a text box only for how to take part (the others have no text to edit).
+test("C7 (#443): Mensajes en pantalla lists the activity kinds, each with its toggle and times, text only for how-to", async () => {
+  const defaults = require("../scene/strip-messages.js").defaults();
+  const p = await open();
+  p.app.state.settings.screenMessages.items = structuredClone(defaults);
+  p.handlers.settings();
+  const names = { playing: /Qué suena/, vote: /Votación/, howto: /Cómo participar/, greetings: /Saludos/, visits: /Visitas/, reply: /Respuesta al chat/ };
+  for (const [id, name] of Object.entries(names)) {
+    assert.ok(card(p, id), `${id} has a card`);
+    assert.match(card(p, id).textContent, name);
+    assert.ok(field(p, id, "enabled"), `${id} can be switched off`);
+    assert.ok(field(p, id, "everySec") && field(p, id, "showSec"), `${id} has its times`);
+    if (id === "howto") assert.equal(field(p, id, "text").tagName, "TEXTAREA");
+    else assert.equal(field(p, id, "text"), null, `${id} has no text box`);
+  }
+  // Switching one off and saving sends it off, with no text where there is none.
+  const toggle = field(p, "playing", "enabled");
+  toggle.checked = false;
+  p.fire(toggle, "change");
+  p.click(p.$("sm-save"));
+  await settle();
+  const items = saved(p)[0].body.screenMessages.items;
+  assert.deepEqual(items.find((m) => m.id === "playing"), { ...defaults.find((m) => m.id === "playing"), enabled: false });
+  assert.deepEqual(items.find((m) => m.id === "howto").texts, defaults.find((m) => m.id === "howto").texts);
+});
+
+test("C7 (#443): the page's limits agree with the scene's, the greeting bubble's 8-second floor included", async () => {
+  const p = await open();
+  const defaults = require("../scene/strip-messages.js").defaults();
+  p.app.state.settings.screenMessages.items = structuredClone(defaults);
+  p.handlers.settings();
+  assert.equal(field(p, "greetings", "showSec").min, "8");
+  assert.equal(field(p, "ai", "showSec").min, "3");
 });

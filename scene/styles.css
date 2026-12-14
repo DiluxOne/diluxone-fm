@@ -114,7 +114,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .live .soft { opacity: 0.8; font-weight: 500; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
-/* A slim strip at the bottom left, hidden most of the time; it shows only at moments (scene/ticker.js). It shows
+/* A slim strip at the bottom left that carries the radio's activity (#443): what plays, the vote, how to take part,
+   the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. It shows
    every message whole (#318): never an ellipsis; within the left two thirds of the frame (its right edge at most
    853px). At 24px (#373) the tips sit on one line, and the AI disclosure and a long custom message wrap to a second;
    the countdown stays smaller so 90 characters fit in two lines. */
@@ -142,15 +143,24 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .strip.round { border-left-color: var(--sun); }
 .strip.tip { font-weight: 500; }
 .strip.nap { border-left-color: #9ecbff; }
+/* #443's activity lines: the current sizes (strip 24px), only the accent changes. */
+.strip.playing { border-left-color: var(--sea); }
+.strip.vote-line { border-left-color: var(--sun); }
+.strip.howto { font-weight: 500; }
+.strip.visit, .strip.reply { border-left-color: #ffd28a; }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .strip .extra { flex: none; white-space: nowrap; font-size: var(--type-small); font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
-/* Greetings: one small bubble at a time at the bottom right, like a stream chat; nothing when nobody greets. */
+/* Greetings: small bubbles at the bottom right, like a stream chat, two at most, with a summary for a crowd (#443).
+   Never in the frame's middle third (#443 C6): the box starts right of x 853 and its height is capped so its top stays
+   below y 480; a rare pair of very long greetings is clipped at the bottom, the older one, which leaves first. */
 .greetings {
   position: absolute;
   right: var(--safe);
   bottom: 40px;
   width: 340px;
+  max-height: 200px;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -176,6 +186,8 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .bubble.cta { font-style: italic; opacity: 0; }
 .bubble.cta.in { opacity: 0.85; }
 .bubble.cta.out { opacity: 0; }
+/* "12 personas saludaron a Estelita" (#443): the same size as a greeting, a count and no name. */
+.bubble.summary { font-weight: 700; }
 
 /* The chat's live vote (scene/vote.js): small bars at the bottom left, above the strip, only while there are votes. */
 .vote {

@@ -559,9 +559,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
         });
   // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
   let lastChatAt = 0;
+  // The greetings of one chat read go to the scene together, as soon as it is read (#443), not at the next pass.
+  let greetingsSoon = false;
   options.chat.start((message) => {
     lastChatAt = Date.now();
     runner.receive(message);
+    if (greetingsSoon) return;
+    greetingsSoon = true;
+    queueMicrotask(() => {
+      greetingsSoon = false;
+      runner.takeGreetings();
+    });
   });
 
   // Claude on or off right now: by hand, by an override, or by the schedule.

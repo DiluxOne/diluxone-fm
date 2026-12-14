@@ -73,7 +73,8 @@ export interface ChatSource {
 }
 
 export interface ChatSink {
-  send(text: string): Promise<void> | void;
+  // false when the reply was not posted (no live chat, no quota, an error); anything else means it went out.
+  send(text: string): Promise<boolean | void> | boolean | void;
 }
 
 // Production until YouTube is plugged in: no messages arrive, and replies only go to the log.
@@ -92,8 +93,9 @@ export class PendingYouTubeChat extends EventEmitter implements ChatSource, Chat
   stop(): void {}
 
   // The reply's text stays out of the logs (YouTube API data rules).
-  send(_text: string): void {
+  send(_text: string): false {
     this.#log("chat: reply not sent, YouTube is not connected");
+    return false;
   }
 }
 

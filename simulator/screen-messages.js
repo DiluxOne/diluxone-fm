@@ -1,19 +1,42 @@
 // Administración, Mensajes en pantalla: the messages that rotate in the scene's bottom strip (the AI disclosure,
-// the help tips, the nap note and custom ones). Each has an on/off, its text, how often it comes and how long it
-// stays (seconds or minutes). Saved with the rest of the settings (audited) and pushed live to the scene.
+// the help tips, the nap note and custom ones) and, since #443, the radio's activity: what plays, the vote, how to take
+// part, the greeting bubbles, the visits and the reply line. Each has an on/off, how often it comes and how long it
+// stays (seconds or minutes), and a text where it has one (what plays and the vote are built from live data; the
+// greetings, visits and reply have no line to edit). Saved with the rest of the settings (audited) and pushed live to the scene.
 // Text from the server goes in with textContent / .value, never innerHTML.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $, el } = ui;
-  const NAMES = { ai: "Aviso de inteligencia artificial", tips: "Consejos de ayuda", nap: "Nota de siesta" };
+  const NAMES = {
+    ai: "Aviso de inteligencia artificial",
+    tips: "Consejos de ayuda",
+    nap: "Nota de siesta",
+    playing: "Qué suena",
+    vote: "Votación en curso",
+    howto: "Cómo participar",
+    greetings: "Saludos del chat",
+    visits: "Visitas de Estelita",
+    reply: "Respuesta al chat",
+  };
   const HINTS = {
     ai: "Dice que la música la crea una IA en tiempo real. Conviene dejarlo prendido.",
     tips: "Un consejo por vez, rotando; uno por línea.",
     nap: "Sale solo cuando Claude está apagado y la radio sigue sola.",
+    playing: "\"Suena: cumbia tranqui\", armado con la música que está sonando.",
+    vote: "Lo que pide el chat para el próximo bloque, con los votos y cuánto falta para que cierre. Solo sale si hay votos.",
+    howto: "Ejemplos de qué escribir en el chat, rotando; uno por línea.",
+    greetings: "Los saludos del chat en burbujas abajo a la derecha, y \"12 personas saludaron a Estelita\" cuando son muchos. \"Cuánto se queda\" es lo que dura cada burbuja (8 segundos como mínimo).",
+    visits: "La línea que avisa cuando Estelita saluda al chat.",
+    reply: "\"La radio le respondió al chat\" cuando el bot contesta después de una pasada. Nunca muestra el texto de la respuesta.",
   };
+  // The kinds with no text to edit, the ones with several texts, and the shortest stay of each kind (seconds), the same
+  // as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
+  const NO_TEXT = ["playing", "vote", "greetings", "visits", "reply"];
+  const MANY_TEXTS = ["tips", "howto"];
+  const SHOW_MIN = { greetings: 8 };
   // The same limits as scene/strip-messages.js (tests/simulator-screen-messages.test.js checks they agree).
-  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 30, everySec: [10, 86_400], showSec: [3, 120] };
+  const LIMITS = { textMax: 90, textsMax: 60, itemsMax: 36, everySec: [10, 86_400], showSec: [3, 120] };
   const NEW_CUSTOM = { kind: "custom", enabled: true, texts: [""], everySec: 600, showSec: 8 };
 
   let app = null;
@@ -29,7 +52,10 @@
   function timeField(item, field, label) {
     const unit = unitOf(item.id, field, item[field]);
     const input = el("input");
-    Object.assign(input, { type: "number", min: "1", step: "any", value: String(shown(item[field], unit)) });
+    // The shortest value the server takes, in the unit shown (a greeting bubble stays at least 8 seconds).
+    const floor = field === "showSec" ? SHOW_MIN[item.kind] || LIMITS.showSec[0] : LIMITS.everySec[0];
+    const minIn = (u) => String(u === "min" ? floor / 60 : floor);
+    Object.assign(input, { type: "number", min: minIn(unit), step: "any", value: String(shown(item[field], unit)) });
     input.dataset.field = field;
     const select = el("select");
     for (const [v, t] of [["s", "segundos"], ["min", "minutos"]]) select.append(Object.assign(el("option"), { value: v, textContent: t }));
@@ -47,6 +73,7 @@
       // Same duration, shown in the other unit.
       units.set(`${item.id}:${field}`, select.value);
       input.value = String(shown(item[field], select.value));
+      input.min = minIn(select.value);
     });
     const wrap = el("div", "field");
     const id = `sm-${item.id}-${field}`;
@@ -88,7 +115,13 @@
     c.append(head);
     if (HINTS[item.kind]) c.append(el("p", "muted", HINTS[item.kind]));
 
-    const multi = item.kind === "tips";
+    const row = el("div", "form-row");
+    row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
+    if (NO_TEXT.includes(item.kind)) {
+      c.append(row);
+      return c;
+    }
+    const multi = MANY_TEXTS.includes(item.kind);
     const text = el(multi ? "textarea" : "input");
     if (multi) text.rows = 8;
     else text.maxLength = LIMITS.textMax;
@@ -102,8 +135,6 @@
     });
     const field = el("div", "field");
     field.append(Object.assign(el("label"), { htmlFor: text.id, textContent: multi ? `Textos (uno por línea, hasta ${LIMITS.textMax} caracteres cada uno; los de fábrica entran en una línea)` : `Texto (hasta ${LIMITS.textMax} caracteres, hasta dos líneas en pantalla)` }), text);
-    const row = el("div", "form-row");
-    row.append(timeField(item, "everySec", "Cada cuánto aparece"), timeField(item, "showSec", "Cuánto se queda"));
     c.append(field, row);
     return c;
   }
