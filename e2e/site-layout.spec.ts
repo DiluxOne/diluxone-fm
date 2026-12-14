@@ -159,3 +159,16 @@ test("C2: every font and stylesheet request comes from the site's own origin", a
   expect(assets.filter((r) => r.type === "stylesheet").length).toBe(1);
   for (const r of assets) expect(new URL(r.url).origin, r.url).toBe(origin);
 });
+
+test("C3: at 360 px the page never scrolls sideways, the tabs scroll inside their bar and the header fits", async ({ page }) => {
+  await load(page, 360, true);
+  const got = await page.evaluate(() => {
+    const list = document.querySelector('[role="tablist"]')!;
+    const link = document.querySelector(".site-header a")!.getBoundingClientRect();
+    return { scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, list: { scrollWidth: list.scrollWidth, clientWidth: list.clientWidth }, link: { left: link.left, right: link.right } };
+  });
+  expect(got.scrollWidth).toBeLessThanOrEqual(got.innerWidth);
+  expect(got.list.scrollWidth, "the tabs are wider than their bar").toBeGreaterThan(got.list.clientWidth);
+  expect(got.link.left).toBeGreaterThanOrEqual(0);
+  expect(got.link.right).toBeLessThanOrEqual(got.innerWidth);
+});

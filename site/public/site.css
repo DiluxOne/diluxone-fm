@@ -23,7 +23,7 @@ a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-r
 .site-header { border-bottom: 1px solid var(--line); }
 .masthead, .hero, main, .site-footer > div { max-width: 72rem; margin: 0 auto; padding-left: 1rem; padding-right: 1rem; }
 .masthead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding-top: .9rem; padding-bottom: .9rem; }
-.brand { display: flex; flex-direction: column; line-height: 1.15; }
+.brand { display: flex; flex-direction: column; margin: 0; line-height: 1.15; }
 .brand-name { font-family: "Space Grotesk", "Inter", system-ui, sans-serif; font-weight: 700; font-size: 1.35rem; letter-spacing: -.02em; }
 .tag { margin: 0; color: var(--soft); font-size: .85rem; }
 .blog-link { display: inline-flex; align-items: center; gap: .35rem; padding: .45rem .95rem; border: 1px solid var(--control); border-radius: 999px; color: var(--ink); text-decoration: none; font-size: .9rem; white-space: nowrap; }

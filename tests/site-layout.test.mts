@@ -150,3 +150,30 @@ test("C1: the accents are the blog's violets, light and dark", () => {
   assert.equal(token(dark, ":root", "--accent-strong").toUpperCase(), "#C4B5FD");
   for (const v of ["--accent", "--accent-strong"]) assert.ok(new RegExp(`var\\(${v}\\)`).test(top), `${v} is used`);
 });
+
+// A fixed width in px, rem or em (16 px) wider than a 360 px phone, or 0 when there is none.
+function fixedPx(value: string): number {
+  let widest = 0;
+  for (const m of value.matchAll(/(-?[\d.]+)(px|rem|em)\b/g)) widest = Math.max(widest, Number(m[1]) * (m[2] === "px" ? 1 : 16));
+  return widest;
+}
+
+test("C3: no rule sets a fixed width or min-width over 360 px, outside a min-width media query", () => {
+  for (const [where, css] of [["the top level", top], ...[...media].filter(([c]) => !/min-width/.test(c)).map(([c, body]) => [`@media ${c}`, body])]) {
+    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      for (const decl of m[2].split(";")) {
+        const [prop, ...rest] = decl.split(":");
+        if (!["width", "min-width", "flex-basis"].includes(prop.trim())) continue;
+        assert.ok(fixedPx(rest.join(":")) <= 360, `${m[1].trim()} sets ${decl.trim()} at ${where}`);
+      }
+    }
+  }
+});
+
+test("C3: the header bar wraps on a phone, so the brand and the blog link never widen the page", () => {
+  const bar = declarations(top, ".masthead");
+  assert.equal(bar.get("display"), "flex");
+  assert.equal(bar.get("flex-wrap"), "wrap", "the blog link drops under the brand when there is no room");
+  assert.ok(declarations(top, ".blog-link").get("white-space") === "nowrap", "the link keeps its pill whole");
+  assert.equal(declarations(top, '[role="tablist"]').get("overflow-x"), "auto", "the tabs scroll inside their bar");
+});
