@@ -7,7 +7,7 @@
   // The first call starts already faded in. Returns palette(name, now).
   function paletteFader({ PALETTES, mixPalette, fadeMs }) {
     const f = { from: null, to: null, start: 0 };
-    return function palette(name, now) {
+    function palette(name, now) {
       if (!f.to) {
         f.to = name;
         f.from = PALETTES[name];
@@ -21,7 +21,11 @@
         f.start = now;
       }
       return current;
-    };
+    }
+    // Whether the current period's fade is done at `now`: timed by the clock, so it ends at fadeMs however few frames
+    // were painted. True before any period too (development mirrors it on the stage for the E2E tests, #454).
+    palette.settled = (now) => !f.to || now - f.start >= fadeMs;
+    return palette;
   }
 
   // Screen boxes the overlay must not cover: Estelita at `position`, and anyone standing right next to her.

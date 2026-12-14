@@ -223,3 +223,23 @@ test("beach.setWeather ignores an empty update and the moon shows its phase", ()
   FM.beach.draw(full, FM.beach.PALETTES.night, 1000, 0.5);
   assert.ok(!full.ops.some((o) => o.op === "fill" && o.fillStyle === FM.beach.PALETTES.night.skyTop && o.path.some((p) => p.kind === "arc" && p.r > 22)), "a full moon has no shadow");
 });
+
+test("settled() is false while the eased values are far from a new forced reading, and true once they arrive, whatever the frame sizes", () => {
+  for (const dt of [0.016, 0.1]) {
+    const { FM } = scene(reading("dia_soleado"), 60);
+    assert.equal(typeof FM.skyWeather.settled, "function", "the weather says when its easing is done");
+    assert.equal(FM.skyWeather.settled(), true, "eased all the way to a clear day");
+    FM.skyWeather.set(reading("tormenta", { forced: true }));
+    assert.equal(FM.skyWeather.settled(), false, "a storm is far from a clear day");
+    let t = 0;
+    let frames = 0;
+    while (!FM.skyWeather.settled() && frames < 10000) {
+      FM.skyWeather.update(dt, (t += dt * 1000));
+      frames++;
+    }
+    assert.ok(frames > 1 && frames < 10000, `settled after ${frames} frames of ${dt} s`);
+    const now = FM.weather.current();
+    assert.ok(now.storm, "the storm has arrived");
+    assert.ok(now.precipitation > 0.5, `rain ${now.precipitation}`);
+  }
+});
