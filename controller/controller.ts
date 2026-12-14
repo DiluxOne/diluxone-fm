@@ -29,6 +29,7 @@ import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
 import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus, type RestartStep } from "./music-health.ts";
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
+import { createDevOverrides } from "./dev-overrides.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -194,6 +195,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let running = false;
   let lastPassAt = clock.now();
   let weatherOverride: Weather | null = null;
+  // Every development override held until changed back (the clock, the weather, the music "a mano", ...),
+  // replayed to a scene that says hello (#465). Production never sets one.
+  const overrides = createDevOverrides();
   // The block on air: its music holds until endsAt, and its vote for the next one closes at closesAt.
   let block = blockFrom(clock.now(), 1);
   let blockTimer: unknown;
@@ -258,13 +262,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (send) => {
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
+      // A scene that (re)loads in development gets every held override first, so its first state after hello
+      // already has the forced clock and weather, and the music "a mano" arrives before the sheet for it.
+      if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       send({ type: "messages", items: current.screenMessages.items });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
-      // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
-      if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       if (sheetMessage) send(sheetMessage);
-      const reading = weatherOverride || weather?.last();
+      // A forced weather went with the overrides; otherwise the real reading.
+      const reading = weatherOverride ? null : weather?.last();
       if (reading) send(reading);
       send({ type: "next_pass", seconds: Math.max(1, Math.round((nextAt - clock.now()) / 1000)) });
       send({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
@@ -687,6 +693,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     sendToScene(message) {
       devOnly("sendToScene");
+      overrides.remember(message);
       socket.broadcast(message as SceneMessage);
     },
     endBlockNow() {
@@ -706,12 +713,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
       style = null;
       if ("auto" in change && change.auto) {
         manualMusic = null;
+        overrides.forget("music");
         socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
       } else {
         const { genre = before.genre, vibe = before.vibe, bpm } = change as { genre?: string; vibe?: string; bpm?: number };
         // A new genre or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
         manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm, undefined, vibe) };
-        socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
+        const command = { type: "dev", command: "music", ...manualMusic };
+        overrides.remember(command);
+        socket.broadcast(command as unknown as SceneMessage);
       }
       const after = currentMusic();
       if (after.genre !== before.genre || after.vibe !== before.vibe) void newTrack();
@@ -722,13 +732,20 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // Without its own sunrise and sunset, a simulation keeps today's real ones (the scene does the same).
       const real = weather?.last();
       weatherOverride = next ? { ...(real?.sunrise && { sunrise: real.sunrise, sunset: real.sunset }), ...next, type: "weather", forced: true } : null;
+      if (weatherOverride) overrides.remember(weatherOverride as unknown as { type: string });
+      else overrides.forget("weather");
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
       if (reading) feed?.weather(reading);
     },
     setClock(next) {
       devOnly("setClock");
-      sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
+      const forced = next && (next.hour !== null || next.speed !== 1) ? next : null;
+      sceneClock.setFake(forced);
+      // The scene's clock follows the controller's, and a scene that reconnects gets it again.
+      const command = { type: "dev", command: "clock", hour: forced ? forced.hour : null, speed: forced ? forced.speed : 1 };
+      overrides.remember(command);
+      socket.broadcast(command as unknown as SceneMessage);
     },
     configure(next) {
       store.update({ blocks: next });
@@ -736,6 +753,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     settings: () => ({ ...current.blocks }),
     reset() {
       devOnly("reset");
+      overrides.clear();
       manualMusic = null;
       style = null;
       runner = createRunner();
