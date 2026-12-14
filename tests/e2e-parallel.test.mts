@@ -79,7 +79,9 @@ test("C2: every spec that starts a stack does it in beforeAll or a test and stop
       }
     });
   }
-  assert.ok(calls >= specs.length - 1, "the scan found the specs' stacks");
+  // The public site's specs boot only the site (e2e/site-feed.ts, #477), never a stack.
+  const siteOnly = specs.filter((f) => /from "\.\/site-feed"/.test(fs.readFileSync(path.join(E2E, f), "utf8"))).length;
+  assert.ok(calls >= specs.length - siteOnly, "the scan found the specs' stacks");
 });
 
 test("C2: a start that failed on a taken port is retried; any other failure is not", () => {
