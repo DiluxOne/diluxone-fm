@@ -1,6 +1,7 @@
-// What the quiet overlay shows and when. The scene is clean by default: a slim strip at the bottom left
-// appears only at moments (a round result, a new track, the nap note, now and then a tip), and greetings show
-// as one small bubble at a time at the bottom right. Pure timing logic, tested in tests/ticker.test.js.
+// What the overlay shows and when. A slim strip at the bottom left carries the radio's activity (#443): a round
+// result, a new track, a visit or the reply line when they happen, the rotating messages when they are due, and
+// between them an idle cycle of what is playing, the vote and how to take part, so it never goes empty while one of
+// those is on. Greetings show as small bubbles at the bottom right. Pure timing logic, tested in tests/ticker.test.js.
 (function (root, factory) {
   const mod = factory();
   if (typeof module === "object" && module.exports) module.exports = mod;
@@ -8,8 +9,11 @@
 })(typeof self !== "undefined" ? self : this, function () {
   // "visit": Estelita greeting the whole audience, shown while it happens.
   const NAP_TEXT = "Estelita está de siesta · la radio sigue sola";
-  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4 };
-  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000 };
+  const REPLY_TEXT = "La radio le respondió al chat";
+  const PRIORITY = { tip: 1, track: 2, nap: 2, round: 3, visit: 4, reply: 4 };
+  const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
+  // The activity items that fill the strip when nothing else is due, in this order (#443).
+  const IDLE = ["playing", "vote", "howto"];
 
   function createStrip(options) {
     const o = {
@@ -18,6 +22,7 @@
       tipMs: 8000,
       roundMs: 10_000,
       visitMs: 8000,
+      replyMs: 8000,
       trackMs: 10_000,
       napMs: 10_000,
       napEveryMs: 240_000,
@@ -29,19 +34,40 @@
     let lastEnd = o.start - o.gapMs;
     let napOn = false;
     let weatherText = null; // the weather message's current text (#435), null while there is no reading
+    let playingText = null; // "Suena: …" for the music on air (#443), null before the first track
+    let voteText = null; // (now) => the vote line, or null with no votes (#443)
+    let idleIdx = 0;
+    const on = { visits: true, reply: true }; // the kinds with no line of their own in the rotation
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
     // the AI disclosure and custom messages. Each one comes every `everyMs` and stays `showMs`.
     let rotation = [
       { id: "tips", pick: o.tips, idx: 0, enabled: true, everyMs: o.tipEveryMs, showMs: o.tipMs, nextAt: o.start + o.firstTipMs },
     ];
+    const PICK = { weather: () => weatherText, playing: () => playingText, vote: (_, now) => (voteText && voteText(now)) || null };
     const nap = { text: NAP_TEXT, enabled: true, everyMs: o.napEveryMs, showMs: o.napMs, nextAt: 0 };
 
     function show(item, now, ms) {
-      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }) };
+      current = { kind: item.kind, text: item.text, since: now, until: now + ms, ...(item.id && { id: item.id }), ...(item.live && { live: item.live }) };
     }
-    const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs }[item.kind];
-    const textOf = (r) => (r.pick ? r.pick(r.idx++) : r.texts[r.idx++ % r.texts.length]);
-    const hasText = (r) => (r.pick ? Boolean(r.pick(r.idx)) : r.texts.length > 0);
+    const duration = (item) => item.ms || { tip: o.tipMs, track: o.trackMs, nap: o.napMs, round: o.roundMs, visit: o.visitMs, reply: o.replyMs }[item.kind];
+    const textOf = (r, now) => (r.pick ? r.pick(r.idx++, now) : r.texts[r.idx++ % r.texts.length]);
+    const hasText = (r, now) => (r.pick ? Boolean(r.pick(r.idx, now)) : r.texts.length > 0);
+    function showRotation(r, now) {
+      show({ kind: "tip", text: textOf(r, now), id: r.id, ...(r.id === "vote" && { live: (t) => (voteText && voteText(t)) || null }) }, now, r.showMs);
+      r.nextAt = now + r.everyMs;
+    }
+    // The next idle item that is on and has something to say, round-robin from the last one.
+    function idle(now) {
+      for (let i = 0; i < IDLE.length; i++) {
+        const id = IDLE[(idleIdx + i) % IDLE.length];
+        const r = rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
+        if (r) {
+          idleIdx = (IDLE.indexOf(id) + 1) % IDLE.length;
+          return r;
+        }
+      }
+      return null;
+    }
 
     function step(now) {
       if (current && now >= current.until) {
@@ -58,10 +84,10 @@
         show({ kind: "nap", text: nap.text }, now, nap.showMs);
         nap.nextAt = now + nap.everyMs;
       } else {
-        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r)).sort((a, b) => a.nextAt - b.nextAt)[0];
-        if (!due) return;
-        show({ kind: "tip", text: textOf(due), id: due.id }, now, due.showMs);
-        due.nextAt = now + due.everyMs;
+        // The vote, when due, goes first: it changes as the chat writes and its time runs out (#443 C2).
+        const due = rotation.filter((r) => r.enabled && now >= r.nextAt && hasText(r, now)).sort((a, b) => (b.id === "vote") - (a.id === "vote") || a.nextAt - b.nextAt)[0];
+        const next = due || idle(now);
+        if (next) showRotation(next, now);
       }
     }
 
@@ -79,7 +105,20 @@
 
     return {
       visit(text, now) {
-        push("visit", text, now);
+        if (on.visits) push("visit", text, now);
+      },
+      // The radio answered the chat after a pass (#443): a fixed line, never the reply's text.
+      reply(now) {
+        if (on.reply) push("reply", REPLY_TEXT, now);
+      },
+      // "Suena: …" for the music on air, or null.
+      playing(text) {
+        playingText = text || null;
+      },
+      // The vote line as a function of the time (its countdown runs), or null with no votes: one on screen ends.
+      vote(fn, now) {
+        voteText = fn || null;
+        if (!voteText && current && current.kind === "tip" && current.id === "vote") current.until = Math.min(current.until, now);
       },
       round(screen, now) {
         push("round", screen, now);
@@ -111,14 +150,21 @@
             nap.nextAt = Math.min(nap.nextAt, now + everyMs);
             continue;
           }
+          if (m.kind === "visits" || m.kind === "reply") {
+            on[m.kind] = m.enabled;
+            o[`${m.kind === "visits" ? "visit" : "reply"}Ms`] = m.showSec * 1000;
+            queue = queue.filter((q) => on[q.kind === "visit" ? "visits" : q.kind] !== false);
+            continue;
+          }
+          if (m.kind === "greetings") continue; // the bubbles (createGreetings)
           const old = before.get(m.id);
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
-            id: m.id, texts: m.texts, ...(m.kind === "weather" && { pick: () => weatherText }), idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
-            nextAt: Math.min(old ? old.nextAt : first, now + everyMs),
+            id: m.id, texts: m.texts, ...(PICK[m.kind] && { pick: PICK[m.kind] }), idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
+            nextAt: Math.min(old ? old.nextAt : IDLE.includes(m.kind) ? now + everyMs : first, now + everyMs),
           });
         }
-        const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled));
+        const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled) || (current.kind === "visit" && !on.visits) || (current.kind === "reply" && !on.reply));
         if (gone) current.until = Math.min(current.until, now);
       },
       // The weather message's text from the current reading (scene/strip-messages.js weatherText), or null.
@@ -134,7 +180,10 @@
       },
       current(now) {
         step(now);
-        return current ? { ...current } : null;
+        if (!current) return null;
+        const { live, ...shown } = current;
+        if (live) shown.text = live(now) || shown.text;
+        return shown;
       },
     };
   }
@@ -210,5 +259,5 @@
     return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   }
 
-  return { createStrip, createGreetings, overlaps, CTA };
+  return { createStrip, createGreetings, overlaps, CTA, REPLY_TEXT };
 });

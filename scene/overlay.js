@@ -1,11 +1,16 @@
 // On-air text, kept quiet: the logo with "Radio con IA" under it at the top left and one small "En vivo · Mar de Ajó ·
 // time" pill against the top edge at the top right stay, the logo as far from the top as the pill (#435); the pill
 // fades out while it would cover the moon or the sun (#430). The weather is one of the bottom strip's messages
-// (#435). The rest shows only at moments (scene/ticker.js) and gets out of Estelita's way. Everything that comes from the chat
+// (#435). The bottom carries the radio's activity (#443): the strip at the bottom left (what plays, the vote, how to
+// take part, the rotating messages and the moments) and the greeting bubbles at the bottom right, each fading while it
+// would cover Estelita (scene/ticker.js). Everything that comes from the chat
 // or the brain goes in with textContent, never innerHTML.
 (function (root) {
   const FM = (root.FM = root.FM || {});
   const TRACK_DELAY_MS = 1500; // let the music settle so the announcement names what really plays
+  // The strip's class: its kind, or for the activity items their own (#443).
+  const STRIP_CLASS = { playing: "playing", vote: "vote", howto: "howto" };
+  const STRIP_KINDS = ["round", "track", "tip", "nap", "visit", "reply", "playing", "vote", "howto"];
 
   function create(doc) {
     const $ = (id) => doc.getElementById(id);
@@ -53,12 +58,14 @@
       const current = strip.current(now);
       if (current) {
         setText(el.stripText, current.text);
-        const left = blockEndsAt ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
+        // The vote line carries its own countdown.
+        const left = blockEndsAt && current.id !== "vote" ? Math.max(0, Math.round((blockEndsAt - now) / 1000)) : null;
         setText(el.stripExtra, left === null ? "" : `la música cambia en ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
-        if (current.kind !== shownKind) {
-          el.strip.classList.remove("round", "track", "tip", "nap");
-          el.strip.classList.add(current.kind);
-          shownKind = current.kind;
+        const kind = STRIP_CLASS[current.id] || current.kind;
+        if (kind !== shownKind) {
+          el.strip.classList.remove(...STRIP_KINDS);
+          el.strip.classList.add(kind);
+          shownKind = kind;
         }
       }
       el.strip.classList.toggle("on", Boolean(current));
@@ -116,7 +123,8 @@
         }, TRACK_DELAY_MS);
       },
       playing(next) {
-        music = next;
+        music = { genre: next.genre, style: next.style, vibe: next.vibe };
+        strip.playing(FM.stripMessages.playingText(music));
       },
       round(screen) {
         strip.round(screen, Date.now());

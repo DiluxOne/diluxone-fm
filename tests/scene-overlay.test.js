@@ -30,7 +30,9 @@ test("overlay: a pass line shows on the strip with the countdown to the music ch
   assert.ok(doc.nodes.strip.classList.contains("round"));
   overlay.screen("");
   overlay.update(now + 2, []);
-  assert.ok(!doc.nodes.strip.classList.contains("on"));
+  // Cleared: the round line is gone; the strip goes back to the radio's activity (#443).
+  assert.notEqual(doc.nodes["strip-text"].textContent, "Ronda 7 · ganaron las olas");
+  assert.ok(!doc.nodes.strip.classList.contains("round"));
 });
 
 test("overlay: the strip kind switches classes, and a visit outranks a round", () => {

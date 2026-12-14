@@ -36,6 +36,7 @@
   const ctx = canvas.getContext("2d");
   const stage = document.getElementById("stage");
   const overlay = FM.overlay.create(document);
+  overlay.playing(state.target); // what plays from the start: the strip's "Suena: …" line (#443)
   // The barks are recorded takes from scene/samples/ (scene/sfx.js), loaded in the background.
   const sfx = FM.sfx.create({ baseUrl: "samples/" });
   // The storm's thunder, a couple of seconds after each flash (scene/sky-weather.js).

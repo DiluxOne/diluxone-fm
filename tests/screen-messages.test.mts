@@ -13,7 +13,7 @@ const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fm-sm-")), "s
 test("defaults: the AI disclosure is on, every 5 minutes, and does not name the vendor", () => {
   const d = screenMessageDefaults();
   assert.deepEqual(validateScreenMessages(d), []);
-  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "weather"]);
+  assert.deepEqual(d.items.map((m) => m.id), ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   const ai = d.items[0];
   assert.equal(ai.texts[0], "Esta música es creada con inteligencia artificial en tiempo real");
   assert.equal(ai.enabled, true);
@@ -104,12 +104,12 @@ test("the store: edits, adds and deletes persist, announce the change and surviv
   store.update({ screenMessages: { items: [...edited, custom()] } });
   assert.equal(changes, 1);
   let again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "weather", "c1"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply", "c1"]);
   assert.equal(again[0].texts[0], "Música hecha con IA, al instante");
   assert.equal(again[0].enabled, false);
   store.update({ screenMessages: { items: edited } }); // deleting the custom one
   again = new SettingsStore({ file }).get().screenMessages.items;
-  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "weather"]);
+  assert.deepEqual(again.map((m) => m.id), ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   // Reset to the defaults.
   store.update({ screenMessages: screenMessageDefaults() });
   assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
@@ -130,7 +130,7 @@ test("the store refuses a bad list and keeps the old one", () => {
 test("the scene accepts the controller's list and drops a malformed one whole", async () => {
   const { default: messages } = await import("../scene/messages.js");
   const items = screenMessageDefaults().items;
-  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "weather"]);
+  assert.deepEqual(messages.validate({ type: "messages", items })?.items.map((m: ScreenMessage) => m.id), ["ai", "tips", "nap", "weather", "playing", "vote", "howto", "greetings", "visits", "reply"]);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], everySec: 1 }] }), null);
   assert.equal(messages.validate({ type: "messages", items: [{ ...items[0], texts: ["a".repeat(SCREEN_LIMITS.textMax + 1)] }] }), null);
   assert.equal(messages.validate({ type: "messages", items: "no" }), null);
@@ -164,9 +164,8 @@ test("C1: a settings file with a text saved under the old 110-character limit st
   const store = new SettingsStore({ file });
   const got = store.get();
   assert.equal(got.rounds.repliesPerDay, 7, "the rest of the file is kept");
-  const texts = got.screenMessages.items.map((m) => m.texts[0]);
-  assert.equal(texts[0], shortenScreenText(`${old} ok`.slice(0, 110)));
-  assert.equal(texts[4], shortenScreenText(old));
+  assert.equal(got.screenMessages.items[0].texts[0], shortenScreenText(`${old} ok`.slice(0, 110)));
+  assert.equal(got.screenMessages.items.find((m) => m.id === "c1")?.texts[0], shortenScreenText(old));
   assert.ok(got.screenMessages.items.flatMap((m) => m.texts).every((t) => t.length <= SCREEN_LIMITS.textMax));
   // Written back, so the next start finds nothing to shorten.
   assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")).screenMessages, got.screenMessages);
@@ -212,11 +211,11 @@ test("C4 (#435): a settings file saved before the weather item still loads, with
   fs.writeFileSync(file, JSON.stringify(older));
   const logs: string[] = [];
   const items = new SettingsStore({ file, log: (l: string) => logs.push(l) }).get().screenMessages.items;
-  assert.deepEqual(items.map((m) => m.id), ["ai", "tips", "nap", "c1", "weather"]);
+  assert.deepEqual(items.map((m) => m.id), ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1", "weather"]);
   assert.equal(items[0].texts[0], "Música hecha con IA, al instante", "the admin's other settings stay");
   assert.deepEqual(items.at(-1), screenMessageDefaults().items.find((m) => m.id === "weather"));
   assert.ok(logs.some((l) => /screen message\(s\) added: weather/.test(l)), logs.join("\n"));
   assert.ok(!logs.some((l) => /ignored/.test(l)), logs.join("\n"));
   const onDisk = JSON.parse(fs.readFileSync(file, "utf8")).screenMessages.items.map((m: ScreenMessage) => m.id);
-  assert.deepEqual(onDisk, ["ai", "tips", "nap", "c1", "weather"], "saved once with the item");
+  assert.deepEqual(onDisk, ["ai", "tips", "nap", "playing", "vote", "howto", "greetings", "visits", "reply", "c1", "weather"], "saved once with the item");
 });
