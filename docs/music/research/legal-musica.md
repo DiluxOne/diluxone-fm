@@ -1,4 +1,4 @@
-# DiluxOne FM: música, licencias y políticas de plataforma
+# DiloFM: música, licencias y políticas de plataforma
 
 Relevamiento hecho el 2026-10-25 contra fuentes oficiales. **No es asesoramiento legal.** Donde dice "confirmar", lo tiene que validar un abogado de propiedad intelectual o la entidad de gestión que corresponda.
 
@@ -11,7 +11,7 @@ Fuentes que no pude leer en vivo:
 
 ---
 
-## 0. Epidemic Sound (plan Creator que ya pagás): ¿sirve para DiluxOne FM?
+## 0. Epidemic Sound (plan Creator que ya pagás): ¿sirve para DiloFM?
 
 ### 0.1 ¿El Creator cubre un live 24/7 monetizado en tu canal? Veredicto: ✖ como música de fondo continua (es decir, como "la radio")
 
@@ -29,7 +29,7 @@ Hay una ambigüedad en ese texto: dice "non-commercial users" y a la vez permite
 Esto se refuerza en el artículo sobre Content ID (https://www.epidemicsoundhelp.com/hc/en-us/articles/26253712691730-Why-was-a-Content-ID-claim-received-from-Epidemic-Sound), que entre las condiciones para disputar un reclamo pide:
 > "The content is not published as a listening experience"
 
-**Cómo se lee contra DiluxOne FM.** El producto se llama "FM", es un stream 24/7 donde lo que se consume es la música, y tiene una escena animada (playa más Estelita) que, para la cláusula, es "visual secundario". Que el chat pida temas no cambia nada: sigue siendo una "online radio station". La lectura conservadora es que **está prohibido en cualquier plan**. El riesgo concreto no es un strike: Epidemic puede reclamar el live y quedarse con los ingresos, o "take action".
+**Cómo se lee contra DiloFM.** El producto se llama "FM", es un stream 24/7 donde lo que se consume es la música, y tiene una escena animada (playa más Estelita) que, para la cláusula, es "visual secundario". Que el chat pida temas no cambia nada: sigue siendo una "online radio station". La lectura conservadora es que **está prohibido en cualquier plan**. El riesgo concreto no es un strike: Epidemic puede reclamar el live y quedarse con los ingresos, o "take action".
 
 **Qué sí podés hacer con Epidemic en el stream (⚠, mientras la música no sea lo principal):**
 - SFX: olas, gaviotas, ladridos, transiciones.
@@ -67,7 +67,7 @@ Fuente: https://www.epidemicsoundhelp.com/hc/en-us/articles/33426588551314-Credi
 Qué es cada herramienta:
 - **Adapt**: re-corte de un tema del catálogo a una duración exacta, que mantiene builds y drops, con stems si hace falta. En https://www.epidemicsound.com/tools/mcp/ dice "Real recuts that keep builds and drops intact, with stems if you need them". Sirve para hacer loops y transiciones prolijas. **No genera música "en el estilo de".**
 - **Studio** (https://www.epidemicsoundhelp.com/hc/en-us/articles/34512608203666-Studio): analiza un video y le arma la banda sonora con temas del catálogo. Aclara: "the music and Sound Effects are not AI generated. All our music is human made." Sirve para VODs, no para el live.
-- **Voices** (https://www.epidemicsoundhelp.com/hc/en-us/articles/26546678795666-Voices): TTS con voces de locutores y 1 réplica de tu voz, alrededor de 5 h por mes en Creator. **Es lo más aprovechable para DiluxOne FM**: locuciones de DJ en rioplatense, presentaciones de pedidos, dedicatorias. Una voz es "narración" y no cae en la prohibición de música.
+- **Voices** (https://www.epidemicsoundhelp.com/hc/en-us/articles/26546678795666-Voices): TTS con voces de locutores y 1 réplica de tu voz, alrededor de 5 h por mes en Creator. **Es lo más aprovechable para DiloFM**: locuciones de DJ en rioplatense, presentaciones de pedidos, dedicatorias. Una voz es "narración" y no cae en la prohibición de música.
 - Ninguna herramienta de Epidemic hace covers ni imita estilos de artistas de terceros. Su postura (https://www.epidemicsoundhelp.com/hc/en-us/articles/34158407065490-Origin-of-our-music) es: "We only have human-created music on our platform. We do not have any Ai-generated music."
 
 ### 0.5 MCP server y API
@@ -157,7 +157,7 @@ Régimen oficial "Régimen Autoral y Licencia para el uso del repertorio de SADA
 ### A.6 Usar nombres de artistas como keywords de pedido. Veredicto: ⚠
 
 - Usarlos como referencia interna ("pedí algo tipo Miranda!") para que el compositor elija género está bien.
-- **Evitá** mostrarlos en pantalla o en títulos como "Miranda! en DiluxOne FM", "nuevo tema de Tiro de Gracia" o "feat.". Eso sugiere afiliación o respaldo, puede chocar con marcas registradas y con la política de suplantación de YouTube (https://support.google.com/youtube/answer/2801947), y además hace que Content ID y los reportes te encuentren.
+- **Evitá** mostrarlos en pantalla o en títulos como "Miranda! en DiloFM", "nuevo tema de Tiro de Gracia" o "feat.". Eso sugiere afiliación o respaldo, puede chocar con marcas registradas y con la política de suplantación de YouTube (https://support.google.com/youtube/answer/2801947), y además hace que Content ID y los reportes te encuentren.
 - Lo más seguro en pantalla es mostrar el género o la vibra ("pop bailable 2000s", "cumbia uruguaya") y no el artista. Para usos más allá de lo descriptivo, que lo confirme un abogado.
 
 ---
@@ -178,7 +178,7 @@ Régimen oficial "Régimen Autoral y Licencia para el uso del repertorio de SADA
   > "AI-generated content made with generic or unoriginal templates giving the impression of mass production"
   > "Image slideshows, templated storylines, or scrolling text with minimal or no narrative, commentary, or educational value"
 
-  Lectura para DiluxOne FM: una radio 24/7 con música de librería es "colección de canciones de distintos artistas", y **pone en riesgo el YPP aunque tengas licencia**. Lo tuyo zafa mejor si la música es **original (tu compositor)**, hay interacción en vivo (pedidos y dedicatorias), hay narrativa (Estelita, segmentos) y hay locución. Eso es lo que hay que mostrar en una revisión del YPP.
+  Lectura para DiloFM: una radio 24/7 con música de librería es "colección de canciones de distintos artistas", y **pone en riesgo el YPP aunque tengas licencia**. Lo tuyo zafa mejor si la música es **original (tu compositor)**, hay interacción en vivo (pedidos y dedicatorias), hay narrativa (Estelita, segmentos) y hay locución. Eso es lo que hay que mostrar en una revisión del YPP.
 - **Duración de lives**: "If your stream exceeds 12 hours, it may not be captured at all" (https://support.google.com/youtube/answer/6247592). Un 24/7 no queda archivado. Si querés VODs, recortalos aparte.
 
 ---
@@ -223,7 +223,7 @@ Commercial Terms (https://www.anthropic.com/legal/commercial-terms):
 
 - **US Copyright Office**, Part 2 (https://www.copyright.gov/ai/Copyright-and-Artificial-Intelligence-Part-2-Copyrightability-Report.pdf): "in many circumstances these outputs will be copyrightable in whole or in part—where AI is used as a tool, and where a human has been able to determine the expressive elements they contain. **Prompts alone, however, at this stage are unlikely to satisfy those requirements.**"
 - **Argentina**: la Ley 11.723 protege obras de autores personas y no tiene una regla específica para IA. Lectura conservadora: un tema generado automáticamente desde la dedicatoria de un viewer puede **no tener derecho de autor**. Lo que sí es tuyo con más claridad es tu código y sistema compositor (Art. 1 cubre software) y lo que selecciones, edites o arregles a mano. Confirmalo con un abogado.
-- En la práctica: decí "tema creado para vos en DiluxOne FM", no "tu tema, con todos los derechos". No lo registres en Content ID, porque las obras sin autoría humana clara traen problemas.
+- En la práctica: decí "tema creado para vos en DiloFM", no "tu tema, con todos los derechos". No lo registres en Content ID, porque las obras sin autoría humana clara traen problemas.
 
 ### C.6 Impuestos y consumidor (Argentina, nivel alto)
 - Lo que cobrás de YouTube (AdSense, Super Chat) es ingreso gravado. Encuadralo con tu contador en monotributo o ganancias, ingreso del exterior y liquidación de divisas ante ARCA (ex AFIP). Confirmalo con el contador.
