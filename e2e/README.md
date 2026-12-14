@@ -29,7 +29,8 @@
   - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
   - Over every position the sun and the moon can take, no persistent element covers their disc without fading out (#430).
   - It attaches a screenshot of the overlay for the maintainer's review.
-- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack) with its tabs (#417) at 360, 768, 1280 and 1920 px wide, fed a live snapshot, every tab open in turn: one panel at a time, full width, no sideways page scroll, and the arrow keys.
+- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack, fed by `site-feed.ts`) with its sections as cards in one grid (#477): every card shows at once, the beach log and the daily totals span the row, an old `#tab` link scrolls to its card, the assets come from the site's own origin and the computed colours pass WCAG AA in light and dark.
+- **Public site landing** (`site-landing.spec.ts`): above the fold at 1366×768, the one sentence, the video, the call to action and the 4 live numbers (#477).
   - "Cómo funciona" spans the whole panel grid, with nothing beside it.
   - Every row of the grid ends at its right edge: no empty cell next to a panel.
   - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.
@@ -56,7 +57,7 @@
 
 ## Every flow has its E2E
 
-`flows.json` maps every user-facing flow to the E2E test titles that drive it in a real browser: each route (`route:#/<page>`) and control (`control:<id>`, else where it is and its `data-*` hook, radio name and value, label or tag) of the control center, each overlay element of the scene (`overlay:#<id>`, `overlay:canvas:<file>:<function>` for a canvas label) and each tab and live panel of the public site (`site:#<id>`). A title written as a template literal matches any of its expansions. `flows-missing.json` is the baseline of the flows no E2E drives yet; it only shrinks.
+`flows.json` maps every user-facing flow to the E2E test titles that drive it in a real browser: each route (`route:#/<page>`) and control (`control:<id>`, else where it is and its `data-*` hook, radio name and value, label or tag) of the control center, each overlay element of the scene (`overlay:#<id>`, `overlay:canvas:<file>:<function>` for a canvas label) and each card, live number, button and live panel of the public site (`site:#<id>`). A title written as a template literal matches any of its expansions. `flows-missing.json` is the baseline of the flows no E2E drives yet; it only shrinks.
 
 `tests/e2e-flows.test.mts` (in `npm test`) reads the flows from `simulator/`, `scene/` and `site/public/` and fails when one is in neither file, when a title in `flows.json` is not in `e2e/`, when a baseline flow is also covered, and when an entry names a flow the sources no longer have. A new page, control or overlay element comes with the E2E that drives it and its entry in `flows.json`; a jsdom test alone does not count.
 

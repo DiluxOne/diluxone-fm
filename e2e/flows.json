@@ -1,5 +1,5 @@
 {
-  "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a tab or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
+  "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a card, live number, control or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
   "flows": {
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
@@ -185,54 +185,43 @@
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
     "site:#beach": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#block": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#blocked": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#daily": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#how": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
+    ],
+    "site:#live-status": [
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
     "site:#passes": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
     "site:#spend": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ],
-    "site:#tab-beach": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll",
-      "C4: in Chromium the right arrow moves focus and selection to the next tab; a reload keeps it (C2)"
+    "site:#stat-blocked": [
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
-    "site:#tab-block": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+    "site:#stat-now": [
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
-    "site:#tab-blocked": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+    "site:#stat-spend": [
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
-    "site:#tab-daily": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
-    ],
-    "site:#tab-how": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll",
-      "C4: in Chromium the right arrow moves focus and selection to the next tab; a reload keeps it (C2)"
-    ],
-    "site:#tab-passes": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
-    ],
-    "site:#tab-spend": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
-    ],
-    "site:#tab-vote": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+    "site:#stat-vote": [
+      "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
     "site:#vote": [
-      "C5: at ${width} px with a live feed, every tab shows only its panel, full width, with no sideways page scroll"
+      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
     ]
   }
 }

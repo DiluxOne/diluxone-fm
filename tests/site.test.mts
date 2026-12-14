@@ -30,10 +30,10 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.match(r.headers.get("content-type") || "", /^text\/html; charset=utf-8/);
   const html = await r.text();
   assert.match(html, /<html lang="es">/);
-  assert.match(html, /Cómo funciona la radio, en vivo/);
+  assert.match(html, /Una radio con IA: escribís en el chat de YouTube y la música cambia/);
   assert.match(html, /radio con IA/, "the AI disclosure");
   assert.match(html, /<script src="\/site.js" defer><\/script>/, "its own script only");
-  assert.match(html, /<script src="\/tabs.js" defer><\/script>/, "the tabs' script (#417)");
+  assert.doesNotMatch(html, /tabs\.js/, "no tabs any more (#477)");
   assert.doesNotMatch(html, /<script>/i, "no inline script");
   assert.doesNotMatch(html, /<iframe/, "no channel configured: no embed");
   const csp = r.headers.get("content-security-policy") || "";
@@ -46,7 +46,7 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
-  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/tabs.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
     const f = await fetch(`${base}${file}`);
     assert.equal(f.status, 200, file);
     assert.match(f.headers.get("content-type") || "", type);
@@ -75,8 +75,8 @@ test("the page says DiloFM in its title, tag, meta and footer, and never DiluxOn
     const { base } = await site(t, opts);
     const html = await (await fetch(`${base}/`)).text();
     assert.match(html, /<title>DiloFM · radio con IA<\/title>/);
-    assert.match(html, /<meta name="description" content="DiloFM, radio con IA desde Mar de Ajó/);
-    assert.match(html, /<header class="site-header">[\s\S]*<span class="brand-name">DiloFM<\/span> <span class="tag">radio con IA<\/span>[\s\S]*<\/header>/);
+    assert.match(html, /<meta name="description" content="DiloFM, una radio con IA desde Mar de Ajó/);
+    assert.match(html, /<header class="site-header">[\s\S]*<span class="brand-name"><span class="flourish">Dilo<\/span>FM<\/span> <span class="tag">radio con IA<\/span>[\s\S]*<\/header>/);
     assert.match(html, /<footer class="site-footer">\s*<div>\s*<p>DiloFM · radio con IA desde Mar de Ajó\./);
     assert.doesNotMatch(html, /diluxone/i);
   }
@@ -262,7 +262,7 @@ test("every url() in site.css and every href/src in the page is a same-origin pa
   const html = await (await fetch(`${base}/`)).text();
   const refs = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
   for (const ref of refs) {
-    if (ref.startsWith("https://www.youtube-nocookie.com/embed/") || ref === "https://pablodiloreto.com") continue;
+    if (ref.startsWith("https://www.youtube-nocookie.com/embed/") || ref === "https://pablodiloreto.com" || ref === "https://www.youtube.com/channel/UC" + "c".repeat(22) + "/live") continue;
     assert.match(ref, /^\/(?!\/)/, `the page's ${ref}`);
   }
 });
@@ -309,17 +309,17 @@ test("any other /fonts/ path is 404: no folder is served (C2)", async (t) => {
   await r.arrayBuffer();
 });
 
-// #445: the restyle keeps the page's content: the live, the eight tabs and their panels, the AI disclosure, the
-// weather's CC BY credit, and the header links to the blog.
-test("the page keeps the live, every tab panel, the AI disclosure and the credits, and the header links to the blog (C5)", async (t) => {
+// #445, #477: the page keeps its content: the live, the eight sections as cards, the AI disclosure, the weather's CC
+// BY credit, and the header links to the blog.
+test("the page keeps the live, every section as a card, the AI disclosure and the credits, and the header links to the blog (C5)", async (t) => {
   const channel = "UC" + "d".repeat(22);
   const { base } = await site(t, { youtubeChannel: channel });
   const html = await (await fetch(`${base}/`)).text();
   assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`), "the YouTube live");
   const ids = ["how", "beach", "vote", "passes", "block", "spend", "blocked", "daily"];
-  const panels = [...html.matchAll(/<section id="([a-z]+)" class="panel" role="tabpanel" aria-labelledby="tab-\1"/g)].map((m) => m[1]);
-  assert.deepEqual(panels, ids, "the eight panels, in order");
-  for (const id of ids) assert.match(html, new RegExp(`<button type="button" role="tab" id="tab-${id}" aria-controls="${id}"`), `the ${id} tab`);
+  const cards = [...html.matchAll(/<section id="([a-z]+)" class="card(?: wide)?" aria-labelledby="\1-title"/g)].map((m) => m[1]);
+  assert.deepEqual(cards, ids, "the eight cards, in order");
+  assert.doesNotMatch(html, /role="tab/, "no tabs");
   for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(html, /radio con IA/);
   assert.match(html, /inteligencia artificial en tiempo real/);
