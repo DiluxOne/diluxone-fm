@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 465,
+  "prd_sha256": "4f4a593c1e521bd111346a27999b9564d7d37ee0fd91063057f97647abd0a104",
+  "prd": "### Problem\n\nIn development, a clock forced from the dev center (\"Hora y clima\": D\u00eda, Noche and so on) is lost when the scene reconnects. `controller/controller.ts` `setClock` keeps the forced clock only in the controller and sends it once. When the scene reloads, for example after its music watchdog restarts the page under load, or after Chromium drops a tab, the scene says `hello` and gets the weather override back, but not the clock. So it shows the real hour while Laboratorio still says the clock is forced. The autopilot found it on #452: the E2E \"Hora y clima\" (`e2e/development.spec.ts:138`) reads a night sky at forced noon whenever the scene reloaded during the test. It fails on main the same way, at night in Argentina.\n\n### Scope\n\n- The controller resends every development-only override it holds (the forced clock, the forced weather, and any other scene state set by hand) to a scene that says `hello`, in one place, so no override is forgotten on reconnect.\n- A test reloads the scene after forcing the clock and the weather, and checks that both are back on the scene.\n- Production is unchanged: it never sends a forced clock.\n\n### Out of scope\n\n- The E2E's waiting (#454) and the scene's look.\n- Changing `.github/workflows/ci.yml`.\n\n### Acceptance criteria\n\n- C1: Given the clock forced to noon in development, when the scene reconnects, then within 2 seconds it shows noon again.\n- C2: Given the clock and the weather forced, when the scene reconnects, then both overrides are sent in its first state after `hello`.\n- C3: Given production mode, when a scene says `hello`, then no forced clock is sent.\n- C4: Given the E2E \"Hora y clima\" run at night in Argentina with a scene reload forced in the middle, when it samples the sun at forced noon, then it passes.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-14T03:51:22Z",
+  "policy": "DiluxOne/.github@ef8b9d13a86d9e7901c347a693ebc3e26a8adaa3",
+  "how": "own-bug"
+}
