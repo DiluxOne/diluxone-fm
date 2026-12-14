@@ -84,7 +84,9 @@ test("the WCAG arithmetic matches known ratios", () => {
 // [foreground, background, minimum ratio, what].
 const PAIRS: [string, string, number, string][] = [
   ...["--ink", "--soft", "--accent", "--accent-strong", "--link"].flatMap((fg) => ["--bg", "--card"].map((bg): [string, string, number, string] => [fg, bg, 4.5, `text ${fg} on ${bg}`])),
-  ["--on-accent", "--accent", 4.5, "the selected tab's text on its fill"],
+  ["--heading", "--bg", 4.5, "a heading on the page"],
+  ["--heading", "--card", 4.5, "a heading on a card"],
+  ["--on-accent", "--accent", 4.5, "the call to action's text on its fill"],
   ...["--focus", "--control"].flatMap((fg) => ["--bg", "--card"].map((bg): [string, string, number, string] => [fg, bg, 3, `${fg} on ${bg}`])),
 ];
 
@@ -99,15 +101,51 @@ for (const [scheme, tokens] of [["light", LIGHT], ["dark", DARK]] as const) {
   });
 }
 
-test("C4: the page's light and dark tokens are the blog's", () => {
-  assert.equal(LIGHT.get("--bg")?.toUpperCase(), "#F4F2EC");
-  assert.equal(LIGHT.get("--ink")?.toUpperCase(), "#0B0B12");
-  assert.equal(DARK.get("--bg")?.toUpperCase(), "#0B0B12");
-  assert.equal(DARK.get("--ink")?.toUpperCase(), "#F4F2EC");
+// #477: the palettes measured on pablodiloreto.com on 2026-12-14: light #ffffff, text rgb(63,63,78) and links
+// #5b21b6; dark rgb(11,11,18), text rgb(207,205,214) and links #a78bfa. The dark ones hold under both the media query
+// and data-theme="dark".
+const hex = (v: string | undefined) => (v || "").toUpperCase();
+
+test("C5: the light tokens are the blog's: #ffffff, text rgb(63,63,78), links and primary #5b21b6", () => {
+  assert.equal(hex(LIGHT.get("--bg")), "#FFFFFF");
+  assert.equal(hex(LIGHT.get("--ink")), "#3F3F4E", "rgb(63,63,78)");
+  assert.equal(hex(LIGHT.get("--link")), "#5B21B6");
+  assert.equal(hex(LIGHT.get("--accent")), "#5B21B6");
   assert.match(CSS, /color-scheme:\s*light dark/);
-  // The colours that fail AA as text never are: #757575 only in --control, #7C3AED never a dark text token.
-  for (const name of ["--ink", "--soft", "--accent", "--accent-strong", "--link"]) {
-    assert.notEqual(LIGHT.get(name)?.toUpperCase(), "#757575", `light ${name}`);
-    assert.notEqual(DARK.get(name)?.toUpperCase(), "#7C3AED", `dark ${name}`);
+});
+
+test("C5: the dark tokens are the blog's, under the media query and data-theme: rgb(11,11,18), text rgb(207,205,214), links #a78bfa", () => {
+  for (const [where, tokens] of [["prefers-color-scheme", SYSTEM_DARK], ['data-theme="dark"', PICKED_DARK]] as const) {
+    assert.equal(hex(tokens.get("--bg")), "#0B0B12", `${where} --bg`);
+    assert.equal(hex(tokens.get("--ink")), "#CFCDD6", `${where} --ink, rgb(207,205,214)`);
+    assert.equal(hex(tokens.get("--link")), "#A78BFA", `${where} --link`);
+    assert.equal(hex(tokens.get("--accent")), "#A78BFA", `${where} --accent`);
   }
+  // The colours that fail AA as text never are: #757575 never a text token, #7C3AED never a dark one.
+  for (const name of ["--ink", "--soft", "--accent", "--accent-strong", "--link", "--heading"]) {
+    assert.notEqual(hex(LIGHT.get(name)), "#757575", `light ${name}`);
+    assert.notEqual(hex(DARK.get(name)), "#7C3AED", `dark ${name}`);
+  }
+});
+
+// The declarations of the top-level rules whose selector list holds `selector`, merged.
+function rule(selector: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of outside.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!m[1].split(",").map((x) => x.trim()).includes(selector)) continue;
+    for (const decl of m[2].split(";")) {
+      const colon = decl.indexOf(":");
+      if (colon > 0) out.set(decl.slice(0, colon).trim(), decl.slice(colon + 1).trim());
+    }
+  }
+  return out;
+}
+
+test("C5: headings use Space Grotesk 700, body text Inter, links the --link token", () => {
+  for (const h of ["h1", "h2", "h3"]) {
+    assert.match(rule(h).get("font-family") || "", /^"Space Grotesk",/, h);
+    assert.equal(rule(h).get("font-weight"), "700", h);
+  }
+  assert.match(rule("body").get("font-family") || "", /^"Inter",/);
+  assert.equal(rule("a").get("color"), "var(--link)");
 });

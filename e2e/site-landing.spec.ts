@@ -90,6 +90,50 @@ for (const width of [360, 390, 768, 1366, 1908]) {
   });
 }
 
+// The blog's link colours (pablodiloreto.com, measured on 2026-12-14).
+const LINK: Record<string, string> = { light: "rgb(91, 33, 182)", dark: "rgb(167, 139, 250)" };
+
+for (const scheme of ["light", "dark"] as const) {
+  test(`C5: in ${scheme}, headings are Space Grotesk 700, body text Inter, both loaded, and links are the blog's colour`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await load(page, site.base, 1366, false, 768);
+    await page.evaluate(() => document.fonts.ready);
+    const got = await page.evaluate(() => {
+      const css = (sel: string) => getComputedStyle(document.querySelector(sel)!);
+      return {
+        body: css("body").fontFamily,
+        bodyWeight: css("body").fontWeight,
+        h1: css("h1").fontFamily,
+        h1Weight: css("h1").fontWeight,
+        h2: css("#how h2").fontFamily,
+        h2Weight: css("#how h2").fontWeight,
+        link: css(".site-footer a").color,
+        loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family.replace(/["']/g, "")} ${f.weight}`),
+      };
+    });
+    expect(got.body).toMatch(/^"?Inter"?,/);
+    expect(got.bodyWeight).toBe("400");
+    for (const [family, weight] of [[got.h1, got.h1Weight], [got.h2, got.h2Weight]]) {
+      expect(family).toMatch(/^"?Space Grotesk"?,/);
+      expect(weight).toBe("700");
+    }
+    expect(got.link).toBe(LINK[scheme]);
+    for (const face of ["Inter 400", "Space Grotesk 700"]) expect(got.loaded).toContain(face);
+  });
+}
+
+test("C5: a dark theme picked on a light system gives the dark link colour, and light on a dark system the light one", async ({ page }) => {
+  for (const [system, picked] of [["light", "dark"], ["dark", "light"]] as const) {
+    await page.emulateMedia({ colorScheme: system });
+    await load(page, site.base, 1366, false, 768);
+    await page.evaluate((t) => localStorage.setItem("dilofm-theme", t), picked);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", picked);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector(".site-footer a")!).color)).toBe(LINK[picked]);
+    await page.evaluate(() => localStorage.removeItem("dilofm-theme"));
+  }
+});
+
 // The dev site (scripts/dev-site.mjs, what `npm run dev:site` runs) in a temp dir on a free port, and a signed push to
 // its /ingest as the radio's feed sends it (site/ingest.mjs).
 async function devSite() {

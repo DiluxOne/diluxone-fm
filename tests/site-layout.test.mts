@@ -93,13 +93,12 @@ test("C1: headings are Space Grotesk, the body is Inter", () => {
   for (const h of ["h1", "h2", "h3"]) assert.match(declarations(top, h).get("font-family") || "", /^"Space Grotesk",/, h);
 });
 
-test("C1: the accents are the blog's violets, light and dark", () => {
-  assert.equal(token(top, ":root", "--accent").toUpperCase(), "#7C3AED");
+test("C1: the accents are the blog's violets, light and dark (#477: #5b21b6 and #a78bfa)", () => {
+  assert.equal(token(top, ":root", "--accent").toUpperCase(), "#5B21B6");
   const dark = media.get(DARK);
   assert.ok(dark, `a ${DARK} block`);
   const SYSTEM_DARK = ':root:not([data-theme="light"])';
   assert.equal(token(dark, SYSTEM_DARK, "--accent").toUpperCase(), "#A78BFA");
-  assert.equal(token(dark, SYSTEM_DARK, "--accent-strong").toUpperCase(), "#C4B5FD");
   for (const v of ["--accent", "--accent-strong"]) assert.ok(new RegExp(`var\\(${v}\\)`).test(top), `${v} is used`);
 });
 
