@@ -808,7 +808,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   if (budget) checkBudget();
   feedSpend();
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
-  openVote(runner.music);
+  openVote(currentMusic());
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -912,7 +912,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       preparing++;
       stopLibrary();
       block = blockFrom(clock.now(), 1);
-      openVote(runner.music);
+      openVote(currentMusic());
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
       schedulePass();

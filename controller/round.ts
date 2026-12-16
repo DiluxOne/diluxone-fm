@@ -711,7 +711,7 @@ export class RoundRunner extends EventEmitter {
     if (withheldReply) decision.chat_reply = template.chat_reply;
     const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
     if (replyDropped) decision.chat_reply = template.chat_reply;
-    if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
+    if (!decision.chat_reply && (asksQuestion || outside)) decision.chat_reply = template.chat_reply;
     // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
     // leaves them out gets the line added (or the template, when it would not fit).
     if (options && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, options)) {

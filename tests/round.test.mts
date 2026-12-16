@@ -759,6 +759,14 @@ test("C4: the brain's input carries the options and how many asked outside them;
   bare.runner.receive(from("UCq", "¿qué puedo pedir?"));
   await bare.runner.runPass();
   assert.equal(bare.replies[0], "¡Qué lindo que estén acá! Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  // Claude writing no reply after a request outside the options: the template lists them.
+  const silent = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: null }, durationMs: 5 }));
+  silent.runner.openVote(CUMBIA_ROCK_POP);
+  silent.runner.receive(from("UCd", "pongan reggae"));
+  silent.runner.receive(from("UCe", "algo de los wachiturros"));
+  await silent.runner.runPass();
+  assert.equal(silent.inputs.length, 1);
+  assert.match(silent.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
   // The open vote: the input says so, with no options.
   const open = setup();
   open.runner.receive(from("UCq", "¿qué puedo pedir?"));
