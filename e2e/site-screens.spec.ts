@@ -26,7 +26,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.routeWebSocket("**/live", (ws) => ws.send(JSON.stringify(snapshot(AT))));
       await page.setViewportSize({ width, height: width > 1000 ? 768 : 844 });
       await page.goto(site.base);
-      await page.locator("#passes-body li").nth(9).waitFor();
+      await page.locator("#passes-body li").nth(9).waitFor({ state: "attached" }); // in La IA, a hidden tab
       await page.evaluate(() => document.fonts.ready);
       await expect(page.locator("#stat-now .stat-age")).toHaveText("hace 4 s");
       const name = `site-${width}-${scheme}.png`;

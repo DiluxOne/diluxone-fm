@@ -1,6 +1,6 @@
 // The public site (site/server.mjs) for the site's own specs (#477): the real createSite on plain HTTP at 127.0.0.1,
 // no controller or stack, and a fixed snapshot of what a running radio's /live socket sends first (shapes as in
-// tests/site-render.test.js), so the cards are as full as on air and screenshots are deterministic.
+// tests/site-render.test.js), so the panels are as full as on air and screenshots are deterministic.
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -45,10 +45,10 @@ export async function startSite(): Promise<{ base: string; close: () => Promise<
   return { base: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, close: () => new Promise((resolve) => server.close(() => resolve())) };
 }
 
-// Opens the page at `width`×`height`, with the snapshot on its socket when `live`, and waits for the cards to fill.
+// Opens the page at `width`×`height`, with the snapshot on its socket when `live`, and waits for the panels to fill.
 export async function load(page: Page, base: string, width: number, live = true, height = 900) {
   if (live) await page.routeWebSocket("**/live", (ws) => ws.send(JSON.stringify(snapshot(Date.now() - 4_000))));
   await page.setViewportSize({ width, height });
   await page.goto(base);
-  if (live) await page.locator("#passes-body li").nth(9).waitFor();
+  if (live) await page.locator("#passes-body li").nth(9).waitFor({ state: "attached" }); // in La IA, a hidden tab
 }

@@ -1,8 +1,8 @@
 // DiloFM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
-//   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the cards,
-//                  under strict security headers; /site.js, /theme.js and /site.css are its scripts and style, /fonts/<file>
+//   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the tabs,
+//                  under strict security headers; /site.js, /theme.js, /tabs.js and /site.css are its scripts and style, /fonts/<file>
 //                  its self-hosted fonts and their OFL licenses (#445), from a fixed allow-list
 //   GET  /healthz  200 {"ok":true}, what App Service and the deploy's health step ask
 //   POST /ingest   the radio's pushes, authenticated with FM_PUBLIC_FEED_TOKEN and signed, rate- and size-limited,
@@ -26,6 +26,7 @@ const read = (file) => fs.readFileSync(path.join(HERE, "public", file), "utf8");
 const TEMPLATE = read("index.html");
 const SCRIPT = read("site.js");
 const THEME = read("theme.js"); // the light/dark switch (#477), run before the first paint
+const TABS = read("tabs.js"); // the sections in five tabs (#417, #477)
 const GROUP_LOG = read("group-log.js"); // the beach log's grouping (#332), a copy of scene/group-log.js
 const STYLE = read("site.css");
 const YOUTUBE = "https://www.youtube-nocookie.com";
@@ -83,6 +84,7 @@ export function sendJson(req, res, status, value, extra = {}) {
 const ROUTES = {
   "/site.js": { GET: (req, res) => send(req, res, 200, SCRIPT, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/theme.js": { GET: (req, res) => send(req, res, 200, THEME, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
+  "/tabs.js": { GET: (req, res) => send(req, res, 200, TABS, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/group-log.js": { GET: (req, res) => send(req, res, 200, GROUP_LOG, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/site.css": { GET: (req, res) => send(req, res, 200, STYLE, "text/css; charset=utf-8", { "Cache-Control": "no-cache" }) },
   ...Object.fromEntries(FONT_FILES.map((file) => [`/fonts/${file}`, { GET: (req, res) => send(req, res, 200, FONTS[file], "font/woff2", { "Cache-Control": "no-cache" }) }])),

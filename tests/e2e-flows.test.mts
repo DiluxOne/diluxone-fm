@@ -1,5 +1,5 @@
 // Every user-facing flow has its E2E (#459): the control center's routes and controls, the scene's overlay and the
-// public site's cards, live numbers and live panels, read from the sources, are each listed in e2e/flows.json with the E2E tests that
+// public site's tabs, live numbers and live panels, read from the sources, are each listed in e2e/flows.json with the E2E tests that
 // drive them in a real browser, or in e2e/flows-missing.json, the baseline that only shrinks.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,7 +17,7 @@ test("C1: every route, control, overlay element and site panel has an entry in f
   const inventory = repoInventory(ROOT);
   const kinds = new Set(inventory.map((f) => f.key.split(":")[0]));
   assert.deepEqual([...kinds].sort(), ["control", "overlay", "route", "site"], "the inventory finds every kind of flow");
-  for (const key of ["route:#/moderacion", "route:#/pantalla", "control:moderation-save", "control:menu-toggle", "overlay:#strip-text", "site:#vote", "site:#stat-vote"]) {
+  for (const key of ["route:#/moderacion", "route:#/pantalla", "control:moderation-save", "control:menu-toggle", "overlay:#strip-text", "site:#tab-music", "site:#stat-vote"]) {
     assert.ok(inventory.some((f) => f.key === key), `the inventory finds ${key}`);
   }
   const problems = compareFlows(inventory, flows(), missing(), repoTitles(ROOT));

@@ -1,6 +1,6 @@
 // The public page's layout (#477, after the #417 tabs): read from the real site/public/index.html and site.css, as
-// the site serves them. Every section is a card in a grid the page scrolls through, and nothing widens the page at
-// 360 px. e2e/site-layout.spec.ts and e2e/site-landing.spec.ts measure the same in Chromium.
+// the site serves them. Below the live numbers the sections are five blog-like text tabs that wrap to a second line,
+// and nothing widens the page at 360 px. e2e/site-layout.spec.ts and e2e/site-landing.spec.ts measure the same in Chromium.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -9,17 +9,6 @@ import path from "node:path";
 const DIR = path.join(import.meta.dirname, "..", "site", "public");
 const HTML = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
 const CSS = fs.readFileSync(path.join(DIR, "site.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
-type Section = { id: string; classes: string[] };
-
-// The sections inside <main>, in order, with their id and classes.
-function sections(): Section[] {
-  const main = HTML.slice(HTML.indexOf("<main>"), HTML.indexOf("</main>"));
-  return [...main.matchAll(/<section\b([^>]*)>/g)].map((m) => ({
-    id: /\bid="([^"]*)"/.exec(m[1])?.[1] || "",
-    classes: (/\bclass="([^"]*)"/.exec(m[1])?.[1] || "").split(/\s+/).filter(Boolean),
-  }));
-}
 
 // The top-level CSS (media queries cut out) and the body of each @media block, by its condition.
 function split(css: string): { top: string; media: Map<string, string> } {
@@ -127,17 +116,27 @@ test("C3: the header bar wraps on a phone, so the brand and the blog link never 
   assert.equal(bar.get("flex-wrap"), "wrap", "the links drop under the brand when there is no room");
 });
 
-// #477: no sideways scroll at any width from 360 to 1920 px. No tab bar, the cards grid fits its columns into any
-// width (`minmax(min(100%, …), 1fr)`), nothing scrolls sideways inside itself, every grid child can shrink, and the
-// daily table becomes a stacked list of rows on a phone. e2e/site-landing.spec.ts measures 360, 390, 768, 1366 and
-// 1908 px in Chromium.
-test("C3: there is no tab bar, and the cards grid fits any width with minmax(min(100%, …), 1fr)", () => {
-  assert.doesNotMatch(HTML, /role="tab(list|panel)?"/);
-  assert.doesNotMatch(CSS, /role="tab/);
-  const cards = declarations(top, ".cards");
-  assert.equal(cards.get("display"), "grid");
-  assert.match(cards.get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,\s*[\d.]+rem\),\s*1fr\)\)$/);
-  assert.equal(declarations(top, ".card.wide").get("grid-column"), "1 / -1", "the wide cards span the row");
+// #477: no sideways scroll at any width from 360 to 1920 px. The five tabs are text with an underline on the active
+// one, in a row that wraps to a second line on a narrow screen (never a row that scrolls sideways), nothing scrolls
+// sideways inside itself, every grid child can shrink, and the daily table becomes a stacked list of rows on a phone.
+// e2e/site-landing.spec.ts and e2e/site-layout.spec.ts measure it in Chromium.
+test("C3: five tabs in a row that wraps, text tabs with an underline on the active one", () => {
+  assert.equal([...HTML.matchAll(/role="tab"/g)].length, 5, "five tabs");
+  assert.equal([...HTML.matchAll(/role="tabpanel"/g)].length, 5, "five panels");
+  const row = declarations(top, ".tabs");
+  assert.equal(row.get("display"), "flex");
+  assert.equal(row.get("flex-wrap"), "wrap", "the tabs wrap to a second line");
+  const tab = declarations(top, ".tabs [role=\"tab\"]");
+  assert.match(tab.get("background") || "", /^(none|transparent)$/, "a text tab, not a pill");
+  assert.match(tab.get("border") || "", /^(0|none)$/);
+  assert.match(tab.get("border-bottom") || "", /transparent/, "no underline until chosen");
+  assert.notEqual(tab.get("white-space"), "nowrap", "a long label wraps too");
+  const on = declarations(top, '.tabs [role="tab"][aria-selected="true"]');
+  assert.equal(on.get("border-bottom-color"), "var(--accent)", "the active tab is underlined");
+  assert.equal(declarations(top, '[role="tabpanel"][hidden]').get("display"), "none");
+  const parts = declarations(top, ".parts");
+  assert.equal(parts.get("display"), "grid");
+  assert.match(parts.get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,\s*[\d.]+rem\),\s*1fr\)\)$/);
 });
 
 test("C3: no element scrolls sideways: no overflow-x: auto or scroll anywhere", () => {
@@ -146,9 +145,9 @@ test("C3: no element scrolls sideways: no overflow-x: auto or scroll anywhere", 
 });
 
 test("C3: every child of a grid can shrink (min-width: 0), and long words wrap", () => {
-  for (const child of [".hero-text", ".video", ".stat", ".card"]) assert.equal(declarations(top, child).get("min-width"), "0", child);
+  for (const child of [".hero-text", ".video", ".stat", ".panel", ".part"]) assert.equal(declarations(top, child).get("min-width"), "0", child);
   assert.equal(declarations(top, "body").get("overflow-wrap"), "anywhere");
-  for (const grid of [".stats", ".cards"]) assert.equal(declarations(top, grid).get("display"), "grid", grid);
+  for (const grid of [".stats", ".parts"]) assert.equal(declarations(top, grid).get("display"), "grid", grid);
 });
 
 test("C3: below 40rem the daily table stacks its rows, each cell labelled by its column from data-label", () => {

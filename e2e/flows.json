@@ -1,5 +1,5 @@
 {
-  "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a card, live number, control or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
+  "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a tab, live number, control or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
   "flows": {
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
@@ -184,29 +184,21 @@
       "C1: ${name}: Tab and Shift+Tab ten times each never leave the open drawer; Escape goes back to the row",
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
+    "site:#ai": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs"
+    ],
     "site:#beach": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
-    ],
-    "site:#block": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
-    ],
-    "site:#blocked": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
-    ],
-    "site:#daily": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
     ],
     "site:#how": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
     ],
     "site:#live-status": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
-    "site:#passes": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
-    ],
-    "site:#spend": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
+    "site:#music": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
     ],
     "site:#stat-blocked": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
@@ -224,11 +216,34 @@
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
+    "site:#tab-ai": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+    ],
+    "site:#tab-beach": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+    ],
+    "site:#tab-how": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+    ],
+    "site:#tab-music": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+    ],
+    "site:#tab-today": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+    ],
     "site:#theme-toggle": [
       "C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload"
     ],
-    "site:#vote": [
-      "C3: at ${width} px with a live feed every card shows at once in the grid, the wide ones spanning the row"
+    "site:#today": [
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs"
     ]
   }
 }

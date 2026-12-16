@@ -29,12 +29,8 @@
   - "radio con IA" and the Open-Meteo attribution show at 0.85 opacity or more.
   - Over every position the sun and the moon can take, no persistent element covers their disc without fading out (#430).
   - It attaches a screenshot of the overlay for the maintainer's review.
-- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack, fed by `site-feed.ts`) with its sections as cards in one grid (#477): every card shows at once, the beach log and the daily totals span the row, an old `#tab` link scrolls to its card, the assets come from the site's own origin and the computed colours pass WCAG AA in light and dark.
-- **Public site landing** (`site-landing.spec.ts`): above the fold at 1366×768, the one sentence, the video, the call to action and the 4 live numbers (#477).
-  - "Cómo funciona" spans the whole panel grid, with nothing beside it.
-  - Every row of the grid ends at its right edge: no empty cell next to a panel.
-  - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.
-  - At 1920 px, fed a running radio's snapshot through the `/live` socket, "Cómo funciona" flows in more than one text column and is no taller than the tallest panel above it.
+- **Public site layout** (`site-layout.spec.ts`): the public page (`site/server.mjs`'s `createSite` on plain HTTP at 127.0.0.1, no stack, fed by `site-feed.ts`) with its sections in five text tabs (#477): at 360 and 1366 px the tabs stay inside the row, which wraps at 360 px and never scrolls sideways, each tab opens its one panel, underlined, with no sideways scroll, an old `#vote`-style link opens the tab that holds it and the arrow keys move between tabs, the assets come from the site's own origin and the computed colours pass WCAG AA in light and dark.
+- **Public site landing** (`site-landing.spec.ts`): above the fold at 1366×768, the one sentence, the video, the call to action and the 4 live numbers (#477); the theme switch follows the system until a choice that survives a reload; at 360, 390, 768, 1366 and 1908 px the page never scrolls sideways; the dev site's feed changes the 4 live numbers without a reload; the fonts and the link colours are the blog's.
 - **Listening room** (`listening.spec.ts`): Administración > Sala de escucha in both modes, over a seeded track (`helpers/records.mts track`) (#457).
   - Every demo the page lists (its `[data-demo]` buttons) and the track play: the button shows "■ Detener" within 10 s, a `Tone.Meter` on the page's output reads above −70 dB, a second press stops it, and a demo stops by itself at 30 s.
   - With 7 other control-center pages open in the same browser, each with its live state up (`FMLiveEvents.status()`), a demo still plays: the pages share one live stream (`simulator/live-events.js`), so they no longer take every connection the browser allows to the host.

@@ -75,14 +75,21 @@ main { display: flex; flex-direction: column; gap: 1.25rem; padding-top: 1.25rem
 .stat .stat-bar { height: .35rem; margin: .2rem 0 0; }
 .stat .stat-bar[hidden] { display: none; }
 
-/* Below the fold: every section a card in a grid the page scrolls through; the beach log and the daily totals span
-   the row. Every grid child can shrink (min-width: 0), so nothing widens the page. */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); grid-auto-flow: dense; gap: 1rem; }
-.card { min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: 1.25rem; scroll-margin-top: 1rem; }
-.card.wide { grid-column: 1 / -1; }
-.card h2 { margin: 0 0 .6rem; font-size: 1.3rem; }
-.card h3 { margin: .9rem 0 .3rem; font-size: 1.05rem; }
-.card > p:not(.hint) { margin: 0 0 .6rem; }
+/* Below the fold (#477): the sections in five blog-like text tabs, an underline on the active one. The row wraps to a
+   second line on a narrow screen and never scrolls sideways; a panel's sections sit side by side where they fit.
+   Every grid child can shrink (min-width: 0), so nothing widens the page. */
+.tabs { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; min-width: 0; margin-top: 1rem; border-bottom: 1px solid var(--line); }
+.tabs [role="tab"] { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: .45rem 0; font-family: "Space Grotesk", "Inter", system-ui, sans-serif; font-weight: 700; font-size: 1.05rem; color: var(--soft); cursor: pointer; overflow-wrap: anywhere; }
+.tabs [role="tab"]:hover { color: var(--accent-strong); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--heading); border-bottom-color: var(--accent); }
+[role="tabpanel"][hidden] { display: none; }
+.panel { min-width: 0; scroll-margin-top: 1rem; }
+.panel:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: .25rem; }
+.panel h2 { margin: 0 0 .6rem; font-size: 1.3rem; }
+.panel h3 { margin: .9rem 0 .3rem; font-size: 1.05rem; }
+.panel > p:not(.hint) { margin: 0 0 .6rem; max-width: 46rem; }
+.parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1.5rem 2rem; }
+.part { min-width: 0; }
 .hint, .empty { color: var(--soft); font-size: .88rem; margin: .6rem 0 0; }
 .empty { margin: 0; }
 ul, ol { list-style: none; margin: 0; padding: 0; }

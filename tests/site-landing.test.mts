@@ -1,6 +1,6 @@
 // The public page as a landing page (#477): read from the real site/public/index.html and site.css, as the site
 // serves them. Above the fold come the one sentence that says what this is, the live video, the call to action and
-// the 4 live numbers, before the cards grid; there are no tabs any more. e2e/site-landing.spec.ts measures the same
+// the 4 live numbers, before the five tabs. e2e/site-landing.spec.ts measures the same
 // boxes inside the first 1366×768 viewport in Chromium.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -28,35 +28,42 @@ test("C1: the h1 is the one sentence that says what this is, and it comes first 
   assert.ok(d.querySelector("main .hero h1"), "the h1 is in the hero, inside main");
 });
 
-test("C1: the sentence, the video and the 4 stat tiles all come before the cards grid; no tab bar is left", () => {
+test("C1: the sentence, the video and the 4 stat tiles all come before the tab row", () => {
   const d = doc();
   const h1 = d.querySelector("h1")!;
   const video = d.querySelector("section.video, .video")!;
-  const grid = d.querySelector(".cards")!;
+  const row = d.querySelector('[role="tablist"]')!;
   assert.ok(video, "the video slot");
-  assert.ok(grid, "the cards grid");
+  assert.ok(row, "the tab row");
   assert.ok(video.innerHTML.includes("<!--youtube-->"), "the video keeps the embed's slot");
-  assert.ok(before(h1, grid) && before(video, grid), "the sentence and the video come before the cards");
+  assert.ok(before(h1, row) && before(video, row), "the sentence and the video come before the tabs");
   for (const id of STATS) {
     const tile = d.getElementById(id);
     assert.ok(tile, `#${id}`);
-    assert.ok(before(tile!, grid), `#${id} comes before the cards`);
+    assert.ok(before(tile!, row), `#${id} comes before the tabs`);
     assert.ok(tile!.querySelector(".stat-value"), `#${id} has its number`);
     assert.ok(tile!.querySelector(".stat-label")?.textContent?.trim(), `#${id} has its label`);
     assert.ok(tile!.querySelector(".stat-age"), `#${id} has its freshness line`);
   }
-  assert.equal(d.querySelectorAll('[role="tablist"], [role="tab"], [role="tabpanel"]').length, 0, "no tabs");
-  assert.doesNotMatch(HTML, /tabs\.js/, "no tabs script");
-  assert.ok(!fs.existsSync(path.join(DIR, "tabs.js")), "tabs.js is gone");
+  assert.equal(d.querySelectorAll(".cards, .card").length, 0, "no cards grid");
+  assert.match(HTML, /<script src="\/tabs\.js" defer><\/script>/, "the tabs script");
 });
 
-test("C1: every section is a card in the grid, its title kept and its id an anchor for the old #tab links", () => {
+test("C1: five tabs, Cómo funciona, La playa, Música, La IA and Hoy, each panel with at most two short lines of text", () => {
   const d = doc();
-  const ids = [...d.querySelectorAll(".cards > section.card")].map((s) => s.id);
-  assert.deepEqual(ids, ["how", "beach", "vote", "passes", "block", "spend", "blocked", "daily"]);
-  for (const id of ids) assert.ok(d.querySelector(`#${id} h2`)?.textContent?.trim(), `#${id} has its title`);
-  // At most two short lines of text under each title.
-  for (const id of ids) assert.ok(d.querySelectorAll(`#${id} > p`).length <= 2, `#${id} has at most two lines`);
+  const tabs = [...d.querySelectorAll('[role="tablist"] [role="tab"]')];
+  assert.deepEqual(tabs.map((t) => t.textContent!.trim()), ["Cómo funciona", "La playa", "Música", "La IA", "Hoy"]);
+  const panels = [...d.querySelectorAll('[role="tabpanel"]')].map((s) => s.id);
+  assert.deepEqual(panels, ["how", "beach", "music", "ai", "today"]);
+  for (const id of panels) {
+    const texts = [...d.querySelectorAll(`#${id} p`)].filter((p) => !p.closest('[id$="-body"]'));
+    assert.ok(texts.length <= 2, `#${id} has at most two lines of text (${texts.length})`);
+  }
+  // Música holds the vote and the block and track; La IA the passes, the spend vs. caps and the attacks; Hoy the totals.
+  const parts = (id: string) => [...d.querySelectorAll(`#${id} .part`)].map((s) => s.id);
+  assert.deepEqual(parts("music"), ["vote", "block"]);
+  assert.deepEqual(parts("ai"), ["passes", "spend", "blocked"]);
+  assert.deepEqual(parts("today"), ["daily"]);
 });
 
 test("C1: the call to action links to the channel's live on YouTube, or to a search with no channel", () => {
@@ -77,7 +84,7 @@ test("C1: Cómo pedir música lists the words the chat understands", () => {
   const d = doc();
   const ask = d.getElementById("ask");
   assert.ok(ask, "#ask");
-  assert.ok(before(ask!, d.querySelector(".cards")!), "it is above the cards");
+  assert.ok(before(ask!, d.querySelector('[role="tablist"]')!), "it is above the tabs");
   const text = ask!.textContent!;
   assert.match(text, /Cómo pedir música/);
   for (const word of ["lofi", "bossa", "cumbia", "reggae", "electrónica", "jazz", "rock", "pop", "cuarteto", "chacarera", "zamba", "tranqui", "arriba", "de noche", "más rápido", "más lento"]) assert.ok(text.includes(word), word);
