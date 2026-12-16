@@ -359,6 +359,13 @@ export class Library {
     if (!track) return null;
     const file = path.resolve(this.dir, track.file);
     if (!file.startsWith(this.dir + path.sep)) return null;
+    // A link that leads out of the folder is not the library's.
+    try {
+      const real = fs.realpathSync(file);
+      if (!real.startsWith(fs.realpathSync(this.dir) + path.sep)) return null;
+    } catch {
+      return null;
+    }
     return { track, file };
   }
 }

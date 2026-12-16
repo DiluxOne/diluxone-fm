@@ -307,6 +307,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       }
     },
     options.sceneOrigins,
+    { library: options.library },
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
