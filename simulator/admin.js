@@ -383,6 +383,7 @@
       renderWindows();
     }
     renderBlocks(s.blocks);
+    renderVote(s.vote);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
@@ -512,6 +513,16 @@
     $("blocks-note").textContent = `La música cambia cada ${n(b.blockMinutes)} minutos con lo que más votó el chat; la votación cierra ${n(b.closeMinutes)} minutos antes para componer el primer tema. Las olas y Estelita cambian en cada pasada, y Claude lee solo lo que no se entendió. Un bloque nuevo usa estos valores desde el próximo; la pasada, desde la próxima.`;
     renderPace();
   }
+  // Votación de la música (#486): closed, three numbered options among the genres the library plays (open while fewer
+  // than 3 have enough approved tracks); open, any genre. It applies from the next vote that opens.
+  function renderVote(v) {
+    if (!v) return;
+    $("vote-mode").value = v.mode;
+    $("vote-note").textContent =
+      v.mode === "closed"
+        ? "Cada bloque ofrece 3 géneros numerados de la biblioteca y el chat vota con el número o el nombre; con menos de 3 géneros con temas aprobados, la votación es abierta. Rige desde la próxima votación."
+        : "El chat pide cualquier género del catálogo. Rige desde la próxima votación.";
+  }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
   }
@@ -559,6 +570,10 @@
       $(id).addEventListener("change", (e) => api.settings({ blocks: { [key]: Number(e.target.value) } }));
     }
     $("replies-per-day").addEventListener("change", (e) => api.settings({ rounds: { repliesPerDay: Number(e.target.value) } }));
+    $("vote-mode").addEventListener("change", async (e) => {
+      const res = await api.settings({ vote: { mode: e.target.value } });
+      if (res && res.settings) ui.toast(e.target.value === "closed" ? "Votación cerrada desde la próxima" : "Votación abierta desde la próxima");
+    });
     for (const key of MUSIC_SLIDERS) $(`admin-music-${key}`).addEventListener("input", () => showMusicValue(key));
     $("admin-music-repertoire-mode").addEventListener("change", showRepertoireShare);
     $("admin-audio-save").addEventListener("click", async () => {

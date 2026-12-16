@@ -77,4 +77,24 @@ test.describe("the closed vote on air", () => {
       expect(text).not.toMatch(/vota_|@|reggae/i);
     }
   });
+
+  test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
+    await page.goto(`${stack.controlUrl}/#/claude`);
+    const select = page.locator("#vote-mode");
+    await expect(select).toHaveValue("closed");
+    await select.selectOption("open");
+    await expect(page.locator("#vote-note")).toContainText("cualquier género");
+    await expect.poll(() => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "settings.json"), "utf8")).vote).toEqual({ mode: "open" });
+    // The vote already open keeps its options until it closes; the next one is today's open vote.
+    await expect(scene.locator("#vote .vote-options")).toHaveCount(1);
+    await stack.endBlock();
+    await expect(scene.locator("#vote .vote-options")).toHaveCount(0);
+    await stack.chat([{ author: "@abierta", text: "reggae" }]);
+    await expect(scene.locator("#vote")).toContainText("reggae");
+    // Closed again: the options come back at the next opening.
+    await select.selectOption("closed");
+    await expect(page.locator("#vote-note")).toContainText("3 géneros");
+    await stack.endBlock();
+    await expect(scene.locator("#vote .vote-options")).toHaveText(/^1 \S+ 0 · 2 \S+ 0 · 3 \S+ 0$/);
+  });
 });

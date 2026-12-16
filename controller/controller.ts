@@ -605,8 +605,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   // The closed vote (#486): the options of the vote that opens now, chosen among the genres the library can play for
   // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
-  // genre that plays then left out with 4 or more of them. Null: the open vote.
+  // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
+  // when a vote opens, so a change applies from the next one).
   function openVote(music: { genre: string; style?: string; vibe: string }) {
+    if (current.vote.mode === "open") return runner.openVote(null);
     const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
     runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
   }

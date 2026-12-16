@@ -147,11 +147,20 @@
                 </select>
               </div>
               <div class="field">
+                <!-- The closed vote (#486): settings.json vote.mode, from the next vote that opens -->
+                <label for="vote-mode">Votación de la música</label>
+                <select id="vote-mode" class="select">
+                  <option value="closed">Cerrada: 3 opciones numeradas (al aire)</option>
+                  <option value="open">Abierta: cualquier género</option>
+                </select>
+              </div>
+              <div class="field">
                 <label for="replies-per-day">Respuestas del bot por día</label>
                 <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
               </div>
             </div>
             <p id="blocks-note" class="muted"></p>
+            <p id="vote-note" class="muted"></p>
           </div>
           <div class="card">
             <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>

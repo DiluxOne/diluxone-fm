@@ -346,3 +346,30 @@ test("C3 (#486): the how-to default says to write 1, 2 or 3; a file holding the 
   assert.deepEqual(howto(save(["Pedí lo que quieras, che"])), ["Pedí lo que quieras, che"]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("C5 (#486): vote.mode is closed by default, takes only closed or open, and merges on its own", () => {
+  assert.deepEqual(DEFAULTS.vote, { mode: "closed" });
+  assert.equal(validateSettings(mergeSettings(DEFAULTS, { vote: { mode: "open" } })).ok, true);
+  assert.deepEqual(mergeSettings(DEFAULTS, { vote: { mode: "open" } }).vote, { mode: "open" });
+  for (const mode of ["", "OPEN", "abierta", 1, null]) {
+    const check = validateSettings(mergeSettings(DEFAULTS, { vote: { mode } } as any));
+    assert.equal(check.ok, false, String(mode));
+    assert.ok(check.errors.some((e: string) => e.startsWith("vote.mode")));
+  }
+  // An unknown key in it is not kept.
+  assert.deepEqual(mergeSettings(DEFAULTS, { vote: { mode: "open", extra: 1 } } as any).vote, { mode: "open" });
+});
+
+test("C5 (#486): with vote.mode open the next vote that opens is today's open vote; closed again brings the options back", async (t) => {
+  const { radioWith } = await import("./helpers/vote-radio.mts");
+  const { lastVote, clock, settings } = await radioWith(t, ["cumbia", "reggae", "rock", "pop"]);
+  assert.equal(lastVote().options.length, 3, "closed by default");
+  settings.update({ vote: { mode: "open" } });
+  await clock.advance(1_500);
+  assert.equal(lastVote().options.length, 3, "the vote already open keeps its options");
+  await clock.advance(25 * 60_000 + 2_000); // the vote closes: the next one opens, open
+  assert.equal(lastVote().options, null);
+  settings.update({ vote: { mode: "closed" } });
+  await clock.advance(30 * 60_000 + 2_000); // the next close
+  assert.equal(lastVote().options.length, 3);
+});
