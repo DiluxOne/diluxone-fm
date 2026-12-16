@@ -1,10 +1,11 @@
 // The control center's settings: what can change while the radio runs, without a restart. They live in a
 // JSON file (FM_DATA_DIR/settings.json; /var/lib/diluxone/settings.json on the VM), are validated on every
 // change, and every change is announced so the controller and the control page apply it at once.
+import { VOTE_MODES, type VoteMode } from "./vote-options.ts";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
@@ -53,6 +54,9 @@ export type Settings = {
   // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has at least minApproved approved
   // tracks plays them, none twice within the block or repeatHours, crossfading crossfadeSeconds; applied live.
   library: { minApproved: number; repeatHours: number; crossfadeSeconds: number };
+  // The block's music vote (#486): "closed" offers three numbered options among the genres the library plays (open
+  // with fewer than 3), "open" takes any genre of the catalog; applied from the next vote that opens.
+  vote: { mode: VoteMode };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -77,6 +81,7 @@ export type SettingsPatch = {
   engine?: EngineSettings | null;
   audio?: Partial<AudioQuality>;
   library?: Partial<Settings["library"]>;
+  vote?: Partial<Settings["vote"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -115,6 +120,7 @@ export const DEFAULTS: Settings = Object.freeze({
   music: { ...ADMIN_MUSIC_DEFAULTS },
   audio: { ...AUDIO_DEFAULTS },
   library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
+  vote: { mode: "closed" },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -157,6 +163,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
   }
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
   if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
+  if (p.vote) Object.assign(out.vote, pick(p.vote, ["mode"]));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -249,6 +256,7 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
     if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
   }
+  if (!VOTE_MODES.includes(s.vote?.mode)) errors.push(`vote.mode: ${VOTE_MODES.join(" or ")}`);
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else
@@ -404,7 +412,9 @@ export class SettingsStore extends EventEmitter {
         const short = shortenScreenMessages(retired.value);
         // A built-in message added since the file was saved comes from the defaults.
         const built = withBuiltIns(short.value);
-        merged.screenMessages = built.value;
+        // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
+        const howto = withHowto(built.value);
+        merged.screenMessages = howto.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -415,7 +425,8 @@ export class SettingsStore extends EventEmitter {
           if (short.shortened.length) options.log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
           if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || dated(check.settings) !== dated(merged)) this.#save();
+          if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
+          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

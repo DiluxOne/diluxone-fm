@@ -30,7 +30,9 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
-import { bucketForMusic, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
+import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
+import { genreValue } from "./decide.ts";
+import { chooseOptions } from "./vote-options.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -601,6 +603,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let preparing = 0; // which close the composition in flight belongs to
   const musicKey = (m: { genre: string; vibe: string; bpm: number }) => `${m.genre}|${m.vibe}|${m.bpm}`;
 
+  // The closed vote (#486): the options of the vote that opens now, chosen among the genres the library can play for
+  // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
+  // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
+  // when a vote opens, so a change applies from the next one).
+  function openVote(music: { genre: string; style?: string; vibe: string }) {
+    if (current.vote.mode === "open") return runner.openVote(null);
+    const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
+    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+  }
+
   function scheduleBlock() {
     clock.clearTimeout(blockTimer);
     if (closed) return;
@@ -613,6 +625,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function closeVote() {
     block.closed = true;
     const next = runner.closeBlock();
+    openVote(next.music);
     prepared = null;
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     const id = ++preparing;
@@ -795,6 +808,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   if (budget) checkBudget();
   feedSpend();
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
+  openVote(currentMusic());
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -898,6 +912,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       preparing++;
       stopLibrary();
       block = blockFrom(clock.now(), 1);
+      openVote(currentMusic());
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
       schedulePass();

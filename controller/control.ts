@@ -126,7 +126,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: Object.fromEntries(RESTART_STEPS.map((step) => [step, path.join(dataDir, `${step}-restart`)])), onAirDevice: env.FM_ONAIR_DEVICE || undefined });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: Object.fromEntries(RESTART_STEPS.map((step) => [step, path.join(dataDir, `${step}-restart`)])), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except

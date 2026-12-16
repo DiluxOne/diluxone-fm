@@ -408,6 +408,13 @@ export function libraryBucket(library: Library | undefined, bucket: string | nul
   return tracks.length >= minApproved ? tracks : null;
 }
 
+// The genres the closed vote may offer for a vibe (#486, controller/vote-options.ts): those with a bucket (the genre
+// alone or one of its styles) that libraryBucket would play, in catalog order. The same check the player makes.
+export function eligibleGenres(library: Library | undefined, vibe: string, minApproved: number): string[] {
+  if (!library) return [];
+  return genres.ORDER.filter((genre: string) => (genres.STYLES[genre] || [null]).some((style: string | null) => libraryBucket(library, bucketForMusic({ genre, style, vibe }), minApproved)));
+}
+
 // ---- serving a track's file ------------------------------------------------------------------------------
 
 // Sends an MP3 the library resolved, whole or one byte range, streamed (never read whole into memory).

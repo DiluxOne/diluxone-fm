@@ -49,7 +49,8 @@ test("C1: with no chat at all, every minute shows what is playing and how to tak
     assert.ok(blank <= 2, "the strip stays empty for more than 2 s");
   }
   // The how-to lines name real things to write.
-  assert.ok(stripMessages.HOWTO.some((t) => /cumbia/.test(t)));
+  // The closed vote (#486): the music is chosen by number.
+  assert.ok(stripMessages.HOWTO.includes("Escribí 1, 2 o 3 para elegir la música que sigue"));
   assert.ok(stripMessages.HOWTO.some((t) => /tranqui/.test(t)));
   assert.ok(stripMessages.HOWTO.some((t) => /más rápido/.test(t)));
   assert.ok(stripMessages.HOWTO.some((t) => /Salud/.test(t) && /Estelita/.test(t)));
