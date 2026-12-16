@@ -50,6 +50,9 @@ export type Settings = {
   music: AdminMusicSettings;
   // What the music's graph costs the browser's audio thread (controller/audio-quality.ts, #428): applied live.
   audio: AudioQuality;
+  // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has at least minApproved approved
+  // tracks plays them, none twice within the block or repeatHours, crossfading crossfadeSeconds; applied live.
+  library: { minApproved: number; repeatHours: number; crossfadeSeconds: number };
   // Infra: the month's real figures when entered; otherwise an estimate from hours on air × rates.
   infra: {
     monthly: { month: string; vmUsd: number; egressUsd: number; diskIpUsd: number }[];
@@ -73,6 +76,7 @@ export type SettingsPatch = {
   music?: Partial<Omit<Settings["music"], "repertoire">> & { repertoire?: Partial<RepertoireSettings> };
   engine?: EngineSettings | null;
   audio?: Partial<AudioQuality>;
+  library?: Partial<Settings["library"]>;
   infra?: { monthly?: Settings["infra"]["monthly"]; rates?: Partial<Settings["infra"]["rates"]> };
 };
 
@@ -83,6 +87,7 @@ export const BLOCK_RANGES = { blockMinutes: [10, 120], passMinutes: [1, 30], clo
 export const RETENTION_RANGES = { roundsDays: [7, 3650], securityDays: [1, 30], auditDays: [7, 3650] } as const;
 export const REVIEW_DAYS = [1, 30] as const;
 // A backup keeps the last 30 − backupsKept days of security events (controller/storage.ts), so at most 29 copies.
+export const LIBRARY_RANGES = { minApproved: [1, 100], repeatHours: [0, 72], crossfadeSeconds: [0, 15] } as const;
 export const STORAGE_RANGES = { warnMb: [50, 100_000], backupsKept: [1, 29] } as const;
 const WINDOWS_MAX = 14;
 const BLOCKED_MAX = 500;
@@ -109,6 +114,7 @@ export const DEFAULTS: Settings = Object.freeze({
   budget: { dailyUsd: 2, monthlyUsd: 30, stopAtMonthly: true },
   music: { ...ADMIN_MUSIC_DEFAULTS },
   audio: { ...AUDIO_DEFAULTS },
+  library: { minApproved: 6, repeatHours: 3, crossfadeSeconds: 4 },
   // Standard_D2pls_v5 ≈ US$ 49.64 / 730 h; 3 Mbps video + 128 kbps audio ≈ 1.4 GB/h; egress US$ 0.08/GB; disk and IP ≈ US$ 6/month.
   infra: { monthly: [], rates: { vmPerHour: 0.068, egressGbPerHour: 1.4, egressPerGb: 0.08, diskIpPerMonth: 6 } },
   engine: null,
@@ -150,6 +156,7 @@ export function mergeSettings(base: Settings, patch: SettingsPatch = {}): Settin
     else if (repertoire !== undefined) out.music.repertoire = repertoire as RepertoireSettings;
   }
   if (p.audio) Object.assign(out.audio, pick(p.audio, [...AUDIO_KEYS]));
+  if (p.library) Object.assign(out.library, pick(p.library, Object.keys(LIBRARY_RANGES)));
   if (p.infra?.monthly) out.infra.monthly = p.infra.monthly;
   if (p.infra?.rates) Object.assign(out.infra.rates, p.infra.rates);
   if (p.engine !== undefined) out.engine = p.engine;
@@ -238,6 +245,10 @@ export function validateSettings(s: any): { ok: true; settings: Settings } | { o
   if (!isBool(budget.stopAtMonthly)) errors.push("budget.stopAtMonthly: true or false");
   errors.push(...musicErrors(s.music));
   errors.push(...audioErrors(s.audio));
+  const library = s.library || {};
+  for (const key of Object.keys(LIBRARY_RANGES) as (keyof typeof LIBRARY_RANGES)[]) {
+    if (!isInt(library[key], LIBRARY_RANGES[key])) errors.push(`library.${key}: an integer from ${LIBRARY_RANGES[key][0]} to ${LIBRARY_RANGES[key][1]}`);
+  }
   const infra = s.infra || {};
   if (!Array.isArray(infra.monthly) || infra.monthly.length > 120) errors.push("infra.monthly: up to 120 months");
   else

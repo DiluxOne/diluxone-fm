@@ -45,15 +45,19 @@ function publicWsOrigin(value) {
 }
 
 const PUBLIC_WS = process.env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(process.env.FM_SCENE_PUBLIC_WS) : null;
+// The library's tracks (#485) come from the controller's socket server, over http on 127.0.0.1 or localhost, or at
+// the public socket's own https origin on the home target.
+const PUBLIC_MEDIA = PUBLIC_WS ? PUBLIC_WS.replace(/^wss:/, "https:") : null;
 
 // Sent on every answer: the scene runs from its own origin only. Tone.js
 // builds its AudioWorklets (the pluck voices' comb filter) as blob: URLs that
 // standardized-audio-context fetches before loading, hence blob: in both
 // script-src and connect-src, and the control center reaches
 // the scene's WebSocket on 127.0.0.1 or localhost (and, on the home target,
-// at its one public wss:// origin).
+// at its one public wss:// origin). Media also from the controller on 127.0.0.1 or localhost: the library's
+// tracks (#485).
 const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'self'; script-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*${PUBLIC_WS ? ` ${PUBLIC_WS}` : ""}; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'`,
+  "content-security-policy": `default-src 'self'; script-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*${PUBLIC_WS ? ` ${PUBLIC_WS}` : ""}; img-src 'self' data:; media-src 'self' blob: http://127.0.0.1:* http://localhost:*${PUBLIC_MEDIA ? ` ${PUBLIC_MEDIA}` : ""}; font-src 'self'; object-src 'none'; base-uri 'none'`,
   "x-content-type-options": "nosniff",
 };
 

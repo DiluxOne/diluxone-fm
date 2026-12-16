@@ -139,7 +139,7 @@
         "style": { "$ref": "#/$defs/style" },
         "vibe": { "$ref": "#/$defs/vibe" },
         "bpm": { "$ref": "#/$defs/bpm" },
-        "composedBy": { "enum": ["claude", "generator", "repertoire", null] },
+        "composedBy": { "enum": ["claude", "generator", "repertoire", "library", null] },
         "track": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] }
       }
     },

@@ -16,6 +16,7 @@ import { sceneEnv, sceneOrigins } from "./scene-env.ts";
 import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
+import { openLibrary } from "./library.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
@@ -88,6 +89,8 @@ const settings = new SettingsStore({ file: path.join(dataDir, "settings.json"), 
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+// The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
+const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 for (const entry of settings.loadAudit()) storage.audit(entry); // what loading the settings changed on its own (#373)
 // YouTube when its credentials are set (/etc/diluxone/secrets.env on the VM); the placeholder otherwise.
@@ -156,6 +159,7 @@ const control = startControlServer({
   controller,
   usage,
   storage,
+  library,
   chat,
   chatInfo: { source: "youtube", connected: chat instanceof YouTubeChat },
   // Where the page may frame the scene from (the CSP allows only that origin); without it, no scene on the page.

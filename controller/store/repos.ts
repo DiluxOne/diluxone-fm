@@ -281,8 +281,8 @@ export class BacklogRepo {
 
 export type TrackInsert = {
   playedAt: number; day: string; number: number; title: string; genre: string; vibe: string; bpm: number; profile: string | null;
-  source: "claude" | "procedural"; engine: string | null; model: string | null; brief: string; round: number | null; block: number | null;
-  votes: string; costUsd: number; sheet: string;
+  source: "claude" | "procedural" | "library"; engine: string | null; model: string | null; brief: string; round: number | null; block: number | null;
+  votes: string; costUsd: number; sheet: string; libraryId?: string | null;
 };
 
 export class TracksRepo {
@@ -294,14 +294,22 @@ export class TracksRepo {
     return Number(
       this.#db
         .prepare(
-          `INSERT INTO tracks (played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, block, votes, cost_usd, sheet)
-           VALUES (@playedAt, @day, @number, @title, @genre, @vibe, @bpm, @profile, @source, @engine, @model, @brief, @round, @block, @votes, @costUsd, @sheet)`,
+          `INSERT INTO tracks (played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, block, votes, cost_usd, sheet, library_id)
+           VALUES (@playedAt, @day, @number, @title, @genre, @vibe, @bpm, @profile, @source, @engine, @model, @brief, @round, @block, @votes, @costUsd, @sheet, @libraryId)`,
         )
-        .run(t).lastInsertRowid,
+        .run({ ...t, libraryId: t.libraryId ?? null }).lastInsertRowid,
     );
   }
   count(): number {
     return (this.#db.prepare("SELECT COUNT(*) AS n FROM tracks").get() as { n: number }).n;
+  }
+  // The library's plays since `since` (#485): the manifest id, when and in which block.
+  libraryPlays(since: number): { id: string; at: number; block: number | null }[] {
+    return this.#db.prepare("SELECT library_id AS id, played_at AS at, block FROM tracks WHERE library_id IS NOT NULL AND played_at >= ? ORDER BY played_at").all(since) as { id: string; at: number; block: number | null }[];
+  }
+  libraryIdOf(id: number): string | null {
+    const row = this.#db.prepare("SELECT library_id FROM tracks WHERE id = ?").get(id) as { library_id: string | null } | undefined;
+    return row?.library_id ?? null;
   }
   // Newest first, with how many times each was replayed and its last play (the first one, or its last replay).
   list(s: Slice): any[] {

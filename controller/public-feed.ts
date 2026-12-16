@@ -164,7 +164,7 @@ export function passKinds(r: PassIn): Kinds {
   return k;
 }
 
-export type BlockIn = { number: number; music: { genre: string; style?: string; vibe: string; bpm: number }; composedBy?: "claude" | "generator" | "repertoire" | null; track?: number | null };
+export type BlockIn = { number: number; music: { genre: string; style?: string; vibe: string; bpm: number }; composedBy?: "claude" | "generator" | "repertoire" | "library" | null; track?: number | null };
 export function blockData(b: BlockIn) {
   return {
     number: int(b.number),

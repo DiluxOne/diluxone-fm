@@ -86,6 +86,8 @@ export type SceneMessage =
   | { type: "block"; endsAt: number; closesAt: number }
   | VoteMessage
   | { type: "track_sheet"; number: number; sheet: unknown }
+  // A recorded track of the library (#485): the scene asks the controller for it by this id alone.
+  | { type: "library_track"; number: number; id: string; title: string; gainDb: number; crossfadeSeconds: number }
   | WeatherMessage
   | ({ type: "interaction" } & SceneVisit)
   | { type: "hello"; mode: "development" | "production" }

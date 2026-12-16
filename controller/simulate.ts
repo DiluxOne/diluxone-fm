@@ -11,6 +11,7 @@ import { SimulatedChat } from "./chat.ts";
 import { createAdminGuard } from "./admin-guard.ts";
 import { claudeComposer, type Composition } from "./composer.ts";
 import { startControlServer } from "./control-server.ts";
+import { openLibrary } from "./library.ts";
 import { startController } from "./controller.ts";
 import { CrowdEmulator } from "./crowd.ts";
 import { devFeedConfig } from "./dev-feed.ts";
@@ -73,6 +74,8 @@ const brain: Brain = async (input) => (brainDown ? { ok: false, error: "simulate
 const storage = Storage.open(path.join(dataDir, "diluxone.db"));
 storage.importStatsDir(path.join(dataDir, "stats"));
 const usage = new UsageLog({ store: storage.dailyStore() });
+// The library of recorded tracks (#485): FM_DATA_DIR/library, outside the repository; a bad manifest is refused.
+const library = openLibrary(path.join(dataDir, "library"));
 useSecurityLog(storage.security); // recordSecurityEvent() from any module lands in the database
 const chat = new SimulatedChat();
 // The composer: Claude writes a track sheet per track (prompts/track.md) with the creative controls of the
@@ -127,6 +130,7 @@ const control = startControlServer({
   controller,
   usage,
   storage,
+  library,
   guard,
   chat,
   chatInfo: { source: "simulated", connected: true },

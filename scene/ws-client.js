@@ -4,7 +4,7 @@
   const FM = (root.FM = root.FM || {});
   const MIN_DELAY = 1000;
   const MAX_DELAY = 30000;
-  const REPORTS = ["music_state", "beach_log"];
+  const REPORTS = ["music_state", "beach_log", "track_ended"];
 
   // options.dev: also accept the dev center's commands (scene/dev.js); only ever true in dev mode.
   function connect(url, onMessage, onConnection, options) {

@@ -4,7 +4,7 @@
 // viewer's words can pass) and, every 5 s, its music state (`music_state`, for the
 // music watchdog, controller/music-health.ts): only levels, states and times, and `stuck`, how many the beach's
 // watchdog freed since the page loaded (scene/life.js, #368), logged when it grows. Anything else, or anything
-// malformed, is dropped.
+// malformed, is dropped. In both modes too, `track_ended` (#485): the library track it played ended, by its id alone.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
 // −∞) and whether its audio was running.
@@ -48,7 +48,10 @@ export type MusicState = {
   load?: number;
 };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
-export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog;
+// The library track the scene played ended, or could not play (#485): its manifest id and, from a current scene, the
+// track number it went on air as, so a late report never ends the same id picked again later.
+export type SceneTrackEnded = { type: "track_ended"; id: string; number?: number };
+export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog | SceneTrackEnded;
 
 const TEXT_MAX = 120;
 export const LATE_MAX = 10_000; // a late-note count above this is not a count
@@ -89,6 +92,13 @@ export function validateSceneReport(m: unknown): SceneReport | null {
   if (m.type === "beach_log") {
     if (!activity.isBeachLine(m.kind, m.text)) return null;
     return { type: "beach_log", kind: m.kind, text: m.text };
+  }
+  if (m.type === "track_ended") {
+    if (typeof m.id !== "string" || m.id.length > 80 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(m.id)) return null;
+    const hasNumber = m.number !== undefined;
+    if (hasNumber && (!Number.isSafeInteger(m.number) || m.number < 0)) return null;
+    if (Object.keys(m).length !== (hasNumber ? 3 : 2)) return null;
+    return { type: "track_ended", id: m.id, ...(hasNumber && { number: m.number }) };
   }
   if (m.type === "music_state") {
     if (!isSource(m.scene) || !isBool(m.running) || !isBool(m.playing)) return null;
