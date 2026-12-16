@@ -167,13 +167,9 @@
   const libraryIds = new Set();
   function libraryUrl(id) {
     if (!libraryIds.has(id)) return null;
-    try {
-      const u = new URL(params.get("ws") || "ws://127.0.0.1:8081");
-      const scheme = u.protocol === "wss:" ? "https:" : "http:";
-      return `${scheme}//${u.host}/library/${encodeURIComponent(id)}`;
-    } catch {
-      return null;
-    }
+    const socket = /^(wss?):\/\/([^/?#\s]+)/i.exec(params.get("ws") || "ws://127.0.0.1:8081");
+    if (!socket) return null;
+    return `${socket[1].toLowerCase() === "wss" ? "https" : "http"}://${socket[2]}/library/${encodeURIComponent(id)}`;
   }
   function playLibraryTrack(m) {
     libraryIds.add(m.id);

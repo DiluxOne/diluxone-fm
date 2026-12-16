@@ -605,6 +605,7 @@ export class Storage {
   }
 
   trackSheet(id: number): Record<string, unknown> | null {
+    if (this.#tracks.libraryIdOf(id)) return null; // a library track has no sheet: its player is the recording
     const sheet = this.#tracks.sheet(id);
     return sheet ? JSON.parse(sheet) : null;
   }

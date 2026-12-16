@@ -378,6 +378,19 @@ export function startControlServer(o: ControlServerOptions) {
       case "POST /api/tracks/rate": {
         if (!o.storage) break;
         const { id, rating } = await body();
+        // A library track's rating is the manifest's (#485): one per recorded track, whichever play is rated.
+        const libraryId = o.library && Number.isInteger(id) ? o.storage.libraryIdOf(id) : null;
+        if (libraryId && o.library) {
+          let changed;
+          try {
+            changed = o.library.rate(libraryId, rating === undefined ? null : rating);
+          } catch (err) {
+            return json(400, { error: (err as Error).message });
+          }
+          if (!changed) return json(404, { error: "no such track" });
+          o.guard?.audit(who, ACTIONS[route], { target: `track ${id}`, details: { id, libraryId, old: changed.old, rating: changed.track.rating } });
+          return json(200, { id, old: changed.old, rating: changed.track.rating });
+        }
         let rated;
         try {
           rated = o.storage.rateTrack(Number.isInteger(id) ? id : NaN, rating === undefined ? undefined : rating);
@@ -413,7 +426,7 @@ export function startControlServer(o: ControlServerOptions) {
     }
 
     if (await handleLibrary(route, url, req, res, { library: o.library, settings: () => controller.store.get(), guard: o.guard, who, readBody: body })) return;
-    if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
+    if (o.storage && (await handleRecords(route, url, res, o.storage, Date.now, o.library))) return;
     if (o.storage) {
       const engine = o.engine || { get: () => ENGINE_DEFAULTS };
       if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, guard: o.guard, who, readBody: body })) return;

@@ -221,6 +221,8 @@
   }
 
   function play(track) {
+    // A library track that played (#485): its recording, never a sheet.
+    if (track.libraryId) return playRecording(track.id, document.querySelector(`[data-play="${track.id}"]`), track.libraryId);
     if (playing === track.id) return stop();
     return attempt(track.id, document.querySelector(`[data-play="${track.id}"]`), async (deadline) => {
       const late = () => failure("sheet", null, `la partitura no llegó (se cortó a los ${LOAD_MS / 1000} segundos)`);
@@ -314,16 +316,18 @@
   // A recorded track plays in the page only, from the control server behind the admin guard, started by a click:
   // never through the live scene or the stream. Aprobar, Descartar and 1 to 5 change the manifest, audited.
   function playLibrary(track) {
-    const key = `lib:${track.id}`;
+    return playRecording(`lib:${track.id}`, document.querySelector(`[data-library-play="${track.id}"]`), track.id);
+  }
+  // `key`: what plays ("lib:<id>" in Temas nuevos, the history row's number for a library track that played).
+  function playRecording(key, button, libraryId) {
     if (playing === key) return stop();
     if (playing !== null) stop();
     clearError();
-    const button = document.querySelector(`[data-library-play="${track.id}"]`);
     if (button) {
       button.disabled = true;
       button.textContent = "Cargando…";
     }
-    const node = new Audio(api.libraryAudio(track.id));
+    const node = new Audio(api.libraryAudio(libraryId));
     audio = node;
     playing = key;
     node.addEventListener("ended", () => playing === key && stop());
@@ -453,7 +457,7 @@
       .map(([f, label]) => `${label}: ${Object.entries(v[f]).sort((a, b) => b[1] - a[1]).map(([value, count]) => `${valueLabel(f, value)} ${n(count)}`).join(", ")}`);
     return parts.join(" · ") || "Sin votación";
   }
-  const composerText = (t) => (t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
+  const composerText = (t) => (t.source === "library" ? `Biblioteca (grabado) · ${t.libraryId || "—"}` : t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
   // Its replays from the repertoire (#333): how many and the last one.
   const replaysText = (t) => `${SOURCES.repertoire}: ${n(t.plays)} ${t.plays === 1 ? "vez" : "veces"} · última ${ui.clockTime(t.lastPlayedAt)}`;
   const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `ronda ${t.round}` : null].filter(Boolean).join(" · ") || "—";
