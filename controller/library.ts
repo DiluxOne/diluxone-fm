@@ -1,0 +1,422 @@
+// The library (#485): recorded instrumental tracks generated offline (ACE-Step on Dilo's PC), kept outside the
+// repository in FM_DATA_DIR/library/ (data/dev/library/ in development), one folder per <genre>-<vibe> bucket, and
+// described by library.json (schema/library.schema.json). The controller refuses a manifest that fails its schema.
+// Writes are atomic (a temp file and a rename) and locked (library.json.lock): each one re-reads the file under the
+// lock and applies its change to what it finds, so the import CLI and the controller never lose each other's entries.
+// Only approved tracks ever go on air; a discarded file stays on disk and can be approved later. Nothing here deletes.
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import Ajv2020 from "ajv/dist/2020.js";
+import schema from "../schema/library.schema.json" with { type: "json" };
+import genres from "../scene/genres.js";
+import { artistNamedIn } from "./artists.ts";
+
+export type LibraryVibe = "tranqui" | "arriba" | "de noche";
+export type LibraryStatus = "pending" | "approved" | "discarded";
+export type LibraryTrack = {
+  id: string; // <genre>-<vibe>-NN, the vibe slugged ("de-noche")
+  genre: string; // a catalog value: "cumbia", or "cumbia/villera" for a style
+  vibe: LibraryVibe;
+  file: string; // <bucket>/<id>.mp3, inside the library folder
+  durationSeconds: number;
+  bpm: number | null;
+  key: string | null;
+  loudnessLufs: number; // integrated loudness measured on import (ffmpeg ebur128)
+  gainDb: number; // −16 − loudnessLufs, applied at playback: the file stays as handed in
+  sha256: string; // the file's identity
+  status: LibraryStatus;
+  rating: number | null; // 1 to 5
+  importedAt: string;
+  provenance: { tool: string; version: string; modelLicense: string; generatedAt: string; prompt: string; seed?: number | null };
+};
+export type LibraryManifest = { version: 1; tracks: LibraryTrack[] };
+export type BucketSummary = { approved: number; pending: number; discarded: number };
+
+export const VIBES: readonly LibraryVibe[] = ["tranqui", "arriba", "de noche"];
+// The on-air loudness every track is brought to, matched to the composed music.
+export const TARGET_LUFS = -16;
+const GAIN_MAX_DB = 20;
+const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 10_000;
+
+const ajv = new Ajv2020({ allErrors: false });
+const checkManifest = ajv.compile(schema);
+
+const vibeSlug = (vibe: string) => vibe.replace(/ /g, "-");
+// The scene's vibes (scene/catalog.js) ↔ the library's words.
+const SCENE_VIBE: Record<LibraryVibe, string> = { tranqui: "chill", arriba: "upbeat", "de noche": "night" };
+export const libraryVibe = (sceneVibe: string): LibraryVibe | null => (Object.keys(SCENE_VIBE) as LibraryVibe[]).find((v) => SCENE_VIBE[v] === sceneVibe) ?? null;
+export const sceneVibe = (vibe: LibraryVibe): string => SCENE_VIBE[vibe];
+
+// A track's bucket: "cumbia-tranqui", "cumbia-villera-de-noche".
+export function bucketOf(genre: string, vibe: string): string {
+  return `${genre.replace("/", "-")}-${vibeSlug(vibe)}`;
+}
+
+// The bucket of the music on air ({ genre, style, vibe } as the scene and the vote have it), or null when the vibe is
+// not one of the library's. A genre's first style is the genre alone ("cumbia" is clásica).
+export function bucketForMusic(music: { genre: string; style?: string | null; vibe: string }): string | null {
+  const vibe = libraryVibe(music.vibe);
+  if (!vibe) return null;
+  const first = genres.STYLES[music.genre]?.[0];
+  const genre = music.style && music.style !== first ? `${music.genre}/${music.style}` : music.genre;
+  return bucketOf(genre, vibe);
+}
+
+// The on-air title: a fixed template from the catalog's own labels ("Cumbia tranqui"), never a file name or a prompt.
+export function libraryTitle(genre: string, vibe: LibraryVibe): string {
+  const [g, style] = genre.split("/");
+  const name = genres.get(g, style)?.name || g;
+  const text = `${name} ${vibe}`;
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// What a file's name says: `<genre>-<vibe>-NN.mp3`, the genre a catalog value (a style as `<genre>-<style>`).
+export type ParsedName = { ok: true; id: string; genre: string; vibe: LibraryVibe; bucket: string } | { ok: false; reason: string };
+export function parseTrackName(name: string): ParsedName {
+  const m = /^([a-z0-9_-]+?)-(tranqui|arriba|de-noche|[a-z]+)-(\d{2,4})\.mp3$/.exec(name);
+  if (!m) return { ok: false, reason: "the name is not <genre>-<vibe>-NN.mp3" };
+  const [, genrePart, vibePart, number] = m;
+  const vibe = VIBES.find((v) => vibeSlug(v) === vibePart);
+  const [g, style, ...rest] = genrePart.split("-");
+  const known = genres.ORDER.includes(g) && !rest.length && (style === undefined || (genres.STYLES[g] || []).includes(style));
+  if (!known) return { ok: false, reason: `genre "${genrePart}" is not in the catalog` };
+  if (!vibe) return { ok: false, reason: `vibe "${vibePart}" is not tranqui, arriba or de noche` };
+  const genre = style ? `${g}/${style}` : g;
+  const bucket = bucketOf(genre, vibe);
+  return { ok: true, id: `${bucket}-${number}`, genre, vibe, bucket };
+}
+
+// ---- MP3: a frame and Xing/VBRI parser, so the import needs no ffmpeg for the duration -----------------------
+
+const BITRATES: Record<string, number[]> = {
+  "1-1": [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+  "1-2": [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+  "1-3": [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+  "2-1": [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+  "2-2": [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+  "2-3": [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+};
+const RATES: Record<number, number[]> = { 1: [44100, 48000, 32000], 2: [22050, 24000, 16000], 25: [11025, 12000, 8000] };
+
+type Frame = { length: number; samples: number; rate: number; version: number; mono: boolean };
+function frameAt(buf: Buffer, i: number): Frame | null {
+  if (i + 4 > buf.length || buf[i] !== 0xff || (buf[i + 1] & 0xe0) !== 0xe0) return null;
+  const v = (buf[i + 1] >> 3) & 3;
+  const l = (buf[i + 1] >> 1) & 3;
+  const bi = buf[i + 2] >> 4;
+  const si = (buf[i + 2] >> 2) & 3;
+  if (v === 1 || l === 0 || bi === 0 || bi === 15 || si === 3) return null;
+  const version = v === 3 ? 1 : v === 2 ? 2 : 25;
+  const layer = 4 - l;
+  const kbps = BITRATES[`${version === 1 ? 1 : 2}-${layer}`][bi];
+  const rate = RATES[version][si];
+  const pad = (buf[i + 2] >> 1) & 1;
+  const samples = layer === 1 ? 384 : layer === 3 && version !== 1 ? 576 : 1152;
+  const length = layer === 1 ? Math.floor((12 * kbps * 1000) / rate + pad) * 4 : Math.floor(((samples / 8) * kbps * 1000) / rate) + pad;
+  return { length, samples, rate, version, mono: buf[i + 3] >> 6 === 3 };
+}
+
+// Whether the bytes are an MP3, and how long it plays.
+export function mp3Info(buf: Buffer): { ok: true; durationSeconds: number } | { ok: false } {
+  let start = 0;
+  if (buf.length >= 10 && buf.toString("latin1", 0, 3) === "ID3") {
+    const size = ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+    start = 10 + size + (buf[5] & 0x10 ? 10 : 0);
+  }
+  // The first frame whose next frame (or the end) is where its length says: a stray 0xFF is not a frame.
+  let first = -1;
+  for (let i = start; i < Math.min(buf.length, start + 65_536); i++) {
+    const f = frameAt(buf, i);
+    if (f && f.length > 4 && (i + f.length === buf.length || frameAt(buf, i + f.length))) {
+      first = i;
+      break;
+    }
+  }
+  if (first < 0) return { ok: false };
+  const head = frameAt(buf, first)!;
+  // A VBR file says its frame count in a Xing/Info or a VBRI header inside its first frame.
+  const side = head.version === 1 ? (head.mono ? 17 : 32) : head.mono ? 9 : 17;
+  const xing = first + 4 + side;
+  const tag = buf.toString("latin1", xing, xing + 4);
+  if ((tag === "Xing" || tag === "Info") && buf.readUInt32BE(xing + 4) & 1) {
+    const frames = buf.readUInt32BE(xing + 8);
+    if (frames > 0) return { ok: true, durationSeconds: (frames * head.samples) / head.rate };
+  }
+  if (buf.toString("latin1", first + 36, first + 40) === "VBRI") {
+    const frames = buf.readUInt32BE(first + 36 + 14);
+    if (frames > 0) return { ok: true, durationSeconds: (frames * head.samples) / head.rate };
+  }
+  let seconds = 0;
+  for (let i = first, f = frameAt(buf, i); f && f.length > 4; i += f.length, f = frameAt(buf, i)) seconds += f.samples / f.rate;
+  return seconds > 0 ? { ok: true, durationSeconds: seconds } : { ok: false };
+}
+
+// ---- loudness: ffmpeg's ebur128 filter, run with fixed arguments and no shell --------------------------------
+
+export function parseEbur128(stderr: string): number | null {
+  const all = [...stderr.matchAll(/I:\s+(-?\d+(?:\.\d+)?)\s+LUFS/g)];
+  const last = all.at(-1);
+  return last ? Number(last[1]) : null;
+}
+
+export function measureLoudness(file: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      "ffmpeg",
+      ["-hide_banner", "-nostats", "-i", file, "-af", "ebur128=framelog=verbose", "-f", "null", "-"],
+      { maxBuffer: 16 * 1024 * 1024, timeout: 300_000, shell: false },
+      (err, _stdout, stderr) => {
+        if (err) return reject(new Error((err as NodeJS.ErrnoException).code === "ENOENT" ? "ffmpeg not found" : "ffmpeg failed"));
+        const lufs = parseEbur128(String(stderr));
+        if (lufs === null || !Number.isFinite(lufs)) return reject(new Error("no integrated loudness in ffmpeg's output"));
+        resolve(lufs);
+      },
+    );
+  });
+}
+
+export const gainFor = (lufs: number) => Math.max(-GAIN_MAX_DB, Math.min(GAIN_MAX_DB, Math.round((TARGET_LUFS - lufs) * 10) / 10));
+
+// ---- the manifest ------------------------------------------------------------------------------------------
+
+export type LibraryOptions = { dir: string; log?: (line: string) => void };
+
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+export class Library {
+  readonly dir: string;
+  readonly file: string;
+  #tracks: LibraryTrack[] = [];
+  #seen = "";
+  #error: string | null = null;
+  #log: (line: string) => void;
+
+  // Throws when the manifest is there and fails its schema: the controller refuses it.
+  constructor(options: LibraryOptions) {
+    this.dir = path.resolve(options.dir);
+    this.file = path.join(this.dir, "library.json");
+    this.#log = options.log || (() => {});
+    const loaded = this.#read();
+    this.#tracks = loaded.tracks;
+    this.#seen = this.#stamp();
+  }
+
+  // The manifest as it is on disk; throws with the reason when it fails.
+  #read(): LibraryManifest {
+    if (!fs.existsSync(this.file)) return { version: 1, tracks: [] };
+    let data: unknown;
+    try {
+      data = JSON.parse(fs.readFileSync(this.file, "utf8"));
+    } catch {
+      throw new Error("library.json: not valid JSON");
+    }
+    if (!checkManifest(data)) {
+      const e = checkManifest.errors?.[0];
+      throw new Error(`library.json: ${e?.instancePath || "/"} ${e?.message || "invalid"}`);
+    }
+    const manifest = data as LibraryManifest;
+    const ids = new Set<string>();
+    for (const t of manifest.tracks) {
+      if (ids.has(t.id)) throw new Error(`library.json: the id ${t.id} appears twice`);
+      ids.add(t.id);
+    }
+    return manifest;
+  }
+
+  #stamp(): string {
+    try {
+      const s = fs.statSync(this.file);
+      return `${s.mtimeMs}:${s.size}`;
+    } catch {
+      return "none";
+    }
+  }
+
+  // Picks up a change the import made meanwhile. A manifest that turns bad is refused: no track until it is fixed.
+  #refresh(): void {
+    const stamp = this.#stamp();
+    if (stamp === this.#seen) return;
+    this.#seen = stamp;
+    try {
+      this.#tracks = this.#read().tracks;
+      this.#error = null;
+    } catch (err) {
+      this.#tracks = [];
+      this.#error = (err as Error).message;
+      this.#log(JSON.stringify({ library: "refused", reason: this.#error }));
+    }
+  }
+
+  // Why the manifest on disk was refused, or null.
+  error(): string | null {
+    this.#refresh();
+    return this.#error;
+  }
+
+  tracks(): LibraryTrack[] {
+    this.#refresh();
+    return this.#tracks.map((t) => structuredClone(t));
+  }
+
+  get(id: string): LibraryTrack | null {
+    this.#refresh();
+    const t = this.#tracks.find((x) => x.id === id);
+    return t ? structuredClone(t) : null;
+  }
+
+  // Under the lock: the file re-read, the change applied to it, checked, and written atomically.
+  update<T>(change: (manifest: LibraryManifest) => T): T {
+    fs.mkdirSync(this.dir, { recursive: true });
+    const lock = `${this.file}.lock`;
+    const until = Date.now() + LOCK_WAIT_MS;
+    let fd: number | null = null;
+    while (fd === null) {
+      try {
+        fd = fs.openSync(lock, "wx");
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        try {
+          if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) fs.rmSync(lock, { force: true }); // a lock its writer left behind
+        } catch {}
+        if (Date.now() > until) throw new Error("library.json: locked by another writer");
+        sleep(20);
+      }
+    }
+    try {
+      const manifest = this.#read();
+      const result = change(manifest);
+      if (!checkManifest(manifest)) {
+        const e = checkManifest.errors?.[0];
+        throw new RangeError(`library.json: ${e?.instancePath || "/"} ${e?.message || "invalid"}`);
+      }
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`);
+      fs.renameSync(tmp, this.file);
+      this.#tracks = manifest.tracks;
+      this.#seen = this.#stamp();
+      this.#error = null;
+      return result;
+    } finally {
+      fs.closeSync(fd);
+      fs.rmSync(lock, { force: true });
+    }
+  }
+
+  // The file a track's id names, only for an id in the manifest whose file stays inside the library folder.
+  resolve(id: unknown): { track: LibraryTrack; file: string } | null {
+    if (typeof id !== "string" || id.length > 80 || !ID.test(id)) return null;
+    const track = this.get(id);
+    if (!track) return null;
+    const file = path.resolve(this.dir, track.file);
+    if (!file.startsWith(this.dir + path.sep)) return null;
+    return { track, file };
+  }
+}
+
+// ---- import ----------------------------------------------------------------------------------------------
+
+export type ImportResult = { added: string[]; skipped: string[]; refused: { file: string; reason: string }[] };
+export type ImportOptions = { measureLoudness?: (file: string) => Promise<number>; now?: () => number };
+
+const text = (v: unknown, max: number, fallback: string) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : fallback);
+
+// Copies every <genre>-<vibe>-NN.mp3 of a folder into the library as pending. The same file twice is a no-op; a
+// refusal says why, never the prompt. It never deletes anything.
+export async function importFolder(folder: string, library: Library, options: ImportOptions = {}): Promise<ImportResult> {
+  const measure = options.measureLoudness || measureLoudness;
+  const now = options.now || Date.now;
+  const result: ImportResult = { added: [], skipped: [], refused: [] };
+  const names = fs.readdirSync(folder).filter((n) => n.toLowerCase().endsWith(".mp3")).sort();
+  for (const name of names) {
+    const refuse = (reason: string) => result.refused.push({ file: name, reason });
+    const parsed = parseTrackName(name);
+    if (!parsed.ok) {
+      refuse(parsed.reason);
+      continue;
+    }
+    const source = path.join(folder, name);
+    const bytes = fs.readFileSync(source);
+    const info = mp3Info(bytes);
+    if (!info.ok) {
+      refuse("not an MP3");
+      continue;
+    }
+    let sidecar: Record<string, unknown> = {};
+    const sidecarFile = path.join(folder, name.replace(/\.mp3$/i, ".json"));
+    if (fs.existsSync(sidecarFile)) {
+      try {
+        const data = JSON.parse(fs.readFileSync(sidecarFile, "utf8"));
+        if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error();
+        sidecar = data;
+      } catch {
+        refuse("its sidecar is not a JSON object");
+        continue;
+      }
+    }
+    const prompt = typeof sidecar.prompt === "string" ? sidecar.prompt.slice(0, 2000) : "";
+    if (artistNamedIn(prompt)) {
+      refuse("the prompt names an artist");
+      continue;
+    }
+    const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    const existing = library.tracks();
+    if (existing.some((t) => t.sha256 === sha256)) {
+      result.skipped.push(name);
+      continue;
+    }
+    if (existing.some((t) => t.id === parsed.id)) {
+      refuse(`${parsed.id} is already in the library with another file`);
+      continue;
+    }
+    let lufs: number;
+    try {
+      lufs = await measure(source);
+    } catch (err) {
+      refuse(`loudness not measured (${(err as Error).message})`);
+      continue;
+    }
+    const file = `${parsed.bucket}/${parsed.id}.mp3`;
+    const generated = new Date(fs.statSync(source).mtimeMs).toISOString().slice(0, 10);
+    const bpm = typeof sidecar.bpm === "number" && sidecar.bpm >= 20 && sidecar.bpm <= 300 ? sidecar.bpm : null;
+    const seed = Number.isInteger(sidecar.seed) ? (sidecar.seed as number) : undefined;
+    const track: LibraryTrack = {
+      id: parsed.id,
+      genre: parsed.genre,
+      vibe: parsed.vibe,
+      file,
+      durationSeconds: Math.round(info.durationSeconds * 1000) / 1000,
+      bpm,
+      key: text(sidecar.key, 40, "") || null,
+      loudnessLufs: Math.round(lufs * 10) / 10,
+      gainDb: gainFor(lufs),
+      sha256,
+      status: "pending",
+      rating: null,
+      importedAt: new Date(now()).toISOString(),
+      provenance: {
+        tool: text(sidecar.tool, 60, "ACE-Step"),
+        version: text(sidecar.version, 40, "unknown"),
+        modelLicense: text(sidecar.modelLicense, 60, "unknown"),
+        generatedAt: text(sidecar.generatedAt, 40, generated),
+        prompt,
+        ...(seed !== undefined && { seed }),
+      },
+    };
+    fs.mkdirSync(path.join(library.dir, parsed.bucket), { recursive: true });
+    fs.copyFileSync(source, path.join(library.dir, file));
+    library.update((m) => {
+      if (!m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) m.tracks.push(track);
+    });
+    result.added.push(name);
+  }
+  return result;
+}
+
+// Where the library lives: FM_DATA_DIR/library, or data/dev/library in development.
+export function libraryDir(env: Record<string, string | undefined>, root = path.join(import.meta.dirname, "..")): string {
+  return env.FM_DATA_DIR ? path.join(env.FM_DATA_DIR, "library") : path.join(root, "data", "dev", "library");
+}
