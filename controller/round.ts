@@ -12,7 +12,7 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
@@ -46,6 +46,7 @@ const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
 export const BRAIN_TIMEOUT_MS = 20_000;
 const READINGS_MAX = 100;
+const CHAT_REPLY_MAX = 200; // schema/round.schema.json
 const OFFERED_KEPT = 24; // the option sets offered before, for the rotation (controller/vote-options.ts)
 
 export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
@@ -632,6 +633,9 @@ export class RoundRunner extends EventEmitter {
     const toBrain = unclear(items).filter((m) => !(this.#options && optionNumber(m.text)));
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
     const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };
+    // The closed vote (#486): the options, and how many viewers asked for a genre outside them (counts only).
+    const options = this.#options;
+    const outside = options ? new Set(asks.filter((a) => a.values["music.genre"] && !inOptions(a.values["music.genre"], options)).map(voterKey)).size : 0;
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
     // always the real one: only the reply says so).
     const realTime = tally(asks)["scene.time_of_day"];
@@ -658,6 +662,8 @@ export class RoundRunner extends EventEmitter {
       // Only what the classifier could not read since the last pass (and the questions), deduplicated, at most 50.
       messages: toBrain.map(({ id, text, authors, sample_authors, reading }) => ({ id, text, authors, sample_authors, ...(reading && { reading }) })),
       on_screen: [policy.onScreen.kind && "kind", policy.onScreen.dedications && "dedication"].filter(Boolean),
+      // The block's vote (#486): closed with its numbered options, or open; labels and counts only.
+      vote: { mode: options ? "closed" : "open", options: options && options.map(({ n, value, label }) => ({ n, value, label })), outside_options: outside },
     };
 
     // Nothing unread and no question: no call; the code writes the summary and the reply. Past the hourly cap the
@@ -689,7 +695,7 @@ export class RoundRunner extends EventEmitter {
     this.#recordOffensive(pass, now, visits.offensive);
     const visitNames = visits.kept.map((p) => p.name);
     const context: ValidationContext = { round: pass, scene: this.scene, music: this.music, authors: accepted.map((m) => m.author) };
-    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally) };
+    const template = { screen: passScreen(this.tally, outcome) || (this.#last?.screen ?? ""), chat_reply: passReply(outcome, { tier, names: visitNames }, summary.audience.authors, asksQuestion, this.tally, { options, outside }) };
     // A pass never touches the music: it keeps the one on air now, which a block that started meanwhile may have changed.
     const passDecision = { ...outcome.decision, music: this.music };
     let check = validateDecision({ ...passDecision, ...(texts || template) }, context);
@@ -706,6 +712,12 @@ export class RoundRunner extends EventEmitter {
     const replyDropped = texts && !withheldReply && decision.chat_reply ? replyProblem(decision.chat_reply, accepted.map((m) => m.text)) : null;
     if (replyDropped) decision.chat_reply = template.chat_reply;
     if (!decision.chat_reply && asksQuestion) decision.chat_reply = template.chat_reply;
+    // The closed vote (#486): after a request outside the options or a question, the reply lists them; Claude's that
+    // leaves them out gets the line added (or the template, when it would not fit).
+    if (options && (outside || asksQuestion) && decision.chat_reply && !listsOptions(decision.chat_reply, options)) {
+      const withOptions = `${decision.chat_reply} ${optionsLine(options)}`;
+      decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
+    }
     this.#apply(decision);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);

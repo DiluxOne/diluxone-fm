@@ -151,8 +151,9 @@ export function passScreen(t: BlockTally, o: Outcome): string {
 }
 
 // The pass's reply when the brain writes none: today's template, and how the block's music vote goes.
-export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally): string | null {
-  const base = templateReply(o, visits, audience, asked);
+// `vote` (#486): the closed vote's options and how many asked for a genre outside them.
+export function passReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked: boolean, t: BlockTally, vote: { options: readonly VoteOption[] | null; outside: number } = { options: null, outside: 0 }): string | null {
+  const base = templateReply(o, visits, audience, asked, vote.options, vote.outside);
   const [genre] = t.counts("music")["music.genre"] || [];
   const lead = genre ? `La música se vota por bloque: va ganando ${valueLabel("music.genre", genre.value)}.` : "";
   if (!lead) return base;
