@@ -288,9 +288,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
         feed?.beach(report);
         return;
       }
-      // The scene's library track ended (or could not play): the next one at once (#485).
+      // The scene's library track ended (or could not play): the next one at once (#485). A report for a track no
+      // longer on air (another id, or the same id picked again since) is late and changes nothing.
       if (report.type === "track_ended") {
-        if (libraryOnAir && report.id === libraryOnAir.id) nextLibrary();
+        if (libraryOnAir && report.id === libraryOnAir.id && (report.number === undefined || report.number === libraryOnAir.number)) libraryEnded();
         return;
       }
       if (report.type === "music_state") {
@@ -513,13 +514,20 @@ export async function startController(options: ControllerOptions): Promise<Contr
   // ---- the library (#485): recorded tracks instead of composing, for a bucket with enough approved ones -------
   // The library track on air: its bucket, its id, its scene message (sent again to a scene that says hello) and the
   // timer that sends the next one crossfadeSeconds before it ends.
-  let libraryOnAir: { bucket: string; id: string; message: SceneMessage; timer: unknown } | null = null;
+  let libraryOnAir: { bucket: string; id: string; number: number; startedAt: number; message: SceneMessage; timer: unknown } | null = null;
   const libraryHistory: LibraryPlay[] = []; // the plays, when there are no records to read them from
   const HOUR_MS = 3_600_000;
+  // A library track the scene reports ended within LIBRARY_EARLY_END_MS of going on air could not play (a missing
+  // file, a blocked or undecodable one). LIBRARY_MAX_EARLY_ENDS of them in a row turn the library off until the next
+  // block, which composes meanwhile: an unplayable bucket never loops on the scene's reports.
+  const LIBRARY_EARLY_END_MS = 10_000;
+  const LIBRARY_MAX_EARLY_ENDS = 3;
+  let libraryEarlyEnds = 0;
+  let libraryOffInBlock: number | null = null; // the block the library is off in, after the early ends
   // The approved tracks of the music's bucket when it has library.minApproved of them; the music "a mano" in the
-  // dev center keeps priority.
-  const libraryFor = (music: { genre: string; style?: string; vibe: string }) =>
-    manualMusic ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
+  // dev center keeps priority. `nextBlock`: asked for the next block, which an off library does not reach.
+  const libraryFor = (music: { genre: string; style?: string; vibe: string }, nextBlock = false) =>
+    manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
   function stopLibrary() {
     if (!libraryOnAir) return;
     clock.clearTimeout(libraryOnAir.timer);
@@ -563,8 +571,19 @@ export async function startController(options: ControllerOptions): Promise<Contr
     events.emit("library_track", { number: track.number, id: pick.id, title, at: Date.now() });
     // The next one comes crossfadeSeconds before this one ends (or when the scene says it ended).
     const ms = Math.max(5, pick.durationSeconds - settings.crossfadeSeconds) * 1000;
-    libraryOnAir = { bucket, id: pick.id, message, timer: clock.setTimeout(() => nextLibrary(), ms) };
+    libraryOnAir = { bucket, id: pick.id, number: track.number, startedAt: now, message, timer: clock.setTimeout(() => ((libraryEarlyEnds = 0), nextLibrary()), ms) };
     return true;
+  }
+  // The scene says the library track on air ended: the next one, unless the bucket keeps failing to play.
+  function libraryEnded() {
+    if (closed || !libraryOnAir) return;
+    libraryEarlyEnds = clock.now() - libraryOnAir.startedAt < LIBRARY_EARLY_END_MS ? libraryEarlyEnds + 1 : 0;
+    if (libraryEarlyEnds < LIBRARY_MAX_EARLY_ENDS) return nextLibrary();
+    libraryEarlyEnds = 0;
+    libraryOffInBlock = block.number;
+    log(JSON.stringify({ at: new Date().toISOString(), library_off: { block: block.number, reason: "early_ends" } }));
+    stopLibrary();
+    void newTrack();
   }
   // The next library track; when the bucket no longer has enough approved ones, composed music as before.
   function nextLibrary() {
@@ -601,7 +620,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     scheduleBlock();
     // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
     if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
-    if (libraryFor(next.music)) return; // the next block plays the library: nothing to compose (#485)
+    if (libraryFor(next.music, true)) return; // the next block plays the library: nothing to compose (#485)
     const music = { ...next.music };
     events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
     void options.composer
@@ -620,6 +639,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     produced = null;
     prepared = null;
     preparing++;
+    // A library turned off by early ends is tried again in the new block (at its start when the music stays).
+    const libraryWasOff = libraryOffInBlock !== null;
+    libraryOffInBlock = null;
+    libraryEarlyEnds = 0;
     // The next block's bucket has enough approved tracks: the library plays it, nothing is composed (#485).
     const fromLibrary = started && !manualMusic && runner.status === "normal" && libraryFor(started.music) ? { music: started.music, origin: voted || {} } : null;
     // Music that leaves the library stops its timer now, so no library track or composition follows the old bucket.
@@ -640,6 +663,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     votes.poke();
     feed?.block({ number: block.number, music: currentMusic(), composedBy: null, track: null });
     if (fromLibrary && !playLibrary(fromLibrary.music, fromLibrary.origin, block.number)) void newTrack();
+    else if (!started && libraryWasOff && !libraryOnAir && !manualMusic && runner.status === "normal") playLibrary(currentMusic(), {}, block.number);
     events.emit("block", blockInfo());
     scheduleBlock();
   }

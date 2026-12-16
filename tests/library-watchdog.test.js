@@ -136,7 +136,7 @@ test("C6: a library track that cannot play gives way to the generator and tells 
   const [, , onEnd] = s.named("music.playLibrary").at(-1);
   s.clear();
   onEnd("error");
-  assert.deepEqual(plain(s.link.reported.filter((m) => m.type === "track_ended")), [{ type: "track_ended", id: LIB.id }]);
+  assert.deepEqual(plain(s.link.reported.filter((m) => m.type === "track_ended")), [{ type: "track_ended", id: LIB.id, number: LIB.number }]);
   assert.equal(s.named("music.playSheet").length, 1, "the generator's track meanwhile");
   // One that ended normally: the controller sends the next, the scene does not fill in.
   const again = onAir();

@@ -13,7 +13,7 @@ import { WebSocket } from "ws";
 import { SimulatedChat } from "../controller/chat.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
-import { Library, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
+import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryTrack } from "../controller/library.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
@@ -93,7 +93,7 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-const PORTS = await freePorts(4);
+const PORTS = await freePorts(6);
 
 function fakeClock(start: number) {
   let now = start;
@@ -348,4 +348,52 @@ test("C3: the scene's library voice fades in over crossfadeSeconds, fades the sh
   } finally {
     self.self.Audio = savedAudio;
   }
+});
+
+test("C3: an approved track whose file is gone never counts toward minApproved", (t) => {
+  const library = jazzLibrary(t, 6);
+  assert.equal(libraryBucket(library, "jazz-tranqui", 6)?.length, 6);
+  fs.rmSync(path.join(library.dir, "jazz-tranqui/jazz-tranqui-01.mp3"));
+  assert.equal(libraryBucket(library, "jazz-tranqui", 6), null, "five playable tracks: the block composes");
+  assert.equal(libraryBucket(library, "jazz-tranqui", 5)?.some((x) => x.id === "jazz-tranqui-01"), false);
+});
+
+test("C3: a bucket the scene cannot play stops after a bounded number of picks and composes, until the next block", async (t) => {
+  const { scene, clock, calls } = await voteJazz(t, 6, PORTS[4]);
+  const library = () => scene.messages.filter((m) => m.type === "library_track");
+  assert.equal(library().length, 1);
+  // The scene answers every library track with track_ended at once, the way a missing or blocked file does.
+  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[4]}`);
+  await new Promise((r) => ws.on("open", r));
+  t.after(() => ws.terminate());
+  for (let i = 0; i < 10; i++) {
+    const last = library().at(-1);
+    ws.send(JSON.stringify({ type: "track_ended", id: last.id, number: last.number }));
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  assert.equal(library().length, 3, "three picks, then no more");
+  assert.ok(calls.some((c) => c.genre === "jazz"), "the composer writes the block instead");
+  assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
+  // The rest of the block stays composed, even past a composed track's end.
+  await clock.advance(10 * MIN);
+  assert.equal(library().length, 3);
+  // The next block tries the library again at its start, the same music going on.
+  await clock.advance(20 * MIN);
+  assert.equal(library().length, 4);
+});
+
+test("C3: a late track_ended for an id picked again since never skips it", async (t) => {
+  const { scene } = await voteJazz(t, 6, PORTS[5]);
+  const library = () => scene.messages.filter((m) => m.type === "library_track");
+  const first = library().at(-1);
+  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[5]}`);
+  await new Promise((r) => ws.on("open", r));
+  t.after(() => ws.terminate());
+  // A report naming the id on air but an older track number is late: nothing changes.
+  ws.send(JSON.stringify({ type: "track_ended", id: first.id, number: first.number - 1 }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(library().length, 1);
+  ws.send(JSON.stringify({ type: "track_ended", id: first.id, number: first.number }));
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(library().length, 2);
 });

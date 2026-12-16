@@ -400,10 +400,11 @@ export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[],
   return pool.reduce((best, t) => (lastPlayed(t.id) < lastPlayed(best.id) ? t : best));
 }
 
-// The approved tracks of a bucket, when it has at least minApproved of them; else null (the block composes).
+// The approved tracks of a bucket whose file is there (`resolve`), when it has at least minApproved of them; else null
+// (the block composes). A manifest that says approved for a file that is gone never counts toward the threshold.
 export function libraryBucket(library: Library | undefined, bucket: string | null, minApproved: number): LibraryTrack[] | null {
   if (!library || !bucket || library.error()) return null;
-  const tracks = library.tracks().filter((t) => t.status === "approved" && bucketOf(t.genre, t.vibe) === bucket);
+  const tracks = library.tracks().filter((t) => t.status === "approved" && bucketOf(t.genre, t.vibe) === bucket && library.resolve(t.id) !== null);
   return tracks.length >= minApproved ? tracks : null;
 }
 

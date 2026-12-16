@@ -48,8 +48,9 @@ export type MusicState = {
   load?: number;
 };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
-// The library track the scene played ended, or could not play (#485): only its manifest id.
-export type SceneTrackEnded = { type: "track_ended"; id: string };
+// The library track the scene played ended, or could not play (#485): its manifest id and, from a current scene, the
+// track number it went on air as, so a late report never ends the same id picked again later.
+export type SceneTrackEnded = { type: "track_ended"; id: string; number?: number };
 export type SceneReport = SceneActivity | SceneState | MusicState | SceneBeachLog | SceneTrackEnded;
 
 const TEXT_MAX = 120;
@@ -93,8 +94,11 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     return { type: "beach_log", kind: m.kind, text: m.text };
   }
   if (m.type === "track_ended") {
-    if (typeof m.id !== "string" || m.id.length > 80 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(m.id) || Object.keys(m).length !== 2) return null;
-    return { type: "track_ended", id: m.id };
+    if (typeof m.id !== "string" || m.id.length > 80 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(m.id)) return null;
+    const hasNumber = m.number !== undefined;
+    if (hasNumber && (!Number.isSafeInteger(m.number) || m.number < 0)) return null;
+    if (Object.keys(m).length !== (hasNumber ? 3 : 2)) return null;
+    return { type: "track_ended", id: m.id, ...(hasNumber && { number: m.number }) };
   }
   if (m.type === "music_state") {
     if (!isSource(m.scene) || !isBool(m.running) || !isBool(m.playing)) return null;

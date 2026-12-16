@@ -162,8 +162,8 @@
   }
 
   // ---- the library (#485): recorded tracks, asked of the controller by id ------------------------------------
-  // Only the ids the controller sent are ever requested, from the controller's own HTTP server (the socket's host:
-  // ws:// → http://, wss:// → https://), never a path or a URL from a message.
+  // Only the ids the controller sent are ever requested, from the controller's own HTTP server (the socket's host,
+  // over HTTPS when the socket is secure and plain HTTP when it is not), never a path or a URL from a message.
   const libraryIds = new Set();
   function libraryUrl(id) {
     if (!libraryIds.has(id)) return null;
@@ -185,7 +185,7 @@
       () => FM.activity.emit({ kind: "track_started", track: m.number, ...line }),
       (why) => {
         // The controller sends the next one; one that could not play gives way to the generator meanwhile.
-        link.report({ type: "track_ended", id: m.id });
+        link.report({ type: "track_ended", id: m.id, number: m.number });
         if (why === "error" && state.library && state.library.id === m.id) playSheet(localSheet());
       },
     );
