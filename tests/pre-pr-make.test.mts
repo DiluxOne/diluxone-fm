@@ -30,19 +30,19 @@ test("dx.mk is the organisation's file, its pre-pr running the security gate", (
   assert.deepEqual(rule(dx, "pre-pr").recipe, ['@bash -euo pipefail -c "$$DX_PRE_PR"']);
 });
 
-test("the Makefile includes dx.mk last, and its pre-pr only names check", () => {
+test("the Makefile includes dx.mk last, and its pre-pr only names pre-pr-own", () => {
   const make = read("Makefile");
   const lines = make.split("\n").filter((line) => line.trim() !== "");
   assert.equal(lines.at(-1), "include dx.mk");
   const prePr = rule(make, "pre-pr");
   assert.deepEqual(prePr.recipe, [], "pre-pr has a recipe of its own");
-  assert.ok(prePr.prereqs.includes("check"));
-  const check = rule(make, "check");
-  assert.ok(check.prereqs.includes("deps"));
-  assert.ok(check.recipe.includes("npm run coverage"));
+  assert.ok(prePr.prereqs.includes("pre-pr-own"));
+  const own = rule(make, "pre-pr-own");
+  assert.ok(own.prereqs.includes("deps"));
+  assert.ok(own.recipe.includes("npm run coverage"));
 });
 
-test("make -n pre-pr runs check's commands, then the gate's, with one recipe", () => {
+test("make -n pre-pr runs pre-pr-own's commands, then the gate's, with one recipe", () => {
   const hasMake = spawnSync("make", ["--version"]).status === 0;
   if (!hasMake) return;
   const env = { ...process.env };
@@ -53,6 +53,6 @@ test("make -n pre-pr runs check's commands, then the gate's, with one recipe", (
   const out = run.stdout;
   const coverage = out.indexOf("npm run coverage");
   const gate = out.indexOf("DX_PRE_PR");
-  assert.ok(coverage >= 0, "check's commands are missing");
-  assert.ok(gate > coverage, "the gate does not come after check");
+  assert.ok(coverage >= 0, "pre-pr-own's commands are missing");
+  assert.ok(gate > coverage, "the gate does not come after pre-pr-own");
 });
