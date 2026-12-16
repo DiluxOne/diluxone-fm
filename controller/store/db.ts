@@ -165,7 +165,42 @@ export const MIGRATIONS: string[] = [
    );
    CREATE INDEX track_plays_track ON track_plays (track_id, played_at);
    CREATE INDEX track_plays_at ON track_plays (played_at);`,
+  // 9: the library (#485): a recorded track is kept as a track of source 'library' with its manifest id (library_id),
+  // no sheet. SQLite cannot change a CHECK, so the table is rebuilt with its ids (track_plays points at them), with
+  // the foreign keys off for it (FOREIGN_KEYS_OFF).
+  `CREATE TABLE tracks_new (
+     id INTEGER PRIMARY KEY,
+     played_at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     number INTEGER NOT NULL,
+     title TEXT NOT NULL,
+     genre TEXT NOT NULL,
+     vibe TEXT NOT NULL,
+     bpm INTEGER NOT NULL,
+     profile TEXT,
+     source TEXT NOT NULL CHECK (source IN ('claude', 'procedural', 'library')),
+     engine TEXT,
+     model TEXT,
+     brief TEXT NOT NULL DEFAULT '{}',
+     round INTEGER,
+     block INTEGER,
+     votes TEXT NOT NULL DEFAULT '{}',
+     cost_usd REAL NOT NULL DEFAULT 0,
+     sheet TEXT NOT NULL,
+     rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+     rated_at INTEGER,
+     library_id TEXT
+   );
+   INSERT INTO tracks_new (id, played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, block, votes, cost_usd, sheet, rating, rated_at)
+     SELECT id, played_at, day, number, title, genre, vibe, bpm, profile, source, engine, model, brief, round, block, votes, cost_usd, sheet, rating, rated_at FROM tracks;
+   DROP TABLE tracks;
+   ALTER TABLE tracks_new RENAME TO tracks;
+   CREATE INDEX tracks_played_at ON tracks (played_at);
+   CREATE INDEX tracks_rated ON tracks (genre, vibe, rating);
+   CREATE INDEX tracks_library ON tracks (library_id, played_at);`,
 ];
+// The migrations (by index) that rebuild a table others reference: run with the foreign keys off, then checked.
+const FOREIGN_KEYS_OFF = new Set([8]);
 
 export function openDatabase(file: string): Db {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -186,10 +221,17 @@ export function version(db: Db): number {
 
 function migrate(db: Db): void {
   for (let v = version(db); v < MIGRATIONS.length; v++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
-      db.pragma(`user_version = ${v + 1}`);
-    })();
+    const keysOff = FOREIGN_KEYS_OFF.has(v) && Number(db.pragma("foreign_keys", { simple: true })) === 1;
+    if (keysOff) db.pragma("foreign_keys = OFF"); // outside the transaction, where SQLite reads it
+    try {
+      db.transaction(() => {
+        db.exec(MIGRATIONS[v]);
+        if (keysOff && (db.pragma("foreign_key_check") as unknown[]).length) throw new Error(`migration ${v + 1}: a foreign key no longer holds`);
+        db.pragma(`user_version = ${v + 1}`);
+      })();
+    } finally {
+      if (keysOff) db.pragma("foreign_keys = ON");
+    }
   }
 }
 

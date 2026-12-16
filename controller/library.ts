@@ -363,6 +363,43 @@ export class Library {
   }
 }
 
+// ---- the selection: which approved track of a bucket plays next ------------------------------------------------
+
+export type LibraryPlay = { id: string; at: number; block: number | null };
+
+// Pure. From the bucket's approved tracks, every one not played in this block nor within repeatHours, weighted by
+// its rating (unrated counts as 3). When every one is excluded, the one played longest ago, never one played in this
+// block while another is left. Null when the bucket has no approved track.
+export function pickLibraryTrack(bucket: LibraryTrack[], history: LibraryPlay[], now: number, settings: { repeatHours: number; block: number | null }, rng: () => number = Math.random): LibraryTrack | null {
+  const approved = bucket.filter((t) => t.status === "approved");
+  if (!approved.length) return null;
+  const since = now - settings.repeatHours * 3_600_000;
+  const inBlock = new Set(history.filter((h) => settings.block !== null && h.block === settings.block).map((h) => h.id));
+  const recent = new Set(history.filter((h) => h.at >= since).map((h) => h.id));
+  const free = approved.filter((t) => !inBlock.has(t.id) && !recent.has(t.id));
+  if (free.length) {
+    const weight = (t: LibraryTrack) => t.rating ?? 3;
+    const total = free.reduce((sum, t) => sum + weight(t), 0);
+    let r = rng() * total;
+    for (const t of free) {
+      r -= weight(t);
+      if (r < 0) return t;
+    }
+    return free[free.length - 1];
+  }
+  const lastPlayed = (id: string) => Math.max(-Infinity, ...history.filter((h) => h.id === id).map((h) => h.at));
+  const notInBlock = approved.filter((t) => !inBlock.has(t.id));
+  const pool = notInBlock.length ? notInBlock : approved;
+  return pool.reduce((best, t) => (lastPlayed(t.id) < lastPlayed(best.id) ? t : best));
+}
+
+// The approved tracks of a bucket, when it has at least minApproved of them; else null (the block composes).
+export function libraryBucket(library: Library | undefined, bucket: string | null, minApproved: number): LibraryTrack[] | null {
+  if (!library || !bucket || library.error()) return null;
+  const tracks = library.tracks().filter((t) => t.status === "approved" && bucketOf(t.genre, t.vibe) === bucket);
+  return tracks.length >= minApproved ? tracks : null;
+}
+
 // ---- serving a track's file ------------------------------------------------------------------------------
 
 // Sends an MP3 the library resolved, whole or one byte range, streamed (never read whole into memory).

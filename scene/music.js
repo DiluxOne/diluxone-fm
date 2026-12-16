@@ -476,6 +476,10 @@
 
   // The level (RMS dBFS of the music before the master) the radio steers toward: about -14 LUFS on air.
   const LOUDNESS_TARGET = -25;
+  // A library track (#485) comes normalized to −16 LUFS (its gainDb); this brings it to the composed music's level at
+  // the meter (LOUDNESS_TARGET), so switching kinds never jumps in level.
+  const LIBRARY_TRIM_DB = LOUDNESS_TARGET + 16;
+  const LIBRARY_CROSSFADE = 4;
 
   // A small warm room as an impulse response, made here (no recording, nothing to license): early reflections
   // a little different left and right, then a dense tail that loses its highs as it decays.
@@ -953,7 +957,7 @@
     const foamFilter = n(new Tone.Filter(1800, "bandpass")).connect(foamGain);
     n(new Tone.Noise("pink")).connect(foamFilter).start();
     return {
-      bus, reverbIn, delay, seaGain, seaFilter, foamGain, meter, autoGain, soften, air,
+      bus, reverbIn, delay, seaGain, seaFilter, foamGain, meter, autoGain, soften, air, master,
       dispose() {
         for (const node of nodes.splice(0)) node.dispose();
       },
@@ -993,6 +997,9 @@
     const retiring = new Set(); // tracks fading out, until they are disposed
     let pending = null;
     let pendingStart = null;
+    // The library's voice (#485): a recorded track playing from an <audio> element, or null.
+    let lib = null;
+    let pendingLib = null;
     let seed = 1;
     // The late notes of every track, over the last minute (null without scene/music-timing.js).
     const late = FM.musicTiming ? FM.musicTiming.lateCounter() : null;
@@ -1039,11 +1046,87 @@
         gainDb = Math.max(-8, Math.min(3, gainDb + (LOUDNESS_TARGET - (db + gainDb)) * 0.03));
         graph.autoGain.gain.setTargetAtTime(graph.Tone.dbToGain(gainDb), graph.Tone.now(), 1.5);
       }, 500);
-      if (pending) play(pending, 1, pendingStart);
+      if (pendingLib) {
+        const p = pendingLib;
+        pendingLib = null;
+        playLibrary({ ...p.msg, crossfadeSeconds: 0 }, p.onStart, p.onEnd);
+      } else if (pending) play(pending, 1, pendingStart);
+    }
+
+    // ---- the library's voice (#485) ------------------------------------------------------------------------
+    // A recorded track: an <audio> element (its URL from the controller, by the track's id) → a gain at the track's
+    // gainDb (its loudness to −16 LUFS, measured on import) → the master, after the music bus, so the tone shaping
+    // made for the synthesized music never touches it; and into the meter, so level(), the watchdogs and music_state
+    // hear it like the composed music. It fades in over crossfadeSeconds, and whatever played fades out meanwhile.
+    function libraryVoice(msg, fade, onStart, onEnd) {
+      const { Tone } = graph;
+      const el = new root.Audio(msg.url);
+      el.crossOrigin = "anonymous";
+      el.preload = "auto";
+      const context = Tone.getContext();
+      const raw = context.rawContext || context;
+      const source = raw.createMediaElementSource(el);
+      const gain = new Tone.Gain(0);
+      source.connect(gain.input);
+      gain.connect(graph.master);
+      gain.connect(graph.meter);
+      gain.gain.linearRampTo(Tone.dbToGain(msg.gainDb + LIBRARY_TRIM_DB), Math.max(0.05, fade), Tone.now());
+      const voice = { msg, el, source, gain, done: false };
+      const end = (why) => {
+        if (voice.done || lib !== voice) return;
+        voice.done = true;
+        if (onEnd) onEnd(why);
+      };
+      el.addEventListener("ended", () => end("ended"));
+      el.addEventListener("error", () => end("error"));
+      Promise.resolve(el.play())
+        .then(() => lib === voice && onStart && onStart())
+        .catch(() => end("error"));
+      return voice;
+    }
+    function fadeOutVoice(voice, seconds) {
+      if (!voice) return;
+      voice.done = true;
+      try {
+        voice.gain.gain.linearRampTo(0, Math.max(0.05, seconds), graph ? graph.Tone.now() : 0);
+      } catch {
+        // a node of a context that already broke
+      }
+      setTimeout(() => disposeVoice(voice), (Math.max(0.05, seconds) + 0.5) * 1000);
+    }
+    function disposeVoice(voice) {
+      voice.done = true;
+      try {
+        voice.el.pause();
+        voice.el.removeAttribute("src");
+        voice.source.disconnect();
+        voice.gain.dispose();
+      } catch {
+        // already gone with its context
+      }
+    }
+    function playLibrary(msg, onStart, onEnd) {
+      if (!graph) {
+        pendingLib = { msg, onStart, onEnd };
+        pending = null;
+        return;
+      }
+      const fade = Number.isFinite(msg.crossfadeSeconds) ? msg.crossfadeSeconds : LIBRARY_CROSSFADE;
+      if (lib) fadeOutVoice(lib, fade);
+      if (engine) {
+        const old = engine;
+        engine = null;
+        retiring.add(old);
+        old.fadeOutAndDispose(Math.max(0.05, fade));
+        setTimeout(() => retiring.delete(old), (fade + 5) * 1000);
+      }
+      pending = null;
+      lib = libraryVoice(msg, fade, onStart, onEnd);
     }
 
     // Every track's step loop and nodes, at once.
     function disposeTracks() {
+      if (lib) disposeVoice(lib);
       for (const e of [engine, ...retiring]) if (e) e.dispose();
       retiring.clear();
       engine = null;
@@ -1057,7 +1140,9 @@
     // it said "running", is gone with it; the browser keeps running.
     async function rebuild(sheet, onStart) {
       if (!graph) return false;
+      const replay = lib; // a library track replays from its start on the new context
       disposeTracks();
+      lib = null;
       try {
         graph.dispose();
       } catch {
@@ -1067,6 +1152,10 @@
       setup();
       const { Tone, transport } = graph;
       await Promise.race([Promise.resolve(Tone.start()).catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
+      if (replay) {
+        lib = libraryVoice({ ...replay.msg }, 0.05, replay.onStart, replay.onEnd);
+        return true;
+      }
       if (!sheet) return true; // nothing played yet: the room alone, for the next sheet
       tempo = FM.genres.clampBpm(sheet.genre, music.bpm + (sheet.tempo_nudge || 0), sheet.style, music.vibe);
       transport.bpm.value = tempo;
@@ -1089,7 +1178,12 @@
       if (!graph) {
         pending = sheet;
         pendingStart = onStart;
+        pendingLib = null;
         return;
+      }
+      if (lib) {
+        fadeOutVoice(lib, Number.isFinite(lib.msg.crossfadeSeconds) ? lib.msg.crossfadeSeconds : LIBRARY_CROSSFADE);
+        lib = null;
       }
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
@@ -1166,7 +1260,10 @@
       playSheet(sheet, onStart) {
         play(sheet, 2, onStart);
       },
-      current: () => (engine ? engine.sheet : pending),
+      current: () => (lib ? { kind: "library", id: lib.msg.id, title: lib.msg.title } : engine ? engine.sheet : pendingLib ? { kind: "library", id: pendingLib.msg.id, title: pendingLib.msg.title } : pending),
+      // A recorded track of the library (#485): { id, title, gainDb, crossfadeSeconds, url }; onStart when it sounds,
+      // onEnd("ended" | "error") when it ends or cannot play.
+      playLibrary,
       // What the current track sounded with lately (scene/music.js sheetEngine activeVoices).
       activeVoices: (bars) => (engine ? engine.activeVoices(bars) : []),
       restart,
@@ -1203,5 +1300,5 @@
     };
   }
 
-  FM.music = { create, buildGraph, sheetEngine, COST, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
+  FM.music = { create, buildGraph, sheetEngine, COST, LIBRARY_TRIM_DB, VIBES, phraseLine, fillsOf, PERCUSSION, PERCUSSION_LANES };
 })(typeof self !== "undefined" ? self : this);

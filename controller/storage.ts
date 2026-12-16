@@ -150,9 +150,10 @@ export type TrackInput = {
 export type TrackStyle = { key: string; mode: string; progression: string; grooves: number[]; instruments: Record<string, string> };
 export type TrackRow = {
   id: number; at: number; time: string; number: number; title: string; genre: string; vibe: string; bpm: number; style: TrackStyle | null;
-  profile: string | null; source: "claude" | "procedural"; engine: string | null; model: string | null; brief: Record<string, unknown>;
+  profile: string | null; source: "claude" | "procedural" | "library"; engine: string | null; model: string | null; brief: Record<string, unknown>;
   round: number | null; block: number | null; votes: Record<string, Record<string, number>>; costUsd: number; rating: number | null; ratedAt: number | null;
   plays: number; lastPlayedAt: number; // its replays from the repertoire, and its last play (the first, or the last replay)
+  libraryId?: string; // a track of the library (#485): its manifest id
 };
 export type TrackPage = { page: number; pageSize: number; total: number; items: TrackRow[] };
 export const RATINGS = [1, 2, 3, 4, 5] as const;
@@ -554,6 +555,41 @@ export class Storage {
     });
   }
 
+  // A track of the library on air (#485): its manifest id, its genre and vibe, and the catalog's own title ("Cumbia
+  // tranqui"), never a file name or a prompt. No sheet; the vote as counts, as for a composed track.
+  recordLibraryTrack(t: { at: number; number: number; libraryId: string; genre: string; vibe: string; bpm: number; title: string; block?: number | null; round?: number | null; votes?: unknown }): number {
+    if (!catalog.GENRES.includes(t.genre) || !catalog.VIBES.includes(t.vibe)) throw new RangeError("track: unknown genre or vibe");
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(t.libraryId) || t.libraryId.length > 80) throw new RangeError("track: not a library id");
+    return this.#tracks.insert({
+      playedAt: t.at,
+      day: argentinaDate(t.at),
+      number: Math.max(0, Math.round(num(t.number))),
+      title: String(t.title).slice(0, TITLE_MAX) || "—",
+      genre: t.genre,
+      vibe: t.vibe,
+      bpm: Math.round(num(t.bpm)),
+      profile: null,
+      source: "library",
+      engine: null,
+      model: null,
+      brief: "{}",
+      round: intOrNull(t.round),
+      block: intOrNull(t.block),
+      votes: json(cleanVotes(t.votes)),
+      costUsd: 0,
+      sheet: "{}",
+      libraryId: t.libraryId,
+    });
+  }
+
+  // The library's plays since `since`, for the selection's no-repeat rule (controller/library.ts pickLibraryTrack).
+  libraryPlays(since: number): { id: string; at: number; block: number | null }[] {
+    return this.#tracks.libraryPlays(since);
+  }
+  libraryIdOf(id: number): string | null {
+    return Number.isInteger(id) ? this.#tracks.libraryIdOf(id) : null;
+  }
+
   tracks(q: { page?: number | string; pageSize?: number | string }): TrackPage {
     const { page, pageSize, offset } = paging(q);
     return {
@@ -563,7 +599,7 @@ export class Storage {
         id: r.id, at: r.played_at, time: argentinaTime(r.played_at), number: r.number, title: r.title, genre: r.genre, vibe: r.vibe, bpm: r.bpm,
         style: styleOf(r.sheet), profile: r.profile, source: r.source, engine: r.engine, model: r.model, brief: parse(r.brief),
         round: r.round, block: r.block, votes: parse(r.votes), costUsd: r.cost_usd, rating: r.rating, ratedAt: r.rated_at,
-        plays: r.plays, lastPlayedAt: r.last_played_at,
+        plays: r.plays, lastPlayedAt: r.last_played_at, ...(r.library_id && { libraryId: r.library_id }),
       })),
     };
   }

@@ -30,6 +30,7 @@ import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealt
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
 import { createDevOverrides } from "./dev-overrides.ts";
+import { bucketForMusic, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -64,6 +65,9 @@ export type ControllerOptions = {
   // The public site's feed (#331, controller/public-feed.ts): FM_SITE_INGEST_URL and FM_PUBLIC_FEED_TOKEN, or a fake
   // fetch in tests. It runs on the controller's clock and only listens; without it the feed is off.
   publicFeed?: PublicFeedOptions;
+  // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has library.minApproved
+  // approved tracks plays them instead of composing. Without it every block composes.
+  library?: Library;
 };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -269,6 +273,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
+      if (libraryOnAir) send(libraryOnAir.message);
       // A forced weather went with the overrides; otherwise the real reading.
       const reading = weatherOverride ? null : weather?.last();
       if (reading) send(reading);
@@ -281,6 +286,11 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (report) => {
       if (report.type === "beach_log") {
         feed?.beach(report);
+        return;
+      }
+      // The scene's library track ended (or could not play): the next one at once (#485).
+      if (report.type === "track_ended") {
+        if (libraryOnAir && report.id === libraryOnAir.id) nextLibrary();
         return;
       }
       if (report.type === "music_state") {
@@ -411,7 +421,19 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
   async function newTrack(titleHint?: string, asked = false) {
-    if (!options.composer || closed) return;
+    if (closed) return;
+    // A bucket with enough approved tracks plays the library (#485): no composition. Asked from the control center
+    // while it plays, the next library track comes now.
+    if (libraryFor(currentMusic())) {
+      if (libraryOnAir && libraryOnAir.bucket === bucketForMusic(currentMusic())) {
+        if (asked) nextLibrary();
+        return;
+      }
+      const origin = produced || {};
+      produced = null;
+      if (playLibrary(currentMusic(), origin, block.number)) return;
+    }
+    if (!options.composer) return;
     if (composing) {
       again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
       return;
@@ -434,6 +456,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = currentMusic();
     if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
     if (closed) return;
+    if (libraryOnAir) return; // the library took the air meanwhile: this sheet is not needed
     if (composition && !again) {
       const origin = produced;
       produced = null;
@@ -448,6 +471,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   // A sheet goes on air: the track's number and title, then the sheet, and the call into the costs.
   function publish(composition: Composition, music: { genre: string; vibe: string; bpm: number }, origin: Origin = {}) {
+    stopLibrary();
     const track = runner.setTrack(composition.sheet.title);
     keepTrack(composition, music, track.number, origin);
     const replay = composition.source === "repertoire";
@@ -485,6 +509,71 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
   }
 
+  // ---- the library (#485): recorded tracks instead of composing, for a bucket with enough approved ones -------
+  // The library track on air: its bucket, its id, its scene message (sent again to a scene that says hello) and the
+  // timer that sends the next one crossfadeSeconds before it ends.
+  let libraryOnAir: { bucket: string; id: string; message: SceneMessage; timer: unknown } | null = null;
+  const libraryHistory: LibraryPlay[] = []; // the plays, when there are no records to read them from
+  const HOUR_MS = 3_600_000;
+  // The approved tracks of the music's bucket when it has library.minApproved of them; the music "a mano" in the
+  // dev center keeps priority.
+  const libraryFor = (music: { genre: string; style?: string; vibe: string }) =>
+    manualMusic ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
+  function stopLibrary() {
+    if (!libraryOnAir) return;
+    clock.clearTimeout(libraryOnAir.timer);
+    libraryOnAir = null;
+  }
+  // The next library track of the music's bucket goes on air; false when the bucket has too few approved tracks.
+  function playLibrary(music: { genre: string; style?: string; vibe: string; bpm: number }, origin: Origin, blockNumber: number): boolean {
+    const tracks = libraryFor(music);
+    const bucket = bucketForMusic(music);
+    if (!tracks || !bucket) return false;
+    const now = clock.now();
+    const settings = current.library;
+    const since = Math.min(now - settings.repeatHours * HOUR_MS, block.startedAt);
+    let history: LibraryPlay[] = libraryHistory;
+    try {
+      if (options.storage) history = options.storage.libraryPlays(since);
+    } catch {
+      history = libraryHistory;
+    }
+    const pick = pickLibraryTrack(tracks, history, now, { repeatHours: settings.repeatHours, block: blockNumber });
+    if (!pick) return false;
+    stopLibrary();
+    clearTimeout(trackTimer);
+    const title = libraryTitle(pick.genre, pick.vibe);
+    const track = runner.setTrack(title);
+    const message = { type: "library_track", number: track.number, id: pick.id, title, gainDb: pick.gainDb, crossfadeSeconds: settings.crossfadeSeconds } as SceneMessage;
+    sheetMessage = null;
+    socket.broadcast({ type: "track", ...track });
+    socket.broadcast(message);
+    libraryHistory.push({ id: pick.id, at: now, block: blockNumber });
+    if (libraryHistory.length > 500) libraryHistory.shift();
+    if (options.storage) {
+      try {
+        options.storage.recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} });
+      } catch (err) {
+        log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
+      }
+    }
+    log(JSON.stringify({ at: new Date().toISOString(), library: { number: track.number, id: pick.id, genre: music.genre, vibe: music.vibe } }));
+    feed?.block({ number: blockNumber, music, composedBy: "library", track: track.number });
+    events.emit("library_track", { number: track.number, id: pick.id, title, at: Date.now() });
+    // The next one comes crossfadeSeconds before this one ends (or when the scene says it ended).
+    const ms = Math.max(5, pick.durationSeconds - settings.crossfadeSeconds) * 1000;
+    libraryOnAir = { bucket, id: pick.id, message, timer: clock.setTimeout(() => nextLibrary(), ms) };
+    return true;
+  }
+  // The next library track; when the bucket no longer has enough approved ones, composed music as before.
+  function nextLibrary() {
+    if (closed) return;
+    const music = currentMusic();
+    if (libraryOnAir && libraryOnAir.bucket === bucketForMusic(music) && playLibrary(music, {}, block.number)) return;
+    stopLibrary();
+    void newTrack();
+  }
+
   // ---- blocks: the vote closes, the next block's first track is composed, and it starts at the boundary -------
   // The next block's first track, composed when the vote closed (null until it is ready).
   let prepared: { key: string; composition: Composition } | null = null;
@@ -511,6 +600,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     scheduleBlock();
     // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
     if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
+    if (libraryFor(next.music)) return; // the next block plays the library: nothing to compose (#485)
     const music = { ...next.music };
     events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
     void options.composer
@@ -529,7 +619,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
     produced = null;
     prepared = null;
     preparing++;
-    if (started && options.composer && !manualMusic && runner.status === "normal") {
+    // The next block's bucket has enough approved tracks: the library plays it, nothing is composed (#485).
+    const fromLibrary = started && !manualMusic && runner.status === "normal" && libraryFor(started.music) ? { music: started.music, origin: voted || {} } : null;
+    if (fromLibrary) {
+      style = started!.style ? { id: started!.style, genre: started!.music.genre, vibe: started!.music.vibe } : null;
+      voted = null;
+    } else if (started && options.composer && !manualMusic && runner.status === "normal") {
       style = started.style ? { id: started.style, genre: started.music.genre, vibe: started.music.vibe } : null;
       const origin = voted || {};
       voted = null;
@@ -541,6 +636,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
     votes.poke();
     feed?.block({ number: block.number, music: currentMusic(), composedBy: null, track: null });
+    if (fromLibrary && !playLibrary(fromLibrary.music, fromLibrary.origin, block.number)) void newTrack();
     events.emit("block", blockInfo());
     scheduleBlock();
   }
@@ -773,6 +869,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       lastPassAt = clock.now();
       prepared = null;
       preparing++;
+      stopLibrary();
       block = blockFrom(clock.now(), 1);
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
@@ -782,6 +879,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     close() {
       closed = true;
+      stopLibrary();
       clock.clearTimeout(musicTimer);
       if (feedTimer) clock.clearTimeout(feedTimer);
       feed?.close();

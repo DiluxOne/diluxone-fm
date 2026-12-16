@@ -115,6 +115,15 @@
     weather(m) {
       return weatherModel.validate(m);
     },
+    // A recorded track of the library (#485): asked of the controller by its manifest id alone, titled from the
+    // catalog's labels, at its gain (−16 LUFS) and with its crossfade.
+    library_track(m) {
+      if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER) || typeof m.id !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(m.id) || m.id.length > 80) return null;
+      if (!isText(m.title, catalog.TITLE_MAX) || !m.title) return null;
+      if (typeof m.gainDb !== "number" || !Number.isFinite(m.gainDb) || Math.abs(m.gainDb) > 40) return null;
+      if (!isInt(m.crossfadeSeconds, 0, 15)) return null;
+      return { type: "library_track", number: m.number, id: m.id, title: m.title, gainDb: m.gainDb, crossfadeSeconds: m.crossfadeSeconds };
+    },
     track_sheet(m) {
       if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
       const sheet = sheets.validate(m.sheet);
