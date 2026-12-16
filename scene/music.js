@@ -1071,7 +1071,7 @@
       gain.connect(graph.master);
       gain.connect(graph.meter);
       gain.gain.linearRampTo(Tone.dbToGain(msg.gainDb + LIBRARY_TRIM_DB), Math.max(0.05, fade), Tone.now());
-      const voice = { msg, el, source, gain, done: false };
+      const voice = { msg, el, source, gain, onStart, onEnd, done: false };
       const end = (why) => {
         if (voice.done || lib !== voice) return;
         voice.done = true;
