@@ -320,7 +320,7 @@ export class RoundRunner extends EventEmitter {
 
   // The count per parameter next to what is on air, for the scene (counts and labels only).
   vote(block: { endsAt: number; closesAt: number }): VoteMessage {
-    return voteMessage(this.tally, { music: this.music, scene: this.scene }, block);
+    return voteMessage(this.tally, { music: this.music, scene: this.scene }, block, this.#options);
   }
 
   // What a scene that just connected needs to show the current state.

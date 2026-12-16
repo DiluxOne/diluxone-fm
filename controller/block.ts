@@ -9,6 +9,7 @@ import genres from "../scene/genres.js";
 import { genreValue, label, RESOLVED_FIELDS, splitGenre, templateReply, type Ask, type Count, type Field, type Outcome, type Resolution, type Tally } from "./decide.ts";
 import { voterKey } from "./chat.ts";
 import type { Music, Scene } from "./validation.ts";
+import type { VoteOption } from "./vote-options.ts";
 
 export const MUSIC_FIELDS: Field[] = ["music.genre", "music.vibe", "music.bpm"];
 export const SCENE_FIELDS: Field[] = ["scene.waves", "scene.estelita"];
@@ -169,7 +170,9 @@ export function blockScreen(music: Music): string {
 
 export type VoteValue = { value: string; label: string; votes: number; share: number };
 export type VoteField = { field: Field; onAir: { value: string; label: string }; values: VoteValue[] };
-export type VoteMessage = { type: "vote"; fields: VoteField[]; endsAt: number; closesAt: number };
+// The closed vote's options (#486) with their live counts (a style counts for its genre); null: the open vote.
+export type VoteOptionCount = VoteOption & { votes: number };
+export type VoteMessage = { type: "vote"; fields: VoteField[]; endsAt: number; closesAt: number; options: VoteOptionCount[] | null };
 
 const ON_AIR_ESTELITA: Record<string, string> = {
   sitting: "sentada", watching_sea: "mirando el mar", trotting: "paseando", chasing_foam: "corriendo", sleeping: "durmiendo", playing_with_friend: "jugando",
@@ -195,7 +198,7 @@ function onAir(field: Field, music: Music, scene: Scene): { value: string; label
 }
 
 // Counts and labels per parameter next to what is on air: no handle, no text.
-export function voteMessage(t: BlockTally, now: { music: Music; scene: Scene }, block: { endsAt: number; closesAt: number }): VoteMessage {
+export function voteMessage(t: BlockTally, now: { music: Music; scene: Scene }, block: { endsAt: number; closesAt: number }, options: readonly VoteOption[] | null = null): VoteMessage {
   const counts = t.counts();
   const fields = VOTE_FIELDS.map((field) => {
     const list = counts[field] || [];
@@ -203,7 +206,9 @@ export function voteMessage(t: BlockTally, now: { music: Music; scene: Scene }, 
     const values = list.slice(0, VALUES_SHOWN).map((c) => ({ value: c.value, label: valueLabel(field, c.value), votes: c.votes, share: Math.round((100 * c.votes) / all) / 100 }));
     return { field, onAir: onAir(field, now.music, now.scene), values };
   });
-  return { type: "vote", fields, endsAt: block.endsAt, closesAt: block.closesAt };
+  const genre = counts["music.genre"] || [];
+  const withVotes = options && options.map((o) => ({ n: o.n, value: o.value, label: o.label, votes: genre.filter((c) => splitGenre(c.value).genre === o.value).reduce((n, c) => n + c.votes, 0) }));
+  return { type: "vote", fields, endsAt: block.endsAt, closesAt: block.closesAt, options: withVotes };
 }
 
 // ---- at most one message a second -------------------------------------------------------------------------

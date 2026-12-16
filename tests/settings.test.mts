@@ -330,3 +330,19 @@ test("C5 (#437): a settings file saved with the strip's weather item loads witho
   assert.ok(!again.some((l) => /dropped/.test(l)), again.join("\n"));
   assert.equal(fs.readFileSync(file, "utf8"), onDisk);
 });
+
+test("C3 (#486): the how-to default says to write 1, 2 or 3; a file holding the old default gets it, an admin's text stays", () => {
+  const howto = (s: any) => s.screenMessages.items.find((m: any) => m.id === "howto").texts;
+  assert.equal(howto(DEFAULTS)[0], "Escribí 1, 2 o 3 para elegir la música que sigue");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-howto-"));
+  const save = (texts: string[]) => {
+    const file = path.join(dir, `${texts.length}-${texts[0].length}.json`);
+    const items = DEFAULTS.screenMessages.items.map((m: any) => (m.id === "howto" ? { ...m, texts } : m));
+    fs.writeFileSync(file, JSON.stringify({ screenMessages: { ...DEFAULTS.screenMessages, items } }));
+    return new SettingsStore({ file }).get();
+  };
+  const old = ["Escribí un género: cumbia, jazz, lofi…", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
+  assert.deepEqual(howto(save(old)), howto(DEFAULTS));
+  assert.deepEqual(howto(save(["Pedí lo que quieras, che"])), ["Pedí lo que quieras, che"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -4,7 +4,7 @@
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
+import { SCREEN_LIMITS, screenMessageDefaults, shortenScreenMessages, validateScreenMessages, withBuiltIns, withHowto, withoutRetired, type ScreenMessages, type ShortenedText } from "./screen-messages.ts";
 import { ENGINE_DEFAULTS, validateEngineSettings, type EngineSettings } from "./engine-settings.ts";
 import { AUDIO_DEFAULTS, AUDIO_KEYS, audioErrors, type AudioQuality } from "./audio-quality.ts";
 import { ADMIN_MUSIC_DEFAULTS, ADMIN_MUSIC_KEYS, validateMusicSettings, type AdminMusicSettings, type RepertoireSettings } from "./music-settings.ts";
@@ -404,7 +404,9 @@ export class SettingsStore extends EventEmitter {
         const short = shortenScreenMessages(retired.value);
         // A built-in message added since the file was saved comes from the defaults.
         const built = withBuiltIns(short.value);
-        merged.screenMessages = built.value;
+        // A how-to line still holding its old default gets the new one (#486); an admin's text stays.
+        const howto = withHowto(built.value);
+        merged.screenMessages = howto.value;
         const check = validateSettings(stampBlocked(merged, this.#now()));
         if (check.ok) {
           this.#current = check.settings;
@@ -415,7 +417,8 @@ export class SettingsStore extends EventEmitter {
           if (short.shortened.length) options.log?.(`settings: ${short.shortened.length} screen message text(s) shortened to ${SCREEN_LIMITS.textMax} characters`);
           if (retired.dropped.length) options.log?.(`settings: screen message(s) dropped: ${retired.dropped.join(", ")}`);
           if (built.added.length) options.log?.(`settings: screen message(s) added: ${built.added.join(", ")}`);
-          if (reset || short.shortened.length || retired.dropped.length || built.added.length || dated(check.settings) !== dated(merged)) this.#save();
+          if (howto.replaced) options.log?.(`settings: ${howto.replaced} how-to text(s) moved to the new default`);
+          if (reset || short.shortened.length || retired.dropped.length || built.added.length || howto.replaced || dated(check.settings) !== dated(merged)) this.#save();
         } else options.log?.(`settings: ${this.#file} ignored (${check.errors.join("; ")})`);
       } catch (err) {
         options.log?.(`settings: ${this.#file} ignored (${(err as Error).message})`);

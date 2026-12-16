@@ -160,7 +160,7 @@
       vote(m) {
         if (vote) vote.render(m);
         // The strip's vote line (#443): labels and counts only, with the time left; none while nobody voted.
-        const any = m.fields.some((f) => f.values.length);
+        const any = m.fields.some((f) => f.values.length) || Boolean(m.options && m.options.length);
         strip.vote(any ? (now) => FM.stripMessages.voteText(m, now) : null, Date.now());
       },
       // The weather is one fixed line under the pill (#437), with the current reading; hidden with none.

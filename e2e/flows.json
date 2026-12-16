@@ -132,7 +132,8 @@
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
-      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)"
+      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)",
+      "the vote panel and the strip show the numbered options with their live counts and no author (C3)"
     ],
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
