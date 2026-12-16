@@ -4,6 +4,8 @@
 # `make pre-pr` is the one check before a pull request. This repository's
 # Makefile includes it, and adds its own checks as prerequisites:
 #   pre-pr: my-check
+DX_TOOLS ?= $(shell d=$$(git rev-parse --absolute-git-dir 2>/dev/null || echo "$${TMPDIR:-/tmp}/dx-pre-pr"); echo "$$d/dx-tools")
+export DX_TOOLS
 .PHONY: pre-pr
 define DX_PRE_PR
 dx_central=$${DX_CENTRAL:-.dx-central}
