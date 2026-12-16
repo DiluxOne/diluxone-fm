@@ -1,0 +1,6 @@
+# Findings of the security gate (#956) silenced with their reason: {rule, file, fingerprint, reason}.
+suppressions:
+  - rule: javascript.lang.security.detect-insecure-websocket
+    file: scene/main.js
+    fingerprint: 2b28ba086d67
+    reason: "A false positive on a comment: the line explains that a library track's URL follows the scene's socket (ws:// gives http://, wss:// gives https://). No WebSocket is opened there; the scene's one socket is the controller's on 127.0.0.1 (or the home target's wss:// origin), unchanged by #485."
