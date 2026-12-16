@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const ci = fs.readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 
@@ -125,4 +126,29 @@ test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)",
     'node --test --test-concurrency=4 "tests/**/*.test.{js,mts}" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs',
   );
   assert.equal(pkg.scripts.e2e, "playwright test");
+});
+
+test("the required checks test and coverage still report, test only when both suites passed (C3)", () => {
+  job("coverage");
+  const gate = job("test");
+  assert.deepEqual(needs(gate).sort(), ["e2e", "unit"]);
+  assert.match(gate, /\n    if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.doesNotMatch(gate, /actions\/checkout|secrets\./, "it checks out nothing and reads no secret");
+  assert.match(gate, /needs\.unit\.result/);
+  assert.match(gate, /needs\.e2e\.result/);
+  const run = gate.match(/\n\s*run: \|\n([\s\S]*)$/)?.[1] ?? "";
+  assert.match(run, /exit 1/, "it fails when a suite did not pass");
+  // The step's own logic, run in a shell for each pair of results: only success and success pass.
+  const script = run.replace(/^ {10}/gm, "");
+  for (const [unit, e2e, ok] of [
+    ["success", "success", true],
+    ["failure", "success", false],
+    ["success", "cancelled", false],
+    ["skipped", "success", false],
+    ["success", "failure", false],
+  ] as const) {
+    const env = { ...process.env, UNIT: unit, E2E: e2e };
+    const result = spawnSync("bash", ["-e", "-c", script], { env, encoding: "utf8" });
+    assert.equal(result.status === 0, ok, `unit ${unit}, e2e ${e2e}`);
+  }
 });
