@@ -12,8 +12,9 @@ import { foldName, voterKey, type ChatMessage } from "./chat.ts";
 import { groupKey, summarize, type Request } from "./audience.ts";
 import { BlockTally, blockScreen, blockVote, musicVotes, passReply, passScreen, resolvedValues, voteMessage, type VoteMessage } from "./block.ts";
 import { fromName } from "./names.ts";
-import { CLEAR_CONFIDENCE, decide, describe, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
+import { CLEAR_CONFIDENCE, decide, describe, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
+import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
 import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
@@ -45,6 +46,7 @@ const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
 export const BRAIN_TIMEOUT_MS = 20_000;
 const READINGS_MAX = 100;
+const OFFERED_KEPT = 24; // the option sets offered before, for the rotation (controller/vote-options.ts)
 
 export type Reading = { author: string; text: string; reading: string[]; confidence: number; brain?: string[] };
 
@@ -218,6 +220,9 @@ export class RoundRunner extends EventEmitter {
   // The live count: the block's music votes and the pass's scene votes (controller/block.ts).
   readonly tally = new BlockTally();
   #next: { music: Music; style?: string } | null = null; // what the closed vote chose for the next block
+  // The closed vote (#486): the block's three numbered options, or null for the open vote; and the sets offered.
+  #options: VoteOption[] | null = null;
+  #offered: string[][] = [];
 
   constructor(deps: RoundDeps) {
     super();
@@ -272,14 +277,45 @@ export class RoundRunner extends EventEmitter {
     this.#liveVote(message);
   }
 
+  // The closed vote (#486): the options of the vote that opens now (null: the open vote). The controller chooses
+  // them (controller/vote-options.ts) from the sets offered before (`offered`).
+  openVote(options: VoteOption[] | null): void {
+    this.#options = options && options.length ? options.map((o) => ({ ...o })) : null;
+    if (this.#options) this.#offered = [...this.#offered, this.#options.map((o) => o.value)].slice(-OFFERED_KEPT);
+    this.emit("vote");
+  }
+
+  get options(): VoteOption[] | null {
+    return this.#options;
+  }
+
+  get offered(): string[][] {
+    return this.#offered;
+  }
+
+  // In the closed vote a genre counts only for an option, and an option's number alone votes for it; the vibe and the
+  // speed count as ever.
+  #restrict(values: Ask["values"], text?: string): Ask["values"] {
+    const options = this.#options;
+    if (!options) return values;
+    const n = text === undefined ? null : optionNumber(text);
+    if (n) return { "music.genre": options.find((o) => o.n === n)!.value };
+    const genre = values["music.genre"];
+    if (genre === undefined || inOptions(genre, options)) return values;
+    const { "music.genre": _, ...rest } = values;
+    return rest;
+  }
+
   // The live count (controller/block.ts): a valid message that asks for something votes at once, one vote per
   // author per parameter. Emitted as "vote" when the count changes, for the scene's bars.
   #liveVote(message: ChatMessage): void {
-    if (isGreeting(message.text) && !asksSomething(message.text)) return;
+    const number = this.#options && optionNumber(message.text);
+    if (!number && isGreeting(message.text) && !asksSomething(message.text)) return;
     const policy = this.#policy();
     const { accepted } = filterMessages([message], new Set([...(this.#deps.blocked || []), ...policy.blockedAuthors]), policy.blockedWords, new Set(policy.blockedChannels));
     if (!accepted.length) return;
-    if (this.tally.add(readAsk(accepted[0]).ask)) this.emit("vote");
+    const { ask } = readAsk(accepted[0]);
+    if (this.tally.add({ ...ask, values: this.#restrict(ask.values, accepted[0].text) })) this.emit("vote");
   }
 
   // The count per parameter next to what is on air, for the scene (counts and labels only).
@@ -592,7 +628,8 @@ export class RoundRunner extends EventEmitter {
     const asks = accepted.map((m) => readAsk(m).ask);
     const summary = summarize(accepted, this.#deps.hints !== false);
     const items = summary.messages.map((m, id) => ({ id, ...m }));
-    const toBrain = unclear(items);
+    // An option's number alone is read in code (#486): it never goes to the brain.
+    const toBrain = unclear(items).filter((m) => !(this.#options && optionNumber(m.text)));
     const asksQuestion = items.some((m) => m.reading?.includes("question"));
     const start: State = { round: pass, scene: this.scene, music: this.music, screen: this.#last?.screen ?? "", now, holdMinutes: this.#deps.holdMinutes, weather: weatherNow };
     // The pass's count: the waves' and Estelita's votes since the last pass, and who asked for another hour (it is
@@ -743,7 +780,7 @@ export class RoundRunner extends EventEmitter {
       const item = items.find((i) => i.id === r.id);
       if (!item || seen.has(r.id)) continue;
       seen.add(r.id);
-      const values = resolvedValues(r);
+      const values = this.#restrict(resolvedValues(r));
       if (!Object.keys(values).length) continue;
       for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text))) changed = this.tally.add({ author: m.author, channel: m.channel, text: m.text, values }, mark) || changed;
     }

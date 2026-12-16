@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { chooseOptions, type VoteOption } from "../controller/vote-options.ts";
+import { chooseOptions, optionNumber, readOption, type VoteOption } from "../controller/vote-options.ts";
 import { eligibleGenres, Library } from "../controller/library.ts";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 
@@ -81,4 +81,26 @@ test("C1: a genre is eligible when one of its buckets (the genre alone or a styl
   fs.rmSync(path.join(dir, "rock-tranqui/rock-tranqui-01.mp3"));
   assert.deepEqual(eligibleGenres(library, "chill", 6), ["cumbia"]);
   assert.deepEqual(eligibleGenres(undefined, "chill", 6), []);
+});
+
+const CUMBIA_ROCK_POP: VoteOption[] = [
+  { n: 1, value: "cumbia", label: "Cumbia" },
+  { n: 2, value: "rock", label: "Rock" },
+  { n: 3, value: "pop", label: "Pop" },
+];
+
+test("C2: each message read against \"1 Cumbia · 2 Rock · 3 Pop\"", () => {
+  assert.equal(readOption("2", CUMBIA_ROCK_POP), "rock");
+  assert.equal(readOption("#3", CUMBIA_ROCK_POP), "pop");
+  assert.equal(readOption(" # 1 ", CUMBIA_ROCK_POP), "cumbia");
+  assert.equal(readOption("rock", CUMBIA_ROCK_POP), "rock");
+  assert.equal(readOption("pongan rock!!", CUMBIA_ROCK_POP), "rock");
+  // A style counts for its genre's option, as its own value under music.genre.
+  assert.equal(readOption("cumbia villera", CUMBIA_ROCK_POP), "cumbia/villera");
+  // A genre outside the options counts for nothing.
+  assert.equal(readOption("reggae", CUMBIA_ROCK_POP), null);
+  // Not a bare number: nothing, or what the classifier reads, which must be an option.
+  for (const text of ["4", "#4", "0", "12", "1; reggae", "١", "hola", ""]) assert.equal(readOption(text, CUMBIA_ROCK_POP), null, text);
+  assert.equal(optionNumber("1; reggae"), null);
+  assert.equal(optionNumber("# 2"), 2);
 });

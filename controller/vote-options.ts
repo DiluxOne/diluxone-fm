@@ -3,7 +3,8 @@
 // number or the name. Pure functions: the runner (controller/round.ts) keeps the options and what was offered, and
 // the controller wires the library and the settings in. With fewer than 3 eligible genres the vote is the open one.
 import genres from "../scene/genres.js";
-import { splitGenre } from "./decide.ts";
+import { genreValue, splitGenre } from "./decide.ts";
+import { understand } from "./understand.ts";
 
 export const OPTIONS_COUNT = 3;
 export type OptionNumber = 1 | 2 | 3;
@@ -32,4 +33,29 @@ export function chooseOptions(eligible: readonly string[], onAir: string, histor
   const lastOffered = (g: string) => history.findLastIndex((set) => set.includes(g));
   const picked = [...pool].sort((a, b) => lastOffered(a) - lastOffered(b) || order(a) - order(b)).slice(0, OPTIONS_COUNT);
   return picked.sort((a, b) => order(a) - order(b)).map((value, i) => ({ n: (i + 1) as OptionNumber, value, label: optionLabel(value) }));
+}
+
+// A message that is an option's number alone ("2", "#3", " # 1 "), or null.
+const NUMBER = /^\s*#?\s*([1-3])\s*$/;
+export function optionNumber(text: string): OptionNumber | null {
+  const m = NUMBER.exec(text);
+  return m ? (Number(m[1]) as OptionNumber) : null;
+}
+
+// Whether a genre vote ("rock", "cumbia/villera") is for one of the options: a style votes for its genre's.
+export function inOptions(value: string, options: readonly VoteOption[]): boolean {
+  const { genre } = splitGenre(value);
+  return options.some((o) => o.value === genre);
+}
+
+// The genre vote a message gives against the options (the value music.genre counts: "rock", "cumbia/villera"), or
+// null: the number of an option alone, or a genre (or one of its styles) the classifier reads that is an option.
+// Anything else, a genre outside the options included, gives no genre vote.
+export function readOption(text: string, options: readonly VoteOption[]): string | null {
+  const n = optionNumber(text);
+  if (n) return options.find((o) => o.n === n)?.value ?? null;
+  const music = understand(text).music;
+  if (!music?.genre) return null;
+  const value = genreValue(music.genre, music.style);
+  return inOptions(value, options) ? value : null;
 }
