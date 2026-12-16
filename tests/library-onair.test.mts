@@ -93,7 +93,7 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-const PORTS = await freePorts(3);
+const PORTS = await freePorts(4);
 
 function fakeClock(start: number) {
   let now = start;
@@ -177,7 +177,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   await clock.advance(25 * MIN); // the vote closes
   const composedAtClose = calls.length;
   await clock.advance(5 * MIN); // the boundary: block 2 is jazz
-  return { controller, storage, scene, clock, calls, composedAtClose };
+  return { controller, storage, scene, clock, calls, composedAtClose, chat };
 }
 
 test("C3: a block whose bucket has minApproved approved tracks plays them, crossfading, with no repeat and no composer call", async (t) => {
@@ -233,6 +233,18 @@ test("C3: a bucket below minApproved plays composed music as today", async (t) =
   assert.equal(scene.messages.filter((m) => m.type === "library_track").length, 0);
   assert.ok(calls.some((c) => c.genre === "jazz"), "the composer wrote the jazz block");
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
+});
+
+test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {
+  const { scene, clock, calls, chat } = await voteJazz(t, 6, PORTS[3]);
+  assert.ok(scene.messages.some((m) => m.type === "library_track"));
+  for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
+  await clock.advance(30 * MIN); // the vote closes and the boundary: block 3 is cumbia, which has no library
+  const boundary = scene.messages.length;
+  assert.ok(calls.some((c) => c.genre === "cumbia"), "the composer wrote the cumbia block");
+  assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "cumbia");
+  await clock.advance(10 * MIN);
+  assert.equal(scene.messages.slice(boundary).filter((m) => m.type === "library_track").length, 0, "no library track after the boundary");
 });
 
 test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the library", async (t) => {

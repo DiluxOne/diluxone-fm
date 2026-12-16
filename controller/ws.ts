@@ -81,7 +81,7 @@ export function startSceneSocket(
   });
   return new Promise((resolve, reject) => {
     web.once("error", reject);
-    web.listen(port, "127.0.0.1");
+    web.listen({ port, host: "127.0.0.1" });
     web.once("listening", () =>
       resolve({
         broadcast(message) {

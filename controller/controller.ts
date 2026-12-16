@@ -622,6 +622,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     preparing++;
     // The next block's bucket has enough approved tracks: the library plays it, nothing is composed (#485).
     const fromLibrary = started && !manualMusic && runner.status === "normal" && libraryFor(started.music) ? { music: started.music, origin: voted || {} } : null;
+    // Music that leaves the library stops its timer now, so no library track or composition follows the old bucket.
+    if (started && !fromLibrary) stopLibrary();
     if (fromLibrary) {
       style = started!.style ? { id: started!.style, genre: started!.music.genre, vibe: started!.music.vibe } : null;
       voted = null;
