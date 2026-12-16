@@ -176,3 +176,14 @@ test("C5: Sala de escucha's history shows a library row with its title and id, a
   // Its player is the library's audio, never a sheet.
   assert.equal((await fetch(`${base}/api/tracks/${rowId}/sheet`)).status, 404);
 });
+
+test("the scene asks for a library track at its socket's host: https for a wss:// socket, nothing for a bad one", () => {
+  const { mainSandbox } = require("./helpers/main-sandbox.js");
+  const lib = { type: "library_track", number: 2, id: "jazz-tranqui-01", title: "Jazz tranqui", gainDb: 0, crossfadeSeconds: 4 };
+  const home = mainSandbox({ search: "?ws=wss://home.tail1234.ts.net:8445" });
+  home.link.onMessage(lib);
+  assert.equal(home.named("music.playLibrary").at(-1)[0].url, "https://home.tail1234.ts.net:8445/library/jazz-tranqui-01");
+  const bad = mainSandbox({ search: "?ws=javascript:alert(1)" });
+  bad.link.onMessage(lib);
+  assert.equal(bad.named("music.playLibrary").length, 0);
+});

@@ -167,7 +167,8 @@
   const libraryIds = new Set();
   function libraryUrl(id) {
     if (!libraryIds.has(id)) return null;
-    const socket = /^(wss?):\/\/([^/?#\s]+)/i.exec(params.get("ws") || "ws://127.0.0.1:8081");
+    // Without ?ws= the socket is the default one on 127.0.0.1:8081 (the connect call below).
+    const socket = params.get("ws") ? /^(wss?):\/\/([^/?#\s]+)/i.exec(params.get("ws")) : [null, "ws", "127.0.0.1:8081"];
     if (!socket) return null;
     return `${socket[1].toLowerCase() === "wss" ? "https" : "http"}://${socket[2]}/library/${encodeURIComponent(id)}`;
   }
