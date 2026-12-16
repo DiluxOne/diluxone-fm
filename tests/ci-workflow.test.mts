@@ -104,3 +104,25 @@ test("coverage needs both suites, merges both raw coverages and applies the same
   assert.deepEqual(config.target, { lines: 90, branches: 87 });
   assert.equal(config.enforce, true);
 });
+
+test("every job has a timeout of at most 30 minutes (C2)", () => {
+  const all = jobs(ci);
+  assert.ok(all.size >= 3, "ci.yml has its jobs");
+  for (const [name, block] of all) {
+    const minutes = block.match(/\n    timeout-minutes:\s*(\d+)\s*\n/)?.[1];
+    assert.ok(minutes, `${name} has a timeout-minutes`);
+    assert.ok(Number(minutes) <= 30, `${name}'s timeout ${minutes} is at most 30`);
+  }
+});
+
+test("npm test and npm run e2e each run once, whole, with nothing skipped (C2)", () => {
+  assert.equal(ci.match(/\brun: npm test\s*\n/g)?.length, 1, "npm test runs once");
+  assert.equal(ci.match(/\brun: npm run e2e\s*\n/g)?.length, 1, "npm run e2e runs once");
+  assert.doesNotMatch(ci, /--grep|--shard|--test-name-pattern|--test-skip-pattern|continue-on-error|\bskip\b/);
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(
+    pkg.scripts.test,
+    'node --test --test-concurrency=4 "tests/**/*.test.{js,mts}" && node --test --test-concurrency=1 tests/music-render-cost.test.cjs tests/music-render-load.test.cjs',
+  );
+  assert.equal(pkg.scripts.e2e, "playwright test");
+});
