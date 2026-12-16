@@ -7,6 +7,7 @@
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import type http from "node:http";
 import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
@@ -306,6 +307,51 @@ export class Library {
     }
   }
 
+  // Curation (Administración > Sala de escucha): the track after the change and what it was, or null for an unknown id.
+  #set(id: unknown, apply: (t: LibraryTrack) => void): LibraryTrack | null {
+    if (typeof id !== "string" || !ID.test(id)) return null;
+    return this.update((m) => {
+      const t = m.tracks.find((x) => x.id === id);
+      if (!t) return null;
+      apply(t);
+      return structuredClone(t);
+    });
+  }
+  setStatus(id: unknown, status: LibraryStatus): { track: LibraryTrack; old: LibraryStatus } | null {
+    let old: LibraryStatus = status;
+    const track = this.#set(id, (t) => {
+      old = t.status;
+      t.status = status;
+    });
+    return track && { track, old };
+  }
+  approve(id: unknown) {
+    return this.setStatus(id, "approved");
+  }
+  discard(id: unknown) {
+    return this.setStatus(id, "discarded");
+  }
+  // 1 to 5, or null to clear it; anything else throws a RangeError and changes nothing.
+  rate(id: unknown, rating: unknown): { track: LibraryTrack; old: number | null } | null {
+    if (rating !== null && !(Number.isInteger(rating) && (rating as number) >= 1 && (rating as number) <= 5)) throw new RangeError("rating: 1 to 5, or null");
+    let old: number | null = null;
+    const track = this.#set(id, (t) => {
+      old = t.rating;
+      t.rating = rating as number | null;
+    });
+    return track && { track, old };
+  }
+
+  // Per bucket, how many tracks are approved, pending and discarded.
+  summary(): Record<string, BucketSummary> {
+    const out: Record<string, BucketSummary> = {};
+    for (const t of this.tracks()) {
+      const b = (out[bucketOf(t.genre, t.vibe)] ||= { approved: 0, pending: 0, discarded: 0 });
+      b[t.status]++;
+    }
+    return out;
+  }
+
   // The file a track's id names, only for an id in the manifest whose file stays inside the library folder.
   resolve(id: unknown): { track: LibraryTrack; file: string } | null {
     if (typeof id !== "string" || id.length > 80 || !ID.test(id)) return null;
@@ -315,6 +361,48 @@ export class Library {
     if (!file.startsWith(this.dir + path.sep)) return null;
     return { track, file };
   }
+}
+
+// ---- serving a track's file ------------------------------------------------------------------------------
+
+// Sends an MP3 the library resolved, whole or one byte range, streamed (never read whole into memory).
+export function sendAudio(req: http.IncomingMessage, res: http.ServerResponse, file: string, headers: Record<string, string> = {}): void {
+  let size: number;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    res.writeHead(404, headers).end();
+    return;
+  }
+  const base = { "content-type": "audio/mpeg", "accept-ranges": "bytes", "cache-control": "no-store", ...headers };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ""));
+  let start = 0;
+  let end = size - 1;
+  let status = 200;
+  if (req.headers.range) {
+    if (!range || (range[1] === "" && range[2] === "")) {
+      res.writeHead(416, { ...base, "content-range": `bytes */${size}` }).end();
+      return;
+    }
+    if (range[1] === "") start = Math.max(0, size - Number(range[2]));
+    else {
+      start = Number(range[1]);
+      if (range[2] !== "") end = Math.min(end, Number(range[2]));
+    }
+    if (start >= size || start > end) {
+      res.writeHead(416, { ...base, "content-range": `bytes */${size}` }).end();
+      return;
+    }
+    status = 206;
+  }
+  res.writeHead(status, { ...base, "content-length": String(end - start + 1), ...(status === 206 && { "content-range": `bytes ${start}-${end}/${size}` }) });
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(file, { start, end });
+  stream.on("error", () => res.destroy());
+  stream.pipe(res);
 }
 
 // ---- import ----------------------------------------------------------------------------------------------
@@ -419,4 +507,15 @@ export async function importFolder(folder: string, library: Library, options: Im
 // Where the library lives: FM_DATA_DIR/library, or data/dev/library in development.
 export function libraryDir(env: Record<string, string | undefined>, root = path.join(import.meta.dirname, "..")): string {
   return env.FM_DATA_DIR ? path.join(env.FM_DATA_DIR, "library") : path.join(root, "data", "dev", "library");
+}
+
+// The controller's library: a manifest that fails its schema is refused (logged with the reason), and the radio plays
+// composed music as before.
+export function openLibrary(dir: string, log: (line: string) => void = console.log): Library | undefined {
+  try {
+    return new Library({ dir, log });
+  } catch (err) {
+    log(JSON.stringify({ library: "refused", reason: (err as Error).message }));
+    return undefined;
+  }
 }
