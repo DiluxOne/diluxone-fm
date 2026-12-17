@@ -149,3 +149,61 @@ test("C5 #493: a discarded track goes back to pending too, and an unknown one is
   assert.equal((await p.post("/api/library/pending", { id: "nope-tranqui-01" })).status, 404);
   assert.equal(p.audits("library.pending").total, 1);
 });
+
+test("C6 #493: the batch route refuses, with no change and nothing audited, without the guard's identity, without CSRF, and with bad ids or action", async (t) => {
+  const p = await production(t, [libraryTrack("cumbia-tranqui-01", { status: "pending" }), libraryTrack("cumbia-tranqui-02", { status: "pending" })]);
+  const before = p.manifestText();
+  const good = { action: "approve", ids: ["cumbia-tranqui-01"] };
+  const unchanged = (label: string) => {
+    assert.equal(p.manifestText(), before, `${label}: the manifest is byte-identical`);
+    for (const action of ["library.approve", "library.discard", "library.pending", "POST /api/library/batch"]) assert.equal(p.audits(action).total, 0, `${label}: nothing audited as ${action}`);
+  };
+
+  // No Access JWT: the guard answers before the route.
+  const { "cf-access-jwt-assertion": _, ...unsigned } = p.signed;
+  const noJwt = await p.post("/api/library/batch", good, unsigned);
+  assert.ok([401, 403].includes(noJwt.status), `no JWT: ${noJwt.status}`);
+  unchanged("no JWT");
+  // CSRF: another origin, or a body that is not JSON.
+  const crossOrigin = await p.post("/api/library/batch", good, { ...p.signed, origin: "https://evil.example" });
+  assert.equal(crossOrigin.status, 403, `cross-origin: ${crossOrigin.status}`);
+  unchanged("cross-origin");
+  const notJson = await p.post("/api/library/batch", JSON.stringify(good), { ...p.signed, "content-type": "text/plain" });
+  assert.ok(notJson.status >= 400 && notJson.status < 500 && notJson.status !== 404, `not JSON: ${notJson.status}`);
+  unchanged("not JSON");
+
+  const bad: [string, unknown, RegExp][] = [
+    ["an unknown id", { action: "approve", ids: ["cumbia-tranqui-01", "nope-tranqui-01"] }, /no track nope-tranqui-01/],
+    ["a duplicate id", { action: "approve", ids: ["cumbia-tranqui-01", "cumbia-tranqui-01"] }, /twice/],
+    ["more ids than tracks", { action: "approve", ids: ["cumbia-tranqui-01", "cumbia-tranqui-02", "cumbia-tranqui-03"] }, /more than the library holds/],
+    ["an empty list", { action: "approve", ids: [] }, /non-empty/],
+    ["no list", { action: "approve" }, /non-empty/],
+    ["a malformed id", { action: "approve", ids: ["../library"] }, /non-empty list of track ids/],
+    ["an id that is not a string", { action: "approve", ids: [7] }, /non-empty list of track ids/],
+    ["an unknown action", { action: "delete", ids: ["cumbia-tranqui-01"] }, /approve, discard or pending/],
+    ["no action", { ids: ["cumbia-tranqui-01"] }, /approve, discard or pending/],
+    ["an inherited key as action", { action: "toString", ids: ["cumbia-tranqui-01"] }, /approve, discard or pending/],
+  ];
+  for (const [label, body, reason] of bad) {
+    const r = await p.post("/api/library/batch", body);
+    assert.equal(r.status, 400, `${label}: ${r.status}`);
+    assert.match(r.body.error, reason, label);
+    unchanged(label);
+  }
+});
+
+test("C6 #493: setStatusMany is all or nothing: one unknown id among good ones writes nothing", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-batch-unit-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeLibrary(dir, libraryTracks(4));
+  const library = new Library({ dir });
+  const file = path.join(dir, "library.json");
+  const before = fs.readFileSync(file, "utf8");
+  assert.throws(() => library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01", "nope-tranqui-09"], "approved"), RangeError);
+  assert.throws(() => library.setStatusMany(["cumbia-tranqui-01"], "gone" as never), RangeError);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.ok(!fs.existsSync(`${file}.lock`), "the lock is released");
+  assert.ok(library.tracks().every((x) => x.status === "pending"));
+  const changed = library.setStatusMany(["cumbia-tranqui-01", "rock-arriba-01"], "discarded");
+  assert.deepEqual(changed.map((c) => [c.track.id, c.old, c.track.status]), [["cumbia-tranqui-01", "pending", "discarded"], ["rock-arriba-01", "pending", "discarded"]]);
+});
