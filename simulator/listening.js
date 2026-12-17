@@ -48,6 +48,7 @@
   let library = null; // the library's listing (#485): its tracks, the summary per bucket and minApproved
   let audio = null; // the page-only <audio> of a library track while it plays ("lib:<id>")
   let libraryFilter = "pending"; // Temas nuevos' filter (#493): "pending", "approved", "discarded" or "all"
+  const selected = new Set(); // the ids ticked in Temas nuevos, only ever rows the filter shows
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -348,10 +349,26 @@
   const FILTERS = { pending: "Pendientes", approved: "Aprobados", discarded: "Descartados", all: "Todos" };
   const EMPTY_FILTER = { pending: "Ningún tema pendiente.", approved: "Ningún tema aprobado.", discarded: "Ningún tema descartado.", all: "" };
   const shown = (t) => libraryFilter === "all" || t.status === libraryFilter;
+  const BULK = {
+    approve: { ask: (k) => `¿Aprobar ${k}?`, done: "Aprobados" },
+    discard: { ask: (k) => `¿Descartar ${k}?`, done: "Descartados" },
+    pending: { ask: (k) => `¿Pasar ${k} a pendiente?`, done: "Pasados a pendiente" },
+  };
+  const temas = (count) => `${n(count)} ${count === 1 ? "tema" : "temas"}`;
 
   function libraryItem(t) {
     const item = el("li", "library-track");
     item.dataset.libraryTrack = t.id;
+    const pick = el("input");
+    pick.type = "checkbox";
+    pick.dataset.librarySelect = t.id;
+    pick.checked = selected.has(t.id);
+    pick.setAttribute("aria-label", `Seleccionar ${t.id}`);
+    pick.addEventListener("change", () => {
+      if (pick.checked) selected.add(t.id);
+      else selected.delete(t.id);
+      paintSelection();
+    });
     const play = ui.button("▶ Escuchar", () => playLibrary(t), { className: "btn sm" });
     play.dataset.libraryPlay = t.id;
     play.setAttribute("aria-label", `Escuchar ${t.title} (${t.id})`);
@@ -374,7 +391,7 @@
     }
     const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
     const head = el("div", "library-track-head");
-    head.append(el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
+    head.append(pick, el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
     item.append(head, el("span", "muted", facts), play, approve, discard, group);
     return item;
   }
@@ -410,6 +427,8 @@
       b.setAttribute("aria-checked", String(f === libraryFilter));
     }
     const visible = data.tracks.filter(shown);
+    const visibleIds = new Set(visible.map((t) => t.id));
+    for (const id of [...selected]) if (!visibleIds.has(id)) selected.delete(id);
     const box = $("library-tracks");
     box.replaceChildren();
     if (data.tracks.length && !visible.length) box.append(el("p", "muted", EMPTY_FILTER[libraryFilter]));
@@ -422,7 +441,44 @@
       for (const t of tracks) list.append(libraryItem(t));
       box.append(list);
     }
+    paintSelection();
     paintButtons();
+  }
+
+  // The selection's count, the bulk actions (off with nothing ticked) and "Seleccionar todo" (checked when every
+  // shown row is, mixed when some are).
+  function paintSelection() {
+    const boxes = [...document.querySelectorAll("#library-tracks [data-library-select]")];
+    for (const b of boxes) b.checked = selected.has(b.dataset.librarySelect);
+    const count = selected.size;
+    $("library-selected").textContent = `${n(count)} ${count === 1 ? "seleccionado" : "seleccionados"}`;
+    for (const b of document.querySelectorAll("[data-library-bulk]")) b.disabled = count === 0;
+    const all = $("library-select-all");
+    all.checked = boxes.length > 0 && count === boxes.length;
+    all.indeterminate = count > 0 && count < boxes.length;
+    all.disabled = boxes.length === 0;
+  }
+
+  function selectAll(on) {
+    for (const b of document.querySelectorAll("#library-tracks [data-library-select]")) {
+      if (on) selected.add(b.dataset.librarySelect);
+      else selected.delete(b.dataset.librarySelect);
+    }
+    paintSelection();
+  }
+
+  // One request for the whole selection, after a confirmation that says how many; the list, the counts and the
+  // summary repaint from the answer.
+  async function bulkAction(action) {
+    const ids = [...document.querySelectorAll("#library-tracks [data-library-select]")].map((b) => b.dataset.librarySelect).filter((id) => selected.has(id));
+    if (!ids.length || !window.confirm(BULK[action].ask(temas(ids.length)))) return;
+    const r = await api.libraryBatch(action, ids);
+    if (r.error) return;
+    if (typeof playing === "string" && ids.some((id) => playing === `lib:${id}`)) stop();
+    library = { tracks: r.tracks, summary: r.summary, minApproved: r.minApproved, error: r.error };
+    selected.clear();
+    ui.toast(`${BULK[action].done}: ${temas(r.changed)}`, "ok");
+    paintLibrary();
   }
 
   async function loadLibrary() {
@@ -564,9 +620,12 @@
     for (const b of document.querySelectorAll("[data-library-filter]")) {
       b.addEventListener("click", () => {
         libraryFilter = b.dataset.libraryFilter;
+        selected.clear();
         paintLibrary();
       });
     }
+    $("library-select-all").addEventListener("change", (e) => selectAll(e.target.checked));
+    for (const b of document.querySelectorAll("[data-library-bulk]")) b.addEventListener("click", () => bulkAction(b.dataset.libraryBulk));
     paintDemos();
   }
 

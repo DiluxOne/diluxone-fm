@@ -708,3 +708,74 @@ test("C2 #493: every row shows its status as a badge with its text, and the fact
     assert.doesNotMatch(facts, /Pendiente|Aprobado|Descartado/);
   }
 });
+
+const batchAnswer = (action) => (url, init, body) => {
+  const to = { approve: "approved", discard: "discarded", pending: "pending" }[body.action || action];
+  const tracks = LIB_TRACKS.map((t) => (body.ids.includes(t.id) ? { ...t, status: to } : t));
+  const changed = LIB_TRACKS.filter((t) => body.ids.includes(t.id) && t.status !== to).length;
+  return { changed, unchanged: body.ids.length - changed, ...listingOf(tracks) };
+};
+const bulk = (p, action) => p.document.querySelector(`[data-library-bulk="${action}"]`);
+
+test("C3 #493: Seleccionar todo, then Aprobar, asks how many it changes and approves every shown row in one request, repainting from the answer", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": batchAnswer("approve") });
+  const asked = [];
+  p.window.confirm = (text) => (asked.push(text), true);
+  // No selection: the bulk actions wait.
+  for (const a of ["approve", "discard", "pending"]) assert.equal(bulk(p, a).disabled, true, a);
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal(p.$("library-selected").getAttribute("aria-live"), "polite");
+
+  p.click(p.$("library-select-all"));
+  assert.equal(p.$("library-select-all").checked, true);
+  assert.equal(p.$("library-selected").textContent, "3 seleccionados");
+  for (const box of p.document.querySelectorAll("#library-tracks [data-library-select]")) assert.equal(box.checked, true);
+  for (const a of ["approve", "discard", "pending"]) assert.equal(bulk(p, a).disabled, false, a);
+
+  p.click(bulk(p, "approve"));
+  await settle();
+  assert.deepEqual(asked, ["¿Aprobar 3 temas?"]);
+  const sent = p.sent("POST", "/api/library/batch");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body, { action: "approve", ids: ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"] });
+  // Repainted from the answer, with no second read of the listing: nothing pending is left, the counts and the summary moved.
+  assert.equal(p.sent("GET", "/api/library").length, 1);
+  assert.deepEqual(libIds(p), []);
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (0)");
+  assert.equal(filterButton(p, "approved").textContent.trim(), "Aprobados (5)");
+  const cumbia = [...p.document.querySelectorAll("#library-summary tbody tr")].find((r) => r.textContent.includes("Cumbia tranqui"));
+  assert.match(cumbia.textContent, /Aprobados\s*3|3/);
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal(p.$("library-select-all").checked, false);
+});
+
+test("C3 #493: a cancelled confirmation sends nothing, and a refused batch keeps the list and the selection", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": { status: 400, body: { error: "ids: no track x" } } });
+  p.window.confirm = () => false;
+  p.click(p.$("library-select-all"));
+  p.click(bulk(p, "discard"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/library/batch").length, 0);
+  p.window.confirm = () => true;
+  p.click(bulk(p, "discard"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/library/batch").length, 1);
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"]);
+  assert.equal(p.$("library-selected").textContent, "3 seleccionados");
+});
+
+test("C3 #493: one row selected says it in the singular, and changing the filter clears the selection", async () => {
+  const p = await openLibrary();
+  const asked = [];
+  p.window.confirm = (text) => (asked.push(text), false);
+  const box = p.document.querySelector('[data-library-track="rock-arriba-01"] [data-library-select]');
+  assert.equal(box.getAttribute("aria-label"), "Seleccionar rock-arriba-01");
+  p.click(box);
+  assert.equal(p.$("library-selected").textContent, "1 seleccionado");
+  assert.equal(p.$("library-select-all").indeterminate, true);
+  p.click(bulk(p, "pending"));
+  assert.deepEqual(asked, ["¿Pasar 1 tema a pendiente?"]);
+  p.click(filterButton(p, "all"));
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal([...p.document.querySelectorAll("[data-library-select]:checked")].length, 0);
+});

@@ -427,6 +427,13 @@
           <button type="button" role="radio" aria-checked="false" data-library-filter="discarded">Descartados (0)</button>
           <button type="button" role="radio" aria-checked="false" data-library-filter="all">Todos (0)</button>
         </div>
+        <div class="library-bulk" role="group" aria-label="Acciones sobre los temas seleccionados">
+          <label class="library-select-all"><input type="checkbox" id="library-select-all"> Seleccionar todo</label>
+          <span id="library-selected" aria-live="polite">0 seleccionados</span>
+          <button type="button" class="btn sm" data-library-bulk="approve" disabled>Aprobar</button>
+          <button type="button" class="btn sm" data-library-bulk="discard" disabled>Descartar</button>
+          <button type="button" class="btn sm" data-library-bulk="pending" disabled>Volver a pendiente</button>
+        </div>
         <div id="library-tracks"></div>
         <h2>Demos de los géneros latinos</h2>
         <p class="muted">Treinta segundos de cada estilo con sus instrumentos de verdad, generados acá mismo: escuchá cómo suenan antes de que salgan al aire y ponele de 1 a 5 a cada demo (el puntaje de una demo no cambia lo que aprende el compositor).</p>

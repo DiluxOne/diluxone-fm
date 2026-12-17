@@ -1,0 +1,116 @@
+// Bulk curation of the library (#493): one POST /api/library/batch approves, discards or sends back to pending a
+// list of tracks, behind the admin guard (Access JWT, CSRF, JSON only, rate limits), all or nothing, each changed
+// track audited as its own library.approve|discard|pending entry with who made it. POST /api/library/pending sends
+// one track back. e2e/library.spec.ts drives the page's bulk bar in a real browser.
+import test from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { createAccessVerifier } from "../controller/access.ts";
+import { createAdminGuard } from "../controller/admin-guard.ts";
+import { SimulatedChat } from "../controller/chat.ts";
+import { startControlServer } from "../controller/control-server.ts";
+import { startController } from "../controller/controller.ts";
+import { Library } from "../controller/library.ts";
+import { Storage } from "../controller/storage.ts";
+import { UsageLog } from "../controller/usage.ts";
+import { libraryTrack, libraryTracks, writeLibrary } from "./helpers/library-fixtures.mjs";
+
+const TEAM = "diluxone.cloudflareaccess.com";
+const AUD = "a1b2c3d4e5f6";
+const NOW = Date.parse("2026-12-17T21:00:00-03:00");
+const ORIGIN = "https://fm.example.com";
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const KID = "library-batch-key";
+const jwk = { ...(publicKey.export({ format: "jwk" }) as object), kid: KID, alg: "RS256", use: "sig" };
+const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url");
+function sign() {
+  const h = b64({ alg: "RS256", kid: KID, typ: "JWT" });
+  const p = b64({ aud: [AUD], iss: `https://${TEAM}`, email: "dilo@example.com", sub: "u1", iat: NOW / 1000 - 10, nbf: NOW / 1000 - 10, exp: NOW / 1000 + 3600 });
+  return `${h}.${p}.${crypto.sign("RSA-SHA256", Buffer.from(`${h}.${p}`), privateKey).toString("base64url")}`;
+}
+
+type Track = ReturnType<typeof libraryTrack>;
+
+async function production(t: { after: (fn: () => void) => void }, tracks: Track[]) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-batch-"));
+  writeLibrary(dir, tracks);
+  const library = new Library({ dir });
+  const storage = Storage.open(":memory:");
+  const chat = new SimulatedChat();
+  const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production", storage });
+  const fetch = async () => new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+  const verifier = createAccessVerifier({ teamDomain: TEAM, aud: AUD, fetch, now: () => NOW });
+  const guard = createAdminGuard({ mode: "production", verifier, storage, publicOrigin: ORIGIN, rateLimit: { perMinute: 600, changesPerMinute: 60 }, now: () => NOW });
+  const control = startControlServer({ mode: "production", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, guard, library });
+  await new Promise((r) => control.server.once("listening", r));
+  t.after(() => {
+    control.close();
+    controller.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const port = (control.server.address() as { port: number }).port;
+  const signed: Record<string, string> = { "cf-access-jwt-assertion": sign(), "cf-connecting-ip": "203.0.113.5", "cf-ray": "abc", "content-type": "application/json", origin: ORIGIN };
+  const request = (method: string, url: string, body?: unknown, headers: Record<string, string> = signed) =>
+    new Promise<{ status: number; body: Buffer }>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port, path: url, method, headers }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (d) => chunks.push(d));
+        res.on("end", () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks) }));
+      });
+      req.end(body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body));
+    });
+  const post = async (url: string, body: unknown, headers?: Record<string, string>) => {
+    const r = await request("POST", url, body, headers);
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(r.body.toString() || "{}");
+    } catch {}
+    return { status: r.status, body: parsed };
+  };
+  const audits = (action: string) => storage.auditPage({ action, pageSize: 200 } as any, NOW);
+  const manifestText = () => fs.readFileSync(path.join(dir, "library.json"), "utf8");
+  const onDisk = () => JSON.parse(manifestText()).tracks as { id: string; status: string }[];
+  return { dir, library, storage, request, post, audits, manifestText, onDisk, signed };
+}
+
+test("C3 #493: one batch request approves 90 pending tracks, answers the new listing and summary, and audits 90 entries with who", async (t) => {
+  const tracks = libraryTracks(90);
+  const p = await production(t, tracks);
+  const ids = tracks.map((x) => x.id);
+  const r = await p.post("/api/library/batch", { action: "approve", ids });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.changed, 90);
+  assert.equal(r.body.unchanged, 0);
+  assert.equal(r.body.tracks.length, 90);
+  assert.ok(r.body.tracks.every((x: { status: string }) => x.status === "approved"));
+  assert.deepEqual(r.body.summary, {
+    "cumbia-tranqui": { approved: 30, pending: 0, discarded: 0 },
+    "rock-arriba": { approved: 30, pending: 0, discarded: 0 },
+    "reggae-de-noche": { approved: 30, pending: 0, discarded: 0 },
+  });
+  // The answer is the same listing GET /api/library gives: no prompt, no file path.
+  assert.doesNotMatch(JSON.stringify(r.body), /instrumental test track|\.mp3/);
+  assert.ok(p.onDisk().every((x) => x.status === "approved"));
+
+  const page = p.audits("library.approve");
+  assert.equal(page.total, 90);
+  assert.ok(page.items.every((a: { actor: string }) => a.actor === "dilo@example.com"));
+  const one = page.items.find((a: { target: string }) => a.target === "library rock-arriba-07");
+  assert.deepEqual(one?.details, { id: "rock-arriba-07", old: "pending", status: "approved", batch: true });
+  // The request itself adds no entry of its own.
+  assert.equal(p.audits("POST /api/library/batch").total, 0);
+});
+
+test("C3 #493: a batch audits only the tracks whose status really changed", async (t) => {
+  const p = await production(t, [libraryTrack("cumbia-tranqui-01", { status: "pending" }), libraryTrack("cumbia-tranqui-02", { status: "approved" })]);
+  const r = await p.post("/api/library/batch", { action: "approve", ids: ["cumbia-tranqui-01", "cumbia-tranqui-02"] });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.changed, 1);
+  assert.equal(r.body.unchanged, 1);
+  assert.equal(p.audits("library.approve").total, 1);
+});

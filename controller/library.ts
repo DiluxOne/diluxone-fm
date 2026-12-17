@@ -36,6 +36,7 @@ export type LibraryManifest = { version: 1; tracks: LibraryTrack[] };
 export type BucketSummary = { approved: number; pending: number; discarded: number };
 
 export const VIBES: readonly LibraryVibe[] = ["tranqui", "arriba", "de noche"];
+export const STATUSES: readonly LibraryStatus[] = ["pending", "approved", "discarded"];
 // The on-air loudness every track is brought to, matched to the composed music.
 export const TARGET_LUFS = -16;
 const GAIN_MAX_DB = 20;
@@ -324,6 +325,29 @@ export class Library {
       t.status = status;
     });
     return track && { track, old };
+  }
+  // Many tracks at once (#493), all or nothing: every id is checked (a track id, no repeat, no more ids than the
+  // library holds, each one in the manifest) under the lock before anything changes; one bad id throws a RangeError
+  // and nothing is written. What it gives: each track whose status really changed, with what it was.
+  setStatusMany(ids: unknown, status: LibraryStatus): { track: LibraryTrack; old: LibraryStatus }[] {
+    if (!(STATUSES as readonly string[]).includes(status)) throw new RangeError("status: pending, approved or discarded");
+    if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || id.length > 80 || !ID.test(id))) throw new RangeError("ids: a non-empty list of track ids");
+    if (new Set(ids).size !== ids.length) throw new RangeError("ids: an id appears twice");
+    return this.update((m) => {
+      if (ids.length > m.tracks.length) throw new RangeError("ids: more than the library holds");
+      const byId = new Map(m.tracks.map((t) => [t.id, t]));
+      const unknown = ids.find((id) => !byId.has(id));
+      if (unknown !== undefined) throw new RangeError(`ids: no track ${unknown}`);
+      const changed: { track: LibraryTrack; old: LibraryStatus }[] = [];
+      for (const id of ids as string[]) {
+        const t = byId.get(id) as LibraryTrack;
+        if (t.status === status) continue;
+        const old = t.status;
+        t.status = status;
+        changed.push({ track: structuredClone(t), old });
+      }
+      return changed;
+    });
   }
   approve(id: unknown) {
     return this.setStatus(id, "approved");

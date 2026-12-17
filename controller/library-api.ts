@@ -2,9 +2,12 @@
 // escucha lists the tracks by bucket ("Temas nuevos"), plays one in the page (pending ones too: the page only,
 // never the scene or the stream), and approves, discards or rates it, each audited with who made it
 // (library.approve, library.discard, library.rate). A track is reached only by its manifest id, never a path.
+// #493: POST /api/library/batch changes the status of many tracks in one request, all or nothing, each changed track
+// audited as its own entry (library.approve|discard|pending, with batch: true); POST /api/library/pending sends one
+// approved or discarded track back to pending.
 import type http from "node:http";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
-import { bucketOf, libraryTitle, sendAudio, type Library } from "./library.ts";
+import { bucketOf, libraryTitle, sendAudio, type Library, type LibraryStatus } from "./library.ts";
 import type { Settings } from "./settings.ts";
 
 export const LIBRARY_ACTIONS: Record<string, string> = {
@@ -12,6 +15,10 @@ export const LIBRARY_ACTIONS: Record<string, string> = {
   "POST /api/library/discard": "library.discard",
   "POST /api/library/rate": "library.rate",
 };
+// The batch route audits each track it changes itself (control-server.ts keeps it out of the generic audit).
+export const LIBRARY_BATCH = "POST /api/library/batch";
+const BATCH_STATUS: Record<string, LibraryStatus> = { approve: "approved", discard: "discarded", pending: "pending" };
+const STATUS_ACTION: Record<LibraryStatus, string> = { approved: "library.approve", discarded: "library.discard", pending: "library.pending" };
 const AUDIO = /^\/api\/library\/([^/]+)\/audio$/;
 
 export type LibraryRouteContext = {
@@ -57,6 +64,23 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
     const found = c.library?.resolve(id);
     if (!found) res.writeHead(404, { "cache-control": "no-store" }).end();
     else sendAudio(req, res, found.file);
+    return true;
+  }
+  if (route === LIBRARY_BATCH) {
+    const { action, ids } = await c.readBody();
+    if (!c.library) return json(404, { error: "no library" }), true;
+    const status = typeof action === "string" && Object.hasOwn(BATCH_STATUS, action) ? BATCH_STATUS[action] : null;
+    if (!status) return json(400, { error: "action: approve, discard or pending" }), true;
+    let changed: ReturnType<Library["setStatusMany"]>;
+    try {
+      changed = c.library.setStatusMany(ids, status);
+    } catch (err) {
+      return json(400, { error: (err as Error).message }), true;
+    }
+    for (const { track, old } of changed) {
+      c.guard?.audit(c.who, STATUS_ACTION[status], { target: `library ${track.id}`, details: { id: track.id, old, status: track.status, batch: true } });
+    }
+    json(200, { changed: changed.length, unchanged: ids.length - changed.length, ...listing(c.library, c.settings()) });
     return true;
   }
   const action = LIBRARY_ACTIONS[route];
