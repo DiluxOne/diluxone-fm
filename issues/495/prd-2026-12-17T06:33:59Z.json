@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 495,
+  "prd_sha256": "8d25b6df650e002ec38cc426459757b1a563043491c25438b9fa6aa79b4f07cd",
+  "prd": "### Problem\n\nDependabot's npm group (#474) cannot merge: node-web-audio-api 2.3.0 loads `libpipewire-0.3.so.0` on Linux, which the CI runner does not have, so `tests/audio-quality.test.mts` (\"the probe renders what plays at a quality\u2026\") fails with \"libpipewire-0.3.so.0: cannot open shared object file\". The other four updates in that group wait on it, among them ws 8.23.2 with two upstream DoS fixes for the scene's WebSocket. node-web-audio-api is a devDependency used only by the tests that render the music offline.\n\n### Scope\n\n- Make node-web-audio-api 2.3.x run where the tests run: install the PipeWire client library (`libpipewire-0.3-0`) in the CI jobs that run the unit tests, and in the development setup that `npm test` needs, documented where the repo documents its test prerequisites.\n- Bring the bump in: #474's five updates (or Dependabot's next group) pass and merge.\n- Production does not change: the kiosk renders audio in Chromium, and node-web-audio-api is not installed in production.\n\n### Out of scope\n\n- Replacing node-web-audio-api or changing what the render tests measure.\n- The organisation's Dependabot configuration.\n\n### Acceptance criteria\n\n- C1: Given node-web-audio-api 2.3.x, when CI's unit job runs, then `tests/audio-quality.test.mts` and the render-cost and render-load tests pass.\n- C2: Given a fresh Ubuntu development machine following the documented prerequisites, when `npm test` runs, then nothing fails for a missing shared library.\n- C3: Given production (`infra/provision.sh` without `--home` and with `--home`), when it runs, then it installs no PipeWire package.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-17T06:33:59Z",
+  "policy": "DiluxOne/.github@f00accf51b5c"
+}
