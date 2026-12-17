@@ -16,6 +16,18 @@
     "control:listening-stop": [
       "Sala de escucha opens, lists what played and plays a track in the page"
     ],
+    "control:listening.js:libraryItem:[data-library-action=approve]": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+    ],
+    "control:listening.js:libraryItem:[data-library-action=discard]": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+    ],
+    "control:listening.js:libraryItem:[data-library-play]": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+    ],
+    "control:listening.js:libraryItem:[data-library-rating]": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+    ],
     "control:listening.js:listenCell:[data-play]": [
       "Sala de escucha opens, lists what played and plays a track in the page"
     ],
@@ -85,6 +97,9 @@
       "C1: ${name}: Tab and Shift+Tab ten times each never leave the open drawer; Escape goes back to the row",
       "C3: ${name}: every row is announced as a button that opens its detail"
     ],
+    "control:vote-mode": [
+      "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
+    ],
     "overlay:#canvas": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
@@ -120,7 +135,8 @@
     ],
     "overlay:#vote": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
-      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)"
+      "with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)",
+      "the vote panel and the strip show the numbered options with their live counts and no author (C3)"
     ],
     "overlay:#weather-line": [
       "the overlay's text meets the size floors at 1280×720 (C1)",

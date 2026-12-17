@@ -654,3 +654,122 @@ test("C3 (#443): with greetings off screen the early intake shows nothing, and a
   assert.deepEqual(report.greetings.map((m) => m.author), ["@lean"]);
   assert.ok(report.dropped.some((d) => d.message.author === "@malo"));
 });
+
+// ---- the closed vote (#486) ----------------------------------------------------------------------------------
+
+const CUMBIA_ROCK_POP = [
+  { n: 1 as const, value: "cumbia", label: "Cumbia" },
+  { n: 2 as const, value: "rock", label: "Rock" },
+  { n: 3 as const, value: "pop", label: "Pop" },
+];
+const from = (channel: string, text: string): ChatMessage => ({ ...msg(`@${channel}`, text), channel });
+const genreCounts = (runner: RoundRunner) => (runner.tally.counts("music")["music.genre"] || []).map((c) => [c.value, c.votes]);
+
+test("C2: against \"1 Cumbia · 2 Rock · 3 Pop\" the live count gives Rock 1, Pop 1, Cumbia 1 and nothing for reggae, one vote per channel", () => {
+  const { runner } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCa", "2"));
+  runner.receive(from("UCb", "#3"));
+  runner.receive(from("UCc", "1"));
+  runner.receive(from("UCc", "cumbia villera")); // the same channel: the latest wins
+  runner.receive(from("UCd", "reggae"));
+  runner.receive(from("UCa", "rock")); // still rock: one vote
+  assert.deepEqual(genreCounts(runner), [["rock", 1], ["pop", 1], ["cumbia/villera", 1]]);
+  // A later "#3" from UCa moves its vote: the latest winning.
+  runner.receive(from("UCa", "#3"));
+  assert.deepEqual(genreCounts(runner), [["pop", 2], ["cumbia/villera", 1]]);
+  // The vibe and the speed are voted with their words, as today.
+  runner.receive(from("UCe", "algo de noche y más rápido"));
+  assert.deepEqual(runner.tally.counts("music")["music.vibe"]?.map((c) => c.value), ["night"]);
+  assert.deepEqual(runner.tally.counts("music")["music.bpm"]?.map((c) => c.value), ["up"]);
+});
+
+test("C2: with no options (the open vote) a number counts for nothing and any genre counts, as today", () => {
+  const { runner } = setup();
+  runner.openVote(null);
+  runner.receive(from("UCa", "2"));
+  runner.receive(from("UCd", "reggae"));
+  assert.deepEqual(genreCounts(runner), [["reggae", 1]]);
+});
+
+test("C2: a bare number never goes to the brain, and Claude's resolutions count only for an option", async () => {
+  const { runner, inputs } = setup((input) => ({
+    ok: true,
+    decision: { resolved: input.messages.map((m: any) => ({ id: m.id, genre: m.text.includes("wachiturros") ? "cumbia" : "reggae" })), screen: "", chat_reply: null },
+    durationMs: 5,
+  }));
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCa", "2"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0, "a number costs no call");
+  runner.receive(from("UCb", "algo de los wachiturros"));
+  runner.receive(from("UCc", "esa de bob que va lento con la guitarrita"));
+  await runner.runPass();
+  assert.equal(inputs.length, 1);
+  assert.ok(!inputs[0].messages.some((m: any) => m.text === "2"));
+  const counted = genreCounts(runner).map(([v]) => v);
+  assert.ok(counted.includes("rock"));
+  assert.ok(!counted.includes("reggae"), "a resolution outside the options counts for nothing");
+});
+
+test("C4: after a request outside the options the template reply lists the 3 options", async () => {
+  const { runner, replies, inputs } = setup();
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCd", "pongan reggae"));
+  await runner.runPass();
+  assert.equal(inputs.length, 0, "read in code: no call");
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+});
+
+test("C4: a question about what can be asked is answered with the options; in the open vote with today's answer", async () => {
+  const down = () => ({ ok: false as const, error: "down", usageLimit: false, durationMs: 1 });
+  const closed = setup(down);
+  closed.runner.openVote(CUMBIA_ROCK_POP);
+  closed.runner.receive(from("UCq", "¿qué puedo pedir?"));
+  await closed.runner.runPass();
+  assert.match(closed.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  assert.doesNotMatch(closed.replies[0], /rock, cumbia, reggae/);
+  const open = setup(down);
+  open.runner.receive(from("UCq", "¿qué puedo pedir?"));
+  await open.runner.runPass();
+  assert.match(open.replies[0], /Podés pedir música/);
+});
+
+test("C4: the brain's input carries the options and how many asked outside them; its reply lists them", async () => {
+  const { runner, inputs, replies } = setup((input) => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Gracias por votar! Para la próxima: 1 Cumbia, 2 Rock o 3 Pop." }, durationMs: 5 }));
+  runner.openVote(CUMBIA_ROCK_POP);
+  runner.receive(from("UCd", "pongan reggae"));
+  runner.receive(from("UCe", "jazz por favor"));
+  runner.receive(from("UCa", "2"));
+  runner.receive(from("UCq", "¿qué puedo pedir?"));
+  await runner.runPass();
+  assert.equal(inputs.length, 1);
+  assert.deepEqual(inputs[0].vote, {
+    mode: "closed",
+    options: [{ n: 1, value: "cumbia", label: "Cumbia" }, { n: 2, value: "rock", label: "Rock" }, { n: 3, value: "pop", label: "Pop" }],
+    outside_options: 2,
+  });
+  assert.ok(!JSON.stringify(inputs[0].vote).includes("UC"), "counts and labels only");
+  assert.match(replies[0], /1 Cumbia, 2 Rock o 3 Pop/);
+  // A reply from Claude that leaves the options out gets them added.
+  const bare = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: "¡Qué lindo que estén acá!" }, durationMs: 5 }));
+  bare.runner.openVote(CUMBIA_ROCK_POP);
+  bare.runner.receive(from("UCd", "pongan reggae"));
+  bare.runner.receive(from("UCq", "¿qué puedo pedir?"));
+  await bare.runner.runPass();
+  assert.equal(bare.replies[0], "¡Qué lindo que estén acá! Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop.");
+  // Claude writing no reply after a request outside the options: the template lists them.
+  const silent = setup(() => ({ ok: true, decision: { resolved: [], screen: "", chat_reply: null }, durationMs: 5 }));
+  silent.runner.openVote(CUMBIA_ROCK_POP);
+  silent.runner.receive(from("UCd", "pongan reggae"));
+  silent.runner.receive(from("UCe", "algo de los wachiturros"));
+  await silent.runner.runPass();
+  assert.equal(silent.inputs.length, 1);
+  assert.match(silent.replies[0], /escribí 1 Cumbia, 2 Rock o 3 Pop/);
+  // The open vote: the input says so, with no options.
+  const open = setup();
+  open.runner.receive(from("UCq", "¿qué puedo pedir?"));
+  await open.runner.runPass();
+  assert.deepEqual(open.inputs[0].vote, { mode: "open", options: null, outside_options: 0 });
+});

@@ -100,3 +100,57 @@ test("the round message keeps the music's style only when its genre has it (C4)"
   assert.ok(!("style" in round({ genre: "jazz", style: "villera" }).music));
   assert.ok(!("style" in round({ genre: "cumbia", style: "<b>x</b>" }).music));
 });
+
+// ---- the closed vote (#486): the numbered options with their live counts ----------------------------------------
+
+const OPTIONS = [
+  { n: 1, value: "cumbia", label: "Cumbia", votes: 4 },
+  { n: 2, value: "rock", label: "Rock", votes: 2 },
+  { n: 3, value: "pop", label: "Pop", votes: 0 },
+];
+const CLOSED = { ...VOTE, options: OPTIONS, fields: VOTE.fields.map((f) => (f.field === "music.genre" ? { ...f, values: [{ value: "cumbia/villera", label: "cumbia villera", votes: 3, share: 0.6 }, { value: "cumbia", label: "cumbia", votes: 1, share: 0.2 }, { value: "rock", label: "rock", votes: 2, share: 0.2 }] } : f)) };
+
+test("C3: the overlay shows a Música row with the numbered options and their live counts, no author", () => {
+  const { overlay, doc } = world();
+  overlay.vote(messages.validate({ ...CLOSED, options: OPTIONS.map((o) => ({ ...o, author: "@Rogelio" })) }));
+  const node = doc.nodes.vote;
+  assert.ok(node.classList.contains("on"));
+  const rows = node.children.slice(1);
+  const music = rows.find((r) => r.className.includes("vote-options-row"));
+  assert.ok(music, "the options row");
+  assert.deepEqual(texts(music.children[0]), ["Música", "ahora: bossa nova"]);
+  assert.equal(music.children[1].textContent, "1 Cumbia 4 · 2 Rock 2 · 3 Pop 0");
+  // The genre's own bars give way to the options: one music row only.
+  assert.equal(rows.filter((r) => texts(r.children[0])[0] === "Música").length, 1);
+  assert.ok(!JSON.stringify(texts(node)).includes("Rogelio"));
+});
+
+test("C3: with the options and no vote yet the panel shows them from the moment the vote opens", () => {
+  const { overlay, doc } = world();
+  const empty = { ...VOTE, options: OPTIONS.map((o) => ({ ...o, votes: 0 })), fields: VOTE.fields.map((f) => ({ ...f, values: [] })) };
+  overlay.vote(messages.validate(empty));
+  assert.ok(doc.nodes.vote.classList.contains("on"));
+  assert.equal(doc.nodes.vote.children[1].children[1].textContent, "1 Cumbia 0 · 2 Rock 0 · 3 Pop 0");
+});
+
+test("C3: the strip's vote line lists the numbered options with their counts and the time left", () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  assert.equal(stripMessages.voteText(CLOSED, now + 60_000), "Votación: 1 Cumbia 4 · 2 Rock 2 · 3 Pop 0 · cierra en 14:00");
+  assert.equal(stripMessages.optionsText(OPTIONS), "1 Cumbia 4 · 2 Rock 2 · 3 Pop 0");
+  // No votes yet: the options still show, at 0.
+  assert.match(stripMessages.voteText({ ...CLOSED, options: OPTIONS.map((o) => ({ ...o, votes: 0 })), fields: [] }, now), /^Votación: 1 Cumbia 0 · 2 Rock 0 · 3 Pop 0 · cierra en/);
+});
+
+test("C3: the vote message keeps options only as three numbered labels and counts; anything else drops them whole", () => {
+  assert.deepEqual(messages.validate(CLOSED).options, OPTIONS);
+  assert.equal(messages.validate(VOTE).options, null);
+  assert.equal(messages.validate({ ...CLOSED, options: null }).options, null);
+  const bad = (options) => messages.validate({ ...CLOSED, options });
+  assert.equal(bad(OPTIONS.slice(0, 2)), null);
+  assert.equal(bad([...OPTIONS, { n: 4, value: "jazz", label: "Jazz", votes: 0 }]), null);
+  assert.equal(bad(OPTIONS.map((o) => ({ ...o, n: 1 }))), null);
+  assert.equal(bad(OPTIONS.map((o, i) => (i ? o : { ...o, votes: -1 }))), null);
+  assert.equal(bad(OPTIONS.map((o, i) => (i ? o : { ...o, label: "" }))), null);
+  assert.equal(bad("1 Cumbia"), null);
+  assert.ok(!JSON.stringify(messages.validate({ ...CLOSED, options: OPTIONS.map((o) => ({ ...o, author: "@a" })) })).includes("@a"));
+});

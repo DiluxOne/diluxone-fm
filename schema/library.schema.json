@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diluxone.fm/schema/library.schema.json",
+  "title": "The library's manifest (FM_DATA_DIR/library/library.json, #485)",
+  "description": "Recorded instrumental tracks generated offline (ACE-Step), one folder per <genre>-<vibe> bucket. Only approved tracks go on air. The files live outside the repository.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "tracks"],
+  "properties": {
+    "version": { "const": 1 },
+    "tracks": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": { "$ref": "#/$defs/track" }
+    }
+  },
+  "$defs": {
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "genre", "vibe", "file", "durationSeconds", "bpm", "key", "loudnessLufs", "gainDb", "sha256", "status", "rating", "importedAt", "provenance"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 80 },
+        "genre": { "type": "string", "pattern": "^[a-z_]+(/[a-z_]+)?$", "maxLength": 60 },
+        "vibe": { "enum": ["tranqui", "arriba", "de noche"] },
+        "file": { "type": "string", "pattern": "^[a-z0-9-]+/[a-z0-9-]+\\.mp3$", "maxLength": 200 },
+        "durationSeconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 7200 },
+        "bpm": { "type": ["number", "null"], "minimum": 20, "maximum": 300 },
+        "key": { "type": ["string", "null"], "maxLength": 40 },
+        "loudnessLufs": { "type": "number", "minimum": -70, "maximum": 10 },
+        "gainDb": { "type": "number", "minimum": -40, "maximum": 40 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "status": { "enum": ["pending", "approved", "discarded"] },
+        "rating": { "type": ["integer", "null"], "minimum": 1, "maximum": 5 },
+        "importedAt": { "type": "string", "maxLength": 40 },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "version", "modelLicense", "generatedAt", "prompt"],
+          "properties": {
+            "tool": { "type": "string", "maxLength": 60 },
+            "version": { "type": "string", "maxLength": 40 },
+            "modelLicense": { "type": "string", "maxLength": 60 },
+            "generatedAt": { "type": "string", "maxLength": 40 },
+            "prompt": { "type": "string", "maxLength": 2000 },
+            "seed": { "type": ["integer", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

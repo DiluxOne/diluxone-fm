@@ -2,6 +2,7 @@
 // stats, the admin audit log and the Listening room's tracks, filtered by Argentina days or months, with CSV for audits.
 import type http from "node:http";
 import { EVENT_TYPES, toCsv } from "./security.ts";
+import type { Library } from "./library.ts";
 import type { Storage } from "./storage.ts";
 
 const ROUND_DETAIL = /^\/api\/rounds\/(\d{1,12})$/;
@@ -22,7 +23,8 @@ function statsCsv(days: Record<string, any>[]): string {
 }
 
 // Returns true when it answered the request.
-export async function handleRecords(route: string, url: URL, res: http.ServerResponse, storage: Storage, now: () => number = Date.now): Promise<boolean> {
+// `library` (#485): a library track's rating is the manifest's, one per recorded track.
+export async function handleRecords(route: string, url: URL, res: http.ServerResponse, storage: Storage, now: () => number = Date.now, library?: Pick<Library, "get">): Promise<boolean> {
   if (!route.startsWith("GET /api/")) return false;
   const path = route.slice(4);
   const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(data));
@@ -68,9 +70,12 @@ export async function handleRecords(route: string, url: URL, res: http.ServerRes
         json(200, { items: storage.reviews() });
         return true;
       // The Listening room: every track that played, newest first, and each one's sheet for the player.
-      case "/api/tracks":
-        json(200, storage.tracks(q));
+      case "/api/tracks": {
+        const page = storage.tracks(q);
+        if (library) for (const t of page.items) if (t.libraryId) t.rating = library.get(t.libraryId)?.rating ?? null;
+        json(200, page);
         return true;
+      }
       // The demos' ratings (#372), for the samples that ship now.
       case "/api/demos":
         json(200, storage.demoRatings());

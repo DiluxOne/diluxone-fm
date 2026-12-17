@@ -1,0 +1,90 @@
+// Administración > Sala de escucha > Temas nuevos (#485): the library's pending tracks by bucket, each played in the
+// page only (from the control server, behind the guard, started by a click), and Aprobar, Descartar and 1 to 5
+// changing the manifest, in a real Chromium, in both modes.
+import fs from "node:fs";
+import path from "node:path";
+import { test, expect } from "./fixtures";
+import { startStack, type Mode, type Stack } from "./stack";
+
+// `frames` silent MPEG-1 Layer III frames (128 kbps, 44.1 kHz): an MP3 Chromium plays.
+const mp3 = (frames: number) => {
+  const frame = Buffer.alloc(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  return Buffer.concat(Array.from({ length: frames }, () => frame));
+};
+
+function track(id: string, status: string) {
+  const [genre, vibe] = [id.split("-")[0], id.split("-")[1]];
+  return {
+    id, genre, vibe, file: `${genre}-${vibe}/${id}.mp3`, durationSeconds: 26.122, bpm: 92, key: "A minor", loudnessLufs: -18, gainDb: 2,
+    sha256: Buffer.from(id).toString("hex").padEnd(64, "0").slice(0, 64), status, rating: null, importedAt: "2026-12-16T12:00:00.000Z",
+    provenance: { tool: "ACE-Step", version: "1.5", modelLicense: "Apache-2.0", generatedAt: "2026-12-14", prompt: "instrumental cumbia, accordion" },
+  };
+}
+
+// Three pending cumbias and an approved reggae in FM_DATA_DIR/library.
+function seedLibrary(dataDir: string) {
+  const dir = path.join(dataDir, "library");
+  const tracks = [track("cumbia-tranqui-01", "pending"), track("cumbia-tranqui-02", "pending"), track("cumbia-tranqui-03", "pending"), track("reggae-arriba-01", "approved")];
+  for (const t of tracks) {
+    fs.mkdirSync(path.join(dir, path.dirname(t.file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, t.file), mp3(1000));
+  }
+  fs.writeFileSync(path.join(dir, "library.json"), JSON.stringify({ version: 1, tracks }, null, 2));
+}
+
+const manifest = (stack: Stack) => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8")).tracks as { id: string; status: string; rating: number | null }[];
+const item = (id: string) => `[data-library-track="${id}"]`;
+
+for (const mode of ["development", "production"] as Mode[]) {
+  test.describe(`Temas nuevos · ${mode}`, () => {
+    test.describe.configure({ mode: "serial" });
+    let stack: Stack;
+
+    test.beforeAll(async () => {
+      stack = await startStack(mode, {}, seedLibrary);
+    });
+
+    test.afterAll(async () => {
+      await stack?.stop();
+    });
+
+    test.afterEach(async ({}, testInfo) => {
+      if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+    });
+
+    test("Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      const bucket = page.locator(`[data-library-bucket="cumbia-tranqui"]`);
+      await expect(bucket.locator("[data-library-track]")).toHaveCount(3);
+      await expect(page.locator("#library-summary")).toContainText("Cumbia tranqui");
+      // The approved reggae is in the summary, never in the pending list.
+      await expect(page.locator(item("reggae-arriba-01"))).toHaveCount(0);
+
+      // The page-only player: the track's audio comes from the control server, by its id; the button stops it.
+      const play = page.locator(`${item("cumbia-tranqui-01")} [data-library-play]`);
+      const asked = page.waitForRequest((r) => r.url().endsWith("/api/library/cumbia-tranqui-01/audio"));
+      await play.click();
+      await asked;
+      await expect(play).toHaveText("■ Detener", { timeout: 10_000 });
+      await expect(page.locator("#listening-now")).toContainText("cumbia-tranqui-01");
+      await play.click();
+      await expect(play).toHaveText("▶ Escuchar");
+
+      // 1 to 5: the manifest keeps it.
+      await page.locator(`${item("cumbia-tranqui-01")} [data-library-rating="4"]`).click();
+      await expect(page.locator(`${item("cumbia-tranqui-01")} [data-library-rating="4"]`)).toHaveAttribute("aria-pressed", "true");
+      expect(manifest(stack).find((t) => t.id === "cumbia-tranqui-01")?.rating).toBe(4);
+
+      // Aprobar and Descartar: the track leaves the pending list and the manifest changes.
+      await page.locator(`${item("cumbia-tranqui-01")} [data-library-action="approve"]`).click();
+      await expect(page.locator(item("cumbia-tranqui-01"))).toHaveCount(0);
+      expect(manifest(stack).find((t) => t.id === "cumbia-tranqui-01")?.status).toBe("approved");
+      await page.locator(`${item("cumbia-tranqui-02")} [data-library-action="discard"]`).click();
+      await expect(page.locator(item("cumbia-tranqui-02"))).toHaveCount(0);
+      expect(manifest(stack).find((t) => t.id === "cumbia-tranqui-02")?.status).toBe("discarded");
+      await expect(bucket.locator("[data-library-track]")).toHaveCount(1);
+      await expect(page.locator("#library-summary tbody tr", { hasText: "Cumbia tranqui" })).toContainText("1");
+    });
+  });
+}

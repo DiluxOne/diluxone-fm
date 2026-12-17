@@ -577,3 +577,24 @@ test("pass: the brain's style joins the count under its genre; a style its genre
   await runner.runPass();
   assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["cumbia/peruana", 1], ["jazz", 1]]);
 });
+
+test("C3 (#486): the vote message carries the options with their live counts, a style counting for its genre", () => {
+  const t = new BlockTally();
+  t.add({ ...ask("@a", "cumbia villera"), channel: "UCa" });
+  t.add({ ...ask("@b", "cumbia"), channel: "UCb" });
+  t.add({ ...ask("@c", "rock"), channel: "UCc" });
+  const options = [
+    { n: 1 as const, value: "cumbia", label: "Cumbia" },
+    { n: 2 as const, value: "rock", label: "Rock" },
+    { n: 3 as const, value: "pop", label: "Pop" },
+  ];
+  const m = voteMessage(t, ON_AIR, BLOCK, options);
+  assert.deepEqual(m.options, [
+    { n: 1, value: "cumbia", label: "Cumbia", votes: 2 },
+    { n: 2, value: "rock", label: "Rock", votes: 1 },
+    { n: 3, value: "pop", label: "Pop", votes: 0 },
+  ]);
+  assert.ok(!JSON.stringify(m).includes("@a"));
+  // The open vote: no options.
+  assert.equal(voteMessage(t, ON_AIR, BLOCK).options, null);
+});

@@ -20,6 +20,8 @@ import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
 import { frameStatus, readFrame } from "./onair-frame.ts";
 import { handleRecords } from "./records-api.ts";
+import { LIBRARY_ACTIONS, handleLibrary } from "./library-api.ts";
+import type { Library } from "./library.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
 import { RANGES, type Settings, type SettingsPatch } from "./settings.ts";
@@ -51,6 +53,7 @@ export type ControlServerOptions = {
   guard?: AdminGuard; // required in production
   engine?: EngineAccess; // how Claude is reached and paid (controller/engine-settings.ts)
   env?: Record<string, string | undefined>; // where the Claude credentials are looked up (process.env)
+  library?: Library; // the recorded tracks (controller/library.ts, #485): Sala de escucha's "Temas nuevos"
   onAirFrame?: string; // FM_ONAIR_FRAME: the JPEG fm-stream writes of what goes on air, for Monitor (#392)
 };
 
@@ -152,9 +155,10 @@ const ACTIONS: Record<string, string> = {
   "POST /api/review/delete": "review.delete",
   "POST /api/tracks/rate": "track.rate",
   "POST /api/demos/rate": "demo.rate",
+  ...LIBRARY_ACTIONS,
 };
 // Audited by their own handler, with what changed.
-const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate"]);
+const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate", ...Object.keys(LIBRARY_ACTIONS)]);
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
@@ -374,6 +378,19 @@ export function startControlServer(o: ControlServerOptions) {
       case "POST /api/tracks/rate": {
         if (!o.storage) break;
         const { id, rating } = await body();
+        // A library track's rating is the manifest's (#485): one per recorded track, whichever play is rated.
+        const libraryId = o.library && Number.isInteger(id) ? o.storage.libraryIdOf(id) : null;
+        if (libraryId && o.library) {
+          let changed;
+          try {
+            changed = o.library.rate(libraryId, rating === undefined ? null : rating);
+          } catch (err) {
+            return json(400, { error: (err as Error).message });
+          }
+          if (!changed) return json(404, { error: "no such track" });
+          o.guard?.audit(who, ACTIONS[route], { target: `track ${id}`, details: { id, libraryId, old: changed.old, rating: changed.track.rating } });
+          return json(200, { id, old: changed.old, rating: changed.track.rating });
+        }
         let rated;
         try {
           rated = o.storage.rateTrack(Number.isInteger(id) ? id : NaN, rating === undefined ? undefined : rating);
@@ -408,7 +425,8 @@ export function startControlServer(o: ControlServerOptions) {
       }
     }
 
-    if (o.storage && (await handleRecords(route, url, res, o.storage))) return;
+    if (await handleLibrary(route, url, req, res, { library: o.library, settings: () => controller.store.get(), guard: o.guard, who, readBody: body })) return;
+    if (o.storage && (await handleRecords(route, url, res, o.storage, Date.now, o.library))) return;
     if (o.storage) {
       const engine = o.engine || { get: () => ENGINE_DEFAULTS };
       if (await handleCosts(route, url, res, { mode: o.mode, store: controller.store, storage: o.storage, engine, env: o.env ?? process.env, guard: o.guard, who, readBody: body })) return;

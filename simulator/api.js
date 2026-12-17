@@ -95,6 +95,14 @@
     promote: (kind, name) => post("/api/uncovered/promote", { kind, name }),
     setBacklogStatus: (id, status) => post("/api/backlog/status", { id, status }),
     /** @returns {Promise<{ items: Track[], total: number, page: number, pageSize: number }>} the Listening room, newest first */
+    /** @returns {Promise<{ tracks: { id: string, genre: string, vibe: string, bucket: string, title: string, durationSeconds: number, status: string, rating: number | null }[], summary: Record<string, { approved: number, pending: number, discarded: number }>, minApproved: number, error: string | null }>} the library (#485) */
+    library: () => get("/api/library"),
+    /** the page-only player's source for a library track, by its id */
+    libraryAudio: (id) => `/api/library/${encodeURIComponent(id)}/audio`,
+    /** approve or discard a library track */
+    libraryStatus: (id, action) => post(`/api/library/${action === "approve" ? "approve" : "discard"}`, { id }),
+    /** a library track's rating, 1 to 5 or null */
+    rateLibrary: (id, rating) => post("/api/library/rate", { id, rating }),
     tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),
     /** @returns {Promise<object>} the track's sheet, for the player */
     trackSheet: (id) => get(`/api/tracks/${encodeURIComponent(id)}/sheet`),

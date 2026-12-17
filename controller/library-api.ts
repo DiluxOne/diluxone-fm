@@ -1,0 +1,85 @@
+// The control center's library routes (#485), behind the admin guard like every route: Administración > Sala de
+// escucha lists the tracks by bucket ("Temas nuevos"), plays one in the page (pending ones too: the page only,
+// never the scene or the stream), and approves, discards or rates it, each audited with who made it
+// (library.approve, library.discard, library.rate). A track is reached only by its manifest id, never a path.
+import type http from "node:http";
+import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
+import { bucketOf, libraryTitle, sendAudio, type Library } from "./library.ts";
+import type { Settings } from "./settings.ts";
+
+export const LIBRARY_ACTIONS: Record<string, string> = {
+  "POST /api/library/approve": "library.approve",
+  "POST /api/library/discard": "library.discard",
+  "POST /api/library/rate": "library.rate",
+};
+const AUDIO = /^\/api\/library\/([^/]+)\/audio$/;
+
+export type LibraryRouteContext = {
+  library?: Library;
+  settings: () => Settings;
+  guard?: AdminGuard;
+  who: AdminIdentity;
+  readBody: () => Promise<Record<string, any>>;
+};
+
+// What the page lists: no prompt, no provenance, no file path.
+function listing(library: Library | undefined, settings: Settings) {
+  const minApproved = settings.library.minApproved;
+  if (!library) return { tracks: [], summary: {}, minApproved, error: null };
+  const tracks = library.tracks().map((t) => ({
+    id: t.id,
+    genre: t.genre,
+    vibe: t.vibe,
+    bucket: bucketOf(t.genre, t.vibe),
+    title: libraryTitle(t.genre, t.vibe),
+    durationSeconds: t.durationSeconds,
+    bpm: t.bpm,
+    key: t.key,
+    status: t.status,
+    rating: t.rating,
+    importedAt: t.importedAt,
+  }));
+  return { tracks, summary: library.summary(), minApproved, error: library.error() };
+}
+
+export async function handleLibrary(route: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, c: LibraryRouteContext): Promise<boolean> {
+  const json = (status: number, data: unknown) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(data));
+  if (route === "GET /api/library") {
+    json(200, listing(c.library, c.settings()));
+    return true;
+  }
+  const audio = req.method === "GET" || req.method === "HEAD" ? AUDIO.exec(url.pathname) : null;
+  if (audio) {
+    let id = "";
+    try {
+      id = decodeURIComponent(audio[1]);
+    } catch {}
+    const found = c.library?.resolve(id);
+    if (!found) res.writeHead(404, { "cache-control": "no-store" }).end();
+    else sendAudio(req, res, found.file);
+    return true;
+  }
+  const action = LIBRARY_ACTIONS[route];
+  if (!action) return false;
+  const { id, rating } = await c.readBody();
+  if (!c.library) {
+    json(404, { error: "no library" });
+    return true;
+  }
+  try {
+    if (action === "library.rate") {
+      const rated = c.library.rate(id, rating === undefined ? null : rating);
+      if (!rated) return json(404, { error: "no such track" }), true;
+      c.guard?.audit(c.who, action, { target: `library ${rated.track.id}`, details: { id: rated.track.id, old: rated.old, rating: rated.track.rating } });
+      json(200, { id: rated.track.id, rating: rated.track.rating, status: rated.track.status });
+      return true;
+    }
+    const changed = action === "library.approve" ? c.library.approve(id) : c.library.discard(id);
+    if (!changed) return json(404, { error: "no such track" }), true;
+    c.guard?.audit(c.who, action, { target: `library ${changed.track.id}`, details: { id: changed.track.id, old: changed.old, status: changed.track.status } });
+    json(200, { id: changed.track.id, rating: changed.track.rating, status: changed.track.status });
+  } catch (err) {
+    json(400, { error: (err as Error).message });
+  }
+  return true;
+}

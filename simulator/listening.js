@@ -45,6 +45,8 @@
   let demoTimer = null; // the demo's 30-second stop
   let samplesTimer = null; // while it plays, until every instrument loaded: did any sample fail?
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
+  let library = null; // the library's listing (#485): its tracks, the summary per bucket and minApproved
+  let audio = null; // the page-only <audio> of a library track while it plays ("lib:<id>")
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -166,6 +168,11 @@
 
   function stop() {
     playing = null;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio = null;
+    }
     clearTimeout(demoTimer);
     demoTimer = null;
     clearInterval(samplesTimer);
@@ -214,6 +221,8 @@
   }
 
   function play(track) {
+    // A library track that played (#485): its recording, never a sheet.
+    if (track.libraryId) return playRecording(track.id, document.querySelector(`[data-play="${track.id}"]`), track.libraryId);
     if (playing === track.id) return stop();
     return attempt(track.id, document.querySelector(`[data-play="${track.id}"]`), async (deadline) => {
       const late = () => failure("sheet", null, `la partitura no llegó (se cortó a los ${LOAD_MS / 1000} segundos)`);
@@ -243,6 +252,13 @@
   }
 
   function paintButtons() {
+    for (const b of document.querySelectorAll("[data-library-play]")) {
+      const on = playing === `lib:${b.dataset.libraryPlay}`;
+      b.disabled = false;
+      b.textContent = on ? "■ Detener" : "▶ Escuchar";
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const libTrack = typeof playing === "string" && playing.startsWith("lib:") && library && library.tracks.find((t) => `lib:${t.id}` === playing);
     for (const b of document.querySelectorAll("[data-play], [data-demo]")) {
       const on = b.dataset.demo ? playing === `demo:${b.dataset.demo}` : Number(b.dataset.play) === playing;
       b.disabled = false;
@@ -250,7 +266,7 @@
       b.setAttribute("aria-pressed", String(on));
     }
     const demo = typeof playing === "string" && DEMOS.find((d) => `demo:${demoKey(d)}` === playing);
-    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
+    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : libTrack ? `Sonando: tema nuevo ${libTrack.title} (${libTrack.id})` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
   }
 
   // Each demo with its player and its 1 to 5 (its own, never the composer's: a demo is not a track that played).
@@ -296,6 +312,130 @@
     await loadDemoRatings();
   }
 
+  // ---- Temas nuevos (#485): the library's pending tracks, by bucket ----------------------------------------
+  // A recorded track plays in the page only, from the control server behind the admin guard, started by a click:
+  // never through the live scene or the stream. Aprobar, Descartar and 1 to 5 change the manifest, audited.
+  function playLibrary(track) {
+    return playRecording(`lib:${track.id}`, document.querySelector(`[data-library-play="${track.id}"]`), track.id);
+  }
+  // `key`: what plays ("lib:<id>" in Temas nuevos, the history row's number for a library track that played).
+  function playRecording(key, button, libraryId) {
+    if (playing === key) return stop();
+    if (playing !== null) stop();
+    clearError();
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Cargando…";
+    }
+    const node = new Audio(api.libraryAudio(libraryId));
+    audio = node;
+    playing = key;
+    node.addEventListener("ended", () => playing === key && stop());
+    node
+      .play()
+      .then(() => paintButtons())
+      .catch((err) => {
+        if (playing !== key) return;
+        stop();
+        console.warn("[listening] load failed", { step: "audio", file: null, elapsedMs: 0 });
+        ui.toast(`No se pudo escuchar: ${(err && err.message) || "el navegador no dejó reproducir"}`, "bad");
+      });
+  }
+
+  const minutesText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  const statusLabel = { approved: "Aprobado", pending: "Pendiente", discarded: "Descartado" };
+
+  function libraryItem(t) {
+    const item = el("li", "library-track");
+    item.dataset.libraryTrack = t.id;
+    const play = ui.button("▶ Escuchar", () => playLibrary(t), { className: "btn sm" });
+    play.dataset.libraryPlay = t.id;
+    play.setAttribute("aria-label", `Escuchar ${t.title} (${t.id})`);
+    play.setAttribute("aria-pressed", "false");
+    const approve = ui.button("Aprobar", () => decide(t, "approve"), { className: "btn sm" });
+    approve.dataset.libraryAction = "approve";
+    approve.setAttribute("aria-label", `Aprobar ${t.id}`);
+    const discard = ui.button("Descartar", () => decide(t, "discard"), { className: "btn sm" });
+    discard.dataset.libraryAction = "discard";
+    discard.setAttribute("aria-label", `Descartar ${t.id}`);
+    const group = el("div", "rating");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", `Puntaje de ${t.id}`);
+    for (const value of STARS) {
+      const star = ui.button(String(value), () => rateLibrary(t, t.rating === value ? null : value), { className: "btn sm" });
+      star.dataset.libraryRating = String(value);
+      star.setAttribute("aria-pressed", String(t.rating === value));
+      star.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
+      group.append(star);
+    }
+    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key, statusLabel[t.status]].filter(Boolean).join(" · ");
+    item.append(el("strong", "", t.title), el("span", "muted", facts), play, approve, discard, group);
+    return item;
+  }
+
+  function paintLibrary() {
+    const data = library || { tracks: [], summary: {}, minApproved: 0, error: null };
+    const pending = data.tracks.filter((t) => t.status === "pending");
+    $("library-note").textContent = data.error
+      ? `La biblioteca no se pudo leer: ${data.error}`
+      : data.tracks.length
+        ? `${n(pending.length)} ${pending.length === 1 ? "tema espera" : "temas esperan"} tu decisión. Un género y onda suena con temas grabados desde ${n(data.minApproved)} aprobados.`
+        : "Todavía no hay temas grabados: se suman con npm run library:import.";
+    const buckets = Object.keys(data.summary).sort();
+    const summary = $("library-summary");
+    if (!buckets.length) summary.replaceChildren();
+    else
+      ui.table(summary, {
+        caption: "Temas grabados por género y onda",
+        columns: [
+          { label: "Género y onda", value: (b) => (data.tracks.find((t) => t.bucket === b) || {}).title || b },
+          { label: "Aprobados", value: (b) => n(data.summary[b].approved) },
+          { label: "Pendientes", value: (b) => n(data.summary[b].pending) },
+          { label: "Descartados", value: (b) => n(data.summary[b].discarded) },
+          { label: "Al aire", value: (b) => (data.summary[b].approved >= data.minApproved ? "Sí" : `Faltan ${n(data.minApproved - data.summary[b].approved)}`) },
+        ],
+        rows: buckets,
+        empty: "",
+      });
+    const box = $("library-pending");
+    box.replaceChildren();
+    for (const bucket of buckets) {
+      const tracks = pending.filter((t) => t.bucket === bucket);
+      if (!tracks.length) continue;
+      box.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`));
+      const list = el("ul", "library-bucket");
+      list.dataset.libraryBucket = bucket;
+      for (const t of tracks) list.append(libraryItem(t));
+      box.append(list);
+    }
+    paintButtons();
+  }
+
+  async function loadLibrary() {
+    try {
+      library = await api.library();
+    } catch (err) {
+      $("library-note").textContent = `No se pudo leer la biblioteca: ${err.message}`;
+      return;
+    }
+    paintLibrary();
+  }
+
+  async function decide(t, action) {
+    const r = await api.libraryStatus(t.id, action);
+    if (r.error) return;
+    if (playing === `lib:${t.id}`) stop();
+    ui.toast(action === "approve" ? `Aprobado: ${t.id}` : `Descartado: ${t.id}`, "ok");
+    await loadLibrary();
+  }
+
+  async function rateLibrary(t, rating) {
+    const r = await api.rateLibrary(t.id, rating);
+    if (r.error) return;
+    t.rating = r.rating;
+    paintLibrary();
+  }
+
   // ---- what each track shows ---------------------------------------------------------------------------------
   function styleText(t) {
     const s = t.style;
@@ -317,7 +457,7 @@
       .map(([f, label]) => `${label}: ${Object.entries(v[f]).sort((a, b) => b[1] - a[1]).map(([value, count]) => `${valueLabel(f, value)} ${n(count)}`).join(", ")}`);
     return parts.join(" · ") || "Sin votación";
   }
-  const composerText = (t) => (t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
+  const composerText = (t) => (t.source === "library" ? `Biblioteca (grabado) · ${t.libraryId || "—"}` : t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
   // Its replays from the repertoire (#333): how many and the last one.
   const replaysText = (t) => `${SOURCES.repertoire}: ${n(t.plays)} ${t.plays === 1 ? "vez" : "veces"} · última ${ui.clockTime(t.lastPlayedAt)}`;
   const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `ronda ${t.round}` : null].filter(Boolean).join(" · ") || "—";
@@ -375,6 +515,7 @@
   async function load(p = 1) {
     page = p;
     loadDemoRatings();
+    loadLibrary();
     let data;
     try {
       data = await api.tracks({ page });

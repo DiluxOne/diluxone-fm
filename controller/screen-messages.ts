@@ -82,6 +82,20 @@ export function withBuiltIns(value: any): { value: any; added: string[] } {
   return { value: { ...value, items: [...value.items, ...missing] }, added: missing.map((m) => m.id) };
 }
 
+// A how-to line saved as an old default (#486: "Escribí un género…" before the closed vote) becomes its new default;
+// a text an admin wrote stays. The list is left as it is when it is not one.
+export function withHowto(value: any): { value: any; replaced: number } {
+  if (!Array.isArray(value?.items)) return { value, replaced: 0 };
+  let replaced = 0;
+  const legacy: Record<string, string> = stripMessages.LEGACY_HOWTO;
+  const items = value.items.map((m: any) => {
+    if (m?.kind !== "howto" || !Array.isArray(m.texts)) return m;
+    const texts = m.texts.map((t: unknown) => (typeof t === "string" && Object.hasOwn(legacy, t) ? (replaced++, legacy[t]) : t));
+    return { ...m, texts };
+  });
+  return replaced ? { value: { ...value, items }, replaced } : { value, replaced };
+}
+
 export function validateScreenMessages(value: any): string[] {
   const errors: string[] = [];
   const items = value?.items;

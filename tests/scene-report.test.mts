@@ -63,6 +63,14 @@ test("a beach-log line passes when it is one of its kind's templates, alone", ()
   assert.equal(validateSceneReport({ type: "beach_log", kind: "person", text: "Aterrizan gaviotas" }), null, "another kind's line");
   assert.equal(validateSceneReport({ type: "beach_log", kind: "watchdog", text: "Sin música por 2 s" }), null, "a dev-only kind");
   assert.equal(validateSceneReport({ type: "beach_log", kind: "person" }), null);
+  // track_ended (#485): the manifest id, and the track number from a current scene; nothing else.
+  assert.deepEqual(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03" }), { type: "track_ended", id: "jazz-tranqui-03" });
+  assert.deepEqual(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", number: 9 }), { type: "track_ended", id: "jazz-tranqui-03", number: 9 });
+  assert.equal(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", number: -1 }), null);
+  assert.equal(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", number: 1.5 }), null);
+  assert.equal(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", number: "9" }), null);
+  assert.equal(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", number: 9, extra: 1 }), null);
+  assert.equal(validateSceneReport({ type: "track_ended", id: "jazz-tranqui-03", extra: 1 }), null);
 });
 
 test("C2: a viewer's visit is accepted only as the fixed anonymous line; a line with a name or words is refused", () => {

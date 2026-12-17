@@ -12,7 +12,7 @@
   const FIELDS = { "music.genre": "Género", "music.vibe": "Onda", "music.bpm": "Velocidad", "scene.waves": "Olas", "scene.estelita": "Estelita" };
   const KINDS = [["link", "Links"], ["injection", "Intentos de manipular a la IA"], ["impersonation", "Nombres que imitan a la radio"], ["abuse", "Agresiones"]];
   const PERIODS = { dawn: "amanecer", day: "de día", dusk: "atardecer", night: "de noche" };
-  const COMPOSED = { claude: "compuesto por Claude", generator: "escrito por el generador", repertoire: "repetido del repertorio" };
+  const COMPOSED = { claude: "compuesto por Claude", generator: "escrito por el generador", repertoire: "repetido del repertorio", library: "de la biblioteca de temas grabados con IA" };
   const SKIPPED = { "no-requests": "Sin pedidos en el chat", "hourly-cap": "Tope por hora: resuelto por código", "brain-off": "Claude apagado: resuelto por código", running: "Pasada en curso" };
   const BRAIN = { on: "Claude encendido", off: "Claude apagado", autopilot: "Claude en piloto automático" };
   const REASONS = { schedule: "por horario", manual: "a mano", budget: "por tope de gasto", failure: "falló y la radio sigue sola" };
