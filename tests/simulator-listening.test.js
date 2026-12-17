@@ -779,3 +779,34 @@ test("C3 #493: one row selected says it in the singular, and changing the filter
   assert.equal(p.$("library-selected").textContent, "0 seleccionados");
   assert.equal([...p.document.querySelectorAll("[data-library-select]:checked")].length, 0);
 });
+
+const groupBox = (p, bucket) => p.document.querySelector(`[data-library-select-group="${bucket}"]`);
+const checkedIds = (p) => [...p.document.querySelectorAll("#library-tracks [data-library-select]")].filter((b) => b.checked).map((b) => b.dataset.librarySelect);
+
+test("C4 #493: a group's Seleccionar todo picks only that bucket's shown rows, never another group's nor a hidden one", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": batchAnswer("approve") });
+  // Pendientes: cumbia-tranqui shows 01 and 02 (its approved 03 is hidden).
+  const cumbia = groupBox(p, "cumbia-tranqui");
+  assert.equal(cumbia.getAttribute("aria-label"), "Seleccionar todo Cumbia tranqui");
+  p.click(cumbia);
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02"]);
+  assert.equal(cumbia.checked, true);
+  assert.equal(groupBox(p, "rock-arriba").checked, false);
+  assert.equal(p.$("library-select-all").indeterminate, true);
+  assert.equal(p.$("library-selected").textContent, "2 seleccionados");
+  p.click(bulk(p, "approve"));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/library/batch")[0].body.ids, ["cumbia-tranqui-01", "cumbia-tranqui-02"]);
+});
+
+test("C4 #493: under Todos a group's Seleccionar todo takes its rows of every status and nothing of the other group; unticking it clears only them", async () => {
+  const p = await openLibrary();
+  p.click(filterButton(p, "all"));
+  p.click(p.document.querySelector('[data-library-track="cumbia-tranqui-01"] [data-library-select]'));
+  p.click(groupBox(p, "rock-arriba"));
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01", "rock-arriba-01", "rock-arriba-02", "rock-arriba-03"]);
+  assert.equal(groupBox(p, "cumbia-tranqui").indeterminate, true);
+  p.click(groupBox(p, "rock-arriba"));
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01"]);
+  assert.equal(groupBox(p, "rock-arriba").checked, false);
+});

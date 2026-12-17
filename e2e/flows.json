@@ -63,6 +63,9 @@
       "C1: every demo listed plays within 10 s, is not silent, and stops when pressed again or at 30 s",
       "C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays"
     ],
+    "control:listening.js:paintLibrary:[data-library-select-group]": [
+      "Temas nuevos selects a whole genre and vibe group with its own Seleccionar todo, and only that group's shown rows"
+    ],
     "control:listening.js:showError:\"Reintentar\"": [
       "C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through",
       "C5: a track whose engine script never answers gives up within 15 s on its row, and Reintentar plays it"

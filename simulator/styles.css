@@ -592,6 +592,8 @@ details.card > summary { cursor: pointer; list-style: revert; }
   .library-bulk { flex-direction: column; align-items: stretch; }
   .library-bulk .btn { width: 100%; }
 }
+.library-group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s4); }
+.library-group-head label { display: inline-flex; align-items: center; gap: var(--s2); color: var(--text-2); }
 .library-track-head { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
 .library-track-head strong { flex: 1 1 auto; min-width: 0; }
 .demos { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s3) var(--s4); }

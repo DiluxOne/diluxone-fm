@@ -96,6 +96,23 @@ for (const mode of ["development", "production"] as Mode[]) {
       }
     });
 
+    test("Temas nuevos selects a whole genre and vibe group with its own Seleccionar todo, and only that group's shown rows", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      await page.locator('[data-library-filter="all"]').click();
+      await page.locator('[data-library-select-group="reggae-arriba"]').check();
+      await expect(page.locator("#library-selected")).toHaveText("2 seleccionados");
+      for (const id of ["reggae-arriba-01", "reggae-arriba-02"]) await expect(page.locator(`${item(id)} [data-library-select]`)).toBeChecked();
+      for (const id of ["cumbia-tranqui-01", "cumbia-tranqui-02", "cumbia-tranqui-03"]) await expect(page.locator(`${item(id)} [data-library-select]`)).not.toBeChecked();
+      await expect(page.locator('[data-library-select-group="cumbia-tranqui"]')).not.toBeChecked();
+      // Under Pendientes the reggae group has no shown row: the filter's change cleared the selection.
+      await page.locator('[data-library-filter="pending"]').click();
+      await expect(page.locator("#library-selected")).toHaveText("0 seleccionados");
+      await page.locator('[data-library-select-group="cumbia-tranqui"]').check();
+      await expect(page.locator("#library-selected")).toHaveText("3 seleccionados");
+      await page.locator('[data-library-select-group="cumbia-tranqui"]').uncheck();
+      await expect(page.locator("#library-selected")).toHaveText("0 seleccionados");
+    });
+
     test("Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates", async ({ page }) => {
       await page.goto(`${stack.controlUrl}/#/escucha`);
       const bucket = page.locator(`[data-library-bucket="cumbia-tranqui"]`);

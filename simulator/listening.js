@@ -435,7 +435,16 @@
     for (const bucket of buckets) {
       const tracks = visible.filter((t) => t.bucket === bucket);
       if (!tracks.length) continue;
-      box.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`));
+      const head = el("div", "library-group-head");
+      const label = el("label");
+      const all = el("input");
+      all.type = "checkbox";
+      all.dataset.librarySelectGroup = bucket;
+      all.setAttribute("aria-label", `Seleccionar todo ${tracks[0].title}`);
+      all.addEventListener("change", () => selectAll(all.checked, bucket));
+      label.append(all, document.createTextNode(" Seleccionar todo"));
+      head.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`), label);
+      box.append(head);
       const list = el("ul", "library-bucket");
       list.dataset.libraryBucket = bucket;
       for (const t of tracks) list.append(libraryItem(t));
@@ -457,10 +466,18 @@
     all.checked = boxes.length > 0 && count === boxes.length;
     all.indeterminate = count > 0 && count < boxes.length;
     all.disabled = boxes.length === 0;
+    for (const g of document.querySelectorAll("[data-library-select-group]")) {
+      const own = boxes.filter((b) => b.closest("[data-library-bucket]").dataset.libraryBucket === g.dataset.librarySelectGroup);
+      const on = own.filter((b) => b.checked).length;
+      g.checked = own.length > 0 && on === own.length;
+      g.indeterminate = on > 0 && on < own.length;
+    }
   }
 
-  function selectAll(on) {
+  // Ticks or unticks the shown rows: every one, or only those of `bucket` (a group's own "Seleccionar todo").
+  function selectAll(on, bucket) {
     for (const b of document.querySelectorAll("#library-tracks [data-library-select]")) {
+      if (bucket && b.closest("[data-library-bucket]").dataset.libraryBucket !== bucket) continue;
       if (on) selected.add(b.dataset.librarySelect);
       else selected.delete(b.dataset.librarySelect);
     }
