@@ -113,7 +113,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       await expect(page.locator("#library-selected")).toHaveText("0 seleccionados");
     });
 
-    test("Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates", async ({ page }) => {
+    test("Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending", async ({ page }) => {
       await page.goto(`${stack.controlUrl}/#/escucha`);
       const bucket = page.locator(`[data-library-bucket="cumbia-tranqui"]`);
       await expect(bucket.locator("[data-library-track]")).toHaveCount(3);
@@ -145,6 +145,15 @@ for (const mode of ["development", "production"] as Mode[]) {
       expect(manifest(stack).find((t) => t.id === "cumbia-tranqui-02")?.status).toBe("discarded");
       await expect(bucket.locator("[data-library-track]")).toHaveCount(1);
       await expect(page.locator("#library-summary tbody tr", { hasText: "Cumbia tranqui" })).toContainText("1");
+
+      // Volver a pendiente: the approved track, found under Aprobados, comes back to the pending list.
+      await page.locator('[data-library-filter="approved"]').click();
+      await expect(page.locator(`${item("cumbia-tranqui-01")} [data-library-action="approve"]`)).toBeHidden();
+      await page.locator(`${item("cumbia-tranqui-01")} [data-library-action="pending"]`).click();
+      await expect(page.locator(item("cumbia-tranqui-01"))).toHaveCount(0);
+      expect(manifest(stack).find((t) => t.id === "cumbia-tranqui-01")?.status).toBe("pending");
+      await page.locator('[data-library-filter="pending"]').click();
+      await expect(page.locator(`${item("cumbia-tranqui-01")} .badge`)).toHaveText("Pendiente");
     });
   });
 }

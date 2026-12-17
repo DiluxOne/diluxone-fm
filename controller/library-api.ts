@@ -13,6 +13,7 @@ import type { Settings } from "./settings.ts";
 export const LIBRARY_ACTIONS: Record<string, string> = {
   "POST /api/library/approve": "library.approve",
   "POST /api/library/discard": "library.discard",
+  "POST /api/library/pending": "library.pending",
   "POST /api/library/rate": "library.rate",
 };
 // The batch route audits each track it changes itself (control-server.ts keeps it out of the generic audit).
@@ -98,7 +99,7 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
       json(200, { id: rated.track.id, rating: rated.track.rating, status: rated.track.status });
       return true;
     }
-    const changed = action === "library.approve" ? c.library.approve(id) : c.library.discard(id);
+    const changed = action === "library.approve" ? c.library.approve(id) : action === "library.pending" ? c.library.setStatus(id, "pending") : c.library.discard(id);
     if (!changed) return json(404, { error: "no such track" }), true;
     c.guard?.audit(c.who, action, { target: `library ${changed.track.id}`, details: { id: changed.track.id, old: changed.old, status: changed.track.status } });
     json(200, { id: changed.track.id, rating: changed.track.rating, status: changed.track.status });

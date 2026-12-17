@@ -810,3 +810,31 @@ test("C4 #493: under Todos a group's Seleccionar todo takes its rows of every st
   assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01"]);
   assert.equal(groupBox(p, "rock-arriba").checked, false);
 });
+
+test("C5 #493: a decided row offers Volver a pendiente and hides the decision it already has; it posts to /api/library/pending and reloads", async () => {
+  let listing = listingOf(LIB_TRACKS);
+  const p = await openLibrary({
+    "GET /api/library": () => listing,
+    "POST /api/library/pending": (url, init, body) => {
+      listing = listingOf(LIB_TRACKS.map((t) => (t.id === body.id ? { ...t, status: "pending" } : t)));
+      return { status: 200, body: { id: body.id, status: "pending", rating: null } };
+    },
+  });
+  const action = (id, a) => p.document.querySelector(`[data-library-track="${id}"] [data-library-action="${a}"]`);
+  assert.equal(action("cumbia-tranqui-01", "pending").hidden, true);
+  assert.equal(action("cumbia-tranqui-01", "approve").hidden, false);
+  assert.equal(action("cumbia-tranqui-01", "discard").hidden, false);
+  p.click(filterButton(p, "all"));
+  assert.equal(action("cumbia-tranqui-03", "approve").hidden, true);
+  assert.equal(action("cumbia-tranqui-03", "discard").hidden, false);
+  assert.equal(action("rock-arriba-03", "discard").hidden, true);
+  assert.equal(action("rock-arriba-03", "pending").hidden, false);
+  const back = action("cumbia-tranqui-03", "pending");
+  assert.equal(back.hidden, false);
+  assert.equal(back.getAttribute("aria-label"), "Volver a pendiente cumbia-tranqui-03");
+  p.click(back);
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/library/pending")[0].body, { id: "cumbia-tranqui-03" });
+  assert.equal(p.document.querySelector('[data-library-track="cumbia-tranqui-03"] .badge').textContent, "Pendiente");
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (4)");
+});

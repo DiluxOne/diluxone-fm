@@ -14,7 +14,7 @@ import { createAdminGuard } from "../controller/admin-guard.ts";
 import { SimulatedChat } from "../controller/chat.ts";
 import { startControlServer } from "../controller/control-server.ts";
 import { startController } from "../controller/controller.ts";
-import { Library } from "../controller/library.ts";
+import { Library, eligibleGenres, libraryBucket } from "../controller/library.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { libraryTrack, libraryTracks, writeLibrary } from "./helpers/library-fixtures.mjs";
@@ -113,4 +113,39 @@ test("C3 #493: a batch audits only the tracks whose status really changed", asyn
   assert.equal(r.body.changed, 1);
   assert.equal(r.body.unchanged, 1);
   assert.equal(p.audits("library.approve").total, 1);
+});
+
+test("C5 #493: an approved track sent back to pending, alone or in bulk, is pending on disk, audited library.pending and off the air", async (t) => {
+  const p = await production(t, libraryTracks(6, { buckets: ["rock-arriba"], status: "approved" }));
+  assert.equal(libraryBucket(p.library, "rock-arriba", 6)?.length, 6);
+  assert.ok(eligibleGenres(p.library, "upbeat", 6).includes("rock"));
+
+  const one = await p.post("/api/library/pending", { id: "rock-arriba-03" });
+  assert.equal(one.status, 200, JSON.stringify(one.body));
+  assert.equal(one.body.status, "pending");
+  assert.equal(p.onDisk().find((x) => x.id === "rock-arriba-03")?.status, "pending");
+  const audited = p.audits("library.pending");
+  assert.equal(audited.total, 1);
+  assert.equal(audited.items[0].actor, "dilo@example.com");
+  assert.deepEqual(audited.items[0].details, { id: "rock-arriba-03", old: "approved", status: "pending" });
+  // Five approved left, under minApproved: the bucket no longer plays and rock leaves the closed vote.
+  assert.equal(libraryBucket(p.library, "rock-arriba", 6), null);
+  assert.ok(!eligibleGenres(p.library, "upbeat", 6).includes("rock"));
+  assert.equal(p.audits("POST /api/library/pending").total, 0);
+
+  const many = await p.post("/api/library/batch", { action: "pending", ids: ["rock-arriba-01", "rock-arriba-02"] });
+  assert.equal(many.status, 200, JSON.stringify(many.body));
+  assert.equal(many.body.changed, 2);
+  assert.deepEqual(many.body.summary["rock-arriba"], { approved: 3, pending: 3, discarded: 0 });
+  for (const id of ["rock-arriba-01", "rock-arriba-02"]) assert.equal(p.onDisk().find((x) => x.id === id)?.status, "pending");
+  assert.equal(p.audits("library.pending").total, 3);
+  assert.equal(libraryBucket(p.library, "rock-arriba", 3)?.length, 3);
+  assert.ok(!libraryBucket(p.library, "rock-arriba", 3)?.some((x) => ["rock-arriba-01", "rock-arriba-02", "rock-arriba-03"].includes(x.id)));
+});
+
+test("C5 #493: a discarded track goes back to pending too, and an unknown one is a 404 with nothing audited", async (t) => {
+  const p = await production(t, [libraryTrack("cumbia-tranqui-01", { status: "discarded" })]);
+  assert.equal((await p.post("/api/library/pending", { id: "cumbia-tranqui-01" })).body.status, "pending");
+  assert.equal((await p.post("/api/library/pending", { id: "nope-tranqui-01" })).status, 404);
+  assert.equal(p.audits("library.pending").total, 1);
 });

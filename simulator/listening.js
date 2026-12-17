@@ -373,12 +373,19 @@
     play.dataset.libraryPlay = t.id;
     play.setAttribute("aria-label", `Escuchar ${t.title} (${t.id})`);
     play.setAttribute("aria-pressed", "false");
+    // Each decision the row is not already in (#493): Aprobar, Descartar, and Volver a pendiente once decided.
     const approve = ui.button("Aprobar", () => decide(t, "approve"), { className: "btn sm" });
     approve.dataset.libraryAction = "approve";
     approve.setAttribute("aria-label", `Aprobar ${t.id}`);
+    approve.hidden = t.status === "approved";
     const discard = ui.button("Descartar", () => decide(t, "discard"), { className: "btn sm" });
     discard.dataset.libraryAction = "discard";
     discard.setAttribute("aria-label", `Descartar ${t.id}`);
+    discard.hidden = t.status === "discarded";
+    const back = ui.button("Volver a pendiente", () => decide(t, "pending"), { className: "btn sm" });
+    back.dataset.libraryAction = "pending";
+    back.setAttribute("aria-label", `Volver a pendiente ${t.id}`);
+    back.hidden = t.status === "pending";
     const group = el("div", "rating");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", `Puntaje de ${t.id}`);
@@ -392,7 +399,7 @@
     const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
     const head = el("div", "library-track-head");
     head.append(pick, el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
-    item.append(head, el("span", "muted", facts), play, approve, discard, group);
+    item.append(head, el("span", "muted", facts), play, approve, discard, back, group);
     return item;
   }
 
@@ -512,7 +519,7 @@
     const r = await api.libraryStatus(t.id, action);
     if (r.error) return;
     if (playing === `lib:${t.id}`) stop();
-    ui.toast(action === "approve" ? `Aprobado: ${t.id}` : `Descartado: ${t.id}`, "ok");
+    ui.toast(`${{ approve: "Aprobado", discard: "Descartado", pending: "Pendiente de nuevo" }[action]}: ${t.id}`, "ok");
     await loadLibrary();
   }
 
