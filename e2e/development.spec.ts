@@ -134,6 +134,11 @@ const sat = ([r, g, b]: number[]) => {
   return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
 };
 const lum = ([r, g, b]: number[]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const median = (values: number[]) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
 
 test("Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real", async () => {
   test.setTimeout(300_000); // the full night fade, then each preset eases in and is sampled
@@ -186,7 +191,11 @@ test("Hora y clima: every weather preset switches to Simulado at once and reache
       expect(Math.max(...open.map(sat)), "a blue sky").toBeGreaterThan(0.35);
     }
     if (id === "llovizna" || id === "tormenta" || id === "niebla" || id === "nublado") {
-      expect(Math.abs(lum(sun) - lum(sky)), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
+      // The sun's own row, spread across the frame away from the sun: a drifting band or cloud on one pixel cannot
+      // decide it, the row's median does (#454).
+      const row = await pixels([40, 160, 280, 400, 720, 840, 960, 1080, 1200].map((x) => [x, 96] as [number, number]));
+      const rowLum = median(row.map(lum));
+      expect(Math.abs(lum(sun) - rowLum), `${id}: no sun, the spot where it was looks like the rest of the sky`).toBeLessThan(0.08);
       expect(sat(sky), `${id}: a grey sky`).toBeLessThan(0.18);
     }
     if (id === "tormenta") expect(lum(sky), "a storm at noon is dark").toBeLessThan(0.45);

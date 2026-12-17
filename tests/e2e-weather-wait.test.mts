@@ -31,3 +31,12 @@ test("the Hora y clima test waits on the palette's and the weather's settled sta
   assert.match(loop, /data-palette-settled/);
   assert.match(loop, /data-weather-settled/);
 });
+
+test("the Hora y clima test compares the sun's spot with the median of its own row, never one sky pixel", () => {
+  const text = body();
+  // A drifting band or cloud on one pixel cannot decide it: several points on y 96, spread across the frame.
+  assert.match(text, /median\(/, "it takes the median of the sun's row");
+  assert.match(text, /\[\s*x\s*,\s*96\s*\]/, "the row's points sit on y 96, the sun's row");
+  assert.match(text, /Math\.abs\(lum\(sun\) - rowLum\)/, "the sun is compared with the row's median");
+  assert.doesNotMatch(text, /Math\.abs\(lum\(sun\) - lum\(sky\)\)/, "never with a single sky pixel");
+});
