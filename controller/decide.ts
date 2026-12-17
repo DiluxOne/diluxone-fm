@@ -338,8 +338,22 @@ const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 // A short Rioplatense reply from the outcome alone: what changed, what holds, the ties, the visits.
 export const WHAT_TO_ASK = "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!";
 
-export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false): string | null {
-  const parts: string[] = asked ? [WHAT_TO_ASK] : [];
+// The closed vote's options in the chat (#486): "Para la próxima: escribí 1 Cumbia, 2 Rock o 3 Pop."
+export function optionsLine(options: readonly { n: number; label: string }[]): string {
+  const list = options.map((o) => `${o.n} ${o.label}`);
+  return `Para la próxima: escribí ${list.slice(0, -1).join(", ")} o ${list.at(-1)}.`;
+}
+// Whether a reply names every option (its label), so it need not be added.
+export function listsOptions(text: string, options: readonly { label: string }[]): boolean {
+  const lower = text.toLowerCase();
+  return options.every((o) => lower.includes(o.label.toLowerCase()));
+}
+const WHAT_ELSE = "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!";
+
+// `options` (#486): the closed vote's, listed when someone asked what to ask or asked for a genre outside them
+// (`outside`: how many); without them, today's answer to the question.
+export function templateReply(o: Outcome, visits: { names: string[]; tier: string }, audience: number, asked = false, options: readonly { n: number; label: string }[] | null = null, outside = 0): string | null {
+  const parts: string[] = options && (asked || outside) ? [asked ? `${optionsLine(options)} ${WHAT_ELSE}` : optionsLine(options)] : asked ? [WHAT_TO_ASK] : [];
   if (o.changes.length) {
     const what = o.changes.map((c) => label(c.field, c.value));
     parts.push(audience > 30 ? `¡Ganó ${what.join(" y ")} con ${o.changes[0].votes} votos!` : `¡Va ${what.join(" y ")}!`);

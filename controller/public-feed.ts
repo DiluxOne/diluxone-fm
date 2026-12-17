@@ -97,9 +97,11 @@ export function publicKind(reason: string): keyof Kinds | null {
 
 // ---- reducers: each builds a new object from catalog values and counts ---------------------------------------
 
-type VoteIn = { fields: { field: string; onAir: { value: string; label: string }; values: { value: string; label: string; votes: number }[] }[] };
+type VoteIn = { fields: { field: string; onAir: { value: string; label: string }; values: { value: string; label: string; votes: number }[] }[]; options?: { n: number; value: string; label: string; votes: number }[] | null };
 export function voteData(vote: VoteIn) {
   return {
+    // The closed vote's options (#486): number, catalog value, label (lower case, as the catalog writes it) and count.
+    options: vote.options ? vote.options.map((o) => ({ n: int(o.n), value: String(o.value), label: String(o.label).toLowerCase(), count: int(o.votes) })) : null,
     fields: vote.fields.map((f) => ({
       field: f.field,
       onAir: { value: String(f.onAir.value), label: String(f.onAir.label) },
@@ -164,7 +166,7 @@ export function passKinds(r: PassIn): Kinds {
   return k;
 }
 
-export type BlockIn = { number: number; music: { genre: string; style?: string; vibe: string; bpm: number }; composedBy?: "claude" | "generator" | "repertoire" | null; track?: number | null };
+export type BlockIn = { number: number; music: { genre: string; style?: string; vibe: string; bpm: number }; composedBy?: "claude" | "generator" | "repertoire" | "library" | null; track?: number | null };
 export function blockData(b: BlockIn) {
   return {
     number: int(b.number),

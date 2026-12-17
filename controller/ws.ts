@@ -4,7 +4,11 @@
 // in, so no other web page can read what the scene gets (F-07). A client with no Origin is not a browser.
 // Each socket is known by where its last music report said it is embedded: `sendToKiosk` reaches only the sockets
 // whose page said "standalone" (the stream's browser), never Monitor, the preview or the lab (#428).
+// Its HTTP server also serves the library's tracks to the scene (#485): GET /library/<id>, only an approved id of the
+// manifest, by the id alone (never a path from the request), with CORS for those same origins.
+import http from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
+import { sendAudio, type Library } from "./library.ts";
 import type { SceneMessage } from "./round.ts";
 import { validateSceneReport, type SceneReport } from "./scene-report.ts";
 
@@ -14,18 +18,45 @@ export type SceneSocket = {
   broadcast(message: SceneMessage): void;
   sendToKiosk(message: SceneMessage): void;
   clients(): number; // scenes connected right now (the stream's browser, a preview)
+  port(): number; // the port it listens on (a free one when asked for 0)
   close(): void;
 };
+
+// The one shape a track request may have: a manifest id, nothing else (no dots, slashes, escapes or NUL).
+const TRACK = /^\/library\/([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+
+// GET or HEAD /library/<id>: 404 unless the id is approved in the manifest; 403 for a browser page of another origin.
+function serveTrack(req: http.IncomingMessage, res: http.ServerResponse, library: Library | undefined, origins: string[]): void {
+  const origin = req.headers.origin;
+  if (origin !== undefined && !origins.includes(origin)) {
+    res.writeHead(403).end();
+    return;
+  }
+  const cors: Record<string, string> = origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {};
+  const pathname = String(req.url || "").split("?")[0];
+  const match = req.method === "GET" || req.method === "HEAD" ? TRACK.exec(pathname) : null;
+  const found = match && match[1].length <= 80 ? library?.resolve(match[1]) : null;
+  if (!found || found.track.status !== "approved") {
+    res.writeHead(404, cors).end();
+    return;
+  }
+  sendAudio(req, res, found.file, cors);
+}
 
 export function startSceneSocket(
   port: number,
   onConnect: (send: (message: SceneMessage) => void) => void,
   onReport: (report: SceneReport) => void = () => {},
   origins: string[] = [],
+  options: { library?: Library } = {},
 ): Promise<SceneSocket> {
+  // A plain request is a track or nothing (426, as the socket alone answered before).
+  const web = http.createServer((req, res) => {
+    if (String(req.url || "").startsWith("/library")) serveTrack(req, res, options.library, origins);
+    else res.writeHead(426, { "content-type": "text/plain" }).end("Upgrade Required");
+  });
   const server = new WebSocketServer({
-    host: "127.0.0.1",
-    port,
+    server: web,
     maxPayload: REPORT_MAX_BYTES,
     verifyClient: ({ req }, done) => {
       const origin = req.headers.origin;
@@ -49,8 +80,9 @@ export function startSceneSocket(
     onConnect((message) => socket.send(JSON.stringify(message)));
   });
   return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.once("listening", () =>
+    web.once("error", reject);
+    web.listen({ port, host: "127.0.0.1" });
+    web.once("listening", () =>
       resolve({
         broadcast(message) {
           const text = JSON.stringify(message);
@@ -63,8 +95,14 @@ export function startSceneSocket(
         clients() {
           return [...server.clients].filter((c) => c.readyState === WebSocket.OPEN).length;
         },
+        port() {
+          return (web.address() as { port: number }).port;
+        },
         close() {
           server.close();
+          for (const client of server.clients) client.terminate();
+          web.close();
+          web.closeAllConnections?.();
         },
       }),
     );

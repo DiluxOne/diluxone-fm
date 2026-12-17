@@ -29,6 +29,10 @@ import { ON_AIR_CHECK_MS, createOnAirReader } from "./on-air-level.ts";
 import { MUSIC_CHECK_MS, createMusicHealth, writeRestartTrigger, type MusicHealthStatus, type RestartStep } from "./music-health.ts";
 import genres from "../scene/genres.js";
 import sceneClock from "../scene/clock.js";
+import { createDevOverrides } from "./dev-overrides.ts";
+import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
+import { genreValue } from "./decide.ts";
+import { chooseOptions } from "./vote-options.ts";
 
 export type ControllerOptions = {
   chat: ChatSource;
@@ -63,6 +67,9 @@ export type ControllerOptions = {
   // The public site's feed (#331, controller/public-feed.ts): FM_SITE_INGEST_URL and FM_PUBLIC_FEED_TOKEN, or a fake
   // fetch in tests. It runs on the controller's clock and only listens; without it the feed is off.
   publicFeed?: PublicFeedOptions;
+  // The library of recorded tracks (controller/library.ts, #485): a block whose bucket has library.minApproved
+  // approved tracks plays them instead of composing. Without it every block composes.
+  library?: Library;
 };
 
 export type Clock = { now(): number; setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void };
@@ -194,6 +201,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
   let running = false;
   let lastPassAt = clock.now();
   let weatherOverride: Weather | null = null;
+  // Every development override held until changed back (the clock, the weather, the music "a mano", ...),
+  // replayed to a scene that says hello (#465). Production never sets one.
+  const overrides = createDevOverrides();
   // The block on air: its music holds until endsAt, and its vote for the next one closes at closesAt.
   let block = blockFrom(clock.now(), 1);
   let blockTimer: unknown;
@@ -258,13 +268,16 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (send) => {
       // First the mode: the scene turns its dev features on only when this says "development".
       send({ type: "hello", mode });
+      // A scene that (re)loads in development gets every held override first, so its first state after hello
+      // already has the forced clock and weather, and the music "a mano" arrives before the sheet for it.
+      if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
       send({ type: "messages", items: current.screenMessages.items });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
-      // A scene that (re)loads while the dev center holds the music "a mano" gets it before the sheet for it.
-      if (manualMusic) send({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
       if (sheetMessage) send(sheetMessage);
-      const reading = weatherOverride || weather?.last();
+      if (libraryOnAir) send(libraryOnAir.message);
+      // A forced weather went with the overrides; otherwise the real reading.
+      const reading = weatherOverride ? null : weather?.last();
       if (reading) send(reading);
       send({ type: "next_pass", seconds: Math.max(1, Math.round((nextAt - clock.now()) / 1000)) });
       send({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
@@ -275,6 +288,12 @@ export async function startController(options: ControllerOptions): Promise<Contr
     (report) => {
       if (report.type === "beach_log") {
         feed?.beach(report);
+        return;
+      }
+      // The scene's library track ended (or could not play): the next one at once (#485). A report for a track no
+      // longer on air (another id, or the same id picked again since) is late and changes nothing.
+      if (report.type === "track_ended") {
+        if (libraryOnAir && report.id === libraryOnAir.id && (report.number === undefined || report.number === libraryOnAir.number)) libraryEnded();
         return;
       }
       if (report.type === "music_state") {
@@ -291,6 +310,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       }
     },
     options.sceneOrigins,
+    { library: options.library },
   );
   function createRunner(): RoundRunner {
     const fresh = new RoundRunner({
@@ -405,7 +425,19 @@ export async function startController(options: ControllerOptions): Promise<Contr
 
   // `asked`: the control center asked for it (someone is watching, so the cost guard lets Claude compose).
   async function newTrack(titleHint?: string, asked = false) {
-    if (!options.composer || closed) return;
+    if (closed) return;
+    // A bucket with enough approved tracks plays the library (#485): no composition. Asked from the control center
+    // while it plays, the next library track comes now.
+    if (libraryFor(currentMusic())) {
+      if (libraryOnAir && libraryOnAir.bucket === bucketForMusic(currentMusic())) {
+        if (asked) nextLibrary();
+        return;
+      }
+      const origin = produced || {};
+      produced = null;
+      if (playLibrary(currentMusic(), origin, block.number)) return;
+    }
+    if (!options.composer) return;
     if (composing) {
       again = { hint: titleHint ?? again?.hint, asked: asked || Boolean(again?.asked) };
       return;
@@ -428,6 +460,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     const now = currentMusic();
     if (now.genre !== music.genre || now.vibe !== music.vibe) again = again || {}; // the round moved on meanwhile
     if (closed) return;
+    if (libraryOnAir) return; // the library took the air meanwhile: this sheet is not needed
     if (composition && !again) {
       const origin = produced;
       produced = null;
@@ -442,6 +475,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   }
   // A sheet goes on air: the track's number and title, then the sheet, and the call into the costs.
   function publish(composition: Composition, music: { genre: string; vibe: string; bpm: number }, origin: Origin = {}) {
+    stopLibrary();
     const track = runner.setTrack(composition.sheet.title);
     keepTrack(composition, music, track.number, origin);
     const replay = composition.source === "repertoire";
@@ -479,12 +513,105 @@ export async function startController(options: ControllerOptions): Promise<Contr
     }
   }
 
+  // ---- the library (#485): recorded tracks instead of composing, for a bucket with enough approved ones -------
+  // The library track on air: its bucket, its id, its scene message (sent again to a scene that says hello) and the
+  // timer that sends the next one crossfadeSeconds before it ends.
+  let libraryOnAir: { bucket: string; id: string; number: number; startedAt: number; message: SceneMessage; timer: unknown } | null = null;
+  const libraryHistory: LibraryPlay[] = []; // the plays, when there are no records to read them from
+  const HOUR_MS = 3_600_000;
+  // A library track the scene reports ended within LIBRARY_EARLY_END_MS of going on air could not play (a missing
+  // file, a blocked or undecodable one). LIBRARY_MAX_EARLY_ENDS of them in a row turn the library off until the next
+  // block, which composes meanwhile: an unplayable bucket never loops on the scene's reports.
+  const LIBRARY_EARLY_END_MS = 10_000;
+  const LIBRARY_MAX_EARLY_ENDS = 3;
+  let libraryEarlyEnds = 0;
+  let libraryOffInBlock: number | null = null; // the block the library is off in, after the early ends
+  // The approved tracks of the music's bucket when it has library.minApproved of them; the music "a mano" in the
+  // dev center keeps priority. `nextBlock`: asked for the next block, which an off library does not reach.
+  const libraryFor = (music: { genre: string; style?: string; vibe: string }, nextBlock = false) =>
+    manualMusic || (!nextBlock && libraryOffInBlock === block.number) ? null : libraryBucket(options.library, bucketForMusic(music), current.library.minApproved);
+  function stopLibrary() {
+    if (!libraryOnAir) return;
+    clock.clearTimeout(libraryOnAir.timer);
+    libraryOnAir = null;
+  }
+  // The next library track of the music's bucket goes on air; false when the bucket has too few approved tracks.
+  function playLibrary(music: { genre: string; style?: string; vibe: string; bpm: number }, origin: Origin, blockNumber: number): boolean {
+    const tracks = libraryFor(music);
+    const bucket = bucketForMusic(music);
+    if (!tracks || !bucket) return false;
+    const now = clock.now();
+    const settings = current.library;
+    const since = Math.min(now - settings.repeatHours * HOUR_MS, block.startedAt);
+    let history: LibraryPlay[] = libraryHistory;
+    try {
+      if (options.storage) history = options.storage.libraryPlays(since);
+    } catch {
+      history = libraryHistory;
+    }
+    const pick = pickLibraryTrack(tracks, history, now, { repeatHours: settings.repeatHours, block: blockNumber });
+    if (!pick) return false;
+    stopLibrary();
+    clearTimeout(trackTimer);
+    const title = libraryTitle(pick.genre, pick.vibe);
+    const track = runner.setTrack(title);
+    const message = { type: "library_track", number: track.number, id: pick.id, title, gainDb: pick.gainDb, crossfadeSeconds: settings.crossfadeSeconds } as SceneMessage;
+    sheetMessage = null;
+    socket.broadcast({ type: "track", ...track });
+    socket.broadcast(message);
+    libraryHistory.push({ id: pick.id, at: now, block: blockNumber });
+    if (libraryHistory.length > 500) libraryHistory.shift();
+    if (options.storage) {
+      try {
+        options.storage.recordLibraryTrack({ at: now, number: track.number, libraryId: pick.id, genre: music.genre, vibe: music.vibe, bpm: music.bpm, title, block: blockNumber, round: origin.round ?? null, votes: origin.votes ?? {} });
+      } catch (err) {
+        log(JSON.stringify({ at: new Date().toISOString(), track_not_kept: (err as Error).name }));
+      }
+    }
+    log(JSON.stringify({ at: new Date().toISOString(), library: { number: track.number, id: pick.id, genre: music.genre, vibe: music.vibe } }));
+    feed?.block({ number: blockNumber, music, composedBy: "library", track: track.number });
+    events.emit("library_track", { number: track.number, id: pick.id, title, at: Date.now() });
+    // The next one comes crossfadeSeconds before this one ends (or when the scene says it ended).
+    const ms = Math.max(5, pick.durationSeconds - settings.crossfadeSeconds) * 1000;
+    libraryOnAir = { bucket, id: pick.id, number: track.number, startedAt: now, message, timer: clock.setTimeout(() => ((libraryEarlyEnds = 0), nextLibrary()), ms) };
+    return true;
+  }
+  // The scene says the library track on air ended: the next one, unless the bucket keeps failing to play.
+  function libraryEnded() {
+    if (closed || !libraryOnAir) return;
+    libraryEarlyEnds = clock.now() - libraryOnAir.startedAt < LIBRARY_EARLY_END_MS ? libraryEarlyEnds + 1 : 0;
+    if (libraryEarlyEnds < LIBRARY_MAX_EARLY_ENDS) return nextLibrary();
+    libraryEarlyEnds = 0;
+    libraryOffInBlock = block.number;
+    log(JSON.stringify({ at: new Date().toISOString(), library_off: { block: block.number, reason: "early_ends" } }));
+    stopLibrary();
+    void newTrack();
+  }
+  // The next library track; when the bucket no longer has enough approved ones, composed music as before.
+  function nextLibrary() {
+    if (closed) return;
+    const music = currentMusic();
+    if (libraryOnAir && libraryOnAir.bucket === bucketForMusic(music) && playLibrary(music, {}, block.number)) return;
+    stopLibrary();
+    void newTrack();
+  }
+
   // ---- blocks: the vote closes, the next block's first track is composed, and it starts at the boundary -------
   // The next block's first track, composed when the vote closed (null until it is ready).
   let prepared: { key: string; composition: Composition } | null = null;
   let voted: Origin | null = null; // what the closed vote was, for the track that starts the next block
   let preparing = 0; // which close the composition in flight belongs to
   const musicKey = (m: { genre: string; vibe: string; bpm: number }) => `${m.genre}|${m.vibe}|${m.bpm}`;
+
+  // The closed vote (#486): the options of the vote that opens now, chosen among the genres the library can play for
+  // the vibe the radio will be playing (`music`: the one just decided for the next block, or the one on air), the
+  // genre that plays then left out with 4 or more of them. Null: the open vote, always so with vote.mode "open" (read
+  // when a vote opens, so a change applies from the next one).
+  function openVote(music: { genre: string; style?: string; vibe: string }) {
+    if (current.vote.mode === "open") return runner.openVote(null);
+    const eligible = eligibleGenres(options.library, music.vibe, current.library.minApproved);
+    runner.openVote(chooseOptions(eligible, genreValue(music.genre, music.style), runner.offered));
+  }
 
   function scheduleBlock() {
     clock.clearTimeout(blockTimer);
@@ -498,6 +625,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   function closeVote() {
     block.closed = true;
     const next = runner.closeBlock();
+    openVote(next.music);
     prepared = null;
     voted = { votes: next.votes, profile: next.style ?? null, block: block.number + 1 };
     const id = ++preparing;
@@ -505,6 +633,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     scheduleBlock();
     // Off or on autopilot the scene plays the autopilot's choice: nothing to compose for the vote meanwhile.
     if (!options.composer || manualMusic || runner.status !== "normal" || musicKey(next.music) === musicKey(next.previous)) return;
+    if (libraryFor(next.music, true)) return; // the next block plays the library: nothing to compose (#485)
     const music = { ...next.music };
     events.emit("composing", { music, claude: brain.on && musicSettings().composer === "claude", at: Date.now() });
     void options.composer
@@ -523,7 +652,18 @@ export async function startController(options: ControllerOptions): Promise<Contr
     produced = null;
     prepared = null;
     preparing++;
-    if (started && options.composer && !manualMusic && runner.status === "normal") {
+    // A library turned off by early ends is tried again in the new block (at its start when the music stays).
+    const libraryWasOff = libraryOffInBlock !== null;
+    libraryOffInBlock = null;
+    libraryEarlyEnds = 0;
+    // The next block's bucket has enough approved tracks: the library plays it, nothing is composed (#485).
+    const fromLibrary = started && !manualMusic && runner.status === "normal" && libraryFor(started.music) ? { music: started.music, origin: voted || {} } : null;
+    // Music that leaves the library stops its timer now, so no library track or composition follows the old bucket.
+    if (started && !fromLibrary) stopLibrary();
+    if (fromLibrary) {
+      style = started!.style ? { id: started!.style, genre: started!.music.genre, vibe: started!.music.vibe } : null;
+      voted = null;
+    } else if (started && options.composer && !manualMusic && runner.status === "normal") {
       style = started.style ? { id: started.style, genre: started.music.genre, vibe: started.music.vibe } : null;
       const origin = voted || {};
       voted = null;
@@ -535,6 +675,8 @@ export async function startController(options: ControllerOptions): Promise<Contr
     socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
     votes.poke();
     feed?.block({ number: block.number, music: currentMusic(), composedBy: null, track: null });
+    if (fromLibrary && !playLibrary(fromLibrary.music, fromLibrary.origin, block.number)) void newTrack();
+    else if (!started && libraryWasOff && !libraryOnAir && !manualMusic && runner.status === "normal") playLibrary(currentMusic(), {}, block.number);
     events.emit("block", blockInfo());
     scheduleBlock();
   }
@@ -553,9 +695,17 @@ export async function startController(options: ControllerOptions): Promise<Contr
         });
   // When the chat last spoke: the composer asks Claude only while there is someone there (cost guard).
   let lastChatAt = 0;
+  // The greetings of one chat read go to the scene together, as soon as it is read (#443), not at the next pass.
+  let greetingsSoon = false;
   options.chat.start((message) => {
     lastChatAt = Date.now();
     runner.receive(message);
+    if (greetingsSoon) return;
+    greetingsSoon = true;
+    queueMicrotask(() => {
+      greetingsSoon = false;
+      runner.takeGreetings();
+    });
   });
 
   // Claude on or off right now: by hand, by an override, or by the schedule.
@@ -658,6 +808,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
   if (budget) checkBudget();
   feedSpend();
   if (feed) feedTimer = clock.setTimeout(feedTick, FEED_STATE_MS);
+  openVote(currentMusic());
   schedulePass();
   scheduleBlock();
   checkBrain();
@@ -687,6 +838,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     sendToScene(message) {
       devOnly("sendToScene");
+      overrides.remember(message);
       socket.broadcast(message as SceneMessage);
     },
     endBlockNow() {
@@ -706,12 +858,15 @@ export async function startController(options: ControllerOptions): Promise<Contr
       style = null;
       if ("auto" in change && change.auto) {
         manualMusic = null;
+        overrides.forget("music");
         socket.broadcast({ type: "dev", command: "music", auto: true } as unknown as SceneMessage);
       } else {
         const { genre = before.genre, vibe = before.vibe, bpm } = change as { genre?: string; vibe?: string; bpm?: number };
         // A new genre or vibe starts at its typical bpm; a bpm asked for moves inside the genre's range.
         manualMusic = bpm === undefined ? genres.settle({ genre, vibe, bpm: before.bpm }, before) : { genre, vibe, bpm: genres.clampBpm(genre, bpm, undefined, vibe) };
-        socket.broadcast({ type: "dev", command: "music", ...manualMusic } as unknown as SceneMessage);
+        const command = { type: "dev", command: "music", ...manualMusic };
+        overrides.remember(command);
+        socket.broadcast(command as unknown as SceneMessage);
       }
       const after = currentMusic();
       if (after.genre !== before.genre || after.vibe !== before.vibe) void newTrack();
@@ -722,13 +877,20 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // Without its own sunrise and sunset, a simulation keeps today's real ones (the scene does the same).
       const real = weather?.last();
       weatherOverride = next ? { ...(real?.sunrise && { sunrise: real.sunrise, sunset: real.sunset }), ...next, type: "weather", forced: true } : null;
+      if (weatherOverride) overrides.remember(weatherOverride as unknown as { type: string });
+      else overrides.forget("weather");
       const reading = weatherOverride || weather?.last();
       if (reading) socket.broadcast(reading);
       if (reading) feed?.weather(reading);
     },
     setClock(next) {
       devOnly("setClock");
-      sceneClock.setFake(next && (next.hour !== null || next.speed !== 1) ? next : null);
+      const forced = next && (next.hour !== null || next.speed !== 1) ? next : null;
+      sceneClock.setFake(forced);
+      // The scene's clock follows the controller's, and a scene that reconnects gets it again.
+      const command = { type: "dev", command: "clock", hour: forced ? forced.hour : null, speed: forced ? forced.speed : 1 };
+      overrides.remember(command);
+      socket.broadcast(command as unknown as SceneMessage);
     },
     configure(next) {
       store.update({ blocks: next });
@@ -736,6 +898,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     settings: () => ({ ...current.blocks }),
     reset() {
       devOnly("reset");
+      overrides.clear();
       manualMusic = null;
       style = null;
       runner = createRunner();
@@ -747,7 +910,9 @@ export async function startController(options: ControllerOptions): Promise<Contr
       lastPassAt = clock.now();
       prepared = null;
       preparing++;
+      stopLibrary();
       block = blockFrom(clock.now(), 1);
+      openVote(currentMusic());
       socket.broadcast({ type: "block", endsAt: block.endsAt, closesAt: block.closesAt });
       socket.broadcast(runner.vote(block));
       schedulePass();
@@ -756,6 +921,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     },
     close() {
       closed = true;
+      stopLibrary();
       clock.clearTimeout(musicTimer);
       if (feedTimer) clock.clearTimeout(feedTimer);
       feed?.close();

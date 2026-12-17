@@ -344,3 +344,49 @@ test("the chase reads as play: bows, the chaser role swaps, runs along the shore
   assert.ok(ran.x > 2.5 * ran.z, `the friend ran ${ran.x.toFixed(0)} px along the shore and ${ran.z.toFixed(0)} px across it`);
   assert.ok(nearest > out.FM.space.FOOTPRINT.umbrellaShade, `${nearest.toFixed(2)} m from the umbrella at the closest`);
 });
+
+// #438: a dog at play carries its tail up and wags it fast, Estelita and the friend alike. The tip of the
+// drawn tail (tailPoints) stays above the croup over the whole wag, for the friend's breed and for her.
+test("at play both dogs carry the tail up and wag it fast, in every routine", () => {
+  for (const routine of ["chase", "bows", "wrestle", "tug", "foam", "ball"]) {
+    const FM = load(["estelita.js", "human.js", "life.js"]);
+    const { tailPoints } = FM.estelita;
+    assert.equal(typeof tailPoints, "function", "tailPoints is exported");
+    const life = FM.life.create({ random: seeded(61) });
+    const dog = FM.estelita.create({ random: seeded(62) });
+    FM.life.setDensity(0);
+    const env = { estelita: "watching_sea", waves: 0.5, bpm: 84, light: 1, period: "day", life };
+    FM.life.trigger("friend_routine", { routine });
+    const raised = (breed, height, wag) => {
+      const base = [0, 40];
+      const tip = tailPoints(base, { wrap: 0 }, { tail: height, wag }, breed).at(-1);
+      return tip[2] > base[1];
+    };
+    let since = null;
+    let checked = 0;
+    for (let i = 0; i < 30 * 150 && checked < 30 * 20; i++) {
+      const t = i * FRAME;
+      dog.update(1 / 30, t, env);
+      life.update(1 / 30, t, env, dog.info());
+      const f = life.friend;
+      if (!f || f.phase !== "play" || f.routine !== routine) {
+        since = null;
+        continue;
+      }
+      if (since === null) since = t;
+      if (t - since < 4000) continue; // the springs settle
+      const fd = life.entities.find((e) => e.kind === "dog" && e.friendSession && !e.leashed);
+      if (!fd) continue;
+      checked++;
+      const her = dog.sample().tailNow;
+      const its = fd.rig.tail;
+      assert.ok(her && her.hz >= 3, `${routine}: her wag at ${her && her.hz} Hz`);
+      assert.ok(its.hz >= 3, `${routine}: the friend's wag at ${its.hz} Hz`);
+      for (const wag of [-0.7, 0, 0.7]) {
+        assert.ok(raised(undefined, her.height, wag), `${routine}: her tail at ${her.height.toFixed(2)} is not above her back`);
+        assert.ok(raised(fd.breed, its.height, wag), `${routine}: the ${fd.breed.tail} tail at ${its.height.toFixed(2)} is not above the friend's back`);
+      }
+    }
+    assert.ok(checked > 30 * 5, `${routine}: played for ${(checked / 30).toFixed(1)} s after settling`);
+  }
+});

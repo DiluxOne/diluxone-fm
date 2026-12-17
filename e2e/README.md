@@ -34,6 +34,12 @@
   - Every row of the grid ends at its right edge: no empty cell next to a panel.
   - At 375 px "Cómo funciona" reads in one column and the page never scrolls sideways.
   - At 1920 px, fed a running radio's snapshot through the `/live` socket, "Cómo funciona" flows in more than one text column and is no taller than the tallest panel above it.
+- **Listening room** (`listening.spec.ts`): Administración > Sala de escucha in both modes, over a seeded track (`helpers/records.mts track`) (#457).
+  - Every demo the page lists (its `[data-demo]` buttons) and the track play: the button shows "■ Detener" within 10 s, a `Tone.Meter` on the page's output reads above −70 dB, a second press stops it, and a demo stops by itself at 30 s.
+  - With 7 other control-center pages open in the same browser, each with its live state up (`FMLiveEvents.status()`), a demo still plays: the pages share one live stream (`simulator/live-events.js`), so they no longer take every connection the browser allows to the host.
+  - An engine script whose request the spec holds (`/scene/genres.js`) gives up within 15 s: the button is back to "▶ Escuchar", the item's alert line names the file, the console gets `[listening] load failed` with its step and file, and "Reintentar" plays once the request goes through.
+  - `Tone.start()` that never resolves, with an audio context that never runs (an init script wraps `window.Tone` as the page defines it): within 15 s the alert line says the browser did not let the audio start, with "Reintentar".
+  - The same three for the seeded track ("Cumbia de prueba"): it plays and stops, and a held script or a held `Tone.start()` gives up on its own row.
 - **UX** (`ux.spec.ts`): the control center in both modes at 1366×768, 1920×1080 and 390×844. It checks every Administración page (the links of the "Secciones" navigation) and, in development, every Laboratorio tool (the "Herramientas" tabs):
   - no sideways page scroll, nothing clipped or off the right edge;
   - the page scrolls to its end;
@@ -47,6 +53,12 @@
   - At 1366×768, with Registros' and Costos' tables scrolled past the top bar, their header stays stuck right under it.
   - In development, Laboratorio · Música at 390×844 after "Medir costos" (run through the fake `claude` only): the result does not make the page scroll sideways.
   - It attaches the screenshots for the pull request's "📸 Screenshots": Registros and Costos (production) and Laboratorio · Música with a "Medir costos" result (development), at 390×844 and 1366×768, with no sideways page scroll in any of them.
+
+## Every flow has its E2E
+
+`flows.json` maps every user-facing flow to the E2E test titles that drive it in a real browser: each route (`route:#/<page>`) and control (`control:<id>`, else where it is and its `data-*` hook, radio name and value, label or tag) of the control center, each overlay element of the scene (`overlay:#<id>`, `overlay:canvas:<file>:<function>` for a canvas label) and each tab and live panel of the public site (`site:#<id>`). A title written as a template literal matches any of its expansions. `flows-missing.json` is the baseline of the flows no E2E drives yet; it only shrinks.
+
+`tests/e2e-flows.test.mts` (in `npm test`) reads the flows from `simulator/`, `scene/` and `site/public/` and fails when one is in neither file, when a title in `flows.json` is not in `e2e/`, when a baseline flow is also covered, and when an entry names a flow the sources no longer have. A new page, control or overlay element comes with the E2E that drives it and its entry in `flows.json`; a jsdom test alone does not count.
 
 ## The stack
 

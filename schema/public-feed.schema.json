@@ -78,7 +78,25 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["fields"],
-      "properties": { "fields": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/voteField" } } }
+      "properties": {
+        "fields": { "type": "array", "maxItems": 5, "items": { "$ref": "#/$defs/voteField" } },
+        "options": {
+          "anyOf": [
+            { "type": "null" },
+            {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["n", "value", "label", "count"],
+                "properties": { "n": { "type": "integer", "minimum": 1, "maximum": 3 }, "value": { "$ref": "#/$defs/value" }, "label": { "$ref": "#/$defs/label" }, "count": { "$ref": "#/$defs/count" } }
+              }
+            }
+          ]
+        }
+      }
     },
     "pass": {
       "type": "object",
@@ -139,7 +157,7 @@
         "style": { "$ref": "#/$defs/style" },
         "vibe": { "$ref": "#/$defs/vibe" },
         "bpm": { "$ref": "#/$defs/bpm" },
-        "composedBy": { "enum": ["claude", "generator", "repertoire", null] },
+        "composedBy": { "enum": ["claude", "generator", "repertoire", "library", null] },
         "track": { "anyOf": [{ "$ref": "#/$defs/count" }, { "type": "null" }] }
       }
     },

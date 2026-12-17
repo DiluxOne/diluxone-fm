@@ -13,7 +13,7 @@ const CONFIG = {
 const track = (n, over = {}) => ({ number: n, title: `Tema ${n}`, genre: "cumbia", vibe: "calm", at: Date.UTC(2026, 9, 20, 15, 0, n), source: "claude", usage: { inputTokens: 10, cacheCreationTokens: 20, cacheReadTokens: 30, outputTokens: 40, costUsd: 0.0123 }, ...over });
 
 async function open(config = CONFIG, post = () => ({ ok: true })) {
-  const p = openSimulator({ scripts: ["ui.js", "music-controls.js"], routes: { "GET /api/config": config, "POST /api/music": (u, i, b) => post(b) } });
+  const p = openSimulator({ scripts: ["ui.js", "live-events.js", "music-controls.js"], routes: { "GET /api/config": config, "POST /api/music": (u, i, b) => post(b) } });
   await settle();
   return { ...p, events: p.sources()[0] };
 }

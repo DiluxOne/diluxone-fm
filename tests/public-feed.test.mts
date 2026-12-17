@@ -253,3 +253,29 @@ test("a feed call that throws inside is counted, never thrown to the radio (C1)"
   assert.ok(feed.counters().errors >= 1);
   feed.close();
 });
+
+test("C3 (#486): the vote carries the closed vote's options as catalog values, labels and counts, and the schema holds them", async () => {
+  const mod = await feedModule();
+  const { feed, sent, clock } = setup(mod);
+  const fields = [{ field: "music.genre", onAir: { value: "bossa", label: "bossa nova" }, values: [{ value: "cumbia/villera", label: "cumbia villera", votes: 2, share: 1 }] }];
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields, options: [
+    { n: 1, value: "cumbia", label: "Cumbia", votes: 2 },
+    { n: 2, value: "electronic", label: "Electrónica", votes: 0 },
+    { n: 3, value: "pop", label: "Pop", votes: 1 },
+  ] });
+  feed.vote({ type: "vote", endsAt: 1, closesAt: 1, fields, options: null });
+  const good = { fields: [], options: [{ n: 1, value: "cumbia", label: "cumbia", count: 1 }] };
+  assert.equal(feed.push("vote", { ...good, options: [{ ...good.options[0], author: SECRETS.author }] }), false, "an extra field in an option");
+  assert.equal(feed.push("vote", { ...good, options: [{ ...good.options[0], n: 4 }] }), false, "a number past 3");
+  assert.equal(feed.push("vote", { ...good, options: [{ ...good.options[0], label: SECRETS.text }] }), false, "free text");
+  await clock.advance(3_000);
+  feed.close();
+  assert.equal(feed.counters().dropped.invalid, 3);
+  const votes = sent.flatMap((s) => JSON.parse(s.body).messages).filter((m: any) => m.type === "vote");
+  assert.deepEqual(votes[0].data.options, [
+    { n: 1, value: "cumbia", label: "cumbia", count: 2 },
+    { n: 2, value: "electronic", label: "electrónica", count: 0 },
+    { n: 3, value: "pop", label: "pop", count: 1 },
+  ]);
+  assert.equal(votes[1].data.options, null);
+});

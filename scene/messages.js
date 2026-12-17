@@ -87,9 +87,12 @@
       if (!Array.isArray(m.items) || m.items.length > L.itemsMax) return null;
       const items = [];
       for (const i of m.items) {
-        const max = isObject(i) && i.kind === "tips" ? L.textsMax : 1;
+        // The playing and vote items store no text: the scene builds it (#443); greetings, visits and reply have no
+        // line to edit.
         if (!isObject(i) || !stripMessages.KINDS.includes(i.kind) || !isText(i.id, 40) || typeof i.enabled !== "boolean") return null;
-        if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, L.showSec[0], L.showSec[1])) return null;
+        const max = stripMessages.MANY_TEXTS.includes(i.kind) ? L.textsMax : stripMessages.NO_TEXT.includes(i.kind) ? 0 : 1;
+        const show = stripMessages.showRange(i.kind);
+        if (!isInt(i.everySec, L.everySec[0], L.everySec[1]) || !isInt(i.showSec, show[0], show[1])) return null;
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
         items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
       }
@@ -112,12 +115,21 @@
     weather(m) {
       return weatherModel.validate(m);
     },
+    // A recorded track of the library (#485): asked of the controller by its manifest id alone, titled from the
+    // catalog's labels, at its gain (−16 LUFS) and with its crossfade.
+    library_track(m) {
+      if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER) || typeof m.id !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(m.id) || m.id.length > 80) return null;
+      if (!isText(m.title, catalog.TITLE_MAX) || !m.title) return null;
+      if (typeof m.gainDb !== "number" || !Number.isFinite(m.gainDb) || Math.abs(m.gainDb) > 40) return null;
+      if (!isInt(m.crossfadeSeconds, 0, 15)) return null;
+      return { type: "library_track", number: m.number, id: m.id, title: m.title, gainDb: m.gainDb, crossfadeSeconds: m.crossfadeSeconds };
+    },
     track_sheet(m) {
       if (!isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
       const sheet = sheets.validate(m.sheet);
       return sheet ? { type: "track_sheet", number: m.number, sheet } : null;
     },
-    // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a tiny tag, look as
+    // Viewers come to the beach: one to greet, play with, feed or pet Estelita (name on a small tag, look as
     // they said), a group of up to four, or a greeting to the whole audience (a few names and a count).
     interaction(m) {
       if (INTERACTIONS.includes(m.kind)) {
@@ -159,7 +171,17 @@
         }
         fields.push({ field: f.field, onAir: { value: String(f.onAir.value), label: f.onAir.label }, values });
       }
-      return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt };
+      // The closed vote's options (#486): exactly three, numbered 1 to 3, a label and a count each; null: the open vote.
+      let options = null;
+      if (m.options !== undefined && m.options !== null) {
+        if (!Array.isArray(m.options) || m.options.length !== 3) return null;
+        options = [];
+        for (const [i, o] of m.options.entries()) {
+          if (!isObject(o) || o.n !== i + 1 || typeof o.value !== "string" || !label(o.label) || !isInt(o.votes, 0, 1_000_000)) return null;
+          options.push({ n: o.n, value: o.value, label: o.label, votes: o.votes });
+        }
+      }
+      return { type: "vote", fields, endsAt: m.endsAt, closesAt: m.closesAt, options };
     },
     // When Claude speaks next (a pass), and when the block's music changes.
     next_pass(m) {
@@ -169,6 +191,10 @@
     block(m) {
       if (!Number.isFinite(m.endsAt) || !Number.isFinite(m.closesAt) || m.closesAt > m.endsAt) return null;
       return { type: "block", endsAt: m.endsAt, closesAt: m.closesAt };
+    },
+    // The bot replied in the chat after a pass (#443): no fields, so a forged frame has nothing to carry.
+    chat_replied() {
+      return { type: "chat_replied" };
     },
     // The controller's music watchdog asks the kiosk to rebuild its music on a new audio context (#428): no field.
     music_rebuild() {

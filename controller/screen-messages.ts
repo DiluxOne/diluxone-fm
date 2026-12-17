@@ -1,13 +1,15 @@
 // "Mensajes en pantalla": the messages that rotate in the scene's bottom strip (scene/strip-messages.js has the
 // defaults). Validation for the settings file: each item has its texts, an on/off, how often it comes and how
 // long it stays. Texts go through the same checks as the screen line (no links, artists or promotion). The weather
-// is not one of them: it is a fixed line under the live pill (#437).
+// is not one of them: it is a fixed line under the live pill (#437). #443's activity kinds: playing and vote are built
+// from live data, howto has editable texts like the tips, and greetings, visits and reply only switch their line on
+// or off and say how long it stays (a greeting bubble at least 8 s).
 import stripMessages from "../scene/strip-messages.js";
 import { screenTextProblem } from "./validation.ts";
 
 export type ScreenMessage = {
   id: string;
-  kind: "ai" | "tips" | "nap" | "custom";
+  kind: "ai" | "tips" | "nap" | "playing" | "vote" | "howto" | "greetings" | "visits" | "reply" | "custom";
   enabled: boolean;
   texts: string[]; // one, except the tips item, which rotates through all of them
   everySec: number;
@@ -15,7 +17,14 @@ export type ScreenMessage = {
 };
 export type ScreenMessages = { items: ScreenMessage[] };
 
-export const SCREEN_LIMITS = stripMessages.LIMITS as { textMax: number; textsMax: number; itemsMax: number; everySec: [number, number]; showSec: [number, number] };
+export const SCREEN_LIMITS = stripMessages.LIMITS as {
+  textMax: number;
+  textsMax: number;
+  itemsMax: number;
+  everySec: [number, number];
+  showSec: [number, number];
+  showSecOf: Record<string, [number, number]>;
+};
 const ID = /^[a-z0-9-]{1,40}$/;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -73,6 +82,20 @@ export function withBuiltIns(value: any): { value: any; added: string[] } {
   return { value: { ...value, items: [...value.items, ...missing] }, added: missing.map((m) => m.id) };
 }
 
+// A how-to line saved as an old default (#486: "Escribí un género…" before the closed vote) becomes its new default;
+// a text an admin wrote stays. The list is left as it is when it is not one.
+export function withHowto(value: any): { value: any; replaced: number } {
+  if (!Array.isArray(value?.items)) return { value, replaced: 0 };
+  let replaced = 0;
+  const legacy: Record<string, string> = stripMessages.LEGACY_HOWTO;
+  const items = value.items.map((m: any) => {
+    if (m?.kind !== "howto" || !Array.isArray(m.texts)) return m;
+    const texts = m.texts.map((t: unknown) => (typeof t === "string" && Object.hasOwn(legacy, t) ? (replaced++, legacy[t]) : t));
+    return { ...m, texts };
+  });
+  return replaced ? { value: { ...value, items }, replaced } : { value, replaced };
+}
+
 export function validateScreenMessages(value: any): string[] {
   const errors: string[] = [];
   const items = value?.items;
@@ -83,15 +106,19 @@ export function validateScreenMessages(value: any): string[] {
     if (!m || typeof m.id !== "string" || !ID.test(m.id)) errors.push(`${at}.id: lowercase letters, digits and dashes`);
     else if (ids.has(m.id)) errors.push(`${at}.id: repeated`);
     else ids.add(m.id);
-    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ai, tips, nap or custom`);
+    if (!stripMessages.KINDS.includes(m?.kind)) errors.push(`${at}.kind: ${stripMessages.KINDS.slice(0, -1).join(", ")} or custom`);
     else if (stripMessages.BUILT_IN.includes(m.kind) && m.id !== m.kind) errors.push(`${at}.id: ${m.kind} keeps the id ${m.kind}`);
     else if (m.kind === "custom" && stripMessages.BUILT_IN.includes(m.id)) errors.push(`${at}.id: reserved`);
     if (typeof m?.enabled !== "boolean") errors.push(`${at}.enabled: true or false`);
     const [e0, e1] = SCREEN_LIMITS.everySec;
     if (!Number.isInteger(m?.everySec) || m.everySec < e0 || m.everySec > e1) errors.push(`${at}.everySec: whole seconds from ${e0} to ${e1}`);
-    const [s0, s1] = SCREEN_LIMITS.showSec;
+    const [s0, s1] = stripMessages.showRange(m?.kind);
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
-    const max = m?.kind === "tips" ? SCREEN_LIMITS.textsMax : 1;
+    if (stripMessages.NO_TEXT.includes(m?.kind)) {
+      if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the ${m.kind} message has no stored text`);
+      return;
+    }
+    const max = stripMessages.MANY_TEXTS.includes(m?.kind) ? SCREEN_LIMITS.textsMax : 1;
     if (!Array.isArray(m?.texts) || m.texts.length < 1 || m.texts.length > max) errors.push(`${at}.texts: ${max === 1 ? "one text" : `1 to ${max} texts`}`);
     else
       m.texts.forEach((t: unknown, j: number) => {

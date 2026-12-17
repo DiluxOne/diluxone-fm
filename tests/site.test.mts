@@ -68,16 +68,16 @@ test("with FM_SITE_YOUTUBE_CHANNEL the page embeds that live from youtube-nocook
   assert.doesNotMatch(bad, /<iframe|alert/);
 });
 
-// #421: the radio is DiloFM on its public site too: the title, the tag line, the meta description and the footer, with or
-// without the embed, and no text with the old name.
+// #421: the radio is DiloFM on its public site too: the title, the header's brand with its tag line (#445), the meta
+// description and the footer, with or without the embed, and no text with the old name.
 test("the page says DiloFM in its title, tag, meta and footer, and never DiluxOne (C2, #421)", async (t) => {
   for (const opts of [{}, { youtubeChannel: "UC" + "b".repeat(22) }] as SiteOpts[]) {
     const { base } = await site(t, opts);
     const html = await (await fetch(`${base}/`)).text();
     assert.match(html, /<title>DiloFM · radio con IA<\/title>/);
     assert.match(html, /<meta name="description" content="DiloFM, radio con IA desde Mar de Ajó/);
-    assert.match(html, /<p class="tag">DiloFM · radio con IA<\/p>/);
-    assert.match(html, /<footer>\s*<p>DiloFM · radio con IA desde Mar de Ajó\./);
+    assert.match(html, /<header class="site-header">[\s\S]*<span class="brand-name">DiloFM<\/span> <span class="tag">radio con IA<\/span>[\s\S]*<\/header>/);
+    assert.match(html, /<footer class="site-footer">\s*<div>\s*<p>DiloFM · radio con IA desde Mar de Ajó\./);
     assert.doesNotMatch(html, /diluxone/i);
   }
 });
@@ -241,4 +241,92 @@ test("the ingest logs only counts and reasons, never the token or the payload; G
   const r = await fetch(`${base}/ingest`);
   assert.equal(r.status, 405);
   assert.equal(r.headers.get("allow"), "POST");
+});
+
+// #445: the blog's fonts are self-hosted. The CSS and the page load nothing from another origin (only the YouTube
+// iframe and the link to the blog leave it), each font answers from a fixed allow-list with the bytes fonts/README.md
+// pins, and the CSP is the same string as before.
+const PUBLIC = fileURLToPath(new URL("../site/public/", import.meta.url));
+const FONTS = ["inter-latin-400-normal.woff2", "space-grotesk-latin-400-normal.woff2", "space-grotesk-latin-700-normal.woff2"];
+const LICENSES = ["OFL-Inter.txt", "OFL-SpaceGrotesk.txt"];
+const CSP_BEFORE = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+test("every url() in site.css and every href/src in the page is a same-origin path, but the iframe and the blog (C2)", async (t) => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(`${PUBLIC}site.css`, "utf8");
+  const urls = [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map((m) => m[1]);
+  assert.ok(urls.length >= 3, "the fonts' urls");
+  for (const u of urls) assert.match(u, /^\/(?!\/)/, `site.css url(${u})`);
+  assert.doesNotMatch(css, /@import/);
+  const { base } = await site(t, { youtubeChannel: "UC" + "c".repeat(22) });
+  const html = await (await fetch(`${base}/`)).text();
+  const refs = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
+  for (const ref of refs) {
+    if (ref.startsWith("https://www.youtube-nocookie.com/embed/") || ref === "https://pablodiloreto.com") continue;
+    assert.match(ref, /^\/(?!\/)/, `the page's ${ref}`);
+  }
+});
+
+test("each allow-listed font answers 200 font/woff2 with its pinned bytes and the page's CSP, each license text/plain (C2)", async (t) => {
+  const { readFileSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const readme = readFileSync(`${PUBLIC}fonts/README.md`, "utf8");
+  const { base } = await site(t);
+  const csp = (await fetch(`${base}/`)).headers.get("content-security-policy");
+  assert.equal(csp, CSP_BEFORE, "the CSP is unchanged");
+  for (const file of FONTS) {
+    const r = await fetch(`${base}/fonts/${file}`);
+    assert.equal(r.status, 200, file);
+    assert.equal(r.headers.get("content-type"), "font/woff2");
+    assert.equal(r.headers.get("content-security-policy"), csp);
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    const bytes = Buffer.from(await r.arrayBuffer());
+    assert.equal(bytes.subarray(0, 4).toString("latin1"), "wOF2", `${file} is a woff2`);
+    const sum = createHash("sha256").update(bytes).digest("hex");
+    assert.ok(readme.includes(`\`${file}\``) && readme.includes(sum), `${file}'s sha256 ${sum} is pinned in fonts/README.md`);
+    const head = await fetch(`${base}/fonts/${file}`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+  }
+  for (const file of LICENSES) {
+    const r = await fetch(`${base}/fonts/${file}`);
+    assert.equal(r.status, 200, file);
+    assert.equal(r.headers.get("content-type"), "text/plain; charset=utf-8");
+    assert.equal(r.headers.get("content-security-policy"), csp);
+    assert.match(await r.text(), /SIL Open Font License, Version 1\.1/);
+  }
+});
+
+test("any other /fonts/ path is 404: no folder is served (C2)", async (t) => {
+  const { base } = await site(t);
+  for (const p of ["/fonts/", "/fonts", "/fonts/README.md", "/fonts/inter-latin-700-normal.woff2", "/fonts/../server.mjs", "/fonts/%2e%2e/server.mjs", "/fonts/inter-latin-400-normal.woff2/", "/public/fonts/inter-latin-400-normal.woff2"]) {
+    const r = await fetch(`${base}${p}`);
+    assert.equal(r.status, 404, p);
+    await r.arrayBuffer();
+  }
+  const r = await fetch(`${base}/fonts/${FONTS[0]}`, { method: "POST" });
+  assert.equal(r.status, 405);
+  await r.arrayBuffer();
+});
+
+// #445: the restyle keeps the page's content: the live, the eight tabs and their panels, the AI disclosure, the
+// weather's CC BY credit, and the header links to the blog.
+test("the page keeps the live, every tab panel, the AI disclosure and the credits, and the header links to the blog (C5)", async (t) => {
+  const channel = "UC" + "d".repeat(22);
+  const { base } = await site(t, { youtubeChannel: channel });
+  const html = await (await fetch(`${base}/`)).text();
+  assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`), "the YouTube live");
+  const ids = ["how", "beach", "vote", "passes", "block", "spend", "blocked", "daily"];
+  const panels = [...html.matchAll(/<section id="([a-z]+)" class="panel" role="tabpanel" aria-labelledby="tab-\1"/g)].map((m) => m[1]);
+  assert.deepEqual(panels, ids, "the eight panels, in order");
+  for (const id of ids) assert.match(html, new RegExp(`<button type="button" role="tab" id="tab-${id}" aria-controls="${id}"`), `the ${id} tab`);
+  for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  assert.match(html, /radio con IA/);
+  assert.match(html, /inteligencia artificial en tiempo real/);
+  const header = /<header\b[\s\S]*?<\/header>/.exec(html)?.[0] || "";
+  assert.match(header, /<a\b[^>]*\bhref="https:\/\/pablodiloreto\.com"/, "the header links to the blog");
+  assert.match(header, /radio con IA/, "the AI disclosure in the header");
+  const footer = /<footer\b[\s\S]*?<\/footer>/.exec(html)?.[0] || "";
+  assert.ok(footer.includes("Clima: Open-Meteo.com (CC BY 4.0)"), "the weather's CC BY credit in the footer");
+  assert.match(footer, /inteligencia artificial en tiempo real/);
 });

@@ -263,10 +263,11 @@
   // The tail by what the dog is doing. Pure: `state` is one of "playing" | "greeting" | "friend" (up, wagging
   // fast), "walking" | "trotting" (mid-height, slow wag), "alert" | "sniffing" (up and still), "resting" |
   // "sleeping" (low, relaxed); anything else counts as walking. `mood` (0..1) is how lively she is, `speed` the
-  // ground speed in rig units/s. Returns { height, amp, hz, wag }: the height uses the rig's tail scale (lower
-  // is higher), amp and hz are the wag's target size and frequency, and wag = amp sin(2 pi hz t) for a fixed t.
+  // ground speed in rig units/s. Returns { height, amp, hz, wag }: the height is tailPoints' angle from hanging
+  // straight down (a higher number is more raised: about 3 carries it up over the croup), amp and hz are the
+  // wag's target size and frequency, and wag = amp sin(2 pi hz t) for a fixed t.
   // A caller that animates it integrates its own phase (a phase of t x hz would jump whenever hz changes).
-  const TAIL_UP = -0.15;
+  const TAIL_UP = 3.0; // the tip above the croup over the whole wag, thin and plume tails alike (#438)
   const TAIL_MID = 0.4;
   const TAIL_LOW = 0.55;
   function tailPose(state, mood, t, speed) {
@@ -313,7 +314,7 @@
     spring(st.tailAmp, target.amp, dt, 14, 6);
     spring(st.tailHz, target.hz, dt, 10, 6);
     st.tailPhase = (st.tailPhase + 2 * Math.PI * Math.max(0, st.tailHz.x) * dt) % (2 * Math.PI);
-    v.tail = spring(st.tail, target.height, dt, 40, 7);
+    v.tail = spring(st.tail, target.height, dt, 40, 9);
     v.wag = spring(st.wagS, Math.sin(st.tailPhase) * st.tailAmp.x, dt, 70, 12) * (1 - (hold || 0));
   }
 
@@ -1031,31 +1032,31 @@
     ctx.fill();
   }
 
-  // Long thin tail: a chain hanging from the croup, hooking up at the tip, wagging sideways and in the
-  // plane, and curling forward along her side when it rests on the ground.
-  function drawTail(ctx, base, pose, v, heading, colors, nearSign, breed) {
+  // The tail's chain of points in the rig's frame: [f, l, h] for the croup and each segment after it, the
+  // way drawTail paints them. Pure. v.tail is the angle from hanging straight down (a bigger number swings it
+  // back and then up over the croup), v.wag the side swing. A curl stops after its sixth segment.
+  function tailPoints(base, pose, v, breed, nearSign = 1) {
     const B = breed || ESTELITA;
     const curl = B.tail === "curl";
     const plume = B.tail === "plume";
-    const width = B.tailWidth * (plume ? 2.2 : 1);
+    const wrap = pose.wrap || 0;
     let f = base[0];
     let l = 0;
     let h = base[1];
-    let prev = project(f, l, h, heading);
-    ctx.fillStyle = colors.coat;
+    const points = [[f, l, h]];
     const segments = 8;
     for (let i = 0; i < segments; i++) {
       const k = i / (segments - 1);
       // A curled tail is carried up over the back; a plume hangs in a soft curve.
       const a = curl
         ? -2.3 - 1.6 * k + v.wag * 0.5 * k
-        : (v.tail + (plume ? 0.25 : 0)) * (0.6 + 0.5 * k) + v.wag * 0.6 * k - (plume ? 0.5 : 0.95) * k * k * (1 - pose.wrap);
+        : (v.tail + (plume ? 0.25 : 0)) * (0.6 + 0.5 * k) + v.wag * 0.6 * k - (plume ? 0.5 : 0.95) * k * k * (1 - wrap);
       let df = -Math.sin(a);
       let dl = v.wag * 0.8 * k;
       let dh = -Math.cos(a);
-      if (h < 5 && pose.wrap > 0) {
+      if (h < 5 && wrap > 0) {
         // On the ground: curl forward around her side.
-        const w = pose.wrap * smoothstep(5, 1, h);
+        const w = wrap * smoothstep(5, 1, h);
         df = lerp(df, 0.85, w);
         dl = lerp(dl, 0.5 * nearSign + v.wag * 0.6, w);
         dh = lerp(dh, 0, w);
@@ -1064,11 +1065,27 @@
       f += (df / n) * 9;
       l += (dl / n) * 9;
       h = Math.max(1.5, h + (dh / n) * 9);
-      const p = project(f, l, h, heading);
+      points.push([f, l, h]);
+      if (curl && i >= 5) break;
+    }
+    return points;
+  }
+
+  // Long thin tail: a chain from the croup (tailPoints), hooking up at the tip, wagging sideways and in the
+  // plane, and curling forward along her side when it rests on the ground.
+  function drawTail(ctx, base, pose, v, heading, colors, nearSign, breed) {
+    const B = breed || ESTELITA;
+    const plume = B.tail === "plume";
+    const width = B.tailWidth * (plume ? 2.2 : 1);
+    const points = tailPoints(base, pose, v, B, nearSign);
+    ctx.fillStyle = colors.coat;
+    const segments = 8;
+    let prev = project(points[0][0], points[0][1], points[0][2], heading);
+    for (let i = 0; i + 1 < points.length; i++) {
+      const p = project(points[i + 1][0], points[i + 1][1], points[i + 1][2], heading);
       const taper = plume ? 1.3 - Math.abs(0.5 - i / segments) : 3.1 - 1.9 * (i / segments);
       const taper2 = plume ? 1.3 - Math.abs(0.5 - (i + 1) / segments) : 3.1 - 1.9 * ((i + 1) / segments);
       bone(ctx, prev, p, taper * width * (plume ? 2.4 : 1), taper2 * width * (plume ? 2.4 : 1));
-      if (curl && i >= 5) break;
       prev = p;
     }
   }
@@ -1950,6 +1967,8 @@
           // How far her head is lowered (0..1) and whether her nose is at the water line: both together for more
           // than a moment would read as drinking sea water (#398).
           headDown: headDown(), atWater: noseNearFoam(AT_WATER_M),
+          // Her tail as the springs have it: height (tailPoints' angle), the wag's frequency and the wag.
+          tailNow: { height: v.tail, hz: dog.tailHz.x, wag: v.wag },
         };
       },
     };
@@ -2118,7 +2137,7 @@
         return v.face ? v.face.jaw : 0;
       },
       get tail() {
-        return { height: v.tail, wag: v.wag };
+        return { height: v.tail, hz: st.tailHz.x, wag: v.wag };
       },
     };
   }
@@ -2140,7 +2159,7 @@
   }
 
   FM.estelita = {
-    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
+    create, scaleAt, K, modelSheet, ACTIONS, UNIT_M, WITHERS_UNITS, BREEDS, createRig, breedScale, tailPose, tailPoints, withersUnits, pickupSpot, pickupStep, PICKUP_NEAR_M, PICKUP_STEP_MS,
     // Pure pieces of the body, for tests.
     breathe, pantJaw, sectionAt, CHEST_CAP,
     act: (action) => Boolean(live && live.act(action)),

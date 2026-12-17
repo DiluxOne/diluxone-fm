@@ -42,6 +42,18 @@ test("at start it fits the stage, plays its own track, follows the autopilot and
   assert.equal(mainSandbox({ search: "?ws=ws://example.test:9" }).link.url, "ws://example.test:9");
 });
 
+test("the strip's \"Suena\" line names only music that plays: never before the first sheet, always the sheet played", () => {
+  const s = mainSandbox();
+  const order = s.calls.filter((c) => c[0] === "overlay.playing" || c[0] === "music.playSheet");
+  assert.equal(order[0][0], "music.playSheet", "nothing told before a sheet plays");
+  let sheet = null;
+  for (const [name, arg] of order) {
+    if (name === "music.playSheet") sheet = plain(arg);
+    else assert.deepEqual({ genre: arg.genre, vibe: arg.vibe }, { genre: sheet.genre, vibe: sheet.vibe });
+  }
+  assert.ok(order.some(([name]) => name === "overlay.playing"));
+});
+
 test("a round applies its scene and music and shows its line", () => {
   const s = mainSandbox();
   s.link.onConnection(true);
@@ -354,6 +366,39 @@ test("C3 (#454): the settled attributes are development only, and turn false the
   s.link.onMessage({ type: "hello", mode: "production" });
   assert.equal("paletteSettled" in s.stage, false);
   assert.equal("weatherSettled" in s.stage, false);
+});
+
+// #465: a scene that reloads while the dev center holds the clock gets it back from the controller's replay,
+// right after hello, and shows the forced noon at once even when the real hour is night.
+test("C1 (#465): a scene reloaded at real night gets the replayed clock at 12 and shows noon within 2 s", () => {
+  const real = require("../scene/clock.js");
+  const s = mainSandbox();
+  s.time.now = Date.UTC(2026, 9, 21, 3, 0); // 00:00 in Argentina: real night
+  // The scene's clock and period, run for real on the sandbox's time.
+  Object.assign(s.FM.clock, {
+    now: () => real.now(s.time.now),
+    setFake: (o) => real.setFake(o, s.time.now),
+    argentinaHour: () => real.argentinaHour(real.now(s.time.now)),
+  });
+  s.FM.weatherModel.periodAt = (h) => real.periodAt(h);
+  try {
+    s.link.onConnection(true);
+    s.link.onMessage({ type: "hello", mode: "development" });
+    s.frames(1);
+    assert.equal(s.named("beach.draw").at(-1)[1].to.name, "night");
+    // The controller's replay: the held clock comes first after hello.
+    s.clear();
+    s.link.onMessage({ type: "dev", command: "clock", hour: 12, speed: 1 });
+    assert.equal(real.hhmm(s.FM.clock.now()), "12:00"); // what the overlay's clock reads
+    assert.ok(s.named("overlay.tick").length >= 1, "the overlay's clock is ticked at once");
+    s.time.now += 2000;
+    s.time.perf += 2000;
+    s.frames(1);
+    assert.equal(s.named("beach.draw").at(-1)[1].to.name, "day");
+    assert.equal(real.periodAt(s.FM.clock.argentinaHour()), "day");
+  } finally {
+    real.setFake(null);
+  }
 });
 
 test("music chosen a mano holds through rounds until auto brings the latest back", () => {

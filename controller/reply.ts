@@ -62,7 +62,7 @@ export function createReplyLimiter(
     if (recent.some((r) => nearlySame(r.text, text))) return false;
     count++;
     recent.push({ text, at: t });
-    await sink.send(text);
-    return true;
+    // A sink that skipped or failed the post says false (controller/youtube.ts).
+    return (await sink.send(text)) !== false;
   };
 }

@@ -53,7 +53,7 @@ test("serve-scene answers 400 to a malformed path and keeps serving (C1)", async
   assert.equal((await get(port, "/")).statusCode, 200);
 });
 
-const CSP = "default-src 'self'; script-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'";
+const CSP = "default-src 'self'; script-src 'self' blob:; connect-src 'self' blob: ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; media-src 'self' blob: http://127.0.0.1:* http://localhost:*; font-src 'self'; object-src 'none'; base-uri 'none'";
 
 function assertSecurityHeaders(headers, what) {
   assert.equal(headers["content-security-policy"], CSP, `${what}: CSP`);
@@ -83,13 +83,14 @@ test("the 403 of serve-scene carries the CSP and nosniff too (C2)", () => {
   assertSecurityHeaders(Object.fromEntries(Object.entries(res.headers).map(([k, v]) => [k.toLowerCase(), v])), "403");
 });
 
-// The home target's scene socket over `tailscale serve` (infra/README.md): one wss:// origin, added to connect-src.
+// The home target's scene socket over `tailscale serve` (infra/README.md): one wss:// origin, added to connect-src,
+// and its https:// twin to media-src, where the library's tracks come from (#485).
 test("FM_SCENE_PUBLIC_WS adds that one wss:// origin to connect-src and nothing more (C1)", async (t) => {
   const wss = "wss://home.tail1234.ts.net:8445";
   const { port } = await startScene(t, { FM_SCENE_PUBLIC_WS: wss });
   const res = await get(port, "/");
   assert.equal(res.statusCode, 200);
-  assert.equal(res.headers["content-security-policy"], CSP.replace("ws://localhost:*;", `ws://localhost:* ${wss};`));
+  assert.equal(res.headers["content-security-policy"], CSP.replace("ws://localhost:*;", `ws://localhost:* ${wss};`).replace("http://localhost:*;", "http://localhost:* https://home.tail1234.ts.net:8445;"));
 });
 
 test("a bad FM_SCENE_PUBLIC_WS is ignored: the CSP stays the default (C1)", async (t) => {

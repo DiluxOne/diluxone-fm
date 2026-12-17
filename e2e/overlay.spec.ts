@@ -9,7 +9,8 @@ let scene: Page;
 test.describe.configure({ mode: "serial" });
 
 // Floors at 1280×720, in CSS pixels: #320's, raised about 1.4 times by #373; the pill made smaller by #430 so it
-// leaves the sky to the moon and the sun. #437: the weather line under the pill, smaller and fainter than it.
+// leaves the sky to the moon and the sun. #437: the weather line under the pill, smaller and fainter than it. #441:
+// one type scale, no on-air text under 18 px.
 const FLOORS: Record<string, number> = {
   ".logo": 50,
   ".ai-note": 24,
@@ -18,7 +19,8 @@ const FLOORS: Record<string, number> = {
   ".vote-label": 24,
   ".vote-count": 24,
   "#strip-text": 24,
-  ".weather-line": 16,
+  ".weather-line": 18,
+  ".strip .extra": 18,
 };
 
 test.beforeAll(async ({ browser }) => {
@@ -118,8 +120,50 @@ test("the overlay's text meets the size floors at 1280×720 (C1)", async () => {
   expect(at.line.x, "the weather line stays right of the middle").toBeGreaterThanOrEqual(640);
   expect(at.lineSize, "the weather line's text smaller than the pill's").toBeLessThan(at.liveSize);
   expect(at.lineOpacity, "the weather line fainter than the pill").toBeLessThan(1);
+  expect(at.lineOpacity, "the weather line still reads (#441)").toBeGreaterThanOrEqual(0.9);
   expect(at.gone.height, "no box while there is no reading").toBe(0);
   expect(at.gone.after, "no gap under the pill while there is no reading").toBeLessThan(at.gone.top);
+});
+
+// #441: a greeting or dedication bubble reads at 22 px, at the bottom right corner.
+test("a greeting bubble is 22 px at the bottom right corner (C4)", async () => {
+  const at = await scene.evaluate(() => {
+    const bubble = document.createElement("div");
+    bubble.className = "bubble in";
+    bubble.textContent = "Hola Estelita";
+    document.getElementById("greetings")!.appendChild(bubble);
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const b = bubble.getBoundingClientRect();
+    const out = { size: parseFloat(getComputedStyle(bubble).fontSize), x: (b.left - stage.left) / scale, bottom: (b.bottom - stage.top) / scale };
+    bubble.remove();
+    return out;
+  });
+  expect(at.size, "the bubble's text size").toBe(22);
+  expect(at.x, "the bubble right of the middle").toBeGreaterThanOrEqual(640);
+  expect(at.bottom, "the bubble in the bottom half").toBeGreaterThan(360);
+});
+
+// #441: a viewer's visit walks in under an 18 px name tag (life.js nameTag), painted on the live canvas inside the frame.
+test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () => {
+  await scene.evaluate(() => {
+    const w = window as any;
+    w.__tags = [];
+    const proto = CanvasRenderingContext2D.prototype;
+    const fill = proto.fillText;
+    proto.fillText = function (this: CanvasRenderingContext2D, text: string, x: number, y: number, ...rest: any[]) {
+      if (text === "Zoe") w.__tags.push({ font: this.font, x, y, width: this.canvas.width, height: this.canvas.height });
+      return (fill as any).call(this, text, x, y, ...rest);
+    };
+    if (!w.FM.life.interaction({ kind: "greet", name: "Zoe" })) throw new Error("the visit did not start");
+  });
+  await expect.poll(() => scene.evaluate(() => (window as any).__tags.length), { timeout: 20_000 }).toBeGreaterThan(0);
+  const tag = await scene.evaluate(() => (window as any).__tags[0]);
+  expect(Number(/(\d+(?:\.\d+)?)px/.exec(tag.font)?.[1]), "the tag's font size").toBe(18);
+  expect(tag.x, "the tag inside the frame").toBeGreaterThanOrEqual(0);
+  expect(tag.x, "the tag inside the frame").toBeLessThan(tag.width);
+  expect(tag.y, "the tag inside the frame").toBeGreaterThanOrEqual(0);
+  expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
 });
 
 // The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).

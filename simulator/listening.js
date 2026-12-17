@@ -33,6 +33,8 @@
   ];
   const DEMO_SECONDS = 30;
   const SAMPLES_POLL_MS = 1000; // how often a playing track checks its samples (#389)
+  const LOAD_MS = 15000; // a demo's or a track's whole load, from the click to the sound (#457)
+  const RUNNING_POLL_MS = 100; // how often a play waits for the browser to let the audio run (#457)
   const demoKey = ([genre, style]) => (style ? `${genre}/${style}` : genre);
 
   let app = null;
@@ -40,10 +42,11 @@
   let rows = [];
   let playing = null; // the id of the track that sounds, or "demo:<genre>[/<style>]"
   let engine = null;
-  let loading = null;
   let demoTimer = null; // the demo's 30-second stop
   let samplesTimer = null; // while it plays, until every instrument loaded: did any sample fail?
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
+  let library = null; // the library's listing (#485): its tracks, the summary per bucket and minApproved
+  let audio = null; // the page-only <audio> of a library track while it plays ("lib:<id>")
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -51,27 +54,66 @@
   const valueLabel = (field, v) => (field === "genre" ? genreLabel(v) : field === "vibe" ? vibeLabel(v) : BPM_LABELS[v] || v);
 
   // ---- the player ------------------------------------------------------------------------------------------
-  function script(src) {
-    return new Promise((resolve, reject) => {
-      const s = el("script");
-      s.src = src;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error(`no se pudo cargar ${src}`));
-      document.head.append(s);
+  // #457: loading never waits forever. A play's steps (each engine script, the track's sheet, the audio's start)
+  // share one budget of LOAD_MS from the click; a step that fails or runs out rejects with its `step` ("script",
+  // "sheet", "start") and its `file`, and the row says why with "Reintentar".
+  function failure(step, file, message) {
+    const err = new Error(message);
+    err.step = step;
+    err.file = file;
+    return err;
+  }
+  // `promise`, or `late()`'s error once the deadline passes; the timer is cleared either way.
+  function within(deadline, promise, late) {
+    let timer = null;
+    const out = new Promise((_, reject) => (timer = setTimeout(() => reject(late()), Math.max(0, deadline - Date.now()))));
+    return Promise.race([promise, out]).finally(() => clearTimeout(timer));
+  }
+  const loaded = new Set(); // the engine files that ran
+  const pending = {}; // file → { node, done } while its <script> loads
+  function script(src, deadline) {
+    if (loaded.has(src)) return Promise.resolve();
+    if (!pending[src]) {
+      const node = el("script");
+      node.src = src;
+      const done = new Promise((resolve, reject) => {
+        node.onload = () => (delete pending[src], loaded.add(src), resolve());
+        node.onerror = () => (delete pending[src], reject(failure("script", src, `no se pudo cargar ${src}`)));
+      });
+      pending[src] = { node, done };
+      document.head.append(node);
+    }
+    const { node, done } = pending[src];
+    // Run out: the hanging <script> goes, so the next try adds a fresh one.
+    return within(deadline, done, () => {
+      node.onload = node.onerror = null;
+      node.remove();
+      if (pending[src] && pending[src].node === node) delete pending[src];
+      return failure("script", src, `no se pudo cargar ${src} (se cortó a los ${LOAD_MS / 1000} segundos)`);
     });
   }
-  function loadEngine() {
-    loading =
-      loading ||
-      ENGINE.reduce((p, f) => p.then(() => script(`/scene/${f}`)), Promise.resolve()).then(() => {
-        engine = window.FM.music.create({ samples: SAMPLES });
-      });
-    loading.catch(() => (loading = null));
-    return loading;
+  async function loadEngine(deadline) {
+    for (const f of ENGINE) await script(`/scene/${f}`, deadline);
+    engine = engine || window.FM.music.create({ samples: SAMPLES });
+  }
+  // The audio's start: "■ Detener" only once the browser lets the audio context run (until then the button says
+  // "Cargando…"), and not past the deadline.
+  const noStart = () => failure("start", null, "el navegador no dejó arrancar el audio");
+  async function startAudio(deadline) {
+    await within(deadline, engine.start(), noStart);
+    await new Promise((resolve, reject) => {
+      const check = () => {
+        if (engine.running()) resolve();
+        else if (Date.now() >= deadline) reject(noStart());
+        else setTimeout(check, Math.min(RUNNING_POLL_MS, deadline - Date.now()));
+      };
+      check();
+    });
   }
 
   // #389: what was asked for and does not sound says why, on its own row or demo, in a role="alert" line written
-  // with textContent. `where` is the track's id or "demo:<genre>[/<style>]"; one error at a time.
+  // with textContent, with "Reintentar" when trying again can help. `where` is the track's id or
+  // "demo:<genre>[/<style>]"; one error at a time.
   function holder(where) {
     if (typeof where === "string") {
       const b = document.querySelector(`[data-demo="${where.slice("demo:".length)}"]`);
@@ -83,24 +125,41 @@
   function clearError() {
     for (const e of document.querySelectorAll(".listen-error")) e.remove();
   }
-  function showError(where, text) {
+  function showError(where, text, retry) {
     clearError();
     const box = holder(where);
     if (!box) return;
-    const line = el("p", "listen-error", text);
-    line.setAttribute("role", "alert");
+    const line = el("div", "listen-error");
+    const said = el("p", "", text);
+    said.setAttribute("role", "alert");
+    line.append(said);
+    if (retry) {
+      const again = ui.button("Reintentar", () => {
+        again.disabled = true;
+        retry();
+      }, { className: "btn sm" });
+      line.append(again);
+    }
     box.append(line);
   }
   const samplesText = (n) =>
     `${n === 1 ? "No se pudo cargar 1 sonido" : `No se pudieron cargar ${n} sonidos`} de los instrumentos (error del servidor); probá de nuevo en un minuto`;
+  const NO_SAMPLES = `Los sonidos de los instrumentos no llegaron en ${LOAD_MS / 1000} segundos: suena con sintetizadores`;
   // The engine loads its samples in the background and plays synths meanwhile: a sample the server refused
-  // (a 429, a 5xx) would only sound as a thinner track, so the page asks the engine once a second.
-  function watchSamples(key) {
+  // (a 429, a 5xx) would only sound as a thinner track, so the page asks the engine once a second. No sample at all
+  // by the deadline says so too (#457); the synths keep playing.
+  function watchSamples(key, deadline, retry) {
+    let late = false;
     const check = () => {
       if (playing !== key) return clearInterval(samplesTimer);
       const s = engine.samples();
       if (s.failed > 0) showError(key, samplesText(s.failed));
       else if (s.total > 0 && s.ready >= s.total) clearInterval(samplesTimer);
+      else if (!late && s.total > 0 && s.ready === 0 && Date.now() >= deadline) {
+        late = true;
+        console.warn("[listening] load failed", { step: "samples", file: SAMPLES, elapsedMs: Date.now() - (deadline - LOAD_MS) });
+        showError(key, NO_SAMPLES, retry);
+      }
     };
     clearInterval(samplesTimer);
     samplesTimer = setInterval(check, SAMPLES_POLL_MS);
@@ -109,6 +168,11 @@
 
   function stop() {
     playing = null;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio = null;
+    }
     clearTimeout(demoTimer);
     demoTimer = null;
     clearInterval(samplesTimer);
@@ -121,72 +185,80 @@
     paintButtons();
   }
 
-  async function play(track) {
-    if (playing === track.id) return stop();
+  // One play, a track's or a demo's: `prepare(deadline)` loads what it needs and gives { music, sheet }; then it
+  // sounds. A failure puts the button back, says why on its row with "Reintentar" (`again`), and goes to the console
+  // with its step and file only.
+  async function attempt(key, button, prepare, again) {
     if (playing !== null) stop();
     clearError();
-    const button = document.querySelector(`[data-play="${track.id}"]`);
     if (button) {
       button.disabled = true;
       button.textContent = "Cargando…";
     }
+    const startedAt = Date.now();
+    const deadline = startedAt + LOAD_MS;
+    const retry = () => {
+      if (playing === key) stop();
+      again();
+    };
     try {
-      const [raw] = await Promise.all([api.trackSheet(track.id), loadEngine()]);
-      // The same check the scene makes before it plays a sheet.
-      const sheet = window.FM.sheet.validate(raw, { genre: track.genre, vibe: track.vibe, bpm: track.bpm });
-      if (!sheet) throw new Error("la partitura no se puede tocar");
-      await engine.start();
+      const { music, sheet } = await prepare(deadline);
+      await startAudio(deadline);
       const Tone = window.Tone;
       Tone.getDestination().mute = false;
       Tone.getTransport().start();
-      engine.set({ genre: track.genre, vibe: track.vibe, bpm: track.bpm });
+      engine.set(music);
       engine.playSheet(sheet);
-      playing = track.id;
-      watchSamples(track.id);
+      playing = key;
+      if (typeof key === "string") demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
+      watchSamples(key, deadline, retry);
     } catch (err) {
+      console.warn("[listening] load failed", { step: err.step || "play", file: err.file || null, elapsedMs: Date.now() - startedAt });
       ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
-      showError(track.id, `No se pudo escuchar: ${err.message}`);
+      showError(key, `No se pudo escuchar: ${err.message}`, retry);
     }
     paintButtons();
   }
 
+  function play(track) {
+    // A library track that played (#485): its recording, never a sheet.
+    if (track.libraryId) return playRecording(track.id, document.querySelector(`[data-play="${track.id}"]`), track.libraryId);
+    if (playing === track.id) return stop();
+    return attempt(track.id, document.querySelector(`[data-play="${track.id}"]`), async (deadline) => {
+      const late = () => failure("sheet", null, `la partitura no llegó (se cortó a los ${LOAD_MS / 1000} segundos)`);
+      const [raw] = await Promise.all([within(deadline, api.trackSheet(track.id), late), loadEngine(deadline)]);
+      // The same check the scene makes before it plays a sheet.
+      const sheet = window.FM.sheet.validate(raw, { genre: track.genre, vibe: track.vibe, bpm: track.bpm });
+      if (!sheet) throw failure("sheet", null, "la partitura no se puede tocar");
+      return { music: { genre: track.genre, vibe: track.vibe, bpm: track.bpm }, sheet };
+    }, () => play(track));
+  }
+
   // A demo: its sheet generated here (the procedural generator, a fixed seed so it is the same demo every time) with
   // the style's own instruments (the first of each in its preset), played in the page, stopped after 30 seconds.
-  async function playDemo(demo) {
+  function playDemo(demo) {
     const key = `demo:${demoKey(demo)}`;
     if (playing === key) return stop();
-    if (playing !== null) stop();
-    clearError();
     const [genre, style] = demo;
-    const button = document.querySelector(`[data-demo="${demoKey(demo)}"]`);
-    if (button) {
-      button.disabled = true;
-      button.textContent = "Cargando…";
-    }
-    try {
-      await loadEngine();
+    return attempt(key, document.querySelector(`[data-demo="${demoKey(demo)}"]`), async (deadline) => {
+      await loadEngine(deadline);
       const FM = window.FM;
       const preset = FM.genres.get(genre, style);
       const bpm = preset.vibes.upbeat.bpm;
       const generated = FM.sheet.generate({ genre, ...(style && { style }), vibe: "upbeat", bpm, minutes: DEMO_SECONDS / 60, seed: 1 });
       const sheet = { ...generated, instruments: { comp: preset.instruments.comp[0], lead: preset.instruments.lead[0], bass: preset.instruments.bass[0] } };
-      await engine.start();
-      const Tone = window.Tone;
-      Tone.getDestination().mute = false;
-      Tone.getTransport().start();
-      engine.set({ genre, vibe: "upbeat", bpm });
-      engine.playSheet(sheet);
-      playing = key;
-      demoTimer = setTimeout(() => playing === key && stop(), DEMO_SECONDS * 1000);
-      watchSamples(key);
-    } catch (err) {
-      ui.toast(`No se pudo escuchar: ${err.message}`, "bad");
-      showError(key, `No se pudo escuchar: ${err.message}`);
-    }
-    paintButtons();
+      return { music: { genre, vibe: "upbeat", bpm }, sheet };
+    }, () => playDemo(demo));
   }
 
   function paintButtons() {
+    for (const b of document.querySelectorAll("[data-library-play]")) {
+      const on = playing === `lib:${b.dataset.libraryPlay}`;
+      b.disabled = false;
+      b.textContent = on ? "■ Detener" : "▶ Escuchar";
+      b.setAttribute("aria-pressed", String(on));
+    }
+    const libTrack = typeof playing === "string" && playing.startsWith("lib:") && library && library.tracks.find((t) => `lib:${t.id}` === playing);
     for (const b of document.querySelectorAll("[data-play], [data-demo]")) {
       const on = b.dataset.demo ? playing === `demo:${b.dataset.demo}` : Number(b.dataset.play) === playing;
       b.disabled = false;
@@ -194,7 +266,7 @@
       b.setAttribute("aria-pressed", String(on));
     }
     const demo = typeof playing === "string" && DEMOS.find((d) => `demo:${demoKey(d)}` === playing);
-    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
+    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : libTrack ? `Sonando: tema nuevo ${libTrack.title} (${libTrack.id})` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
   }
 
   // Each demo with its player and its 1 to 5 (its own, never the composer's: a demo is not a track that played).
@@ -240,6 +312,130 @@
     await loadDemoRatings();
   }
 
+  // ---- Temas nuevos (#485): the library's pending tracks, by bucket ----------------------------------------
+  // A recorded track plays in the page only, from the control server behind the admin guard, started by a click:
+  // never through the live scene or the stream. Aprobar, Descartar and 1 to 5 change the manifest, audited.
+  function playLibrary(track) {
+    return playRecording(`lib:${track.id}`, document.querySelector(`[data-library-play="${track.id}"]`), track.id);
+  }
+  // `key`: what plays ("lib:<id>" in Temas nuevos, the history row's number for a library track that played).
+  function playRecording(key, button, libraryId) {
+    if (playing === key) return stop();
+    if (playing !== null) stop();
+    clearError();
+    if (button) {
+      button.disabled = true;
+      button.textContent = "Cargando…";
+    }
+    const node = new Audio(api.libraryAudio(libraryId));
+    audio = node;
+    playing = key;
+    node.addEventListener("ended", () => playing === key && stop());
+    node
+      .play()
+      .then(() => paintButtons())
+      .catch((err) => {
+        if (playing !== key) return;
+        stop();
+        console.warn("[listening] load failed", { step: "audio", file: null, elapsedMs: 0 });
+        ui.toast(`No se pudo escuchar: ${(err && err.message) || "el navegador no dejó reproducir"}`, "bad");
+      });
+  }
+
+  const minutesText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  const statusLabel = { approved: "Aprobado", pending: "Pendiente", discarded: "Descartado" };
+
+  function libraryItem(t) {
+    const item = el("li", "library-track");
+    item.dataset.libraryTrack = t.id;
+    const play = ui.button("▶ Escuchar", () => playLibrary(t), { className: "btn sm" });
+    play.dataset.libraryPlay = t.id;
+    play.setAttribute("aria-label", `Escuchar ${t.title} (${t.id})`);
+    play.setAttribute("aria-pressed", "false");
+    const approve = ui.button("Aprobar", () => decide(t, "approve"), { className: "btn sm" });
+    approve.dataset.libraryAction = "approve";
+    approve.setAttribute("aria-label", `Aprobar ${t.id}`);
+    const discard = ui.button("Descartar", () => decide(t, "discard"), { className: "btn sm" });
+    discard.dataset.libraryAction = "discard";
+    discard.setAttribute("aria-label", `Descartar ${t.id}`);
+    const group = el("div", "rating");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", `Puntaje de ${t.id}`);
+    for (const value of STARS) {
+      const star = ui.button(String(value), () => rateLibrary(t, t.rating === value ? null : value), { className: "btn sm" });
+      star.dataset.libraryRating = String(value);
+      star.setAttribute("aria-pressed", String(t.rating === value));
+      star.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
+      group.append(star);
+    }
+    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key, statusLabel[t.status]].filter(Boolean).join(" · ");
+    item.append(el("strong", "", t.title), el("span", "muted", facts), play, approve, discard, group);
+    return item;
+  }
+
+  function paintLibrary() {
+    const data = library || { tracks: [], summary: {}, minApproved: 0, error: null };
+    const pending = data.tracks.filter((t) => t.status === "pending");
+    $("library-note").textContent = data.error
+      ? `La biblioteca no se pudo leer: ${data.error}`
+      : data.tracks.length
+        ? `${n(pending.length)} ${pending.length === 1 ? "tema espera" : "temas esperan"} tu decisión. Un género y onda suena con temas grabados desde ${n(data.minApproved)} aprobados.`
+        : "Todavía no hay temas grabados: se suman con npm run library:import.";
+    const buckets = Object.keys(data.summary).sort();
+    const summary = $("library-summary");
+    if (!buckets.length) summary.replaceChildren();
+    else
+      ui.table(summary, {
+        caption: "Temas grabados por género y onda",
+        columns: [
+          { label: "Género y onda", value: (b) => (data.tracks.find((t) => t.bucket === b) || {}).title || b },
+          { label: "Aprobados", value: (b) => n(data.summary[b].approved) },
+          { label: "Pendientes", value: (b) => n(data.summary[b].pending) },
+          { label: "Descartados", value: (b) => n(data.summary[b].discarded) },
+          { label: "Al aire", value: (b) => (data.summary[b].approved >= data.minApproved ? "Sí" : `Faltan ${n(data.minApproved - data.summary[b].approved)}`) },
+        ],
+        rows: buckets,
+        empty: "",
+      });
+    const box = $("library-pending");
+    box.replaceChildren();
+    for (const bucket of buckets) {
+      const tracks = pending.filter((t) => t.bucket === bucket);
+      if (!tracks.length) continue;
+      box.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`));
+      const list = el("ul", "library-bucket");
+      list.dataset.libraryBucket = bucket;
+      for (const t of tracks) list.append(libraryItem(t));
+      box.append(list);
+    }
+    paintButtons();
+  }
+
+  async function loadLibrary() {
+    try {
+      library = await api.library();
+    } catch (err) {
+      $("library-note").textContent = `No se pudo leer la biblioteca: ${err.message}`;
+      return;
+    }
+    paintLibrary();
+  }
+
+  async function decide(t, action) {
+    const r = await api.libraryStatus(t.id, action);
+    if (r.error) return;
+    if (playing === `lib:${t.id}`) stop();
+    ui.toast(action === "approve" ? `Aprobado: ${t.id}` : `Descartado: ${t.id}`, "ok");
+    await loadLibrary();
+  }
+
+  async function rateLibrary(t, rating) {
+    const r = await api.rateLibrary(t.id, rating);
+    if (r.error) return;
+    t.rating = r.rating;
+    paintLibrary();
+  }
+
   // ---- what each track shows ---------------------------------------------------------------------------------
   function styleText(t) {
     const s = t.style;
@@ -261,7 +457,7 @@
       .map(([f, label]) => `${label}: ${Object.entries(v[f]).sort((a, b) => b[1] - a[1]).map(([value, count]) => `${valueLabel(f, value)} ${n(count)}`).join(", ")}`);
     return parts.join(" · ") || "Sin votación";
   }
-  const composerText = (t) => (t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
+  const composerText = (t) => (t.source === "library" ? `Biblioteca (grabado) · ${t.libraryId || "—"}` : t.source === "claude" ? `Claude · ${t.engine || "—"} · ${t.model || "—"}` : SOURCES.procedural);
   // Its replays from the repertoire (#333): how many and the last one.
   const replaysText = (t) => `${SOURCES.repertoire}: ${n(t.plays)} ${t.plays === 1 ? "vez" : "veces"} · última ${ui.clockTime(t.lastPlayedAt)}`;
   const originText = (t) => [t.block ? `Bloque ${t.block}` : null, t.round ? `ronda ${t.round}` : null].filter(Boolean).join(" · ") || "—";
@@ -319,6 +515,7 @@
   async function load(p = 1) {
     page = p;
     loadDemoRatings();
+    loadLibrary();
     let data;
     try {
       data = await api.tracks({ page });

@@ -30,7 +30,52 @@ test("overlay: a pass line shows on the strip with the countdown to the music ch
   assert.ok(doc.nodes.strip.classList.contains("round"));
   overlay.screen("");
   overlay.update(now + 2, []);
-  assert.ok(!doc.nodes.strip.classList.contains("on"));
+  // Cleared: the round line is gone; the strip goes back to the radio's activity (#443).
+  assert.notEqual(doc.nodes["strip-text"].textContent, "Ronda 7 · ganaron las olas");
+  assert.ok(!doc.nodes.strip.classList.contains("round"));
+});
+
+test("overlay: the vote reaches the strip as labels, counts and the time left, without the block countdown (#443)", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.block(now + 600_000);
+  const fields = [{ field: "music.genre", onAir: { value: "bossa", label: "bossa" }, values: [{ value: "jazz", label: "jazz", votes: 3, share: 1 }] }];
+  overlay.vote({ type: "vote", fields, endsAt: now + 600_000, closesAt: now + 300_000 });
+  let seen = null;
+  for (let s = 0; s < 60 && !seen; s++) {
+    overlay.update(now + s * 1000, []);
+    if (doc.nodes["strip-text"].textContent.startsWith("Votación:")) seen = s;
+  }
+  assert.notEqual(seen, null);
+  assert.match(doc.nodes["strip-text"].textContent, /^Votación: jazz 3 · cierra en \d:\d\d$/);
+  assert.equal(doc.nodes["strip-extra"].textContent, "");
+  assert.ok(doc.nodes.strip.classList.contains("vote-line"));
+  assert.ok(!doc.nodes.strip.classList.contains("vote"), "the vote panel's own class would move the strip");
+  // Nobody voted: the line ends.
+  overlay.vote({ type: "vote", fields: [{ ...fields[0], values: [] }], endsAt: now + 600_000, closesAt: now + 300_000 });
+  overlay.update(now + seen * 1000 + 1000, []);
+  assert.ok(!doc.nodes["strip-text"].textContent.startsWith("Votación:") || !doc.nodes.strip.classList.contains("on"));
+});
+
+// The strip's kind classes style only the strip: a rule that names one of them without `.strip` in the same compound
+// selector (the vote panel's `.vote`, say) would move the strip on air while that kind shows.
+test("overlay: no rule in styles.css but the strip's own matches a class the strip can carry (#443)", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const source = fs.readFileSync(path.join(__dirname, "..", "scene", "overlay.js"), "utf8");
+  const kinds = JSON.parse(source.match(/const STRIP_KINDS = (\[[^\]]*\]);/)[1]);
+  assert.ok(kinds.length > 5);
+  const css = fs.readFileSync(path.join(__dirname, "..", "scene", "styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(",").map((x) => x.trim())).filter((x) => !x.startsWith("@"));
+  const clashes = [];
+  for (const selector of selectors) {
+    for (const compound of selector.split(/[\s>+~]+/)) {
+      const classes = [...compound.matchAll(/\.([\w-]+)/g)].map((m) => m[1]);
+      if (classes.includes("strip") || compound.includes("#strip")) continue;
+      for (const kind of kinds) if (classes.includes(kind)) clashes.push(`${selector} (${kind})`);
+    }
+  }
+  assert.deepEqual(clashes, []);
 });
 
 test("overlay: the strip kind switches classes, and a visit outranks a round", () => {
@@ -96,12 +141,29 @@ test("overlay: greetings come in as bubbles with the author's name set as text, 
   assert.ok(bubble.classList.contains("in"));
   overlay.update(now, []); // the same greeting does not duplicate
   assert.equal(doc.nodes.greetings.children.length, 1);
-  overlay.update(now + 7000, []);
+  overlay.update(now + 11_000, []); // a bubble stays 10 s (#443)
   assert.ok(bubble.classList.contains("out"));
-  overlay.update(now + 7100, []); // already leaving: not scheduled twice
+  overlay.update(now + 11_100, []); // already leaving: not scheduled twice
   assert.equal(timers.length, 1);
   timers[0].fn();
   assert.equal(doc.nodes.greetings.children.length, 0);
+});
+
+test("overlay: a crowd of greetings shows a summary bubble with the count, and switching greetings off clears them (#443)", () => {
+  const { overlay, doc } = overlayWorld();
+  const now = Date.now();
+  overlay.greetings(Array.from({ length: 8 }, (_, i) => ({ author: `@v${i}`, text: `hola ${i}` })));
+  overlay.update(now, []);
+  const [first] = doc.nodes.greetings.children;
+  assert.ok(first.classList.contains("summary"));
+  assert.equal(first.textContent, "8 personas saludaron a Estelita");
+  const items = JSON.parse(JSON.stringify(require("../scene/strip-messages.js").defaults()));
+  overlay.messages(items.map((m) => (m.kind === "greetings" ? { ...m, enabled: false } : m)));
+  overlay.update(now + 100, []);
+  assert.ok(first.classList.contains("out"));
+  overlay.greetings([{ author: "@late", text: "hola!" }]);
+  overlay.update(now + 3000, []);
+  assert.ok(![...doc.nodes.greetings.children].some((b) => !b.classList.contains("out")));
 });
 
 test("overlay: after a quiet while with nothing to show, the call to action shows", () => {
@@ -329,4 +391,12 @@ test("overlay: the pill dodges a sky disc it would cover, and comes back when it
 test("overlay: a page without the pill still updates", () => {
   const { overlay } = overlayWorld();
   overlay.update(Date.now(), [], [{ x: 0, y: 0, w: 2000, h: 2000 }]);
+});
+
+test("overlay: the bot's reply shows as the fixed line on the strip (#443 C5)", () => {
+  const { overlay, doc } = overlayWorld();
+  overlay.reply();
+  overlay.update(Date.now(), []);
+  assert.equal(doc.nodes["strip-text"].textContent, "La radio le respondió al chat");
+  assert.ok(doc.nodes.strip.classList.contains("reply"));
 });

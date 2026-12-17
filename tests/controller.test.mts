@@ -7,7 +7,7 @@ import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(8);
+const PORTS = await freePorts(12);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -70,6 +70,112 @@ test("dev controls: weather override, block settings and messages to the scene",
     scene.close();
     late.close();
   } finally {
+    controller.close();
+  }
+});
+
+// #465: a clock forced from the dev center reaches a scene that (re)connects, not only the scenes open when it was set.
+test("C1 (#465): a scene that reconnects after setClock gets the forced clock back", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[8], weather: false, log: () => {}, mode: "development" });
+  try {
+    const first = await listen(PORTS[8]);
+    await settle();
+    controller.setClock({ hour: 12, speed: 1 });
+    await settle();
+    assert.deepEqual(first.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
+    first.close();
+    // The page reloads: its new socket gets the clock again.
+    const again = await listen(PORTS[8]);
+    await settle();
+    assert.deepEqual(again.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
+    again.close();
+  } finally {
+    controller.setClock(null);
+    controller.close();
+  }
+});
+
+test("C2 (#465): a scene that reconnects gets the forced clock and weather in its first state after hello, before next_pass", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[9], weather: false, log: () => {}, mode: "development" });
+  try {
+    controller.setClock({ hour: 12, speed: 1 });
+    controller.setWeather({ temperature: 28, description: "despejado" });
+    controller.sendToScene({ type: "dev", command: "estelita_state", state: "sleeping" });
+    controller.sendToScene({ type: "dev", command: "life", kind: "dog" }); // one-shot: never replayed
+    const scene = await listen(PORTS[9]);
+    await settle();
+    const types = scene.messages.map((m) => (m.type === "dev" ? `dev:${m.command}` : m.type));
+    assert.equal(types[0], "hello");
+    // The held overrides come right after hello, in the replay's order.
+    assert.deepEqual(scene.messages.slice(1, 4), [
+      { type: "dev", command: "clock", hour: 12, speed: 1 },
+      { type: "weather", temperature: 28, description: "despejado", forced: true },
+      { type: "dev", command: "estelita_state", state: "sleeping" },
+    ]);
+    assert.ok(types.indexOf("dev:clock") < types.indexOf("next_pass"));
+    assert.ok(types.indexOf("weather") < types.indexOf("next_pass"));
+    assert.equal(types.filter((t) => t === "weather").length, 1, "the weather is sent once");
+    assert.equal(types.includes("dev:life"), false);
+    scene.close();
+
+    // Back to real: nothing is held any more.
+    controller.setClock(null);
+    controller.setWeather(null);
+    controller.sendToScene({ type: "dev", command: "estelita_state", state: "auto" });
+    const later = await listen(PORTS[9]);
+    await settle();
+    assert.equal(later.messages.filter((m) => m.type === "dev").length, 0);
+    assert.equal(later.messages.filter((m) => m.type === "weather").length, 0);
+    later.close();
+  } finally {
+    controller.setClock(null);
+    controller.close();
+  }
+});
+
+test("C3 (#465): in production a scene's hello burst carries no dev message and no clock, and setClock refuses", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[10], weather: false, log: () => {}, mode: "production" });
+  try {
+    assert.throws(() => controller.setClock({ hour: 12, speed: 1 }), /development only/);
+    assert.throws(() => controller.setWeather({ temperature: 28, description: "despejado" }), /development only/);
+    assert.throws(() => controller.sendToScene({ type: "dev", command: "clock", hour: 12, speed: 1 }), /development only/);
+    const scene = await listen(PORTS[10]);
+    await settle();
+    assert.deepEqual(scene.messages[0], { type: "hello", mode: "production" });
+    assert.equal(scene.messages.filter((m) => m.type === "dev").length, 0);
+    assert.equal(scene.messages.filter((m) => m.command === "clock" || "hour" in m).length, 0);
+    assert.equal(scene.messages.filter((m) => m.forced).length, 0);
+    scene.close();
+  } finally {
+    controller.close();
+  }
+});
+
+// The E2E "Hora y clima" (#465) reproduced: Noche, then Día, the scene reloads in the middle, and its first
+// message after hello is the forced day, so the sky fades to day whatever the real hour.
+test("C4 (#465): Noche, Día, a scene reload in the middle: the reloaded scene gets Día's hour right after hello", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[11], weather: false, log: () => {}, mode: "development" });
+  try {
+    const lab = await listen(PORTS[11]);
+    await settle();
+    controller.setClock({ hour: 22, speed: 1 }); // "Noche"
+    controller.setClock({ hour: 13, speed: 1 }); // "Día"
+    await settle();
+    // The open scene got each clock once.
+    assert.deepEqual(lab.messages.filter((m) => m.command === "clock").map((m) => m.hour), [22, 13]);
+    lab.close();
+    const reloaded = await listen(PORTS[11]);
+    await settle();
+    assert.equal(reloaded.messages[0].type, "hello");
+    assert.deepEqual(reloaded.messages[1], { type: "dev", command: "clock", hour: 13, speed: 1 });
+    assert.equal(reloaded.messages.filter((m) => m.command === "clock").length, 1);
+    reloaded.close();
+  } finally {
+    controller.setClock(null);
     controller.close();
   }
 });
@@ -375,6 +481,24 @@ test("the third strike blocks the channel, and its next message under a new name
     assert.deepEqual(report.dropped.map((d) => d.reason), ["blocked"]);
     await settle();
     assert.equal(storage.security.page({ type: "blocked_author" }).total, 1);
+  } finally {
+    controller.close();
+  }
+});
+
+test("C3 (#443): a greeting reaches the scene as soon as the chat is read, before any pass", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[7], weather: false, log: () => {} });
+  try {
+    const scene = await listen(PORTS[7]);
+    await settle();
+    chat.post("@lean", "saludos desde Córdoba!");
+    chat.post("@ana", "hola desde Mendoza");
+    chat.post("@mar_azul", "más olas!!");
+    await settle();
+    const sent = scene.messages.filter((m) => m.type === "greetings");
+    assert.equal(sent.length, 1, "one message for the whole read");
+    assert.deepEqual(sent[0].items.map((g: any) => g.author), ["@lean", "@ana"]);
   } finally {
     controller.close();
   }

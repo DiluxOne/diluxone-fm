@@ -152,11 +152,45 @@
   // `number`: a controller's track; `bridge`: ours, while the composer writes. The dev center hears when it
   // really starts (on the bar it crossfades in).
   function playSheet(sheet, number, bridge) {
+    state.library = null;
     const started = startLine(sheet, number, bridge);
     music.playSheet(sheet, started);
+    overlay.playing(sheet); // the strip's "Suena: …" line (#443) names what plays, never what is only planned
     // A new track comes in from silence over the next bar and two more: the watchdog waits for it.
     holdForFadeIn();
     state.history = [...state.history, FM.sheet.summary(sheet)].slice(-4);
+  }
+
+  // ---- the library (#485): recorded tracks, asked of the controller by id ------------------------------------
+  // Only the ids the controller sent are ever requested, from the controller's own HTTP server (the socket's host,
+  // over HTTPS when the socket is secure and plain HTTP when it is not), never a path or a URL from a message.
+  const libraryIds = new Set();
+  function libraryUrl(id) {
+    if (!libraryIds.has(id)) return null;
+    // Without ?ws= the socket is the default one on 127.0.0.1:8081 (the connect call below).
+    const socket = params.get("ws") ? /^(wss?):\/\/([^/?#\s]+)/i.exec(params.get("ws")) : [null, "ws", "127.0.0.1:8081"];
+    if (!socket) return null;
+    return `${socket[1].toLowerCase() === "wss" ? "https" : "http"}://${socket[2]}/library/${encodeURIComponent(id)}`;
+  }
+  function playLibraryTrack(m) {
+    libraryIds.add(m.id);
+    const url = libraryUrl(m.id);
+    if (!url) return;
+    const t = state.target;
+    state.library = { id: m.id, number: m.number };
+    state.controllerSheet = null; // a rebuild replays the library track; the generator covers a failure
+    const line = { title: m.title, genre: t.genre, vibe: t.vibe };
+    music.playLibrary(
+      { id: m.id, title: m.title, gainDb: m.gainDb, crossfadeSeconds: m.crossfadeSeconds, url },
+      () => FM.activity.emit({ kind: "track_started", track: m.number, ...line }),
+      (why) => {
+        // The controller sends the next one; one that could not play gives way to the generator meanwhile.
+        link.report({ type: "track_ended", id: m.id, number: m.number });
+        if (why === "error" && state.library && state.library.id === m.id) playSheet(localSheet());
+      },
+    );
+    overlay.playing({ genre: t.genre, style: t.style, vibe: t.vibe });
+    watchdog.hold(Date.now(), (m.crossfadeSeconds + 3) * 1000);
   }
 
   function holdForFadeIn() {
@@ -203,6 +237,9 @@
       overlay.greetings(m.items);
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
+    } else if (m.type === "library_track") {
+      state.controllerTracks = true;
+      playLibraryTrack(m);
     } else if (m.type === "track_sheet") {
       // The controller composes for the music it decided (a round, the autopilot's hour, or the dev center's
       // "a mano", which it owns), the same the scene plays. A sheet never changes the genre: one that does not
@@ -240,6 +277,8 @@
       overlay.vote(m);
     } else if (m.type === "block") {
       overlay.block(m.endsAt);
+    } else if (m.type === "chat_replied") {
+      overlay.reply();
     } else if (m.type === "music_rebuild") {
       onRebuildRequest();
     } else if (m.type === "audio") {
@@ -456,7 +495,7 @@
     scheduleProbe(PROBE_EVERY_MS);
     if (probing || FM.activity.source.embed !== "standalone" || typeof music.quality !== "function" || typeof music.current !== "function") return;
     const sheet = music.current();
-    if (!sheet) return;
+    if (!sheet || sheet.kind === "library") return; // a recorded track adds nothing to the graph's render load
     probing = true;
     const quality = music.quality();
     const frame = document.createElement("iframe");

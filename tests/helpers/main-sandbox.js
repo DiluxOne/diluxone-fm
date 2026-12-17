@@ -189,6 +189,7 @@ function mainSandbox(options = {}) {
     create: () => ({
       set: record("music.set"),
       playSheet: record("music.playSheet"),
+      playLibrary: record("music.playLibrary"),
       restart: record("music.restart", async () => true),
       rebuild: record("music.rebuild", async () => true),
       // The Audio quality (#428): kept as the real engine keeps it, rebuilding when it changes.
