@@ -372,8 +372,10 @@
       star.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
       group.append(star);
     }
-    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key, statusLabel[t.status]].filter(Boolean).join(" · ");
-    item.append(el("strong", "", t.title), el("span", "muted", facts), play, approve, discard, group);
+    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
+    const head = el("div", "library-track-head");
+    head.append(el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
+    item.append(head, el("span", "muted", facts), play, approve, discard, group);
     return item;
   }
 

@@ -3,6 +3,7 @@
 // changing the manifest, in a real Chromium, in both modes.
 import fs from "node:fs";
 import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { startStack, type Mode, type Stack } from "./stack";
@@ -75,6 +76,20 @@ for (const mode of ["development", "production"] as Mode[]) {
       await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(5);
       await filter("pending").click();
       await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(3);
+    });
+
+    test("Temas nuevos shows each row's status as a badge that passes axe's color contrast under light and dark", async ({ page }) => {
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.goto(`${stack.controlUrl}/#/escucha`);
+        await page.locator('[data-library-filter="all"]').click();
+        await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(5);
+        for (const [id, text] of [["cumbia-tranqui-01", "Pendiente"], ["reggae-arriba-01", "Aprobado"], ["reggae-arriba-02", "Descartado"]]) {
+          await expect(page.locator(`${item(id)} .badge`)).toHaveText(text);
+        }
+        const { violations } = await new AxeBuilder({ page }).include("#library-tracks").withRules(["color-contrast"]).analyze();
+        expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`), scheme).toEqual([]);
+      }
     });
 
     test("Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates", async ({ page }) => {

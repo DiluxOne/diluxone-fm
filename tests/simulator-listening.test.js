@@ -692,3 +692,19 @@ test("C1 #493: a filter with no track says so", async () => {
   assert.equal(filterButton(p, "discarded").textContent.trim(), "Descartados (0)");
   assert.match(p.$("library-tracks").textContent, /Ningún tema descartado/);
 });
+
+test("C2 #493: every row shows its status as a badge with its text, and the facts line no longer carries it", async () => {
+  const p = await openLibrary();
+  p.click(filterButton(p, "all"));
+  const words = { pending: "Pendiente", approved: "Aprobado", discarded: "Descartado" };
+  for (const t of LIB_TRACKS) {
+    const item = p.document.querySelector(`[data-library-track="${t.id}"]`);
+    const badge = item.querySelector(".badge");
+    assert.ok(badge, `${t.id} has a badge`);
+    assert.ok(badge.classList.contains(`status-${t.status}`), `${t.id}: status-${t.status}`);
+    assert.equal(badge.textContent, words[t.status]);
+    const facts = item.querySelector(".muted").textContent;
+    assert.ok(facts.startsWith(t.id), facts);
+    assert.doesNotMatch(facts, /Pendiente|Aprobado|Descartado/);
+  }
+});

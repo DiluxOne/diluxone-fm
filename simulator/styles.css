@@ -24,6 +24,17 @@
   --danger-text: #f47176; /* red text that reads on tinted surfaces too */
   --info: #79b0ff;
   --hand: #f0955a; /* "a mano": a person is in control */
+  /* color: a library track's status badge (#493), filled so it reads the same on any page behind it: text 4.5:1 on
+     its fill, border 3:1 on the dark surfaces and on white (tests/library-badge-contrast.test.mts) */
+  --status-pending-fill: #3b2e0f;
+  --status-pending-text: #f6d47e;
+  --status-pending-border: #b07d12;
+  --status-approved-fill: #103a2a;
+  --status-approved-text: #93e6bd;
+  --status-approved-border: #2b9365;
+  --status-discarded-fill: #3e1b1d;
+  --status-discarded-text: #f7aeb0;
+  --status-discarded-border: #cf4f55;
   /* type scale (px): 12 · 13 · 15 · 17 · 20 · 26 */
   --fs-xs: 12px;
   --fs-sm: 13px;
@@ -148,6 +159,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .badge.danger { color: var(--danger); }
 .badge.info { color: var(--info); }
 .badge.hand { color: var(--hand); }
+.badge.status-pending { background: var(--status-pending-fill); color: var(--status-pending-text); border-color: var(--status-pending-border); }
+.badge.status-approved { background: var(--status-approved-fill); color: var(--status-approved-text); border-color: var(--status-approved-border); }
+.badge.status-discarded { background: var(--status-discarded-fill); color: var(--status-discarded-text); border-color: var(--status-discarded-border); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 
 /* ---- components: card --------------------------------------------------------------------------------- */
@@ -570,7 +584,8 @@ details.card > summary { cursor: pointer; list-style: revert; }
 .rating { display: flex; flex-wrap: nowrap; gap: 4px; }
 .library-bucket { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--s3) var(--s4); }
 .library-track { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
-.library-track strong { flex: 1 1 100%; }
+.library-track-head { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
+.library-track-head strong { flex: 1 1 auto; min-width: 0; }
 .demos { list-style: none; margin: 0 0 var(--s4); padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--s3) var(--s4); }
 .demos .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-width: 0; }
 .demos .demo strong { flex: 1 1 100%; }
