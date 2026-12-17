@@ -302,7 +302,8 @@
       return [genreValue(bar.key) + " · últimos 7 días", "Minutos al aire: " + n(bar.minutes), "Parte del tiempo al aire: " + percent(bar.share), "Votos del chat: " + n(bar.votes) + " (" + percent(bar.voteShare) + " de los votos)"];
     }
     const d = new Date(bar.date + "T12:00:00Z");
-    const title = dayLabel(bar.date) + " · " + WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "/" + d.getUTCFullYear();
+    const full = WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "/" + d.getUTCFullYear();
+    const title = dayLabel(bar.date) === "Hoy" ? "Hoy · " + full : full;
     if (bar.missing) return [title, "Sin datos de ese día: la radio no mandó su total."];
     const kinds = window.FM.stats.KINDS.map((k) => KIND_SHORT[k] + " " + n(bar.attacks[k])).join(" · ");
     return [
