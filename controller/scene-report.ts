@@ -3,7 +3,8 @@
 // line, accepted only when the line is one of that kind's templates in scene/activity.js, so no free text, name or
 // viewer's words can pass) and, every 5 s, its music state (`music_state`, for the
 // music watchdog, controller/music-health.ts): only levels, states and times, and `stuck`, how many the beach's
-// watchdog freed since the page loaded (scene/life.js, #368), logged when it grows. Anything else, or anything
+// watchdog freed since the page loaded (scene/life.js, #368), logged when it grows, and `instruments`,
+// what the current sheet played lately as catalog ids (#462). Anything else, or anything
 // malformed, is dropped. In both modes too, `track_ended` (#485): the library track it played ended, by its id alone.
 // `track`: the number of the track a "track_started" or "track_skipped" line is about. A "watchdog" line says
 // which scene went quiet (`scene`: its id and where it is embedded), the music level it measured (`db`, null for
@@ -46,7 +47,16 @@ export type MusicState = {
   // The render load (#428): the share of real time the music's graph takes to render at the page's Audio quality
   // (scene/load-probe.js, a short offline render of what plays), 0 to LOAD_MAX; absent until measured.
   load?: number;
+  // What the current sheet played lately (#462, scene/music-report.js): catalog ids only, at most INSTRUMENTS_MAX;
+  // empty for a library track or before the music starts; absent from an older page. Nothing reads it yet.
+  instruments?: MusicInstrument[];
 };
+// One instrument of `music_state`'s `instruments` (#462): its part, its catalog id and whether its samples or its
+// synth stand-in played it. Closed object, enums and an identifier only: no text reaches the controller.
+export const INSTRUMENT_PARTS = ["comp", "lead", "bass", "perc"] as const;
+export const INSTRUMENT_SOURCES = ["samples", "synth"] as const;
+export const INSTRUMENTS_MAX = 24;
+export type MusicInstrument = { part: (typeof INSTRUMENT_PARTS)[number]; instrument: string; source: (typeof INSTRUMENT_SOURCES)[number] };
 export type SceneBeachLog = { type: "beach_log"; kind: string; text: string };
 // The library track the scene played ended, or could not play (#485): its manifest id and, from a current scene, the
 // track number it went on air as, so a late report never ends the same id picked again later.
@@ -68,6 +78,14 @@ const isFreed = (v: unknown): v is Freed =>
   (FREED_WHO as readonly unknown[]).includes(v.who) &&
   (FREED_BANDS as readonly unknown[]).includes(v.band);
 const isFreedList = (v: unknown): v is Freed[] => Array.isArray(v) && v.length <= FREED_MAX && v.every(isFreed);
+const isInstrument = (v: unknown): v is MusicInstrument =>
+  isObject(v) &&
+  Object.keys(v).length === 3 &&
+  (INSTRUMENT_PARTS as readonly unknown[]).includes(v.part) &&
+  typeof v.instrument === "string" &&
+  /^[a-z][a-zA-Z0-9]{0,23}$/.test(v.instrument) &&
+  (INSTRUMENT_SOURCES as readonly unknown[]).includes(v.source);
+const isInstrumentList = (v: unknown): v is MusicInstrument[] => Array.isArray(v) && v.length <= INSTRUMENTS_MAX && v.every(isInstrument);
 const isSource = (v: unknown): v is SceneSource =>
   isObject(v) && typeof v.id === "string" && /^[a-z0-9]{1,12}$/.test(v.id) && (SCENE_EMBEDS as readonly unknown[]).includes(v.embed);
 
@@ -112,6 +130,7 @@ export function validateSceneReport(m: unknown): SceneReport | null {
     if (m.behind !== undefined && !isBool(m.behind)) return null;
     if (m.clockRatio !== undefined && !(isNum(m.clockRatio) && m.clockRatio >= 0 && m.clockRatio <= CLOCK_RATIO_MAX)) return null;
     if (m.load !== undefined && !(isNum(m.load) && m.load >= 0 && m.load <= LOAD_MAX)) return null;
+    if (m.instruments !== undefined && !isInstrumentList(m.instruments)) return null;
     return {
       type: "music_state",
       scene: { id: m.scene.id, embed: m.scene.embed },
@@ -126,6 +145,9 @@ export function validateSceneReport(m: unknown): SceneReport | null {
       ...(m.behind !== undefined && { behind: m.behind }),
       ...(m.clockRatio !== undefined && { clockRatio: m.clockRatio }),
       ...(m.load !== undefined && { load: m.load }),
+      ...(m.instruments !== undefined && {
+        instruments: m.instruments.map((i: MusicInstrument) => ({ part: i.part, instrument: i.instrument, source: i.source })),
+      }),
     };
   }
   if (m.type === "scene_state") {

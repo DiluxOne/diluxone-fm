@@ -738,8 +738,8 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.reported.length = 0;
   s.advance(5000);
   const [report] = plain(s.link.reported);
-  assert.deepEqual(Object.keys(report).sort(), ["behind", "clockRatio", "db", "late", "playing", "running", "scene", "transport", "type"]);
-  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, behind: false, clockRatio: 1, scene: undefined });
+  assert.deepEqual(Object.keys(report).sort(), ["behind", "clockRatio", "db", "instruments", "late", "playing", "running", "scene", "transport", "type"]);
+  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, behind: false, clockRatio: 1, instruments: [], scene: undefined });
   assert.equal(report.scene.embed, "standalone");
   s.music.level = -20;
   s.advance(5000);
@@ -750,6 +750,53 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.onMessage({ type: "track_sheet", number: 13, sheet: SHEET });
   s.advance(5000);
   assert.equal(s.link.reported.at(-1).playing, false);
+});
+
+test("C1 (#462): the music's state names the instruments that played lately, in every mode, and none for a library track", () => {
+  const { Tone } = fakeTone();
+  const s = connected("production", { Tone });
+  s.music.running = true;
+  s.music.voices = [
+    { part: "comp", instrument: "nylon", source: "sample", gainDb: -12 },
+    { part: "lead", instrument: "flute", source: "synth", gainDb: null },
+  ];
+  s.link.reported.length = 0;
+  s.advance(5000);
+  assert.deepEqual(plain(s.link.reported.at(-1).instruments), [
+    { part: "comp", instrument: "nylon", source: "samples" },
+    { part: "lead", instrument: "flute", source: "synth" },
+  ]);
+  s.music.current = { kind: "library", id: "jazz-tranqui-03", title: "x" };
+  s.advance(5000);
+  assert.deepEqual(plain(s.link.reported.at(-1).instruments), []);
+});
+
+test("C1 (#462): a track that starts reports at once and again after its first bars, not only on the 5 s timer", () => {
+  const { Tone } = fakeTone();
+  const s = connected("production", { Tone });
+  s.music.running = true;
+  s.advance(60_000);
+  s.link.onMessage({ type: "track_sheet", number: 21, sheet: SHEET });
+  const onStart = s.calls.filter((c) => c[0] === "music.playSheet").at(-1)[2];
+  s.link.reported.length = 0;
+  onStart();
+  assert.equal(s.link.reported.filter((r) => r.type === "music_state").length, 1);
+  s.advance(1500);
+  assert.equal(s.link.reported.filter((r) => r.type === "music_state").length, 2);
+});
+
+test("C1 (#462): the music probe exists only after a development hello", () => {
+  const { Tone } = fakeTone();
+  const dev = connected("development", { Tone });
+  dev.music.level = -30;
+  dev.music.voices = [{ part: "bass", instrument: "upright", source: "sample", gainDb: -8 }];
+  const probe = dev.FM.devProbe;
+  assert.equal(probe.level(), -30);
+  assert.equal(probe.silentDb, dev.FM.director.SILENT_DB);
+  assert.deepEqual(plain(probe.instruments()), [{ part: "bass", instrument: "upright", source: "samples" }]);
+  assert.equal(probe.genre().genre, dev.FM.debug.state().target.genre);
+  const prod = connected("production", { Tone: fakeTone().Tone });
+  assert.equal(prod.FM.devProbe, undefined);
 });
 
 test("C4: the music's state carries the late notes of the last minute, the engine's counter", () => {
