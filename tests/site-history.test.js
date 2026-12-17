@@ -140,3 +140,110 @@ test("C2: with no daily totals yet the history says so", () => {
   assert.equal(p.document.querySelectorAll("#history .hbar").length, 0);
   assert.match(text(p.document.getElementById("history-body")), /Todavía no hay días para comparar/);
 });
+
+// ---- C3: a bar's detail ------------------------------------------------------------------------------------------
+const detailOf = (p, title) => p.chart(title).querySelector(".bar-detail");
+const openDetails = (p) => [...p.document.querySelectorAll("#history .bar-detail")].filter((d) => !d.hidden);
+const key = (p, k) => p.window.document.activeElement.dispatchEvent(new p.window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+
+test("C3: clicking a genre's bar opens its detail with its minutes, its share of the time on air and its votes", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  const bar = p.bars(TITLES[0])[0];
+  assert.equal(detailOf(p, TITLES[0]).hidden, true, "closed at first");
+  bar.click();
+  const detail = detailOf(p, TITLES[0]);
+  assert.equal(detail.hidden, false);
+  assert.equal(bar.getAttribute("aria-expanded"), "true");
+  assert.equal(bar.getAttribute("aria-controls"), detail.id);
+  assert.equal(detail.getAttribute("role"), "region");
+  assert.equal(detail.getAttribute("aria-live"), "polite");
+  const t = text(detail);
+  assert.match(t, /cumbia/);
+  assert.match(t, /Minutos al aire: 300/);
+  assert.match(t, /Parte del tiempo al aire: 63 %/, "300 of 480 minutes");
+  assert.match(t, /Votos del chat: 14/);
+});
+
+test("C3: clicking a day's bar shows that day's passes, cost, tokens and attacks", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  p.bars(TITLES[2])[0].click();
+  const t = text(detailOf(p, TITLES[2]));
+  assert.match(t, /^Hoy · lun 7\/12\/2026/);
+  assert.match(t, /Pasadas: 40/);
+  assert.match(t, /Costo de Claude: US\$ 0,12/);
+  assert.match(t, /Tokens: 12\.000 de entrada · 800 de salida/);
+  assert.match(t, /Ataques bloqueados: 4 \(links 2 · manipulación 1 · imitación 0 · agresiones 1\)/);
+  p.bars(TITLES[4])[3].click();
+  assert.match(text(detailOf(p, TITLES[4])), /Pasadas: 30/, "the attacks chart's detail is the same day's numbers");
+});
+
+test("C3: a missing day's detail says there is no data", () => {
+  const p = open();
+  p.ws().emit(snapshot({ days: DAYS.filter((d) => d.date !== "2026-12-04") }));
+  p.bars(TITLES[3])[3].click();
+  assert.match(text(detailOf(p, TITLES[3])), /Sin datos de ese día/);
+});
+
+test("C3: a second click on the same bar closes its detail; a click on another bar moves it", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  const [a, b] = p.bars(TITLES[2]);
+  a.click();
+  b.click();
+  assert.equal(a.getAttribute("aria-expanded"), "false");
+  assert.equal(b.getAttribute("aria-expanded"), "true");
+  assert.match(text(detailOf(p, TITLES[2])), /Pasadas: 70/);
+  b.click();
+  assert.equal(b.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(openDetails(p), []);
+});
+
+test("C3: only one detail is open on the whole page", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  p.bars(TITLES[0])[0].click();
+  p.bars(TITLES[4])[0].click();
+  assert.deepEqual(openDetails(p).map((d) => d.id), [detailOf(p, TITLES[4]).id]);
+  assert.equal(p.bars(TITLES[0])[0].getAttribute("aria-expanded"), "false");
+  assert.equal(p.document.querySelectorAll('#history .hbar[aria-expanded="true"]').length, 1);
+});
+
+test("C3: Enter on a focused bar opens its detail (a button's own click), and Escape closes it and gives the bar its focus back", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  const bar = p.bars(TITLES[1])[1];
+  bar.focus();
+  assert.equal(p.document.activeElement, bar);
+  // A browser turns Enter (or Space) on a focused button into a click; jsdom does not, so the test does.
+  key(p, "Enter");
+  bar.click();
+  assert.equal(bar.getAttribute("aria-expanded"), "true");
+  assert.match(text(detailOf(p, TITLES[1])), /rock/);
+  assert.match(text(detailOf(p, TITLES[1])), /Votos del chat: 6/);
+  detailOf(p, TITLES[1]).setAttribute("tabindex", "-1");
+  detailOf(p, TITLES[1]).focus();
+  key(p, "Escape");
+  assert.equal(detailOf(p, TITLES[1]).hidden, true);
+  assert.equal(bar.getAttribute("aria-expanded"), "false");
+  assert.equal(p.document.activeElement, bar, "focus back on the bar");
+});
+
+test("C3: a feed message keeps the open detail, and a new day's total rebuilds the charts with it still open", () => {
+  const p = open();
+  p.ws().emit(snapshot());
+  const bar = p.bars(TITLES[0])[1];
+  bar.click();
+  bar.focus();
+  p.ws().emit({ v: 1, type: "spend", at: AT + 1000, data: SPEND });
+  p.ws().emit({ v: 1, type: "vote", at: AT + 2000, data: { fields: [] } });
+  assert.equal(p.bars(TITLES[0])[1], bar, "the same button: nothing was rebuilt");
+  assert.equal(bar.getAttribute("aria-expanded"), "true");
+  assert.equal(p.document.activeElement, bar, "the focus stays");
+  p.ws().emit({ v: 1, type: "daily", at: AT + 3000, data: { ...DAYS[0], genreMinutes: { cumbia: 60, jazz: 60, "cumbia/villera": 10 } } });
+  const again = p.bars(TITLES[0]).find((b) => b.dataset.key === "cumbia/villera");
+  assert.equal(again.getAttribute("aria-expanded"), "true", "reopened after the rebuild");
+  assert.equal(p.document.activeElement, again, "the focus follows the bar to its new button");
+  assert.match(text(detailOf(p, TITLES[0])), /Minutos al aire: 130/);
+});

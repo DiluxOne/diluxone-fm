@@ -232,7 +232,13 @@
     history.signature = signature;
     const h = stats.history(shown.days, cap);
     history.data = h;
-    if (!h.dates.length) return fill("history-body", empty("Todavía no hay días para comparar."));
+    // A rebuild replaces the buttons: the focused bar, if any, gets its focus back on its new button.
+    const active = document.activeElement;
+    const focused = active && active.classList && active.classList.contains("hbar") && active.closest("#history") ? { chart: active.closest("figure").dataset.chart, key: active.dataset.key } : null;
+    if (!h.dates.length) {
+      openBar = null;
+      return fill("history-body", empty("Todavía no hay días para comparar."));
+    }
     fill("history-body", CHARTS.map((chart) => {
       const figure = el("figure", null, "chart");
       figure.dataset.chart = chart.id;
@@ -261,9 +267,78 @@
       figure.append(detail);
       return figure;
     }));
+    // The open detail survives the rebuild, on the same bar, without moving the focus.
+    if (openBar) {
+      const again = openBar;
+      openBar = null;
+      openDetail(again.chart, again.key);
+    }
+    const refocus = focused && buttonOf(figureOf(focused.chart), focused.key);
+    if (refocus) refocus.focus({ preventScroll: true });
   }
+  // A bar's detail (#491): one open on the whole page, kept across a rebuild; a second click or Escape closes it.
+  let openBar = null; // { chart, key }
+  const figureOf = (chartId) => [...document.querySelectorAll("#history figure")].find((f) => f.dataset.chart === chartId);
+  const buttonOf = (figure, key) => (figure ? [...figure.querySelectorAll(".hbar")].find((b) => b.dataset.key === key) : undefined);
+  function detailLines(chart, bar, h) {
+    if (chart.series === "genreMinutes" || chart.series === "genreVotes") {
+      return [genreValue(bar.key) + " · últimos 7 días", "Minutos al aire: " + n(bar.minutes), "Parte del tiempo al aire: " + percent(bar.share), "Votos del chat: " + n(bar.votes) + " (" + percent(bar.voteShare) + " de los votos)"];
+    }
+    const d = new Date(bar.date + "T12:00:00Z");
+    const title = dayLabel(bar.date) + " · " + WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "/" + d.getUTCFullYear();
+    if (bar.missing) return [title, "Sin datos de ese día: la radio no mandó su total."];
+    const kinds = window.FM.stats.KINDS.map((k) => KIND_SHORT[k] + " " + n(bar.attacks[k])).join(" · ");
+    return [
+      title,
+      "Pasadas: " + n(bar.passes),
+      "Costo de Claude: " + usd(bar.costUsd) + (h.cap > 0 ? " (tope diario actual " + usd(h.cap, 2) + ")" : ""),
+      "Tokens: " + n(bar.tokens.input) + " de entrada · " + n(bar.tokens.output) + " de salida",
+      "Ataques bloqueados: " + n(bar.attacksTotal) + " (" + kinds + ")",
+    ];
+  }
+  function closeDetail(focusBar) {
+    if (!openBar) return;
+    const figure = figureOf(openBar.chart);
+    const button = buttonOf(figure, openBar.key);
+    if (button) button.setAttribute("aria-expanded", "false");
+    const detail = figure && figure.querySelector(".bar-detail");
+    if (detail) {
+      detail.hidden = true;
+      detail.replaceChildren();
+    }
+    openBar = null;
+    if (focusBar && button) button.focus();
+  }
+  function openDetail(chartId, key) {
+    closeDetail(false);
+    const chart = CHARTS.find((c) => c.id === chartId);
+    const figure = figureOf(chartId);
+    const button = buttonOf(figure, key);
+    const bar = chart && history.data && history.data[chart.series].find((b) => b.key === key);
+    if (!chart || !button || !bar) return;
+    const detail = figure.querySelector(".bar-detail");
+    const lines = detailLines(chart, bar, history.data);
+    detail.replaceChildren(el("p", lines[0], "detail-title"), ...lines.slice(1).map((line) => el("p", line)));
+    detail.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    openBar = { chart: chartId, key };
+  }
+  function toggleDetail(chartId, key) {
+    if (openBar && openBar.chart === chartId && openBar.key === key) closeDetail(false);
+    else openDetail(chartId, key);
+  }
+  const historyBox = document.getElementById("history");
+  if (historyBox) {
+    historyBox.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !openBar) return;
+      event.preventDefault();
+      closeDetail(true);
+    });
+  }
+
   function barButton(chart, bar, h) {
     const button = el("button", null, "hbar" + (bar.missing ? " missing" : ""));
+    button.addEventListener("click", () => toggleDetail(chart.id, bar.key));
     button.type = "button";
     button.dataset.key = bar.key;
     button.setAttribute("aria-expanded", "false");
