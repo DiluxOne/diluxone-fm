@@ -4,6 +4,27 @@
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
+    "control:index.html#escucha:[data-library-bulk=approve]": [
+      "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload"
+    ],
+    "control:index.html#escucha:[data-library-bulk=discard]": [
+      "Temas nuevos discards a selection in bulk, and sends the discarded tracks back to pending in bulk"
+    ],
+    "control:index.html#escucha:[data-library-bulk=pending]": [
+      "Temas nuevos discards a selection in bulk, and sends the discarded tracks back to pending in bulk"
+    ],
+    "control:index.html#escucha:[data-library-filter=all]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=approved]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=discarded]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=pending]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
@@ -13,20 +34,30 @@
     "control:lab.js:setupTime:button": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
+    "control:library-select-all": [
+      "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload",
+      "Temas nuevos discards a selection in bulk, and sends the discarded tracks back to pending in bulk"
+    ],
     "control:listening-stop": [
       "Sala de escucha opens, lists what played and plays a track in the page"
     ],
     "control:listening.js:libraryItem:[data-library-action=approve]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
     ],
     "control:listening.js:libraryItem:[data-library-action=discard]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
+    ],
+    "control:listening.js:libraryItem:[data-library-action=pending]": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
     ],
     "control:listening.js:libraryItem:[data-library-play]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
     ],
     "control:listening.js:libraryItem:[data-library-rating]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates"
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
+    ],
+    "control:listening.js:libraryItem:[data-library-select]": [
+      "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload"
     ],
     "control:listening.js:listenCell:[data-play]": [
       "Sala de escucha opens, lists what played and plays a track in the page"
@@ -34,6 +65,9 @@
     "control:listening.js:paintDemos:[data-demo]": [
       "C1: every demo listed plays within 10 s, is not silent, and stops when pressed again or at 30 s",
       "C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays"
+    ],
+    "control:listening.js:paintLibrary:[data-library-select-group]": [
+      "Temas nuevos selects a whole genre and vibe group with its own Seleccionar todo, and only that group's shown rows"
     ],
     "control:listening.js:showError:\"Reintentar\"": [
       "C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through",

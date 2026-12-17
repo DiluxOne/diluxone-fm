@@ -20,7 +20,7 @@ import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
 import { frameStatus, readFrame } from "./onair-frame.ts";
 import { handleRecords } from "./records-api.ts";
-import { LIBRARY_ACTIONS, handleLibrary } from "./library-api.ts";
+import { LIBRARY_ACTIONS, LIBRARY_BATCH, handleLibrary } from "./library-api.ts";
 import type { Library } from "./library.ts";
 import type { RoundReport } from "./round.ts";
 import type { SceneActivity, SceneState } from "./scene-report.ts";
@@ -158,7 +158,7 @@ const ACTIONS: Record<string, string> = {
   ...LIBRARY_ACTIONS,
 };
 // Audited by their own handler, with what changed.
-const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate", ...Object.keys(LIBRARY_ACTIONS)]);
+const AUDITED_WITH_DETAILS = new Set(["POST /api/settings", "POST /api/tracks/rate", "POST /api/demos/rate", ...Object.keys(LIBRARY_ACTIONS), LIBRARY_BATCH]);
 
 export function startControlServer(o: ControlServerOptions) {
   if (o.mode === "production" && !o.guard) throw new Error("the production control server needs its admin guard");
