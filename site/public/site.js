@@ -166,14 +166,21 @@
     if (!shown.days.length) return fill("daily-body", empty("Todavía no hay totales del día."));
     const table = el("table");
     const head = el("tr");
-    for (const h of ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"]) head.append(el("th", h));
+    const columns = ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"];
+    for (const h of columns) head.append(el("th", h));
     const thead = el("thead");
     thead.append(head);
     const body = el("tbody");
     for (const d of shown.days) {
       const tr = el("tr");
       const blocked = d.blocked.link + d.blocked.injection + d.blocked.impersonation + d.blocked.abuse;
-      for (const cell of [d.date === (shown.today && shown.today.date) ? "Hoy" : d.date, n(d.passes), top(d.genres, genreValue), top(d.vibes, (v) => VIBES[v] || v), top(d.genreMinutes, genreValue), n(blocked), n(d.tokens.input + d.tokens.output), usd(d.costUsd)]) tr.append(el("td", cell));
+      const cells = [d.date === (shown.today && shown.today.date) ? "Hoy" : d.date, n(d.passes), top(d.genres, genreValue), top(d.vibes, (v) => VIBES[v] || v), top(d.genreMinutes, genreValue), n(blocked), n(d.tokens.input + d.tokens.output), usd(d.costUsd)];
+      // Each cell names its column (a fixed string), which a phone shows when the rows stack (#477).
+      cells.forEach((cell, i) => {
+        const td = el("td", cell);
+        td.dataset.label = columns[i];
+        tr.append(td);
+      });
       body.append(tr);
     }
     table.append(thead, body);
@@ -194,7 +201,67 @@
     fill("beach-body", [list]);
   }
 
+  // The 4 live numbers above the fold (#477). Each tile keeps the `at` of the feed message that last changed it (the
+  // snapshot's updatedAt for the first paint), and a 1 s timer rewrites its "hace N s" (ages, never the numbers).
+  const ages = { now: 0, vote: 0, spend: 0, blocked: 0 };
+  let blockedKnown = false;
+  function stamp(keys, at) {
+    for (const key of keys) ages[key] = Number(at) || 0;
+  }
+  function ago(at) {
+    if (!at) return "";
+    const s = Math.max(0, Math.floor((Date.now() - at) / 1000));
+    if (s < 60) return "hace " + s + " s";
+    if (s < 3600) return "hace " + Math.floor(s / 60) + " min";
+    return "hace " + Math.floor(s / 3600) + " h";
+  }
+  function setStat(key, text) {
+    const node = document.querySelector("#stat-" + key + " .stat-value");
+    if (node && node.textContent !== text) node.textContent = text;
+  }
+  const onAir = (field) => {
+    const f = shown.vote && shown.vote.fields.find((x) => x.field === field);
+    return f ? f.onAir.label : "";
+  };
+  function nowText() {
+    const b = shown.block;
+    if (b) return genre(b.genre, b.style) + " · " + (VIBES[b.vibe] || b.vibe);
+    return [onAir("music.genre"), onAir("music.vibe")].filter(Boolean).join(" · ") || "—";
+  }
+  function voteText() {
+    if (!shown.vote) return "—";
+    const f = shown.vote.fields.find((x) => x.field === "music.genre");
+    if (!f || !f.values.length) return "Sin votos todavía";
+    const best = f.values.reduce((a, x) => (x.count > a.count ? x : a));
+    return best.label + " · " + n(best.count) + (best.count === 1 ? " voto" : " votos");
+  }
+  function paintStats() {
+    setStat("now", nowText());
+    setStat("vote", voteText());
+    const s = shown.spend;
+    setStat("spend", s ? usd(s.todayUsd) + (s.dailyCapUsd > 0 ? " de " + usd(s.dailyCapUsd, 2) : " (sin tope)") : "—");
+    const bar = document.querySelector("#stat-spend .stat-bar");
+    if (bar) {
+      bar.hidden = !(s && s.dailyCapUsd > 0);
+      if (!bar.hidden) {
+        bar.max = s.dailyCapUsd;
+        bar.value = Math.min(s.dailyCapUsd, s.todayUsd);
+      }
+    }
+    const k = shown.blocked24h || blankKinds();
+    setStat("blocked", blockedKnown ? n(k.link + k.injection + k.impersonation + k.abuse) : "—");
+    paintAges();
+  }
+  function paintAges() {
+    for (const key of Object.keys(ages)) {
+      const node = document.querySelector("#stat-" + key + " .stat-age");
+      const text = ago(ages[key]);
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+  }
+
   function paintAll() {
+    paintStats();
     paintBeach();
     paintVote();
     paintPasses();
@@ -220,23 +287,31 @@
     switch (m.type) {
       case "snapshot":
         shown = { ...shown, ...d, blocked24h: d.blocked24h || blankKinds(), passes: d.passes || [], days: d.days || [], beach: d.beach || [] };
+        blockedKnown = true;
+        // Only the tiles the snapshot fills get its time: a "—" never reads as fresh.
+        stamp(["blocked"].concat(shown.vote ? ["vote"] : [], shown.block || shown.vote ? ["now"] : [], shown.spend ? ["spend"] : []), d.updatedAt);
         break;
       case "vote":
         shown.vote = d;
+        stamp(shown.block ? ["vote"] : ["vote", "now"], m.at);
         break;
       case "pass":
         addPass(m.at, d);
         break;
       case "block":
         shown.block = d;
+        stamp(["now"], m.at);
         break;
       case "blocked": {
         const k = shown.blocked24h || blankKinds();
         shown.blocked24h = { link: k.link + d.kinds.link, injection: k.injection + d.kinds.injection, impersonation: k.impersonation + d.kinds.impersonation, abuse: k.abuse + d.kinds.abuse };
+        blockedKnown = true;
+        stamp(["blocked"], m.at);
         break;
       }
       case "spend":
         shown.spend = d;
+        stamp(["spend"], m.at);
         break;
       case "brain":
         shown.brain = d;
@@ -259,6 +334,8 @@
         if (d.weather) shown.weather = d.weather;
         if (d.daily) keepDay(d.daily);
         shown.blocked24h = d.blocked24h;
+        blockedKnown = true;
+        stamp(["blocked"].concat(d.vote ? ["vote"] : [], d.block || (d.vote && !shown.block) ? ["now"] : [], d.spend ? ["spend"] : []), m.at);
         break;
       default:
         return;
@@ -294,6 +371,7 @@
   }
 
   paintAll();
+  setInterval(paintAges, 1000);
   connect();
   window.FMSite = { apply, usd, hhmm, state: () => shown };
 })();

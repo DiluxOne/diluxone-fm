@@ -67,3 +67,8 @@ export function writeLibrary(dir, tracks) {
   fs.writeFileSync(path.join(dir, "library.json"), `${JSON.stringify({ version: 1, tracks }, null, 2)}\n`);
   return dir;
 }
+
+// `count` manifest entries spread over `buckets` in turn (ids "<bucket>-01", "<bucket>-02", …), all with `status`.
+export function libraryTracks(count, { buckets = ["cumbia-tranqui", "rock-arriba", "reggae-de-noche"], status = "pending" } = {}) {
+  return Array.from({ length: count }, (_, i) => libraryTrack(`${buckets[i % buckets.length]}-${String(Math.floor(i / buckets.length) + 1).padStart(2, "0")}`, { status }));
+}

@@ -1,5 +1,5 @@
 // The user-facing flows of the radio, read statically from the sources (#459): the control center's routes and
-// controls, the scene's on-air overlay and the public site's tabs and live panels. Each flow gets a stable key; the
+// controls, the scene's on-air overlay and the public site's tabs, live numbers, controls and live panels. Each flow gets a stable key; the
 // test compares the keys with e2e/flows.json (the flows an E2E drives) and e2e/flows-missing.json (the baseline that
 // only shrinks). Everything here is a pure function of source strings, so the test can feed it fake pages too.
 import { readFileSync, readdirSync } from "node:fs";
@@ -264,15 +264,17 @@ export function overlayFlows(html: string, scripts: Record<string, string>): Flo
   return out;
 }
 
-// The public site: its tabs, tab panels and live regions with an id.
+// The public site (#477): its tabs and tab panels, its live numbers, its buttons and live regions with an id.
 export function siteFlows(html: string): Flow[] {
   const out: Flow[] = [];
-  for (const m of html.matchAll(/<[a-z][\w-]*\b([^>]*)>/gi)) {
-    const attrs = attributes(m[1]);
+  for (const m of html.matchAll(/<([a-z][\w-]*)\b([^>]*)>/gi)) {
+    const attrs = attributes(m[2]);
     const id = attrs.get("id");
     if (!id) continue;
     const role = attrs.get("role");
-    if (role === "tab" || role === "tabpanel" || attrs.has("aria-live")) out.push({ key: `site:#${id}`, where: "site/public/index.html" });
+    const classes = (attrs.get("class") || "").split(/\s+/);
+    const flow = role === "tab" || role === "tabpanel" || attrs.has("aria-live") || m[1].toLowerCase() === "button" || classes.includes("stat");
+    if (flow) out.push({ key: `site:#${id}`, where: "site/public/index.html" });
   }
   return out;
 }

@@ -625,3 +625,216 @@ test("C5 #457: a track whose audio never starts, or whose sheet never comes, giv
   assert.ok(row(p, 1).contains(alerts(p)[0]));
   assert.equal(p.timers.pending(), 0);
 });
+
+// ---- Temas nuevos (#493): every track of the library, a filter by status, badges, selection and bulk actions --
+const libRow = (id, status, over = {}) => {
+  const [genre, vibe] = id.split("-");
+  const titles = { cumbia: "Cumbia", rock: "Rock" };
+  return { id, genre, vibe, bucket: `${genre}-${vibe}`, title: `${titles[genre]} ${vibe}`, durationSeconds: 165, bpm: 96, key: "A minor", status, rating: null, importedAt: "2026-12-16T12:00:00.000Z", ...over };
+};
+// 3 pending, 2 approved and 1 discarded, in two buckets.
+const LIB_TRACKS = [
+  libRow("cumbia-tranqui-01", "pending"),
+  libRow("cumbia-tranqui-02", "pending"),
+  libRow("cumbia-tranqui-03", "approved"),
+  libRow("rock-arriba-01", "pending"),
+  libRow("rock-arriba-02", "approved"),
+  libRow("rock-arriba-03", "discarded"),
+];
+const summaryOf = (tracks) => {
+  const out = {};
+  for (const t of tracks) (out[t.bucket] ||= { approved: 0, pending: 0, discarded: 0 })[t.status]++;
+  return out;
+};
+const listingOf = (tracks) => ({ tracks, summary: summaryOf(tracks), minApproved: 6, error: null });
+const libIds = (p) => [...p.document.querySelectorAll("#library-tracks [data-library-track]")].map((n) => n.dataset.libraryTrack);
+const filterButton = (p, f) => p.document.querySelector(`[data-library-filter="${f}"]`);
+
+async function openLibrary(routes = {}) {
+  const p = open({ "GET /api/library": listingOf(LIB_TRACKS), ...routes });
+  p.window.FMListening.load(1);
+  await settle();
+  return p;
+}
+
+test("C1 #493: Temas nuevos opens on Pendientes with only the pending rows, and each filter shows exactly its tracks with its count", async () => {
+  const p = await openLibrary();
+  assert.equal(filterButton(p, "pending").getAttribute("aria-checked"), "true");
+  for (const f of ["approved", "discarded", "all"]) assert.equal(filterButton(p, f).getAttribute("aria-checked"), "false");
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"]);
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (3)");
+  assert.equal(filterButton(p, "approved").textContent.trim(), "Aprobados (2)");
+  assert.equal(filterButton(p, "discarded").textContent.trim(), "Descartados (1)");
+  assert.equal(filterButton(p, "all").textContent.trim(), "Todos (6)");
+  // The summary table stays, every bucket in it.
+  assert.match(p.$("library-summary").textContent, /Cumbia tranqui/);
+  assert.match(p.$("library-summary").textContent, /Rock arriba/);
+
+  p.click(filterButton(p, "approved"));
+  assert.equal(filterButton(p, "approved").getAttribute("aria-checked"), "true");
+  assert.equal(filterButton(p, "pending").getAttribute("aria-checked"), "false");
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-03", "rock-arriba-02"]);
+  p.click(filterButton(p, "discarded"));
+  assert.deepEqual(libIds(p), ["rock-arriba-03"]);
+  p.click(filterButton(p, "all"));
+  assert.deepEqual(libIds(p), LIB_TRACKS.map((t) => t.id));
+  // Each bucket's heading counts the rows it shows.
+  const heads = [...p.document.querySelectorAll("#library-tracks h3")].map((h) => h.textContent);
+  assert.deepEqual(heads, ["Cumbia tranqui (3)", "Rock arriba (3)"]);
+  // Filtering asks nothing of the server: the listing is read once.
+  assert.equal(p.sent("GET", "/api/library").length, 1);
+});
+
+test("C1 #493: a filter with no track says so", async () => {
+  const p = await openLibrary({ "GET /api/library": listingOf(LIB_TRACKS.filter((t) => t.status !== "discarded")) });
+  p.click(filterButton(p, "discarded"));
+  assert.deepEqual(libIds(p), []);
+  assert.equal(filterButton(p, "discarded").textContent.trim(), "Descartados (0)");
+  assert.match(p.$("library-tracks").textContent, /Ningún tema descartado/);
+});
+
+test("C2 #493: every row shows its status as a badge with its text, and the facts line no longer carries it", async () => {
+  const p = await openLibrary();
+  p.click(filterButton(p, "all"));
+  const words = { pending: "Pendiente", approved: "Aprobado", discarded: "Descartado" };
+  for (const t of LIB_TRACKS) {
+    const item = p.document.querySelector(`[data-library-track="${t.id}"]`);
+    const badge = item.querySelector(".badge");
+    assert.ok(badge, `${t.id} has a badge`);
+    assert.ok(badge.classList.contains(`status-${t.status}`), `${t.id}: status-${t.status}`);
+    assert.equal(badge.textContent, words[t.status]);
+    const facts = item.querySelector(".muted").textContent;
+    assert.ok(facts.startsWith(t.id), facts);
+    assert.doesNotMatch(facts, /Pendiente|Aprobado|Descartado/);
+  }
+});
+
+const batchAnswer = (action) => (url, init, body) => {
+  const to = { approve: "approved", discard: "discarded", pending: "pending" }[body.action || action];
+  const tracks = LIB_TRACKS.map((t) => (body.ids.includes(t.id) ? { ...t, status: to } : t));
+  const changed = LIB_TRACKS.filter((t) => body.ids.includes(t.id) && t.status !== to).length;
+  return { changed, unchanged: body.ids.length - changed, ...listingOf(tracks) };
+};
+const bulk = (p, action) => p.document.querySelector(`[data-library-bulk="${action}"]`);
+
+test("C3 #493: Seleccionar todo, then Aprobar, asks how many it changes and approves every shown row in one request, repainting from the answer", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": batchAnswer("approve") });
+  const asked = [];
+  p.window.confirm = (text) => (asked.push(text), true);
+  // No selection: the bulk actions wait.
+  for (const a of ["approve", "discard", "pending"]) assert.equal(bulk(p, a).disabled, true, a);
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal(p.$("library-selected").getAttribute("aria-live"), "polite");
+
+  p.click(p.$("library-select-all"));
+  assert.equal(p.$("library-select-all").checked, true);
+  assert.equal(p.$("library-selected").textContent, "3 seleccionados");
+  for (const box of p.document.querySelectorAll("#library-tracks [data-library-select]")) assert.equal(box.checked, true);
+  for (const a of ["approve", "discard", "pending"]) assert.equal(bulk(p, a).disabled, false, a);
+
+  p.click(bulk(p, "approve"));
+  await settle();
+  assert.deepEqual(asked, ["¿Aprobar 3 temas?"]);
+  const sent = p.sent("POST", "/api/library/batch");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].body, { action: "approve", ids: ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"] });
+  // Repainted from the answer, with no second read of the listing: nothing pending is left, the counts and the summary moved.
+  assert.equal(p.sent("GET", "/api/library").length, 1);
+  assert.deepEqual(libIds(p), []);
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (0)");
+  assert.equal(filterButton(p, "approved").textContent.trim(), "Aprobados (5)");
+  const cumbia = [...p.document.querySelectorAll("#library-summary tbody tr")].find((r) => r.textContent.includes("Cumbia tranqui"));
+  assert.match(cumbia.textContent, /Aprobados\s*3|3/);
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal(p.$("library-select-all").checked, false);
+});
+
+test("C3 #493: a cancelled confirmation sends nothing, and a refused batch keeps the list and the selection", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": { status: 400, body: { error: "ids: no track x" } } });
+  p.window.confirm = () => false;
+  p.click(p.$("library-select-all"));
+  p.click(bulk(p, "discard"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/library/batch").length, 0);
+  p.window.confirm = () => true;
+  p.click(bulk(p, "discard"));
+  await settle();
+  assert.equal(p.sent("POST", "/api/library/batch").length, 1);
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"]);
+  assert.equal(p.$("library-selected").textContent, "3 seleccionados");
+});
+
+test("C3 #493: one row selected says it in the singular, and changing the filter clears the selection", async () => {
+  const p = await openLibrary();
+  const asked = [];
+  p.window.confirm = (text) => (asked.push(text), false);
+  const box = p.document.querySelector('[data-library-track="rock-arriba-01"] [data-library-select]');
+  assert.equal(box.getAttribute("aria-label"), "Seleccionar rock-arriba-01");
+  p.click(box);
+  assert.equal(p.$("library-selected").textContent, "1 seleccionado");
+  assert.equal(p.$("library-select-all").indeterminate, true);
+  p.click(bulk(p, "pending"));
+  assert.deepEqual(asked, ["¿Pasar 1 tema a pendiente?"]);
+  p.click(filterButton(p, "all"));
+  assert.equal(p.$("library-selected").textContent, "0 seleccionados");
+  assert.equal([...p.document.querySelectorAll("[data-library-select]:checked")].length, 0);
+});
+
+const groupBox = (p, bucket) => p.document.querySelector(`[data-library-select-group="${bucket}"]`);
+const checkedIds = (p) => [...p.document.querySelectorAll("#library-tracks [data-library-select]")].filter((b) => b.checked).map((b) => b.dataset.librarySelect);
+
+test("C4 #493: a group's Seleccionar todo picks only that bucket's shown rows, never another group's nor a hidden one", async () => {
+  const p = await openLibrary({ "POST /api/library/batch": batchAnswer("approve") });
+  // Pendientes: cumbia-tranqui shows 01 and 02 (its approved 03 is hidden).
+  const cumbia = groupBox(p, "cumbia-tranqui");
+  assert.equal(cumbia.getAttribute("aria-label"), "Seleccionar todo Cumbia tranqui");
+  p.click(cumbia);
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02"]);
+  assert.equal(cumbia.checked, true);
+  assert.equal(groupBox(p, "rock-arriba").checked, false);
+  assert.equal(p.$("library-select-all").indeterminate, true);
+  assert.equal(p.$("library-selected").textContent, "2 seleccionados");
+  p.click(bulk(p, "approve"));
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/library/batch")[0].body.ids, ["cumbia-tranqui-01", "cumbia-tranqui-02"]);
+});
+
+test("C4 #493: under Todos a group's Seleccionar todo takes its rows of every status and nothing of the other group; unticking it clears only them", async () => {
+  const p = await openLibrary();
+  p.click(filterButton(p, "all"));
+  p.click(p.document.querySelector('[data-library-track="cumbia-tranqui-01"] [data-library-select]'));
+  p.click(groupBox(p, "rock-arriba"));
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01", "rock-arriba-01", "rock-arriba-02", "rock-arriba-03"]);
+  assert.equal(groupBox(p, "cumbia-tranqui").indeterminate, true);
+  p.click(groupBox(p, "rock-arriba"));
+  assert.deepEqual(checkedIds(p), ["cumbia-tranqui-01"]);
+  assert.equal(groupBox(p, "rock-arriba").checked, false);
+});
+
+test("C5 #493: a decided row offers Volver a pendiente and hides the decision it already has; it posts to /api/library/pending and reloads", async () => {
+  let listing = listingOf(LIB_TRACKS);
+  const p = await openLibrary({
+    "GET /api/library": () => listing,
+    "POST /api/library/pending": (url, init, body) => {
+      listing = listingOf(LIB_TRACKS.map((t) => (t.id === body.id ? { ...t, status: "pending" } : t)));
+      return { status: 200, body: { id: body.id, status: "pending", rating: null } };
+    },
+  });
+  const action = (id, a) => p.document.querySelector(`[data-library-track="${id}"] [data-library-action="${a}"]`);
+  assert.equal(action("cumbia-tranqui-01", "pending").hidden, true);
+  assert.equal(action("cumbia-tranqui-01", "approve").hidden, false);
+  assert.equal(action("cumbia-tranqui-01", "discard").hidden, false);
+  p.click(filterButton(p, "all"));
+  assert.equal(action("cumbia-tranqui-03", "approve").hidden, true);
+  assert.equal(action("cumbia-tranqui-03", "discard").hidden, false);
+  assert.equal(action("rock-arriba-03", "discard").hidden, true);
+  assert.equal(action("rock-arriba-03", "pending").hidden, false);
+  const back = action("cumbia-tranqui-03", "pending");
+  assert.equal(back.hidden, false);
+  assert.equal(back.getAttribute("aria-label"), "Volver a pendiente cumbia-tranqui-03");
+  p.click(back);
+  await settle();
+  assert.deepEqual(p.sent("POST", "/api/library/pending")[0].body, { id: "cumbia-tranqui-03" });
+  assert.equal(p.document.querySelector('[data-library-track="cumbia-tranqui-03"] .badge').textContent, "Pendiente");
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (4)");
+});
