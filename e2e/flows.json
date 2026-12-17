@@ -251,18 +251,22 @@
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
     ],
     "site:#stat-blocked": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-now": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-spend": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-vote": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],

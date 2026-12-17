@@ -263,6 +263,8 @@ test("every url() in site.css and every href/src in the page is a same-origin pa
   const refs = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
   for (const ref of refs) {
     if (ref.startsWith("https://www.youtube-nocookie.com/embed/") || ref === "https://pablodiloreto.com" || ref === "https://www.youtube.com/channel/UC" + "c".repeat(22) + "/live") continue;
+    // The live numbers' "Ver más" links (#491) go to a section of this same page.
+    if (/^#(?:vote|block|spend|blocked)$/.test(ref)) continue;
     assert.match(ref, /^\/(?!\/)/, `the page's ${ref}`);
   }
 });
@@ -318,7 +320,7 @@ test("the page keeps the live, every section in its tab, the AI disclosure and t
   assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`), "the YouTube live");
   const panels = [...html.matchAll(/<section id="([a-z]+)" class="panel" role="tabpanel" aria-labelledby="tab-\1"/g)].map((m) => m[1]);
   assert.deepEqual(panels, ["how", "beach", "music", "ai", "today"], "the five panels, in order");
-  const parts = [...html.matchAll(/<div id="([a-z]+)" class="part">\s*<h2 id="\1-title">/g)].map((m) => m[1]);
+  const parts = [...html.matchAll(/<div id="([a-z]+)" class="part">\s*<h2 id="\1-title"(?: tabindex="-1")?>/g)].map((m) => m[1]);
   assert.deepEqual(parts, ["vote", "block", "passes", "spend", "blocked", "daily"], "the sections inside them, in order");
   for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(html, /radio con IA/);

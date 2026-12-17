@@ -48,22 +48,26 @@
       <p class="stat-label">Suena ahora</p>
       <p class="stat-value" aria-live="polite">—</p>
       <p class="stat-age"></p>
+      <a class="stat-more" href="#block">Ver más</a>
     </div>
     <div class="stat" id="stat-vote">
       <p class="stat-label">Votación del bloque</p>
       <p class="stat-value" aria-live="polite">—</p>
       <p class="stat-age"></p>
+      <a class="stat-more" href="#vote">Ver más</a>
     </div>
     <div class="stat" id="stat-spend">
       <p class="stat-label">Claude hoy</p>
       <p class="stat-value" aria-live="polite">—</p>
       <progress class="stat-bar" max="1" value="0" aria-label="Gasto de hoy contra el tope diario" hidden></progress>
       <p class="stat-age"></p>
+      <a class="stat-more" href="#spend">Ver más</a>
     </div>
     <div class="stat" id="stat-blocked">
       <p class="stat-label">Ataques bloqueados (24 h)</p>
       <p class="stat-value" aria-live="polite">—</p>
       <p class="stat-age"></p>
+      <a class="stat-more" href="#blocked">Ver más</a>
     </div>
   </section>
 
@@ -90,12 +94,12 @@
   <section id="music" class="panel" role="tabpanel" aria-labelledby="tab-music" tabindex="0">
     <div class="parts">
       <div id="vote" class="part">
-        <h2 id="vote-title">Votación</h2>
+        <h2 id="vote-title" tabindex="-1">Votación</h2>
         <div id="vote-body"></div>
         <p class="hint">Contada por código. La música cambia cada bloque de 30 minutos; las olas y Estelita, cada pasada de 5.</p>
       </div>
       <div id="block" class="part">
-        <h2 id="block-title">Bloque y tema</h2>
+        <h2 id="block-title" tabindex="-1">Bloque y tema</h2>
         <div id="block-body"></div>
       </div>
     </div>
@@ -104,16 +108,16 @@
   <section id="ai" class="panel" role="tabpanel" aria-labelledby="tab-ai" tabindex="0">
     <div class="parts">
       <div id="passes" class="part">
-        <h2 id="passes-title">Cómo piensa</h2>
+        <h2 id="passes-title" tabindex="-1">Cómo piensa</h2>
         <div id="passes-body"></div>
         <p class="hint">Las últimas 10 pasadas: cuánto entendió el código solo y cuánto le quedó a Claude.</p>
       </div>
       <div id="spend" class="part">
-        <h2 id="spend-title">Gasto vs. topes</h2>
+        <h2 id="spend-title" tabindex="-1">Gasto vs. topes</h2>
         <div id="spend-body"></div>
       </div>
       <div id="blocked" class="part">
-        <h2 id="blocked-title">Ataques bloqueados (24 h)</h2>
+        <h2 id="blocked-title" tabindex="-1">Ataques bloqueados (24 h)</h2>
         <div id="blocked-body"></div>
       </div>
     </div>
@@ -122,7 +126,7 @@
   <section id="today" class="panel" role="tabpanel" aria-labelledby="tab-today" tabindex="0">
     <div class="parts">
       <div id="daily" class="part">
-        <h2 id="daily-title">Totales del día</h2>
+        <h2 id="daily-title" tabindex="-1">Totales del día</h2>
         <div id="daily-body"></div>
       </div>
     </div>
