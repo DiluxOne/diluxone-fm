@@ -125,6 +125,12 @@ th { color: var(--soft); font-weight: 600; }
 .beach-log li { padding: .2rem 0; border-bottom: 1px solid var(--line); }
 .beach-log time { font-variant-numeric: tabular-nums; color: var(--accent-strong); }
 
+/* La IA's two derived numbers (#491): a term and its value, the value in the heading's type. */
+.ai-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem 1rem; margin: 0 0 .9rem; }
+.ai-numbers > div { min-width: 0; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--card); }
+.ai-numbers dt { font-size: .8rem; color: var(--soft); }
+.ai-numbers dd { margin: .1rem 0 0; font-family: "Space Grotesk", "Inter", system-ui, sans-serif; font-weight: 700; font-size: 1.05rem; color: var(--heading); }
+
 /* "Hoy" (#491): today's totals, and under them the last 7 days in five bar charts drawn as HTML (no chart library).
    Each bar is a button: its label and value as a line of text that wraps, and a thin track with its fill (a width
    set through the CSSOM). The charts sit side by side where they fit and stack on a phone; nothing grows sideways. */

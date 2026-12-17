@@ -247,3 +247,35 @@ test("C3: a feed message keeps the open detail, and a new day's total rebuilds t
   assert.equal(p.document.activeElement, again, "the focus follows the bar to its new button");
   assert.match(text(detailOf(p, TITLES[0])), /Minutos al aire: 130/);
 });
+
+// ---- C4: La IA's two derived numbers --------------------------------------------------------------------------------
+test("C4: La IA shows the share of passes resolved without Claude and Claude's average answer time", () => {
+  const p = open("https://radio.example/#ai");
+  const passes = [
+    ...[3000, 4000, 2600].map((brainMs, i) => ({ at: AT - i * 300000, pass: { ...PASS, pass: 20 - i, called: true, toClaude: 1, brainMs, tokens: { input: 900, output: 80 }, costUsd: 0.01 } })),
+    ...Array.from({ length: 7 }, (_, i) => ({ at: AT - (i + 3) * 300000, pass: { ...PASS, pass: 17 - i } })),
+  ];
+  p.ws().emit(snapshot({ passes }));
+  const box = p.document.querySelector("#passes .ai-numbers");
+  assert.ok(box, "the numbers at the top of Cómo piensa");
+  assert.equal(box.tagName, "DL");
+  assert.equal(box.parentElement.firstElementChild.id, "passes-title");
+  const t = text(box);
+  assert.match(t, /Resueltas por código sin llamar a Claude\s*70 % \(7 de 10 pasadas\)/);
+  assert.match(t, /Tiempo medio de respuesta de Claude\s*3,2 s \(3 llamadas\)/);
+  // A new pass repaints them; with no call the time is a dash.
+  p.ws().emit(snapshot({ passes: passes.slice(3) }));
+  assert.match(text(box), /100 % \(7 de 7 pasadas\)/);
+  assert.match(text(box), /Tiempo medio de respuesta de Claude\s*— \(0 llamadas\)/);
+  p.ws().emit({ v: 1, type: "pass", at: AT + 300000, data: { ...PASS, pass: 21, called: true, toClaude: 2, brainMs: 1500 } });
+  assert.match(text(box), /88 % \(7 de 8 pasadas\)/);
+  assert.match(text(box), /1,5 s \(1 llamada\)/);
+});
+
+test("C4: with no passes yet both numbers are a dash", () => {
+  const p = open("https://radio.example/#ai");
+  p.ws().emit(snapshot());
+  const t = text(p.document.querySelector("#passes .ai-numbers"));
+  assert.match(t, /Resueltas por código sin llamar a Claude\s*—/);
+  assert.match(t, /Tiempo medio de respuesta de Claude\s*—/);
+});

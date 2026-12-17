@@ -106,6 +106,23 @@
     fill("passes-body", [list]);
   }
 
+  // La IA's two derived numbers (#491), from the last passes the site keeps (stats.js passStats).
+  function paintAiNumbers() {
+    const box = document.querySelector("#passes .ai-numbers");
+    const stats = window.FM && window.FM.stats;
+    if (!box || !stats) return;
+    const s = stats.passStats(shown.passes);
+    const share = s.shareByCode === null ? "—" : percent(s.shareByCode) + " (" + n(s.byCode) + " de " + plural(s.considered, "pasada", "pasadas") + ")";
+    const time = (s.avgBrainMs === null ? "—" : (s.avgBrainMs / 1000).toFixed(1).replace(".", ",") + " s") + (s.considered ? " (" + plural(s.called, "llamada", "llamadas") + ")" : "");
+    const nodes = [];
+    for (const [term, value] of [["Resueltas por código sin llamar a Claude", share], ["Tiempo medio de respuesta de Claude", time]]) {
+      const row = el("div");
+      row.append(el("dt", term), el("dd", value));
+      nodes.push(row);
+    }
+    box.replaceChildren(...nodes);
+  }
+
   function paintBlock() {
     const b = shown.block;
     if (!b) return fill("block-body", empty("Todavía no llegó el bloque."));
@@ -445,6 +462,7 @@
     paintBeach();
     paintVote();
     paintPasses();
+    paintAiNumbers();
     paintBlock();
     paintBlocked();
     paintSpend();

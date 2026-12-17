@@ -1,6 +1,7 @@
 // The public page's statistics (#491), pure, with no DOM and no dependency: node tests require it, the page reads
 // window.FM.stats. Everything comes from what the public feed already sends (the daily totals the site keeps), never
 // anything more.
+// passStats(passes): the share of passes the code resolved without Claude, and Claude's average answer time.
 // history(days, dailyCapUsd): the 7 calendar days ending at the newest daily total, as five bar series, each bar with
 // the numbers its detail shows and its width (a percentage of the series' largest value).
 (function (root, factory) {
@@ -89,5 +90,33 @@
     };
   }
 
-  return { DAYS, KINDS, history };
+  // The passes that had requests: a normal pass, or one the hourly cap or Claude off left to the code. A pass with no
+  // requests, or the one in course, says nothing about who resolved them.
+  const CONSIDERED = [null, "hourly-cap", "brain-off"];
+
+  // passStats(passes): over the passes the site keeps ({at, pass}), the share the code resolved without calling Claude,
+  // and Claude's mean answer time over the passes that called it. Each is null when there is nothing to divide by.
+  function passStats(passes) {
+    let considered = 0;
+    let byCode = 0;
+    let called = 0;
+    let timed = 0;
+    let totalMs = 0;
+    for (const entry of Array.isArray(passes) ? passes : []) {
+      const p = entry && entry.pass;
+      if (!p || typeof p !== "object") continue;
+      if (!CONSIDERED.includes(p.skipped === undefined ? null : p.skipped)) continue;
+      considered++;
+      if (p.called === true) {
+        called++;
+        if (typeof p.brainMs === "number" && Number.isFinite(p.brainMs) && p.brainMs >= 0) {
+          timed++;
+          totalMs += p.brainMs;
+        }
+      } else byCode++;
+    }
+    return { considered, byCode, shareByCode: considered > 0 ? byCode / considered : null, called, avgBrainMs: timed > 0 ? totalMs / timed : null };
+  }
+
+  return { DAYS, KINDS, history, passStats };
 });
