@@ -106,6 +106,23 @@
     fill("passes-body", [list]);
   }
 
+  // La IA's two derived numbers (#491), from the last passes the site keeps (stats.js passStats).
+  function paintAiNumbers() {
+    const box = document.querySelector("#passes .ai-numbers");
+    const stats = window.FM && window.FM.stats;
+    if (!box || !stats) return;
+    const s = stats.passStats(shown.passes);
+    const share = s.shareByCode === null ? "—" : percent(s.shareByCode) + " (" + n(s.byCode) + " de " + plural(s.considered, "pasada", "pasadas") + ")";
+    const time = (s.avgBrainMs === null ? "—" : (s.avgBrainMs / 1000).toFixed(1).replace(".", ",") + " s") + (s.considered ? " (" + plural(s.called, "llamada", "llamadas") + ")" : "");
+    const nodes = [];
+    for (const [term, value] of [["Resueltas por código sin llamar a Claude", share], ["Tiempo medio de respuesta de Claude", time]]) {
+      const row = el("div");
+      row.append(el("dt", term), el("dd", value));
+      nodes.push(row);
+    }
+    box.replaceChildren(...nodes);
+  }
+
   function paintBlock() {
     const b = shown.block;
     if (!b) return fill("block-body", empty("Todavía no llegó el bloque."));
@@ -187,6 +204,187 @@
     fill("daily-body", [table]);
   }
 
+  // ---- the last 7 days (#491) --------------------------------------------------------------------------------
+  // Five bar charts under today's totals, drawn as HTML buttons (no chart library): each bar holds its label, its
+  // value as text and a fill whose width is set through the CSSOM, as the vote's bars are.
+  const WEEKDAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  const KIND_SHORT = { link: "links", injection: "manipulación", impersonation: "imitación", abuse: "agresiones" };
+  const KIND_LEGEND = { link: "Links", injection: "Manipular a la IA", impersonation: "Imitar a la radio", abuse: "Agresiones" };
+  const CHARTS = [
+    { id: "minutes", title: "Minutos al aire por género", series: "genreMinutes" },
+    { id: "votes", title: "Géneros pedidos por el chat", series: "genreVotes" },
+    { id: "passes", title: "Pasadas por día", series: "passes" },
+    { id: "cost", title: "Costo de Claude por día (tope diario)", series: "cost" },
+    { id: "attacks", title: "Ataques bloqueados por día", series: "attacks" },
+  ];
+  const percent = (share) => Math.round(share * 100) + " %";
+  function dayLabel(date) {
+    if (shown.today && date === shown.today.date) return "Hoy";
+    const d = new Date(date + "T12:00:00Z");
+    return WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1);
+  }
+  const plural = (v, one, many) => n(v) + " " + (Math.round(Number(v) || 0) === 1 ? one : many);
+  function attacksText(bar) {
+    const parts = window.FM.stats.KINDS.filter((k) => bar.attacks[k] > 0).map((k) => KIND_SHORT[k] + " " + n(bar.attacks[k]));
+    return n(bar.attacksTotal) + (parts.length ? " (" + parts.join(" · ") + ")" : "");
+  }
+  // A bar's label and its value as text, by chart.
+  function barText(chart, bar, h) {
+    if (chart.id === "minutes") return [genreValue(bar.key), n(bar.minutes) + " min"];
+    if (chart.id === "votes") return [genreValue(bar.key), plural(bar.votes, "voto", "votos")];
+    if (bar.missing) return [dayLabel(bar.date), "sin datos"];
+    if (chart.id === "passes") return [dayLabel(bar.date), plural(bar.passes, "pasada", "pasadas")];
+    if (chart.id === "cost") return [dayLabel(bar.date), usd(bar.costUsd) + (h.cap > 0 ? " de " + usd(h.cap, 2) : "")];
+    return [dayLabel(bar.date), attacksText(bar)];
+  }
+
+  const history = { signature: "", data: null };
+  function paintHistory() {
+    const stats = window.FM && window.FM.stats;
+    if (!stats) return;
+    const cap = shown.spend ? shown.spend.dailyCapUsd : 0;
+    // A feed message repaints the page every few seconds: the charts are rebuilt only when what they show changes.
+    const signature = JSON.stringify([shown.days, cap, shown.today && shown.today.date]);
+    if (signature === history.signature) return;
+    history.signature = signature;
+    const h = stats.history(shown.days, cap);
+    history.data = h;
+    // A rebuild replaces the buttons: the focused bar, if any, gets its focus back on its new button.
+    const active = document.activeElement;
+    const focused = active && active.classList && active.classList.contains("hbar") && active.closest("#history") ? { chart: active.closest("figure").dataset.chart, key: active.dataset.key } : null;
+    if (!h.dates.length) {
+      openBar = null;
+      return fill("history-body", empty("Todavía no hay días para comparar."));
+    }
+    fill("history-body", CHARTS.map((chart) => {
+      const figure = el("figure", null, "chart");
+      figure.dataset.chart = chart.id;
+      figure.append(el("figcaption", chart.title));
+      const bars = h[chart.series];
+      const list = el("div", null, "hbars");
+      for (const bar of bars) list.append(barButton(chart, bar, h));
+      if (!bars.length) list.append(el("p", "Sin datos en estos días.", "empty"));
+      figure.append(list);
+      if (chart.id === "cost" && h.cap > 0) figure.append(el("p", "La línea marca el tope diario actual: " + usd(h.cap, 2) + ".", "chart-note"));
+      if (chart.id === "attacks") {
+        const legend = el("ul", null, "legend");
+        for (const k of stats.KINDS) {
+          const li = el("li");
+          li.append(el("span", null, "swatch seg-" + k), el("span", KIND_LEGEND[k]));
+          legend.append(li);
+        }
+        figure.append(legend);
+      }
+      const detail = el("div", null, "bar-detail");
+      detail.id = "detail-" + chart.id;
+      detail.setAttribute("role", "region");
+      detail.setAttribute("aria-live", "polite");
+      detail.setAttribute("aria-label", "Detalle: " + chart.title);
+      detail.hidden = true;
+      figure.append(detail);
+      return figure;
+    }));
+    // The open detail survives the rebuild, on the same bar, without moving the focus.
+    if (openBar) {
+      const again = openBar;
+      openBar = null;
+      openDetail(again.chart, again.key);
+    }
+    const refocus = focused && buttonOf(figureOf(focused.chart), focused.key);
+    if (refocus) refocus.focus({ preventScroll: true });
+  }
+  // A bar's detail (#491): one open on the whole page, kept across a rebuild; a second click or Escape closes it.
+  let openBar = null; // { chart, key }
+  const figureOf = (chartId) => [...document.querySelectorAll("#history figure")].find((f) => f.dataset.chart === chartId);
+  const buttonOf = (figure, key) => (figure ? [...figure.querySelectorAll(".hbar")].find((b) => b.dataset.key === key) : undefined);
+  function detailLines(chart, bar, h) {
+    if (chart.series === "genreMinutes" || chart.series === "genreVotes") {
+      return [genreValue(bar.key) + " · últimos 7 días", "Minutos al aire: " + n(bar.minutes), "Parte del tiempo al aire: " + percent(bar.share), "Votos del chat: " + n(bar.votes) + " (" + percent(bar.voteShare) + " de los votos)"];
+    }
+    const d = new Date(bar.date + "T12:00:00Z");
+    const full = WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1) + "/" + d.getUTCFullYear();
+    const title = dayLabel(bar.date) === "Hoy" ? "Hoy · " + full : full;
+    if (bar.missing) return [title, "Sin datos de ese día: la radio no mandó su total."];
+    const kinds = window.FM.stats.KINDS.map((k) => KIND_SHORT[k] + " " + n(bar.attacks[k])).join(" · ");
+    return [
+      title,
+      "Pasadas: " + n(bar.passes),
+      "Costo de Claude: " + usd(bar.costUsd) + (h.cap > 0 ? " (tope diario actual " + usd(h.cap, 2) + ")" : ""),
+      "Tokens: " + n(bar.tokens.input) + " de entrada · " + n(bar.tokens.output) + " de salida",
+      "Ataques bloqueados: " + n(bar.attacksTotal) + " (" + kinds + ")",
+    ];
+  }
+  function closeDetail(focusBar) {
+    if (!openBar) return;
+    const figure = figureOf(openBar.chart);
+    const button = buttonOf(figure, openBar.key);
+    if (button) button.setAttribute("aria-expanded", "false");
+    const detail = figure && figure.querySelector(".bar-detail");
+    if (detail) {
+      detail.hidden = true;
+      detail.replaceChildren();
+    }
+    openBar = null;
+    if (focusBar && button) button.focus();
+  }
+  function openDetail(chartId, key) {
+    closeDetail(false);
+    const chart = CHARTS.find((c) => c.id === chartId);
+    const figure = figureOf(chartId);
+    const button = buttonOf(figure, key);
+    const bar = chart && history.data && history.data[chart.series].find((b) => b.key === key);
+    if (!chart || !button || !bar) return;
+    const detail = figure.querySelector(".bar-detail");
+    const lines = detailLines(chart, bar, history.data);
+    detail.replaceChildren(el("p", lines[0], "detail-title"), ...lines.slice(1).map((line) => el("p", line)));
+    detail.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    openBar = { chart: chartId, key };
+  }
+  function toggleDetail(chartId, key) {
+    if (openBar && openBar.chart === chartId && openBar.key === key) closeDetail(false);
+    else openDetail(chartId, key);
+  }
+  const historyBox = document.getElementById("history");
+  if (historyBox) {
+    historyBox.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !openBar) return;
+      event.preventDefault();
+      closeDetail(true);
+    });
+  }
+
+  function barButton(chart, bar, h) {
+    const button = el("button", null, "hbar" + (bar.missing ? " missing" : ""));
+    button.addEventListener("click", () => toggleDetail(chart.id, bar.key));
+    button.type = "button";
+    button.dataset.key = bar.key;
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "detail-" + chart.id);
+    const [label, value] = barText(chart, bar, h);
+    const line = el("span", null, "hbar-text");
+    line.append(el("span", label, "hbar-label"), document.createTextNode(" · "), el("span", value, "hbar-value"));
+    const track = el("span", null, "hbar-track");
+    if (chart.id === "attacks") {
+      for (const seg of bar.segments) {
+        const part = el("span", null, "hbar-seg seg-" + seg.kind);
+        part.style.width = seg.width + "%";
+        track.append(part);
+      }
+    } else {
+      const fillBar = el("span", null, "hbar-fill");
+      fillBar.style.width = bar.width + "%";
+      track.append(fillBar);
+      if (chart.id === "cost" && h.cap > 0) {
+        const mark = el("span", null, "hbar-cap");
+        mark.style.left = h.capWidth + "%";
+        track.append(mark);
+      }
+    }
+    button.append(line, track);
+    return button;
+  }
+
   // The beach log (#332): what happens on the beach, newest first, with the time in Argentina, repeated events
   // grouped as the control center groups them (group-log.js, a copy of scene/group-log.js).
   function paintBeach() {
@@ -265,11 +463,13 @@
     paintBeach();
     paintVote();
     paintPasses();
+    paintAiNumbers();
     paintBlock();
     paintBlocked();
     paintSpend();
     paintWeather();
     paintDaily();
+    paintHistory();
   }
 
   // ---- the feed ---------------------------------------------------------------------------------------------

@@ -149,3 +149,33 @@ test("C5: headings use Space Grotesk 700, body text Inter, links the --link toke
   assert.match(rule("body").get("font-family") || "", /^"Inter",/);
   assert.equal(rule("a").get("color"), "var(--link)");
 });
+
+// #491: "Hoy"'s charts. A bar's fill and the attacks' kind segments are graphics, so they need 3:1 against the page,
+// the card a hovered or open bar sits on and the track under them; the bar's text, the legend and the detail are text
+// on the page or on a card (the --ink, --soft and --heading pairs above). Both palettes.
+const SEGMENTS = ["--seg-link", "--seg-injection", "--seg-impersonation", "--seg-abuse"];
+for (const [scheme, tokens] of [["light", LIGHT], ["dark", DARK]] as const) {
+  test(`C5: in ${scheme}, the charts' fills and kind segments pass 3:1, and their text uses AA tokens`, () => {
+    for (const fg of ["--accent", ...SEGMENTS]) {
+      for (const bg of ["--bg", "--card", "--line"]) {
+        assert.ok(tokens.has(fg) && tokens.has(bg), `${scheme} defines ${fg} and ${bg}`);
+        const ratio = contrast(tokens.get(fg)!, tokens.get(bg)!);
+        assert.ok(ratio >= 3, `${scheme}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, under 3:1`);
+      }
+    }
+    // The cap marker is a --heading line on the track, with a --bg halo that sets it apart from a fill that passes it.
+    assert.ok(contrast(tokens.get("--heading")!, tokens.get("--line")!) >= 3, `${scheme}: the cap marker on the track`);
+    assert.ok(contrast(tokens.get("--bg")!, tokens.get("--accent")!) >= 3, `${scheme}: the cap marker's halo on a fill`);
+  });
+}
+
+test("C5: the charts' text, legend, detail and La IA's numbers are painted in the AA text tokens", () => {
+  const AA = /^var\(--(ink|soft|heading|link|accent-strong)\)$/;
+  for (const sel of [".chart figcaption", ".hbar", ".hbar-value", ".legend", ".chart-note", ".bar-detail", ".ai-numbers dt", ".ai-numbers dd", ".stat-more"]) {
+    assert.match(rule(sel).get("color") || "", AA, `${sel}'s colour`);
+  }
+  for (const seg of SEGMENTS) assert.equal(rule(`.seg-${seg.slice(6)}`).get("background"), `var(${seg})`);
+  assert.equal(rule(".hbar-fill").get("background"), "var(--accent)");
+  assert.equal(rule(".hbar-cap").get("background"), "var(--heading)");
+  assert.match(rule(".hbar-cap").get("box-shadow") || "", /var\(--bg\)/, "the marker's halo");
+});

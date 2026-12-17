@@ -59,11 +59,12 @@ test("C1: five tabs, Cómo funciona, La playa, Música, La IA and Hoy, each pane
     const texts = [...d.querySelectorAll(`#${id} p`)].filter((p) => !p.closest('[id$="-body"]'));
     assert.ok(texts.length <= 2, `#${id} has at most two lines of text (${texts.length})`);
   }
-  // Música holds the vote and the block and track; La IA the passes, the spend vs. caps and the attacks; Hoy the totals.
+  // Música holds the vote and the block and track; La IA the passes, the spend vs. caps and the attacks; Hoy the totals
+  // and the last 7 days.
   const parts = (id: string) => [...d.querySelectorAll(`#${id} .part`)].map((s) => s.id);
   assert.deepEqual(parts("music"), ["vote", "block"]);
   assert.deepEqual(parts("ai"), ["passes", "spend", "blocked"]);
-  assert.deepEqual(parts("today"), ["daily"]);
+  assert.deepEqual(parts("today"), ["daily", "history"], "today's totals, then the last 7 days (#491)");
 });
 
 test("C1: the call to action links to the channel's live on YouTube, or to a search with no channel", () => {
