@@ -70,7 +70,10 @@ The top bar shows the environment: **PRODUCCIÓN** in red (locked), or **DESARRO
 
 ## Tests
 
+The offline render tests use the devDependency node-web-audio-api, which loads PipeWire's client library on Linux (no PipeWire daemon is needed). On Ubuntu or Debian, install it once before running the tests (`libpipewire-0.3-0` on releases before 24.04):
+
 ```bash
+sudo apt-get install libpipewire-0.3-0t64
 npm test
 ```
 
