@@ -1,6 +1,7 @@
-# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request, in the merge queue and on main, recording
-# coverage on the way (Node's for the unit tests and the stack's processes, Chromium's for every page); the
-# "coverage" job merges it over all source and applies the gate in coverage.config.json.
+# Unit tests and the end-to-end suite (fake YouTube, fake brain) on every pull request, in the merge queue and on main, as
+# two jobs at the same time ("unit" and "e2e", issue #483), recording coverage on the way (Node's for the unit tests and
+# the stack's processes, Chromium's for every page); the "coverage" job merges both over all source and applies the
+# gate in coverage.config.json.
 # Self-contained: the repository is not on the organization's pipeline yet. Its jobs run on the organization's
 # runners (DX_RUNNER_HEAVY, as every private repository; GitHub's ubuntu-24.04 when it is not set).
 name: ci
@@ -19,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  unit:
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 30
     steps:
@@ -37,6 +38,28 @@ jobs:
         run: npm test
         env:
           NODE_V8_COVERAGE: coverage/raw/node
+
+      - name: Keep the raw coverage for the coverage job
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-raw-unit
+          path: coverage/raw/
+          retention-days: 3
+
+  e2e:
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - run: npm ci --ignore-scripts
+      - run: npm rebuild better-sqlite3
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
@@ -61,12 +84,29 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-raw
+          name: coverage-raw-e2e
           path: coverage/raw/
           retention-days: 3
 
+  # The check branch protection and the merge queue require under the name "test": it passes only when both suites did.
+  test:
+    needs: [unit, e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Both suites passed
+        env:
+          UNIT: ${{ needs.unit.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "unit: $UNIT, e2e: $E2E"
+          if [ "$UNIT" != "success" ] || [ "$E2E" != "success" ]; then
+            exit 1
+          fi
+
   coverage:
-    needs: test
+    needs: [unit, e2e]
     if: ${{ !cancelled() }}
     runs-on: ${{ fromJSON(vars.DX_RUNNER_HEAVY || '"ubuntu-24.04"') }}
     timeout-minutes: 10
@@ -81,9 +121,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
 
-      - uses: actions/download-artifact@v8
+      - name: Merge both suites' raw coverage
+        uses: actions/download-artifact@v8
         with:
-          name: coverage-raw
+          pattern: coverage-raw-*
+          merge-multiple: true
           path: coverage/raw/
 
       - name: Coverage over all source, and the gate
