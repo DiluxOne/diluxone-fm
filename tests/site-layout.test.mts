@@ -1,8 +1,6 @@
-// The public page's layout (#417, after the #405 grid): read from the real site/public/index.html and site.css, as
-// the site serves them. `main` is one column (the video, the tab bar, the one open panel, full width), the tab bar
-// scrolls sideways inside itself on a phone, every panel scrolls its own overflow, so nothing widens the page at
-// 360 px; "Cómo funciona" still flows in columns only from 60rem up. e2e/site-layout.spec.ts measures the same in
-// Chromium.
+// The public page's layout (#477, after the #417 tabs): read from the real site/public/index.html and site.css, as
+// the site serves them. Below the live numbers the sections are five blog-like text tabs that wrap to a second line,
+// and nothing widens the page at 360 px. e2e/site-layout.spec.ts and e2e/site-landing.spec.ts measure the same in Chromium.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,17 +9,6 @@ import path from "node:path";
 const DIR = path.join(import.meta.dirname, "..", "site", "public");
 const HTML = fs.readFileSync(path.join(DIR, "index.html"), "utf8");
 const CSS = fs.readFileSync(path.join(DIR, "site.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-
-type Section = { id: string; classes: string[] };
-
-// The sections inside <main>, in order, with their id and classes.
-function sections(): Section[] {
-  const main = HTML.slice(HTML.indexOf("<main>"), HTML.indexOf("</main>"));
-  return [...main.matchAll(/<section\b([^>]*)>/g)].map((m) => ({
-    id: /\bid="([^"]*)"/.exec(m[1])?.[1] || "",
-    classes: (/\bclass="([^"]*)"/.exec(m[1])?.[1] || "").split(/\s+/).filter(Boolean),
-  }));
-}
 
 // The top-level CSS (media queries cut out) and the body of each @media block, by its condition.
 function split(css: string): { top: string; media: Map<string, string> } {
@@ -65,53 +52,6 @@ function declarations(css: string, selector: string): Map<string, string> {
 
 const { top, media } = split(CSS);
 
-test("C5: main is a single column, never a multi-column grid, and no panel is `wide`", () => {
-  for (const [where, css] of [["the top level", top], ...[...media].map(([c, body]) => [`@media ${c}`, body])]) {
-    const main = declarations(css, "main");
-    for (const prop of ["grid-template-columns", "grid-template", "grid", "columns", "column-count", "column-width"]) assert.ok(!main.has(prop), `main sets ${prop} at ${where}`);
-    if (main.get("display") === "flex") assert.equal(main.get("flex-direction"), "column", `a flex main runs in a column at ${where}`);
-  }
-  assert.equal(declarations(top, ".panel.wide").size, 0, "no .panel.wide rule left");
-  for (const s of sections()) assert.ok(!s.classes.includes("wide"), `#${s.id} is not wide`);
-});
-
-test("C5: the tab bar scrolls sideways inside itself, never the page", () => {
-  const list = declarations(top, '[role="tablist"]');
-  assert.equal(list.get("display"), "flex");
-  assert.equal(list.get("overflow-x"), "auto");
-  assert.equal(list.get("min-width"), "0", "the flex bar can shrink below its tabs' width");
-  const tab = declarations(top, '[role="tab"]');
-  assert.equal(tab.get("white-space"), "nowrap");
-  assert.equal(tab.get("flex"), "0 0 auto", "tabs keep their width and the bar scrolls");
-  assert.ok(declarations(top, '[role="tab"]:focus-visible').get("outline"), "a visible focus");
-  assert.equal(declarations(top, '[role="tabpanel"][hidden]').get("display"), "none", "hidden panels never show");
-});
-
-test("C5: every panel scrolls its own overflow and can shrink, so a wide table never widens the page", () => {
-  const panel = declarations(top, ".panel");
-  assert.equal(panel.get("overflow-x"), "auto");
-  assert.equal(panel.get("min-width"), "0");
-  for (const prop of ["width", "min-width"]) assert.ok(!declarations(top, "#how").has(prop), `#how sets ${prop}`);
-});
-
-const COLUMN_PROPS = ["columns", "column-count", "column-width"];
-
-test("C5: on a phone Cómo funciona reads in one column; its columns come only from 60rem up", () => {
-  const how = declarations(top, "#how");
-  for (const prop of ["width", "min-width", "white-space", ...COLUMN_PROPS]) assert.ok(!how.has(prop), `#how sets ${prop} outside a media query`);
-  for (const [condition, body] of media) {
-    const inside = declarations(body, "#how");
-    if (!COLUMN_PROPS.some((p) => inside.has(p))) continue;
-    const min = /^\(min-width:\s*([\d.]+)rem\)$/.exec(condition);
-    assert.ok(min && Number(min[1]) >= 60, `#how sets columns under @media ${condition}`);
-  }
-  const body = media.get("(min-width: 60rem)");
-  assert.ok(body, "a (min-width: 60rem) media query");
-  assert.match(declarations(body, "#how").get("columns") || "", /^\d+\s+[\d.]+rem$/);
-  assert.equal(declarations(body, "#how h2").get("column-span"), "all");
-  assert.equal(declarations(body, "#how p").get("break-inside"), "avoid");
-});
-
 // #445: the blog's look (pablodiloreto.com): headings in Space Grotesk, text in Inter, both self-hosted, and the
 // blog's violets as the accents.
 function fontFaces(css: string): { family: string; weight: string; src: string }[] {
@@ -142,12 +82,12 @@ test("C1: headings are Space Grotesk, the body is Inter", () => {
   for (const h of ["h1", "h2", "h3"]) assert.match(declarations(top, h).get("font-family") || "", /^"Space Grotesk",/, h);
 });
 
-test("C1: the accents are the blog's violets, light and dark", () => {
-  assert.equal(token(top, ":root", "--accent").toUpperCase(), "#7C3AED");
+test("C1: the accents are the blog's violets, light and dark (#477: #5b21b6 and #a78bfa)", () => {
+  assert.equal(token(top, ":root", "--accent").toUpperCase(), "#5B21B6");
   const dark = media.get(DARK);
   assert.ok(dark, `a ${DARK} block`);
-  assert.equal(token(dark, ":root", "--accent").toUpperCase(), "#A78BFA");
-  assert.equal(token(dark, ":root", "--accent-strong").toUpperCase(), "#C4B5FD");
+  const SYSTEM_DARK = ':root:not([data-theme="light"])';
+  assert.equal(token(dark, SYSTEM_DARK, "--accent").toUpperCase(), "#A78BFA");
   for (const v of ["--accent", "--accent-strong"]) assert.ok(new RegExp(`var\\(${v}\\)`).test(top), `${v} is used`);
 });
 
@@ -173,7 +113,47 @@ test("C3: no rule sets a fixed width or min-width over 360 px, outside a min-wid
 test("C3: the header bar wraps on a phone, so the brand and the blog link never widen the page", () => {
   const bar = declarations(top, ".masthead");
   assert.equal(bar.get("display"), "flex");
-  assert.equal(bar.get("flex-wrap"), "wrap", "the blog link drops under the brand when there is no room");
-  assert.ok(declarations(top, ".blog-link").get("white-space") === "nowrap", "the link keeps its pill whole");
-  assert.equal(declarations(top, '[role="tablist"]').get("overflow-x"), "auto", "the tabs scroll inside their bar");
+  assert.equal(bar.get("flex-wrap"), "wrap", "the links drop under the brand when there is no room");
+});
+
+// #477: no sideways scroll at any width from 360 to 1920 px. The five tabs are text with an underline on the active
+// one, in a row that wraps to a second line on a narrow screen (never a row that scrolls sideways), nothing scrolls
+// sideways inside itself, every grid child can shrink, and the daily table becomes a stacked list of rows on a phone.
+// e2e/site-landing.spec.ts and e2e/site-layout.spec.ts measure it in Chromium.
+test("C3: five tabs in a row that wraps, text tabs with an underline on the active one", () => {
+  assert.equal([...HTML.matchAll(/role="tab"/g)].length, 5, "five tabs");
+  assert.equal([...HTML.matchAll(/role="tabpanel"/g)].length, 5, "five panels");
+  const row = declarations(top, ".tabs");
+  assert.equal(row.get("display"), "flex");
+  assert.equal(row.get("flex-wrap"), "wrap", "the tabs wrap to a second line");
+  const tab = declarations(top, ".tabs [role=\"tab\"]");
+  assert.match(tab.get("background") || "", /^(none|transparent)$/, "a text tab, not a pill");
+  assert.match(tab.get("border") || "", /^(0|none)$/);
+  assert.match(tab.get("border-bottom") || "", /transparent/, "no underline until chosen");
+  assert.notEqual(tab.get("white-space"), "nowrap", "a long label wraps too");
+  const on = declarations(top, '.tabs [role="tab"][aria-selected="true"]');
+  assert.equal(on.get("border-bottom-color"), "var(--accent)", "the active tab is underlined");
+  assert.equal(declarations(top, '[role="tabpanel"][hidden]').get("display"), "none");
+  const parts = declarations(top, ".parts");
+  assert.equal(parts.get("display"), "grid");
+  assert.match(parts.get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,\s*[\d.]+rem\),\s*1fr\)\)$/);
+});
+
+test("C3: no element scrolls sideways: no overflow-x: auto or scroll anywhere", () => {
+  assert.doesNotMatch(CSS, /overflow-x\s*:\s*(auto|scroll)/);
+  assert.doesNotMatch(CSS, /overflow\s*:\s*(auto|scroll)/, "no two-axis scrolling box either");
+});
+
+test("C3: every child of a grid can shrink (min-width: 0), and long words wrap", () => {
+  for (const child of [".hero-text", ".video", ".stat", ".panel", ".part"]) assert.equal(declarations(top, child).get("min-width"), "0", child);
+  assert.equal(declarations(top, "body").get("overflow-wrap"), "anywhere");
+  for (const grid of [".stats", ".parts"]) assert.equal(declarations(top, grid).get("display"), "grid", grid);
+});
+
+test("C3: below 40rem the daily table stacks its rows, each cell labelled by its column from data-label", () => {
+  const narrow = media.get("(max-width: 40rem)");
+  assert.ok(narrow, "a (max-width: 40rem) block");
+  assert.equal(declarations(narrow, "thead").get("display"), "none");
+  for (const sel of ["tr", "td"]) assert.equal(declarations(narrow, sel).get("display"), "block", sel);
+  assert.equal(declarations(narrow, "td::before").get("content"), "attr(data-label)");
 });

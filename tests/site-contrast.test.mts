@@ -1,5 +1,6 @@
 // The public page's contrast (#445): the light and dark tokens are read from site/public/site.css (the custom
-// properties on :root, and on :root inside the prefers-color-scheme: dark block), and each pair the page uses is
+// properties on :root, and the dark ones on :root[data-theme="dark"] and inside the prefers-color-scheme: dark block,
+// #477), and each pair the page uses is
 // checked against WCAG 2.x AA: text 4.5:1, focus outlines and control borders 3:1 (non-text contrast).
 // e2e/site-layout.spec.ts reads the same colours computed in Chromium under each scheme.
 import test from "node:test";
@@ -9,11 +10,12 @@ import path from "node:path";
 
 const CSS = fs.readFileSync(path.join(import.meta.dirname, "..", "site", "public", "site.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-// The custom properties of the :root rules in `css` (nested blocks left out), in order.
-function rootTokens(css: string): Map<string, string> {
+// The custom properties of the rules in `css` whose whole selector is `selector` (nested blocks left out), in order.
+function rootTokens(css: string, selector = ":root"): Map<string, string> {
   const out = new Map<string, string>();
-  for (const m of css.matchAll(/(?:^|[}\s]):root\s*\{([^{}]*)\}/g)) {
-    for (const decl of m[1].split(";")) {
+  for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (m[1].trim() !== selector) continue;
+    for (const decl of m[2].split(";")) {
       const colon = decl.indexOf(":");
       if (colon > 0 && decl.trim().startsWith("--")) out.set(decl.slice(0, colon).trim(), decl.slice(colon + 1).trim());
     }
@@ -36,11 +38,21 @@ function mediaBody(css: string, condition: RegExp): string {
   return css.slice(open + 1, j - 1);
 }
 
+// The dark palette applies two ways (#477): picked by the visitor (`:root[data-theme="dark"]`), or by the system with
+// no choice (`:root:not([data-theme="light"])` inside the prefers-color-scheme block). Both hold the same tokens.
 const DARK_RE = /@media\s*\(prefers-color-scheme:\s*dark\)/;
 const darkBody = mediaBody(CSS, DARK_RE);
 const outside = darkBody ? CSS.replace(darkBody, "") : CSS;
 const LIGHT = rootTokens(outside);
-const DARK = new Map([...LIGHT, ...rootTokens(darkBody)]);
+const SYSTEM_DARK = rootTokens(darkBody, ':root:not([data-theme="light"])');
+const PICKED_DARK = rootTokens(outside, ':root[data-theme="dark"]');
+const DARK = new Map([...LIGHT, ...SYSTEM_DARK]);
+
+test("C2: the dark palette is the same picked by the visitor and followed from the system", () => {
+  assert.ok(SYSTEM_DARK.size >= 10, "the system's dark tokens");
+  assert.deepEqual(Object.fromEntries(PICKED_DARK), Object.fromEntries(SYSTEM_DARK));
+  assert.ok(rootTokens(outside, ':root[data-theme="light"]').size === 0, "a light choice keeps the light tokens of :root");
+});
 
 function rgb(hex: string): [number, number, number] {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
@@ -72,7 +84,9 @@ test("the WCAG arithmetic matches known ratios", () => {
 // [foreground, background, minimum ratio, what].
 const PAIRS: [string, string, number, string][] = [
   ...["--ink", "--soft", "--accent", "--accent-strong", "--link"].flatMap((fg) => ["--bg", "--card"].map((bg): [string, string, number, string] => [fg, bg, 4.5, `text ${fg} on ${bg}`])),
-  ["--on-accent", "--accent", 4.5, "the selected tab's text on its fill"],
+  ["--heading", "--bg", 4.5, "a heading on the page"],
+  ["--heading", "--card", 4.5, "a heading on a card"],
+  ["--on-accent", "--accent", 4.5, "the call to action's text on its fill"],
   ...["--focus", "--control"].flatMap((fg) => ["--bg", "--card"].map((bg): [string, string, number, string] => [fg, bg, 3, `${fg} on ${bg}`])),
 ];
 
@@ -87,15 +101,51 @@ for (const [scheme, tokens] of [["light", LIGHT], ["dark", DARK]] as const) {
   });
 }
 
-test("C4: the page's light and dark tokens are the blog's", () => {
-  assert.equal(LIGHT.get("--bg")?.toUpperCase(), "#F4F2EC");
-  assert.equal(LIGHT.get("--ink")?.toUpperCase(), "#0B0B12");
-  assert.equal(DARK.get("--bg")?.toUpperCase(), "#0B0B12");
-  assert.equal(DARK.get("--ink")?.toUpperCase(), "#F4F2EC");
+// #477: the palettes measured on pablodiloreto.com on 2026-12-14: light #ffffff, text rgb(63,63,78) and links
+// #5b21b6; dark rgb(11,11,18), text rgb(207,205,214) and links #a78bfa. The dark ones hold under both the media query
+// and data-theme="dark".
+const hex = (v: string | undefined) => (v || "").toUpperCase();
+
+test("C5: the light tokens are the blog's: #ffffff, text rgb(63,63,78), links and primary #5b21b6", () => {
+  assert.equal(hex(LIGHT.get("--bg")), "#FFFFFF");
+  assert.equal(hex(LIGHT.get("--ink")), "#3F3F4E", "rgb(63,63,78)");
+  assert.equal(hex(LIGHT.get("--link")), "#5B21B6");
+  assert.equal(hex(LIGHT.get("--accent")), "#5B21B6");
   assert.match(CSS, /color-scheme:\s*light dark/);
-  // The colours that fail AA as text never are: #757575 only in --control, #7C3AED never a dark text token.
-  for (const name of ["--ink", "--soft", "--accent", "--accent-strong", "--link"]) {
-    assert.notEqual(LIGHT.get(name)?.toUpperCase(), "#757575", `light ${name}`);
-    assert.notEqual(DARK.get(name)?.toUpperCase(), "#7C3AED", `dark ${name}`);
+});
+
+test("C5: the dark tokens are the blog's, under the media query and data-theme: rgb(11,11,18), text rgb(207,205,214), links #a78bfa", () => {
+  for (const [where, tokens] of [["prefers-color-scheme", SYSTEM_DARK], ['data-theme="dark"', PICKED_DARK]] as const) {
+    assert.equal(hex(tokens.get("--bg")), "#0B0B12", `${where} --bg`);
+    assert.equal(hex(tokens.get("--ink")), "#CFCDD6", `${where} --ink, rgb(207,205,214)`);
+    assert.equal(hex(tokens.get("--link")), "#A78BFA", `${where} --link`);
+    assert.equal(hex(tokens.get("--accent")), "#A78BFA", `${where} --accent`);
   }
+  // The colours that fail AA as text never are: #757575 never a text token, #7C3AED never a dark one.
+  for (const name of ["--ink", "--soft", "--accent", "--accent-strong", "--link", "--heading"]) {
+    assert.notEqual(hex(LIGHT.get(name)), "#757575", `light ${name}`);
+    assert.notEqual(hex(DARK.get(name)), "#7C3AED", `dark ${name}`);
+  }
+});
+
+// The declarations of the top-level rules whose selector list holds `selector`, merged.
+function rule(selector: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of outside.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!m[1].split(",").map((x) => x.trim()).includes(selector)) continue;
+    for (const decl of m[2].split(";")) {
+      const colon = decl.indexOf(":");
+      if (colon > 0) out.set(decl.slice(0, colon).trim(), decl.slice(colon + 1).trim());
+    }
+  }
+  return out;
+}
+
+test("C5: headings use Space Grotesk 700, body text Inter, links the --link token", () => {
+  for (const h of ["h1", "h2", "h3"]) {
+    assert.match(rule(h).get("font-family") || "", /^"Space Grotesk",/, h);
+    assert.equal(rule(h).get("font-weight"), "700", h);
+  }
+  assert.match(rule("body").get("font-family") || "", /^"Inter",/);
+  assert.equal(rule("a").get("color"), "var(--link)");
 });

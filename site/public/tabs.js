@@ -1,9 +1,12 @@
-// DiluxOne FM's public page: the panels as tabs (#417). One panel shows at a time; the others only carry `hidden`,
-// so site.js keeps painting them live. The chosen tab is the URL hash (a panel id); anything else opens "how".
-// The hash is only compared with the fixed list of tab ids, never put into the DOM or a selector.
+// DiloFM's public page: the sections in five tabs below the live numbers (#477, after #417). One panel shows at a
+// time; the others only carry `hidden`, so site.js keeps painting them live. The chosen tab is the URL hash (a panel
+// id, or an older section's id, which opens the tab that now holds it); anything else opens "how".
+// The hash is only compared with fixed lists of ids, never put into the DOM or a selector.
 (function () {
   "use strict";
   var DEFAULT = "how";
+  // The sections that were tabs (#417) or cards, and the tab that holds each now.
+  var HELD = { vote: "music", block: "music", passes: "ai", spend: "ai", blocked: "ai", daily: "today" };
   var list = document.querySelector('[role="tablist"]');
   if (!list) return;
   var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
@@ -11,7 +14,9 @@
 
   function pick(hash) {
     var id = String(hash || "").replace(/^#/, "");
-    return ids.indexOf(id) >= 0 ? id : DEFAULT;
+    if (ids.indexOf(id) >= 0) return id;
+    if (Object.prototype.hasOwnProperty.call(HELD, id)) return HELD[id];
+    return DEFAULT;
   }
 
   function select(id) {

@@ -1,8 +1,8 @@
 // DiloFM's public site (radio.pablodiloreto.com, issues #330 and #331): the live page, a health route and the
 // radio's ingest, on node:http with no dependency. It only receives: it never opens a connection to the radio and
 // has no route to the control center.
-//   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the panels,
-//                  under strict security headers; /site.js and /site.css are its script and style, /fonts/<file>
+//   GET  /         the page (site/public/index.html) with the YouTube live (FM_SITE_YOUTUBE_CHANNEL) and the tabs,
+//                  under strict security headers; /site.js, /theme.js, /tabs.js and /site.css are its scripts and style, /fonts/<file>
 //                  its self-hosted fonts and their OFL licenses (#445), from a fixed allow-list
 //   GET  /healthz  200 {"ok":true}, what App Service and the deploy's health step ask
 //   POST /ingest   the radio's pushes, authenticated with FM_PUBLIC_FEED_TOKEN and signed, rate- and size-limited,
@@ -25,7 +25,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const read = (file) => fs.readFileSync(path.join(HERE, "public", file), "utf8");
 const TEMPLATE = read("index.html");
 const SCRIPT = read("site.js");
-const TABS = read("tabs.js"); // the panels as tabs (#417)
+const THEME = read("theme.js"); // the light/dark switch (#477), run before the first paint
+const TABS = read("tabs.js"); // the sections in five tabs (#417, #477)
 const GROUP_LOG = read("group-log.js"); // the beach log's grouping (#332), a copy of scene/group-log.js
 const STYLE = read("site.css");
 const YOUTUBE = "https://www.youtube-nocookie.com";
@@ -36,12 +37,16 @@ const FONT_LICENSES = ["OFL-Inter.txt", "OFL-SpaceGrotesk.txt"];
 const FONTS = Object.fromEntries(FONT_FILES.map((file) => [file, fs.readFileSync(path.join(HERE, "public", "fonts", file))]));
 const LICENSES = Object.fromEntries(FONT_LICENSES.map((file) => [file, read(path.join("fonts", file))]));
 
-// The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note.
+// The live embed for a channel id (UC + 22 characters, checked: nothing else reaches the page), or a plain note; and
+// the call to action (#477), "Escribí en el chat", to the same channel's live on YouTube, or to a search for DiloFM.
 export function page(channel = "") {
-  const embed = /^UC[A-Za-z0-9_-]{22}$/.test(channel)
+  const valid = /^UC[A-Za-z0-9_-]{22}$/.test(channel);
+  const embed = valid
     ? `<iframe src="${YOUTUBE}/embed/live_stream?channel=${channel}" title="DiloFM en vivo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
     : `<p class="no-video">La transmisión está en YouTube: buscá DiloFM.</p>`;
-  return TEMPLATE.replace("<!--youtube-->", embed);
+  const chat = valid ? `https://www.youtube.com/channel/${channel}/live` : "https://www.youtube.com/results?search_query=DiloFM";
+  const cta = `<a class="button primary cta-chat" href="${chat}" rel="noopener">Escribí en el chat</a>`;
+  return TEMPLATE.replace("<!--youtube-->", embed).replace("<!--chat-->", cta);
 }
 
 // An inline <style>, if a page has one, is allowed by its hash: the CSP stays default-src 'self' with no 'unsafe-inline'.
@@ -78,6 +83,7 @@ export function sendJson(req, res, status, value, extra = {}) {
 
 const ROUTES = {
   "/site.js": { GET: (req, res) => send(req, res, 200, SCRIPT, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
+  "/theme.js": { GET: (req, res) => send(req, res, 200, THEME, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/tabs.js": { GET: (req, res) => send(req, res, 200, TABS, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/group-log.js": { GET: (req, res) => send(req, res, 200, GROUP_LOG, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache" }) },
   "/site.css": { GET: (req, res) => send(req, res, 200, STYLE, "text/css; charset=utf-8", { "Cache-Control": "no-cache" }) },
