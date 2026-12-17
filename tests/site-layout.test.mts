@@ -157,3 +157,30 @@ test("C3: below 40rem the daily table stacks its rows, each cell labelled by its
   for (const sel of ["tr", "td"]) assert.equal(declarations(narrow, sel).get("display"), "block", sel);
   assert.equal(declarations(narrow, "td::before").get("content"), "attr(data-label)");
 });
+
+// #491: the live numbers' links, La IA's two numbers and "Hoy"'s charts keep the rules: they wrap, every box can
+// shrink, the bars are horizontal and as wide as their chart, and the charts stack on a phone.
+test("C5: the charts sit in a grid that stacks on a phone, and every chart, bar and detail can shrink", () => {
+  const grid = declarations(top, "#history-body");
+  assert.equal(grid.get("display"), "grid");
+  assert.match(grid.get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,\s*[\d.]+rem\),\s*1fr\)\)$/, "one column when the page is narrower than a chart");
+  for (const sel of [".chart", ".hbars", ".hbar", ".hbar-text", ".bar-detail", ".ai-numbers > div", ".legend li"]) assert.equal(declarations(top, sel).get("min-width"), "0", sel);
+  assert.equal(declarations(top, ".hbar").get("width"), "100%", "a bar is as wide as its chart, never wider");
+  assert.equal(declarations(top, ".hbar-track").get("width"), "100%");
+  assert.equal(declarations(top, ".hbar-track").get("overflow"), "hidden", "a fill never spills out of its track");
+  assert.notEqual(declarations(top, ".hbar").get("white-space"), "nowrap", "a bar's label wraps");
+  assert.equal(declarations(top, ".hbar-text").get("overflow-wrap"), "anywhere", "a long genre wraps");
+  assert.equal(declarations(top, ".legend").get("flex-wrap"), "wrap", "the legend wraps");
+  assert.match(declarations(top, ".ai-numbers").get("grid-template-columns") || "", /^repeat\(auto-fit,\s*minmax\(min\(100%,/);
+  assert.equal(declarations(top, ".bar-detail[hidden]").get("display"), "none");
+});
+
+test("C5: the 'Ver más' link is stretched over its tile, which holds it", () => {
+  assert.equal(declarations(top, ".stat").get("position"), "relative");
+  const after = declarations(top, ".stat-more::after");
+  assert.equal(after.get("position"), "absolute");
+  assert.equal(after.get("inset"), "0");
+  assert.match([...declarations(top, ".stat-more:hover")].map(([k, v]) => `${k}:${v}`).join(";"), /text-decoration:underline/);
+  assert.ok(declarations(top, ".stat-more:focus-visible::after").get("outline"), "a focus ring on the tile");
+  assert.equal([...HTML.matchAll(/<a class="stat-more" href="#[a-z]+">Ver más<\/a>/g)].length, 4);
+});
