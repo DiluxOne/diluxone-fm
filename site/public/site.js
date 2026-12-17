@@ -187,6 +187,111 @@
     fill("daily-body", [table]);
   }
 
+  // ---- the last 7 days (#491) --------------------------------------------------------------------------------
+  // Five bar charts under today's totals, drawn as HTML buttons (no chart library): each bar holds its label, its
+  // value as text and a fill whose width is set through the CSSOM, as the vote's bars are.
+  const WEEKDAYS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+  const KIND_SHORT = { link: "links", injection: "manipulación", impersonation: "imitación", abuse: "agresiones" };
+  const KIND_LEGEND = { link: "Links", injection: "Manipular a la IA", impersonation: "Imitar a la radio", abuse: "Agresiones" };
+  const CHARTS = [
+    { id: "minutes", title: "Minutos al aire por género", series: "genreMinutes" },
+    { id: "votes", title: "Géneros pedidos por el chat", series: "genreVotes" },
+    { id: "passes", title: "Pasadas por día", series: "passes" },
+    { id: "cost", title: "Costo de Claude por día (tope diario)", series: "cost" },
+    { id: "attacks", title: "Ataques bloqueados por día", series: "attacks" },
+  ];
+  const percent = (share) => Math.round(share * 100) + " %";
+  function dayLabel(date) {
+    if (shown.today && date === shown.today.date) return "Hoy";
+    const d = new Date(date + "T12:00:00Z");
+    return WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + "/" + (d.getUTCMonth() + 1);
+  }
+  const plural = (v, one, many) => n(v) + " " + (Math.round(Number(v) || 0) === 1 ? one : many);
+  function attacksText(bar) {
+    const parts = window.FM.stats.KINDS.filter((k) => bar.attacks[k] > 0).map((k) => KIND_SHORT[k] + " " + n(bar.attacks[k]));
+    return n(bar.attacksTotal) + (parts.length ? " (" + parts.join(" · ") + ")" : "");
+  }
+  // A bar's label and its value as text, by chart.
+  function barText(chart, bar, h) {
+    if (chart.id === "minutes") return [genreValue(bar.key), n(bar.minutes) + " min"];
+    if (chart.id === "votes") return [genreValue(bar.key), plural(bar.votes, "voto", "votos")];
+    if (bar.missing) return [dayLabel(bar.date), "sin datos"];
+    if (chart.id === "passes") return [dayLabel(bar.date), plural(bar.passes, "pasada", "pasadas")];
+    if (chart.id === "cost") return [dayLabel(bar.date), usd(bar.costUsd) + (h.cap > 0 ? " de " + usd(h.cap, 2) : "")];
+    return [dayLabel(bar.date), attacksText(bar)];
+  }
+
+  const history = { signature: "", data: null };
+  function paintHistory() {
+    const stats = window.FM && window.FM.stats;
+    if (!stats) return;
+    const cap = shown.spend ? shown.spend.dailyCapUsd : 0;
+    // A feed message repaints the page every few seconds: the charts are rebuilt only when what they show changes.
+    const signature = JSON.stringify([shown.days, cap, shown.today && shown.today.date]);
+    if (signature === history.signature) return;
+    history.signature = signature;
+    const h = stats.history(shown.days, cap);
+    history.data = h;
+    if (!h.dates.length) return fill("history-body", empty("Todavía no hay días para comparar."));
+    fill("history-body", CHARTS.map((chart) => {
+      const figure = el("figure", null, "chart");
+      figure.dataset.chart = chart.id;
+      figure.append(el("figcaption", chart.title));
+      const bars = h[chart.series];
+      const list = el("div", null, "hbars");
+      for (const bar of bars) list.append(barButton(chart, bar, h));
+      if (!bars.length) list.append(el("p", "Sin datos en estos días.", "empty"));
+      figure.append(list);
+      if (chart.id === "cost" && h.cap > 0) figure.append(el("p", "La línea marca el tope diario actual: " + usd(h.cap, 2) + ".", "chart-note"));
+      if (chart.id === "attacks") {
+        const legend = el("ul", null, "legend");
+        for (const k of stats.KINDS) {
+          const li = el("li");
+          li.append(el("span", null, "swatch seg-" + k), el("span", KIND_LEGEND[k]));
+          legend.append(li);
+        }
+        figure.append(legend);
+      }
+      const detail = el("div", null, "bar-detail");
+      detail.id = "detail-" + chart.id;
+      detail.setAttribute("role", "region");
+      detail.setAttribute("aria-live", "polite");
+      detail.setAttribute("aria-label", "Detalle: " + chart.title);
+      detail.hidden = true;
+      figure.append(detail);
+      return figure;
+    }));
+  }
+  function barButton(chart, bar, h) {
+    const button = el("button", null, "hbar" + (bar.missing ? " missing" : ""));
+    button.type = "button";
+    button.dataset.key = bar.key;
+    button.setAttribute("aria-expanded", "false");
+    button.setAttribute("aria-controls", "detail-" + chart.id);
+    const [label, value] = barText(chart, bar, h);
+    const line = el("span", null, "hbar-text");
+    line.append(el("span", label, "hbar-label"), document.createTextNode(" · "), el("span", value, "hbar-value"));
+    const track = el("span", null, "hbar-track");
+    if (chart.id === "attacks") {
+      for (const seg of bar.segments) {
+        const part = el("span", null, "hbar-seg seg-" + seg.kind);
+        part.style.width = seg.width + "%";
+        track.append(part);
+      }
+    } else {
+      const fillBar = el("span", null, "hbar-fill");
+      fillBar.style.width = bar.width + "%";
+      track.append(fillBar);
+      if (chart.id === "cost" && h.cap > 0) {
+        const mark = el("span", null, "hbar-cap");
+        mark.style.left = h.capWidth + "%";
+        track.append(mark);
+      }
+    }
+    button.append(line, track);
+    return button;
+  }
+
   // The beach log (#332): what happens on the beach, newest first, with the time in Argentina, repeated events
   // grouped as the control center groups them (group-log.js, a copy of scene/group-log.js).
   function paintBeach() {
@@ -270,6 +375,7 @@
     paintSpend();
     paintWeather();
     paintDaily();
+    paintHistory();
   }
 
   // ---- the feed ---------------------------------------------------------------------------------------------
