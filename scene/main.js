@@ -255,6 +255,7 @@
       devMode = FM.dev.enabled({ search: location.search, controllerMode: m.mode });
       if (!devMode) panel.close();
       exposeDebug();
+      mirrorSettled(Date.now());
       syncMute();
       syncCursor();
       reportControl();
@@ -268,6 +269,7 @@
       overlay.weather(m);
       FM.skyWeather.set(m);
       mirror({ weather: m.description, weatherForced: String(Boolean(m.forced)) });
+      mirrorSettled(Date.now());
     } else if (m.type === "interaction") {
       FM.life.interaction(m);
       mirror({ visit: `${m.kind}:${m.name}` });
@@ -332,7 +334,10 @@
       if (m.waves !== undefined) s.waves = m.waves;
       if (m.time_of_day !== undefined) s.time_of_day = m.time_of_day;
       apply({ scene: scene(s) });
-      if (m.time_of_day !== undefined) palette(periodNow(), Date.now());
+      if (m.time_of_day !== undefined) {
+        palette(periodNow(), Date.now());
+        mirrorSettled(Date.now());
+      }
     } else if (m.command === "clock") {
       clock.setFake(m.hour === null && m.speed === 1 ? null : { hour: m.hour, speed: m.speed });
       state.clock = { hour: m.hour, speed: m.speed };
@@ -341,6 +346,7 @@
       runAutopilot();
       // The fade starts now, not at the next frame painted: an offscreen page may paint none for a while.
       palette(periodNow(), Date.now());
+      mirrorSettled(Date.now());
       FM.activity.emit({ kind: "clock", hour: m.hour, speed: m.speed });
     } else if (m.command === "music") {
       if (m.auto) {
@@ -632,6 +638,21 @@
 
   const palette = FM.frameMath.paletteFader({ PALETTES: beach.PALETTES, mixPalette: beach.mixPalette, fadeMs: PALETTE_FADE_MS });
 
+  // Development only (#454): whether the hour's palette fade and the weather's easing are done, on #stage, so the E2E
+  // suite waits on the scene instead of a fixed time. Written only when a value changes; production carries neither.
+  function mirrorSettled(now) {
+    const d = stage.dataset;
+    if (!devMode) {
+      delete d.paletteSettled;
+      delete d.weatherSettled;
+      return;
+    }
+    const paletteSettled = String(palette.settled(now));
+    const weatherSettled = String(FM.skyWeather.settled());
+    if (d.paletteSettled !== paletteSettled) d.paletteSettled = paletteSettled;
+    if (d.weatherSettled !== weatherSettled) d.weatherSettled = weatherSettled;
+  }
+
   // Screen boxes the overlay must not cover: Estelita, and anyone standing right next to her.
   const guards = () => FM.frameMath.guards(estelita.position, life.obstacles(), FM.space.ppm);
 
@@ -675,6 +696,7 @@
     if (t - lastOverlay > 200) {
       lastOverlay = t;
       overlay.update(now, guards(), FM.frameMath.skyDiscs(P));
+      mirrorSettled(now);
     }
 
     if (t - lastSea > 100) {

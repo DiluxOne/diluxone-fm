@@ -64,6 +64,13 @@
     sun = message.sunrise && message.sunset ? { sunrise: message.sunrise, sunset: message.sunset } : sun;
   }
 
+  // Whether every eased value has arrived (within 0.01) at the reading's target (development mirrors it, #454).
+  const SETTLED = 0.01;
+  function settled() {
+    const goal = { cloud: target.cloud, rain: target.rain, snow: target.snow, fog: target.fog, wind: target.wind, windX: target.windX, gust: target.gust, storm: target.storm ? 1 : 0 };
+    return Object.keys(goal).every((key) => Math.abs(goal[key] - now[key]) <= SETTLED);
+  }
+
   function update(dt, t) {
     const k = 1 - Math.exp(-dt / (reading && reading.forced ? EASE_FORCED_S : EASE_S));
     now.cloud += (target.cloud - now.cloud) * k;
@@ -246,6 +253,7 @@
   FM.skyWeather = {
     set,
     update,
+    settled,
     adjust,
     drawBack,
     drawFront,
