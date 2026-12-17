@@ -625,3 +625,70 @@ test("C5 #457: a track whose audio never starts, or whose sheet never comes, giv
   assert.ok(row(p, 1).contains(alerts(p)[0]));
   assert.equal(p.timers.pending(), 0);
 });
+
+// ---- Temas nuevos (#493): every track of the library, a filter by status, badges, selection and bulk actions --
+const libRow = (id, status, over = {}) => {
+  const [genre, vibe] = id.split("-");
+  const titles = { cumbia: "Cumbia", rock: "Rock" };
+  return { id, genre, vibe, bucket: `${genre}-${vibe}`, title: `${titles[genre]} ${vibe}`, durationSeconds: 165, bpm: 96, key: "A minor", status, rating: null, importedAt: "2026-12-16T12:00:00.000Z", ...over };
+};
+// 3 pending, 2 approved and 1 discarded, in two buckets.
+const LIB_TRACKS = [
+  libRow("cumbia-tranqui-01", "pending"),
+  libRow("cumbia-tranqui-02", "pending"),
+  libRow("cumbia-tranqui-03", "approved"),
+  libRow("rock-arriba-01", "pending"),
+  libRow("rock-arriba-02", "approved"),
+  libRow("rock-arriba-03", "discarded"),
+];
+const summaryOf = (tracks) => {
+  const out = {};
+  for (const t of tracks) (out[t.bucket] ||= { approved: 0, pending: 0, discarded: 0 })[t.status]++;
+  return out;
+};
+const listingOf = (tracks) => ({ tracks, summary: summaryOf(tracks), minApproved: 6, error: null });
+const libIds = (p) => [...p.document.querySelectorAll("#library-tracks [data-library-track]")].map((n) => n.dataset.libraryTrack);
+const filterButton = (p, f) => p.document.querySelector(`[data-library-filter="${f}"]`);
+
+async function openLibrary(routes = {}) {
+  const p = open({ "GET /api/library": listingOf(LIB_TRACKS), ...routes });
+  p.window.FMListening.load(1);
+  await settle();
+  return p;
+}
+
+test("C1 #493: Temas nuevos opens on Pendientes with only the pending rows, and each filter shows exactly its tracks with its count", async () => {
+  const p = await openLibrary();
+  assert.equal(filterButton(p, "pending").getAttribute("aria-checked"), "true");
+  for (const f of ["approved", "discarded", "all"]) assert.equal(filterButton(p, f).getAttribute("aria-checked"), "false");
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-01", "cumbia-tranqui-02", "rock-arriba-01"]);
+  assert.equal(filterButton(p, "pending").textContent.trim(), "Pendientes (3)");
+  assert.equal(filterButton(p, "approved").textContent.trim(), "Aprobados (2)");
+  assert.equal(filterButton(p, "discarded").textContent.trim(), "Descartados (1)");
+  assert.equal(filterButton(p, "all").textContent.trim(), "Todos (6)");
+  // The summary table stays, every bucket in it.
+  assert.match(p.$("library-summary").textContent, /Cumbia tranqui/);
+  assert.match(p.$("library-summary").textContent, /Rock arriba/);
+
+  p.click(filterButton(p, "approved"));
+  assert.equal(filterButton(p, "approved").getAttribute("aria-checked"), "true");
+  assert.equal(filterButton(p, "pending").getAttribute("aria-checked"), "false");
+  assert.deepEqual(libIds(p), ["cumbia-tranqui-03", "rock-arriba-02"]);
+  p.click(filterButton(p, "discarded"));
+  assert.deepEqual(libIds(p), ["rock-arriba-03"]);
+  p.click(filterButton(p, "all"));
+  assert.deepEqual(libIds(p), LIB_TRACKS.map((t) => t.id));
+  // Each bucket's heading counts the rows it shows.
+  const heads = [...p.document.querySelectorAll("#library-tracks h3")].map((h) => h.textContent);
+  assert.deepEqual(heads, ["Cumbia tranqui (3)", "Rock arriba (3)"]);
+  // Filtering asks nothing of the server: the listing is read once.
+  assert.equal(p.sent("GET", "/api/library").length, 1);
+});
+
+test("C1 #493: a filter with no track says so", async () => {
+  const p = await openLibrary({ "GET /api/library": listingOf(LIB_TRACKS.filter((t) => t.status !== "discarded")) });
+  p.click(filterButton(p, "discarded"));
+  assert.deepEqual(libIds(p), []);
+  assert.equal(filterButton(p, "discarded").textContent.trim(), "Descartados (0)");
+  assert.match(p.$("library-tracks").textContent, /Ningún tema descartado/);
+});

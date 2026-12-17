@@ -47,6 +47,7 @@
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
   let library = null; // the library's listing (#485): its tracks, the summary per bucket and minApproved
   let audio = null; // the page-only <audio> of a library track while it plays ("lib:<id>")
+  let libraryFilter = "pending"; // Temas nuevos' filter (#493): "pending", "approved", "discarded" or "all"
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -312,7 +313,7 @@
     await loadDemoRatings();
   }
 
-  // ---- Temas nuevos (#485): the library's pending tracks, by bucket ----------------------------------------
+  // ---- Temas nuevos (#485, #493): every track of the library, by bucket, filtered by status ------------------
   // A recorded track plays in the page only, from the control server behind the admin guard, started by a click:
   // never through the live scene or the stream. Aprobar, Descartar and 1 to 5 change the manifest, audited.
   function playLibrary(track) {
@@ -344,6 +345,9 @@
 
   const minutesText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   const statusLabel = { approved: "Aprobado", pending: "Pendiente", discarded: "Descartado" };
+  const FILTERS = { pending: "Pendientes", approved: "Aprobados", discarded: "Descartados", all: "Todos" };
+  const EMPTY_FILTER = { pending: "Ningún tema pendiente.", approved: "Ningún tema aprobado.", discarded: "Ningún tema descartado.", all: "" };
+  const shown = (t) => libraryFilter === "all" || t.status === libraryFilter;
 
   function libraryItem(t) {
     const item = el("li", "library-track");
@@ -397,10 +401,18 @@
         rows: buckets,
         empty: "",
       });
-    const box = $("library-pending");
+    for (const b of document.querySelectorAll("[data-library-filter]")) {
+      const f = b.dataset.libraryFilter;
+      const count = f === "all" ? data.tracks.length : data.tracks.filter((t) => t.status === f).length;
+      b.textContent = `${FILTERS[f]} (${n(count)})`;
+      b.setAttribute("aria-checked", String(f === libraryFilter));
+    }
+    const visible = data.tracks.filter(shown);
+    const box = $("library-tracks");
     box.replaceChildren();
+    if (data.tracks.length && !visible.length) box.append(el("p", "muted", EMPTY_FILTER[libraryFilter]));
     for (const bucket of buckets) {
-      const tracks = pending.filter((t) => t.bucket === bucket);
+      const tracks = visible.filter((t) => t.bucket === bucket);
       if (!tracks.length) continue;
       box.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`));
       const list = el("ul", "library-bucket");
@@ -547,6 +559,12 @@
   function init(appRef) {
     app = appRef;
     $("listening-stop").addEventListener("click", stop);
+    for (const b of document.querySelectorAll("[data-library-filter]")) {
+      b.addEventListener("click", () => {
+        libraryFilter = b.dataset.libraryFilter;
+        paintLibrary();
+      });
+    }
     paintDemos();
   }
 

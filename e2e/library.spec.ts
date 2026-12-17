@@ -3,6 +3,7 @@
 // changing the manifest, in a real Chromium, in both modes.
 import fs from "node:fs";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
 import { startStack, type Mode, type Stack } from "./stack";
 
@@ -22,10 +23,10 @@ function track(id: string, status: string) {
   };
 }
 
-// Three pending cumbias and an approved reggae in FM_DATA_DIR/library.
+// Three pending cumbias, an approved reggae and a discarded one in FM_DATA_DIR/library.
 function seedLibrary(dataDir: string) {
   const dir = path.join(dataDir, "library");
-  const tracks = [track("cumbia-tranqui-01", "pending"), track("cumbia-tranqui-02", "pending"), track("cumbia-tranqui-03", "pending"), track("reggae-arriba-01", "approved")];
+  const tracks = [track("cumbia-tranqui-01", "pending"), track("cumbia-tranqui-02", "pending"), track("cumbia-tranqui-03", "pending"), track("reggae-arriba-01", "approved"), track("reggae-arriba-02", "discarded")];
   for (const t of tracks) {
     fs.mkdirSync(path.join(dir, path.dirname(t.file)), { recursive: true });
     fs.writeFileSync(path.join(dir, t.file), mp3(1000));
@@ -35,6 +36,7 @@ function seedLibrary(dataDir: string) {
 
 const manifest = (stack: Stack) => JSON.parse(fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8")).tracks as { id: string; status: string; rating: number | null }[];
 const item = (id: string) => `[data-library-track="${id}"]`;
+const rowIds = (page: Page) => page.locator("#library-tracks [data-library-track]").evaluateAll((nodes) => nodes.map((n) => (n as HTMLElement).dataset.libraryTrack));
 
 for (const mode of ["development", "production"] as Mode[]) {
   test.describe(`Temas nuevos · ${mode}`, () => {
@@ -51,6 +53,28 @@ for (const mode of ["development", "production"] as Mode[]) {
 
     test.afterEach(async ({}, testInfo) => {
       if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+    });
+
+    test("Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      const filter = (f: string) => page.locator(`[data-library-filter="${f}"]`);
+      await expect(filter("pending")).toHaveAttribute("aria-checked", "true");
+      await expect(filter("pending")).toHaveText("Pendientes (3)");
+      await expect(filter("approved")).toHaveText("Aprobados (1)");
+      await expect(filter("discarded")).toHaveText("Descartados (1)");
+      await expect(filter("all")).toHaveText("Todos (5)");
+      expect(await rowIds(page)).toEqual(["cumbia-tranqui-01", "cumbia-tranqui-02", "cumbia-tranqui-03"]);
+      await filter("approved").click();
+      await expect(filter("approved")).toHaveAttribute("aria-checked", "true");
+      await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(1);
+      expect(await rowIds(page)).toEqual(["reggae-arriba-01"]);
+      await filter("discarded").click();
+      await expect(page.locator(item("reggae-arriba-02"))).toHaveCount(1);
+      expect(await rowIds(page)).toEqual(["reggae-arriba-02"]);
+      await filter("all").click();
+      await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(5);
+      await filter("pending").click();
+      await expect(page.locator("#library-tracks [data-library-track]")).toHaveCount(3);
     });
 
     test("Temas nuevos lists the pending tracks by bucket, plays one in the page, and approves, discards and rates", async ({ page }) => {

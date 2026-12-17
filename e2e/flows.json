@@ -4,6 +4,18 @@
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
+    "control:index.html#escucha:[data-library-filter=all]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=approved]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=discarded]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
+    "control:index.html#escucha:[data-library-filter=pending]": [
+      "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
+    ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
