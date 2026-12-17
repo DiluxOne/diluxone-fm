@@ -27,6 +27,7 @@ function open() {
   dom.window.WebSocket = FakeWebSocket;
   const timers = [];
   dom.window.setTimeout = (fn, ms) => (timers.push({ fn, ms }), timers.length);
+  dom.window.setInterval = () => 0; // the live numbers' freshness timer (#477), driven by tests/site-stats.test.js
   for (const script of ["group-log.js"]) vm.runInContext(fs.readFileSync(path.join(DIR, script), "utf8"), dom.getInternalVMContext(), { filename: path.join(DIR, script) });
   const filename = path.join(DIR, "site.js");
   vm.runInContext(fs.readFileSync(filename, "utf8"), dom.getInternalVMContext(), { filename });
@@ -189,4 +190,11 @@ test("C3: repeated beach events show as one grouped line, as the control center 
   for (let i = 0; i < 20; i++) ws.emit(msg("beach", { kind: "person", text: i % 2 ? "Pasa alguien caminando →" : "← Pasa alguien corriendo" }, AT + 60_000 + i * 500));
   const items = [...p.document.querySelectorAll("#beach-body li")].map((li) => li.textContent);
   assert.deepEqual(items, ["12:31 Pasaron varias personas ×20", "12:30 Llega un pescador al muelle"]);
+});
+
+test("C3: each cell of the daily table carries its column's name in data-label, for the stacked rows on a phone (#477)", () => {
+  const p = open();
+  p.sockets[0].emit(msg("daily", DAILY));
+  const cells = [...p.document.querySelectorAll("#daily tbody td")];
+  assert.deepEqual(cells.map((td) => td.dataset.label), ["Día", "Pasadas", "Pedidos por género", "Pedidos por onda", "Minutos por género", "Ataques", "Tokens", "Costo"]);
 });

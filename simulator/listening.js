@@ -47,6 +47,8 @@
   let demoRatings = {}; // "<genre>[/<style>]" → 1 to 5, for the samples that ship now
   let library = null; // the library's listing (#485): its tracks, the summary per bucket and minApproved
   let audio = null; // the page-only <audio> of a library track while it plays ("lib:<id>")
+  let libraryFilter = "pending"; // Temas nuevos' filter (#493): "pending", "approved", "discarded" or "all"
+  const selected = new Set(); // the ids ticked in Temas nuevos, only ever rows the filter shows
 
   const catalog = () => (app && app.state.config && app.state.config.catalog) || {};
   const genreLabel = (g) => (catalog().genreLabels || {})[g] || g;
@@ -312,7 +314,7 @@
     await loadDemoRatings();
   }
 
-  // ---- Temas nuevos (#485): the library's pending tracks, by bucket ----------------------------------------
+  // ---- Temas nuevos (#485, #493): every track of the library, by bucket, filtered by status ------------------
   // A recorded track plays in the page only, from the control server behind the admin guard, started by a click:
   // never through the live scene or the stream. Aprobar, Descartar and 1 to 5 change the manifest, audited.
   function playLibrary(track) {
@@ -344,20 +346,46 @@
 
   const minutesText = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   const statusLabel = { approved: "Aprobado", pending: "Pendiente", discarded: "Descartado" };
+  const FILTERS = { pending: "Pendientes", approved: "Aprobados", discarded: "Descartados", all: "Todos" };
+  const EMPTY_FILTER = { pending: "Ningún tema pendiente.", approved: "Ningún tema aprobado.", discarded: "Ningún tema descartado.", all: "" };
+  const shown = (t) => libraryFilter === "all" || t.status === libraryFilter;
+  const BULK = {
+    approve: { ask: (k) => `¿Aprobar ${k}?`, done: "Aprobados" },
+    discard: { ask: (k) => `¿Descartar ${k}?`, done: "Descartados" },
+    pending: { ask: (k) => `¿Pasar ${k} a pendiente?`, done: "Pasados a pendiente" },
+  };
+  const temas = (count) => `${n(count)} ${count === 1 ? "tema" : "temas"}`;
 
   function libraryItem(t) {
     const item = el("li", "library-track");
     item.dataset.libraryTrack = t.id;
+    const pick = el("input");
+    pick.type = "checkbox";
+    pick.dataset.librarySelect = t.id;
+    pick.checked = selected.has(t.id);
+    pick.setAttribute("aria-label", `Seleccionar ${t.id}`);
+    pick.addEventListener("change", () => {
+      if (pick.checked) selected.add(t.id);
+      else selected.delete(t.id);
+      paintSelection();
+    });
     const play = ui.button("▶ Escuchar", () => playLibrary(t), { className: "btn sm" });
     play.dataset.libraryPlay = t.id;
     play.setAttribute("aria-label", `Escuchar ${t.title} (${t.id})`);
     play.setAttribute("aria-pressed", "false");
+    // Each decision the row is not already in (#493): Aprobar, Descartar, and Volver a pendiente once decided.
     const approve = ui.button("Aprobar", () => decide(t, "approve"), { className: "btn sm" });
     approve.dataset.libraryAction = "approve";
     approve.setAttribute("aria-label", `Aprobar ${t.id}`);
+    approve.hidden = t.status === "approved";
     const discard = ui.button("Descartar", () => decide(t, "discard"), { className: "btn sm" });
     discard.dataset.libraryAction = "discard";
     discard.setAttribute("aria-label", `Descartar ${t.id}`);
+    discard.hidden = t.status === "discarded";
+    const back = ui.button("Volver a pendiente", () => decide(t, "pending"), { className: "btn sm" });
+    back.dataset.libraryAction = "pending";
+    back.setAttribute("aria-label", `Volver a pendiente ${t.id}`);
+    back.hidden = t.status === "pending";
     const group = el("div", "rating");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", `Puntaje de ${t.id}`);
@@ -368,8 +396,10 @@
       star.title = t.rating === value ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${value} de 5`;
       group.append(star);
     }
-    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key, statusLabel[t.status]].filter(Boolean).join(" · ");
-    item.append(el("strong", "", t.title), el("span", "muted", facts), play, approve, discard, group);
+    const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
+    const head = el("div", "library-track-head");
+    head.append(pick, el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
+    item.append(head, el("span", "muted", facts), play, approve, discard, back, group);
     return item;
   }
 
@@ -397,18 +427,82 @@
         rows: buckets,
         empty: "",
       });
-    const box = $("library-pending");
+    for (const b of document.querySelectorAll("[data-library-filter]")) {
+      const f = b.dataset.libraryFilter;
+      const count = f === "all" ? data.tracks.length : data.tracks.filter((t) => t.status === f).length;
+      b.textContent = `${FILTERS[f]} (${n(count)})`;
+      b.setAttribute("aria-checked", String(f === libraryFilter));
+    }
+    const visible = data.tracks.filter(shown);
+    const visibleIds = new Set(visible.map((t) => t.id));
+    for (const id of [...selected]) if (!visibleIds.has(id)) selected.delete(id);
+    const box = $("library-tracks");
     box.replaceChildren();
+    if (data.tracks.length && !visible.length) box.append(el("p", "muted", EMPTY_FILTER[libraryFilter]));
     for (const bucket of buckets) {
-      const tracks = pending.filter((t) => t.bucket === bucket);
+      const tracks = visible.filter((t) => t.bucket === bucket);
       if (!tracks.length) continue;
-      box.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`));
+      const head = el("div", "library-group-head");
+      const label = el("label");
+      const all = el("input");
+      all.type = "checkbox";
+      all.dataset.librarySelectGroup = bucket;
+      all.setAttribute("aria-label", `Seleccionar todo ${tracks[0].title}`);
+      all.addEventListener("change", () => selectAll(all.checked, bucket));
+      label.append(all, document.createTextNode(" Seleccionar todo"));
+      head.append(el("h3", "", `${tracks[0].title} (${n(tracks.length)})`), label);
+      box.append(head);
       const list = el("ul", "library-bucket");
       list.dataset.libraryBucket = bucket;
       for (const t of tracks) list.append(libraryItem(t));
       box.append(list);
     }
+    paintSelection();
     paintButtons();
+  }
+
+  // The selection's count, the bulk actions (off with nothing ticked) and "Seleccionar todo" (checked when every
+  // shown row is, mixed when some are).
+  function paintSelection() {
+    const boxes = [...document.querySelectorAll("#library-tracks [data-library-select]")];
+    for (const b of boxes) b.checked = selected.has(b.dataset.librarySelect);
+    const count = selected.size;
+    $("library-selected").textContent = `${n(count)} ${count === 1 ? "seleccionado" : "seleccionados"}`;
+    for (const b of document.querySelectorAll("[data-library-bulk]")) b.disabled = count === 0;
+    const all = $("library-select-all");
+    all.checked = boxes.length > 0 && count === boxes.length;
+    all.indeterminate = count > 0 && count < boxes.length;
+    all.disabled = boxes.length === 0;
+    for (const g of document.querySelectorAll("[data-library-select-group]")) {
+      const own = boxes.filter((b) => b.closest("[data-library-bucket]").dataset.libraryBucket === g.dataset.librarySelectGroup);
+      const on = own.filter((b) => b.checked).length;
+      g.checked = own.length > 0 && on === own.length;
+      g.indeterminate = on > 0 && on < own.length;
+    }
+  }
+
+  // Ticks or unticks the shown rows: every one, or only those of `bucket` (a group's own "Seleccionar todo").
+  function selectAll(on, bucket) {
+    for (const b of document.querySelectorAll("#library-tracks [data-library-select]")) {
+      if (bucket && b.closest("[data-library-bucket]").dataset.libraryBucket !== bucket) continue;
+      if (on) selected.add(b.dataset.librarySelect);
+      else selected.delete(b.dataset.librarySelect);
+    }
+    paintSelection();
+  }
+
+  // One request for the whole selection, after a confirmation that says how many; the list, the counts and the
+  // summary repaint from the answer.
+  async function bulkAction(action) {
+    const ids = [...document.querySelectorAll("#library-tracks [data-library-select]")].map((b) => b.dataset.librarySelect).filter((id) => selected.has(id));
+    if (!ids.length || !window.confirm(BULK[action].ask(temas(ids.length)))) return;
+    const r = await api.libraryBatch(action, ids);
+    if (r.error) return;
+    if (typeof playing === "string" && ids.some((id) => playing === `lib:${id}`)) stop();
+    library = { tracks: r.tracks, summary: r.summary, minApproved: r.minApproved, error: r.error };
+    selected.clear();
+    ui.toast(`${BULK[action].done}: ${temas(r.changed)}`, "ok");
+    paintLibrary();
   }
 
   async function loadLibrary() {
@@ -425,7 +519,7 @@
     const r = await api.libraryStatus(t.id, action);
     if (r.error) return;
     if (playing === `lib:${t.id}`) stop();
-    ui.toast(action === "approve" ? `Aprobado: ${t.id}` : `Descartado: ${t.id}`, "ok");
+    ui.toast(`${{ approve: "Aprobado", discard: "Descartado", pending: "Pendiente de nuevo" }[action]}: ${t.id}`, "ok");
     await loadLibrary();
   }
 
@@ -547,6 +641,15 @@
   function init(appRef) {
     app = appRef;
     $("listening-stop").addEventListener("click", stop);
+    for (const b of document.querySelectorAll("[data-library-filter]")) {
+      b.addEventListener("click", () => {
+        libraryFilter = b.dataset.libraryFilter;
+        selected.clear();
+        paintLibrary();
+      });
+    }
+    $("library-select-all").addEventListener("change", (e) => selectAll(e.target.checked));
+    for (const b of document.querySelectorAll("[data-library-bulk]")) b.addEventListener("click", () => bulkAction(b.dataset.libraryBulk));
     paintDemos();
   }
 

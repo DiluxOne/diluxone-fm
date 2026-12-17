@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DiloFM · radio con IA</title>
-<meta name="description" content="DiloFM, radio con IA desde Mar de Ajó: cómo vota el chat, qué decide el código, qué lee Claude y cuánto cuesta, en vivo.">
+<meta name="description" content="DiloFM, una radio con IA desde Mar de Ajó: escribís en el chat de YouTube y la música cambia. Lo que vota el chat, lo que decide el código y cuánto cuesta Claude, en vivo.">
 <link rel="stylesheet" href="/site.css">
+<script src="/theme.js"></script>
 <script src="/group-log.js" defer></script>
 <script src="/site.js" defer></script>
 <script src="/tabs.js" defer></script>
@@ -13,75 +14,118 @@
 <body>
 <header class="site-header">
   <div class="masthead">
-    <p class="brand"><span class="brand-name">DiloFM</span> <span class="tag">radio con IA</span></p>
-    <a class="blog-link" href="https://pablodiloreto.com">pablodiloreto.com</a>
+    <p class="brand"><span class="brand-name"><span class="flourish">Dilo</span>FM</span> <span class="tag">radio con IA</span></p>
+    <nav class="header-nav" aria-label="Sitio">
+      <a class="blog-link" href="https://pablodiloreto.com">pablodiloreto.com</a>
+      <button type="button" id="theme-toggle" class="theme-toggle" aria-pressed="false" aria-label="Modo oscuro" title="Modo oscuro">
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </nav>
   </div>
 </header>
-<section class="hero" aria-labelledby="page-title">
-  <h1 id="page-title">Cómo funciona la radio, en vivo</h1>
-  <p id="live-status" class="live" aria-live="polite">Conectando…</p>
-  <p id="weather-body" class="weather"></p>
-</section>
 <main>
-  <section class="video" aria-label="La transmisión en vivo">
-    <!--youtube-->
+  <section class="hero" aria-labelledby="page-title">
+    <div class="hero-text">
+      <p class="eyebrow">En vivo · Mar de Ajó</p>
+      <h1 id="page-title">Una radio con IA: escribís en el chat de YouTube y la música cambia</h1>
+      <p id="live-status" class="live" aria-live="polite">Conectando…</p>
+      <p id="weather-body" class="weather"></p>
+      <p class="actions"><!--chat--></p>
+      <div id="ask" class="ask">
+        <h2 class="ask-title">Cómo pedir música</h2>
+        <p><span class="ask-key">Género:</span> lofi, bossa, cumbia, reggae, electrónica, jazz, rock, pop, cuarteto, chacarera, zamba</p>
+        <p><span class="ask-key">Onda:</span> tranqui, arriba, de noche · <span class="ask-key">Velocidad:</span> "más rápido", "más lento"</p>
+      </div>
+    </div>
+    <section class="video" aria-label="La transmisión en vivo">
+      <!--youtube-->
+    </section>
   </section>
 
-  <div class="tabs" role="tablist" aria-label="Paneles">
+  <section class="stats" aria-label="La radio en números, en vivo">
+    <div class="stat" id="stat-now">
+      <p class="stat-label">Suena ahora</p>
+      <p class="stat-value" aria-live="polite">—</p>
+      <p class="stat-age"></p>
+    </div>
+    <div class="stat" id="stat-vote">
+      <p class="stat-label">Votación del bloque</p>
+      <p class="stat-value" aria-live="polite">—</p>
+      <p class="stat-age"></p>
+    </div>
+    <div class="stat" id="stat-spend">
+      <p class="stat-label">Claude hoy</p>
+      <p class="stat-value" aria-live="polite">—</p>
+      <progress class="stat-bar" max="1" value="0" aria-label="Gasto de hoy contra el tope diario" hidden></progress>
+      <p class="stat-age"></p>
+    </div>
+    <div class="stat" id="stat-blocked">
+      <p class="stat-label">Ataques bloqueados (24 h)</p>
+      <p class="stat-value" aria-live="polite">—</p>
+      <p class="stat-age"></p>
+    </div>
+  </section>
+
+  <div class="tabs" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" id="tab-how" aria-controls="how" aria-selected="true">Cómo funciona</button>
-    <button type="button" role="tab" id="tab-beach" aria-controls="beach" aria-selected="false">La playa, en vivo</button>
-    <button type="button" role="tab" id="tab-vote" aria-controls="vote" aria-selected="false">Votación</button>
-    <button type="button" role="tab" id="tab-passes" aria-controls="passes" aria-selected="false">Cómo piensa</button>
-    <button type="button" role="tab" id="tab-block" aria-controls="block" aria-selected="false">Bloque y tema</button>
-    <button type="button" role="tab" id="tab-spend" aria-controls="spend" aria-selected="false">Gasto vs. topes</button>
-    <button type="button" role="tab" id="tab-blocked" aria-controls="blocked" aria-selected="false">Ataques bloqueados</button>
-    <button type="button" role="tab" id="tab-daily" aria-controls="daily" aria-selected="false">Totales del día</button>
+    <button type="button" role="tab" id="tab-beach" aria-controls="beach" aria-selected="false">La playa</button>
+    <button type="button" role="tab" id="tab-music" aria-controls="music" aria-selected="false">Música</button>
+    <button type="button" role="tab" id="tab-ai" aria-controls="ai" aria-selected="false">La IA</button>
+    <button type="button" role="tab" id="tab-today" aria-controls="today" aria-selected="false">Hoy</button>
   </div>
 
   <section id="how" class="panel" role="tabpanel" aria-labelledby="tab-how" tabindex="0">
     <h2 id="how-title">Cómo funciona</h2>
-    <p>La playa de Mar de Ajó está dibujada con código, y la música la genera la computadora en tiempo real. El cielo, la hora y la lluvia son los de verdad.</p>
-    <p>El chat de YouTube vota: el código cuenta los pedidos a medida que llegan. Cada 5 minutos hay una pasada que mueve las olas y a Estelita; cada 30 minutos cierra un bloque y cambia la música según lo más votado.</p>
-    <p>Lo que el código no puede entender solo se lo pasamos a Claude, que además escribe los textos. Si en una pasada el código entendió todo, no se llama a nadie y no cuesta nada. El gasto tiene un tope por día y por mes: si se llega, la radio sigue sola en piloto automático.</p>
-    <p>Acá no se muestra nada de quién escribe: ni nombres, ni mensajes. Solo cuentas.</p>
+    <p>El chat vota y el código cuenta: cada 5 minutos cambian las olas y Estelita, cada 30 la música. Claude lee solo lo que el código no entendió y escribe los textos.</p>
+    <p>Si en una pasada el código entendió todo, no se llama a nadie y no cuesta nada. Acá no se muestra nada de quién escribe: solo cuentas.</p>
   </section>
 
   <section id="beach" class="panel" role="tabpanel" aria-labelledby="tab-beach" tabindex="0">
     <h2 id="beach-title">La playa, en vivo</h2>
-    <p class="hint">Lo que pasa en la playa, contado por la escena misma. Del chat no se cuenta ni el nombre ni lo que escribió.</p>
     <div id="beach-body"></div>
+    <p class="hint">Lo que pasa en la playa, contado por la escena. Del chat no se cuenta ni el nombre ni lo que escribió.</p>
   </section>
 
-  <section id="vote" class="panel" role="tabpanel" aria-labelledby="tab-vote" tabindex="0">
-    <h2 id="vote-title">Votación</h2>
-    <p class="hint">Lo que pide el chat ahora, contado por código. La música cambia cada bloque de 30 minutos; las olas y Estelita, cada pasada de 5.</p>
-    <div id="vote-body"></div>
+  <section id="music" class="panel" role="tabpanel" aria-labelledby="tab-music" tabindex="0">
+    <div class="parts">
+      <div id="vote" class="part">
+        <h2 id="vote-title">Votación</h2>
+        <div id="vote-body"></div>
+        <p class="hint">Contada por código. La música cambia cada bloque de 30 minutos; las olas y Estelita, cada pasada de 5.</p>
+      </div>
+      <div id="block" class="part">
+        <h2 id="block-title">Bloque y tema</h2>
+        <div id="block-body"></div>
+      </div>
+    </div>
   </section>
 
-  <section id="passes" class="panel" role="tabpanel" aria-labelledby="tab-passes" tabindex="0">
-    <h2 id="passes-title">Cómo piensa</h2>
-    <p class="hint">Las últimas 10 pasadas: cuánto entendió el código solo, cuánto le quedó a Claude y qué se decidió.</p>
-    <div id="passes-body"></div>
+  <section id="ai" class="panel" role="tabpanel" aria-labelledby="tab-ai" tabindex="0">
+    <div class="parts">
+      <div id="passes" class="part">
+        <h2 id="passes-title">Cómo piensa</h2>
+        <div id="passes-body"></div>
+        <p class="hint">Las últimas 10 pasadas: cuánto entendió el código solo y cuánto le quedó a Claude.</p>
+      </div>
+      <div id="spend" class="part">
+        <h2 id="spend-title">Gasto vs. topes</h2>
+        <div id="spend-body"></div>
+      </div>
+      <div id="blocked" class="part">
+        <h2 id="blocked-title">Ataques bloqueados (24 h)</h2>
+        <div id="blocked-body"></div>
+      </div>
+    </div>
   </section>
 
-  <section id="block" class="panel" role="tabpanel" aria-labelledby="tab-block" tabindex="0">
-    <h2 id="block-title">Bloque y tema</h2>
-    <div id="block-body"></div>
-  </section>
-
-  <section id="spend" class="panel" role="tabpanel" aria-labelledby="tab-spend" tabindex="0">
-    <h2 id="spend-title">Gasto vs. topes</h2>
-    <div id="spend-body"></div>
-  </section>
-
-  <section id="blocked" class="panel" role="tabpanel" aria-labelledby="tab-blocked" tabindex="0">
-    <h2 id="blocked-title">Ataques bloqueados (24 h)</h2>
-    <div id="blocked-body"></div>
-  </section>
-
-  <section id="daily" class="panel" role="tabpanel" aria-labelledby="tab-daily" tabindex="0">
-    <h2 id="daily-title">Totales del día</h2>
-    <div id="daily-body"></div>
+  <section id="today" class="panel" role="tabpanel" aria-labelledby="tab-today" tabindex="0">
+    <div class="parts">
+      <div id="daily" class="part">
+        <h2 id="daily-title">Totales del día</h2>
+        <div id="daily-body"></div>
+      </div>
+    </div>
   </section>
 </main>
 <footer class="site-footer">

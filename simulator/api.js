@@ -99,8 +99,10 @@
     library: () => get("/api/library"),
     /** the page-only player's source for a library track, by its id */
     libraryAudio: (id) => `/api/library/${encodeURIComponent(id)}/audio`,
-    /** approve or discard a library track */
-    libraryStatus: (id, action) => post(`/api/library/${action === "approve" ? "approve" : "discard"}`, { id }),
+    /** approve, discard or send back to pending ("approve", "discard", "pending") a library track */
+    libraryStatus: (id, action) => post(`/api/library/${action === "approve" ? "approve" : action === "pending" ? "pending" : "discard"}`, { id }),
+    /** #493: one status for many library tracks, all or nothing; answers { changed, unchanged } and the listing */
+    libraryBatch: (action, ids) => post("/api/library/batch", { action, ids }),
     /** a library track's rating, 1 to 5 or null */
     rateLibrary: (id, rating) => post("/api/library/rate", { id, rating }),
     tracks: ({ page = 1, pageSize = PAGE_SIZE } = {}) => get(`/api/tracks${query({ page, pageSize })}`),

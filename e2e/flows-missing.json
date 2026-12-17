@@ -153,7 +153,6 @@
     "control:waves",
     "control:window-add",
     "overlay:#overlay",
-    "overlay:canvas:estelita.js:drawSnore",
-    "site:#live-status"
+    "overlay:canvas:estelita.js:drawSnore"
   ]
 }
