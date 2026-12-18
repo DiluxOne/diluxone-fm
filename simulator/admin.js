@@ -398,7 +398,6 @@
     renderVote(s.vote);
     if (document.activeElement !== $("replies-per-day")) $("replies-per-day").value = s.rounds.repliesPerDay;
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
-    if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
     renderBlockRules(s.moderation, first);
     renderBlocked(s.moderation);
@@ -503,7 +502,11 @@
       columns: [
         { label: "Usuario", value: (name) => name, nowrap: true },
         { label: "Quedan", value: (name) => daysText(left(name)), num: true, nowrap: true },
-        { label: "", value: (name) => tableButton(renewLabel(), () => renewBlock(name)) },
+        { label: "", value: (name) => {
+          const actions = el("span");
+          actions.append(tableButton(renewLabel(), () => renewBlock(name)), tableButton("Quitar", () => removeName(name), "btn ghost"));
+          return actions;
+        } },
       ],
       rows: m.blockedAuthors,
       empty: "Nadie bloqueado.",
@@ -531,6 +534,13 @@
     if (!window.confirm(`¿Bloquear a ${name} ${daysText(blockDays())} más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
+  }
+  // The older block by name (#528): listed only, and removed one by one; nothing adds a name any more.
+  async function removeName(name) {
+    if (!window.confirm(`¿Quitar a ${name} de los usuarios bloqueados por nombre?`)) return;
+    const list = app.state.settings.moderation.blockedAuthors || [];
+    const res = await api.settings({ moderation: { blockedAuthors: list.filter((a) => a !== name) } });
+    if (res && res.settings) ui.toast("Nombre quitado");
   }
   async function renewChannel(id) {
     if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} ${daysText(blockDays())} más, desde hoy?`)) return;
@@ -729,7 +739,7 @@
     const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
     $("moderation-save").addEventListener("click", async () => {
       const rules = { strikesToBlock: Number($("strikes-to-block").value), blockDays: Number($("block-days").value) };
-      const res = await api.settings({ moderation: { blockedAuthors: lines("blocked-authors"), blockedWords: lines("blocked-words"), ...rules } });
+      const res = await api.settings({ moderation: { blockedWords: lines("blocked-words"), ...rules } });
       if (res && res.settings) {
         $("moderation-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
         ui.toast("Moderación guardada");

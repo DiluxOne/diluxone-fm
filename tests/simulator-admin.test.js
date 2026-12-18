@@ -198,13 +198,12 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   await settle();
   assert.deepEqual(lastBody(p, "/api/settings"), { onScreen: { greetings: true } });
   assert.match(p.text("screen-saved"), /Guardado a las/);
-  p.$("blocked-authors").value = " ana \n\n bob ";
   p.$("blocked-words").value = "feo\nmalo";
   p.$("strikes-to-block").value = "2";
   p.$("block-days").value = "7";
   p.click(p.$("moderation-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["ana", "bob"], blockedWords: ["feo", "malo"], strikesToBlock: 2, blockDays: 7 } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedWords: ["feo", "malo"], strikesToBlock: 2, blockDays: 7 } });
   assert.match(p.$("toasts").textContent, /Moderación guardada/);
 });
 
@@ -233,6 +232,30 @@ test("Moderación: each blocked user shows the days left, and \"Renovar 30 días
   assert.deepEqual(Object.keys(body.moderation.blockedSince), ["@ana"]);
   assert.ok(Math.abs(body.moderation.blockedSince["@ana"] - now) < 60_000);
   assert.match(p.$("toasts").textContent, /Bloqueo renovado/);
+});
+
+test("Moderación: the names blocked the older way are only listed, each with \"Quitar\", and no field adds one (#528)", async () => {
+  const p = await open({ routes: { "POST /api/settings": ok() } });
+  assert.equal(p.$("blocked-authors"), null); // no field to type a name in
+  assert.match(p.document.querySelector("#blocked-names-title").textContent, /forma anterior, solo se quitan/);
+  const s = settings();
+  s.moderation = { blockedAuthors: ["@Ana", "bob"], blockedSince: {}, blockedWords: [] };
+  p.app.state.settings = s;
+  p.handlers.settings();
+  await p.show("chat");
+  const quitar = () => [...p.$("blocked-expiry").querySelectorAll("button")].filter((b) => b.textContent === "Quitar");
+  assert.equal(quitar().length, 2);
+  let asked = "";
+  p.window.confirm = (q) => ((asked = q), false);
+  p.click(quitar()[0]);
+  await settle();
+  assert.match(asked, /@Ana/);
+  assert.equal(p.sent("POST", "/api/settings").length, 0); // not confirmed: nothing sent
+  p.window.confirm = () => true;
+  p.click(quitar()[0]);
+  await settle();
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["bob"] } });
+  assert.match(p.$("toasts").textContent, /Nombre quitado/);
 });
 
 test("Moderación: today's strikes by author, and a read failure", async () => {

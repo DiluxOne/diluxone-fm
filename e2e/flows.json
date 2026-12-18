@@ -84,7 +84,7 @@
     ],
     "control:admin.js:tableButton:button": [
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -115,11 +115,8 @@
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
-    "control:blocked-authors": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
-    ],
     "control:blocked-words": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "control:bpm": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
@@ -356,7 +353,7 @@
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
     "control:moderation-save": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen",
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen",
       "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:monitor-chat-speak": [
@@ -710,7 +707,7 @@
       "C1: every Administración page opens with its main content and no console error",
       "C1: in production the menu has its groups in order, and walking every group finds every control of today",
       "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked words save, survive a reload and are audited; the names blocked the older way are listed with Quitar and never reach the screen"
     ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page",
