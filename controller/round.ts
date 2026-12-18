@@ -59,6 +59,9 @@ function withChannels<T extends { author: string; channel?: string }>(list: T[],
   });
 }
 
+// A bubble's author and words, to know it again after the filter's copies.
+const bubbleKey = (m: { author: string; text: string }) => `${m.author}\u0000${m.text.trim()}`;
+
 // What the report keeps of a visit: the channel only keys the planner, and never leaves the round.
 function withoutChannel({ channel: _, ...visit }: Interaction): Interaction {
   return visit;
@@ -79,7 +82,8 @@ function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[]
 // "autopilot" is Claude failing (the scene shows the siesta note).
 export type SceneStatus = Mode | "off";
 
-// One bubble: the author's display name and words; `toEstelita` (#514), only when true, has her react to it.
+// One bubble: the author's display name and words; `toEstelita` (#514), only when true and only on a bubble new in
+// that message, has her react to it.
 export type GreetingItem = { author: string; text: string; toEstelita?: true };
 
 export type SceneMessage =
@@ -352,7 +356,7 @@ export class RoundRunner extends EventEmitter {
   async #run(): Promise<RoundReport> {
     const now = this.#now();
     const policy = this.#policy();
-    const { base, accepted, requests } = this.#intake(now, policy);
+    const { base, accepted, requests, greeted } = this.#intake(now, policy);
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all; the scene keeps going on its own.
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
@@ -460,7 +464,10 @@ export class RoundRunner extends EventEmitter {
       this.track = { number: this.track.number + 1, title: decision.track_title };
       this.#deps.broadcast({ type: "track", ...this.track });
     }
+    // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
+    const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
+    onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
@@ -473,6 +480,7 @@ export class RoundRunner extends EventEmitter {
     return this.#report({
       ...base,
       ...spent,
+      ...(brainGreet.greetings.length && { greetings: [...base.greetings, ...brainGreet.greetings], greetingsShown: (base.greetingsShown ?? 0) + brainGreet.shown }),
       decision,
       decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: waits },
       ...(check.withheld && { withheld: check.withheld }),
@@ -523,7 +531,7 @@ export class RoundRunner extends EventEmitter {
       ...(allStruck.length && { struck: allStruck }),
       ...(overflow && { overflow }),
     };
-    return { base, accepted, requests };
+    return { base, accepted, requests, greeted: early.greeted };
   }
 
   // A vote: what the classifier reads as music, scene or visit, or an option's number in a closed vote.
@@ -625,7 +633,7 @@ export class RoundRunner extends EventEmitter {
     const now = this.#now();
     const policy = this.#policy();
     const intake = this.#intake(now, policy);
-    const { accepted, requests } = intake;
+    const { accepted, requests, greeted } = intake;
     const base = { kind: "pass" as const, ...intake.base };
     if (!accepted.length) return this.#report({ ...base, skipped: "no-requests" });
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
@@ -728,7 +736,10 @@ export class RoundRunner extends EventEmitter {
       decision.chat_reply = withOptions.length <= CHAT_REPLY_MAX ? withOptions : template.chat_reply;
     }
     this.#apply(decision);
+    // What the brain read as a greeting goes to the greetings queue (#514), and not a second time as its pick.
+    const brainGreet = this.#brainGreetings(items, accepted, brainResolved, policy, greeted);
     const onScreen = validateOnScreen(decision.on_screen, accepted, { kind: policy.onScreen.kind, dedication: policy.onScreen.dedications });
+    onScreen.kept = onScreen.kept.filter((k) => !brainGreet.greetings.some((g) => g.author === k.author && g.text === k.text));
     if (onScreen.kept.length) this.#showOnScreen(onScreen.kept);
     const planned = this.#visits.plan(requesters, tier, visits.kept);
     if (planned.length || this.#visits.refused) this.emit("visits", { queued: planned.length, dropped: this.#visits.refused, line: this.visits() });
@@ -741,6 +752,7 @@ export class RoundRunner extends EventEmitter {
     return this.#report({
       ...base,
       ...spent,
+      ...(brainGreet.greetings.length && { greetings: [...base.greetings, ...brainGreet.greetings], greetingsShown: (base.greetingsShown ?? 0) + brainGreet.shown }),
       decision,
       decided: { changes: outcome.changes, ties: outcome.ties, held: outcome.held, waited: Boolean(result) },
       ...(check.withheld && { withheld: check.withheld }),
@@ -874,12 +886,37 @@ export class RoundRunner extends EventEmitter {
     if ((await this.#deps.reply(text)) === true) this.#deps.broadcast({ type: "chat_replied" });
   }
 
+  // #514 C5: the messages the brain read as greetings (`greeting` in its answer) go to the greetings queue through
+  // the same checks as the code's (`#checkGreetings`, one per viewer a pass); they vote for nothing. Those it read
+  // as to Estelita are marked `toEstelita`.
+  #brainGreetings(items: (Request & { id: number })[], accepted: ChatMessage[], resolved: NonNullable<BrainAnswer["resolved"]>, policy: RoundPolicy, greeted: Set<string>): { greetings: ChatMessage[]; shown: number } {
+    const picked: ChatMessage[] = [];
+    const toHer = new Set<string>();
+    for (const r of resolved) {
+      const item = r.greeting && items.find((i) => i.id === r.id);
+      if (!item) continue;
+      for (const m of accepted.filter((m) => groupKey(m.text) === groupKey(item.text) && !picked.includes(m))) {
+        picked.push(m);
+        if (r.greeting === "estelita") toHer.add(bubbleKey(m));
+      }
+    }
+    if (!picked.length) return { greetings: [], shown: 0 };
+    const greet = this.#checkGreetings(picked, policy, greeted);
+    const shown = policy.onScreen.greetings ? greet.accepted.length : 0;
+    if (shown) this.#showOnScreen(greet.accepted, toHer);
+    return { greetings: greet.accepted, shown };
+  }
+
   // Greetings and the brain's picks share the scene's small on-screen queue.
-  #showOnScreen(items: { author: string; text: string }[]): void {
-    // A greeting to Estelita (#514) says so with a boolean computed in code; it carries no new text.
-    const shown = items.map((m) => ({ author: m.author, text: m.text, ...(greetsEstelita(m.text) && { toEstelita: true as const }) }));
-    this.#greetings = [...this.#greetings, ...shown].slice(-GREETINGS_KEPT);
-    this.#deps.broadcast({ type: "greetings", items: this.#greetings });
+  #showOnScreen(items: { author: string; text: string }[], toHer?: Set<string>): void {
+    // A greeting to Estelita (#514) says so with a boolean computed in code (or from the brain's `greeting`); it
+    // carries no new text.
+    const shown = items.map((m) => ({ author: m.author, text: m.text, ...((greetsEstelita(m.text) || toHer?.has(bubbleKey(m))) && { toEstelita: true as const }) }));
+    // Only the bubbles new in this message carry it, so the scene reacts once to each, a repeat of the same words
+    // later included; the list kept (and resent to a scene that reconnects) never does.
+    const listed = [...this.#greetings, ...shown].slice(-GREETINGS_KEPT);
+    this.#greetings = listed.map(({ author, text }) => ({ author, text }));
+    this.#deps.broadcast({ type: "greetings", items: listed });
   }
 
   // The decision's scene and music go on air (and a new track when the genre or the vibe changed).

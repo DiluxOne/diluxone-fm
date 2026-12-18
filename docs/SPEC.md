@@ -655,7 +655,7 @@ Scored per field (exact match, plus missing and extra intents), with the worst f
 
 ### 6.2a Brain output (`schema/brain.schema.json`)
 
-`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
+`resolved` (items by `id`, each with only the fields it asks for: `genre`, `vibe`, `bpm`, `waves`, `estelita`, `time_of_day`, a `visit` kind and its `name`, a `greeting` (`estelita` or `radio`) for a greeting the classifier missed, which goes to the greetings queue and votes for nothing (#514), and `uncovered` + `asked` for what we don't have), `chat_reply` (or null), `screen`, `track_title` (optional), `on_screen` (optional).
 
 ### 6.2 The round decision (`schema/round.schema.json`)
 

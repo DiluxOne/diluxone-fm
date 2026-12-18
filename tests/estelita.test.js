@@ -525,7 +525,7 @@ test("her bark asks for a yip at play, a soft take at night and a plain one othe
 
 test("a greeting to her from the chat: awake she wags and looks toward the bubbles, asleep nothing (#514 C4)", () => {
   const FM = load(["estelita.js"]);
-  const run = (state) => {
+  const run = (state, greet = true) => {
     const dog = FM.estelita.create({ random: seeded(11) });
     const env = { estelita: state, waves: 0.5, bpm: 84, light: 1, life: { interest: () => null } };
     let i = 0;
@@ -533,7 +533,7 @@ test("a greeting to her from the chat: awake she wags and looks toward the bubbl
     step(30 * 40); // settle into the state (asleep on the dune for "sleeping")
     assert.equal(typeof dog.greeted, "function", "greeted is exported");
     const before = { ...dog.sample(), asleep: dog.info().asleep };
-    dog.greeted();
+    if (greet) dog.greeted();
     const during = [];
     step(30 * 2, () => during.push({ ...dog.sample(), greeted: dog.info().greeted }));
     step(30 * 4);
@@ -545,8 +545,14 @@ test("a greeting to her from the chat: awake she wags and looks toward the bubbl
   assert.ok(awake.during.every((d) => d.greeted), "info says she is greeted while it lasts");
   const late = awake.during.at(-1);
   tailRaised(FM, late.tailNow, "greeted");
-  const corner = (d) => Math.abs(Math.atan2(Math.sin(d.head - CORNER(d)), Math.cos(d.head - CORNER(d))));
-  assert.ok(corner(late) < corner(awake.before) || corner(late) < 0.6, "her head turns toward the bottom right");
+  // The same moment ungreeted: her head stays where it was. Greeted, it turns (to the neck's limit, 1.2 rad) toward
+  // the bottom-right corner, at least 1 rad closer to it than without the greeting.
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const corner = (d) => Math.abs(wrap(d.head - CORNER(d)));
+  const control = run("watching_sea", false).during.at(-1);
+  assert.ok(corner(control) - corner(late) > 1, `her head turns toward the bottom right (${corner(late).toFixed(2)} vs ${corner(control).toFixed(2)} ungreeted)`);
+  const turn = wrap(late.head - late.heading);
+  assert.ok(Math.abs(turn) > 1 && Math.sign(turn) === Math.sign(wrap(CORNER(late) - late.heading)), `she turns her head to the corner's side (${turn.toFixed(2)})`);
   assert.equal(awake.after.greeted, false, "the reaction is short");
 
   const asleep = run("sleeping");

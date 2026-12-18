@@ -17,7 +17,6 @@
     waves: 0.5,
     bpm: 84,
     connected: false,
-    greeted: [], // the greetings list last shown (greetKey), so only a new greeting to Estelita has her react
     mode: "normal",
     autopilotEnabled: true,
     lastAutopilot: "",
@@ -96,9 +95,6 @@
 
   // Development only (the controller's hello says so): what the scene is doing right now, read-only, for the E2E
   // contract suite and anyone poking at the dev center. Production never defines it.
-  function greetKey(g) {
-    return `${g.author}\n${g.text}`;
-  }
   function debugState() {
     const e = estelita.info();
     return {
@@ -240,10 +236,8 @@
       mirror({ round: String(m.round) });
     } else if (m.type === "greetings") {
       overlay.greetings(m.items);
-      // A new greeting to Estelita (#514) has her react; the controller sends the whole recent list each time.
-      const before = new Set(state.greeted);
-      if (m.items.some((g) => g.toEstelita && !before.has(greetKey(g)))) estelita.greeted();
-      state.greeted = m.items.map(greetKey);
+      // A greeting to Estelita (#514) has her react: the controller marks only the bubbles new in this message.
+      if (m.items.some((g) => g.toEstelita)) estelita.greeted();
     } else if (m.type === "track") {
       setTrack(m.number, m.title);
     } else if (m.type === "library_track") {

@@ -389,6 +389,10 @@ function findArtist(words: string[], raw: string, genre?: string): ArtistHit | n
       const shouted = whole === e.words.join(" ") && !COMMON.has(whole) && (/!/.test(raw) || /\p{Lu}{3}/u.test(raw));
       const triggered = TRIGGER.test(before) || /\b(porfa|please|pls|plis)\b/i.test(raw) || Boolean(genre) || shouted;
       if (e.trigger && !triggered) continue;
+      // "mandale un beso a la perra" sends someone a kiss, not the song "Un beso": a short title sent "a"/"para"
+      // someone after "mandale" is a message to them (#514).
+      const after = words[i + e.words.length];
+      if (e.song && e.words.length <= 2 && /\b(mandale|mandales|manda|mandenle)$/.test(before) && after && /^(a|al|para|pa|pra|to)$/.test(after)) continue;
       // "is this live?" is not "Is This Love": a title with a typo needs a trigger, or to be the whole message
       // with the typo in a long word ("Rayadno el sol").
       if (e.song && score < 0.9 && !triggered && (shortTypo || whole !== words.slice(i, i + e.words.length).join(" "))) continue;
