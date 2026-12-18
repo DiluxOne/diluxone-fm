@@ -20,7 +20,7 @@ import { loadEnvLocal } from "./env-local.ts";
 import { sceneEnv } from "./scene-env.ts";
 import { MUSIC_RANGES, musicFromSettings, rebaseMusic, validateMusicSettings, type MusicSettings } from "./music-settings.ts";
 import { requireMode } from "./mode.ts";
-import { dataDir as dataFolder } from "./paths.ts";
+import { startDataDir } from "./data-dir.ts";
 import { SettingsStore } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { useSecurityLog } from "./store/events.ts";
@@ -47,7 +47,13 @@ const scenePort = Number(env.FM_SCENE_PORT || 8180);
 const wsPort = Number(env.FM_WS_PORT || 8181);
 const simPort = Number(env.FM_SIM_PORT || 8182);
 // Development keeps its own settings and stats, apart from the production-like ones in data/.
-const dataDir = dataFolder(env, path.join(ROOT, "data", "dev"));
+// Checked before anything opens it (#504), as production does.
+const data = startDataDir(env, path.join(ROOT, "data", "dev"));
+if (data.line) {
+  console.log(data.line);
+  process.exit(1);
+}
+const dataDir = data.dir;
 // The pass interval in development (minutes), unless settings.json already has one.
 const passMinutes = Number(env.FM_PASS_MINUTES || 1);
 

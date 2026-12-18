@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SimulatedChat } from "../controller/chat.ts";
@@ -119,6 +119,7 @@ test("npm run dev without the site's URL and token: no feed, nothing pushed, it 
   await new Promise<void>((resolve) => site.listen(sitePort, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => site.close(() => resolve())));
   const { FM_SITE_INGEST_URL: _u, FM_PUBLIC_FEED_TOKEN: _t, FM_MODE: _m, ...base } = process.env;
+  mkdirSync(path.join(dir, "data")); // an FM_DATA_DIR that is named is never created, only checked (#504)
   const sim = spawn(process.execPath, [path.join(ROOT, "controller/simulate.ts")], {
     env: { ...base, FM_DATA_DIR: path.join(dir, "data"), FM_SCENE_PORT: String(scenePort), FM_WS_PORT: String(wsPort), FM_SIM_PORT: String(simPort) },
     stdio: ["ignore", "pipe", "pipe"],

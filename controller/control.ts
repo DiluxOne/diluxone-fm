@@ -17,7 +17,8 @@ import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
-import { dataDir as dataFolder, restartFiles, streamRestarter } from "./paths.ts";
+import { restartFiles, streamRestarter } from "./paths.ts";
+import { startDataDir } from "./data-dir.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
@@ -68,7 +69,14 @@ const scenePort = Number(env.FM_SCENE_PORT || 8080);
 const wsPort = Number(env.FM_WS_PORT || 8081);
 const controlPort = Number(env.FM_CONTROL_PORT || 8083);
 // The data volume (controller/paths.ts): FM_DATA_DIR on the VM, and the scene runs as its own service (FM_SPAWN_SCENE=0).
-const dataDir = dataFolder(env, path.join(ROOT, "data"));
+// It is checked before anything opens it (#504): a folder that is missing, read-only or where SQLite cannot lock stops
+// the start with its reason.
+const data = startDataDir(env, path.join(ROOT, "data"));
+if (data.line) {
+  console.log(data.line);
+  process.exit(1);
+}
+const dataDir = data.dir;
 
 const scene =
   env.FM_SPAWN_SCENE === "0"

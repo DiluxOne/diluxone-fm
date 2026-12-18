@@ -52,7 +52,10 @@ test("runDir follows FM_RUN_DIR, /run/diluxone by default", () => {
 });
 
 test("every entry point joins its persistent files from dataDir", () => {
-  for (const f of ["controller/control.ts", "controller/simulate.ts", "controller/bench.ts", "controller/eval-understanding.ts"]) {
+  for (const f of ["controller/data-dir.ts", "controller/bench.ts", "controller/eval-understanding.ts"]) {
     assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /import \{[^}]*\bdataDir\b[^}]*\} from "\.\/paths\.ts"/, `${f} resolves its data folder through paths.ts`);
+  }
+  for (const f of ["controller/control.ts", "controller/simulate.ts"]) {
+    assert.match(fs.readFileSync(path.join(ROOT, f), "utf8"), /startDataDir\(env, /, `${f} resolves and checks its data folder`);
   }
 });
