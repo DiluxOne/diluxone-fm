@@ -371,6 +371,7 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 @media (max-width: 900px) {
   .split { grid-template-columns: minmax(0, 1fr); gap: var(--s4); }
   .gutter { display: none; }
+  .gutter-hint { display: none; } /* no divider, no hint to drag it (#531) */
 }
 
 /* The scene at 16:9 and the read-only chat. */

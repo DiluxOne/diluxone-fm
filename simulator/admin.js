@@ -225,13 +225,20 @@
 
   // ---- Monitor -------------------------------------------------------------------------------------------
   const seen = new Set();
+  // The badge says who wrote a bot line (#531): its text drops the radio's prefix, which the controller sends in the
+  // config (controller/chat.ts, the current one and the old one), never copied here.
+  function withoutBotPrefix(text) {
+    const prefixes = (app.state.config && app.state.config.botPrefixes) || [];
+    const prefix = prefixes.find((pre) => typeof pre === "string" && pre && text.startsWith(pre));
+    return prefix ? text.slice(prefix.length) : text;
+  }
   function chatLine(m) {
     const li = el("li", m.bot ? "bot" : "");
     const name = m.author; // `bot` comes from the radio's channel plus the prefix, never the name; the owner's own lines show as theirs
     const avatar = el("span", "avatar", name.replace("@", "").slice(0, 1).toUpperCase());
     avatar.style.background = m.bot ? "#2f8a7e" : ui.color(name);
     const line = el("span", "line");
-    line.append(el("span", "who-name", name), document.createTextNode(m.text));
+    line.append(el("span", "who-name", name), document.createTextNode(m.bot ? withoutBotPrefix(m.text) : m.text));
     li.append(avatar, line);
     return li;
   }

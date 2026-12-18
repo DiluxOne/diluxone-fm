@@ -15,7 +15,7 @@ import catalog from "../scene/catalog.js";
 import grouping from "../scene/group-log.js";
 import genres from "../scene/genres.js";
 import type { Controller } from "./controller.ts";
-import { type ChatMessage, hasBotPrefix } from "./chat.ts";
+import { BOT_PREFIX, type ChatMessage, hasBotPrefix, LEGACY_BOT_PREFIX } from "./chat.ts";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { COSTS_ROUTES, handleCosts, type EngineAccess } from "./costs-api.ts";
 import { ENGINE_DEFAULTS } from "./engine-settings.ts";
@@ -283,6 +283,8 @@ export function startControlServer(o: ControlServerOptions) {
           mode: o.mode,
           scenePort: o.scenePort,
           wsPort: o.wsPort,
+          // Monitor drops them from the bot's lines, whose badge already says who wrote them (#531).
+          botPrefixes: [BOT_PREFIX, LEGACY_BOT_PREFIX],
           ranges: { ...RANGES, bpm: [catalog.BPM_MIN, catalog.BPM_MAX] },
           catalog: {
             estelita: catalog.ESTELITA,

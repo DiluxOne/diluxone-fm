@@ -904,6 +904,23 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// #531 C4: the badge says who wrote a bot line, so its text drops the radio's prefix (the current one and the old
+// one, both from the config); a line that is not the bot's is shown untouched, prefix and all.
+test("#531 C4: Monitor drops the radio's prefix from the bot's lines only", async () => {
+  const prefixes = ["🤖 DiloFM (IA): ", "🤖 DiluxOne FM (IA): "];
+  const p = await open({ state: { config: { mode: "development", scenePort: 8081, wsPort: 8082, catalog, botPrefixes: prefixes } } });
+  await p.show("monitor");
+  const text = (li) => li.querySelector(".line").lastChild.textContent;
+  p.handlers.chat({ id: 1, author: "DiloFM (IA)", text: "🤖 DiloFM (IA): hola, chicos", bot: true });
+  p.handlers.chat({ id: 2, author: "Radio", text: "🤖 DiluxOne FM (IA): una vieja", bot: true });
+  p.handlers.chat({ id: 3, author: "@pepe", text: "🤖 DiloFM (IA): no soy la radio" });
+  p.handlers.chat({ id: 4, author: "DiloFM (IA)", text: "sin prefijo", bot: true });
+  const lines = [...p.$("monitor-chat").children];
+  assert.deepEqual(lines.map(text), ["hola, chicos", "una vieja", "🤖 DiloFM (IA): no soy la radio", "sin prefijo"]);
+  assert.deepEqual(lines.map((li) => li.classList.contains("bot")), [true, true, false, true]);
+  assert.equal(lines[0].querySelector(".who-name").textContent, "DiloFM (IA)", "the badge still names the bot");
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");

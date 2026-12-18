@@ -143,3 +143,34 @@ test("#531 C3: Inicio's cards link to their page and the chat card saves the sil
   await expect(page.locator('section.page[data-page="chat"]')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+// #531 C4: Monitor shows "Arrastrá la línea del medio" only while there is a divider to drag, and the radio's own
+// lines carry its badge without the prefix.
+test("#531 C4: Monitor hides the divider hint without a divider, and the bot's lines carry the badge without the prefix", async ({ page }) => {
+  test.setTimeout(90_000);
+  const errors = consoleErrors(page);
+  await page.setViewportSize({ width: 800, height: 900 });
+  const section = await open(page, "monitor");
+  const hint = section.locator(".gutter-hint");
+  await expect(section.locator("#monitor-split .gutter")).toBeHidden();
+  await expect(hint).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(section.locator("#monitor-split .gutter")).toBeVisible();
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText("Arrastrá la línea del medio para cambiar el tamaño.");
+
+  // A question always gets an answer: the radio's reply shows in Monitor's chat with the badge and no prefix.
+  await stack.chat([{ author: "@curiosa", text: "¿qué se puede pedir?" }]);
+  const report = await stack.round();
+  expect(report.decision?.chat_reply, "the pass replied").toBeTruthy();
+  const bot = section.locator("#monitor-chat li.bot").last();
+  await expect(bot).toBeVisible({ timeout: 15_000 });
+  await expect(bot.locator(".who-name")).toBeVisible();
+  const line = (await bot.locator(".line").textContent()) ?? "";
+  const name = (await bot.locator(".who-name").textContent()) ?? "";
+  const text = line.slice(name.length);
+  expect(text.length).toBeGreaterThan(0);
+  expect(text).not.toContain("🤖");
+  expect(text).not.toContain("(IA):");
+  expect(errors).toEqual([]);
+});
