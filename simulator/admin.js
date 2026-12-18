@@ -1,6 +1,7 @@
-// Administración: the pages production and development share (Inicio, Monitor, Claude, En pantalla, Moderación,
-// Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos, Configuración). It reads the live state from the app and the history
-// from FMAPI; nothing here emulates anything.
+// Administración: the pages production and development share, grouped by what an admin tunes (#526): Inicio,
+// Monitor, Al aire, Música (and Sala de escucha), Chat, Claude, the reports (Resumen, Costos, Registros, Seguridad,
+// Pedidos sin cubrir) and Datos y retención. It reads the live state from the app and the history from FMAPI;
+// nothing here emulates anything.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
@@ -127,14 +128,14 @@
       const c = s.usage && s.usage.composerToday;
       const tracks = (c && c.tracks) || 0;
       const detail = tracks ? `${usd(c.costUsd / tracks)} por tema en promedio · ${n(tracks)} ${tracks === 1 ? "tema compuesto" : "temas compuestos"} hoy.` : "— por tema: Claude no compuso temas hoy.";
-      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/claude"));
+      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/musica"));
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
     const db = s.storage;
-    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
+    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos"));
 
     box.replaceChildren(...cards);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
@@ -1192,10 +1193,8 @@
     return costCard("Costo por hora al aire", "—", note);
   }
   async function loadCosts(range) {
-    let month;
     try {
-      // The budgets are over the billable Claude cost of today and of this month, whatever range is on screen.
-      [costsData, month] = await Promise.all([api.costs(range || setupCosts.picker.get()), api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() })]);
+      costsData = await api.costs(range || setupCosts.picker.get());
     } catch (err) {
       $("costs-note").textContent = errorText(err);
       return;
@@ -1221,13 +1220,6 @@
       costCard("Mes hasta hoy", usd(c.month_to_date_usd, 2), `Proyección a fin de mes: ${usd(c.projected_month_usd, 2)}`),
       perHourCard(c, hours, total),
     );
-    const b = c.budgets || {};
-    const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
-    const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
-    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
-    if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
-    if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
-    $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
 
     const by = $("costs-group").value;
     const rows = groupCosts(c.days, by);
@@ -1248,6 +1240,23 @@
     );
     ui.table($("costs-table"), { caption: "Costos", columns: COST_COLUMNS, rows: [...rows].sort((a, b2) => (a.date < b2.date ? 1 : -1)), empty: "Sin datos en este período." });
   }
+  // Presupuesto, on the Claude page (#526): over the billable Claude cost of today and of this month.
+  async function loadBudgets() {
+    let month;
+    try {
+      month = await api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() });
+    } catch (err) {
+      $("costs-budgets").replaceChildren(el("p", "muted", errorText(err)));
+      return;
+    }
+    const b = month.budgets || {};
+    const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
+    const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
+    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
+    if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
+    $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
+  }
   function setupCosts() {
     setupCosts.picker = ui.rangePicker({ presets: $("costs-presets"), from: $("costs-from"), to: $("costs-to"), initial: "month", onChange: loadCosts });
     $("costs-group").addEventListener("change", () => loadCosts());
@@ -1256,7 +1265,7 @@
       const res = await api.setBudgets({ daily_usd: num("budget-daily"), monthly_usd: num("budget-monthly"), stop_brain_at_budget: $("budget-stop").checked });
       if (res.error) return;
       ui.toast("Presupuesto guardado");
-      loadCosts();
+      loadBudgets();
     });
     $("costs-csv").addEventListener("click", () => api.download(api.costsCsv(setupCosts.picker.get())));
   }
@@ -1392,10 +1401,11 @@
     monitor: renderMonitorInfo,
     claude: () => {
       renderUsageToday();
+      loadBudgets();
       loadAccount();
     },
-    mensajes: () => window.FMScreenMessages && window.FMScreenMessages.load(),
-    moderacion: loadStrikes,
+    "al-aire": () => window.FMScreenMessages && window.FMScreenMessages.load(),
+    chat: loadStrikes,
     pedidos: renderPedidos,
     escucha: () => window.FMListening && window.FMListening.load(1),
     seguridad: () => loadSecurity(securityPage),
@@ -1408,7 +1418,7 @@
         setupCosts.picker.init();
       }
     },
-    configuracion: () => {
+    datos: () => {
       renderConfig();
       loadReviews();
     },
@@ -1487,7 +1497,7 @@
     app.on("state", () => {
       renderAudioLoad();
       if (current === "inicio") renderHome();
-      if (current === "configuracion") renderConfig();
+      if (current === "datos") renderConfig();
     });
     app.on("block", () => {
       renderPace();

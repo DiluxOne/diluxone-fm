@@ -280,7 +280,7 @@ test("C6: Registros' Lo entendió mal saves a case from a recent round, listed i
   await expect(drawer).toContainText("Guardado para las pruebas.");
   await drawer.getByRole("button", { name: "Cerrar" }).click();
 
-  const config = await open(page, "configuracion");
+  const config = await open(page, "datos");
   const saved = config.locator("#review-table tbody tr", { hasText: "me encanta ver el mar desde acá" });
   await expect(saved).toContainText(/género: bossa/i);
   await expect(saved).toContainText("onda: tranqui");
