@@ -320,12 +320,14 @@ export function stampBlocked(settings: Settings, now: number): Settings {
   return out;
 }
 
-// The daily job: drops every author and channel blocked (or last renewed) more than BLOCK_DAYS ago. Pure.
+// The daily job: drops every author and channel blocked (or last renewed) more than moderation.blockDays ago (never
+// more than BLOCK_DAYS). Pure.
 export function expireBlocked(settings: Settings, now: number): Settings {
   const out = stampBlocked(settings, now);
   const m = out.moderation;
-  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= BLOCK_DAYS * DAY_MS);
-  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= BLOCK_DAYS * DAY_MS);
+  const days = Math.min(Number.isInteger(m.blockDays) && m.blockDays > 0 ? m.blockDays : BLOCK_DAYS, BLOCK_DAYS);
+  m.blockedAuthors = m.blockedAuthors.filter((name) => now - m.blockedSince[nameKey(name)] <= days * DAY_MS);
+  m.blockedChannels = m.blockedChannels.filter((id) => now - m.blockedChannelsSince[channelKey(id)] <= days * DAY_MS);
   return stampBlocked(out, now);
 }
 

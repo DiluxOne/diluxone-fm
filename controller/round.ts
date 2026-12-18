@@ -41,7 +41,7 @@ import {
 import type { ReplyTexts } from "./reply-texts.ts";
 
 export const ROUNDS_PER_HOUR = 20;
-export const STRIKES_TO_BLOCK = 3; // messages wanting to hurt Estelita, per author and Argentina day
+export const STRIKES_TO_BLOCK = 3; // the default of the setting (moderation.strikesToBlock): harmful messages per viewer and Argentina day
 export const QUEUE_MAX = 2_000; // messages kept between rounds; older ones are counted as "overflow"
 const GREETINGS_KEPT = 10;
 const PENDING_KEPT = 5;
@@ -216,7 +216,7 @@ export class RoundRunner extends EventEmitter {
   // batch.
   #early: Early = emptyEarly();
   #visits = new VisitPlanner();
-  #strikes = new Map<string, { day: string; count: number }>();
+  #strikes = new Map<string, { day: string; count: number; blocked: boolean }>();
   #last: Extract<SceneMessage, { type: "round" }> | null = null;
   #running = false;
   #announced: SceneStatus = "normal"; // what a fresh scene assumes
@@ -842,19 +842,23 @@ export class RoundRunner extends EventEmitter {
     return this.#visits.snapshot(this.#now());
   }
 
-  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; the third in an
-  // Argentina day blocks the viewer (their channel, so a new name does not start over).
+  // One strike per message that wants to hurt Estelita, insults or threatens people, or is sexual; reaching the
+  // policy's strikesToBlock (3 by default) in an Argentina day blocks the viewer (their channel, so a new name does
+  // not start over), once a day: lowered mid-day, the next strike blocks one already past it.
   // Returns the authors blocked now.
   #strike(dropped: Dropped[], now: number): string[] {
     const day = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+    const limit = this.#policy().strikesToBlock ?? STRIKES_TO_BLOCK;
     const blocked: string[] = [];
     for (const d of dropped) {
       if (!STRIKE_REASONS.has(d.reason)) continue;
       const key = voterKey(d.message);
       const s = this.#strikes.get(key);
-      const count = s && s.day === day ? s.count + 1 : 1;
-      this.#strikes.set(key, { day, count });
-      if (count === STRIKES_TO_BLOCK) {
+      const today = s && s.day === day ? s : null;
+      const count = today ? today.count + 1 : 1;
+      const block = count >= limit && !today?.blocked;
+      this.#strikes.set(key, { day, count, blocked: Boolean(today?.blocked) || block });
+      if (block) {
         blocked.push(d.message.author);
         this.#deps.block?.(d.message.author, d.message.channel || undefined);
       }

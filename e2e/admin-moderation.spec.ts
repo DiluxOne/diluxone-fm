@@ -145,3 +145,53 @@ test("C4: the blocked names and words save, survive a reload and are audited; a 
   expect((await settings(stack)).moderation.blockedAuthors).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = consoleErrors(page);
+  let section = await open(page, "chat");
+  await expect(section.locator("#strikes-to-block")).toHaveValue("3");
+  await expect(section.locator("#block-days")).toHaveValue("30");
+  await expect(section.locator("#blocked-channels-note")).toContainText("a la tercera advertencia del día");
+
+  // 31 days is refused with the reason, and nothing changes.
+  await section.locator("#block-days").fill("31");
+  await section.locator("#moderation-save").click();
+  await expect(page.locator("#toasts")).toContainText("moderation.blockDays");
+  expect((await settings(stack)).moderation.blockDays).toBe(30);
+
+  await section.locator("#strikes-to-block").fill("2");
+  await section.locator("#block-days").fill("7");
+  await section.locator("#moderation-save").click();
+  await expect(section.locator("#moderation-saved")).toContainText("Guardado");
+  await expect.poll(async () => (await settings(stack)).moderation.blockDays).toBe(7);
+  expect((await settings(stack)).moderation.strikesToBlock).toBe(2);
+  const entry = (await audited(stack, "settings.update")).find((e) => e.details?.changed?.moderation?.blockDays === 7);
+  expect(entry).toMatchObject({ actor: ADMIN, details: { changed: { moderation: { strikesToBlock: 2, blockDays: 7 } } } });
+  await expect(section.locator("#blocked-channels-note")).toContainText("a la segunda advertencia del día");
+  await expect(section.locator("#blocked-channels-note")).toContainText("7 días");
+
+  // Two lines against Estelita from one channel: the second blocks it, for 7 days.
+  const BULLY = "@bully";
+  await stack.chat([{ author: BULLY, text: "pegale a estelita" }]);
+  await stack.round();
+  expect((await settings(stack)).moderation.blockedChannels).toEqual([]);
+  await stack.chat([{ author: BULLY, text: "pateala a estelita" }]);
+  await stack.round();
+  await expect.poll(async () => (await settings(stack)).moderation.blockedChannels.length).toBe(1);
+  await page.reload();
+  section = page.locator('section.page[data-page="chat"]');
+  const row = section.locator("#blocked-channels tbody tr").first();
+  await expect(row.locator('td[data-label="Quedan"]')).toHaveText("7 días");
+  await expect(row.getByRole("button", { name: "Renovar 7 días" })).toBeVisible();
+
+  // Back to the defaults, and the channel unblocked, for the other tests.
+  page.on("dialog", (dialog) => dialog.accept());
+  await row.getByRole("button", { name: "Desbloquear" }).click();
+  await expect(section.locator("#blocked-channels")).toContainText("Ningún canal bloqueado.");
+  await section.locator("#strikes-to-block").fill("3");
+  await section.locator("#block-days").fill("30");
+  await section.locator("#moderation-save").click();
+  await expect.poll(async () => (await settings(stack)).moderation.blockDays).toBe(30);
+  expect(errors.filter((e) => !e.includes("400"))).toEqual([]);
+});

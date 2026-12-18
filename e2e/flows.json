@@ -106,6 +106,9 @@
     "control:author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:block-days": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
+    ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
@@ -353,7 +356,8 @@
       "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
     "control:moderation-save": [
-      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen",
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
@@ -553,6 +557,9 @@
     ],
     "control:stats-to": [
       "C6: Resumen filters by date and exports the filtered days as CSV"
+    ],
+    "control:strikes-to-block": [
+      "C3: with 2 strikes and 7 days set in Moderación, a channel's second strike of the day blocks it for 7 days"
     ],
     "control:temperature": [
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"

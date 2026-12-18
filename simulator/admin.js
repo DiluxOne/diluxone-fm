@@ -400,6 +400,7 @@
     for (const box of document.querySelectorAll("[data-screen]")) box.checked = s.onScreen[box.dataset.screen];
     if (first || document.activeElement !== $("blocked-authors")) $("blocked-authors").value = s.moderation.blockedAuthors.join("\n");
     if (first || document.activeElement !== $("blocked-words")) $("blocked-words").value = s.moderation.blockedWords.join("\n");
+    renderBlockRules(s.moderation, first);
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
@@ -471,11 +472,23 @@
     for (const [id, key] of REPERTOIRE_FIELDS) $(id).value = String(rep[key]);
     showRepertoireShare();
   }
-  // Each block lasts 30 days (handles are kept 30 days at most): the days left, and a renewal the admin confirms.
+  // Each block lasts moderation.blockDays (#528; 30 at most, as handles are kept 30 days at most): the days left, and a
+  // renewal the admin confirms. A block happens on its own at moderation.strikesToBlock strikes in a day.
   const BLOCK_DAYS = 30;
+  const blockDays = () => app.state.settings?.moderation?.blockDays ?? BLOCK_DAYS;
+  const strikesToBlock = () => app.state.settings?.moderation?.strikesToBlock ?? 3;
+  const ORDINALS = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava", "novena", "décima"];
+  const atStrike = () => (strikesToBlock() === 1 ? "a la primera advertencia del día" : `a la ${ORDINALS[strikesToBlock() - 1] ?? `${strikesToBlock()}ª`} advertencia del día`);
   const channelNames = new Map(); // channel id → the handle seen with it (in memory only, for the blocked channels table)
-  const daysLeft = (at) => Math.max(0, Math.ceil(BLOCK_DAYS - (Date.now() - (at ?? Date.now())) / 86_400_000));
+  const daysLeft = (at) => Math.max(0, Math.ceil(blockDays() - (Date.now() - (at ?? Date.now())) / 86_400_000));
   const daysText = (d) => `${n(d)} ${d === 1 ? "día" : "días"}`;
+  const renewLabel = () => `Renovar ${daysText(blockDays())}`;
+  function renderBlockRules(m, first) {
+    if (first || document.activeElement !== $("strikes-to-block")) $("strikes-to-block").value = String(m.strikesToBlock ?? 3);
+    if (first || document.activeElement !== $("block-days")) $("block-days").value = String(m.blockDays ?? BLOCK_DAYS);
+    $("blocked-authors-note").textContent = `Cada bloqueo dura ${daysText(blockDays())} y después se borra solo, salvo que lo renueves.`;
+    $("blocked-channels-note").textContent = `Un canal bloqueado sigue afuera aunque cambie de nombre. Se bloquea solo ${atStrike()}, o desde la tabla de advertencias. También dura ${daysText(blockDays())}.`;
+  }
   const tableButton = (label, onClick, cls = "btn") => {
     const b = el("button", cls, label);
     b.type = "button";
@@ -490,7 +503,7 @@
       columns: [
         { label: "Usuario", value: (name) => name, nowrap: true },
         { label: "Quedan", value: (name) => daysText(left(name)), num: true, nowrap: true },
-        { label: "", value: (name) => tableButton("Renovar 30 días", () => renewBlock(name)) },
+        { label: "", value: (name) => tableButton(renewLabel(), () => renewBlock(name)) },
       ],
       rows: m.blockedAuthors,
       empty: "Nadie bloqueado.",
@@ -505,7 +518,7 @@
         { label: "Quedan", value: (id) => daysText(daysLeft(channelSince[id])), num: true, nowrap: true },
         { label: "", value: (id) => {
           const actions = el("span");
-          actions.append(tableButton("Renovar 30 días", () => renewChannel(id)), tableButton("Desbloquear", () => unblockChannel(id), "btn ghost"));
+          actions.append(tableButton(renewLabel(), () => renewChannel(id)), tableButton("Desbloquear", () => unblockChannel(id), "btn ghost"));
           return actions;
         } },
       ],
@@ -515,12 +528,12 @@
   }
   const channelName = (id) => channelNames.get(id) || "este canal";
   async function renewBlock(name) {
-    if (!window.confirm(`¿Bloquear a ${name} 30 días más, desde hoy?`)) return;
+    if (!window.confirm(`¿Bloquear a ${name} ${daysText(blockDays())} más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedSince: { [name.toLowerCase()]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
   }
   async function renewChannel(id) {
-    if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} 30 días más, desde hoy?`)) return;
+    if (!window.confirm(`¿Bloquear el canal de ${channelName(id)} ${daysText(blockDays())} más, desde hoy?`)) return;
     const res = await api.settings({ moderation: { blockedChannelsSince: { [id]: Date.now() } } });
     if (res && res.settings) ui.toast("Bloqueo renovado");
   }
@@ -531,7 +544,7 @@
     if (res && res.settings) ui.toast("Canal desbloqueado");
   }
   async function blockChannel(id, actor) {
-    if (!window.confirm(`¿Bloquear el canal de ${actor} 30 días? Sigue bloqueado aunque cambie de nombre.`)) return;
+    if (!window.confirm(`¿Bloquear el canal de ${actor} ${daysText(blockDays())}? Sigue bloqueado aunque cambie de nombre.`)) return;
     const list = app.state.settings.moderation.blockedChannels || [];
     if (list.includes(id)) return;
     const res = await api.settings({ moderation: { blockedChannels: [...list, id] } });
@@ -715,7 +728,8 @@
     }
     const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
     $("moderation-save").addEventListener("click", async () => {
-      const res = await api.settings({ moderation: { blockedAuthors: lines("blocked-authors"), blockedWords: lines("blocked-words") } });
+      const rules = { strikesToBlock: Number($("strikes-to-block").value), blockDays: Number($("block-days").value) };
+      const res = await api.settings({ moderation: { blockedAuthors: lines("blocked-authors"), blockedWords: lines("blocked-words"), ...rules } });
       if (res && res.settings) {
         $("moderation-saved").textContent = `Guardado a las ${ui.clockTime(Date.now())}.`;
         ui.toast("Moderación guardada");
@@ -734,8 +748,8 @@
       box.replaceChildren(el("p", "muted", errorText(err)));
       return;
     }
-    // The handles the blocked channels were seen with in the last 30 days (newest first: the latest name wins).
-    const seen = await api.security({ from: ui.addDays(t, -(BLOCK_DAYS - 1)), to: t, type: `${STRIKES},blocked_author`, pageSize: 500 }).catch(() => null);
+    // The handles the blocked channels were seen with while a block lasts (newest first: the latest name wins).
+    const seen = await api.security({ from: ui.addDays(t, -(blockDays() - 1)), to: t, type: `${STRIKES},blocked_author`, pageSize: 500 }).catch(() => null);
     for (const e of [...(seen?.items || []), ...data.items].reverse()) if (e.channel && e.actor) channelNames.set(e.channel, e.actor);
     const by = new Map();
     for (const e of data.items) {
@@ -749,7 +763,7 @@
       by.set(key, row);
     }
     const blockedChannels = new Set(app.state.settings.moderation.blockedChannels || []);
-    const intro = el("p", "muted", "Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. A la tercera en el día, el canal del autor queda bloqueado solo, aunque cambie de nombre.");
+    const intro = el("p", "muted", `Hoy: cada mensaje contra Estelita, con insultos o amenazas, o sexual, es una advertencia. ${atStrike().replace(/^a/, "A").replace(" advertencia del día", " en el día")}, el canal del autor queda bloqueado solo, aunque cambie de nombre.`);
     const holder = el("div");
     ui.table(holder, {
       caption: "Advertencias de hoy",

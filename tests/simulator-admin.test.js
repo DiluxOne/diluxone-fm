@@ -14,7 +14,7 @@ const settings = () => ({
   rounds: { repliesPerDay: 5 },
   blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 },
   onScreen: { dedications: true, greetings: false, kind: true },
-  moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"] },
+  moderation: { blockedAuthors: ["ana"], blockedWords: ["feo"], strikesToBlock: 3, blockDays: 30 },
   retention: { roundsDays: 30, securityDays: 30, auditDays: 90 },
   review: { enabled: true, days: 7 },
   screenMessages: { items: [] },
@@ -200,9 +200,11 @@ test("En pantalla and Moderación save what was toggled and typed", async () => 
   assert.match(p.text("screen-saved"), /Guardado a las/);
   p.$("blocked-authors").value = " ana \n\n bob ";
   p.$("blocked-words").value = "feo\nmalo";
+  p.$("strikes-to-block").value = "2";
+  p.$("block-days").value = "7";
   p.click(p.$("moderation-save"));
   await settle();
-  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["ana", "bob"], blockedWords: ["feo", "malo"] } });
+  assert.deepEqual(lastBody(p, "/api/settings"), { moderation: { blockedAuthors: ["ana", "bob"], blockedWords: ["feo", "malo"], strikesToBlock: 2, blockDays: 7 } });
   assert.match(p.$("toasts").textContent, /Moderación guardada/);
 });
 
