@@ -522,3 +522,41 @@ test("her bark asks for a yip at play, a soft take at night and a plain one othe
   assert.deepEqual([...moods("watching_sea", "night")], ["night"]);
   assert.deepEqual([...moods("watching_sea", "day")], [undefined]);
 });
+
+test("a greeting to her from the chat: awake she wags and looks toward the bubbles, asleep nothing (#514 C4)", () => {
+  const FM = load(["estelita.js"]);
+  const run = (state) => {
+    const dog = FM.estelita.create({ random: seeded(11) });
+    const env = { estelita: state, waves: 0.5, bpm: 84, light: 1, life: { interest: () => null } };
+    let i = 0;
+    const step = (n, each) => { for (const end = i + n; i < end; i++) { dog.update(1 / 30, i * FRAME, env); if (each) each(); } };
+    step(30 * 40); // settle into the state (asleep on the dune for "sleeping")
+    assert.equal(typeof dog.greeted, "function", "greeted is exported");
+    const before = { ...dog.sample(), asleep: dog.info().asleep };
+    dog.greeted();
+    const during = [];
+    step(30 * 2, () => during.push({ ...dog.sample(), greeted: dog.info().greeted }));
+    step(30 * 4);
+    return { before, during, after: dog.info() };
+  };
+
+  const awake = run("watching_sea");
+  assert.equal(awake.before.asleep, false);
+  assert.ok(awake.during.every((d) => d.greeted), "info says she is greeted while it lasts");
+  const late = awake.during.at(-1);
+  tailRaised(FM, late.tailNow, "greeted");
+  const corner = (d) => Math.abs(Math.atan2(Math.sin(d.head - CORNER(d)), Math.cos(d.head - CORNER(d))));
+  assert.ok(corner(late) < corner(awake.before) || corner(late) < 0.6, "her head turns toward the bottom right");
+  assert.equal(awake.after.greeted, false, "the reaction is short");
+
+  const asleep = run("sleeping");
+  assert.equal(asleep.before.asleep, true);
+  assert.ok(asleep.during.every((d) => !d.greeted), "asleep, a greeting does nothing");
+  assert.equal(asleep.after.asleep, true, "a greeting never wakes her");
+  assert.ok(asleep.during.at(-1).tailNow.hz < 3, "asleep, no wagging");
+});
+
+// The heading from her toward the frame's bottom-right corner, where the bubbles show (pixels to rig angle).
+function CORNER(d) {
+  return Math.atan2((720 - d.y) / 0.32, 1280 - d.x);
+}

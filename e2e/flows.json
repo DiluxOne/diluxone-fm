@@ -606,7 +606,9 @@
       "YouTube quota exhausted: the control center says so and the radio keeps playing"
     ],
     "overlay:#greetings": [
-      "greetings and the on-screen categories follow the control center"
+      "greetings and the on-screen categories follow the control center",
+      "a greeting to Estelita through the fake YouTube shows as a bubble at the bottom right (#514 C4)",
+      "a greeting to Estelita has her react in the scene: FM.debug reports it while she is awake (#514 C4)"
     ],
     "overlay:#live": [
       "the overlay's text meets the size floors at 1280×720 (C1)",
