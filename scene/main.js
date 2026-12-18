@@ -543,7 +543,8 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states, times, the late-note count and the beach watchdog's count and resets (kind and band). `playing`: the meter alone, above
+  // levels, states, times, the late-note count, the beach watchdog's count and resets (kind and band), and the music that
+  // plays by its catalog values (genre, style, vibe, bpm; #461). `playing`: the meter alone, above
   // silence. The fade-in hold is only for the page's own watchdog: every rescue re-arms it, so reporting it would
   // hide a ladder that keeps failing from the controller.
   // The style that plays (#461): the one asked for, else the genre's first; none for a genre without styles.
