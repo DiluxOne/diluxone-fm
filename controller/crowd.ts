@@ -13,6 +13,12 @@ type Message = { author: string; text: string };
 // slow response cannot put back an older count.
 export type CrowdStats = { running: boolean; sent: number; authors: number; perMinute: number; startedAt: number | null; config: unknown; seq: number };
 
+// Whether the dev server's once-a-second push sends these stats (#543): every second while a run goes on, and once
+// for any change since the last push, so a batch that starts and ends between two pushes still sends its final count.
+export function crowdPushDue(stats: CrowdStats, lastPushedSeq: number | null): boolean {
+  return stats.running || stats.seq !== lastPushedSeq;
+}
+
 export class CrowdEmulator {
   #post: Post;
   #now: () => number;
