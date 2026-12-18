@@ -501,7 +501,8 @@ export class RoundRunner extends EventEmitter {
     // One that also asks for something ("saludos desde Córdoba! pongan cumbia") is a request too.
     const greeting = batch.filter((m) => isGreeting(m.text));
     const greet = this.#checkGreetings(greeting, policy, this.#early.greeted);
-    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels);
+    // One vote per viewer: only a second vote is a repeat; their other messages are kept and handled by their kind.
+    const requests = filterMessages(batch.filter((m) => !greeting.includes(m) || asksSomething(m.text)), blocked, policy.blockedWords, channels, (t) => this.#isVote(t));
     const accepted = requests.accepted;
     // A greeting that also asks and was a repeat on screen still counts as a request: it is not a drop.
     const asked = new Set(accepted.map(voterKey));
@@ -523,6 +524,11 @@ export class RoundRunner extends EventEmitter {
       ...(overflow && { overflow }),
     };
     return { base, accepted, requests };
+  }
+
+  // A vote: what the classifier reads as music, scene or visit, or an option's number in a closed vote.
+  #isVote(text: string): boolean {
+    return asksSomething(text) || Boolean(this.#options && optionNumber(text));
   }
 
   // The greetings' checks: the filter, then on screen the screen line's (one with a link, an artist or a promotion

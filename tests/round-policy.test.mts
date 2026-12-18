@@ -286,3 +286,21 @@ test("a viewer who votes and then greets Estelita in one pass: one vote, the gre
   const items = sent.filter((m) => m.type === "greetings").at(-1).items;
   assert.deepEqual(items, [{ author: "Dilo", text: "y un saludo a estelita que esta lloviendo", toEstelita: true }]);
 });
+
+test("one vote per viewer a pass: a second vote is a repeat, up to 3 other messages are kept (#514 C3)", async () => {
+  const { runner } = setup();
+  const said = (text: string) => runner.receive({ ...msg("Ana", text), channel: "UCana" });
+  said("quiero pop");
+  said("quiero rock");
+  const chatter = ["que linda la playa", "estelita sos hermosa", "feliz cumple ma", "me encanta esta radio"];
+  for (const t of chatter) said(t);
+  const report = await runner.runPass();
+  const votes = Object.values(runner.tally.counts("music")).flat().reduce((n, c) => n + c!.votes, 0);
+  assert.equal(votes, 1);
+  assert.deepEqual(report.accepted.map((m) => m.text), ["quiero pop", ...chatter.slice(0, 3)]);
+  assert.deepEqual(report.dropped.map((d) => [d.message.text, d.reason]), [["quiero rock", "repeat"], [chatter[3], "repeat"]]);
+  // Two viewers' message to the brain counts people, not messages.
+  const { summarize } = await import("../controller/audience.ts");
+  const ana = { ...msg("Ana", "que linda la playa"), channel: "UCana" };
+  assert.deepEqual(summarize([ana, { ...ana, id: "x" }]).messages.map((m) => m.authors), [1]);
+});

@@ -216,15 +216,21 @@ function wordPattern(words: readonly string[]): RegExp | null {
   return clean.length ? new RegExp(`(^|[^\\p{L}\\p{N}])(${clean.join("|")})(?=$|[^\\p{L}\\p{N}])`, "u") : null;
 }
 
+// How many messages that are not a vote one viewer keeps a pass (#514): a greeting, a question and a kind word next
+// to the vote, while one viewer's chatter never fills the brain's input.
+export const NON_VOTES_PER_VIEWER = 3;
+
 export function filterMessages(
   messages: ChatMessage[],
   blocked: ReadonlySet<string> = new Set(),
   blockedWords: readonly string[] = [],
   blockedChannels: ReadonlySet<string> = new Set(),
+  isVote: (text: string) => boolean = () => true,
 ): { accepted: ChatMessage[]; dropped: Dropped[] } {
   const accepted: ChatMessage[] = [];
   const dropped: Dropped[] = [];
   const voted = new Set<string>();
+  const others = new Map<string, number>();
   const blockedLower = new Set([...blocked].map((a) => a.toLowerCase()));
   const words = wordPattern(blockedWords);
 
@@ -235,13 +241,23 @@ export function filterMessages(
       dropped.push({ message, reason });
       continue;
     }
-    // One vote per viewer (channel) per round: the first valid message counts, whatever name it carries.
+    // One vote per viewer (channel) per round: the first valid vote counts, whatever name it carries. A viewer's
+    // other messages (a greeting, a question, a kind word) are kept, NON_VOTES_PER_VIEWER at most (#514).
     const voter = voterKey(message);
-    if (voted.has(voter)) {
-      dropped.push({ message, reason: "repeat" });
-      continue;
+    if (isVote(text)) {
+      if (voted.has(voter)) {
+        dropped.push({ message, reason: "repeat" });
+        continue;
+      }
+      voted.add(voter);
+    } else {
+      const kept = others.get(voter) ?? 0;
+      if (kept >= NON_VOTES_PER_VIEWER) {
+        dropped.push({ message, reason: "repeat" });
+        continue;
+      }
+      others.set(voter, kept + 1);
     }
-    voted.add(voter);
     accepted.push({ ...message, text });
   }
   return { accepted, dropped };
