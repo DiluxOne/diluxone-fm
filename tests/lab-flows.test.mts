@@ -137,3 +137,7 @@ test("C4: the audience controls and the spam wave map to a C4 title in e2e/lab-a
 test("C5: the language sliders map to a C5 title in e2e/lab-audience.spec.ts", () => {
   assert.deepEqual(problemsFor(5), []);
 });
+
+test("C6: the visit kinds and the visitor's name map to a C6 title in e2e/lab-estelita.spec.ts", () => {
+  assert.deepEqual(problemsFor(6), []);
+});

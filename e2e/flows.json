@@ -230,7 +230,8 @@
     "control:ui.js:action:button": [
       "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
-      "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s"
+      "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s",
+      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:ui.js:rangePicker:button": [
       "C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name"
@@ -246,6 +247,9 @@
       "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
       "C4: a flood counts one vote per viewer, and a tie counts half and half",
       "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:visit-name": [
+      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"

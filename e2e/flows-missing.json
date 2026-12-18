@@ -108,7 +108,6 @@
     "control:ui.js:drawer:\"Cerrar\"",
     "control:ui.js:table:\"Anterior\"",
     "control:ui.js:toast:button",
-    "control:visit-name",
     "control:window-add",
     "overlay:#overlay",
     "overlay:canvas:estelita.js:drawSnore"

@@ -185,3 +185,35 @@ test("C2: each state chip pins her at once with its held mark; A mano holds her 
   await expect(page.locator("#lab-badges")).toContainText("Estelita: automático");
   await expect(stage(page)).toHaveAttribute("data-estelita", "chasing_foam", { timeout: 5_000 });
 });
+
+test("C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn", async () => {
+  test.setTimeout(180_000); // a visit holds the beach 30 s before the next one walks in
+  await openTool(page, "Estelita y visitas");
+  await stack.post("/api/reset");
+  await expect(stage(page)).toHaveAttribute("data-visit", "");
+  const line = page.locator("[data-visit-line]");
+  const visit = async (name: string, label: string) => {
+    await page.locator("#visit-name").fill(name);
+    // By position: while busy its label reads "En la fila…".
+    const button = page.locator("#visit-kinds button").nth(VISITS.findIndex(([, l]) => l === label));
+    await expect(button.locator("b")).toHaveText(label);
+    await button.click();
+    await expect(button).toHaveClass(/busy/);
+  };
+  await visit("Ana", "Saludar");
+  await visit("Beto", "Darle un premio");
+  await visit("Caro", "Acariciar");
+  // The first walks in at once; the line shows who waits, in order.
+  await expect(stage(page)).toHaveAttribute("data-visit", "greet:Ana", { timeout: 5_000 });
+  await expect(line).toContainText("Ahora en la playa: Ana saluda");
+  await expect(line).toContainText("Esperando: 1. Beto (darle un premio) · 2. Caro (acariciar)");
+  expect((await stack.hello()).visits.waiting.map((v: any) => v.name)).toEqual(["Beto", "Caro"]);
+  // Then the second, while the third still waits; then the third.
+  await expect(stage(page)).toHaveAttribute("data-visit", "treat:Beto", { timeout: 45_000 });
+  await expect(line).toContainText("Ahora en la playa: Beto le da un premio");
+  await expect(line).toContainText("Esperando: 1. Caro (acariciar)");
+  await expectActivity(page, /Beto entra a la playa para darle un premio/);
+  await expect(stage(page)).toHaveAttribute("data-visit", "pet:Caro", { timeout: 45_000 });
+  await expect(line).toContainText("Ahora en la playa: Caro la acaricia");
+  await expect(line).toContainText("Esperando: nadie");
+});
