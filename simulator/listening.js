@@ -398,9 +398,44 @@
     }
     const facts = [t.id, minutesText(t.durationSeconds), t.bpm ? `${t.bpm} bpm` : null, t.key].filter(Boolean).join(" · ");
     const head = el("div", "library-track-head");
-    head.append(pick, el("strong", "", t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
-    item.append(head, el("span", "muted", facts), play, approve, discard, back, group);
+    // On air it reads "<template> · <name>" (#501); a track with no name yet reads as its template.
+    head.append(pick, el("strong", "", t.name ? `${t.title} · ${t.name}` : t.title), el("span", `badge status-${t.status}`, statusLabel[t.status]));
+    item.append(head, el("span", "muted", facts), play, approve, discard, back, group, nameForm(t));
     return item;
+  }
+
+  // The track's own name (#501): an edit field and Guardar; the server's reason shows on the row, nothing changes.
+  function nameForm(t) {
+    const form = el("form", "library-name");
+    form.dataset.libraryName = t.id;
+    const field = el("input");
+    field.type = "text";
+    field.maxLength = 40;
+    field.value = t.name || "";
+    field.placeholder = "Sin nombre";
+    field.setAttribute("aria-label", `Nombre de ${t.id}`);
+    field.dataset.libraryNameField = t.id;
+    const save = ui.button("Guardar nombre", null, { className: "btn sm" });
+    save.type = "submit";
+    save.dataset.libraryNameSave = t.id;
+    const error = el("span", "library-name-error");
+    error.setAttribute("role", "alert");
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      error.textContent = "";
+      save.disabled = true;
+      const r = await api.renameLibrary(t.id, field.value);
+      save.disabled = false;
+      if (r.error) {
+        error.textContent = r.error;
+        return;
+      }
+      t.name = r.name;
+      ui.toast(`Nombre guardado: ${t.id}`, "ok");
+      paintLibrary();
+    });
+    form.append(field, save, error);
+    return form;
   }
 
   function paintLibrary() {
