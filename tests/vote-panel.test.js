@@ -78,4 +78,80 @@ test("C1: the scene page loads the panel's scheduler before the overlay", () => 
   assert.ok(html.indexOf('src="vote-panel.js"') < html.indexOf('src="overlay.js"'));
 });
 
-void withVotes;
+test("C2: a vote that moves the count shows the panel for 20 s, then hides it", () => {
+  const panel = votePanel.create();
+  panel.feed(OPEN, T0);
+  const at = T0 + 5 * 60_000;
+  panel.feed(withVotes([0, 1, 0]), at);
+  assert.equal(panel.moment(at), "moved");
+  assert.equal(panel.visible(at + 19_000), true);
+  assert.equal(panel.visible(at + 20_000), false);
+  // Another vote restarts it; a count that only went down (a viewer changed their mind to a value not shown) does not.
+  panel.feed(withVotes([1, 1, 0]), at + 30_000);
+  assert.equal(panel.visible(at + 49_000), true);
+  panel.feed(withVotes([1, 0, 0]), at + 60_000);
+  assert.equal(panel.visible(at + 60_000), false);
+  // A field's own values move it too.
+  panel.feed({ ...withVotes([1, 0, 0]), fields: FIELDS.map((f) => (f.field === "scene.waves" ? { ...f, values: [{ value: "up", label: "más olas", votes: 1, share: 1 }] } : f)) }, at + 90_000);
+  assert.equal(panel.moment(at + 90_000), "moved");
+});
+
+test("C2: the last 60 s before the close show the panel, and it hides at the close", () => {
+  const panel = votePanel.create();
+  panel.feed(OPEN, T0);
+  assert.equal(panel.visible(OPEN.closesAt - 61_000), false);
+  assert.equal(panel.moment(OPEN.closesAt - 60_000), "beforeClose");
+  assert.equal(panel.visible(OPEN.closesAt - 1000), true);
+  assert.equal(panel.visible(OPEN.closesAt), false);
+});
+
+test("C2: a vote opening shows the panel for 15 s; a vote the scene first sees already closed does not", () => {
+  const panel = votePanel.create();
+  panel.feed(OPEN, T0);
+  assert.equal(panel.moment(T0), "open");
+  assert.equal(panel.visible(T0 + 14_000), true);
+  assert.equal(panel.visible(T0 + 15_000), false);
+  // The next block's vote opens.
+  const next = { ...OPEN, closesAt: OPEN.closesAt + 30 * 60_000, endsAt: OPEN.endsAt + 30 * 60_000 };
+  panel.feed(next, OPEN.endsAt);
+  assert.equal(panel.moment(OPEN.endsAt + 1000), "open");
+  const late = votePanel.create();
+  late.feed(OPEN, OPEN.closesAt + 1000);
+  assert.equal(late.visible(OPEN.closesAt + 2000), false);
+});
+
+test("C2: a decided result shows the panel for 15 s from the decision, then hides it", () => {
+  const panel = votePanel.create();
+  panel.feed(OPEN, T0);
+  const decidedAt = OPEN.closesAt + 200;
+  panel.feed({ ...withVotes([0, 0, 1]), decidedAt }, decidedAt + 50);
+  assert.equal(panel.moment(decidedAt + 50), "result");
+  assert.equal(panel.visible(decidedAt + 14_000), true);
+  assert.equal(panel.visible(decidedAt + 15_000), false);
+});
+
+test("C2: each moment follows its own seconds and switch, and a new setting applies at once", () => {
+  const panel = votePanel.create();
+  panel.feed(OPEN, T0);
+  panel.configure({ ...votePanel.defaults(), open: { enabled: true, sec: 40 }, beforeClose: { enabled: false, sec: 60 } });
+  assert.equal(panel.visible(T0 + 39_000), true);
+  assert.equal(panel.visible(T0 + 40_000), false);
+  assert.equal(panel.visible(OPEN.closesAt - 30_000), false);
+  panel.configure({ ...votePanel.defaults(), beforeClose: { enabled: true, sec: 10 } });
+  assert.equal(panel.visible(OPEN.closesAt - 11_000), false);
+  assert.equal(panel.visible(OPEN.closesAt - 9000), true);
+  assert.deepEqual(votePanel.secRange("beforeClose"), [10, 300]);
+  assert.deepEqual(votePanel.secRange("moved"), [5, 300]);
+});
+
+test("C2: on the overlay the panel comes up when a vote moves the count and goes after its moment", () => {
+  const { overlay, doc } = world();
+  overlay.vote(messages.validate(OPEN), T0);
+  overlay.update(T0 + 120_000, []);
+  assert.ok(!doc.nodes.vote.classList.contains("on"));
+  overlay.vote(messages.validate(withVotes([0, 2, 0])), T0 + 121_000);
+  overlay.update(T0 + 122_000, []);
+  assert.ok(doc.nodes.vote.classList.contains("on"));
+  overlay.update(T0 + 141_000, []);
+  assert.ok(!doc.nodes.vote.classList.contains("on"));
+});

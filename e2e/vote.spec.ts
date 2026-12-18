@@ -97,6 +97,24 @@ test.describe("the closed vote on air", () => {
     }
   });
 
+  test("a vote that moves the count brings the panel up for its moment, and it hides after (#515 C2)", async ({ browser }) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await page.clock.install();
+      await page.goto(stack.sceneUrl);
+      await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+      await expect(page.locator("#vote .vote-options")).toHaveCount(1, { timeout: 15_000 });
+      await page.clock.fastForward("01:00");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+      await stack.chat([{ author: "@mueve_uno", text: "1" }]);
+      await expect(page.locator("#vote")).toHaveClass(/\bon\b/);
+      await page.clock.fastForward("00:25");
+      await expect(page.locator("#vote")).not.toHaveClass(/\bon\b/);
+    } finally {
+      await page.close();
+    }
+  });
+
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
     await page.goto(`${stack.controlUrl}/#/claude`);
     const select = page.locator("#vote-mode");
