@@ -74,3 +74,16 @@ test("C2: a block change shows the new genre in the site's Bloque y tema within 
   await expect(block).toContainText(/^Bloque \d+: reggae · /, { timeout: 5_000 });
   await expect(page.locator("#stat-now .stat-value")).toHaveText(/^reggae · /, { timeout: 5_000 });
 });
+
+test("C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados", async () => {
+  await tab("La IA").click();
+  const links = page.locator("#blocked-body li").filter({ hasText: "Links" }).locator(".count");
+  const total = page.locator("#stat-blocked .stat-value");
+  const linksBefore = Number(await links.textContent());
+  const totalBefore = Number(await total.textContent());
+  await stack.chat([{ author: "@spam-link", text: "entren a mi canal www.spam-ejemplo.com ya" }]);
+  const report = await stack.round();
+  expect(report.dropped.map((d: { reason: string }) => d.reason), "the filter blocked the link").toContain("link");
+  await expect(links).toHaveText(String(linksBefore + 1), { timeout: 5_000 });
+  await expect(total).toHaveText(String(totalBefore + 1), { timeout: 5_000 });
+});

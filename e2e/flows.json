@@ -237,7 +237,8 @@
     "site:#ai": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
-      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload"
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#beach": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
@@ -255,7 +256,8 @@
     ],
     "site:#stat-blocked": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
-      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#stat-now": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
@@ -275,7 +277,8 @@
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
       "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
-      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload"
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#tab-beach": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
