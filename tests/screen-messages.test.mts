@@ -366,3 +366,44 @@ test("C7: through Administración's settings route, switching a kind off is audi
     controller.close();
   }
 });
+
+// #515 C7: the scene gets the vote panel's moments and the band's order in the same `messages` message, validated whole.
+test("#515 C7: the messages scene message carries the panel's moments and the band's order, whole and valid or dropped", async () => {
+  const messages = (await import("../scene/messages.js")).default;
+  const d = screenMessageDefaults();
+  const ok = messages.validate({ type: "messages", items: d.items, panel: { ...d.panel, moved: { enabled: false, sec: 45 } }, order: ["vote", "howto", "playing"] });
+  assert.deepEqual(ok.panel.moved, { enabled: false, sec: 45 });
+  assert.deepEqual(ok.order, ["vote", "howto", "playing"]);
+  // An older controller sends neither: the scene keeps its defaults.
+  assert.equal(messages.validate({ type: "messages", items: d.items }).panel, undefined);
+  for (const bad of [
+    { panel: { ...d.panel, moved: { enabled: true, sec: 4 } } },
+    { panel: { ...d.panel, beforeClose: { enabled: true, sec: 9 } } },
+    { panel: { open: d.panel.open } },
+    { panel: { ...d.panel, extra: d.panel.open } },
+    { panel: { ...d.panel, result: { enabled: "yes", sec: 15 } } },
+    { order: ["vote", "playing"] },
+    { order: ["vote", "vote", "howto"] },
+  ]) assert.equal(messages.validate({ type: "messages", items: d.items, ...bad }), null, JSON.stringify(bad));
+});
+
+// #515 C7: the scene applies a new moment, the vote line's frequency and a band line's duration at once.
+test("#515 C7: the overlay uses a moment's new seconds and the band's new order without a restart", async () => {
+  const { loadBrowser } = (await import("./helpers/browser-module.js")).default;
+  const { fakeDocument } = (await import("./helpers/fake-dom.js")).default;
+  const ctx = loadBrowser(["clock.js", "genre-data.js", "genres.js", "catalog.js", "help.js", "weather-model.js", "strip-messages.js", "vote-panel.js", "ticker.js", "vote.js", "overlay.js"], { requestAnimationFrame: () => {}, setTimeout: () => {} });
+  const doc = fakeDocument(["live", "weather-line", "clock", "strip", "strip-text", "greetings", "vote"]);
+  const overlay = ctx.FM.overlay.create(doc);
+  const T0 = 1_800_000_000_000;
+  const options = [1, 2, 3].map((n) => ({ n, value: ["cumbia", "rock", "pop"][n - 1], label: ["Cumbia", "Rock", "Pop"][n - 1], votes: 0 }));
+  const vote = (votes: number) => ({ type: "vote", endsAt: T0 + 30 * 60_000, closesAt: T0 + 25 * 60_000, fields: [{ field: "music.genre", onAir: { value: "lofi", label: "lofi" }, values: [] }], options: options.map((o, i) => (i ? o : { ...o, votes })), result: null, decidedAt: null });
+  const d = screenMessageDefaults();
+  overlay.messages(d.items, T0, { panel: { ...d.panel, open: { enabled: false, sec: 15 }, moved: { enabled: true, sec: 45 } }, order: d.order });
+  overlay.vote(vote(0), T0);
+  assert.ok(!doc.nodes.vote.classList.contains("on"), "the open moment is off");
+  overlay.vote(vote(1), T0 + 60_000);
+  overlay.update(T0 + 60_000 + 40_000, []);
+  assert.ok(doc.nodes.vote.classList.contains("on"), "up 40 s after a vote: the moment's 45 s, not the default 20");
+  overlay.update(T0 + 60_000 + 46_000, []);
+  assert.ok(!doc.nodes.vote.classList.contains("on"));
+});

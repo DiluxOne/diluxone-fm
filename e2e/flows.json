@@ -451,9 +451,19 @@
     "control:screen-messages.js:card:[data-field=enabled]": [
       "C2: Mensajes en pantalla switches a message off and edits a text, kept after a reload and audited"
     ],
+    "control:screen-messages.js:panelCard:[data-action]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
+    "control:screen-messages.js:panelCard:[data-field=moment-enabled]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
+    "control:screen-messages.js:panelCard:[data-field=moment-sec]": [
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
+    ],
     "control:screen-messages.js:timeField:[data-field]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
-      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages",
+      "C7 (#515): Mensajes en pantalla sets a panel moment, the vote line's frequency and a line's stay, live on the scene, refuses a bad one and audits it"
     ],
     "control:sec-apply": [
       "C6: Seguridad filters by date, type, severity and text, pages, and exports the filtered rows as CSV"

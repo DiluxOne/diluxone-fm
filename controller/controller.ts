@@ -274,7 +274,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
       // A scene that (re)loads in development gets every held override first, so its first state after hello
       // already has the forced clock and weather, and the music "a mano" arrives before the sheet for it.
       if (mode === "development") for (const message of overrides.replay()) send(message as unknown as SceneMessage);
-      send({ type: "messages", items: current.screenMessages.items });
+      send({ type: "messages", items: current.screenMessages.items, panel: current.screenMessages.panel, order: current.screenMessages.order });
       send({ type: "audio", quality: current.audio });
       for (const message of runner.snapshot()) send(message);
       if (sheetMessage) send(sheetMessage);
@@ -770,7 +770,7 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (next.blocks.passMinutes !== before.blocks.passMinutes && !running) schedulePass(Math.max(clock.now(), lastPassAt + next.blocks.passMinutes * MINUTE_MS));
     if (JSON.stringify(next.blocks) !== JSON.stringify(before.blocks)) events.emit("block", blockInfo());
     checkBrain();
-    if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items });
+    if (JSON.stringify(next.screenMessages) !== JSON.stringify(before.screenMessages)) socket.broadcast({ type: "messages", items: next.screenMessages.items, panel: next.screenMessages.panel, order: next.screenMessages.order });
     // The Audio quality applies live: each scene rebuilds its music on a new audio context with it (#428).
     if (JSON.stringify(next.audio) !== JSON.stringify(before.audio)) socket.broadcast({ type: "audio", quality: next.audio });
     events.emit("settings", next);

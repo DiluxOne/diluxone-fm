@@ -35,6 +35,9 @@
   const HOWTO = ["Escribí 1, 2 o 3 para elegir la música que sigue", "Pedí una onda: tranqui, arriba, de noche", 'Escribí "más rápido" o "más lento"', "Saludá a Estelita y salís en pantalla"];
   const LEGACY_HOWTO = { "Escribí un género: cumbia, jazz, lofi…": HOWTO[0] };
   const showRange = (kind) => LIMITS.showSecOf[kind] || LIMITS.showSec;
+  // The activity kinds that fill the band when nothing else is due, in this order by default (#443), and the order the
+  // due ones go first; Administración > Mensajes en pantalla changes it (#515).
+  const ORDER = ["playing", "vote", "howto"];
 
   // Every distinct tip, in the order the strip used to rotate them.
   function tipTexts() {
@@ -132,5 +135,5 @@
     return fit([`Votación: ${topValues(top, "Votación: ", ` · ${left}`)} · ${left}`]);
   }
 
-  return { LIMITS, KINDS, BUILT_IN, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
+  return { LIMITS, KINDS, BUILT_IN, ORDER, NO_TEXT, MANY_TEXTS, REPLY_TEXT, HOWTO, LEGACY_HOWTO, showRange, defaults, tipTexts, playingText, playingLabel, votesWord, optionsText, voteText };
 });

@@ -188,8 +188,11 @@
         strip.nap(on, Date.now());
       },
       // The rotating messages of the control center (Mensajes en pantalla).
-      messages(items, now = Date.now()) {
+      // Since #515 also the vote panel's moments and the band's order, applied at once.
+      messages(items, now = Date.now(), { panel: moments, order } = {}) {
         strip.setMessages(items, now);
+        if (moments) panel.configure(moments);
+        if (order) strip.setOrder(order);
         greetings.configure(items.find((m) => m.kind === "greetings"));
       },
       tick() {

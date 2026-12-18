@@ -15,7 +15,8 @@
   // The reply line (#443) waits for a pass's result and its new track, which come first; it only cuts a rotating line.
   const PRIORITY = { tip: 1, reply: 1.5, track: 2, nap: 2, round: 3, visit: 4 };
   const STALE_MS = { track: 20_000, nap: 30_000, round: 45_000, visit: 10_000, reply: 30_000 };
-  // The activity items that fill the strip when nothing else is due, in this order (#443).
+  // The activity items that fill the strip when nothing else is due, in this order by default (#443); the control
+  // center may reorder them (#515, setOrder), which is also the order the due ones go first.
   const IDLE = ["playing", "vote", "howto"];
 
   function createStrip(options) {
@@ -39,6 +40,7 @@
     let playingText = null; // "Suena: …" for the music on air (#443), null before the first track
     let voteText = null; // (now) => the vote line, or null with no votes (#443)
     let idleIdx = 0;
+    let order = IDLE.slice(); // the idle cycle and the due kinds' precedence (#515)
     let suppressed = new Set(); // rotation ids left out while something else shows them (the vote panel, #515)
     const on = { visits: true, reply: true }; // the kinds with no line of their own in the rotation
     // What rotates when nothing else is on: the tips and, once the control center sends its list (setMessages),
@@ -58,13 +60,14 @@
     function showRotation(r, now) {
       show({ kind: "tip", text: textOf(r, now), id: r.id, ...(r.id === "vote" && { live: (t) => (voteText && voteText(t)) || null }) }, now, r.showMs);
       r.nextAt = now + r.everyMs;
-      if (IDLE.includes(r.id)) idleIdx = (IDLE.indexOf(r.id) + 1) % IDLE.length; // the cycle goes on after it
+      if (order.includes(r.id)) idleIdx = (order.indexOf(r.id) + 1) % order.length; // the cycle goes on after it
     }
-    const rank = (r) => (r.id === "vote" ? 0 : r.id === "playing" ? 1 : 2);
+    // The due activity kinds go first in the band's order, the rest after them.
+    const rank = (r) => (order.includes(r.id) ? order.indexOf(r.id) : order.length);
     // The next idle item that is on and has something to say, round-robin from the last one.
     function idle(now) {
-      for (let i = 0; i < IDLE.length; i++) {
-        const id = IDLE[(idleIdx + i) % IDLE.length];
+      for (let i = 0; i < order.length; i++) {
+        const id = order[(idleIdx + i) % order.length];
         const r = !suppressed.has(id) && rotation.find((x) => x.id === id && x.enabled && hasText(x, now));
         if (r) return r;
       }
@@ -86,7 +89,7 @@
         show({ kind: "nap", text: nap.text }, now, nap.showMs);
         nap.nextAt = now + nap.everyMs;
       } else {
-        // The vote, then what plays, go first when due: the activity the strip is for (#443).
+        // The activity kinds go first when due, in the band's order (#443, #515): what the strip is for.
         const due = rotation.filter((r) => r.enabled && !suppressed.has(r.id) && now >= r.nextAt && hasText(r, now)).sort((a, b) => rank(a) - rank(b) || a.nextAt - b.nextAt)[0];
         const next = due || idle(now);
         if (next) showRotation(next, now);
@@ -124,6 +127,11 @@
       vote(fn, now) {
         voteText = fn || null;
         if (!voteText && current && current.kind === "tip" && current.id === "vote") current.until = Math.min(current.until, now);
+      },
+      // The band's order of activity kinds (#515): the idle cycle and which due one goes first. A list that is not a
+      // permutation of the kinds is ignored.
+      setOrder(next) {
+        if (Array.isArray(next) && next.length === IDLE.length && IDLE.every((k) => next.includes(k))) order = next.slice();
       },
       // The rotation ids left out of the band while another element shows them: the vote line while the vote panel is
       // up (#515). One on screen ends at once; it comes back in the rotation when it is no longer left out.
@@ -172,7 +180,7 @@
           const first = now - o.start < o.firstTipMs ? o.start + o.firstTipMs + fresh++ * 15_000 : now + 5000 + fresh++ * 15_000;
           rotation.push({
             id: m.id, texts: m.texts, ...(PICK[m.kind] && { pick: PICK[m.kind] }), idx: old ? old.idx : 0, enabled: m.enabled, everyMs, showMs: m.showSec * 1000,
-            nextAt: Math.min(old ? old.nextAt : IDLE.includes(m.kind) ? now + everyMs : first, now + everyMs),
+            nextAt: Math.min(old ? old.nextAt : order.includes(m.kind) ? now + everyMs : first, now + everyMs),
           });
         }
         const gone = current && ((current.kind === "tip" && !rotation.some((r) => r.id === current.id && r.enabled)) || (current.kind === "nap" && !nap.enabled) || (current.kind === "visit" && !on.visits) || (current.kind === "reply" && !on.reply));

@@ -1,11 +1,12 @@
 // Validates the messages that arrive through the WebSocket. Anything invalid is dropped whole: validate() returns null.
 (function (root, factory) {
   const isNode = typeof module === "object" && module.exports;
-  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming);
+  const mod = factory(isNode ? require("./catalog.js") : root.FM.catalog, isNode ? require("./sheet.js") : root.FM.sheet, isNode ? require("./weather-model.js") : root.FM.weatherModel, isNode ? require("./strip-messages.js") : root.FM.stripMessages, isNode ? () => require("./music-timing.js") : () => root.FM.musicTiming, isNode ? () => require("./vote-panel.js") : () => root.FM.votePanel);
   if (isNode) module.exports = mod;
   else (root.FM = root.FM || {}).messages = mod;
-})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming) {
-  // musicTiming(): scene/music-timing.js, which loads after this file in the page, looked up when a message comes.
+})(typeof self !== "undefined" ? self : this, function (catalog, sheets, weatherModel, stripMessages, musicTiming, votePanel) {
+  // musicTiming(), votePanel(): scene/music-timing.js and scene/vote-panel.js, which load after this file in the page,
+  // looked up when a message comes.
   const GREETINGS_MAX = 20;
   const AUTHOR_MAX = 60;
   const TEXT_MAX = 200;
@@ -122,7 +123,27 @@
         if (!Array.isArray(i.texts) || i.texts.length > max || !i.texts.every((t) => isText(t, L.textMax) && t.length)) return null;
         items.push({ id: i.id, kind: i.kind, enabled: i.enabled, texts: i.texts.slice(), everySec: i.everySec, showSec: i.showSec });
       }
-      return { type: "messages", items };
+      // The vote panel's moments and the band's order (#515): whole and valid, or the message is dropped; absent from
+      // an older controller, the scene keeps its defaults.
+      const out = { type: "messages", items };
+      if (m.panel !== undefined) {
+        const vp = votePanel();
+        if (!isObject(m.panel) || Object.keys(m.panel).length !== vp.MOMENTS.length) return null;
+        const panel = {};
+        for (const k of vp.MOMENTS) {
+          const p = m.panel[k];
+          const [s0, s1] = vp.secRange(k);
+          if (!isObject(p) || typeof p.enabled !== "boolean" || !isInt(p.sec, s0, s1)) return null;
+          panel[k] = { enabled: p.enabled, sec: p.sec };
+        }
+        out.panel = panel;
+      }
+      if (m.order !== undefined) {
+        const kinds = stripMessages.ORDER;
+        if (!Array.isArray(m.order) || m.order.length !== kinds.length || !kinds.every((k) => m.order.includes(k))) return null;
+        out.order = m.order.slice();
+      }
+      return out;
     },
     track(m) {
       if (!isText(m.title, catalog.TRACK_TITLE_MAX) || !isInt(m.number, 1, Number.MAX_SAFE_INTEGER)) return null;
