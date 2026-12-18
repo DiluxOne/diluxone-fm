@@ -99,7 +99,9 @@ test("track and status", () => {
     title: "Siesta en el médano",
     number: 13,
   });
-  assert.equal(messages.validate({ type: "track", title: "x".repeat(49), number: 1 }), null);
+  // A track title holds a library track's template and name (#501): 90 characters, no more.
+  assert.equal(messages.validate({ type: "track", title: "x".repeat(91), number: 1 }), null);
+  assert.equal(messages.validate({ type: "track", title: "x".repeat(90), number: 1 }).title.length, 90);
   assert.deepEqual(messages.validate({ type: "status", mode: "autopilot" }), { type: "status", mode: "autopilot" });
   // Claude switched off on purpose: the scene runs on its own, without the siesta note.
   assert.deepEqual(messages.validate({ type: "status", mode: "off" }), { type: "status", mode: "off" });

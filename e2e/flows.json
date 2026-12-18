@@ -271,6 +271,12 @@
     "control:listening.js:listenCell:[data-play]": [
       "Sala de escucha opens, lists what played and plays a track in the page"
     ],
+    "control:listening.js:nameForm:[data-library-name-field]": [
+      "Temas nuevos names a track, shows its name, and refuses an invalid or duplicate one with the reason"
+    ],
+    "control:listening.js:nameForm:[data-library-name-save]": [
+      "Temas nuevos names a track, shows its name, and refuses an invalid or duplicate one with the reason"
+    ],
     "control:listening.js:paintDemos:[data-demo]": [
       "C1: every demo listed plays within 10 s, is not silent, and stops when pressed again or at 30 s",
       "C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays"
@@ -595,29 +601,37 @@
     ],
     "site:#ai": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs"
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#beach": [
-      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ],
     "site:#how": [
-      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ],
     "site:#live-status": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport"
     ],
     "site:#music": [
-      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
+      "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#stat-blocked": [
       "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
-      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#stat-now": [
       "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
-      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#stat-spend": [
       "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
@@ -627,29 +641,37 @@
     "site:#stat-vote": [
       "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
-      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness",
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload"
     ],
     "site:#tab-ai": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
-      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados"
     ],
     "site:#tab-beach": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ],
     "site:#tab-how": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ],
     "site:#tab-music": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#tab-today": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
-      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways"
+      "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ],
     "site:#theme-toggle": [
       "C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload"
@@ -659,7 +681,8 @@
       "C3: with the mouse, a bar opens its detail, another bar moves it, a second click and Escape close it",
       "C3: with the keyboard, Enter on a focused bar opens its detail and Escape closes it, keeping the focus on the bar",
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs"
+      "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs",
+      "C4: chat text and authors that go through the radio never reach the site's page or /api/state"
     ]
   }
 }

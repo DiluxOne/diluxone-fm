@@ -158,7 +158,7 @@ export class AuditRepo {
 }
 
 export type CallInsert = {
-  at: number; day: string; kind: "round" | "composer"; model: string; engine: "claude-code" | "api"; billing: "api" | "subscription"; durationMs: number;
+  at: number; day: string; kind: "round" | "composer" | "naming"; model: string; engine: "claude-code" | "api"; billing: "api" | "subscription"; durationMs: number;
   inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number; ok: number; usageLimit: number;
 };
 

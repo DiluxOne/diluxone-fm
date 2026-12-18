@@ -49,6 +49,20 @@ export function namesProfile(id: string, text: string): boolean {
   return [p.name, ...(p.aliases || []), ...(p.songKeywords || [])].some((x) => typeof x === "string" && plain(x).trim() !== "" && t.includes(plain(x)));
 }
 
+let songTitles: string[][] | null = null;
+
+// Whether a text is a known song's title (#501): equal to any profile's song keyword, or holding one of two words
+// or more, as whole words, without accents or case. For the library's track names, which must be original.
+export function namesSong(text: string): boolean {
+  if (!songTitles) {
+    rawProfile("");
+    songTitles = [...raw!.values()].flatMap((p) => (Array.isArray(p.songKeywords) ? p.songKeywords : [])).filter((x) => typeof x === "string" && plain(x).trim() !== "").map((x: string) => plain(x).trim().split(" "));
+  }
+  const t = plain(text).trim();
+  if (!t) return false;
+  return songTitles.some((words) => t === words.join(" ") || (words.length >= 2 && ` ${t} `.includes(` ${words.join(" ")} `)));
+}
+
 // Profiles whose genre resolves; the rest are left out (and listed in `unresolved`).
 export function loadArtists(file = process.env.FM_ARTISTS_FILE || path.join(root, "presets/artists/artists.json")): { artists: ArtistProfile[]; unresolved: string[] } {
   const artists: ArtistProfile[] = [];

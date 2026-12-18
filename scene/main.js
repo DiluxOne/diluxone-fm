@@ -189,7 +189,7 @@
         if (why === "error" && state.library && state.library.id === m.id) playSheet(localSheet());
       },
     );
-    overlay.playing({ genre: t.genre, style: t.style, vibe: t.vibe });
+    overlay.playing({ genre: t.genre, style: t.style, vibe: t.vibe }, m.name);
     watchdog.hold(Date.now(), (m.crossfadeSeconds + 3) * 1000);
   }
 

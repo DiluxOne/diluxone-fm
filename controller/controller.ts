@@ -570,9 +570,10 @@ export async function startController(options: ControllerOptions): Promise<Contr
     if (!pick) return false;
     stopLibrary();
     clearTimeout(trackTimer);
-    const title = libraryTitle(pick.genre, pick.vibe);
+    // Its own name after the template when it has one (#501): "Pop tranqui · Brisa en la rambla".
+    const title = pick.name ? `${libraryTitle(pick.genre, pick.vibe)} · ${pick.name}` : libraryTitle(pick.genre, pick.vibe);
     const track = runner.setTrack(title);
-    const message = { type: "library_track", number: track.number, id: pick.id, title, gainDb: pick.gainDb, crossfadeSeconds: settings.crossfadeSeconds } as SceneMessage;
+    const message = { type: "library_track", number: track.number, id: pick.id, title, ...(pick.name && { name: pick.name }), gainDb: pick.gainDb, crossfadeSeconds: settings.crossfadeSeconds } as SceneMessage;
     sheetMessage = null;
     socket.broadcast({ type: "track", ...track });
     socket.broadcast(message);

@@ -45,7 +45,8 @@ async function freePorts(count: number): Promise<number[]> {
 export type Stack = Awaited<ReturnType<typeof bootStack>>;
 
 // `seed` writes into the data directory before anything starts (what a radio that ran before left behind); `extraEnv`
-// adds to the control center's environment, from the stack's ports (e.g. the home target's public scene addresses).
+// adds to the control center's environment (in either mode), from the stack's ports (e.g. the home target's public
+// scene addresses, or the local public site the development radio pushes its feed to, #463).
 // Several workers start stacks at once: a start that lost one of its ports to another worker (EADDRINUSE in its
 // output) is retried once with fresh ports, after killing what it started.
 export async function startStack(mode: Mode, settings: Record<string, unknown> = {}, seed?: (dataDir: string) => void, extraEnv?: (ports: Record<string, number>) => Record<string, string>) {
@@ -133,7 +134,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
       ...(extraEnv?.(ports) ?? {}),
     });
   } else {
-    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), FM_PASS_MINUTES: "30", FM_SIM_RATE_PER_MINUTE: "100000" });
+    run("dev", ["controller/simulate.ts"], { ...env, FM_SIM_PORT: String(ports.control), FM_PASS_MINUTES: "30", FM_SIM_RATE_PER_MINUTE: "100000", ...(extraEnv?.(ports) ?? {}) });
   }
   const controlUrl = `http://127.0.0.1:${ports.control}`;
   await started(`${controlUrl}/api/config`);
