@@ -189,7 +189,11 @@
       update(c);
     }
   }
+  // A number with a unit select keeps its duration when the unit changes: 5 minutes read 300 seconds. Rounded to a
+  // millionth, so a float's noise never shows (301 s are 5.016667 min, and back 301 s).
+  const UNIT_SECONDS = { s: 1, min: 60 };
+  const convertUnit = (value, from, to) => Math.round(((Number(value) * UNIT_SECONDS[from]) / UNIT_SECONDS[to]) * 1e6) / 1e6;
   const isDirty = (id) => Boolean(cards.get(id) && cards.get(id).dirty);
 
-  window.FMSettingsForm = { register, refresh, changed, unsaved, discard, isDirty };
+  window.FMSettingsForm = { register, refresh, changed, unsaved, discard, isDirty, convertUnit };
 })();

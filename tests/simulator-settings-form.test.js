@@ -215,3 +215,33 @@ test("C4: a toast's action: its own button that closes the toast, and a custom d
   p.timers.tick(1_500);
   assert.doesNotMatch(toastText(p), /Ya no/);
 });
+
+test("C5: convertUnit turns a number between seconds and minutes", async () => {
+  const p = await open();
+  const { convertUnit } = p.window.FMSettingsForm;
+  assert.equal(convertUnit(5, "min", "s"), 300);
+  assert.equal(convertUnit(300, "s", "min"), 5);
+  assert.equal(convertUnit(90, "s", "min"), 1.5);
+  assert.equal(convertUnit(7, "s", "s"), 7, "the same unit keeps the number");
+  assert.equal(convertUnit(301, "s", "min"), 5.016667, "rounded, so it never shows a float's noise");
+  assert.equal(Math.round(convertUnit(convertUnit(301, "s", "min"), "min", "s")), 301, "and back, to the whole second");
+});
+
+test("C5: 5 in Cada cuánto aparece with minutes reads 300 when the unit changes to seconds", async () => {
+  const p = await open();
+  const every = p.document.querySelector('[data-msg-id="ai"] [data-field="everySec"]');
+  const unit = p.document.querySelector('[data-msg-id="ai"] [data-field="everySec-unit"]');
+  choose(p, "sm-ai-everySec", "5", "input");
+  assert.equal(unit.value, "min");
+  p.type(unit, "s", "change");
+  assert.equal(every.value, "300");
+  p.type(unit, "min", "change");
+  assert.equal(every.value, "5");
+  // A number typed and not yet saved converts too: 2 minutes are 120 seconds.
+  choose(p, "sm-ai-everySec", "2", "input");
+  p.type(unit, "s", "change");
+  assert.equal(every.value, "120");
+  p.click(p.$("sm-save"));
+  await settle();
+  assert.equal(posts(p).at(-1).body.screenMessages.items[0].everySec, 120);
+});

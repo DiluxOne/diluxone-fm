@@ -46,8 +46,8 @@
   const units = new Map(); // `${id}:${field}` → "s" | "min"
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
-  const toSeconds = (value, unit) => Math.round(Number(value) * (unit === "min" ? 60 : 1));
-  const shown = (sec, unit) => (unit === "min" ? sec / 60 : sec);
+  const toSeconds = (value, unit) => Math.round(form.convertUnit(value, unit, "s"));
+  const shown = (sec, unit) => form.convertUnit(sec, "s", unit);
 
   // #527: a built-in message saved differently from its factory version shows the factory value next to each field
   // that differs ("de fábrica: 5 minutos"); custom messages have none. Painted with textContent.
@@ -88,11 +88,13 @@
       item[field] = toSeconds(input.value, select.value);
     };
     input.addEventListener("input", sync);
+    let current = unit;
     select.addEventListener("change", () => {
-      // Same duration, shown in the other unit.
-      units.set(`${item.id}:${field}`, select.value);
-      input.value = String(shown(item[field], select.value));
+      // The same duration, shown in the other unit: the number on screen converts (5 min → 300 s), saved or not.
+      if (input.value !== "") input.value = String(form.convertUnit(input.value, current, select.value));
+      current = select.value;
       input.min = minIn(select.value);
+      sync();
     });
     const wrap = el("div", "field");
     const id = `sm-${item.id}-${field}`;

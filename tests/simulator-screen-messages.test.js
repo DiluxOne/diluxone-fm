@@ -78,7 +78,7 @@ test("changing the unit shows the same duration in the other unit and keeps it f
   assert.equal(field(p, "ai", "everySec-unit").value, "s");
   assert.equal(field(p, "ai", "everySec").value, "301");
   p.type(field(p, "ai", "everySec-unit"), "min", "change");
-  assert.equal(field(p, "ai", "everySec").value, String(301 / 60));
+  assert.equal(field(p, "ai", "everySec").value, "5.016667"); // rounded: no float noise (#527)
 });
 
 test("Agregar adds an empty own message, focuses its text and stops at the limit; Borrar removes it", async () => {
