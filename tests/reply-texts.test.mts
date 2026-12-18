@@ -6,7 +6,7 @@ import { templateReply, optionsLine, type Outcome } from "../controller/decide.t
 import { BlockTally, passReply } from "../controller/block.ts";
 import { RoundRunner, type RoundPolicy } from "../controller/round.ts";
 import { SettingsStore } from "../controller/settings.ts";
-import { REPLY_DEFAULTS, fillReply } from "../controller/reply-texts.ts";
+import { REPLY_DEFAULTS, fillReply, replyTextErrors } from "../controller/reply-texts.ts";
 import type { ChatMessage } from "../controller/chat.ts";
 
 const NEW_ASK = "Pedí un género con su número, o que Estelita corra o duerma. ¡También más olas!";
@@ -73,4 +73,73 @@ test("C1: every default fills to the reply the radio wrote before", () => {
 
 test("C1: a filled value holding braces is never filled again", () => {
   assert.equal(fillReply("¡{nombres} pasa!", { nombres: "{nombres} $& x" }), "¡{nombres} $& x pasa!");
+});
+
+// C2: each refusal names the setting and the reason, and nothing is saved.
+function refused(patch: Record<string, string>, reason: RegExp) {
+  const store = new SettingsStore();
+  const before = store.get();
+  assert.throws(() => store.update({ replies: patch }), (err: Error) => {
+    assert.match(err.message, reason);
+    return true;
+  });
+  assert.deepEqual(store.get(), before, "nothing saved");
+}
+
+test("C2: a reply with a link is refused with its path and the reason", () => {
+  refused({ whatToAsk: "Mirá todo en radio.example.com" }, /replies\.whatToAsk: contains a link/);
+  refused({ whatElse: "Entrá a www punto radio punto com" }, /replies\.whatElse: contains a link/);
+});
+
+test("C2: a reply naming an artist is refused with its path and the reason", () => {
+  refused({ visitCrowd: "¡Son un montón, como en un show de Soda Stereo!" }, /replies\.visitCrowd: names /);
+});
+
+test("C2: a reply that promotes is refused with its path and the reason", () => {
+  refused({ realTime: "Es Mar de Ajó en vivo, seguinos en Instagram" }, /replies\.realTime: promotes/);
+});
+
+test("C2: a reply asking to subscribe is refused with its path and the reason", () => {
+  refused({ sheltered: "Estelita bajo la sombrilla: suscribite al canal" }, /replies\.sheltered: promotes/);
+});
+
+test("C2: a reply missing a placeholder is refused with its name", () => {
+  refused({ held: "{actual} sigue un rato más." }, /replies\.held: missing \{pedido\}/);
+});
+
+test("C2: a reply with an unknown placeholder is refused with its name", () => {
+  refused({ realTime: "Son las {hora} de verdad en Mar de Ajó" }, /replies\.realTime: unknown \{hora\}/);
+});
+
+test("C2: empty, too long, multi-line or out-of-range values are refused; the defaults pass", () => {
+  refused({ winFew: "" }, /replies\.winFew: empty/);
+  refused({ winFew: `¡Va {cambios}! ${"a".repeat(200)}` }, /replies\.winFew: at most 200 characters/);
+  refused({ tie: "Empate entre {a}\ny {b}" }, /replies\.tie: no line breaks/);
+  refused({ tie: "Empate entre {a} y {b} }" }, /replies\.tie: a brace without its pair/);
+  const store = new SettingsStore();
+  assert.throws(() => store.update({ replies: { crowdFrom: 4 } }), /replies\.crowdFrom: an integer from 5 to 200/);
+  assert.throws(() => store.update({ replies: { crowdFrom: 201 } }), /replies\.crowdFrom/);
+  assert.equal(store.update({ replies: { crowdFrom: 5 } }).replies.crowdFrom, 5);
+  assert.deepEqual(replyTextErrors({ ...REPLY_DEFAULTS }), []);
+});
+
+test("C2: an old settings file without replies loads with the defaults, and a hand-edited bad one is ignored whole", async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "replies-"));
+  const file = path.join(dir, "settings.json");
+  const old = new SettingsStore().get() as any;
+  delete old.replies;
+  delete old.moderation.strikesToBlock;
+  delete old.moderation.blockDays;
+  fs.writeFileSync(file, JSON.stringify({ ...old, rounds: { repliesPerDay: 120 } }));
+  const loaded = new SettingsStore({ file }).get();
+  assert.deepEqual(loaded.replies, { ...REPLY_DEFAULTS });
+  assert.equal(loaded.rounds.repliesPerDay, 120);
+  fs.writeFileSync(file, JSON.stringify({ ...old, rounds: { repliesPerDay: 120 }, replies: { whatToAsk: "Mirá radio.example.com" } }));
+  const lines: string[] = [];
+  assert.equal(new SettingsStore({ file, log: (l) => lines.push(l) }).get().rounds.repliesPerDay, 300);
+  assert.match(lines.join("\n"), /replies\.whatToAsk: contains a link/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
