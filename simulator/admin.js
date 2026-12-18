@@ -403,6 +403,32 @@
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
+    renderReplies(s.replies, first);
+  }
+  // Chat › Respuestas del bot (#528, settings.json's `replies`): the template replies and the crowd cut-off. A refusal
+  // ("replies.held: missing {pedido}") shows next to its field.
+  const replyFields = () => [...document.querySelectorAll("[data-reply-text]")];
+  const repliesDraft = () => ({ ...Object.fromEntries(replyFields().map((f) => [f.dataset.replyText, f.value.trim()])), crowdFrom: Number($("reply-crowdFrom").value) });
+  function showReplyErrors(error) {
+    for (const p of document.querySelectorAll("#replies-card .field-error")) p.textContent = "";
+    for (const part of String(error || "").split("; ")) {
+      const m = /^replies\.(\w+): (.*)$/.exec(part);
+      const box = m && $(`reply-${m[1]}-error`);
+      if (box) box.textContent = box.textContent ? `${box.textContent}; ${m[2]}` : m[2];
+    }
+  }
+  function renderReplies(replies, first) {
+    if (!replies || (!first && $("replies-card").contains(document.activeElement))) return;
+    for (const f of replyFields()) f.value = replies[f.dataset.replyText] ?? "";
+    $("reply-crowdFrom").value = String(replies.crowdFrom);
+  }
+  async function saveReplies(replies, done) {
+    const res = await api.settings({ replies });
+    showReplyErrors(res && res.error);
+    if (res && res.settings) {
+      renderReplies(res.settings.replies, true);
+      ui.toast(done);
+    }
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
@@ -599,6 +625,8 @@
         ui.toast("Calidad de audio de fábrica: el sonido de siempre");
       }
     });
+    $("replies-save").addEventListener("click", () => saveReplies(repliesDraft(), "Respuestas guardadas: se usan desde la próxima pasada"));
+    $("replies-defaults").addEventListener("click", () => saveReplies({ ...app.state.replyDefaults }, "Respuestas originales: las de siempre"));
     $("admin-music-save").addEventListener("click", async () => {
       const music = Object.fromEntries(MUSIC_SLIDERS.map((key) => [key, Number($(`admin-music-${key}`).value)]));
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });

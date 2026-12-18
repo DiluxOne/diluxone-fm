@@ -1,0 +1,103 @@
+// "Respuestas del bot" (#528): the template replies the code writes when Claude writes none, and the win reply's
+// crowd cut-off, as settings. The defaults are the texts the radio always wrote. Each text keeps its placeholders
+// (in Spanish, as the admin who writes them reads Spanish) and goes through the same checks as the strip's texts:
+// no link, artist, promotion or call to subscribe.
+import { screenTextProblem } from "./validation.ts";
+
+export const REPLY_TEXT_KEYS = [
+  "whatToAsk",
+  "whatElse",
+  "optionsLine",
+  "winCrowd",
+  "winFew",
+  "held",
+  "tie",
+  "tieCommands",
+  "realTime",
+  "sheltered",
+  "visitCrowd",
+  "visitOne",
+  "visitMany",
+] as const;
+export type ReplyTextKey = (typeof REPLY_TEXT_KEYS)[number];
+export type ReplyTexts = Record<ReplyTextKey, string> & { crowdFrom: number };
+export const REPLY_KEYS = [...REPLY_TEXT_KEYS, "crowdFrom"] as const;
+
+// The placeholders each text holds: every one is required, and no other is allowed.
+export const REPLY_PLACEHOLDERS: Record<ReplyTextKey, readonly string[]> = Object.freeze({
+  whatToAsk: [],
+  whatElse: [],
+  optionsLine: ["opciones"],
+  winCrowd: ["cambios", "votos"],
+  winFew: ["cambios"],
+  held: ["actual", "pedido"],
+  tie: ["a", "b"],
+  tieCommands: ["a", "b", "comando_a", "comando_b"],
+  realTime: [],
+  sheltered: [],
+  visitCrowd: [],
+  visitOne: ["nombres"],
+  visitMany: ["nombres"],
+});
+
+export const REPLY_TEXT_MAX = 200;
+// From this audience up the win reply says the votes ("¡Ganó … con 12 votos!"); below, "¡Va …!".
+export const CROWD_FROM_RANGE = [5, 200] as const;
+
+export const REPLY_DEFAULTS: Readonly<ReplyTexts> = Object.freeze({
+  whatToAsk: "Podés pedir música (rock, cumbia, reggae, jazz, lofi…) o que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
+  whatElse: "También podés pedir que Estelita corra, duerma o mire el mar. ¡Y más o menos olas!",
+  optionsLine: "Para la próxima: escribí {opciones}.",
+  winCrowd: "¡Ganó {cambios} con {votos} votos!",
+  winFew: "¡Va {cambios}!",
+  crowdFrom: 31,
+  held: "{actual} sigue un rato más; si siguen pidiendo {pedido}, entra en la próxima.",
+  tie: "Empate entre {a} y {b}: ¡desempaten!",
+  tieCommands: "Empate entre {a} y {b}: escribí {comando_a} o {comando_b}.",
+  realTime: "Acá el cielo y la hora son los de verdad: es Mar de Ajó en vivo 🌊",
+  sheltered: "Con esta lluvia Estelita no sale de abajo de la sombrilla ☔ Cuando pare, sale.",
+  visitCrowd: "¡Son un montón! Estelita los saluda a todos desde la orilla.",
+  visitOne: "¡{nombres} pasa a saludar a Estelita!",
+  visitMany: "¡{nombres} pasan a saludar a Estelita!",
+});
+
+const PLACEHOLDER = /\{([^{}]*)\}/g;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+// Fills each {name} once (a value holding braces is never filled again); an unknown name stays as written.
+export function fillReply(text: string, values: Record<string, string | number>): string {
+  return text.replace(PLACEHOLDER, (whole, name: string) => (Object.hasOwn(values, name) ? String(values[name]) : whole));
+}
+
+// Every problem of the section, each with its setting's path: "replies.held: missing {pedido}".
+export function replyTextErrors(replies: unknown): string[] {
+  if (!replies || typeof replies !== "object" || Array.isArray(replies)) return ["replies: an object"];
+  const r = replies as Record<string, unknown>;
+  const errors = Object.keys(r).filter((k) => !(REPLY_KEYS as readonly string[]).includes(k)).map((k) => `replies.${k}: not a setting`);
+  const [min, max] = CROWD_FROM_RANGE;
+  if (!Number.isInteger(r.crowdFrom) || (r.crowdFrom as number) < min || (r.crowdFrom as number) > max) errors.push(`replies.crowdFrom: an integer from ${min} to ${max}`);
+  for (const key of REPLY_TEXT_KEYS) {
+    const at = `replies.${key}`;
+    const t = r[key];
+    if (typeof t !== "string" || !t.trim()) {
+      errors.push(`${at}: empty`);
+      continue;
+    }
+    if (t !== t.trim() || CONTROL.test(t)) {
+      errors.push(`${at}: no line breaks or spaces at the ends`);
+      continue;
+    }
+    if (t.length > REPLY_TEXT_MAX) {
+      errors.push(`${at}: at most ${REPLY_TEXT_MAX} characters`);
+      continue;
+    }
+    const wanted = REPLY_PLACEHOLDERS[key];
+    const held = [...t.matchAll(PLACEHOLDER)].map((m) => m[1]);
+    for (const name of wanted) if (!held.includes(name)) errors.push(`${at}: missing {${name}}`);
+    for (const name of new Set(held)) if (!wanted.includes(name)) errors.push(`${at}: unknown {${name}}`);
+    if (/[{}]/.test(t.replace(PLACEHOLDER, ""))) errors.push(`${at}: a brace without its pair`);
+    const problem = screenTextProblem(t.replace(PLACEHOLDER, " "));
+    if (problem) errors.push(`${at}: ${problem}`);
+  }
+  return errors;
+}

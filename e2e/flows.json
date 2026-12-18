@@ -384,9 +384,58 @@
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:replies-defaults": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
     "control:replies-per-day": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+    ],
+    "control:replies-save": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat",
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-crowdFrom": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-held": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-optionsLine": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-realTime": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-sheltered": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tie": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-tieCommands": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitMany": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-visitOne": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-whatElse": [
+      "C1: a reply with a link is refused next to its field, and the original texts come back"
+    ],
+    "control:reply-whatToAsk": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winCrowd": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
+    ],
+    "control:reply-winFew": [
+      "C1: the edited what-can-be-asked reply is what the radio answers in the chat"
     ],
     "control:reset": [
       "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
