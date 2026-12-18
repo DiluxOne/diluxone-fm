@@ -216,3 +216,106 @@ test("C2: the links to moved controls lead to their new page: Inicio's music and
   assert.ok(p.document.querySelector('section.page[data-page="claude"] #budget-card #budget-save'), "the budget is in Claude");
   p.close();
 });
+
+// ---- C3: plain wording ----------------------------------------------------------------------------------------
+// What a non-technical admin must never read outside "Detalles técnicos": an environment variable, a command, a port
+// or a local address; and "ronda" anywhere, the same thing as a pass ("pasada").
+const TECHNICAL = [
+  [/FM_[A-Z_]+/, "an FM_ variable"],
+  [/\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b/, "an environment variable name"],
+  [/[A-Z_]{3,}=/, "an assignment"],
+  [/npm run/, "an npm command"],
+  [/claude -p/, "a Claude Code command"],
+  [/\.env\b/, "an env file"],
+  [/\bpuertos?\b/i, "a port"],
+  [/\bports?\b/i, "a port"],
+  [/127\.0\.0\.1|localhost/, "a local address"],
+];
+const RONDA = /\bronda/i;
+
+// The text a page shows outside "Detalles técnicos", and its titles: a copy without the technical details.
+function plainText(node) {
+  const copy = node.cloneNode(true);
+  for (const tech of copy.querySelectorAll("details.tech")) tech.remove();
+  const titles = [copy, ...copy.querySelectorAll("[title]")].map((n) => (n.getAttribute && n.getAttribute("title")) || "");
+  return [copy.textContent, ...titles].join("\n");
+}
+function problems(where, text) {
+  const out = [];
+  for (const [re, what] of TECHNICAL) {
+    const m = text.match(re);
+    if (m) out.push(`${where}: ${what} ("${m[0]}") outside Detalles técnicos`);
+  }
+  const r = text.match(RONDA);
+  if (r) out.push(`${where}: "${text.slice(Math.max(0, r.index - 30), r.index + 20).replace(/\s+/g, " ")}" says ronda`);
+  return out;
+}
+
+async function scanAll(mode) {
+  const config = { ...CONFIG, mode, ...(mode === "development" ? { sceneOrigin: undefined } : {}) };
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "admin.js", "screen-messages.js", "listening.js", "live-events.js"], now: NOW, routes: { ...DATA, "GET /api/config": config } });
+  p.window.Element.prototype.scrollIntoView = () => {};
+  p.window.requestAnimationFrame = (fn) => fn();
+  p.window.FMLab = { init: () => {}, show: () => {} };
+  p.load("app.js");
+  await settle();
+  // The pass that just happened, as Monitor shows it.
+  p.sources()[0].emit("report", { at: NOW - 30_000, round: 7, skipped: null, mode: "normal", errors: [], brainMs: 1200, accepted: [{}], dropped: [], greetings: [], decision: { screen: "Hola" }, readings: [] });
+  const out = [...problems("the top bar", plainText(p.document.querySelector(".topbar")))];
+  for (const a of p.document.querySelectorAll("#sidebar a")) {
+    p.window.location.hash = a.getAttribute("href");
+    p.window.dispatchEvent(new p.window.Event("hashchange"));
+    await settle();
+    const page = p.document.querySelector(`section.page[data-page="${a.dataset.page}"]`);
+    out.push(...problems(`${mode} #/${a.dataset.page}`, plainText(page)));
+  }
+  // Registros' drawer: a pass and a skipped one.
+  p.window.location.hash = "#/registros";
+  p.window.dispatchEvent(new p.window.Event("hashchange"));
+  await settle();
+  for (const row of [...p.$("rounds-table").querySelectorAll("tbody tr")].slice(0, 2)) {
+    p.click(row);
+    await settle();
+    out.push(...problems(`${mode} Registros' drawer`, plainText(p.document.querySelector(".drawer"))));
+  }
+  return { p, out };
+}
+
+test("C3: no Administración page shows an environment variable, command or port outside Detalles técnicos, nor the word ronda", async () => {
+  for (const mode of ["production", "development"]) {
+    const { p, out } = await scanAll(mode);
+    assert.deepEqual(out, [], `${mode}:\n${out.join("\n")}`);
+    p.close();
+  }
+});
+
+test("C3: the technical details are kept, collapsed, where they are needed", async () => {
+  const { p } = await scanAll("production");
+  const tech = (sel) => {
+    const d = p.document.querySelector(sel);
+    assert.ok(d, `${sel} has no Detalles técnicos`);
+    assert.equal(d.tagName, "DETAILS");
+    assert.equal(d.open, false, `${sel} starts collapsed`);
+    assert.equal(d.querySelector("summary").textContent.trim(), "Detalles técnicos");
+    return d.textContent;
+  };
+  assert.match(tech("#monitor-unconfigured details.tech"), /FM_ONAIR_FRAME/);
+  assert.match(p.$("monitor-unconfigured").textContent, /existe solo donde corre la transmisión/);
+  assert.match(tech("#monitor-no-scene details.tech"), /FM_SCENE_PUBLIC_ORIGIN/);
+  assert.match(tech("#config-general-tech"), /Puerto de la escena/);
+  assert.match(tech("#account details.tech"), /secrets\.env/);
+  assert.match(tech("#account details.tech"), /ANTHROPIC_API_KEY/);
+  // Inicio: the emergency door and the public site, each with the variable it is about.
+  p.window.location.hash = "#/inicio";
+  p.window.dispatchEvent(new p.window.Event("hashchange"));
+  await settle();
+  const card = (title) => [...p.$("home-cards").querySelectorAll(".card")].find((c) => c.querySelector("h2").textContent === title);
+  assert.match(card("Puerta local de emergencia").querySelector("details.tech").textContent, /FM_ALLOW_LOCAL_UNTIL/);
+  assert.match(card("Sitio público").querySelector("details.tech").textContent, /FM_SITE_INGEST_URL/);
+  // Sala de escucha, with no recorded track yet: how to add them.
+  p.window.location.hash = "#/escucha";
+  p.window.dispatchEvent(new p.window.Event("hashchange"));
+  await settle();
+  assert.match(p.$("library-note").querySelector("details.tech").textContent, /npm run library:import/);
+  p.close();
+});

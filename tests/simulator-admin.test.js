@@ -159,14 +159,18 @@ test("Claude › Cuenta: the billing buttons confirm first, then apply; credenti
   await p.show("claude");
   assert.match(p.text("account-now"), /suscripción/);
   assert.match(p.text("account-engine"), /Claude Code/);
-  assert.match(p.document.querySelector('[data-cred="api"]').textContent, /Falta API_KEY/);
-  assert.match(p.document.querySelector('[data-cred="subscription"]').textContent, /TOKEN cargada/);
-  assert.match(p.text("usage-today"), /Rondas con Claude/);
+  assert.match(p.document.querySelector('[data-cred="api"]').textContent, /Falta la clave/);
+  assert.match(p.document.querySelector('[data-cred="subscription"]').textContent, /Clave cargada/);
+  // The variables' names only under "Detalles técnicos" (#526).
+  assert.doesNotMatch(p.document.querySelector(".choices").textContent, /TOKEN|API_KEY/);
+  assert.match(p.text("account-tech-list"), /Tu suscripción: TOKEN \(cargada\)/);
+  assert.match(p.text("account-tech-list"), /API \(pago por uso\): API_KEY \(falta\)/);
+  assert.match(p.text("usage-today"), /Pasadas con Claude/);
   p.click(p.document.querySelector('[data-billing="subscription"]')); // already in use: nothing to confirm
   assert.equal(p.$("account-confirm").hidden, true);
   p.click(p.document.querySelector('[data-billing="api"]'));
   assert.equal(p.$("account-confirm").hidden, false);
-  assert.match(p.text("account-confirm-text"), /Ojo: falta API_KEY/);
+  assert.match(p.text("account-confirm-text"), /Ojo: falta su clave/);
   p.click(p.$("account-cancel"));
   assert.equal(p.$("account-confirm").hidden, true);
   assert.equal(p.sent("POST", "/api/account").length, 0);
@@ -337,7 +341,7 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   await p.show("registros");
   const rows = rowsOf(p, "rounds-table").map((r) => r.textContent);
   assert.match(rows[1], /Sin pedidos válidos/);
-  assert.match(rows[2], /Tope de rondas por hora/);
+  assert.match(rows[2], /Tope de pasadas por hora/);
   assert.match(rows[3], /Claude apagado: no se lo llamó/);
   assert.match(rows[4], /Descartada: mal formato/);
   assert.match(rows[5], /Resumen X/);
@@ -352,16 +356,16 @@ test("Registros: filters, outcome text for every kind of round, paging and the r
   assert.equal(p.text("rounds-count"), "80 resultados", "the server's total, not the rows on the page");
   p.click(rowsOf(p, "rounds-table")[0]);
   const d = drawer(p).textContent;
-  assert.match(d, /Ronda 7/);
+  assert.match(d, /Pasada 7/);
   assert.match(d, /✔ Cumbia/);
   assert.match(d, /2 votos/);
   assert.match(d, /1 voto(?!s)/);
   assert.match(d, /2 links · 1 other/);
   assert.match(d, /US\$ 0,0123/);
-  assert.match(d, /Solo para las rondas recientes/);
+  assert.match(d, /Solo para las pasadas recientes/);
   p.click(drawer(p).querySelector("button"));
   p.click(rowsOf(p, "rounds-table")[1]);
-  assert.match(drawer(p).textContent, /Ronda salteada/);
+  assert.match(drawer(p).textContent, /Pasada salteada/);
   p.click(drawer(p).querySelector("button"));
   const next = () => [...p.$("rounds-table").querySelectorAll(".pager button")].find((b) => b.textContent === "Siguiente");
   next().focus();
@@ -388,7 +392,7 @@ test("Registros: a failed read shows the error; a new round refreshes only page 
   q.handlers.report();
   await settle();
   assert.equal(q.sent("GET", "/api/rounds").length, before + 1);
-  assert.match(q.text("rounds-table"), /No hay rondas/);
+  assert.match(q.text("rounds-table"), /No hay pasadas/);
 });
 
 test("Registros: 'Lo entendió mal' on a live round saves the expected reading as a case", async () => {
@@ -433,8 +437,11 @@ test("Configuración: retention and review save, the export downloads, saved cas
   let list = { items: [{ id: 5, at: 1_700_000_000_000, text: "pone cumbia", expected: { music: { genre: "cumbia", vibe: "chill", bpm: "up" }, scene: { waves: "up" } } }, { id: 6, at: 1, text: "nada", expected: {} }] };
   const p = await open({ routes: { "POST /api/settings": ok({ settings: { ...settings(), review: { enabled: false, days: 7 } } }), "GET /api/review": () => list, "POST /api/review/delete": () => { list = { items: [] }; return { ok: true }; } } });
   await p.show("datos");
-  assert.match(p.text("config-general"), /Desarrollo \(npm run dev\)/);
-  assert.match(p.text("config-general"), /8081/);
+  assert.match(p.text("config-general"), /Desarrollo/);
+  assert.doesNotMatch(p.text("config-general"), /npm run|Puerto/);
+  assert.match(p.text("config-tech"), /npm run dev/);
+  assert.match(p.text("config-tech"), /Puerto de la escena8081/);
+  assert.match(p.text("config-tech"), /8081/);
   assert.match(p.text("config-storage"), /Última copia/);
   const rows = rowsOf(p, "review-table").map((r) => r.textContent);
   assert.match(rows[0], /género: Cumbia · onda: tranqui · tempo: más rápido · olas: más olas/);
@@ -903,7 +910,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   p.handlers.chat({ id: 2, author: "DiloFM (IA)", text: "chau", bot: true });
   assert.equal(p.$("monitor-chat").children.length, 2);
   assert.ok(p.$("monitor-chat").lastChild.classList.contains("bot"));
-  assert.match(p.text("monitor-round"), /Ronda4/);
+  assert.match(p.text("monitor-round"), /Pasada4/);
   assert.match(p.text("monitor-round"), /3 \/ 2 \/ 1/);
   p.handlers.report();
   p.handlers.tick();
@@ -918,7 +925,7 @@ test("Monitor: chat lines append once, history replaces, reset clears, the scene
   assert.equal(p.$("monitor-scene").getAttribute("src"), null);
   p.app.state.lastReport = null;
   await p.show("monitor");
-  assert.match(p.text("monitor-round"), /Todavía no hubo rondas/);
+  assert.match(p.text("monitor-round"), /Todavía no hubo pasadas/);
   p.app.state.running = true;
   p.handlers.tick();
   assert.match(p.text("monitor-status"), /decidiendo/);
@@ -1175,7 +1182,7 @@ test("C2: without an on-air frame (development) Monitor says where it exists, an
   await p.show("monitor");
   for (const id of ["monitor-unconfigured", "monitor-frame", "monitor-local"]) assert.ok(p.$(id), `#${id}`);
   assert.equal(p.$("monitor-unconfigured").hidden, false);
-  assert.match(p.text("monitor-unconfigured"), /solo en la VM o en casa/);
+  assert.match(p.text("monitor-unconfigured"), /solo donde corre la transmisión, en la VM o en casa/);
   assert.equal(p.$("monitor-frame").hidden, true);
   assert.equal(p.$("monitor-frame-pill").hidden, true);
   assert.equal(p.$("monitor-no-signal").hidden, true);

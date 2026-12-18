@@ -66,7 +66,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "youtube"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "youtube", "localDoor"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
@@ -124,11 +124,11 @@
     const tag = $("env-tag");
     if (state.dev) {
       tag.textContent = "DESARROLLO";
-      tag.title = "Este proceso corre con FM_MODE=development (npm run dev)";
+      tag.title = "Este proceso corre en desarrollo: con laboratorio y emulación";
       $("view-switch").hidden = false;
     } else {
       tag.textContent = "🔒 PRODUCCIÓN";
-      tag.title = "Este proceso corre en producción (npm run control): sin laboratorio ni emulación";
+      tag.title = "Este proceso corre en producción: sin laboratorio ni emulación";
       $("lab").remove(); // nothing of the emulation stays in a production page
     }
   }

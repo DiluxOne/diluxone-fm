@@ -17,7 +17,7 @@
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
         <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
       </nav>
-      <span id="env-tag" class="env-tag" title="Entorno de este proceso (FM_MODE)">…</span>
+      <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
     </div>
   </header>
 
@@ -69,7 +69,7 @@
           </div>
         </div>
         <div id="monitor-split" class="split">
-          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><p id="monitor-unconfigured" class="no-scene" hidden>La imagen de lo que sale al aire existe solo en la VM o en casa, donde la escribe la transmisión (FM_ONAIR_FRAME).</p></div>
+          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><div id="monitor-unconfigured" class="no-scene" hidden><p>La imagen de lo que sale al aire existe solo donde corre la transmisión, en la VM o en casa.</p><details class="tech"><summary>Detalles técnicos</summary><p>La transmisión la escribe en el archivo que dice FM_ONAIR_FRAME.</p></details></div></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head"><span>Chat en vivo <span id="monitor-chat-source" class="muted"></span></span><button id="monitor-chat-speak" class="btn sm" type="button" aria-pressed="false">Leer mensajes en voz alta</button></div>
@@ -79,10 +79,10 @@
         <details class="card" id="monitor-local">
           <summary><b>Vista local, no es lo que sale al aire</b></summary>
           <p class="muted">Una copia de la escena que corre en este navegador: comparte la música, el clima y los votos, pero Estelita, los paseantes y la pelota siguen su propia simulación. Se carga solo mientras está abierta.</p>
-          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS).</p></div>
+          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><div id="monitor-no-scene" class="no-scene" hidden><p>La escena no se muestra acá: falta su dirección pública en el servidor.</p><details class="tech"><summary>Detalles técnicos</summary><p>FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS.</p></details></div></div>
         </details>
         <details class="card" id="monitor-info">
-          <summary><b>Ronda y estado</b> <span id="monitor-status" class="muted"></span></summary>
+          <summary><b>Pasada y estado</b> <span id="monitor-status" class="muted"></span></summary>
           <div id="monitor-round" class="section"></div>
         </details>
       </section>
@@ -309,12 +309,12 @@
           <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
             <button type="button" class="choice" role="radio" aria-checked="false" data-billing="subscription">
               <b>Tu suscripción</b>
-              <span>Claude usa tu plan (Pro o Max). No se paga por token: cada ronda consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
+              <span>Claude usa tu plan (Pro o Max). No se paga por token: cada pasada consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
               <span class="cred" data-cred="subscription"></span>
             </button>
             <button type="button" class="choice" role="radio" aria-checked="false" data-billing="api">
               <b>API (pago por uso)</b>
-              <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada ronda cuesta: mirá Costos y poné un presupuesto.</span>
+              <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada pasada cuesta: mirá Costos y poné un presupuesto.</span>
               <span class="cred" data-cred="api"></span>
             </button>
           </div>
@@ -326,7 +326,8 @@
               <button id="account-cancel" class="btn ghost" type="button">Cancelar</button>
             </div>
           </div>
-          <p class="muted">Las credenciales viven solo en el servidor (<code>/etc/diluxone/secrets.env</code>); acá se ve si están cargadas, nunca su valor.</p>
+          <p class="muted">Las claves viven solo en el servidor; acá se ve si están cargadas, nunca su valor.</p>
+          <details class="tech" id="account-tech"><summary>Detalles técnicos</summary><p>Las claves están en <code>/etc/diluxone/secrets.env</code> (en desarrollo, <code>.env.local</code>).</p><ul id="account-tech-list"></ul></details>
           <p id="account-note" class="muted"></p>
         </div>
       </section>
@@ -516,7 +517,7 @@
         <div class="page-head">
           <div>
             <h1>Registros</h1>
-            <p class="lead">Cada ronda: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
+            <p class="lead">Cada pasada: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
           </div>
         </div>
         <form id="rounds-filters" class="card form-row">
@@ -577,7 +578,7 @@
         <div class="page-head">
           <div>
             <h1>Costos</h1>
-            <p class="lead">Lo que cuesta la radio: Claude (rondas y composición de música) e infraestructura (VM, tráfico, disco e IP).</p>
+            <p class="lead">Lo que cuesta la radio: Claude (pasadas y composición de música) e infraestructura (VM, tráfico, disco e IP).</p>
           </div>
           <button id="costs-csv" class="btn" type="button">Exportar CSV</button>
         </div>
@@ -614,12 +615,12 @@
           </div>
         </div>
         <div class="grid-2">
-          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl></div>
+          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
           <div class="card">
             <h2>Retención de datos</h2>
             <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
             <div class="form-row">
-              <div class="field"><label for="ret-rounds">Rondas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
+              <div class="field"><label for="ret-rounds">Pasadas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
               <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
               <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
             </div>
@@ -630,7 +631,7 @@
         </div>
         <div class="card">
           <h2>Lo entendió mal</h2>
-          <p class="muted">En Registros, cada ronda reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
+          <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
           <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
           <div class="form-row">
             <div class="field"><label for="review-days">Se borran a los (días, hasta 30)</label><input id="review-days" class="input" type="number" min="1" max="30" step="1"></div>

@@ -396,8 +396,16 @@
   window.addEventListener("focus", markFrameFocus);
   document.addEventListener("focusin", markFrameFocus);
 
+  // "Detalles técnicos" (#526): what only someone who runs the server needs (a variable, a command, a port), collapsed
+  // next to the plain sentence that stays on screen. One line per paragraph, painted with textContent.
+  function tech(...lines) {
+    const details = el("details", "tech");
+    details.append(el("summary", "", "Detalles técnicos"), ...lines.map((line) => el("p", "", line)));
+    return details;
+  }
+
   window.FMUI = {
-    TZ, DAY_NAMES, $, el, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
+    TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
     split, tabs, megabytes,
   };
