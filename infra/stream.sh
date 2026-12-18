@@ -12,7 +12,7 @@
 # the old 64 and no more, so a stalled encoder cannot fill the memory or add a lag that never recovers. The audio goes
 # through aresample=async=1, which stretches or pads it to keep its timestamps monotonic ("Queue input is backward
 # in time", #370), from 0 like the video.
-# Monitor's on-air picture (#392): when FM_ONAIR_FRAME is set (/run/diluxone-onair/frame.jpg, fm-stream.service), a
+# Monitor's on-air picture (#392): when FM_ONAIR_FRAME is set (/run/diluxone/onair/frame.jpg, fm-stream.service), a
 # second output writes one 640x360 JPEG every 2 s of the same grab it encodes, replaced atomically, for the control
 # center to serve. The YouTube output and its settings stay as they are, and no second process grabs the display.
 # FFMPEG and FM_STREAM_URL_BASE are for the tests (tests/stream.test.js) only.
