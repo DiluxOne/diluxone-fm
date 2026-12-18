@@ -634,6 +634,9 @@
   }
   function renderPace() {
     $("pace-now").textContent = app.state.block ? `Ahora: ${app.blockLine(app.state.block)}` : "";
+    // When a block or vote setting reaches the air (#529): the time left in the live block.
+    const label = ui.applyLabel(app.state.block, Date.now());
+    for (const p of document.querySelectorAll("[data-apply-at]")) if (p.textContent !== label) p.textContent = label;
   }
   function renderUsageToday() {
     const t = app.state.usage && app.state.usage.today;
@@ -1624,6 +1627,7 @@
     });
     app.on("tick", () => {
       if (current === "monitor") renderMonitorInfo();
+      if (current === "musica") renderPace();
       if (current === "inicio") {
         const next = [...$("home-cards").querySelectorAll("h2")].find((h) => h.textContent === "Próxima pasada");
         if (next) next.nextElementSibling.lastChild.textContent = app.state.running ? "Decidiendo…" : ui.countdown(app.state.nextAt - Date.now());

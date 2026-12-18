@@ -473,6 +473,8 @@ pre.code { margin: 0; padding: var(--s3); background: #0b0d0f; border: 1px solid
 .statusbar .status { font-size: var(--fs-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
 .pace { color: var(--text-2); font-size: var(--fs-sm); }
 .pace:empty { display: none; }
+.apply-at { color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; }
+.apply-at:empty { display: none; }
 .statusbar .badges { display: flex; flex-wrap: wrap; gap: var(--s2); flex: 1; }
 .activity { display: flex; gap: var(--s4); padding: var(--s3) var(--s4); background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: var(--r3); }
 .activity h2 { color: var(--warn); padding-top: 2px; flex: none; }

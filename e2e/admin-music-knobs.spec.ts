@@ -114,3 +114,16 @@ test("C2: Piloto automático saves cumbia from 20 to 23 h and the waves, keeps t
   // The refused save's 400 is the only error the page logs.
   expect(errors.filter((e) => !e.includes("status of 400"))).toEqual([]);
 });
+
+test("C3: Música says when a block, vote or composer setting reaches the air, from the live block clock", async ({ page }) => {
+  const section = await open(page, "musica");
+  for (const id of ["#blocks-apply", "#admin-music-apply"]) await expect(section.locator(id)).toHaveText(/^Se aplica en \d+:\d\d$/);
+  // Within the longest block (2 hours), and counting down.
+  const left = async () => {
+    const [m, sec] = ((await section.locator("#blocks-apply").textContent()) || "").replace("Se aplica en ", "").split(":").map(Number);
+    return m * 60 + sec;
+  };
+  const first = await left();
+  expect(first).toBeLessThanOrEqual(120 * 60);
+  await expect.poll(left, { timeout: 5000 }).toBeLessThan(first);
+});

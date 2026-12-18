@@ -32,6 +32,10 @@
     const s = Math.max(0, Math.round(ms / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
   };
+  // When a setting that applies at a block or vote boundary reaches the air (#529): the time left in the live block,
+  // or the next block when there is no block clock.
+  const applyLabel = (block, now = Date.now()) =>
+    block && typeof block.endsAt === "number" && Number.isFinite(block.endsAt) ? `Se aplica en ${countdown(block.endsAt - now)}` : "Se aplica al próximo bloque";
   const clockTime = (ms, withSeconds) =>
     new Date(ms).toLocaleTimeString("es-AR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", ...(withSeconds ? { second: "2-digit" } : {}), hour12: false });
   const dateTime = (ms) =>
@@ -405,7 +409,7 @@
   }
 
   window.FMUI = {
-    TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
+    TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, applyLabel, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
     split, tabs, megabytes,
   };
