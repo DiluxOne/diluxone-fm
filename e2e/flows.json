@@ -67,17 +67,20 @@
     ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
-      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:admin.js:windowRow:\"Quitar\"": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:admin.js:windowRow:button": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin.js:windowRow:input": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
-      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -92,7 +95,8 @@
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
     "control:brain-enabled": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:budget-daily": [
       "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited",
@@ -119,7 +123,8 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:index.html#claude:[data-override=off][data-hours=1]": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:index.html#claude:[data-override=off][data-hours=8]": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -222,7 +227,8 @@
       "Monitor: axe finds nothing new with the chat read aloud"
     ],
     "control:override-clear": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:pass-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -265,11 +271,13 @@
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
     "control:schedule-enabled": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:schedule-save": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
-      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:screen-messages.js:card:[data-action=delete]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
@@ -329,7 +337,8 @@
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
     ],
     "control:window-add": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "overlay:#canvas": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
@@ -378,7 +387,8 @@
     ],
     "route:#/claude": [
       "${size.name}: layout, scrolling and accessibility of every page",
-      "C1: every Administración page opens with its main content and no console error"
+      "C1: every Administración page opens with its main content and no console error",
+      "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "route:#/configuracion": [
       "C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name",

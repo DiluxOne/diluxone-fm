@@ -93,3 +93,14 @@ export const MODERATION_CONTROLS = ["admin.js:tableButton:button", "moderation-s
 test("C4: Moderación's block and unblock, strike list and blocked names and words are driven by e2e/admin-moderation.spec.ts", () => {
   assert.deepEqual(problems(["route:#/moderacion", ...MODERATION_CONTROLS], "admin-moderation.spec.ts", /^C4: /), []);
 });
+
+// Claude off (C5): the switch, the schedule (a window added, edited and the other removed) and an exception, then
+// back on, in e2e/admin-claude.spec.ts.
+export const CLAUDE_OFF_CONTROLS = [
+  ...["brain-enabled", "window-add", 'admin.js:windowRow:"Quitar"', 'admin.js:windowRow:"Desde"', "admin.js:windowRow:input", "schedule-enabled", "schedule-save"],
+  ...["index.html#claude:[data-override=off][data-hours=1]", "override-clear"],
+].map((k) => `control:${k}`);
+
+test("C5: switching Claude off by hand, by schedule and by an exception, and on again, is driven by e2e/admin-claude.spec.ts", () => {
+  assert.deepEqual(problems(["route:#/claude", ...CLAUDE_OFF_CONTROLS], "admin-claude.spec.ts", /^C5: /), []);
+});
