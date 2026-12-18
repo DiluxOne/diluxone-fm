@@ -345,7 +345,11 @@ export async function importData(archive: string, target: string): Promise<{ fil
     if (!fs.statSync(root).isDirectory()) throw new Error(`${root}: not a folder`);
     if (fs.readdirSync(root).length) throw new Error(`${root}: not empty, the import writes only into an empty folder`);
   } else fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-  fs.chmodSync(root, 0o700);
+  try {
+    fs.chmodSync(root, 0o700);
+  } catch {
+    // a mount point the importing user does not own keeps its mode; what it writes inside is 600 and 700
+  }
   let manifest: ArchiveManifest | null = null;
   const written = new Set<string>();
   await walkTar(archive, async (entry, body) => {

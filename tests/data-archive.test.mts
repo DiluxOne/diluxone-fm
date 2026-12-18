@@ -265,3 +265,16 @@ test("C5: a secret inside the database is caught too, and short or non-secret va
   await assert.rejects(exportData(source, path.join(base, "fm.tar.gz"), SECRETS), /diluxone\.db: holds the value of a secret/);
   assert.equal(fs.existsSync(path.join(base, "fm.tar.gz")), false);
 });
+
+test("C4: the CLIs read a relative archive path from where npm was run (INIT_CWD)", (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  const out = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-export.mjs"), "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: source, INIT_CWD: base }, encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(fs.existsSync(path.join(base, "fm.tar.gz")));
+  assert.equal(fs.existsSync(path.join(ROOT, "fm.tar.gz")), false);
+  const target = path.join(base, "restored");
+  const back = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-import.mjs"), "fm.tar.gz"], { cwd: ROOT, env: { PATH: process.env.PATH, FM_DATA_DIR: target, INIT_CWD: base }, encoding: "utf8" });
+  assert.equal(back.status, 0, back.stderr);
+});

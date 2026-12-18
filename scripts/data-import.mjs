@@ -6,7 +6,9 @@ import path from "node:path";
 import { importData } from "../controller/data-archive.ts";
 import { dataDir } from "../controller/paths.ts";
 
-const archive = process.argv[2];
+// npm runs scripts from the repository: a relative path is the caller's, from where npm was run (INIT_CWD).
+const arg = process.argv[2];
+const archive = arg && path.resolve(process.env.INIT_CWD || process.cwd(), arg);
 if (!archive) {
   console.error("usage: npm run data:import -- <file.tar.gz>");
   process.exit(2);

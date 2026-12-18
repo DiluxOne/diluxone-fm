@@ -7,7 +7,9 @@ import path from "node:path";
 import { exportData } from "../controller/data-archive.ts";
 import { dataDir } from "../controller/paths.ts";
 
-const archive = process.argv[2];
+// npm runs scripts from the repository: a relative path is the caller's, from where npm was run (INIT_CWD).
+const arg = process.argv[2];
+const archive = arg && path.resolve(process.env.INIT_CWD || process.cwd(), arg);
 if (!archive) {
   console.error("usage: npm run data:export -- <file.tar.gz>");
   process.exit(2);
@@ -15,7 +17,7 @@ if (!archive) {
 const dir = dataDir(process.env, path.join(import.meta.dirname, "..", "data", "dev"));
 try {
   const { files, bytes } = await exportData(dir, archive, process.env);
-  console.log(`data:export: ${files} file(s), ${bytes} bytes, from ${dir} to ${path.resolve(archive)}`);
+  console.log(`data:export: ${files} file(s), ${bytes} bytes, from ${dir} to ${archive}`);
 } catch (err) {
   console.error(`data:export: ${err.message}`);
   process.exit(1);
