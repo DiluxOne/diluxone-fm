@@ -117,6 +117,25 @@
   // ---- feedback --------------------------------------------------------------------------------------------
   // Confirmations go to the polite region and leave after 3.5 s; an error ("bad") goes to the assertive one and
   // stays until its close button is pressed. The stack holds at most 4.
+  // A 1 to 5 score as five star buttons (#531): ★ up to the score, ☆ after it; the group is named by the score ("4 de 5",
+  // or "Sin puntaje") with `label` as its description, each star is "Ponerle N de 5", and pressing the chosen star
+  // again clears it (onPick(null)). `data`: the dataset key each star carries its value in.
+  function stars(value, onPick, label, { data = "rating" } = {}) {
+    const group = el("div", "rating");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", value ? `${value} de 5` : "Sin puntaje");
+    if (label) group.title = label;
+    for (const n of [1, 2, 3, 4, 5]) {
+      const filled = Boolean(value) && n <= value;
+      const star = button(filled ? "★" : "☆", () => onPick(value === n ? null : n), { className: `btn sm star${filled ? " filled" : ""}` });
+      star.dataset[data] = String(n);
+      star.setAttribute("aria-label", `Ponerle ${n} de 5`);
+      star.setAttribute("aria-pressed", String(value === n));
+      star.title = value === n ? "Tocá de nuevo para borrar el puntaje" : `Ponerle ${n} de 5`;
+      group.append(star);
+    }
+    return group;
+  }
   function toast(text, kind) {
     const box = $("toasts");
     const bad = kind === "bad";
@@ -407,6 +426,6 @@
   window.FMUI = {
     TZ, DAY_NAMES, $, el, tech, button, press, n, usd, seconds, minutes, countdown, clockTime, dateTime, dayLabel, monthLabel,
     untilLabel, color, ymd, today, addDays, daysBetween, rangePicker, toast, results, busy, action, table, drawer, closeDrawer,
-    split, tabs, megabytes,
+    split, tabs, megabytes, stars,
   };
 })();
