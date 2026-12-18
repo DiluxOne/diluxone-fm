@@ -4,6 +4,7 @@
 //   node e2e/helpers/records.mts tables <dataDir> <count>  → requests we don't cover and saved review cases
 //   node e2e/helpers/records.mts inspect <dataDir>    → JSON on stdout
 //   node e2e/helpers/records.mts track <dataDir>      → one track that played, with a generated sheet (#457)
+//   node e2e/helpers/records.mts uncovered <dataDir> <daysAgo...> → one request we don't cover on each of those days (#460)
 import path from "node:path";
 import { createRequire } from "node:module";
 import { Storage } from "../../controller/storage.ts";
@@ -38,6 +39,11 @@ if (command === "seed") {
     const at = Date.now() - i * 60_000;
     storage.recordUncovered({ at, uncovered: [{ kind: i % 2 ? "artist" : "genre", name: `pedido largo número ${i} con varias palabras`, mapped_to: "bossa", votes: i + 1, example: `poné algo ${i}` }] });
     storage.addReview({ at, text: `un mensaje que la radio entendió mal, el número ${i}, con bastantes palabras`, understood: { intents: ["chatter"] }, expected: { intents: ["music"], music: { genre: "bossa" } } });
+  }
+} else if (command === "uncovered") {
+  // Requests we don't cover on other days, for Pedidos sin cubrir's date filter.
+  for (const ago of rest.map(Number)) {
+    storage.recordUncovered({ at: Date.now() - ago * DAY, uncovered: [{ kind: "song", name: `pedido de hace ${ago} días`, mapped_to: "cumbia", votes: 2, example: `poné el tema ${ago}` }] });
   }
 } else if (command === "track") {
   // A procedural cumbia sheet, the scene's own generator, so the Listening room has a track to play.
