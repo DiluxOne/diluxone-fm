@@ -13,6 +13,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
 import genres from "../scene/genres.js";
 import { artistNamedIn, namesSong } from "./artists.ts";
+import { dataDir } from "./paths.ts";
 import { screenTextProblem } from "./validation.ts";
 
 export type LibraryVibe = "tranqui" | "arriba" | "de noche";
@@ -651,7 +652,7 @@ export async function importFolder(folder: string, library: Library, options: Im
 
 // Where the library lives: FM_DATA_DIR/library, or data/dev/library in development.
 export function libraryDir(env: Record<string, string | undefined>, root = path.join(import.meta.dirname, "..")): string {
-  return env.FM_DATA_DIR ? path.join(env.FM_DATA_DIR, "library") : path.join(root, "data", "dev", "library");
+  return path.join(dataDir(env, path.join(root, "data", "dev")), "library");
 }
 
 // The controller's library: a manifest that fails its schema is refused (logged with the reason), and the radio plays
