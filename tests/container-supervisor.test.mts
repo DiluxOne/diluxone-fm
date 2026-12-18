@@ -134,3 +134,39 @@ test("the table's commands and steps are the systemd units'", async () => {
   }
   assert.equal(processTable({ YT_STREAM_KEY: "y" }).stream.env.YT_STREAM_KEY, "y", "only the stream gets the stream key");
 });
+
+// C5: in production the supervisor checks the admin identity before it starts anything. PATH points at an empty
+// folder, so a supervisor that went on could start none of the real programs; the test reads its log for any start.
+function refused(t: test.TestContext, identity: Record<string, string>) {
+  const { dir } = setup(t);
+  const empty = path.join(dir, "bin");
+  fs.mkdirSync(empty);
+  const r = spawnSync(process.execPath, [SUPERVISOR], { env: { ...env({ FM_MODE: "production", FM_RUN_DIR: dir, FM_DATA_DIR: dir, ...identity }), PATH: empty }, encoding: "utf8", timeout: 10_000 });
+  assert.equal(r.status, 1, "it exits 1");
+  assert.doesNotMatch(r.stdout, /"supervisor":"start"/, "it starts no process");
+  return r.stderr;
+}
+
+test("production with no admin identity refuses to start, with the reason in the log", (t) => {
+  const reason = refused(t, {});
+  assert.match(reason, /FM_CF_ACCESS_TEAM_DOMAIN/);
+  assert.match(reason, /refuses to start/);
+  assert.match(refused(t, { FM_CF_ACCESS_TEAM_DOMAIN: "team.example.com" }), /FM_CF_ACCESS_AUD/, "Cloudflare needs both variables");
+});
+
+test("production with Tailscale and no login allowed, or both sources at once, refuses to start", (t) => {
+  assert.match(refused(t, { FM_ADMIN_IDENTITY: "tailscale" }), /FM_TS_ALLOWED_LOGINS/);
+  assert.match(refused(t, { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "a@example.com", FM_CF_ACCESS_TEAM_DOMAIN: "team.example.com", FM_CF_ACCESS_AUD: "aud" }), /one identity source/);
+  assert.match(refused(t, { FM_CF_ACCESS_TEAM_DOMAIN: "team.example.com", FM_CF_ACCESS_AUD: "aud", FM_TS_ALLOWED_LOGINS: "a@example.com" }), /one identity source/);
+  const reason = refused(t, { FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "secret-login@example.com", FM_CF_ACCESS_AUD: "secret-aud-value" });
+  assert.doesNotMatch(reason, /secret-login|secret-aud-value/, "the reason names variables, never their values");
+});
+
+test("requireAdminIdentity accepts one complete source", async () => {
+  const guard = (await import("../controller/admin-guard.ts")) as Record<string, unknown>;
+  const requireAdminIdentity = guard.requireAdminIdentity as (env: Record<string, string>) => unknown;
+  assert.equal(typeof requireAdminIdentity, "function");
+  assert.deepEqual(requireAdminIdentity({ FM_CF_ACCESS_TEAM_DOMAIN: "team.example.com", FM_CF_ACCESS_AUD: "aud" }), { kind: "cloudflare" });
+  assert.deepEqual(requireAdminIdentity({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "A@example.com, b@example.com" }), { kind: "tailscale", allowedLogins: ["a@example.com", "b@example.com"] });
+  assert.throws(() => requireAdminIdentity({ FM_ADMIN_IDENTITY: "okta" }), /cloudflare or tailscale/);
+});

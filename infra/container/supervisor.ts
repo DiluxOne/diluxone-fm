@@ -3,11 +3,12 @@
 // ports), and brings back any that exits 5 s later, like Restart=always with RestartSec=5. It is the on-air
 // watchdog's path units too: a change of FM_RUN_DIR/<step>-restart's mtime (PathModified) restarts that step's fixed
 // processes (STEP_PROCESSES), at most 2 times per step every 15 minutes (StartLimitBurst); the file's content is
-// never read. Its log lines name a process or a step and what happened; it never prints the environment.
+// never read. In production it starts nothing without one complete admin identity source (requireAdminIdentity). Its log lines name a process or a step and what happened; it never prints the environment.
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import { RESTART_STEPS, type RestartStep } from "../../controller/music-health.ts";
+import { requireAdminIdentity } from "../../controller/admin-guard.ts";
 import { modeFrom } from "../../controller/mode.ts";
 import { APP_DIR, START_ORDER, STEP_PROCESSES, processTable, type ProcessName, type ProcessTable, type Readiness } from "./processes.ts";
 
@@ -171,6 +172,16 @@ function testTable(file: string, table: ProcessTable): ProcessTable {
 
 export async function main(env: Record<string, string | undefined> = process.env) {
   const production = modeFrom(env) === "production";
+  // Production starts only with one complete admin identity source: the image never runs a control center nobody
+  // can reach, or one anyone could. The reason names variables only.
+  if (production) {
+    try {
+      requireAdminIdentity(env);
+    } catch (err) {
+      console.error(`${(err as Error).message}: the container refuses to start`);
+      process.exit(1);
+    }
+  }
   if (env.FM_SUPERVISOR_TABLE && production) {
     console.error("FM_SUPERVISOR_TABLE is for the tests only: the supervisor refuses to start with it in production");
     process.exit(1);
