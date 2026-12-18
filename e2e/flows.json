@@ -19,6 +19,11 @@
     "control:clock-apply": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
+    "control:crowd-toggle": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
     "control:density": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
@@ -49,6 +54,26 @@
     "control:index.html#lab:\"Enviar\"": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
+    "control:index.html#tp-audience:[name=mode][value=once]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:index.html#tp-audience:[name=mode][value=stream]": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=agree]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=split]": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=tie]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
     "control:index.html#tp-estelita:[data-mode=auto]": [
       "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
     ],
@@ -67,6 +92,10 @@
     "control:index.html#tp-time:[data-mode=manual]": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
+    "control:lab.js:setupAudience:button": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
     "control:lab.js:setupEstelita:[data-value]": [
       "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
     ],
@@ -81,6 +110,11 @@
     ],
     "control:lab.js:setupTime:button": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
+    ],
+    "control:lab.js:sliders:input": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
     ],
     "control:library-select-all": [
       "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload",
@@ -125,11 +159,19 @@
       "C2: closed, the menu's links are not in the accessibility tree; opened, they are back",
       "C3: Menú opens the menu on its first link, and closing it brings focus back to Menú"
     ],
+    "control:minutes": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
     ],
     "control:mute": [
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+    ],
+    "control:per-minute": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
     ],
     "control:random-author": [
       "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
@@ -198,6 +240,11 @@
     "control:ui.js:table:button": [
       "C1: ${name}: Tab and Shift+Tab ten times each never leave the open drawer; Escape goes back to the row",
       "C3: ${name}: every row is announced as a button that opens its detail"
+    ],
+    "control:viewers": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
     ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"

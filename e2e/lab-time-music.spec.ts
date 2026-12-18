@@ -76,7 +76,7 @@ test("C1: each weather field simulates at once and reaches the scene within 5 s,
 });
 
 test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back", async () => {
-  const reports = musicStates(page);
+  const reports = () => musicStates(page);
   await openTool(page, "Música");
   const who = page.locator('[data-who="music"]');
   const held = async () => (await stack.hello()).sceneState?.music;
@@ -111,14 +111,14 @@ test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engin
   await Promise.all([page.waitForEvent("framenavigated", (f) => f === frame), frame.evaluate(() => location.reload())]);
   await expect(stage(page)).toHaveAttribute("data-dev", "true", { timeout: 10_000 });
   const named = (r: any) => ({ genre: r.genre, style: r.style, vibe: r.vibe, bpm: r.bpm });
-  await expect.poll(() => (reports.at(-1) ? named(reports.at(-1)) : null), { timeout: 15_000 }).toEqual({ genre: "cumbia", style: "villera", vibe: "night", bpm });
-  expect(reports.at(-1).scene.embed).toBe("lab");
+  await expect.poll(() => (reports().at(-1) ? named(reports().at(-1)) : null), { timeout: 15_000 }).toEqual({ genre: "cumbia", style: "villera", vibe: "night", bpm });
+  expect(reports().at(-1).scene.embed).toBe("lab");
   // Another genre leaves the style behind: reggae has none.
   await page.locator('#genres button[data-value="reggae"]').click();
   await expect(stage(page)).toHaveAttribute("data-genre", "reggae", { timeout: 5_000 });
   await expect(page.locator("#styles")).toBeHidden();
   await expect.poll(async () => (await held())?.style ?? null, { timeout: 5_000 }).toBeNull();
-  await expect.poll(() => { const r = reports.at(-1); return r && r.genre === "reggae" ? ("style" in r) : null; }, { timeout: 15_000 }).toBe(false);
+  await expect.poll(() => { const r = reports().at(-1); return r && r.genre === "reggae" ? ("style" in r) : null; }, { timeout: 15_000 }).toBe(false);
   // Mute: the scene's output goes quiet, and back.
   const muted = () => sceneFrame(page).then((f) => f.evaluate(() => Boolean((window as any).Tone?.getDestination().mute)));
   await page.locator("#mute").click();

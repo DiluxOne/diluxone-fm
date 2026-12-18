@@ -129,3 +129,7 @@ test("C2: Estelita's states, A mano and Automático map to a C2 title in e2e/lab
 test("C3: the music controls, the style chips included, map to a C3 title in e2e/lab-time-music.spec.ts", () => {
   assert.deepEqual(problemsFor(3), []);
 });
+
+test("C4: the audience controls and the spam wave map to a C4 title in e2e/lab-audience.spec.ts", () => {
+  assert.deepEqual(problemsFor(4), []);
+});
