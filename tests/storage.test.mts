@@ -328,10 +328,8 @@ import { SimulatedChat } from "../controller/chat.ts";
 import { createComposer } from "../controller/composer.ts";
 import { startController } from "../controller/controller.ts";
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
 const sheets = createRequire(import.meta.url)("../scene/sheet.js");
-const [TRACKS_PORT] = await freePorts(1);
 
 // Every column of every row, as one string to search.
 const trackRows = (s: Storage) => (s.db.prepare("SELECT * FROM tracks").all() as Record<string, unknown>[]).map((r) => JSON.stringify(r));
@@ -370,7 +368,7 @@ test("C3: tracks recorded from a voted block hold no chat text, author names or 
     brain: async (input: any) => ({ ok: true as const, decision: { ...sheets.generate({ genre: input.genre, vibe: input.vibe, bpm: input.bpm, minutes: 3, seed: 5 }), title: "Para @marita_ajo en el muelle" }, durationMs: 900, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.001, model: "claude-haiku-4-5", engine: "api" as const } }),
   });
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: TRACKS_PORT, weather: false, log: () => {}, clock, storage, composer, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }) });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, composer, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }) });
   const messages = [
     { author: "@marita_ajo", text: "pongan jazz para la playa porfa, saludos a Gonzalo" },
     { author: "@Tincho.Dev", text: "jazz bien tranqui que estoy laburando" },

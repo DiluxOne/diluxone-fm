@@ -2423,6 +2423,10 @@
         const ball = b && { state: b.state, carrier: b.carrier, back: b.back, x: b.x, y: b.y, shadowY: b.sy, r: b.r };
         return { name: friend.name, breed: friend.breedKey, temperament: friend.temperament, phase: friend.phase, leash: friend.leash.state, routine: friend.routine && friend.routine.name, plan: [...friend.plan], ball };
       },
+      // How many walk by on their own, 0 to 2 (1 is normal), for the dev center's debug view.
+      get density() {
+        return density;
+      },
       setDensity(d) {
         density = clamp(Number(d) || 0, 0, 2);
         for (const kind of Object.keys(next)) delete next[kind];
@@ -2463,6 +2467,9 @@
     // Who is greeting with a gesture right now: [{ id, kind, start, duration, phase, speed }].
     get gestures() {
       return live ? live.gestures : [];
+    },
+    get density() {
+      return live ? live.density : null;
     },
     setDensity: (d) => live && live.setDensity(d),
     clear: () => live && live.clear(),

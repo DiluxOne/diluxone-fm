@@ -3,6 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { mainSandbox } = require("./helpers/main-sandbox.js");
+const { validateSceneReport } = require("../controller/scene-report.ts");
 
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const ROUND = { type: "round", round: 7, scene: { waves: 0.8, estelita: "chasing_foam", time_of_day: "auto" }, music: { genre: "cumbia", vibe: "upbeat", bpm: 96 }, screen: "Ganó la cumbia" };
@@ -180,7 +181,8 @@ test("in dev mode the scene reports who controls what every 2 s, and its activit
   assert.deepEqual(plain(sceneStates(s)), [{
     type: "scene_state",
     estelita: { manual: false, state: "chasing_foam", pose: "standing" },
-    music: { manual: false, genre: "cumbia", vibe: "upbeat", bpm: 96 },
+    // A bare cumbia plays its first style, clásica (#461).
+    music: { manual: false, genre: "cumbia", style: "clasica", vibe: "upbeat", bpm: 96 },
     clock: { forced: false, hour: null, speed: 1 },
     mode: "normal",
   }]);
@@ -417,6 +419,26 @@ test("music chosen a mano holds through rounds until auto brings the latest back
   assert.equal(s.stage.genre, "rock");
   assert.equal(activity(s).at(-1).manual, false);
   assert.equal(sceneStates(s).at(-1).music.manual, false);
+});
+
+test("C3 (#461): a style chosen a mano plays and is reported, stays with its genre and goes with another", () => {
+  const s = connected();
+  dev(s, "music", { genre: "cumbia", style: "villera", vibe: "upbeat" });
+  assert.equal(sceneStates(s).at(-1).music.style, "villera");
+  dev(s, "music", { bpm: 100 });
+  assert.equal(sceneStates(s).at(-1).music.style, "villera", "a bpm keeps the style");
+  s.link.reported.length = 0;
+  s.advance(5000);
+  const report = s.link.reported.filter((m) => m.type === "music_state").at(-1);
+  assert.deepEqual({ genre: report.genre, style: report.style, vibe: report.vibe }, { genre: "cumbia", style: "villera", vibe: "upbeat" });
+  dev(s, "music", { genre: "reggae" });
+  assert.equal("style" in sceneStates(s).at(-1).music, false, "reggae has no styles");
+  s.advance(5000);
+  assert.equal("style" in s.link.reported.filter((m) => m.type === "music_state").at(-1), false);
+  // A style that is not the genre's (scene/dev.js refuses it first) never sticks to it.
+  dev(s, "music", { genre: "jazz", style: "villera" });
+  assert.equal(s.stage.genre, "jazz");
+  assert.equal("style" in sceneStates(s).at(-1).music, false);
 });
 
 test("music auto with nothing to go back to keeps what plays", () => {
@@ -738,8 +760,12 @@ test("every 5 s, in every mode, the music's state goes to the controller: levels
   s.link.reported.length = 0;
   s.advance(5000);
   const [report] = plain(s.link.reported);
-  assert.deepEqual(Object.keys(report).sort(), ["behind", "clockRatio", "db", "instruments", "late", "playing", "running", "scene", "transport", "type"]);
-  assert.deepEqual({ ...report, scene: undefined }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, behind: false, clockRatio: 1, instruments: [], scene: undefined });
+  // Levels, states and times, and the music that plays by its catalog values (#461).
+  const named = { genre: report.genre, style: report.style, vibe: report.vibe, bpm: report.bpm };
+  assert.deepEqual(Object.keys(report).sort(), ["behind", "bpm", "clockRatio", "db", "genre", "instruments", "late", "playing", "running", "scene", "style", "transport", "type", "vibe"]);
+  assert.deepEqual({ ...report, scene: undefined, ...named }, { type: "music_state", running: true, transport: "paused", db: null, playing: false, late: 0, behind: false, clockRatio: 1, instruments: [], scene: undefined, ...named });
+  assert.ok(s.FM.catalog.GENRES.includes(report.genre) && s.FM.catalog.STYLES[report.genre].includes(report.style) && s.FM.catalog.VIBES.includes(report.vibe));
+  assert.equal(validateSceneReport(report).genre, report.genre, "the controller accepts it");
   assert.equal(report.scene.embed, "standalone");
   s.music.level = -20;
   s.advance(5000);

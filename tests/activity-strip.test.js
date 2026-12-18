@@ -90,6 +90,20 @@ test("C1: without music on air yet the playing line is skipped", () => {
   assert.equal(stripMessages.playingText({ genre: "nope", vibe: "chill" }), null);
 });
 
+test("C4: a library track's name follows the template in the playing line; without one it reads as before", () => {
+  const music = { genre: "pop", vibe: "chill" };
+  const plain = stripMessages.playingText(music);
+  assert.match(plain, /^Suena: \S+ tranqui$/i);
+  assert.equal(stripMessages.playingText(music, "Brisa en la rambla"), `${plain} · Brisa en la rambla`);
+  assert.equal(stripMessages.playingText(music, ""), plain);
+  assert.equal(stripMessages.playingText(music, null), plain);
+  assert.equal(stripMessages.playingText(null, "Brisa en la rambla"), null);
+  const strip = onAir(music);
+  strip.playing(stripMessages.playingText(music, "Brisa en la rambla"));
+  const shown = timeline(strip, T0, 3 * 60);
+  assert.ok(shown.some((t) => t === `${plain} · Brisa en la rambla`), "the strip shows the named line");
+});
+
 // A vote message as controller/block.ts sends it: labels and counts only.
 function voteMessage(at) {
   return {

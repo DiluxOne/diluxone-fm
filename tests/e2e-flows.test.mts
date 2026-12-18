@@ -87,12 +87,12 @@ test("C3: a template title matches its concrete expansions, and nothing else", (
 
 test("C4: a baseline flow an E2E now covers fails until it is removed from flows-missing.json", () => {
   const changed = flows();
-  changed.flows["control:moderation-save"] = ["Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"];
+  changed.flows["control:bench-max"] = ["Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"];
   const baseline = missing();
-  assert.ok(baseline.missing.includes("control:moderation-save"), "the fixture starts in the baseline");
+  assert.ok(baseline.missing.includes("control:bench-max"), "the fixture starts in the baseline");
   const problems = compareFlows(repoInventory(ROOT), changed, baseline, repoTitles(ROOT));
-  assert.deepEqual(problems, ["flows-missing.json: control:moderation-save is covered in e2e/flows.json: remove it from the baseline"]);
-  baseline.missing = baseline.missing.filter((k) => k !== "control:moderation-save");
+  assert.deepEqual(problems, ["flows-missing.json: control:bench-max is covered in e2e/flows.json: remove it from the baseline"]);
+  baseline.missing = baseline.missing.filter((k) => k !== "control:bench-max");
   assert.deepEqual(compareFlows(repoInventory(ROOT), changed, baseline, repoTitles(ROOT)), []);
 });
 

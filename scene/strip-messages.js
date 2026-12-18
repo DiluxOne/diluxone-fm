@@ -57,13 +57,14 @@
     ];
   }
 
-  // "Suena: cumbia tranqui" from the music on air ({ genre, style, vibe }), the style's name when it has one; null
-  // without music.
-  function playingText(music) {
+  // "Suena: cumbia tranqui" from the music on air ({ genre, style, vibe }), the style's name when it has one, and a
+  // library track's own name after a middle dot when it has one (#501, "Suena: Pop tranqui · Brisa en la rambla");
+  // null without music.
+  function playingText(music, name) {
     const preset = music && genres.get(music.genre, music.style);
     const vibe = music && catalog.VIBE_LABELS[music.vibe];
     if (!preset || !vibe) return null;
-    return `Suena: ${preset.name} ${vibe}`;
+    return `Suena: ${preset.name} ${vibe}${typeof name === "string" && name ? ` · ${name}` : ""}`;
   }
 
   const clock = (ms) => {
