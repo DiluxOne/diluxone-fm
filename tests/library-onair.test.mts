@@ -17,7 +17,6 @@ import { Library, libraryBucket, pickLibraryTrack, bucketForMusic, type LibraryT
 import { MUSIC_DEFAULTS } from "../controller/music-settings.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 
 const require = createRequire(import.meta.url);
@@ -93,8 +92,6 @@ test("the bucket of the music on air: the genre (a style but the first) and the 
 
 // ---- the controller: the block plays the library, or composes below the threshold --------------------------------
 
-const PORTS = await freePorts(7);
-
 function fakeClock(start: number) {
   let now = start;
   let id = 0;
@@ -157,7 +154,7 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
-async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, port: number, named = false) {
+async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
   const library = jazzLibrary(t, approved, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
@@ -166,11 +163,11 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const controller = await startController({
-    chat, sink: chat, brain, wsPort: port, weather: false, log: () => {}, clock, storage, composer: composer(calls), settings, library,
+    chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, composer: composer(calls), settings, library,
     musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }),
     engine: () => ({ engine: "api", billing: "api", composerEffort: "low", roundEffort: "low", thinking: false }) as any,
   });
-  const scene = await listen(port);
+  const scene = await listen(controller.wsPort());
   t.after(() => {
     scene.close();
     controller.close();
@@ -184,7 +181,7 @@ async function voteJazz(t: { after: (fn: () => void) => void }, approved: number
 }
 
 test("C3: a block whose bucket has minApproved approved tracks plays them, crossfading, with no repeat and no composer call", async (t) => {
-  const { scene, storage, clock, calls, composedAtClose, controller } = await voteJazz(t, 6, PORTS[0]);
+  const { scene, storage, clock, calls, composedAtClose, controller } = await voteJazz(t, 6);
   const library = () => scene.messages.filter((m) => m.type === "library_track");
   const first = library().at(-1);
   assert.ok(first, "a library track went to the scene");
@@ -216,14 +213,14 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
 
   // The scene tells the controller a track ended: the next one comes at once.
   const before = library().length;
-  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[0]}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   await new Promise((r) => ws.on("open", r));
   ws.send(JSON.stringify({ type: "track_ended", id: library().at(-1).id }));
   await new Promise((r) => setTimeout(r, 80));
   ws.terminate();
   assert.equal(library().length, before + 1);
   // A scene that (re)connects gets the library track on air, never a stale sheet.
-  const again = await listen(PORTS[0]);
+  const again = await listen(controller.wsPort());
   await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(again.messages.filter((m) => m.type === "library_track").at(-1), library().at(-1));
   assert.equal(again.messages.filter((m) => m.type === "track_sheet").length, 0);
@@ -232,14 +229,14 @@ test("C3: a block whose bucket has minApproved approved tracks plays them, cross
 });
 
 test("C3: a bucket below minApproved plays composed music as today", async (t) => {
-  const { scene, calls } = await voteJazz(t, 5, PORTS[1]);
+  const { scene, calls } = await voteJazz(t, 5);
   assert.equal(scene.messages.filter((m) => m.type === "library_track").length, 0);
   assert.ok(calls.some((c) => c.genre === "jazz"), "the composer wrote the jazz block");
   assert.equal(scene.messages.filter((m) => m.type === "track_sheet").at(-1).sheet.genre, "jazz");
 });
 
 test("C3: a block that leaves the library composes, and no library track follows the old bucket", async (t) => {
-  const { scene, clock, calls, chat } = await voteJazz(t, 6, PORTS[3]);
+  const { scene, clock, calls, chat } = await voteJazz(t, 6);
   assert.ok(scene.messages.some((m) => m.type === "library_track"));
   for (const a of ["@d", "@e", "@f", "@g"]) chat.post(a, "pongan cumbia");
   await clock.advance(30 * MIN); // the vote closes and the boundary: block 3 is cumbia, which has no library
@@ -257,8 +254,8 @@ test("C3: minApproved is a live setting: lowered to 5, the same bucket plays the
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
   const calls: { genre: string; vibe: string }[] = [];
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[2], weather: false, log: () => {}, clock, composer: composer(calls), settings, library, musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }) });
-  const scene = await listen(PORTS[2]);
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, composer: composer(calls), settings, library, musicSettings: () => ({ ...MUSIC_DEFAULTS, composer: "claude" }) });
+  const scene = await listen(controller.wsPort());
   t.after(() => (scene.close(), controller.close()));
   settings.update({ library: { minApproved: 5 } });
   for (const a of ["@a", "@b"]) chat.post(a, "pongan jazz");
@@ -362,11 +359,11 @@ test("C3: an approved track whose file is gone never counts toward minApproved",
 });
 
 test("C3: a bucket the scene cannot play stops after a bounded number of picks and composes, until the next block", async (t) => {
-  const { scene, clock, calls } = await voteJazz(t, 6, PORTS[4]);
+  const { scene, clock, calls, controller } = await voteJazz(t, 6);
   const library = () => scene.messages.filter((m) => m.type === "library_track");
   assert.equal(library().length, 1);
   // The scene answers every library track with track_ended at once, the way a missing or blocked file does.
-  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[4]}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   await new Promise((r) => ws.on("open", r));
   t.after(() => ws.terminate());
   for (let i = 0; i < 10; i++) {
@@ -386,10 +383,10 @@ test("C3: a bucket the scene cannot play stops after a bounded number of picks a
 });
 
 test("C3: a late track_ended for an id picked again since never skips it", async (t) => {
-  const { scene } = await voteJazz(t, 6, PORTS[5]);
+  const { scene, controller } = await voteJazz(t, 6);
   const library = () => scene.messages.filter((m) => m.type === "library_track");
   const first = library().at(-1);
-  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[5]}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   await new Promise((r) => ws.on("open", r));
   t.after(() => ws.terminate());
   // A report naming the id on air but an older track number is late: nothing changes.
@@ -404,7 +401,7 @@ test("C3: a late track_ended for an id picked again since never skips it", async
 // ---- the track's own name on air (#501) --------------------------------------------------------------------
 
 test("C4: a named library track goes on air as \"<template> · <name>\", and the scene takes the longer title", async (t) => {
-  const { scene, storage } = await voteJazz(t, 6, PORTS[6], true);
+  const { scene, storage } = await voteJazz(t, 6, true);
   const first = scene.messages.filter((m) => m.type === "library_track").at(-1);
   assert.ok(first, "a library track went to the scene");
   const vibe = first.id.includes("arriba") ? "arriba" : first.id.includes("noche") ? "de noche" : "tranqui";

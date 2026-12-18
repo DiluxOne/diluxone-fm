@@ -1,6 +1,7 @@
 // DiloFM's public page: the sections in five tabs below the live numbers (#477, after #417). One panel shows at a
 // time; the others only carry `hidden`, so site.js keeps painting them live. The chosen tab is the URL hash (a panel
-// id, or an older section's id, which opens the tab that now holds it); anything else opens "how".
+// id, or an older section's id, which opens the tab that now holds it and scrolls to it, as the live numbers' "Ver
+// más" links do, #491); anything else opens "how".
 // The hash is only compared with fixed lists of ids, never put into the DOM or a selector.
 (function () {
   "use strict";
@@ -35,6 +36,37 @@
     if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
   }
 
+  // Opens a section that a tab holds (#491): its tab, the section in the hash, the section scrolled into view and its
+  // heading focused. A panel's own id, or anything else, opens as a tab does, with no scroll.
+  function open(id) {
+    if (!Object.prototype.hasOwnProperty.call(HELD, id)) return choose(pick(id));
+    select(HELD[id]);
+    if (location.hash !== "#" + id) history.replaceState(null, "", "#" + id);
+    var section = document.getElementById(id);
+    if (!section) return;
+    if (typeof section.scrollIntoView === "function") section.scrollIntoView({ block: "start" });
+    var heading = document.getElementById(id + "-title");
+    if (heading) heading.focus({ preventScroll: true });
+  }
+
+  // The live numbers' "Ver más" links (#491): handled here, since the browser's own jump fails while the panel is
+  // hidden, and a link whose hash is already set fires no hashchange.
+  Array.prototype.slice.call(document.querySelectorAll("a.stat-more")).forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      var id = String(link.getAttribute("href") || "").replace(/^#/, "");
+      if (!Object.prototype.hasOwnProperty.call(HELD, id)) return;
+      event.preventDefault();
+      open(id);
+    });
+  });
+
+  // A hash on load or a hash change: a section scrolls into view, a tab or anything else only selects.
+  function follow() {
+    var id = String(location.hash || "").replace(/^#/, "");
+    if (Object.prototype.hasOwnProperty.call(HELD, id)) open(id);
+    else select(pick(id));
+  }
+
   tabs.forEach(function (tab, i) {
     tab.addEventListener("click", function () { choose(ids[i]); });
     // Left/Right move to the previous/next tab, wrapping; Home/End to the first/last (the ARIA tabs pattern).
@@ -50,7 +82,7 @@
       tabs[next].focus();
     });
   });
-  window.addEventListener("hashchange", function () { select(pick(location.hash)); });
+  window.addEventListener("hashchange", follow);
 
-  select(pick(location.hash));
+  follow();
 })();

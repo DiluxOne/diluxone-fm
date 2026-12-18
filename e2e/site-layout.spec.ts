@@ -146,3 +146,69 @@ for (const scheme of ["light", "dark"] as const) {
     for (const [fg, bg, min, what] of pairs) expect(ratio(fg, bg), `${scheme}: ${what}, ${fg} on ${bg}`).toBeGreaterThanOrEqual(min);
   });
 }
+
+// #491: "Hoy" with its five charts and a bar's detail open, at every width from a phone to a wide screen, in light
+// and dark: nothing scrolls sideways, every bar stays inside its chart, and the new text passes AA.
+for (const scheme of ["light", "dark"] as const) {
+  for (const width of [360, 390, 768, 1366, 1908]) {
+    test(`C5: at ${width} px in ${scheme}, Hoy with its charts and an open detail never scrolls sideways and its text passes AA`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme });
+      await load(page, site.base, width);
+      await page.getByRole("tab", { name: "Hoy" }).click();
+      await expect(page.locator("#history figure")).toHaveCount(5);
+      const bar = page.locator("#history figure").nth(4).locator(".hbar").first();
+      await bar.click();
+      await expect(page.locator("#history .bar-detail:visible")).toHaveCount(1);
+      await page.evaluate(() => document.fonts.ready);
+      const got = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        inner: window.innerWidth,
+        outside: [...document.querySelectorAll("#today *, .stats *")]
+          .filter((el) => (el as HTMLElement).offsetParent !== null && el.getBoundingClientRect().right > window.innerWidth + 1)
+          .map((el) => `${el.tagName.toLowerCase()}.${el.className}`),
+        spill: [...document.querySelectorAll("#history .hbar")]
+          .filter((b) => {
+            const chart = b.closest("figure")!.getBoundingClientRect();
+            const r = b.getBoundingClientRect();
+            return r.left < chart.left - 1 || r.right > chart.right + 1;
+          })
+          .map((b) => b.textContent),
+      }));
+      expect(got.scroll, "the page's width").toBe(got.inner);
+      expect(got.outside, "elements past the right edge").toEqual([]);
+      expect(got.spill, "bars wider than their chart").toEqual([]);
+      const c = await page.evaluate(() => {
+        const css = (sel: string) => getComputedStyle(document.querySelector(sel)!);
+        const bg = css("body").backgroundColor;
+        return {
+          bg,
+          card: css(".bar-detail").backgroundColor,
+          caption: css("#history figcaption").color,
+          label: css("#history .hbar-label").color,
+          value: css("#history .hbar-value").color,
+          legend: css("#history .legend").color,
+          detail: css("#history .bar-detail:not([hidden])").color,
+          openBar: css('#history .hbar[aria-expanded="true"]').backgroundColor,
+          openLabel: css('#history .hbar[aria-expanded="true"] .hbar-label').color,
+          more: css("#stat-now .stat-more").color,
+          statBg: css("#stat-now").backgroundColor,
+          number: css(".ai-numbers dd").color,
+          term: css(".ai-numbers dt").color,
+          numberBg: css(".ai-numbers > div").backgroundColor,
+        };
+      });
+      const pairs: [string, string, string][] = [
+        [c.caption, c.bg, "a chart's title"],
+        [c.label, c.bg, "a bar's label"],
+        [c.value, c.bg, "a bar's value"],
+        [c.legend, c.bg, "the legend"],
+        [c.detail, c.card, "the detail"],
+        [c.openLabel, c.openBar, "an open bar's label"],
+        [c.more, c.statBg, "the 'Ver más' link"],
+        [c.number, c.numberBg, "La IA's number"],
+        [c.term, c.numberBg, "La IA's number's name"],
+      ];
+      for (const [fg, bg, what] of pairs) expect(ratio(fg, bg), `${scheme}: ${what}, ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+}

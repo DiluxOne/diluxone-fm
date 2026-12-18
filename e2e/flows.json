@@ -257,18 +257,22 @@
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll"
     ],
     "site:#stat-blocked": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-now": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-spend": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
     "site:#stat-vote": [
+      "C1: clicking each of the 4 live numbers opens its tab with the section in view and in the hash",
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
       "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
     ],
@@ -298,6 +302,9 @@
       "C2: with no choice the page follows prefers-color-scheme; picking dark in the header switches it and survives a reload"
     ],
     "site:#today": [
+      "C5: at ${width} px in ${scheme}, Hoy with its charts and an open detail never scrolls sideways and its text passes AA",
+      "C3: with the mouse, a bar opens its detail, another bar moves it, a second click and Escape close it",
+      "C3: with the keyboard, Enter on a focused bar opens its detail and Escape closes it, keeping the focus on the bar",
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: an old #vote-style link opens the tab that now holds it, and the arrow keys move between tabs"
     ]

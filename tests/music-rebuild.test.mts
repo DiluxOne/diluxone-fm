@@ -11,7 +11,6 @@ import { WebSocket } from "ws";
 import * as musicHealth from "../controller/music-health.ts";
 import { validateSceneReport } from "../controller/scene-report.ts";
 import { startSceneSocket } from "../controller/ws.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
 const require = createRequire(import.meta.url);
 // Read off the module (not named imports), so a missing one fails an assertion rather than the file's loading.
@@ -286,11 +285,10 @@ test("C3: the report carries behind and clockRatio, validated: a boolean and a n
 });
 
 test("C3: music_rebuild goes to the kiosk's socket alone, never to Monitor, the preview or the lab; the scene takes it from the controller", async () => {
-  const [port] = await freePorts(1);
-  const socket = await startSceneSocket(port, () => {}, () => {});
+  const socket = await startSceneSocket(0, () => {}, () => {});
   const open = (embed: string) =>
     new Promise<{ ws: WebSocket; got: any[] }>((resolve) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+      const ws = new WebSocket(`ws://127.0.0.1:${socket.port()}`);
       const got: any[] = [];
       ws.on("message", (data) => got.push(JSON.parse(String(data))));
       ws.on("open", () => {

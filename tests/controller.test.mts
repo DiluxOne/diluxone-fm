@@ -5,9 +5,7 @@ import { PendingYouTubeChat, SimulatedChat } from "../controller/chat.ts";
 import { logLine, startController } from "../controller/controller.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { UsageLog } from "../controller/usage.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
-const PORTS = await freePorts(12);
 const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
 
 // Every fake scene a test opens is dropped after the test, even when an assertion fails before its close():
@@ -42,9 +40,9 @@ const NOON = Date.UTC(2026, 9, 20, 15, 0);
 
 test("dev controls: weather override, block settings and messages to the scene", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
-    const scene = await listen(PORTS[0]);
+    const scene = await listen(controller.wsPort());
     await settle();
 
     controller.setWeather({ temperature: 28, description: "despejado" });
@@ -54,7 +52,7 @@ test("dev controls: weather override, block settings and messages to the scene",
     assert.deepEqual(scene.messages.at(-1), { type: "dev", command: "life", kind: "dog" });
 
     // A scene that connects later gets the override too.
-    const late = await listen(PORTS[0]);
+    const late = await listen(controller.wsPort());
     await settle();
     assert.deepEqual(late.messages.find((m) => m.type === "weather"), { type: "weather", temperature: 28, description: "despejado", forced: true });
 
@@ -77,16 +75,16 @@ test("dev controls: weather override, block settings and messages to the scene",
 // #465: a clock forced from the dev center reaches a scene that (re)connects, not only the scenes open when it was set.
 test("C1 (#465): a scene that reconnects after setClock gets the forced clock back", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[8], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
-    const first = await listen(PORTS[8]);
+    const first = await listen(controller.wsPort());
     await settle();
     controller.setClock({ hour: 12, speed: 1 });
     await settle();
     assert.deepEqual(first.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
     first.close();
     // The page reloads: its new socket gets the clock again.
-    const again = await listen(PORTS[8]);
+    const again = await listen(controller.wsPort());
     await settle();
     assert.deepEqual(again.messages.filter((m) => m.command === "clock"), [{ type: "dev", command: "clock", hour: 12, speed: 1 }]);
     again.close();
@@ -98,13 +96,13 @@ test("C1 (#465): a scene that reconnects after setClock gets the forced clock ba
 
 test("C2 (#465): a scene that reconnects gets the forced clock and weather in its first state after hello, before next_pass", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[9], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
     controller.setClock({ hour: 12, speed: 1 });
     controller.setWeather({ temperature: 28, description: "despejado" });
     controller.sendToScene({ type: "dev", command: "estelita_state", state: "sleeping" });
     controller.sendToScene({ type: "dev", command: "life", kind: "dog" }); // one-shot: never replayed
-    const scene = await listen(PORTS[9]);
+    const scene = await listen(controller.wsPort());
     await settle();
     const types = scene.messages.map((m) => (m.type === "dev" ? `dev:${m.command}` : m.type));
     assert.equal(types[0], "hello");
@@ -124,7 +122,7 @@ test("C2 (#465): a scene that reconnects gets the forced clock and weather in it
     controller.setClock(null);
     controller.setWeather(null);
     controller.sendToScene({ type: "dev", command: "estelita_state", state: "auto" });
-    const later = await listen(PORTS[9]);
+    const later = await listen(controller.wsPort());
     await settle();
     assert.equal(later.messages.filter((m) => m.type === "dev").length, 0);
     assert.equal(later.messages.filter((m) => m.type === "weather").length, 0);
@@ -137,12 +135,12 @@ test("C2 (#465): a scene that reconnects gets the forced clock and weather in it
 
 test("C3 (#465): in production a scene's hello burst carries no dev message and no clock, and setClock refuses", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[10], weather: false, log: () => {}, mode: "production" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "production" });
   try {
     assert.throws(() => controller.setClock({ hour: 12, speed: 1 }), /development only/);
     assert.throws(() => controller.setWeather({ temperature: 28, description: "despejado" }), /development only/);
     assert.throws(() => controller.sendToScene({ type: "dev", command: "clock", hour: 12, speed: 1 }), /development only/);
-    const scene = await listen(PORTS[10]);
+    const scene = await listen(controller.wsPort());
     await settle();
     assert.deepEqual(scene.messages[0], { type: "hello", mode: "production" });
     assert.equal(scene.messages.filter((m) => m.type === "dev").length, 0);
@@ -158,9 +156,9 @@ test("C3 (#465): in production a scene's hello burst carries no dev message and 
 // message after hello is the forced day, so the sky fades to day whatever the real hour.
 test("C4 (#465): Noche, Día, a scene reload in the middle: the reloaded scene gets Día's hour right after hello", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[11], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
-    const lab = await listen(PORTS[11]);
+    const lab = await listen(controller.wsPort());
     await settle();
     controller.setClock({ hour: 22, speed: 1 }); // "Noche"
     controller.setClock({ hour: 13, speed: 1 }); // "Día"
@@ -168,7 +166,7 @@ test("C4 (#465): Noche, Día, a scene reload in the middle: the reloaded scene g
     // The open scene got each clock once.
     assert.deepEqual(lab.messages.filter((m) => m.command === "clock").map((m) => m.hour), [22, 13]);
     lab.close();
-    const reloaded = await listen(PORTS[11]);
+    const reloaded = await listen(controller.wsPort());
     await settle();
     assert.equal(reloaded.messages[0].type, "hello");
     assert.deepEqual(reloaded.messages[1], { type: "dev", command: "clock", hour: 13, speed: 1 });
@@ -201,7 +199,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
             chat_reply: "Ganaron las olas.",
           },
         };
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, mode: "development" });
   try {
     const initial = { snapshot: controller.runner.snapshot(), settings: controller.settings(), scene: controller.runner.scene, music: controller.runner.music };
 
@@ -219,7 +217,7 @@ test("reset: a fresh stream, as if the controller had just started", async () =>
     assert.equal(controller.runner.mode, "autopilot");
     assert.notDeepEqual(controller.runner.snapshot(), initial.snapshot);
 
-    const scene = await listen(PORTS[1]);
+    const scene = await listen(controller.wsPort());
     await settle();
     controller.reset();
     await settle();
@@ -270,11 +268,11 @@ test("tracks: the composer writes a sheet at start, for a block's new genre, and
     },
   });
   const clock = fakeClock(NOON); // a fixed hour: the autopilot's choice does not change under the test
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, composer: spying, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
     assert.equal(asked.length, 1, "a sheet for the first track");
-    const scene = await listen(PORTS[2]);
+    const scene = await listen(controller.wsPort());
     await settle();
     const first = scene.messages.find((m) => m.type === "track_sheet");
     assert.ok(first, "a scene that connects gets the current sheet");
@@ -319,7 +317,7 @@ test("a block voted as an artist's style gives the composer that profile's trait
   const composer = createComposer({ brain: async (input: any) => (inputs.push(input), { ok: false as const, error: "off", usageLimit: false, durationMs: 1 }), settings: () => MUSIC_DEFAULTS });
   const decide = async (input: any) => ({ ok: true as const, durationMs: 1, decision: { round: input.round, screen: "suena rock", chat_reply: null } });
   const clock = fakeClock(NOON);
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, composer, musicSettings: () => MUSIC_DEFAULTS, clock });
   try {
     await settle();
     assert.equal(inputs.length, 0, "nobody in the chat yet: the generator wrote the first track");
@@ -360,9 +358,9 @@ test("control center settings apply live: Claude off, overrides, pass interval a
   };
   const settings = new SettingsStore({ defaults: { rounds: { roundSeconds: 30 } } });
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[2], weather: false, log: () => {}, settings, usage });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: () => {}, settings, usage });
   try {
-    const scene = await listen(PORTS[2]);
+    const scene = await listen(controller.wsPort());
     await settle();
     const brainEvents: any[] = [];
     controller.on("brain", (s) => brainEvents.push(s));
@@ -405,9 +403,9 @@ test("control center settings apply live: Claude off, overrides, pass interval a
 test("a visit by hand joins the line, plays on the beach and is counted in the summary", async () => {
   const chat = new SimulatedChat();
   const usage = new UsageLog({});
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[3], weather: false, log: () => {}, mode: "development", usage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", usage });
   try {
-    const scene = await listen(PORTS[3]);
+    const scene = await listen(controller.wsPort());
     await settle();
     const lines: any[] = [];
     controller.on("visits", (line) => lines.push(line));
@@ -488,9 +486,9 @@ test("the third strike blocks the channel, and its next message under a new name
 
 test("C3 (#443): a greeting reaches the scene as soon as the chat is read, before any pass", async () => {
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[7], weather: false, log: () => {} });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {} });
   try {
-    const scene = await listen(PORTS[7]);
+    const scene = await listen(controller.wsPort());
     await settle();
     chat.post("@lean", "saludos desde Córdoba!");
     chat.post("@ana", "hola desde Mendoza");
@@ -544,7 +542,7 @@ test("the controller's log lines carry no chat text, authors, names or the bot's
       chat_reply: "Gracias Rulo, subimos las olas.",
     },
   });
-  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: PORTS[4], weather: false, log: (l) => lines.push(l), mode: "development" });
+  const controller = await startController({ chat, sink: chat, brain: decide, wsPort: 0, weather: false, log: (l) => lines.push(l), mode: "development" });
   try {
     chat.post("@rulo_playa", "más olas porfa, para la abuela Marta");
     chat.post("@sabrina.mdq", "hola desde Córdoba");
@@ -626,7 +624,7 @@ function fakeClock(start: number) {
 const MIN = 60_000;
 const sheetFor = (music: { genre: string; vibe: string }, title: string) => ({ title, genre: music.genre, vibe: music.vibe });
 
-async function blockWorld(port: number, compose: (music: any, options: any) => Promise<any>) {
+async function blockWorld(compose: (music: any, options: any) => Promise<any>) {
   const chat = new SimulatedChat();
   const clock = fakeClock(NOON);
   const calls: { music: any; options: any }[] = [];
@@ -637,14 +635,14 @@ async function blockWorld(port: number, compose: (music: any, options: any) => P
     },
     history: () => [],
   };
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, weather: false, log: () => {}, clock, composer });
-  const scene = await listen(port);
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 }, weather: false, log: () => {}, clock, composer });
+  const scene = await listen(controller.wsPort());
   await settle();
   return { chat, clock, calls, controller, scene };
 }
 
 test("blocks: the vote closes 5 min before the end, the next track is composed then and starts at the boundary with no gap (C5)", async () => {
-  const w = await blockWorld(PORTS[5], async (music, options) => ({ sheet: sheetFor(music, `${options.claude === false ? "gen" : "claude"} ${music.genre}`), source: options.claude === false ? "procedural" : "claude", durationMs: 1 }));
+  const w = await blockWorld(async (music, options) => ({ sheet: sheetFor(music, `${options.claude === false ? "gen" : "claude"} ${music.genre}`), source: options.claude === false ? "procedural" : "claude", durationMs: 1 }));
   try {
     const { chat, clock, calls, controller, scene } = w;
     const before = controller.runner.music.genre;
@@ -689,7 +687,7 @@ test("blocks: the vote closes 5 min before the end, the next track is composed t
 
 test("blocks: a composer still busy at the boundary gives way to the generator's sheet, and its late sheet is dropped (C5)", async () => {
   let finish: (v: any) => void = () => {};
-  const w = await blockWorld(PORTS[6], (music, options) =>
+  const w = await blockWorld((music, options) =>
     options.claude === false || music.genre !== "jazz"
       ? Promise.resolve({ sheet: sheetFor(music, `gen ${music.genre}`), source: "procedural", durationMs: 0 })
       : new Promise((r) => (finish = () => r({ sheet: sheetFor(music, "late jazz"), source: "claude", durationMs: 600_000 }))),
@@ -710,7 +708,7 @@ test("blocks: a composer still busy at the boundary gives way to the generator's
 });
 
 test("blocks: passes run every passMinutes and tell the scene when the next one is (C5)", async () => {
-  const w = await blockWorld(PORTS[7], async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
+  const w = await blockWorld(async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
   try {
     const { chat, clock, controller, scene } = w;
     const reports: any[] = [];
@@ -730,7 +728,7 @@ test("blocks: passes run every passMinutes and tell the scene when the next one 
 });
 
 test("blocks: new block and close lengths apply from the next block, and a new pass interval from the next pass (C6)", async () => {
-  const w = await blockWorld(PORTS[5], async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
+  const w = await blockWorld(async (music) => ({ sheet: sheetFor(music, "x"), source: "procedural", durationMs: 0 }));
   try {
     const { clock, controller, scene } = w;
     const first = controller.block();
@@ -754,7 +752,7 @@ test("blocks: new block and close lengths apply from the next block, and a new p
 });
 
 test("blocks: with Claude off the scene runs on its own, so nothing is composed or sent for the block's vote (C5)", async () => {
-  const w = await blockWorld(PORTS[6], async (music) => ({ sheet: sheetFor(music, `t ${music.genre}`), source: "procedural", durationMs: 0 }));
+  const w = await blockWorld(async (music) => ({ sheet: sheetFor(music, `t ${music.genre}`), source: "procedural", durationMs: 0 }));
   try {
     const { chat, clock, calls, controller, scene } = w;
     controller.store.update({ brain: { enabled: false } });
@@ -772,7 +770,6 @@ test("a replay from the repertoire is kept as a play of the original track: no n
   const { Storage } = await import("../controller/storage.ts");
   const sheets = (await import("node:module")).createRequire(import.meta.url)("../scene/sheet.js");
   const storage = Storage.open(":memory:");
-  const [port] = await freePorts(1);
   const at = NOON - 24 * 3600_000;
   const stored = sheets.generate({ genre: "jazz", vibe: "chill", bpm: 84, minutes: 3, seed: 3 });
   const original = storage.recordTrack({ at, number: 1, sheet: stored, bpm: 84, source: "claude" });
@@ -784,9 +781,9 @@ test("a replay from the repertoire is kept as a play of the original track: no n
   };
   const chat = new SimulatedChat();
   const clock = fakeClock(NOON);
-  const controller = await startController({ chat, sink: chat, brain, wsPort: port, weather: false, log: () => {}, clock, composer, storage, usage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, composer, storage, usage });
   try {
-    const scene = await listen(port);
+    const scene = await listen(controller.wsPort());
     await settle();
     const sheet = scene.messages.find((m) => m.type === "track_sheet");
     assert.equal(sheet.source, "repertoire");
