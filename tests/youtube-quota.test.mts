@@ -316,13 +316,13 @@ test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
 });
 
 // A chat restored from the cache file 4.5 h before the reset, with `used` units of the day already spent.
-function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: number) {
+function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: number, extra: Record<string, unknown> = {}) {
   const cacheFile = tempCache(t);
   const clock = manualClock(FOUR_AND_A_HALF_HOURS_LEFT);
   const day = pacificDay(clock.now());
   assert.equal(day, "2026-12-18");
   fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day, used, replies: 0, exhaustedUntil: null } }));
-  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS });
+  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS, ...extra });
   t.after(() => chat.stop());
   return { chat, clock };
 }
@@ -379,6 +379,39 @@ test("C2 (#513): after the stream did not fit, it reopens on the re-check once i
   fake.inject("@viewer7", "quiero cumbia");
   await settle(() => got.length === 7);
   assert.equal(got.at(-1)?.text, "quiero cumbia");
+});
+
+test("C3 (#513): a second switch to list never shows the first list's interval before its own first poll", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  // What Inicio would read at the moment each switch to list polling is logged.
+  const atSwitch: Array<ReturnType<YouTubeChat["status"]>["reading"]> = [];
+  let chat: YouTubeChat | null = null;
+  const log = (line: string) => {
+    if (chat && /list polling for/.test(line)) atSwitch.push(chat.status().reading);
+  };
+  const made = restoredChat(t, fake, 8_000, { log });
+  chat = made.chat;
+  const { clock } = made;
+  const got: ChatMessage[] = [];
+  chat.start((m) => got.push(m));
+  await settle(() => chat!.status().state === "live");
+  for (let i = 1; i <= 6; i++) {
+    fake.inject(`@viewer${i}`, "quiero pop");
+    await settle(() => got.length === i);
+  }
+  await settle(() => chat!.status().transport === "list" && chat!.status().reading?.everyMs != null);
+  assert.equal(atSwitch.length, 1);
+  // The stream comes back at the re-check, then a second burst sends it to list again.
+  clock.advance(15 * 60_000);
+  await settle(() => chat!.status().transport === "stream");
+  assert.deepEqual(chat.status().reading, { transport: "stream", everyMs: null, reason: null });
+  for (let i = 7; i <= 40 && atSwitch.length < 2; i++) {
+    fake.inject(`@viewer${i}`, "quiero cumbia");
+    await settle(() => got.length === i || atSwitch.length >= 2);
+  }
+  assert.equal(atSwitch.length, 2, "the second burst sends it to list polling again");
+  assert.deepEqual(atSwitch[1], { transport: "list", everyMs: null, reason: "quota" }, "no interval until the new list's first poll");
 });
 
 test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {

@@ -502,8 +502,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const recheck = Math.min(this.#o.streamRecheckMs, msUntilPacificMidnight(now));
     this.#listUntil = now + recheck;
     this.#listReason = "quota";
-    this.#o.log(`youtube: the stream would eat the reply reserve; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
+    this.#listEveryMs = null; // the last list's interval is not this one's: none until its first poll
     this.#status.transport = "list";
+    this.#o.log(`youtube: the stream would eat the reply reserve; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
   }
 
   async #tick() {
@@ -964,8 +965,9 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#streamFailures = 0;
       this.#listUntil = this.#o.now() + this.#o.streamRetryMs;
       this.#listReason = "stream-failing";
-      this.#o.log(`youtube: streamList keeps failing (${details}); list polling for ${Math.round(this.#o.streamRetryMs / 60_000)} min`);
+      this.#listEveryMs = null;
       this.#status.transport = "list";
+      this.#o.log(`youtube: streamList keeps failing (${details}); list polling for ${Math.round(this.#o.streamRetryMs / 60_000)} min`);
       return this.#schedule(0);
     }
     this.#handle(new Error(`streamList: ${details}`));
