@@ -15,7 +15,7 @@ import { fromName } from "./names.ts";
 import { CLEAR_CONFIDENCE, decide, describe, listsOptions, optionsLine, type Ask, inStyle, readAsk, tally, templateReply, uncoveredOf, unclear, visitsOf, visitsResolved, withResolved, type BrainAnswer, type Change, type Held, type State, type Tie, type Uncovered } from "./decide.ts";
 import { asksSomething, understand } from "./understand.ts";
 import { inOptions, optionNumber, type VoteOption } from "./vote-options.ts";
-import { filterMessages, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
+import { filterMessages, greetsEstelita, isGreeting, SECURITY_REASONS, STRIKE_REASONS, TEXT_MAX, type Dropped, type DropReason } from "./filter.ts";
 import type { Usage } from "./usage.ts";
 import { recordSecurityEvent as logSecurityEvent } from "./store/events.ts";
 import { requestersOf, tierFor, VisitPlanner, type SceneVisit, type Tier, type VisitLine } from "./interactions.ts";
@@ -79,9 +79,12 @@ function readingsOf(accepted: ChatMessage[], items: (Request & { id: number })[]
 // "autopilot" is Claude failing (the scene shows the siesta note).
 export type SceneStatus = Mode | "off";
 
+// One bubble: the author's display name and words; `toEstelita` (#514), only when true, has her react to it.
+export type GreetingItem = { author: string; text: string; toEstelita?: true };
+
 export type SceneMessage =
   | { type: "round"; round: number; scene: Scene; music: Music; screen: string }
-  | { type: "greetings"; items: { author: string; text: string }[] }
+  | { type: "greetings"; items: GreetingItem[] }
   | { type: "messages"; items: ScreenMessage[] }
   | { type: "track"; title: string; number: number }
   | { type: "status"; mode: SceneStatus }
@@ -207,7 +210,7 @@ export class RoundRunner extends EventEmitter {
   #round = 0;
   #roundsAt: number[] = [];
   #pending: string[] = [];
-  #greetings: { author: string; text: string }[] = [];
+  #greetings: GreetingItem[] = [];
   // The greetings taken between passes (takeGreetings), reported with the next one; `greeted` holds the viewers
   // (voterKey) already taken since the last pass, so one viewer shows one greeting a pass, as filterMessages gives a
   // batch.
@@ -867,7 +870,9 @@ export class RoundRunner extends EventEmitter {
 
   // Greetings and the brain's picks share the scene's small on-screen queue.
   #showOnScreen(items: { author: string; text: string }[]): void {
-    this.#greetings = [...this.#greetings, ...items.map((m) => ({ author: m.author, text: m.text }))].slice(-GREETINGS_KEPT);
+    // A greeting to Estelita (#514) says so with a boolean computed in code; it carries no new text.
+    const shown = items.map((m) => ({ author: m.author, text: m.text, ...(greetsEstelita(m.text) && { toEstelita: true as const }) }));
+    this.#greetings = [...this.#greetings, ...shown].slice(-GREETINGS_KEPT);
     this.#deps.broadcast({ type: "greetings", items: this.#greetings });
   }
 

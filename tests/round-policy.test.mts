@@ -273,3 +273,16 @@ test("decide: a new genre mostly asked as one artist carries that style and land
   // No genre change, no style.
   assert.equal(decide(tally([readAsk({ author: "@a", text: "algo tipo Calamaro" }).ask]), { ...start, music: { genre: "rock", vibe: "chill", bpm: 82 } }).style, undefined);
 });
+
+test("a viewer who votes and then greets Estelita in one pass: one vote, the greeting on screen to her (#514 C2)", async () => {
+  const { runner, sent } = setup();
+  runner.receive({ ...msg("Dilo", "quiero pop"), channel: "UCdilo" });
+  runner.receive({ ...msg("Dilo", "y un saludo a estelita que esta lloviendo"), channel: "UCdilo" });
+  const report = await runner.runPass();
+  assert.deepEqual(runner.tally.counts("music")["music.genre"]!.map((c) => [c.value, c.votes]), [["pop", 1]]);
+  assert.equal(report.greetings.length, 1);
+  assert.equal(report.greetingsShown, 1);
+  assert.equal(report.dropped.filter((d) => d.reason === "repeat").length, 0);
+  const items = sent.filter((m) => m.type === "greetings").at(-1).items;
+  assert.deepEqual(items, [{ author: "Dilo", text: "y un saludo a estelita que esta lloviendo", toEstelita: true }]);
+});
