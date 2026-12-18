@@ -5,7 +5,8 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-audio-maxPolyphony": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin-audio-oversample": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -20,7 +21,8 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-audio-save": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin-audio-shaperPoints": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -35,28 +37,33 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-music-repertoire-min-rating": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin-music-repertoire-mode": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-music-repertoire-share": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin-music-repertoire-window": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin-music-repetition": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin-music-save": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin.js:renderPreview:button": [
       "C1: Inicio's preview shows what goes on air when asked, and hides again"
     ],
     "control:admin.js:windowRow:\"Desde\"": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:admin.js:windowRow:\"Quitar\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -65,7 +72,8 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:admin.js:windowRow:input": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -77,13 +85,16 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:budget-daily": [
-      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited"
+      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited",
+      "C3: Costos refuses a negative or too-large budget with a visible message and keeps the stored budget"
     ],
     "control:budget-monthly": [
-      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited"
+      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited",
+      "C3: Costos refuses a negative or too-large budget with a visible message and keeps the stored budget"
     ],
     "control:budget-save": [
-      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited"
+      "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited",
+      "C3: Costos refuses a negative or too-large budget with a visible message and keeps the stored budget"
     ],
     "control:budget-stop": [
       "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited"
@@ -204,22 +215,28 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:replies-per-day": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:ret-audit": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:ret-rounds": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:ret-security": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:retention-save": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:review-days": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:review-enabled": [
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
@@ -228,7 +245,8 @@
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
     ],
     "control:review-save": [
-      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them"
+      "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
+      "C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values"
     ],
     "control:round-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
@@ -237,7 +255,8 @@
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:schedule-save": [
-      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
+      "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
+      "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:screen-messages.js:card:[data-action=delete]": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
@@ -246,13 +265,15 @@
       "C2: Mensajes en pantalla switches a message off and edits a text, kept after a reload and audited"
     ],
     "control:screen-messages.js:timeField:[data-field]": [
-      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
+      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
     ],
     "control:sky": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
     "control:sm-${item.id}-text": [
-      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
+      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
     ],
     "control:sm-add": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
@@ -261,7 +282,8 @@
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
     ],
     "control:sm-save": [
-      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
+      "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
+      "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
     ],
     "control:tool-audience": [
       "${size.name}: layout, scrolling and accessibility of every page"

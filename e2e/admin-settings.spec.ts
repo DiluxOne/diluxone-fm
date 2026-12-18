@@ -9,12 +9,14 @@ let stack: Stack;
 
 test.describe.configure({ mode: "serial" });
 
-test.beforeAll(async () => {
+// A stack of its own for each test: a page reloaded again and again, with the stored settings polled, makes
+// hundreds of requests, and the admin guard's rate limit (600 a minute for one admin) is per control server.
+test.beforeEach(async () => {
   stack = await startStack("production");
 });
-test.afterAll(async () => stack?.stop());
 test.afterEach(async ({}, testInfo) => {
   if (testInfo.status !== testInfo.expectedStatus) await testInfo.attach("stack.log", { body: stack.logs.join("\n"), contentType: "text/plain" });
+  await stack?.stop();
 });
 
 async function open(page: Page, route: string) {
@@ -307,4 +309,108 @@ test("C2: Costos saves the daily and monthly budget and the stop switch, kept af
   await expect(section.locator("#budget-stop")).toBeChecked();
   expect((await settings(stack)).budget.stopAtMonthly).toBe(true);
   expect(errors).toEqual([]);
+});
+
+// ---- C3: an invalid value typed in any of those settings is refused, visibly, and nothing stored changes ----------
+
+// The error toast the API helper shows for a refused save ("No se pudo: …"), the newest one.
+const refusal = (page: Page) => page.locator("#toasts .toast.bad").last();
+const clearToasts = (page: Page) => page.evaluate(() => document.querySelectorAll("#toasts .toast").forEach((t) => t.remove()));
+
+// Runs `act` (a refused save), checks the visible message names `what`, and that the stored settings did not change.
+async function refused(page: Page, act: () => Promise<void>, what: RegExp) {
+  const before = await settings(stack);
+  await clearToasts(page);
+  await act();
+  await expect(refusal(page)).toBeVisible();
+  await expect(refusal(page)).toContainText("No se pudo:");
+  await expect(refusal(page)).toContainText(what);
+  expect(await settings(stack), "the stored settings did not change").toEqual(before);
+}
+
+test("C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values", async ({ page }) => {
+  let section = await open(page, "configuracion");
+  const stored = await settings(stack);
+  for (const [id, bad, key] of [["ret-rounds", "3", "roundsDays"], ["ret-security", "31", "securityDays"], ["ret-audit", "5", "auditDays"]] as const) {
+    await section.locator(`#${id}`).fill(bad);
+    await refused(page, () => section.locator("#retention-save").click(), new RegExp(`retention\\.${key}`));
+    section = await reload(page, "configuracion");
+    await expect(section.locator(`#${id}`)).toHaveValue(String(stored.retention[key]));
+  }
+  for (const bad of ["0", "31"]) {
+    await section.locator("#review-days").fill(bad);
+    await refused(page, () => section.locator("#review-save").click(), /review\.days/);
+    section = await reload(page, "configuracion");
+    await expect(section.locator("#review-days")).toHaveValue(String(stored.review.days));
+  }
+});
+
+test("C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages", async ({ page }) => {
+  let section = await open(page, "mensajes");
+  const ai = () => section.locator('[data-msg-id="ai"]');
+  const stored = (await settings(stack)).screenMessages.items.find((m: any) => m.id === "ai");
+  await ai().locator('[data-field="text"]').fill("Escuchala en www.ejemplo.com");
+  await refused(page, () => section.locator("#sm-save").click(), /screenMessages/);
+  await expect(section.locator("#sm-saved")).toHaveText("Hay cambios sin guardar.");
+  section = await reload(page, "mensajes");
+  await expect(ai().locator('[data-field="text"]')).toHaveValue(stored.texts[0]);
+
+  await ai().locator('[data-field="everySec-unit"]').selectOption("s");
+  await ai().locator('[data-field="everySec"]').fill("5");
+  await refused(page, () => section.locator("#sm-save").click(), /everySec/);
+  section = await reload(page, "mensajes");
+  await expect(ai().locator('[data-field="everySec"]')).toHaveValue(String(stored.everySec % 60 === 0 ? stored.everySec / 60 : stored.everySec));
+});
+
+test("C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values", async ({ page }) => {
+  let section = await open(page, "claude");
+  const stored = await settings(stack);
+
+  // Respuestas del bot por día saves on change.
+  await section.locator("#replies-per-day").fill("2001");
+  await refused(page, () => section.locator("#replies-per-day").press("Tab"), /rounds\.repliesPerDay/);
+  section = await reload(page, "claude");
+  await expect(section.locator("#replies-per-day")).toHaveValue(String(stored.rounds.repliesPerDay));
+
+  // Horario: a window with no start, and one that ends at 25:00.
+  const row = section.locator("#windows > li").first();
+  await row.getByLabel("Desde").fill("");
+  await refused(page, () => section.locator("#schedule-save").click(), /windows\[0\]\.from/);
+  section = await reload(page, "claude");
+  await expect(row.getByLabel("Desde")).toHaveValue(stored.brain.schedule.windows[0].from);
+  await row.getByLabel("Hasta (HH:MM o 24:00)").fill("25:00");
+  await row.getByLabel("Hasta (HH:MM o 24:00)").blur();
+  await refused(page, () => section.locator("#schedule-save").click(), /windows\[0\]\.to/);
+  section = await reload(page, "claude");
+  await expect(row.getByLabel("Hasta (HH:MM o 24:00)")).toHaveValue(stored.brain.schedule.windows[0].to);
+
+  // Música's repertoire: the share, the rating and the window, each out of its range.
+  await section.locator("#admin-music-repertoire-mode").selectOption("share");
+  for (const [id, bad, key] of [["share", "101", "share"], ["min-rating", "6", "minRating"], ["window", "0", "windowHours"]] as const) {
+    await section.locator(`#admin-music-repertoire-${id}`).fill(bad);
+    await refused(page, () => section.locator("#admin-music-save").click(), new RegExp(`repertoire\\.${key}`));
+    section = await reload(page, "claude");
+    await expect(section.locator(`#admin-music-repertoire-${id}`)).toHaveValue(String(stored.music.repertoire[key]));
+    await section.locator("#admin-music-repertoire-mode").selectOption("share");
+  }
+
+  // Calidad de audio: more voices than 16.
+  await section.locator("#admin-audio-maxPolyphony").fill("20");
+  await refused(page, () => section.locator("#admin-audio-save").click(), /maxPolyphony/);
+  section = await reload(page, "claude");
+  await expect(section.locator("#admin-audio-maxPolyphony")).toHaveValue(String(stored.audio.maxPolyphony));
+});
+
+test("C3: Costos refuses a negative or too-large budget with a visible message and keeps the stored budget", async ({ page }) => {
+  let section = await open(page, "costos");
+  const stored = (await settings(stack)).budget;
+  for (const [id, bad, key] of [["budget-daily", "-1", "dailyUsd"], ["budget-monthly", "200000", "monthlyUsd"]] as const) {
+    await section.locator(`#${id}`).fill(bad);
+    await refused(page, () => section.locator("#budget-save").click(), new RegExp(`budget\\.${key}`));
+    section = await reload(page, "costos");
+    await expect(section.locator(`#${id}`)).toHaveValue(String(stored[key]));
+  }
+  // A refused budget is not audited as a change.
+  const changes = (await audited(stack, "costs.budgets")).map((e) => e.details.changed);
+  expect(changes.filter((c) => c.dailyUsd === -1 || c.monthlyUsd === 200000)).toEqual([]);
 });

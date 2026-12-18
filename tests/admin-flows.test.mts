@@ -71,3 +71,17 @@ test("C2: every setting of Configuración, En pantalla, Mensajes en pantalla, Cl
   assert.equal(SETTINGS_CONTROLS.length, 52);
   assert.deepEqual(problems(SETTINGS_CONTROLS, "admin-settings.spec.ts", /^C2: /), []);
 });
+
+// The fields that take typed input (numbers, times, texts) on those pages (C3; checkboxes, selects and switches are
+// out): each one names a title of e2e/admin-settings.spec.ts that types a bad value and sees it refused.
+export const TYPED_FIELDS = [
+  ...["ret-rounds", "ret-security", "ret-audit", "review-days"],
+  ...["sm-${item.id}-text", "screen-messages.js:timeField:[data-field]"],
+  ...["replies-per-day", 'admin.js:windowRow:"Desde"', "admin.js:windowRow:input", "admin-music-repertoire-share", "admin-music-repertoire-min-rating", "admin-music-repertoire-window", "admin-audio-maxPolyphony"],
+  ...["budget-daily", "budget-monthly"],
+].map((k) => `control:${k}`);
+
+test("C3: every typed field of those pages has a refused bad value in e2e/admin-settings.spec.ts", () => {
+  assert.equal(TYPED_FIELDS.length, 15);
+  assert.deepEqual(problems(TYPED_FIELDS, "admin-settings.spec.ts", /^C3: .*refuses/), []);
+});
