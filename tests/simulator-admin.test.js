@@ -23,7 +23,7 @@ const report = (over = {}) => ({ at: 1000, round: 4, skipped: null, mode: "norma
 const option = (p, id, value) => p.$(id).append(Object.assign(p.document.createElement("option"), { value, textContent: value }));
 
 async function open({ routes = {}, state = {}, stored = {} } = {}) {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW, routes: { "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} }, ...routes } });
   for (const [key, value] of Object.entries(stored)) p.window.localStorage.setItem(key, value);
   const handlers = {};
   const app = {
@@ -985,7 +985,7 @@ test("Monitor: the read-aloud choice is remembered in this browser, off on the f
 });
 
 test("Monitor: the read-aloud toggle still works with storage blocked", async () => {
-  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "admin.js"], now: NOW });
+  const p = openSimulator({ scripts: ["ui.js", "api.js", "screen-messages.js", "home-cards.js", "admin.js"], now: NOW });
   Object.defineProperty(p.window, "localStorage", { get() { throw new Error("blocked"); } });
   const app = { state: { config: { mode: "production", catalog }, settings: settings(), health: { chat: { source: "youtube" } }, reports: [] }, on: () => {}, sceneUrl: () => null, blockLine: () => "", brainLine: () => "" };
   p.window.FMAdmin.init(app);
@@ -1009,7 +1009,7 @@ test("C5: Sala de escucha is an Administración page, there in production, with 
   const tracks = { items: [{ id: 1, at: NOW, time: "", number: 1, title: "Mate en la orilla", genre: "cumbia", vibe: "chill", bpm: 90, style: null, profile: null, source: "procedural", engine: null, model: null, brief: {}, round: null, block: 1, votes: {}, costUsd: 0, rating: null, ratedAt: null }], total: 1, page: 1, pageSize: 25 };
   const config = { mode: "production", scenePort: 8081, wsPort: 8082, catalog, usage: { today: {}, days: [], top: [] }, settings: settings(), brain: { on: true, reason: "schedule" }, block: { number: 1, passMinutes: 5 }, health: { sceneConnected: false, chat: { source: "youtube", connected: true } }, storage: null, screenMessageDefaults: { items: [] }, visits: null };
   const p = openSimulator({
-    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "admin.js", "live-events.js"],
+    scripts: ["ui.js", "api.js", "screen-messages.js", "listening.js", "home-cards.js", "admin.js", "live-events.js"],
     hash: "#/escucha",
     now: NOW,
     routes: { "GET /api/config": config, "GET /api/tracks": tracks, "GET /api/security": { items: [], total: 0, page: 1, pageSize: 25, from: today(), to: today(), types: {} } },

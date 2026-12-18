@@ -100,6 +100,8 @@ const chat = youTubeOptions
       ...youTubeOptions,
       cacheFile: path.join(dataDir, "youtube-chat.json"),
       replyReserve: () => settings.get().rounds.repliesPerDay,
+      // "Avisar si el chat calla" on Inicio (#531): read on every check, so a saved value applies live.
+      silentWarnMs: () => settings.get().youtube.silentWarnHours * 3600_000,
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.

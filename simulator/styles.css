@@ -618,3 +618,8 @@ details.tech { font-size: var(--fs-sm); color: var(--text-2); }
 details.tech > summary { cursor: pointer; width: fit-content; }
 details.tech > :not(summary) { margin-top: var(--s1); }
 details.tech code { font-size: inherit; }
+
+/* Inicio's cards (#531): what to do when a card is in trouble, and the chat's silence field. */
+.health .todo { margin: var(--s2) 0 0; }
+.health .todo-label { font-weight: 600; }
+.health .card > a { display: inline-block; margin-top: var(--s2); }

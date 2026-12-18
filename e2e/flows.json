@@ -173,6 +173,12 @@
     "control:density": [
       "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
+    "control:home-silent-hours": [
+      "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
+    ],
+    "control:home-silent-save": [
+      "#531 C3: Inicio's cards link to their page and the chat card saves the silence warning"
+    ],
     "control:hour": [
       "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],

@@ -77,6 +77,7 @@ export type RecoveryEvent = { type: "broadcast_recreated" | "broadcast_recreate_
 // Counts only: never chat text, authors or viewers' channels.
 export type ChatWarning = { at: number; silentMinutes: number; viewers: number; replaced: boolean };
 
+const SILENT_WARN_MS = 2 * 3600_000; // the default silence before a warning (settings.youtube.silentWarnHours)
 const WATCHDOG_MS = 15 * 60_000; // how often the silence watchdog looks (no API call unless it acts)
 const RECOVER_IDLE_MAX_MS = 30 * 60_000; // the recovery's checks back off up to this while there is nothing to do
 
@@ -100,7 +101,7 @@ export type YouTubeOptions = {
   resetMarginMs?: number; // after quotaExceeded, how long past Google's reset to resume
   pageSize?: number; // maxResults, 200 to 2000
   chatCheckMs?: number; // how often the chat id is checked against the video's active one (videos.list, 1 unit)
-  silentWarnMs?: number; // live with viewers and nothing received this long: re-resolve the chat id once and warn
+  silentWarnMs?: number | (() => number); // live with viewers and nothing received this long: re-resolve the chat id once and warn (a function: read on every check, #531)
   // The broadcast recovery (issue #412). Without a live key (or with the test key equal to it) it never runs.
   streamKey?: string; // YT_STREAM_KEY: the stream a new broadcast is bound to (compared in memory, never logged)
   testStreamKey?: string; // YT_TEST_STREAM_KEY: never bound
@@ -241,7 +242,7 @@ export class QuotaBudget {
 
 // ---- the chat --------------------------------------------------------------------------------------------
 
-export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "cacheFile">> & { replyReserve: () => number; cacheFile: string | null };
+export type ResolvedOptions = Required<Omit<YouTubeOptions, "replyReserve" | "silentWarnMs" | "cacheFile">> & { replyReserve: () => number; silentWarnMs: () => number; cacheFile: string | null };
 
 class ApiError extends Error {
   status: number;
@@ -268,6 +269,7 @@ function streamClient(target: string, insecure: boolean): any {
 export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions {
   const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as YouTubeOptions;
   const reserve = given.replyReserve ?? REPLIES_PER_DAY;
+  const silent = given.silentWarnMs ?? SILENT_WARN_MS;
   return {
     apiBase: API_BASE,
     tokenUrl: TOKEN_URL,
@@ -283,7 +285,7 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     resetMarginMs: 60_000,
     pageSize: 500,
     chatCheckMs: 3 * 3600_000,
-    silentWarnMs: 2 * 3600_000,
+    silentWarnMs: SILENT_WARN_MS,
     streamKey: "",
     testStreamKey: "",
     restartStream: () => {},
@@ -299,6 +301,7 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     ...given,
     cacheFile: given.cacheFile ?? null,
     replyReserve: typeof reserve === "function" ? reserve : () => reserve,
+    silentWarnMs: typeof silent === "function" ? silent : () => silent,
   } as ResolvedOptions;
 }
 
@@ -631,7 +634,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (!this.#onMessage) return;
     const now = this.#o.now();
     const due = this.#chat ? Math.max(0, this.#nextCheckAt - now) : this.#o.chatCheckMs;
-    const watchdog = Math.min(WATCHDOG_MS, this.#o.silentWarnMs);
+    const watchdog = Math.min(WATCHDOG_MS, this.#o.silentWarnMs());
     this.#checkTimer = this.#o.setTimer(() => void this.#onCheck(), Math.min(this.#o.chatCheckMs, watchdog, due, this.#recoverDue()));
   }
 
@@ -657,7 +660,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   async #watchdog(): Promise<boolean> {
     if (this.#status.state !== "live" || !this.#chat || this.#silenceActed) return false;
     const silent = this.#o.now() - this.#lastReceivedAt;
-    if (silent < this.#o.silentWarnMs) return false;
+    if (silent < this.#o.silentWarnMs()) return false;
     const result = await this.#checkChat();
     // Nobody watching: a quiet chat is no warning; look again later. A chat id the check replaced is still read at once.
     if (!result || result.viewers <= 0) return result?.replaced ?? false;

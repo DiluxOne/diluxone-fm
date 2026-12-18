@@ -114,3 +114,32 @@ test("C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audi
   expect((await audited(stack, "track.rate"))[0].details).toMatchObject({ old: 4, rating: null });
   expect(errors).toEqual([]);
 });
+
+// #531 C3: Inicio's cards link to their page, and the chat's card saves "Avisar si el chat calla (h)", which the
+// radio keeps and audits.
+test("#531 C3: Inicio's cards link to their page and the chat card saves the silence warning", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const section = await open(page, "inicio");
+  const cards = section.locator("#home-cards");
+  await expect(cards.locator(".card h2:text-is('Transmisión')")).toBeVisible();
+  // Every card has a link to its page.
+  const count = await cards.locator(":scope > *").count();
+  for (let i = 0; i < count; i++) {
+    const card = cards.locator(":scope > *").nth(i);
+    const href = (await card.getAttribute("href")) ?? (await card.locator("a").last().getAttribute("href"));
+    expect(href, `card ${i} links to its page`).toMatch(/^#\/[a-z-]+$/);
+  }
+  const chat = cards.locator(".card", { has: page.locator("h2", { hasText: /^Chat de YouTube$/ }) });
+  const hours = chat.getByLabel("Avisar si el chat calla (h)");
+  await expect(hours).toHaveValue("2");
+  await hours.fill("1.5");
+  await chat.locator("#home-silent-save").click();
+  await expect(page.locator("#toasts")).toContainText("Aviso del chat guardado");
+  await expect.poll(async () => (await stack.config()).settings.youtube.silentWarnHours).toBe(1.5);
+  const audit = await audited(stack, "settings.update");
+  expect(audit[0].actor).toBe(ADMIN);
+  expect(audit[0].details.changed).toEqual({ youtube: { silentWarnHours: 1.5 } });
+  await chat.getByRole("link", { name: "Ver más" }).click();
+  await expect(page.locator('section.page[data-page="chat"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
