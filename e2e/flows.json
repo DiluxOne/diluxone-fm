@@ -1,8 +1,26 @@
 {
   "about": "Every user-facing flow (a route or control of the control center, an on-air overlay element of the scene, a tab, live number, control or live panel of the public site) mapped to the E2E test titles that drive it in a real browser. tests/e2e-flows.test.mts reads the flows from the sources and fails when one is in neither this file nor flows-missing.json, or when a title here is not in e2e/. A template title (`${…}`) matches any expansion. Keys: route:#/<page>; control:<id>, else control:<where>:[data-…], [name=…][value=…], \"<label>\" or <tag>; overlay:#<id> and overlay:canvas:<file>:<function>; site:#<id>.",
   "flows": {
+    "control:author": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
+    ],
+    "control:brain-down": [
+      "C1: Simular caída de Claude makes the pass fail on purpose, and a second click brings Claude back"
+    ],
+    "control:clear": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
+    ],
+    "control:clock-apply": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
+    "control:density": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
+    ],
+    "control:hour": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
     "control:index.html#escucha:[data-library-bulk=approve]": [
       "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload"
@@ -25,8 +43,14 @@
     "control:index.html#escucha:[data-library-filter=pending]": [
       "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
     ],
+    "control:index.html#lab:\"Enviar\"": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
+    ],
+    "control:index.html#tp-time:[data-mode=manual]": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
     "control:lab.js:setupTime:[data-preset]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
@@ -80,6 +104,9 @@
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
     ],
+    "control:random-author": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:round-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
     ],
@@ -104,6 +131,15 @@
     "control:sm-save": [
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults"
     ],
+    "control:speed": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
+    "control:temperature": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:text": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:tool-audience": [
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
@@ -121,6 +157,11 @@
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real",
       "${size.name}: layout, scrolling and accessibility of every page"
     ],
+    "control:ui.js:action:button": [
+      "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
+      "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s"
+    ],
     "control:ui.js:rangePicker:button": [
       "C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name"
     ],
@@ -133,6 +174,36 @@
     ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
+    ],
+    "control:w-cloud": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-dir": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-moon": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-rain": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-storm": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-sunrise": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-sunset": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-vis": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-wind": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:waves": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
     "overlay:#canvas": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
