@@ -46,6 +46,26 @@ test("readings before the start never count against the demo, nor for it (C1)", 
   assert.equal(v.startedAtMs, null);
 });
 
+test("started and silent through the whole window is silent, with the loudest level in the reason (C2)", () => {
+  const samples = series(0, 8_100, -90, true);
+  samples[3].db = -Infinity;
+  samples[10].db = -85.5;
+  const v = verdict(samples);
+  assert.equal(v.state, "silent");
+  assert.equal(v.maxDb, -85.5);
+  assert.ok(v.listenedMs >= 8_000);
+  assert.match(v.reason, /-85\.5 dB/);
+  assert.equal(verdict(series(0, 8_100, -Infinity, true)).state, "silent");
+  assert.match(verdict(series(0, 8_100, -Infinity, true)).reason, /-Infinity dB/);
+});
+
+test("audio that never starts by the deadline is silent and says so (C2)", () => {
+  const v = verdict(series(0, 20_100, -Infinity, false));
+  assert.equal(v.state, "silent");
+  assert.equal(v.startedAtMs, null);
+  assert.match(v.reason, /never started/);
+});
+
 test("a start late in the deadline still gets its whole window", () => {
   const samples = [...series(0, 18_000, -Infinity, false), ...series(18_000, 24_000, -Infinity, true)];
   assert.equal(verdict(samples).state, "waiting");
