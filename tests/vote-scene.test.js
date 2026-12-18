@@ -179,6 +179,17 @@ test("C6: while the vote is open each option is a number badge, its genre and it
   assert.ok(!fs.readFileSync(path.join(__dirname, "..", "scene", "vote.js"), "utf8").includes("innerHTML"));
 });
 
+test("C6: how to vote sits right under the options, before any other parameter's row, so the panel's height cap never clips it", () => {
+  const { overlay, doc } = world();
+  const withVibe = CLOSED.fields.map((f) =>
+    f.field === "music.vibe" ? { ...f, values: [{ value: "chill", label: "tranqui", votes: 2, share: 1 }] } : f.field === "music.bpm" ? { ...f, values: [{ value: "faster", label: "más rápido", votes: 1, share: 1 }] } : f,
+  );
+  overlay.vote(messages.validate({ ...CLOSED, fields: withVibe }), now);
+  const kinds = doc.nodes.vote.children.map((c) => c.className);
+  assert.deepEqual(kinds.slice(0, 3), ["vote-head", "vote-options", "vote-hint"]);
+  assert.ok(kinds.slice(3).length >= 2 && kinds.slice(3).every((k) => k === "vote-row"), "the other parameters' rows come after, the first to be cut");
+});
+
 test("C6: the band's vote line keeps the badges and the counts apart, dropping the votos words before anything else", () => {
   const stripMessages = require("../scene/strip-messages.js");
   const long = [

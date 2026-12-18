@@ -90,9 +90,11 @@
         if (playing || onAir) head.append((musicNow = el("span", "vote-now", `ahora: ${playing || onAir}`)));
         node.append(head);
         if (options) node.append(optionsRow(options, result ? result.n : null));
+        // How to vote right under the options, before the other parameters' rows: the panel's height is capped, and
+        // what the cap cuts is a row, never the hint.
+        if (options && !result && now < closesAt) node.append(el("div", "vote-hint", HINT));
         // The most voted parameters first: the panel's height is capped, so the least voted may not fit.
         for (const f of fields.slice().sort((a, b) => total(b) - total(a))) node.append(fieldRow(f));
-        if (options && !result && now < closesAt) node.append(el("div", "vote-hint", HINT));
       },
       // Whether the latest vote has anything to show; the overlay puts it on screen only at its moments (#515,
       // scene/vote-panel.js).

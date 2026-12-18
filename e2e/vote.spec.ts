@@ -97,8 +97,9 @@ test.describe("the closed vote on air", () => {
     await expect.poll(() => optionTexts(scene)).toEqual(["1 Cumbia 0 votos", "2 Rock 2 votos", "3 Pop 1 voto"]);
     await expect(scene.locator("#strip-text")).toHaveText(/^Votación: \[1\] Cumbia 0 votos · \[2\] Rock 2 votos · \[3\] Pop 1 voto · cierra en \d+:\d\d$/, { timeout: 30_000 });
     // Labels and counts only: no handle, no message, and reggae (not an option) nowhere.
+    // The music on air ("ahora: …", "Suena: …") may be reggae itself (#515): it is what plays, not a vote, so it is left out.
     for (const text of [await scene.locator("#vote").innerText(), await scene.locator("#strip").innerText()]) {
-      expect(text).not.toMatch(/vota_|@|reggae/i);
+      expect(text.replace(/(ahora|Suena): [^\n·]*/g, "")).not.toMatch(/vota_|@|reggae/i);
     }
   });
 
@@ -153,6 +154,23 @@ test.describe("the closed vote on air", () => {
     await expect(scene.locator("#vote .vote-badge")).toHaveText(["1", "2", "3"]);
     await expect(scene.locator("#vote .vote-count").first()).toHaveText(/^\d+ votos?$/);
     await expect(scene.locator("#vote .vote-hint")).toHaveText("Escribí 1, 2 o 3 en el chat");
+    // A vibe and a speed vote with the options: their rows come after the hint, so the panel's height cap (97 px)
+    // takes a row, never how to vote, which sits right under the options (the panel's 4 px gap).
+    await stack.chat([
+      { author: "@onda_c6", text: "tranqui" },
+      { author: "@ritmo_c6", text: "más rápido" },
+    ]);
+    await expect(scene.locator("#vote .vote-row")).toHaveCount(2, { timeout: 15_000 });
+    const fit = await scene.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [panel, options, hint] = [box("#vote"), box("#vote .vote-options"), box("#vote .vote-hint")];
+      return { panelTop: panel.top, panelBottom: panel.bottom, panelHeight: panel.height, optionsBottom: options.bottom, hintTop: hint.top, hintBottom: hint.bottom, hintHeight: hint.height };
+    });
+    expect(fit.panelHeight).toBeLessThanOrEqual(97);
+    expect(fit.hintHeight).toBeGreaterThanOrEqual(22);
+    expect(Math.abs(fit.hintTop - fit.optionsBottom - 4)).toBeLessThanOrEqual(1);
+    expect(fit.hintTop).toBeGreaterThanOrEqual(fit.panelTop);
+    expect(fit.hintBottom).toBeLessThanOrEqual(fit.panelBottom);
     // The badge stands apart from the genre and the count: its own box, left of the genre's.
     const apart = await scene.evaluate(() => {
       const o = document.querySelector("#vote .vote-option")!;
