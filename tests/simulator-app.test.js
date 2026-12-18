@@ -229,3 +229,45 @@ test("the block and Claude status lines", async () => {
   assert.equal(app.brainLine({ reason: "schedule", on: true, until: window.Date.now() + 60_000 }), "Claude prendido (horario) hasta las 12:01");
   assert.equal(app.brainLine({ reason: "override", on: false, until: window.Date.now() + 86_400_000 }), "Claude apagado (excepción) hasta el miércoles a las 12:00");
 });
+
+// #527 C2: leaving with unsaved changes asks first (window.confirm on a route change, the browser's own dialog on
+// closing or reloading the tab); "Cancelar" keeps the page and its hash, confirming throws the drafts away.
+test("C2: a route change with unsaved changes asks; cancel keeps the page and hash, confirming leaves and discards", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  const discarded = [];
+  let dirty = ["blocks"];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => { discarded.push(true); dirty = []; } };
+  const asked = [];
+  let answer = false;
+  p.window.confirm = (text) => { asked.push(text); return answer; };
+  const go = (hash) => { p.window.history.replaceState(null, "", hash); p.window.dispatchEvent(new p.window.Event("hashchange")); };
+  go("#/monitor");
+  assert.equal(asked.length, 1, "it asks");
+  assert.match(asked[0], /cambios sin guardar/);
+  assert.equal(shown(p).at(-1), "inicio", "cancel keeps the page");
+  assert.equal(p.window.location.hash, "#/inicio", "and puts its hash back");
+  assert.equal(discarded.length, 0);
+  // An old route (REDIRECTS) asks the same.
+  go("#/moderacion");
+  assert.equal(asked.length, 2);
+  assert.equal(p.window.location.hash, "#/inicio");
+  answer = true;
+  go("#/monitor");
+  assert.equal(asked.length, 3);
+  assert.equal(shown(p).at(-1), "monitor", "confirmed: it leaves");
+  assert.equal(discarded.length, 1, "and the drafts go");
+  // Nothing unsaved: no question.
+  go("#/claude");
+  assert.equal(asked.length, 3);
+  assert.equal(shown(p).at(-1), "claude");
+});
+
+test("C2: closing or reloading the tab with unsaved changes asks through the browser's own dialog", async () => {
+  const p = await open({ config: { ...CONFIG, mode: "production" } });
+  let dirty = [];
+  p.window.FMSettingsForm = { unsaved: () => dirty, discard: () => {} };
+  const leave = () => { const e = new p.window.Event("beforeunload", { cancelable: true }); p.window.dispatchEvent(e); return e.defaultPrevented; };
+  assert.equal(leave(), false, "nothing unsaved: it just goes");
+  dirty = ["retention"];
+  assert.equal(leave(), true, "unsaved: the browser asks");
+});

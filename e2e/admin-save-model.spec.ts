@@ -52,3 +52,38 @@ test("C1: Bloques y pasadas (Música) and Retención (Datos y retención) save w
   await expect.poll(async () => (await settings(stack)).retention.roundsDays).toBe(90);
   expect(errors).toEqual([]);
 });
+
+test("C2: leaving a page with unsaved changes asks first, by the menu and by reloading", async ({ page }) => {
+  const errors = consoleErrors(page);
+  const section = await open(page, "datos");
+  const dialogs: string[] = [];
+  let accept = false;
+  page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.type());
+    if (accept) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await section.locator("#ret-rounds").fill("91");
+
+  // The menu: "Cancelar" stays on the page with the draft; confirming leaves it.
+  await page.locator('#sidebar a[data-page="inicio"]').click();
+  await expect.poll(() => dialogs).toEqual(["confirm"]);
+  await expect(page).toHaveURL(/#\/datos$/);
+  await expect(section).toBeVisible();
+  await expect(section.locator("#ret-rounds")).toHaveValue("91");
+  accept = true;
+  await page.locator('#sidebar a[data-page="inicio"]').click();
+  await expect(page.locator('section.page[data-page="inicio"]')).toBeVisible();
+  expect(dialogs).toEqual(["confirm", "confirm"]);
+  expect((await settings(stack)).retention.roundsDays, "leaving saved nothing").not.toBe(91);
+
+  // Back with nothing unsaved: no question. Then a change, and a reload asks through the browser's own dialog.
+  const again = await open(page, "datos");
+  await expect(again.locator("#ret-rounds")).not.toHaveValue("91");
+  await again.locator("#ret-rounds").fill("92");
+  await page.reload();
+  await expect.poll(() => dialogs).toEqual(["confirm", "confirm", "beforeunload"]);
+  await expect(page.locator('section.page[data-page="datos"]')).toBeVisible();
+  expect((await settings(stack)).retention.roundsDays).not.toBe(92);
+  expect(errors).toEqual([]);
+});

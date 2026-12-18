@@ -73,11 +73,25 @@
   }
 
   // ---- routing -------------------------------------------------------------------------------------------
+  // Settings cards with unsaved changes (#527, simulator/settings-form.js): leaving asks first. True when the admin
+  // stays; confirming throws the drafts away.
+  const unsaved = () => (window.FMSettingsForm ? window.FMSettingsForm.unsaved().length > 0 : false);
+  function stays() {
+    if (!unsaved()) return false;
+    if (!window.confirm("Hay cambios sin guardar en esta página. ¿Salir sin guardarlos?")) return true;
+    window.FMSettingsForm.discard();
+    return false;
+  }
   function go() {
     const moved = REDIRECTS.get(location.hash);
     let page = moved ? moved.page : location.hash.replace(/^#\/?/, "") || "inicio";
     if (page === LAB && !state.dev) page = "inicio"; // production has no Laboratorio
     if (page !== LAB && !PAGES.includes(page)) page = "inicio";
+    // "Cancelar": the page stays, and so does its hash.
+    if (route && page !== route && stays()) {
+      history.replaceState(null, "", `#/${route}`);
+      return;
+    }
     if (`#/${page}` !== location.hash) history.replaceState(null, "", `#/${page}`);
     const changed = page !== route;
     const previous = route;
@@ -217,6 +231,12 @@
     window.FMAdmin.init(app);
     if (state.dev) window.FMLab.init(app);
     window.addEventListener("hashchange", go);
+    // Closing or reloading the tab with unsaved changes: the browser's own dialog asks.
+    window.addEventListener("beforeunload", (e) => {
+      if (!unsaved()) return;
+      e.preventDefault();
+      e.returnValue = "";
+    });
     go();
     listen();
     setInterval(() => app.emit("tick"), 1000);
