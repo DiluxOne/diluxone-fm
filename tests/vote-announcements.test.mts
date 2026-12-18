@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BOT_PREFIX } from "../controller/chat.ts";
+import { ANNOUNCEMENT_DEFAULTS, Announcer } from "../controller/announcements.ts";
 import { SettingsStore } from "../controller/settings.ts";
 import { radioWith } from "./helpers/vote-radio.mts";
 
@@ -34,4 +35,132 @@ test("C1: when the vote opens the bot posts its three numbered options and the m
 test("C1: the opening follows the template in the settings", async (t) => {
   const { lines } = await radio(t, { announcements: { opening: { text: "¡A votar! {opciones}, hasta dentro de {cierra} min" } } });
   assert.deepEqual(lines, [`${BOT_PREFIX}¡A votar! 1 Cumbia, 2 Rock o 3 Pop, hasta dentro de 25 min`]);
+});
+
+// ---- the reminders (C2) -------------------------------------------------------------------------------------
+
+test("C2: with a reminder every 10 min, a vote open for 25 min gets reminders at 10 and 20 min with the live counts", async (t) => {
+  const { lines, chat, clock, brainCalls } = await radio(t, { announcements: { reminder: { everyMinutes: 10, lastCallMinutes: 5 } } });
+  chat.post("@ana", "1");
+  chat.post("@beto", "3");
+  chat.post("@caro", "1");
+  await clock.advance(10 * MIN + 1_000);
+  chat.post("@dani", "2");
+  await clock.advance(15 * MIN - 2_000); // up to just before the close at 25 min
+  const reminders = lines.filter((l) => l.includes("Faltan"));
+  assert.deepEqual(reminders, [
+    `${BOT_PREFIX}Faltan 15 min: 1 Cumbia 2 · 2 Rock 0 · 3 Pop 1. Escribí el número`,
+    `${BOT_PREFIX}Faltan 5 min: 1 Cumbia 2 · 2 Rock 1 · 3 Pop 1. Escribí el número`,
+  ]);
+  assert.equal(brainCalls(), 0, "the numbers are read in code and the reminders are templates");
+});
+
+test("C2: reminders never every 0 min: with everyMinutes 0 and no last call none goes", async (t) => {
+  const { lines, clock } = await radio(t, { announcements: { reminder: { everyMinutes: 0, lastCallMinutes: 0 } } });
+  await clock.advance(24 * MIN);
+  assert.equal(lines.filter((l) => l.includes("Faltan")).length, 0);
+});
+
+// The Announcer alone on a fake clock: what it posts and when, next to the pass replies.
+function fakeTimers(start = 0) {
+  let now = start;
+  let id = 0;
+  const timers: { at: number; fn: () => void; id: number }[] = [];
+  return {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => (timers.push({ at: now + ms, fn, id: ++id }), id),
+    clearTimeout: (h: unknown) => {
+      const i = timers.findIndex((x) => x.id === h);
+      if (i >= 0) timers.splice(i, 1);
+    },
+    // Runs every timer due up to `to`, and `at` hooks (a pass reply) at their times, in order.
+    run(to: number, at: Record<number, () => void> = {}) {
+      const hooks = Object.entries(at).map(([t, fn]) => ({ at: Number(t), fn, id: -1 }));
+      for (;;) {
+        const next = [...timers, ...hooks].sort((a, b) => a.at - b.at)[0];
+        if (!next || next.at > to) break;
+        if (next.id === -1) hooks.splice(hooks.indexOf(next as any), 1);
+        else timers.splice(timers.indexOf(next as any), 1);
+        now = next.at;
+        next.fn();
+      }
+      now = to;
+    },
+  };
+}
+
+function announcerWith(patch: { everyMinutes?: number; lastCallMinutes?: number; remaining?: number } = {}) {
+  const timers = fakeTimers();
+  const sent: { kind: string; text: string; at: number }[] = [];
+  const skipped: { kind: string; reason: string }[] = [];
+  const bot: number[] = []; // every bot message's time: replies and announcements
+  let remaining = patch.remaining ?? 300;
+  const settings = structuredClone(ANNOUNCEMENT_DEFAULTS);
+  settings.reminder.everyMinutes = patch.everyMinutes ?? 10;
+  settings.reminder.lastCallMinutes = patch.lastCallMinutes ?? 0;
+  const counts = { options: [{ n: 1 as const, value: "cumbia", label: "Cumbia", votes: 2 }, { n: 2 as const, value: "rock", label: "Rock", votes: 0 }, { n: 3 as const, value: "pop", label: "Pop", votes: 1 }], genres: [], examples: [] };
+  const announcer = new Announcer({
+    timers,
+    settings: () => settings,
+    passMinutes: () => 5,
+    lastBotAt: () => (bot.length ? Math.max(...bot) : -Infinity),
+    remaining: () => remaining,
+    vote: () => counts,
+    post: (kind, text) => {
+      remaining--;
+      bot.push(timers.now());
+      sent.push({ kind, text, at: timers.now() });
+    },
+    skip: (kind, reason) => skipped.push({ kind, reason }),
+  });
+  const reply = () => {
+    remaining--;
+    bot.push(timers.now());
+  };
+  return { timers, announcer, sent, skipped, bot, reply, settings, setRemaining: (n: number) => (remaining = n) };
+}
+
+test("C2: a reminder never goes within passMinutes of another bot message: it waits for the gap, or is skipped and counted", async () => {
+  const a = announcerWith({ everyMinutes: 10 });
+  a.announcer.opened(25 * MIN);
+  // A pass reply at 8 min: the reminder due at 10 waits until 13; one at 19 holds the one due at 20 until 24.
+  a.timers.run(25 * MIN, { [8 * MIN]: a.reply, [19 * MIN]: a.reply });
+  assert.deepEqual(a.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 13], ["reminder", 24]]);
+  const times = [...a.bot].sort((x, y) => x - y);
+  for (let i = 1; i < times.length; i++) assert.ok(times[i] - times[i - 1] >= 5 * MIN, `bot messages ${times[i - 1] / MIN} and ${times[i] / MIN} min are too close`);
+  assert.deepEqual(a.skipped, []);
+
+  // A reply at 9 min in a vote that closes at 12: the gap ends past the close, so the reminder is skipped, counted.
+  const b = announcerWith({ everyMinutes: 10 });
+  b.announcer.opened(12 * MIN);
+  b.timers.run(12 * MIN, { [9 * MIN]: b.reply });
+  assert.deepEqual(b.sent.map((s) => s.kind), ["opening"]);
+  assert.deepEqual(b.skipped, [{ kind: "reminder", reason: "spacing" }]);
+});
+
+test("C2: the last call goes lastCallMinutes before the close, once, merged with a reminder due at the same time", () => {
+  const a = announcerWith({ everyMinutes: 10, lastCallMinutes: 5 });
+  a.announcer.opened(25 * MIN);
+  a.timers.run(25 * MIN);
+  assert.deepEqual(a.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 10], ["reminder", 20]]);
+  const b = announcerWith({ everyMinutes: 0, lastCallMinutes: 3 });
+  b.announcer.opened(25 * MIN);
+  b.timers.run(25 * MIN);
+  assert.deepEqual(b.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 22]]);
+  assert.equal(b.sent[1].text, "Faltan 3 min: 1 Cumbia 2 · 2 Rock 0 · 3 Pop 1. Escribí el número");
+});
+
+test("C2: a new reminder cadence applies to the vote open now; a reminder turned off is skipped and counted", () => {
+  const a = announcerWith({ everyMinutes: 10 });
+  a.announcer.opened(30 * MIN);
+  a.timers.run(11 * MIN);
+  a.settings.reminder.everyMinutes = 15;
+  a.announcer.reschedule();
+  a.timers.run(30 * MIN);
+  assert.deepEqual(a.sent.map((s) => [s.kind, s.at / MIN]), [["opening", 0], ["reminder", 10], ["reminder", 15]]);
+  a.settings.reminder.enabled = false;
+  a.announcer.opened(60 * MIN, true);
+  a.timers.run(60 * MIN);
+  // The vote opened at 30 min closes at 60: one reminder due (45 min), turned off.
+  assert.deepEqual(a.skipped, [{ kind: "reminder", reason: "off" }]);
 });
