@@ -107,15 +107,13 @@ test("C3: the control center's Actividad feed groups the lines as the beach log 
   const { startController } = await import("../controller/controller.ts");
   const { startControlServer } = await import("../controller/control-server.ts");
   const { UsageLog } = await import("../controller/usage.ts");
-  const { freePorts } = await import("./helpers/free-ports.mjs");
-  const [wsPort] = await freePorts(1);
   const chat = new SimulatedChat();
-  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort, weather: false, log: () => {}, mode: "development" });
-  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort, controller, usage: new UsageLog({}), env: {} } as any);
+  const controller = await startController({ chat, sink: chat, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {}, mode: "development" });
+  const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: controller.wsPort(), controller, usage: new UsageLog({}), env: {} } as any);
   await new Promise((r) => control.server.once("listening", r));
   const port = (control.server.address() as { port: number }).port;
   const events: string[] = [];
-  const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {
     await new Promise((r) => ws.on("open", r));
     // Listen to the page's live events first, then the scene's three lines.

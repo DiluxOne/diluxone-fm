@@ -19,7 +19,6 @@ import { SettingsStore } from "../controller/settings.ts";
 import { Storage } from "../controller/storage.ts";
 import { UsageLog } from "../controller/usage.ts";
 import { screenTextProblem } from "../controller/validation.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 import { libraryTrack, writeLibrary } from "./helpers/library-fixtures.mjs";
 
 const require = createRequire(import.meta.url);
@@ -28,8 +27,6 @@ const catalog = require("../scene/catalog.js");
 const messages = require("../scene/messages.js");
 const MIN = 60_000;
 const PROMPT = "instrumental jazz trio, brushed snare, warm upright bass, SECRETPROMPTWORD";
-const PORTS = await freePorts(2);
-
 test("C5: every bucket's title is the catalog's template, and it names no artist", () => {
   const values = genres.ORDER.flatMap((g: string) => [g, ...(genres.STYLES[g] || []).slice(1).map((s: string) => `${g}/${s}`)]);
   for (const value of values) {
@@ -108,9 +105,9 @@ test("C5: on air, the scene, the records and the public feed carry the catalog t
   const fetch = async (_url: string, init: { body: string }) => (bodies.push(init.body), { status: 202, ok: true });
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
   const settings = new SettingsStore({ defaults: { blocks: { blockMinutes: 30, passMinutes: 5, closeMinutes: 5 } } });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[0], weather: false, log: () => {}, clock, storage, settings, library, publicFeed: { url: "http://127.0.0.1:1/ingest", token: "t".repeat(32), fetch } });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, clock, storage, settings, library, publicFeed: { url: "http://127.0.0.1:1/ingest", token: "t".repeat(32), fetch } });
   const seen: any[] = [];
-  const ws = new WebSocket(`ws://127.0.0.1:${PORTS[0]}`);
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   ws.on("message", (d) => seen.push(JSON.parse(String(d))));
   await new Promise((r) => ws.on("open", r));
   t.after(() => (ws.terminate(), controller.close()));
@@ -158,7 +155,7 @@ test("C5: Sala de escucha's history shows a library row with its title and id, a
   const rowId = storage.recordLibraryTrack({ at: Date.now(), number: 3, libraryId: "cumbia-tranqui-01", genre: "cumbia", vibe: "chill", bpm: 90, title: "Cumbia tranqui", block: 2, votes: { genre: { cumbia: 3 } } });
   const chat = new SimulatedChat();
   const brain = async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 });
-  const controller = await startController({ chat, sink: chat, brain, wsPort: PORTS[1], weather: false, log: () => {}, mode: "development", storage });
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development", storage });
   const control = startControlServer({ mode: "development", port: 0, scenePort: 1, wsPort: 0, controller, usage: new UsageLog({}), storage, library });
   await new Promise((r) => control.server.once("listening", r));
   t.after(() => (control.close(), controller.close()));
