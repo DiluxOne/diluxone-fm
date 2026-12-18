@@ -319,3 +319,31 @@ test("C3: the technical details are kept, collapsed, where they are needed", asy
   assert.match(p.$("library-note").querySelector("details.tech").textContent, /npm run library:import/);
   p.close();
 });
+
+// ---- C4: the screenshots the pull request shows ---------------------------------------------------------------
+// The new menu and two of the regrouped pages (Al aire and Música) at 1366 and 390 px, written by
+// e2e/admin-menu.spec.ts (FM_ADMIN_SCREENSHOTS=1) under docs/ux/admin-menu-2026-12/ and shown by
+// docs/ux/admin-menu-2026-12.md.
+const fs = require("node:fs");
+const path = require("node:path");
+const SHOTS_DIR = path.join(__dirname, "..", "docs", "ux", "admin-menu-2026-12");
+const SHOTS_DOC = path.join(__dirname, "..", "docs", "ux", "admin-menu-2026-12.md");
+const SHOTS = ["menu", "al-aire", "musica"].flatMap((name) => [1366, 390].map((width) => ({ name, width, file: `${name}-${width}.png` })));
+
+function pngSize(file) {
+  const buf = fs.readFileSync(file);
+  assert.ok(buf.length > 24 && buf.toString("latin1", 1, 4) === "PNG" && buf.toString("latin1", 12, 16) === "IHDR", `${path.basename(file)} is not a PNG`);
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+test("C4: the menu and two pages have their screenshots at 1366 and 390 px, and the document shows each one", () => {
+  const doc = fs.readFileSync(SHOTS_DOC, "utf8");
+  for (const { file, width } of SHOTS) {
+    const full = path.join(SHOTS_DIR, file);
+    assert.ok(fs.existsSync(full), `${file} is missing`);
+    assert.equal(pngSize(full).width, width, `${file} is not ${width} px wide`);
+    assert.ok(doc.includes(`](admin-menu-2026-12/${file})`), `the document does not show ${file}`);
+  }
+  // The document lists the groups as the menu has them.
+  for (const group of GROUPS) assert.ok(doc.includes(`**${group}**`), `the document does not name the group ${group}`);
+});

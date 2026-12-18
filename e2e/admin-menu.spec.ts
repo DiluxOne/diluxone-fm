@@ -1,8 +1,11 @@
 // Administración's menu by what an admin tunes (#526), in production: the sidebar's groups in order, every control
 // of the December review found by walking every group's pages, and every old route (a saved link) opening the page
-// that now holds its control.
+// that now holds its control. It also takes the screenshots the pull request shows (the menu, Al aire and Música
+// at 1366 and 390 px): with FM_ADMIN_SCREENSHOTS=1 under docs/ux/admin-menu-2026-12/, otherwise in the test's own
+// output, so a normal run never changes the repository.
+import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
-import { startStack, type Stack } from "./stack";
+import { startStack, ROOT, type Stack } from "./stack";
 import { consoleErrors } from "./helpers/admin";
 
 let stack: Stack;
@@ -120,3 +123,39 @@ test("C2: each old route opens the page that now holds its control", async ({ pa
   await page.waitForLoadState("networkidle");
   expect(errors).toEqual([]);
 });
+
+const SIZES = [
+  { width: 1366, height: 768 },
+  { width: 390, height: 844 },
+];
+const DOCS = path.join(ROOT, "docs", "ux", "admin-menu-2026-12");
+
+for (const size of SIZES) {
+  test(`C4: screenshots of the menu, Al aire and Música at ${size.width} px`, async ({ page }, testInfo) => {
+    const errors = consoleErrors(page);
+    const out = (name: string) => (process.env.FM_ADMIN_SCREENSHOTS === "1" ? path.join(DOCS, name) : testInfo.outputPath(name));
+    await page.setViewportSize(size);
+    await page.goto(`${stack.controlUrl}/#/inicio`);
+    await expect(page.locator('section.page[data-page="inicio"] #home-cards .card').first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    // The menu: beside the page on a laptop, opened with Menú on a phone.
+    if (size.width < 900) {
+      await page.getByRole("button", { name: "Menú" }).click();
+      await expect(page.locator("#sidebar")).toHaveClass(/open/);
+    }
+    await expect(page.locator("#sidebar .nav-group").first()).toBeVisible();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: out(`menu-${size.width}.png`) });
+    if (size.width < 900) await page.keyboard.press("Escape");
+    for (const route of ["al-aire", "musica"]) {
+      await page.goto(`${stack.controlUrl}/#/${route}`);
+      const section = page.locator(`section.page[data-page="${route}"]`);
+      await expect(section).toBeVisible();
+      await expect(section.locator(route === "al-aire" ? "[data-msg-id=ai]" : "#block-minutes").first()).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: out(`${route}-${size.width}.png`), fullPage: true });
+    }
+    expect(errors).toEqual([]);
+  });
+}
