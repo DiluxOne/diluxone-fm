@@ -134,6 +134,14 @@ test("infra/README.md lists the manual check of the NSG rules (C1)", () => {
   assert.match(text, /az network nsg rule list/);
 });
 
+test("#504: the README's export runs npm by its absolute path, never through the transient unit's PATH", () => {
+  const text = fs.readFileSync(new URL("../infra/README.md", import.meta.url), "utf8");
+  const runs = text.match(/systemd-run [^`]*/g) || [];
+  assert.ok(runs.some((r) => /data:export/.test(r)), "the export command is there");
+  for (const r of runs) assert.doesNotMatch(r, /(?:^|\s)(?:npm|node)\s/, `a bare npm or node in: ${r}`);
+  assert.match(runs.find((r) => /data:export/.test(r))!, /\s\/usr\/bin\/npm --prefix /);
+});
+
 // Every file under the root, with its checksum and mode.
 function snapshot(root: string) {
   const out: Record<string, string> = {};
