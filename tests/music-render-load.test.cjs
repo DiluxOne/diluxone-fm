@@ -21,17 +21,19 @@ const pct = (ratio) => `${(ratio * 100).toFixed(1)}%`;
 // The heaviest preset, searched once (the search renders every preset), and one loaded session for both tests: the
 // real graph and the doubled stand-in, interleaved with the calibration under the same load (#453, C4).
 // The search counts the nodes and the automation each preset's render builds (#475), so the node mix test reads the
-// heaviest's own render without rendering it again.
+// inventory preset's own render without rendering it again (#524), and checks it is still the one that builds the most.
 let search = null;
 const searched = () =>
   (search ??= (async () => {
-    const built = new Map();
+    // Each preset's inventory, by its label: the search renders PRESETS in order, one render each.
+    const built = [];
     const top = await load.heaviest(async (sheet, options) => {
       const { result, inventory } = await inventoryOf(() => load.realRender(sheet, options));
-      built.set(sheet, inventory);
+      built.push(inventory);
       return result;
     });
-    return { top, inventory: built.get(top.sheet) };
+    const { PRESETS } = require("./helpers/web-audio.js");
+    return { top, inventories: new Map(built.map((inventory, i) => [label(PRESETS[i]), inventory])) };
   })());
 let session = null;
 const loaded = () =>
@@ -41,37 +43,10 @@ const loaded = () =>
     return { top, result };
   })());
 
-// What a render builds (#475): every audio node, by its kind (its class), made through the context's `create*`
-// methods, and every automation call on an AudioParam, by its method. The methods are wrapped while `render` runs
-// and put back after, whatever it does.
-const AUTOMATION = ["setValueAtTime", "linearRampToValueAtTime", "exponentialRampToValueAtTime", "setTargetAtTime", "setValueCurveAtTime", "cancelScheduledValues", "cancelAndHoldAtTime"];
-async function inventoryOf(render) {
-  const nodes = {};
-  const automation = {};
-  const restore = [];
-  const wrap = (owner, name, count) => {
-    const original = Object.getOwnPropertyDescriptor(owner, name);
-    if (!original || typeof original.value !== "function") return;
-    owner[name] = function (...args) {
-      const made = original.value.apply(this, args);
-      count(made);
-      return made;
-    };
-    restore.push(() => Object.defineProperty(owner, name, original));
-  };
-  for (let proto = OfflineAudioContext.prototype; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto))
-    for (const name of Object.getOwnPropertyNames(proto))
-      if (name.startsWith("create"))
-        wrap(proto, name, (made) => {
-          if (made instanceof AudioNode) nodes[made.constructor.name] = (nodes[made.constructor.name] || 0) + 1;
-        });
-  for (const name of AUTOMATION) wrap(AudioParam.prototype, name, () => (automation[name] = (automation[name] || 0) + 1));
-  try {
-    return { result: await render(), inventory: { nodes, automation } };
-  } finally {
-    for (const put of restore.reverse()) put();
-  }
-}
+// What a render builds (#475): tests/helpers/render-inventory.js counts it (absent before #524).
+const INVENTORY_HELPER = path.join(__dirname, "helpers", "render-inventory.js");
+const inv = fs.existsSync(INVENTORY_HELPER) ? require(INVENTORY_HELPER) : {};
+const inventoryOf = (render) => inv.inventoryOf(render);
 const total = (counts) => Object.values(counts).reduce((a, b) => a + b, 0);
 const shares = (counts) => Object.fromEntries(Object.entries(counts).map(([kind, n]) => [kind, n / total(counts)]));
 
@@ -137,32 +112,40 @@ test("C3: the calibration render does not use the radio's graph", LONG, async ()
 // The calibration is made of what the radio's graph is made of (#475): a fixed graph of oscillators and filters ran
 // each kind of node at its own speed on each CPU family, so the real graph measured 19% of it on one runner and 46% on
 // another, and no fixed bound told today's graph from a graph twice as costly on both. Built from the same kinds of
-// node, in the same shares, with the same automation per node, as the heaviest preset's render at the lightest Audio
+// node, in the same shares, with the same automation per node, as the inventory preset's render at the lightest Audio
 // quality, the calibration speeds up or slows down with the hardware the way the graph does.
-// The search's heaviest moves among a few presets, whose mixes differ (rock's oscillators are 9% of its nodes,
-// cumbia/pop's 2%), and the inventory is their average: each kind's share within 5 points of the graph's, the
-// automation per node within a factor of 1.4. The graph of #453 missed by 20 points and by a factor of 7.
+// #524: compared with INVENTORY_PRESET's own render (the search already counted it), never with whichever preset won
+// the timing on this runner, so the shares match by construction: each kind's share within 5 points (the merger the
+// master needs is built even when the preset has none), the automation per node within a factor of 1.4. The graph of
+// #453 missed by 20 points and by a factor of 7.
 const SHARE_TOLERANCE = 0.05;
 const AUTOMATION_FACTOR = 1.4;
-test("C1: the calibration builds the heaviest graph's kinds of node, in its shares", LONG, async (t) => {
+const REGENERATE = "the graph or the engine changed: run `node scripts/render-inventory.mjs` and paste its block into tests/helpers/render-inventory.js";
+test("C1: the calibration builds the inventory preset's kinds of node, in its shares", LONG, async (t) => {
   assert.equal(typeof load.calibrationRender, "function", "tests/helpers/render-load.js has a fixed calibration render");
-  const { top, inventory: real } = await searched();
+  assert.ok(inv.INVENTORY_PRESET, "tests/helpers/render-inventory.js names the preset the calibration is made of");
+  const { inventories } = await searched();
+  const name = label(inv.INVENTORY_PRESET);
+  const real = inventories.get(name);
+  assert.ok(real, `the search rendered ${name}`);
+  // Still the preset that builds the most, among the search's own inventories.
+  const most = [...inventories].reduce((a, b) => (inv.size(b[1]) > inv.size(a[1]) ? b : a));
+  t.diagnostic(`${name} builds ${inv.size(real)} nodes and automation calls; the most is ${most[0]}'s, ${inv.size(most[1])}`);
+  assert.equal(most[0], name, `${most[0]} builds more than ${name}: ${REGENERATE}`);
   const { inventory: calibration } = await inventoryOf(() => load.calibrationRender(null, { seconds: load.CHECK_SECONDS }));
   const realShares = shares(real.nodes);
   const calibrationShares = shares(calibration.nodes);
-  t.diagnostic(`${label(top.preset)} builds ${JSON.stringify(real.nodes)}; the calibration ${JSON.stringify(calibration.nodes)}`);
+  t.diagnostic(`${name} builds ${JSON.stringify(real.nodes)}; the calibration ${JSON.stringify(calibration.nodes)}`);
   const kinds = [...new Set([...Object.keys(realShares), ...Object.keys(calibrationShares)])].sort();
   for (const kind of kinds) {
-    // Every kind the graph builds is in the calibration; one only some of the heaviest presets build (cumbia/pop's
-    // channel merger) may be in the calibration alone, its share within the tolerance.
-    if (real.nodes[kind] > 0) assert.ok(calibration.nodes[kind] > 0, `${kind}: ${real.nodes[kind] || 0} in ${label(top.preset)}'s graph, ${calibration.nodes[kind] || 0} in the calibration`);
+    if (real.nodes[kind] > 0) assert.ok(calibration.nodes[kind] > 0, `${kind}: ${real.nodes[kind] || 0} in ${name}'s graph, ${calibration.nodes[kind] || 0} in the calibration`);
     const gap = Math.abs((realShares[kind] || 0) - (calibrationShares[kind] || 0));
-    assert.ok(gap <= SHARE_TOLERANCE, `${kind}: ${pct(realShares[kind] || 0)} of ${label(top.preset)}'s nodes, ${pct(calibrationShares[kind] || 0)} of the calibration's`);
+    assert.ok(gap <= SHARE_TOLERANCE, `${kind}: ${pct(realShares[kind] || 0)} of ${name}'s nodes, ${pct(calibrationShares[kind] || 0)} of the calibration's: ${REGENERATE}`);
   }
   const perNode = (built) => total(built.automation) / total(built.nodes);
   const density = perNode(calibration) / perNode(real);
-  t.diagnostic(`automation per node: ${perNode(real).toFixed(2)} in ${label(top.preset)}'s graph, ${perNode(calibration).toFixed(2)} in the calibration`);
-  assert.ok(Math.max(density, 1 / density) <= AUTOMATION_FACTOR, `the calibration automates ${pct(density)} of what ${label(top.preset)}'s graph does per node`);
+  t.diagnostic(`automation per node: ${perNode(real).toFixed(2)} in ${name}'s graph, ${perNode(calibration).toFixed(2)} in the calibration`);
+  assert.ok(Math.max(density, 1 / density) <= AUTOMATION_FACTOR, `the calibration automates ${pct(density)} of what ${name}'s graph does per node: ${REGENERATE}`);
 });
 
 // The maintainer's measure (#453): CPU time still moves with a shared runner's contention (31.0% against a fixed 30%),
