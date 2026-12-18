@@ -61,6 +61,10 @@
     "control:admin.js:renderPreview:button": [
       "C1: Inicio's preview shows what goes on air when asked, and hides again"
     ],
+    "control:admin.js:tableButton:button": [
+      "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+    ],
     "control:admin.js:windowRow:\"Desde\"": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
@@ -80,6 +84,12 @@
     ],
     "control:block-now": [
       "Laboratorio's pass-now and block-now buttons run a pass and end the block"
+    ],
+    "control:blocked-authors": [
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+    ],
+    "control:blocked-words": [
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
     "control:brain-enabled": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -204,6 +214,9 @@
     "control:menu-toggle": [
       "C2: closed, the menu's links are not in the accessibility tree; opened, they are back",
       "C3: Menú opens the menu on its first link, and closing it brings focus back to Menú"
+    ],
+    "control:moderation-save": [
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
@@ -400,7 +413,9 @@
     ],
     "route:#/moderacion": [
       "${size.name}: layout, scrolling and accessibility of every page",
-      "C1: every Administración page opens with its main content and no console error"
+      "C1: every Administración page opens with its main content and no console error",
+      "C4: a channel blocked from the strike list never reaches the screen, and reaches it again once unblocked",
+      "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
     "route:#/monitor": [
       "home target: Monitor frames the scene with its public wss:// socket and it follows the live state (C1)",
