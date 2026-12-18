@@ -16,6 +16,8 @@ services:
       - fm-data:/data
     shm_size: 1g
     restart: unless-stopped
+    # The supervisor stops the processes one by one, the controller closing its records last.
+    stop_grace_period: 30s
     cap_drop:
       - ALL
     security_opt:

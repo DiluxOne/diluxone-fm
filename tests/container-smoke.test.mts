@@ -3,7 +3,8 @@
 // starts on a volume seeded from tests/fixtures/container-data, in production with Tailscale as the admin identity,
 // no YouTube key (the stream encodes to a null sink) and no API key (the autopilot plays), and within 60 s the
 // controller's health is fresh with the scene connected and its music playing, the on-air frame is fresh and the
-// image's HEALTHCHECK passes.
+// image's HEALTHCHECK passes; stopped and started again on the same volume, its settings, records and library are
+// the same as before.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -89,4 +90,58 @@ test("the container starts on a seeded volume and is healthy within 60 s: health
   assert.ok(seen.healthcheck, "the image's HEALTHCHECK passes");
   const logs = docker(["logs", id], { check: false });
   assert.doesNotMatch(logs.stdout + logs.stderr, /refuses to start|FM_ADMIN_IDENTITY must/, "the identity was accepted");
+});
+
+// Every table's rows in diluxone.db, read inside the container with the image's own better-sqlite3: for each table its
+// highest rowid and a digest of the rowids up to `upTo` (all of them when not given): a row's key, since some rows
+// are counters the radio updates in place (the day's summary).
+function records(upTo?: Record<string, number>): Record<string, { max: number; digest: string }> {
+  const script = `
+    const Database = require("better-sqlite3");
+    const { createHash } = require("node:crypto");
+    const upTo = JSON.parse(process.argv[1]);
+    const db = new Database("/data/diluxone.db", { readonly: true, fileMustExist: true });
+    const out = {};
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
+      try {
+        const max = db.prepare(\`SELECT COALESCE(MAX(rowid), 0) AS m FROM "\${name}"\`).get().m;
+        const rows = db.prepare(\`SELECT rowid AS id FROM "\${name}" WHERE rowid <= ? ORDER BY rowid\`).all(upTo[name] ?? max);
+        out[name] = { max, digest: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
+      } catch {}
+    }
+    console.log(JSON.stringify(out));`;
+  const r = inContainer("node", "-e", script, JSON.stringify(upTo ?? {}));
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+// A file on the volume, read while the container is stopped.
+function volumeFile(file: string): string {
+  return docker(["run", "--rm", "-v", `${id}:/data:ro`, "--entrypoint", "cat", IMAGE, `/data/${file}`]).stdout;
+}
+
+test("stopped and started again on the same volume, its settings, records and library are the same", { skip: !SMOKE && "FM_CONTAINER_SMOKE=1 runs it against the built image", timeout: 400_000 }, async (t) => {
+  cleanup();
+  t.after(cleanup);
+  docker(["volume", "create", id]);
+  docker(["run", "--rm", "-v", `${id}:/data`, "-v", `${FIXTURE}:/seed:ro`, "--entrypoint", "sh", IMAGE, "-c", "cp -R /seed/. /data/"]);
+  runContainer();
+  await waitHealthy(t);
+  const first = records();
+  assert.ok(Object.values(first).some((table) => table.max > 0), "the first run wrote records");
+  docker(["stop", "-t", "30", id]);
+  const settings = volumeFile("settings.json");
+  const library = volumeFile("library/library.json");
+  assert.equal(JSON.parse(settings).rounds.repliesPerDay, 120, "the fixture's settings were kept on the volume");
+
+  docker(["start", id]);
+  await waitHealthy(t);
+  const again = records(Object.fromEntries(Object.entries(first).map(([name, table]) => [name, table.max])));
+  for (const [name, table] of Object.entries(first)) {
+    assert.ok(again[name], `table ${name} is still there`);
+    assert.equal(again[name].digest, table.digest, `every row ${name} had before the restart is still there`);
+  }
+  docker(["stop", "-t", "30", id]);
+  assert.equal(volumeFile("settings.json"), settings, "settings.json is byte-equal");
+  assert.equal(volumeFile("library/library.json"), library, "library/library.json is byte-equal");
 });
