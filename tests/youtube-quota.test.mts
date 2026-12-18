@@ -315,6 +315,72 @@ test("C1 (#361): the midnight resume passes 200 times in a row", async (t) => {
   }
 });
 
+// A chat restored from the cache file 4.5 h before the reset, with `used` units of the day already spent.
+function restoredChat(t: { after: (fn: () => void) => void }, fake: Fake, used: number) {
+  const cacheFile = tempCache(t);
+  const clock = manualClock(FOUR_AND_A_HALF_HOURS_LEFT);
+  const day = pacificDay(clock.now());
+  assert.equal(day, "2026-12-18");
+  fs.writeFileSync(cacheFile, JSON.stringify({ liveChatId: fake.stats().liveChatId, botChannel: fake.botChannel, videoId: `broadcast-${fake.stats().broadcast}`, savedAt: new Date(clock.now()).toISOString(), quota: { day, used, replies: 0, exhaustedUntil: null } }));
+  const chat = chatFor(fake, { now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, cacheFile, quotaPerDay: 10_000, replyReserve: 300, passMs: PASS_MS });
+  t.after(() => chat.stop());
+  return { chat, clock };
+}
+
+test("C2 (#513): with 6,706 units left and 4.5 h to the reset, the chat reads with the stream", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  const { chat } = restoredChat(t, fake, 3_294);
+  const got: ChatMessage[] = [];
+  chat.start((m) => got.push(m));
+  await until(() => chat.status().state === "live", 5000, "live");
+  assert.equal(chat.status().quota.used, 3_294 + COSTS.videos + COSTS.stream + COSTS.streamResponse);
+  // Six votes in the stream's first 10 minutes: 40 units, ~1,080 by the reset. That fits the 5,600 units free
+  // after the 54 replies still possible, where the whole day's 300 (6,000 units) left 700 and sent it to list.
+  for (let i = 1; i <= 6; i++) {
+    fake.inject(`@viewer${i}`, "quiero pop");
+    await settle(() => got.length === i);
+  }
+  assert.equal(chat.status().transport, "stream");
+  assert.equal(got.length, 6, "every vote arrived");
+  assert.equal(fake.stats().streams, 1, "one stream open on the fake server");
+  assert.equal(fake.stats().calls.list, 0, "no list polling");
+});
+
+test("C2 (#513): after the stream did not fit, it reopens on the re-check once it fits", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  // 2,000 units left: after the 1,080 reserved, ~900 to read; a burst of votes makes the stream's rate too high.
+  const { chat, clock } = restoredChat(t, fake, 8_000);
+  const got: ChatMessage[] = [];
+  chat.start((m) => got.push(m));
+  await settle(() => chat.status().state === "live");
+  for (let i = 1; i <= 6; i++) {
+    fake.inject(`@viewer${i}`, "quiero pop");
+    await settle(() => got.length === i);
+  }
+  await settle(() => chat.status().transport === "list" && fake.stats().streams === 0);
+  assert.equal(chat.status().transport, "list", "the burst sends it to list polling");
+  assert.equal(fake.stats().streams, 0);
+
+  // 14 minutes later it still polls with list: the re-check is not due yet.
+  const lists = fake.stats().calls.list;
+  clock.advance(14 * 60_000);
+  await settle(() => fake.stats().calls.list > lists);
+  assert.equal(chat.status().transport, "list");
+  assert.equal(fake.stats().streams, 0);
+
+  // At 15 minutes the re-check finds the stream fits again (its rate over 15 minutes, 51 passes left): it reopens,
+  // instead of waiting for Google's reset 4 h later.
+  clock.advance(60_000);
+  await settle(() => chat.status().transport === "stream" && fake.stats().streams === 1);
+  assert.equal(chat.status().transport, "stream");
+  assert.equal(fake.stats().streams, 1);
+  fake.inject("@viewer7", "quiero cumbia");
+  await settle(() => got.length === 7);
+  assert.equal(got.at(-1)?.text, "quiero cumbia");
+});
+
 test("C3: a restart during the back-off waits for the reset without calling YouTube, then resumes", async (t) => {
   const fake = await startFakeYouTube({ pollingIntervalMillis: 60_000 });
   t.after(() => fake.close());

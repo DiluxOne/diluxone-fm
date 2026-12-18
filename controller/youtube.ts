@@ -101,6 +101,7 @@ export type YouTubeOptions = {
   idlePollMs?: number; // the first wait before looking for a broadcast again when none is live; it doubles
   idleMaxMs?: number; // up to this
   streamRetryMs?: number; // after the stream fails 3 times in a row, list polling for this long
+  streamRecheckMs?: number; // after the stream did not fit the quota, list polling this long before it is checked again
   resetMarginMs?: number; // after quotaExceeded, how long past Google's reset to resume
   pageSize?: number; // maxResults, 200 to 2000
   chatCheckMs?: number; // how often the chat id is checked against the video's active one (videos.list, 1 unit)
@@ -291,6 +292,7 @@ export function resolveYouTubeOptions(options: YouTubeOptions): ResolvedOptions 
     idlePollMs: 60_000,
     idleMaxMs: 30 * 60_000,
     streamRetryMs: 30 * 60_000,
+    streamRecheckMs: 15 * 60_000,
     resetMarginMs: 60_000,
     pageSize: 500,
     chatCheckMs: 3 * 3600_000,
@@ -477,11 +479,14 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     return false;
   }
 
-  // The stream would eat the day's reply reserve: paced list polling until Google's reset.
+  // The stream would eat the reply reserve: paced list polling for streamRecheckMs (never past Google's reset), then
+  // the next tick checks again; the reserve shrinks as passes go by, so the stream comes back once it fits (#513).
   #streamTooCostly() {
     this.#closeStream();
-    this.#listUntil = this.#o.now() + msUntilPacificMidnight(this.#o.now());
-    this.#o.log("youtube: the stream would eat the reply reserve; list polling until the quota reset");
+    const now = this.#o.now();
+    const recheck = Math.min(this.#o.streamRecheckMs, msUntilPacificMidnight(now));
+    this.#listUntil = now + recheck;
+    this.#o.log(`youtube: the stream would eat the reply reserve; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
     this.#status.transport = "list";
   }
 
