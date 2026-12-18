@@ -34,6 +34,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
 
+      # node-web-audio-api 2.3 (a devDependency, the offline render tests) loads PipeWire's client library on Linux.
+      # Only the library: the tests render offline and no PipeWire daemon runs.
+      - name: PipeWire client library for node-web-audio-api
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libpipewire-0.3-0t64
+
       - name: Unit tests
         run: npm test
         env:

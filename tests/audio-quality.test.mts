@@ -15,7 +15,6 @@ import { startController } from "../controller/controller.ts";
 import { createMusicHealth } from "../controller/music-health.ts";
 import { validateSceneReport, LOAD_MAX } from "../controller/scene-report.ts";
 import { SimulatedChat } from "../controller/chat.ts";
-import { freePorts } from "./helpers/free-ports.mjs";
 
 const require = createRequire(import.meta.url);
 const timing = require("../scene/music-timing.js");
@@ -74,11 +73,10 @@ test("the scene takes the controller's `audio` only whole and valid", () => {
 });
 
 test("the controller sends the quality to each scene as it connects, and again to every scene when an admin changes it", async () => {
-  const [port] = await freePorts(1);
   const chat = new SimulatedChat();
   const settings = new SettingsStore();
-  const controller = await startController({ chat, sink: chat, settings, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: port, weather: false, log: () => {} });
-  const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+  const controller = await startController({ chat, sink: chat, settings, brain: async () => ({ ok: false as const, error: "unused", usageLimit: false, durationMs: 0 }), wsPort: 0, weather: false, log: () => {} });
+  const ws = new WebSocket(`ws://127.0.0.1:${controller.wsPort()}`);
   try {
     const got: any[] = [];
     ws.on("message", (data) => got.push(JSON.parse(String(data))));

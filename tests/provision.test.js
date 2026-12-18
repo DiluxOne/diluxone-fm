@@ -151,3 +151,20 @@ test("provision.sh --home installs the FM_TARGET=home drop-in for fm-round; a ru
   box.reset();
   assert.match(run([]), /\nchanged: 0\n$/);
 });
+
+test("#495 C3: provision.sh, with and without --home, installs no PipeWire package: node-web-audio-api is for the tests only", async (t) => {
+  const stubs = await import("./helpers/infra-stubs.mjs");
+  for (const args of [[], ["--home"]]) {
+    const box = stubs.makeStubs();
+    t.after(box.cleanup);
+    stubs.seedToken(box);
+    const r = box.run("provision.sh", args);
+    assert.equal(r.status, 0, r.stderr);
+    const installs = box.calls().filter((c) => /^apt-get\b.*\binstall\b/.test(c));
+    assert.ok(installs.length > 0, `provision.sh ${args.join(" ")} installs its packages`);
+    for (const call of installs) assert.doesNotMatch(call, /pipewire/i, `provision.sh ${args.join(" ")}: ${call}`);
+    assert.ok(!box.state().packages.some((p) => /pipewire/i.test(p)), box.state().packages.join(" "));
+  }
+  const script = fs.readFileSync(path.join(__dirname, "..", "infra", "provision.sh"), "utf8");
+  assert.doesNotMatch(script, /pipewire/i, "provision.sh names no PipeWire package");
+});
