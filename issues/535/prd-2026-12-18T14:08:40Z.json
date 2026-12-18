@@ -1,0 +1,10 @@
+{
+  "kind": "prd-seal",
+  "issue": 535,
+  "prd_sha256": "b38ecd87731da0a769c9f1ab4e1080a80eabde123ccc5af214a9247d4a85d51a",
+  "prd": "### Problem\n\nThe organisation's Test first check runs this repository's tests on a fresh GitHub runner after the declaration's `setup` in `.github/review-policy.yml`, which is empty. Since #496, `node-web-audio-api` needs PipeWire's client library (`libpipewire-0.3.so.0`), which `ci.yml` installs and the Test first runner does not. So every pull request that adds or changes a render test (`tests/render-inventory.test.js`, `tests/music-render-load.test.cjs`, anything that loads the native Web Audio engine) fails Test first with `ERR_DLOPEN_FAILED`, whatever the change does. Pull request #525 is stopped on it.\n\n### Scope\n\n- `.github/review-policy.yml`: the `test-first.setup` list installs `libpipewire-0.3-0t64` from the runner's apt, the same package `ci.yml` installs, before the tests run.\n\n### Out of scope\n\n- Any change to the organisation's shared Test first workflow.\n- Any change to the render tests themselves.\n\n### Acceptance criteria\n\n- [ ] C1: Given a pull request that changes a test loading the native Web Audio engine, when the Test first check runs it on its fresh runner, then the test loads the engine (no `ERR_DLOPEN_FAILED` on `libpipewire-0.3.so.0`), because `test-first.setup` installs `libpipewire-0.3-0t64` non-interactively first.\n- [ ] C2: Given `ci.yml` installs an apt package for the native Web Audio engine, when the unit tests run, then a test fails unless `test-first.setup` in `.github/review-policy.yml` installs the same package.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-18T14:08:40Z",
+  "policy": "DiluxOne/.github@5652344fad475f50ea9ac36fbf74909ececc6c35",
+  "how": "own-bug"
+}
