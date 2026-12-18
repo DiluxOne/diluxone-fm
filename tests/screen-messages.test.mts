@@ -369,3 +369,30 @@ test("C7: through Administración's settings route, switching a kind off is audi
     controller.close();
   }
 });
+
+// #530 C4: the invitations to greet are checked like every strip text, and their own timing has its ranges.
+test("C4 (#530): an invitation with a link or its timing out of range is refused with the reason", () => {
+  const d = screenMessageDefaults().items;
+  const withInvite = (over: Partial<ScreenMessage>) => ({ items: d.map((m) => (m.kind === "invite" ? { ...m, ...over } : m)) });
+  const reasons = (over: Partial<ScreenMessage>) => validateScreenMessages(withInvite(over)).join("; ");
+  assert.deepEqual(validateScreenMessages({ items: d }), [], "the defaults are valid");
+  assert.match(reasons({ texts: ["Mandá tus saludos en www.ejemplo.com"] }), /items\[\d+\]\.texts\[0\]: .*link/);
+  assert.match(reasons({ texts: ["Saludá a Estelita", "Seguinos en https://youtube.com/x"] }), /texts\[1\]: .*link/);
+  assert.match(reasons({ texts: [] }), /texts: 1 to 60 texts/);
+  assert.match(reasons({ firstSec: 5 }), /firstSec: whole seconds from 10 to 3600/);
+  assert.match(reasons({ firstSec: 3601 }), /firstSec/);
+  assert.match(reasons({ quietSec: -1 }), /quietSec: whole seconds from 0 to 3600/);
+  assert.match(reasons({ quietSec: 4000 }), /quietSec/);
+  assert.match(reasons({ quietSec: 1.5 }), /quietSec/);
+  assert.match(reasons({ firstSec: undefined }), /firstSec/);
+  assert.match(reasons({ everySec: 5 }), /everySec: whole seconds from 10/);
+  assert.deepEqual(validateScreenMessages(withInvite({ texts: ["Saludá a Estelita"], firstSec: 10, quietSec: 0, everySec: 60, showSec: 10 })), []);
+  // Only the invitations carry that timing.
+  assert.match(validateScreenMessages({ items: d.map((m) => (m.kind === "ai" ? { ...m, firstSec: 30 } : m)) }).join("; "), /firstSec: only the invite message has it/);
+
+  // Through the store: refused with the reason, the stored list kept.
+  const store = new SettingsStore({});
+  assert.throws(() => store.update({ screenMessages: withInvite({ texts: ["Visitá www.ejemplo.com"] }) }), /link/);
+  assert.throws(() => store.update({ screenMessages: withInvite({ quietSec: 99_999 }) }), /quietSec/);
+  assert.deepEqual(store.get().screenMessages, screenMessageDefaults());
+});

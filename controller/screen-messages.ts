@@ -118,6 +118,13 @@ export function validateScreenMessages(value: any): string[] {
     if (!Number.isInteger(m?.everySec) || m.everySec < e0 || m.everySec > e1) errors.push(`${at}.everySec: whole seconds from ${e0} to ${e1}`);
     const [s0, s1] = stripMessages.showRange(m?.kind);
     if (!Number.isInteger(m?.showSec) || m.showSec < s0 || m.showSec > s1) errors.push(`${at}.showSec: whole seconds from ${s0} to ${s1}`);
+    // The invitations to greet (#530): when the first one comes, and the quiet it waits for; no other kind has them.
+    for (const field of ["firstSec", "quietSec"] as const) {
+      const [lo, hi] = SCREEN_LIMITS[field];
+      if (m?.kind === "invite") {
+        if (!Number.isInteger(m[field]) || m[field] < lo || m[field] > hi) errors.push(`${at}.${field}: whole seconds from ${lo} to ${hi}`);
+      } else if (m && m[field] !== undefined) errors.push(`${at}.${field}: only the invite message has it`);
+    }
     if (stripMessages.NO_TEXT.includes(m?.kind)) {
       if (!Array.isArray(m.texts) || m.texts.length) errors.push(`${at}.texts: no text, the ${m.kind} message has no stored text`);
       return;
