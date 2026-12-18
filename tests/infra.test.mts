@@ -134,6 +134,14 @@ test("infra/README.md lists the manual check of the NSG rules (C1)", () => {
   assert.match(text, /az network nsg rule list/);
 });
 
+test("#504: the README's export runs npm by its absolute path, never through the transient unit's PATH", () => {
+  const text = fs.readFileSync(new URL("../infra/README.md", import.meta.url), "utf8");
+  const runs = text.match(/systemd-run [^`]*/g) || [];
+  assert.ok(runs.some((r) => /data:export/.test(r)), "the export command is there");
+  for (const r of runs) assert.doesNotMatch(r, /(?:^|\s)(?:npm|node)\s/, `a bare npm or node in: ${r}`);
+  assert.match(runs.find((r) => /data:export/.test(r))!, /\s\/usr\/bin\/npm --prefix /);
+});
+
 // Every file under the root, with its checksum and mode.
 function snapshot(root: string) {
   const out: Record<string, string> = {};
@@ -368,7 +376,7 @@ test("the browser restart for the music watchdog: a path unit, a rate-limited ro
     return out;
   };
   const watch = keys("fm-browser-restart.path");
-  assert.deepEqual(watch.PathModified, ["/var/lib/diluxone/browser-restart"]);
+  assert.deepEqual(watch.PathModified, ["/run/diluxone/browser-restart"]);
   assert.deepEqual(watch.Unit, ["fm-browser-restart.service"]);
   assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
   const restart = keys("fm-browser-restart.service");
@@ -429,7 +437,7 @@ test("the audio and stack restarts: a path unit and a rate-limited root oneshot 
   };
   for (const [step, units] of Object.entries(steps)) {
     const watch = keys(`fm-${step}-restart.path`);
-    assert.deepEqual(watch.PathModified, [`/var/lib/diluxone/${step}-restart`]);
+    assert.deepEqual(watch.PathModified, [`/run/diluxone/${step}-restart`]);
     assert.deepEqual(watch.Unit, [`fm-${step}-restart.service`]);
     assert.deepEqual(watch.WantedBy, ["multi-user.target"]);
     const restart = keys(`fm-${step}-restart.service`);
@@ -999,7 +1007,7 @@ test("verify.sh tailscale wants the serve mappings to the control center, the sc
 // #392: Monitor shows the frame fm-stream's ffmpeg writes; verify.sh onair-frame wants it present and younger than 10 s.
 test("verify.sh onair-frame: ok for a fresh frame, FAIL when it is missing or older than 10 s, and never in the default run (#392)", (t) => {
   const s = box(t);
-  const file = path.join(s.root, "run/diluxone-onair/frame.jpg");
+  const file = path.join(s.root, "run/diluxone/onair/frame.jpg");
   const missing = s.run("verify.sh", ["onair-frame"]);
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /^FAIL: onair-frame: there is no on-air frame/m);
