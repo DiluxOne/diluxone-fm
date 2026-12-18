@@ -171,7 +171,8 @@ test("the probe never holds the page's main thread: its ticks yield every few mi
 });
 
 test("a new quality rebuilds the music on a new audio context at its rate; the same one changes nothing", async (t) => {
-  t.mock.timers.enable({ apis: ["setInterval"] }); // the loudness steering's timer, which Node would keep alive
+  // The loudness steering's timer, which Node would keep alive, and the rebuild's handover, moved by hand.
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const { Tone, FM } = require("./helpers/web-audio.js");
   require("../scene/samples/samples.js");
   require("../scene/instruments.js");
@@ -186,17 +187,27 @@ test("a new quality rebuilds the music on a new audio context at its rate; the s
   const first = Tone.getContext();
   assert.equal(await music.setQuality({ ...AUDIO_DEFAULTS, sampleRate: 32000 }), false, "the same quality: no rebuild");
   assert.equal(Tone.getContext(), first);
-  assert.equal(await music.setQuality(AUDIO_LIGHTEST), true);
+  const rebuilt = music.setQuality(AUDIO_LIGHTEST);
+  t.mock.timers.tick(500);
+  assert.equal(await rebuilt, true);
   const second = Tone.getContext();
   assert.notEqual(second, first, "a new context");
   assert.equal(second.rawContext.sampleRate, 24000);
-  assert.equal(first.rawContext.state, "closed", "the old one is closed");
+  // #462: the old room plays on until the new track comes in, fades out over its first bar, and is then closed.
+  assert.notEqual(first.rawContext.state, "closed", "the old one plays while the new one comes in");
+  t.mock.timers.tick(10_000);
+  for (const until = Date.now() + 2000; Date.now() < until && first.rawContext.state !== "closed"; ) await new Promise((r) => setImmediate(r));
+  assert.equal(first.rawContext.state, "closed", "the old one is closed once the new one came in");
   assert.equal(music.current(), sheet, "the same sheet plays on");
   assert.deepEqual(music.quality(), AUDIO_LIGHTEST);
   // Built, nothing playing yet: the room alone is rebuilt at the new rate.
   const quiet = FM.music.create();
-  await quiet.start();
-  assert.equal(await quiet.setQuality({ ...AUDIO_DEFAULTS, sampleRate: 48000 }), true);
+  const starting = quiet.start();
+  t.mock.timers.tick(500);
+  await starting;
+  const quietRebuilt = quiet.setQuality({ ...AUDIO_DEFAULTS, sampleRate: 48000 });
+  t.mock.timers.tick(500);
+  assert.equal(await quietRebuilt, true);
   assert.equal(Tone.getContext().rawContext.sampleRate, 48000);
   assert.equal(quiet.current(), null, "nothing plays until a sheet comes");
   Tone.setContext(new Tone.OfflineContext(2, 0.1, 24000), true);
