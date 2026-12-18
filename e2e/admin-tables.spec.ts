@@ -91,14 +91,14 @@ test("C6: Registros filters by date, text and outcome, pages with Siguiente and 
   await section.locator("#rnd-outcome").selectOption("error");
   await section.getByRole("button", { name: "Filtrar" }).click();
   await expect(section.locator("#rounds-count")).toHaveText("0 resultados");
-  await expect(section.locator("#rounds-table")).toContainText("No hay rondas en este período.");
+  await expect(section.locator("#rounds-table")).toContainText("No hay pasadas en este período.");
   await section.locator("#rnd-outcome").selectOption("ok");
   await section.getByRole("button", { name: "Filtrar" }).click();
   await expect(section.locator("#rounds-count")).toHaveText("57 resultados");
 
   // A row opens its drawer; "Cerrar" closes it.
   await rows.first().click();
-  const drawer = page.getByRole("dialog", { name: "Ronda 1" });
+  const drawer = page.getByRole("dialog", { name: "Pasada 1" });
   await expect(drawer).toBeVisible();
   await expect(drawer).toContainText("Lo que pidió el público, agrupado");
   await drawer.getByRole("button", { name: "Cerrar" }).click();
@@ -269,7 +269,7 @@ test("C6: Registros' Lo entendió mal saves a case from a recent round, listed i
   const report = await stack.round();
   const section = await open(page, "registros");
   await section.locator("#rounds-table tbody tr").first().click();
-  const drawer = page.getByRole("dialog", { name: `Ronda ${report.round}` });
+  const drawer = page.getByRole("dialog", { name: `Pasada ${report.round}` });
   await expect(drawer).toContainText("me encanta ver el mar desde acá");
 
   await drawer.getByRole("button", { name: "Lo entendió mal" }).click();
@@ -280,7 +280,7 @@ test("C6: Registros' Lo entendió mal saves a case from a recent round, listed i
   await expect(drawer).toContainText("Guardado para las pruebas.");
   await drawer.getByRole("button", { name: "Cerrar" }).click();
 
-  const config = await open(page, "configuracion");
+  const config = await open(page, "datos");
   const saved = config.locator("#review-table tbody tr", { hasText: "me encanta ver el mar desde acá" });
   await expect(saved).toContainText(/género: bossa/i);
   await expect(saved).toContainText("onda: tranqui");
