@@ -1,5 +1,5 @@
 // The container's smoke test (#505, C2 and C4). Always: the Dockerfile, compose.yaml and the fixture data volume
-// exist. With FM_CONTAINER_SMOKE=1 (the CI `container` job, after `docker build -t diluxone-fm:test .`): the image
+// exist. Only with FM_CONTAINER_SMOKE=1 are the Docker tests registered at all (the CI `container` job, after `docker build -t diluxone-fm:test .`): the image
 // starts on a volume seeded from tests/fixtures/container-data, in production with Tailscale as the admin identity,
 // no YouTube key (the stream encodes to a null sink) and no API key (the autopilot plays), and within 60 s the
 // controller's health is fresh with the scene connected and its music playing, the on-air frame is fresh and the
@@ -77,7 +77,7 @@ test("the image, its compose file and the fixture data volume exist", () => {
   assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \[.*"node", "infra\/container\/supervisor\.ts"\]/, "the supervisor is the image's entry point");
 });
 
-test("the container starts on a seeded volume and is healthy within 60 s: health, music playing, on-air frame", { skip: !SMOKE && "FM_CONTAINER_SMOKE=1 runs it against the built image", timeout: 240_000 }, async (t) => {
+if (SMOKE) test("the container starts on a seeded volume and is healthy within 60 s: health, music playing, on-air frame", { timeout: 240_000 }, async (t) => {
   cleanup();
   t.after(cleanup);
   docker(["volume", "create", id]);
@@ -120,7 +120,7 @@ function volumeFile(file: string): string {
   return docker(["run", "--rm", "-v", `${id}:/data:ro`, "--entrypoint", "cat", IMAGE, `/data/${file}`]).stdout;
 }
 
-test("stopped and started again on the same volume, its settings, records and library are the same", { skip: !SMOKE && "FM_CONTAINER_SMOKE=1 runs it against the built image", timeout: 400_000 }, async (t) => {
+if (SMOKE) test("stopped and started again on the same volume, its settings, records and library are the same", { timeout: 400_000 }, async (t) => {
   cleanup();
   t.after(cleanup);
   docker(["volume", "create", id]);

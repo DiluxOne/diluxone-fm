@@ -114,6 +114,7 @@ function execStart(unit: string): string[] {
 }
 
 test("the table's commands and steps are the systemd units'", async () => {
+  assert.ok(fs.existsSync(path.join(ROOT, "infra/container/processes.ts")), "the container's process table exists");
   const { processTable, STEP_PROCESSES, START_ORDER } = await import("../infra/container/processes.ts");
   const table = processTable({ DISPLAY: ":99", FM_RUN_DIR: "/run/diluxone" });
   assert.deepEqual(START_ORDER, NAMES);

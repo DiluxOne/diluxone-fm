@@ -72,7 +72,9 @@ function contextFiles(root: string, rules: Rule[]): string[] {
   return out;
 }
 
+// The file's text, after asserting it exists: at the base, before the image, the tests fail on that assertion.
 function read(file: string) {
+  assert.ok(fs.existsSync(path.join(ROOT, file)), `${file} exists`);
   return fs.readFileSync(path.join(ROOT, file), "utf8");
 }
 
@@ -125,7 +127,8 @@ test("the Dockerfile runs as a non-root user and sets no key, token or secret", 
   assert.ok(!/^(COPY|ADD)\s.*(\.env|secrets\.env|\bdata\/)/im.test(read("Dockerfile")), "nothing copies an env file, secrets or data");
 });
 
-test("the built image runs as a non-root user and holds no data, env file or secrets", { skip: process.env.FM_CONTAINER_SMOKE !== "1" && "FM_CONTAINER_SMOKE=1 runs it against the built image" }, () => {
+// Registered only with FM_CONTAINER_SMOKE=1 (the CI `container` job): without the image there is nothing to inspect.
+if (process.env.FM_CONTAINER_SMOKE === "1") test("the built image runs as a non-root user and holds no data, env file or secrets", () => {
   const inspect = spawnSync("docker", ["image", "inspect", IMAGE, "--format", "{{.Config.User}}"], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const user = inspect.stdout.trim().split(":")[0];
