@@ -152,3 +152,18 @@ test("the required checks test and coverage still report, test only when both su
     assert.equal(result.status === 0, ok, `unit ${unit}, e2e ${e2e}`);
   }
 });
+
+test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.x loads, before npm test, and only unit does", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.match(pkg.devDependencies["node-web-audio-api"], /^\^?2\.3\.\d+$/, "node-web-audio-api is 2.3.x");
+  const unitSteps = steps(job("unit"));
+  const install = unitSteps.findIndex((s) => /\brun: .*apt-get install\b.*\blibpipewire-0\.3-0(t64)?\b/.test(s));
+  const run = unitSteps.findIndex((s) => /\n?\s*run: npm test\s*\n/.test(s));
+  assert.ok(install >= 0, "unit installs libpipewire-0.3-0 through apt-get");
+  assert.ok(install < run, "the library is installed before npm test");
+  const step = unitSteps[install];
+  assert.match(step, /sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends libpipewire-0\.3-0t64/);
+  assert.doesNotMatch(step, /https?:\/\/|secrets\.|\$\{\{/, "nothing fetched by URL, no secret, no expression in the shell");
+  for (const name of ["e2e", "coverage"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
+  assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
+});
