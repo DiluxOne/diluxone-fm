@@ -22,5 +22,8 @@
     BPM_MAX: 130,
     SCREEN_MAX: 60,
     TITLE_MAX: 48,
+    // A track title the controller sends (#501): a library track's template, " · " and its name (40 at most).
+    TRACK_TITLE_MAX: 90,
+    TRACK_NAME_MAX: 40,
   };
 });
