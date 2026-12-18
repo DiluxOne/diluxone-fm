@@ -56,13 +56,22 @@ export function createSupervisor(table: ProcessTable, o: { restartMs?: number; r
     const child = spawn(spec.command, spec.args, { cwd: APP_DIR, env: spec.env, stdio: ["ignore", "inherit", "inherit"] });
     slot.child = child;
     log("start", { process: name, pid: child.pid ?? null });
-    child.once("error", (err) => log("spawn_failed", { process: name, reason: (err as NodeJS.ErrnoException).code || "error" }));
-    child.once("exit", (code, signal) => {
+    let ended = false;
+    const end = (details: Record<string, unknown>) => {
+      if (ended) return;
+      ended = true;
       if (slot.child === child) slot.child = null;
-      log("exit", { process: name, code, signal });
+      log("exit", { process: name, ...details });
       if (closing || slot.stopping) return;
       slot.timer = setTimeout(() => launch(name), o.restartMs ?? RESTART_MS);
+    };
+    // A command that cannot start (missing, not executable) may never emit "exit": it ends here, and comes back
+    // 5 s later like any other.
+    child.once("error", (err) => {
+      log("spawn_failed", { process: name, reason: (err as NodeJS.ErrnoException).code || "error" });
+      if (child.pid === undefined) end({ code: null, signal: null });
     });
+    child.once("exit", (code, signal) => end({ code, signal }));
   }
 
   async function waitReady(name: ProcessName) {
@@ -81,7 +90,7 @@ export function createSupervisor(table: ProcessTable, o: { restartMs?: number; r
     slot.stopping = true;
     if (slot.timer) clearTimeout(slot.timer), (slot.timer = null);
     const child = slot.child;
-    if (child && child.exitCode === null && child.signalCode === null) {
+    if (child && child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
       const exited = new Promise((r) => child.once("exit", r));
       child.kill("SIGTERM");
       const late = setTimeout(() => child.kill("SIGKILL"), STOP_MS);

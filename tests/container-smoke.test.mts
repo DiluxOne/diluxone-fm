@@ -74,7 +74,7 @@ test("the image, its compose file and the fixture data volume exist", () => {
   const compose = fs.readFileSync(path.join(ROOT, "compose.yaml"), "utf8");
   assert.match(compose, /fm-data:\/data/, "compose mounts the named volume fm-data at /data");
   assert.doesNotMatch(compose, /^\s*ports:/m, "compose publishes no port: everything listens on 127.0.0.1");
-  assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \["node", "infra\/container\/supervisor\.ts"\]/);
+  assert.match(fs.readFileSync(path.join(ROOT, "Dockerfile"), "utf8"), /ENTRYPOINT \[.*"node", "infra\/container\/supervisor\.ts"\]/, "the supervisor is the image's entry point");
 });
 
 test("the container starts on a seeded volume and is healthy within 60 s: health, music playing, on-air frame", { skip: !SMOKE && "FM_CONTAINER_SMOKE=1 runs it against the built image", timeout: 240_000 }, async (t) => {

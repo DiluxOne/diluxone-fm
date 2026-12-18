@@ -170,3 +170,20 @@ test("requireAdminIdentity accepts one complete source", async () => {
   assert.deepEqual(requireAdminIdentity({ FM_ADMIN_IDENTITY: "tailscale", FM_TS_ALLOWED_LOGINS: "A@example.com, b@example.com" }), { kind: "tailscale", allowedLogins: ["a@example.com", "b@example.com"] });
   assert.throws(() => requireAdminIdentity({ FM_ADMIN_IDENTITY: "okta" }), /cloudflare or tailscale/);
 });
+
+test("a command that cannot start is tried again 5 s later, and the rest still start", { timeout: 30_000 }, async (t) => {
+  const { dir, log, table } = setup(t);
+  const fakes = JSON.parse(fs.readFileSync(table, "utf8"));
+  fakes.stream = { command: path.join(dir, "missing-command"), args: [] };
+  fs.writeFileSync(table, JSON.stringify(fakes));
+  let output = "";
+  const child = spawn(process.execPath, [SUPERVISOR], { env: env({ FM_MODE: "development", FM_RUN_DIR: dir, FM_DATA_DIR: dir, FM_SUPERVISOR_TABLE: table }), stdio: ["ignore", "pipe", "pipe"] });
+  child.stdout!.on("data", (d) => (output += d));
+  t.after(async () => {
+    const done = new Promise((r) => child.once("exit", r));
+    child.kill("SIGTERM");
+    await done;
+  });
+  await until(() => (output.match(/"supervisor":"spawn_failed".*"process":"stream"/g) || []).length >= 2, 12_000);
+  assert.deepEqual([...starts(log)].sort(), NAMES.filter((n) => n !== "stream").sort(), "the other five started once each");
+});

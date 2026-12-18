@@ -14,9 +14,10 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 FROM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/diluxone/browsers
-# The same tools as infra/provision.sh: the display, the sound server, the encoder, curl for the health checks.
+# The same tools as infra/provision.sh: the display, the sound server, the encoder, curl for the health checks, and
+# tini as the container's init.
 RUN apt-get update \
-  && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends xvfb pulseaudio ffmpeg curl ca-certificates fonts-liberation \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends xvfb pulseaudio ffmpeg curl ca-certificates fonts-liberation tini \
   && rm -rf /var/lib/apt/lists/*
 # Chromium from the same Playwright install provision.sh uses, at the version package.json pins, linked where the
 # kiosk's command expects it.
@@ -47,4 +48,6 @@ ENV NODE_ENV=production \
 USER 10001:10001
 VOLUME /data
 HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 CMD ["node", "infra/container/healthcheck.ts"]
-ENTRYPOINT ["node", "infra/container/supervisor.ts"]
+# tini is PID 1: it forwards the stop signal to the supervisor and reaps the processes an exited one leaves behind
+# (Chromium's helpers, stream.sh's log filter), which Node as PID 1 would leave as zombies.
+ENTRYPOINT ["/usr/bin/tini", "--", "node", "infra/container/supervisor.ts"]
