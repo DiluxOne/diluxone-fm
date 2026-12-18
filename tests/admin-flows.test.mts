@@ -50,3 +50,24 @@ test("C1: every Administración route is opened by e2e/admin-pages.spec.ts, with
   const keys = [...ADMIN_ROUTES, "control:admin.js:renderPreview:button", "control:listening.js:rateGroup:[data-rating]"];
   assert.deepEqual(problems(keys, "admin-pages.spec.ts"), []);
 });
+
+// The settings each page saves (C2), through its own controls, in e2e/admin-settings.spec.ts.
+export const SETTINGS_CONTROLS = [
+  ...["ret-rounds", "ret-security", "ret-audit", "retention-save", "review-enabled", "review-days", "review-save", "review-export"],
+  ...["greetings", "kind", "dedications"].map((s) => `index.html#pantalla:[data-screen=${s}]`),
+  "screen-messages.js:card:[data-field=enabled]",
+  "brain-enabled",
+  ...[["on", 1], ["on", 3], ["off", 1], ["off", 8]].map(([on, h]) => `index.html#claude:[data-override=${on}][data-hours=${h}]`),
+  ...["override-clear", "window-add", "admin.js:windowRow:button", 'admin.js:windowRow:"Desde"', "admin.js:windowRow:input", 'admin.js:windowRow:"Quitar"', "schedule-enabled", "schedule-save"],
+  ...["block-minutes", "pass-minutes", "close-minutes", "replies-per-day"],
+  ...["creativity", "repetition", "complexity", "model", "repertoire-mode", "repertoire-share", "repertoire-min-rating", "repertoire-window", "save"].map((k) => `admin-music-${k}`),
+  ...["sampleRate", "reverb", "oversample", "shaperPoints", "plucked", "maxPolyphony", "save", "defaults"].map((k) => `admin-audio-${k}`),
+  "index.html#claude:[data-billing=api]",
+  "index.html#claude:[data-billing=subscription]",
+  ...["budget-daily", "budget-monthly", "budget-stop", "budget-save"],
+].map((k) => `control:${k}`);
+
+test("C2: every setting of Configuración, En pantalla, Mensajes en pantalla, Claude and Costos is saved by e2e/admin-settings.spec.ts", () => {
+  assert.equal(SETTINGS_CONTROLS.length, 52);
+  assert.deepEqual(problems(SETTINGS_CONTROLS, "admin-settings.spec.ts", /^C2: /), []);
+});
