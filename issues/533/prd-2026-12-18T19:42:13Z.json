@@ -1,0 +1,9 @@
+{
+  "kind": "prd-seal",
+  "issue": 533,
+  "prd_sha256": "30ec8422f7287dd51ba3fdd2d29cb34dd1b35a3852c3bfbcccb9c0ff9742dc7f",
+  "prd": "### Problem\n\nThe organisation keeps some files the same in every repository, because GitHub reads them only from the repository: AGENTS.md, CLAUDE.md differ here from DiluxOne/.github (repos.yml, agents-block.md).\n\nIt brings the repository in line with DiluxOne/.github at 5652344fad475f50ea9ac36fbf74909ececc6c35 (https://github.com/DiluxOne/.github/commit/5652344fad475f50ea9ac36fbf74909ececc6c35). The autonomy policy accepts this issue (policy/autonomy.yml, lane org-sync), and its pull request merges on its own only while it changes nothing but what that commit holds, and no job's permissions or secrets.\n\n### Scope\n\n- `AGENTS.md`, as DiluxOne/.github keeps it for this repository.\n- `CLAUDE.md`, as DiluxOne/.github keeps it for this repository.\n\n### Out of scope\n\n- Any other file.\n\n### Acceptance criteria\n\n- C1: Given the pull request merged, when `scripts/sync-repos.py` in DiluxOne/.github runs again for this repository, then it finds these files in step.\n\n### Criticality\n\nNormal",
+  "accepted_by": "soydiloreto",
+  "at": "2026-12-18T19:42:13Z",
+  "policy": "DiluxOne/.github@daf4d78b0067"
+}
