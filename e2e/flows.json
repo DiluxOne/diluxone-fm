@@ -322,9 +322,6 @@
     "control:listening.js:libraryItem:[data-library-play]": [
       "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
     ],
-    "control:listening.js:libraryItem:[data-library-rating]": [
-      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending"
-    ],
     "control:listening.js:libraryItem:[data-library-select]": [
       "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload"
     ],
@@ -343,9 +340,6 @@
     ],
     "control:listening.js:paintLibrary:[data-library-select-group]": [
       "Temas nuevos selects a whole genre and vibe group with its own Seleccionar todo, and only that group's shown rows"
-    ],
-    "control:listening.js:rateGroup:[data-rating]": [
-      "C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audits who did it"
     ],
     "control:listening.js:showError:\"Reintentar\"": [
       "C3: an engine script that never answers gives up within 15 s, names the file, and Reintentar plays once it goes through",
@@ -549,6 +543,10 @@
     ],
     "control:ui.js:rangePicker:button": [
       "C1: at 390×844 a long table never scrolls the page sideways and every value shows its column's name"
+    ],
+    "control:ui.js:stars:button": [
+      "Temas nuevos lists the pending tracks by bucket, plays one in the page, approves, discards and rates, and sends one back to pending",
+      "C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audits who did it"
     ],
     "control:ui.js:table:\"Anterior\"": [
       "C6: Registros filters by date, text and outcome, pages with Siguiente and Anterior, and opens a round in its drawer",
