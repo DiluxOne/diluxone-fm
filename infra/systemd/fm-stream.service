@@ -16,11 +16,10 @@ Environment=DISPLAY=:99
 EnvironmentFile=-/etc/diluxone/display.env
 Environment=PULSE_SERVER=unix:/run/diluxone-pulse/native
 # Monitor's on-air picture (#392): stream.sh writes a 640x360 JPEG of what it encodes every 2 s here, on a tmpfs
-# that systemd removes when the stream stops; fm-round, the same user, serves it behind the admin guard. It sits in
-# the machine's runtime folder (/run/diluxone, infra/tmpfiles/diluxone.conf, #504).
-RuntimeDirectory=diluxone/onair
+# that systemd removes when the stream stops; fm-round, the same user, serves it behind the admin guard.
+RuntimeDirectory=diluxone-onair
 RuntimeDirectoryMode=0750
-Environment=FM_ONAIR_FRAME=/run/diluxone/onair/frame.jpg
+Environment=FM_ONAIR_FRAME=/run/diluxone-onair/frame.jpg
 ExecStart=/opt/diluxone/fm/infra/stream.sh
 Restart=always
 RestartSec=5

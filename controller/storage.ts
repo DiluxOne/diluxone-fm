@@ -1,5 +1,5 @@
-// Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db, on the data volume
-// that controller/paths.ts names): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
+// Everything the radio keeps for later, in one SQLite file (FM_DATA_DIR/diluxone.db; /var/lib/diluxone on the
+// VM): one row per round, the daily summary, security events and the admin audit log. Rounds keep numbers and
 // normalized labels only, never chat text or authors; only security events keep an author and an excerpt of the
 // offending text (200 characters at most). The control center's settings stay in their JSON file
 // (controller/settings.ts): small, read at start, and easy to inspect or restore by hand.

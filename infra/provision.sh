@@ -28,9 +28,6 @@ main() {
   APP=/opt/diluxone/fm
   BROWSERS=/opt/diluxone/browsers
   DATA=/var/lib/diluxone
-  # The machine's runtime folder (#504): the watchdog's trigger files, never on the data volume.
-  RUN=/run/diluxone
-  TMPFILES=/etc/tmpfiles.d/diluxone.conf
   SECRETS=/etc/diluxone/secrets.env
   DISPLAY_ENV=/etc/diluxone/display.env
   # The home target's drop-in for fm-round: FM_TARGET=home, so its default infra rates are 0 (#339).
@@ -397,25 +394,10 @@ deployed_state() {
   fi
 }
 
-# The runtime folder (#504): a tmpfiles.d entry recreates it at every boot, and it is made now for this one. The
-# watchdog's trigger files the controller wrote on the data volume before are removed.
-rundir() {
-  install_file "$R$APP/infra/tmpfiles/diluxone.conf" "$TMPFILES" 644 root:root
-  ensure_dir "$RUN" 750 "$USER_NAME:$USER_NAME"
-  local step
-  for step in browser audio stack; do
-    if [[ -e "$R$DATA/$step-restart" ]]; then
-      rm -f "$R$DATA/$step-restart"
-      changed "$DATA/$step-restart: removed, the trigger is in $RUN now"
-    fi
-  done
-}
-
 # The fm-* units from the repo: copied when they differ, enabled and started when they are not, and restarted
 # when their unit or the code changed since the last deploy that went through.
 units() {
   local unit now before
-  rundir
   for unit in "${UNITS[@]}"; do
     install_file "$R$APP/infra/systemd/$unit.service" "/etc/systemd/system/$unit.service" 644 root:root
   done
