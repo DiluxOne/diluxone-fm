@@ -7,7 +7,7 @@
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 import { openTool } from "./helpers/lab";
-import { catalog, namesPresetInstruments, newTrackSounded, pageNow, presetInstruments, probe, readSamples, startSampler, watchMusicStates, type Instruments } from "./helpers/music-probe";
+import { catalog, longestSilence, namesPresetInstruments, newTrackSounded, pageNow, presetInstruments, probe, readSamples, startSampler, watchMusicStates, type Instruments } from "./helpers/music-probe";
 
 let stack: Stack;
 let scene: Page;
@@ -132,4 +132,85 @@ test("C1: every genre chosen by hand and every style voted in Laboratorio sounds
       await expectSounds(from, genre, style, presetInstruments(genre, style));
     }
   }
+});
+
+// Holds the change until the new track sounds (the in-page sampler), then HOLD_MS more.
+async function untilSounds(at: number, genre: string, style: string | null = null) {
+  const frame = scene.mainFrame();
+  await expect.poll(async () => newTrackSounded(await readSamples(frame, at), (await probe(frame)).silentDb, genre, style), { message: genre, timeout: 15_000 }).toBe(true);
+  await scene.waitForTimeout(HOLD_MS);
+}
+
+// The longest silence the sampler read since `at`, with its levels for the message.
+async function silenceSince(at: number) {
+  const samples = await readSamples(scene.mainFrame(), at);
+  const { silentDb } = await probe(scene.mainFrame());
+  const ms = longestSilence(samples, silentDb);
+  // Where it was, for the message: the readings around the longest run.
+  let where = "";
+  for (let i = 0, from = -1; i < samples.length; i++) {
+    if (samples[i].db <= silentDb && from < 0) from = i;
+    if ((samples[i].db > silentDb || i === samples.length - 1) && from >= 0) {
+      if (samples[i].at - samples[from].at === ms) where = samples.slice(Math.max(0, from - 8), i + 4).map((s) => `${s.genre}:${Math.round(s.db)}/${s.played}`).join(" ");
+      from = -1;
+    }
+  }
+  return { ms, readings: samples.length, where };
+}
+
+// Parked until the engine question on #498 is answered: on the engine as it is, a change leaves 1.5 to 3.7 s under
+// -70 dB (the leaving track gone before the arriving one's first bar is heard).
+test.fixme("C2: a chain of block changes through every genre and back, and one through a real block end, never leaves the bus silent over 1 s", async () => {
+  test.setTimeout(300_000);
+  const { genres } = catalog();
+  await byHand();
+  // Each genre once as the one leaving and once as the one arriving: the chain starts from the last one and closes
+  // back on it.
+  await lab.locator(`#genres button[data-value="${genres.at(-1)}"]`).click();
+  await untilSounds(await pageNow(scene.mainFrame()), genres.at(-1)!);
+  const chain = await pageNow(scene.mainFrame());
+  for (const genre of [...genres]) {
+    const at = await pageNow(scene.mainFrame());
+    await lab.locator(`#genres button[data-value="${genre}"]`).click();
+    await untilSounds(at, genre);
+  }
+  const chained = await silenceSince(chain);
+  expect(chained.readings, "the sampler read the whole chain").toBeGreaterThan(genres.length * 20);
+  expect(chained.ms, `the longest silence across the chain (ms): ${chained.where}`).toBeLessThanOrEqual(1_000);
+  // A real block end: the vote counted in code, then "Fin de bloque ahora", on a fresh stream (no music hold).
+  await automatic();
+  await freshStream();
+  const playing = (await scene.mainFrame().evaluate(() => (window as any).FM.devProbe.genre())).genre;
+  const next = genres.find((g) => g !== playing)!;
+  await vote("@cambio_de_bloque", `pongan ${next}`);
+  const at = await pageNow(scene.mainFrame());
+  await lab.getByRole("button", { name: "Fin de bloque ahora" }).click();
+  await untilSounds(at, next);
+  expect((await silenceSince(at)).ms, "the longest silence across the block's end (ms)").toBeLessThanOrEqual(1_000);
+});
+
+// Parked with C2: a rebuild leaves about 5 s of silence (no graph for about 2.75 s, then a fade-in from silence).
+test.fixme("C3: an Audio quality change rebuilds the music on a new context without the bus silent over 2 s", async () => {
+  test.setTimeout(180_000);
+  await byHand();
+  await lab.locator('#genres button[data-value="jazz"]').click();
+  await untilSounds(await pageNow(scene.mainFrame()), "jazz");
+  const contextOf = () => scene.mainFrame().evaluate(() => { const w = window as any; w.__fmContexts = w.__fmContexts || new WeakMap(); const c = w.Tone.getContext().rawContext; if (!w.__fmContexts.has(c)) w.__fmContexts.set(c, ++w.__fmContextCount || (w.__fmContextCount = 1)); return { id: w.__fmContexts.get(c), rate: c.sampleRate }; });
+  // Administración › Claude › Calidad de audio, on the same control page.
+  const admin = lab;
+  await admin.goto(`${stack.controlUrl}/#/claude`);
+  for (const rate of [24000, 44100]) {
+    const before = await contextOf();
+    const at = await pageNow(scene.mainFrame());
+    await admin.locator("#admin-audio-sampleRate").selectOption(String(rate));
+    await admin.locator("#admin-audio-save").click();
+    await expect(admin.locator("#toasts .toast").last()).toContainText("Calidad de audio guardada");
+    // The scene rebuilt its music on a new context at that rate, and the music came back.
+    await expect.poll(async () => { const c = await contextOf(); return c.id !== before.id && c.rate === rate; }, { message: `${rate} Hz`, timeout: 10_000 }).toBe(true);
+    await untilSounds(await pageNow(scene.mainFrame()), "jazz");
+    const silence = await silenceSince(at);
+    expect(silence.ms, `the longest silence across the rebuild at ${rate} Hz (ms): ${silence.where}`).toBeLessThanOrEqual(2_000);
+  }
+  await lab.goto(`${stack.controlUrl}/#/laboratorio`);
+  await openTool(lab, "Música");
 });
