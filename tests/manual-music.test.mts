@@ -201,3 +201,38 @@ test("cost guard: Claude composes only after a chat message in the last minutes,
     controller.close();
   }
 });
+
+test("C3: music a mano carries a style of its genre to the scene and to a scene that reconnects, drops it with the genre, and refuses a foreign one", async () => {
+  const chat = new SimulatedChat();
+  const controller = await startController({ chat, sink: chat, brain, wsPort: 0, weather: false, log: () => {}, mode: "development" });
+  const scene = await fakeScene(controller.wsPort(), Date.now());
+  const lastMusic = (messages: any[]) => messages.filter((m) => m.type === "dev" && m.command === "music").at(-1);
+  try {
+    controller.setManualMusic({ genre: "cumbia", style: "villera", vibe: "upbeat" });
+    assert.equal(controller.music().style, "villera");
+    assert.deepEqual({ ...controller.music(), bpm: 0 }, { manual: true, genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 0 });
+    assert.ok(await until(() => lastMusic(scene.messages)?.style === "villera", PATIENCE), "the scene is told the style");
+    assert.equal(lastMusic(scene.messages).genre, "cumbia");
+    // Another style of the same genre, alone.
+    controller.setManualMusic({ style: "santafesina" });
+    assert.equal(controller.music().style, "santafesina");
+    assert.equal(controller.music().genre, "cumbia");
+    // A scene that reconnects gets it back (controller/dev-overrides.ts).
+    const reloaded = await fakeScene(controller.wsPort(), Date.now());
+    assert.ok(await until(() => lastMusic(reloaded.messages)?.style === "santafesina", PATIENCE), "replayed with its style");
+    reloaded.close();
+    // A style that is not the genre's is refused, and nothing changes.
+    assert.throws(() => controller.setManualMusic({ genre: "reggae", style: "villera" }), /style/);
+    assert.throws(() => controller.setManualMusic({ style: "bossa" }), /style/);
+    assert.equal(controller.music().style, "santafesina");
+    // A new genre drops the style.
+    controller.setManualMusic({ genre: "reggae" });
+    assert.equal(controller.music().genre, "reggae");
+    assert.equal("style" in controller.music(), false);
+    assert.ok(await until(() => lastMusic(scene.messages)?.genre === "reggae", PATIENCE));
+    assert.equal("style" in lastMusic(scene.messages), false);
+  } finally {
+    scene.close();
+    controller.close();
+  }
+});

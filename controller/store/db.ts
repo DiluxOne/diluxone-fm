@@ -198,6 +198,30 @@ export const MIGRATIONS: string[] = [
    CREATE INDEX tracks_played_at ON tracks (played_at);
    CREATE INDEX tracks_rated ON tracks (genre, vibe, rating);
    CREATE INDEX tracks_library ON tracks (library_id, played_at);`,
+  // 10: the library's naming calls (#501) are their own kind of Claude call, so Costs and the budget count them for
+  // what they are and Inicio's per-track average (composer calls only) is untouched. SQLite cannot change a CHECK:
+  // the table is rebuilt with its rows. Nothing references it.
+  `CREATE TABLE claude_calls_new (
+     id INTEGER PRIMARY KEY,
+     at INTEGER NOT NULL,
+     day TEXT NOT NULL,
+     kind TEXT NOT NULL CHECK (kind IN ('round', 'composer', 'naming')),
+     model TEXT NOT NULL,
+     engine TEXT NOT NULL CHECK (engine IN ('claude-code', 'api')),
+     billing TEXT NOT NULL CHECK (billing IN ('api', 'subscription')),
+     duration_ms INTEGER NOT NULL,
+     input_tokens INTEGER NOT NULL,
+     output_tokens INTEGER NOT NULL,
+     cache_read_tokens INTEGER NOT NULL,
+     cache_creation_tokens INTEGER NOT NULL,
+     cost_usd REAL NOT NULL,
+     ok INTEGER NOT NULL,
+     usage_limit INTEGER NOT NULL
+   );
+   INSERT INTO claude_calls_new SELECT id, at, day, kind, model, engine, billing, duration_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, ok, usage_limit FROM claude_calls;
+   DROP TABLE claude_calls;
+   ALTER TABLE claude_calls_new RENAME TO claude_calls;
+   CREATE INDEX calls_at ON claude_calls (at);`,
 ];
 // The migrations (by index) that rebuild a table others reference: run with the foreign keys off, then checked.
 const FOREIGN_KEYS_OFF = new Set([8]);

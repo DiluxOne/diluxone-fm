@@ -103,6 +103,7 @@
       estelita: { asleep: e.asleep, still: e.still, speed: e.speed, x: e.x, y: e.y },
       friend: FM.life.friend,
       visiting: FM.life.visiting,
+      density: FM.life.density,
       clock: { ...state.clock },
     };
   }
@@ -189,7 +190,7 @@
         if (why === "error" && state.library && state.library.id === m.id) playSheet(localSheet());
       },
     );
-    overlay.playing({ genre: t.genre, style: t.style, vibe: t.vibe });
+    overlay.playing({ genre: t.genre, style: t.style, vibe: t.vibe }, m.name);
     watchdog.hold(Date.now(), (m.crossfadeSeconds + 3) * 1000);
   }
 
@@ -317,7 +318,7 @@
   function onDev(m) {
     const t = state.target;
     const scene = (s) => ({ waves: t.waves, estelita: t.estelita, time_of_day: t.time_of_day, ...s });
-    const tune = (s) => ({ genre: t.genre, vibe: t.vibe, bpm: t.bpm, ...s });
+    const tune = (s) => ({ genre: t.genre, ...(t.style && (!s.genre || s.genre === t.genre) && { style: t.style }), vibe: t.vibe, bpm: t.bpm, ...s });
     if (m.command === "estelita_act") FM.estelita.act(m.action);
     else if (m.command === "estelita_state") pinState(m.state);
     else if (m.command === "life") FM.life.trigger(m.kind);
@@ -354,8 +355,11 @@
         if (state.external.music) apply({ music: state.external.music });
       } else {
         const s = {};
-        for (const key of ["genre", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
-        state.manual.music = tune(s);
+        for (const key of ["genre", "style", "vibe", "bpm"]) if (m[key] !== undefined) s[key] = m[key];
+        // The style held stays with its genre only (#461): another genre without one plays its own first.
+        const held = { ...tune(s) };
+        if (FM.genres.styleOf(held.genre, held.style) === null) delete held.style;
+        state.manual.music = held;
         apply({ music: state.manual.music });
       }
       FM.activity.emit({ kind: "music", ...(state.manual.music || {}), manual: Boolean(state.manual.music) });
@@ -375,7 +379,7 @@
       type: "scene_state",
       // Her pose right now, so the dev center can say "está durmiendo: la despierto y …" before you click.
       estelita: { manual: Boolean(state.manual.estelita), state: t.estelita, pose: estelita.info().asleep ? "asleep" : estelita.info().still },
-      music: { manual: Boolean(state.manual.music), genre: t.genre, vibe: t.vibe, bpm: t.bpm },
+      music: { manual: Boolean(state.manual.music), genre: t.genre, ...playingStyle(), vibe: t.vibe, bpm: t.bpm },
       clock: { forced: state.clock.hour !== null || state.clock.speed !== 1, hour: state.clock.hour, speed: state.clock.speed },
       mode: state.mode,
     });
@@ -539,9 +543,23 @@
   }
 
   // Every 5 s, in every mode: the music's state for the controller's watchdog (controller/music-health.ts). Only
-  // levels, states, times, the late-note count and the beach watchdog's count and resets (kind and band). `playing`: the meter alone, above
+  // levels, states, times, the late-note count, the beach watchdog's count and resets (kind and band), and the music that
+  // plays by its catalog values (genre, style, vibe, bpm; #461). `playing`: the meter alone, above
   // silence. The fade-in hold is only for the page's own watchdog: every rescue re-arms it, so reporting it would
   // hide a ladder that keeps failing from the controller.
+  // The style that plays (#461): the one asked for, else the genre's first; none for a genre without styles.
+  function playingStyle() {
+    const style = FM.genres.playing(state.target.genre, state.target.style);
+    return style ? { style } : {};
+  }
+  // Only catalog values, so the report always passes the controller's check (a bad one would drop the whole report).
+  function namedMusic() {
+    const t = state.target;
+    const c = FM.catalog;
+    if (!c.GENRES.includes(t.genre) || !c.VIBES.includes(t.vibe)) return {};
+    const bpm = Number.isFinite(t.bpm) && t.bpm >= c.BPM_MIN && t.bpm <= c.BPM_MAX ? { bpm: t.bpm } : {};
+    return { genre: t.genre, ...playingStyle(), vibe: t.vibe, ...bpm };
+  }
   function reportMusic() {
     const db = music.level();
     // Who the beach's watchdog reset since the last report and where, at most 8: a kind and a band each (#391).
@@ -561,6 +579,8 @@
       // How many the beach's watchdog freed since the page loaded (scene/life.js, #368): a count, for the logs.
       ...(life.stuck > 0 && { stuck: life.stuck }),
       ...(freed.length > 0 && { freed }),
+      // The music that plays, catalog values only (#461): what the dev center chose by hand, or the rounds'.
+      ...namedMusic(),
     });
   }
   setInterval(reportMusic, 5000);
