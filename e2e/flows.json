@@ -104,13 +104,15 @@
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
     "control:author": [
-      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
     "control:block-now": [
-      "Laboratorio's pass-now and block-now buttons run a pass and end the block"
+      "Laboratorio's pass-now and block-now buttons run a pass and end the block",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:blocked-authors": [
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
@@ -216,7 +218,8 @@
       "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
     ],
     "control:index.html#lab:\"Enviar\"": [
-      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:index.html#pantalla:[data-screen=dedications]": [
       "C2: En pantalla's three categories save at once, keep after a reload and are audited"
@@ -260,10 +263,12 @@
       "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
     ],
     "control:index.html#tp-music:[data-mode=auto]": [
-      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:index.html#tp-music:[data-mode=manual]": [
-      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
@@ -282,7 +287,8 @@
       "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
     "control:lab.js:setupMusic:[data-value]": [
-      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:lab.js:setupTime:[data-preset]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
@@ -389,7 +395,8 @@
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
     ],
     "control:reset": [
-      "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
+      "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:ret-audit": [
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
@@ -509,7 +516,8 @@
       "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
     ],
     "control:text": [
-      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:tool-audience": [
       "${size.name}: layout, scrolling and accessibility of every page"
@@ -522,7 +530,8 @@
     ],
     "control:tool-music": [
       "C3: at 390×844 the \"Medir costos\" result does not make Laboratorio · Música scroll sideways",
-      "${size.name}: layout, scrolling and accessibility of every page"
+      "${size.name}: layout, scrolling and accessibility of every page",
+      "C1: every genre chosen by hand and every style voted in Laboratorio sounds within 5 s, and music_state names the preset's instruments"
     ],
     "control:tool-time": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real",

@@ -585,10 +585,25 @@
     return FM.musicReport.instrumentsReport(music.activeVoices());
   }
   let reportReady = false; // the socket's link exists (a track may start before it)
+  // A new track reports at once, then every START_CHECK_MS for its first START_WATCH_MS whenever what it played changed,
+  // so its instruments are named as soon as they sound (a slow genre's first notes can come a bar after it starts).
+  const START_CHECK_MS = 750;
+  const START_WATCH_MS = 6000;
+  let startWatch = null;
   function reportTrackStart() {
     if (!reportReady) return;
+    clearInterval(startWatch);
     reportMusic();
-    setTimeout(reportMusic, 1500);
+    let sent = JSON.stringify(instrumentsNow());
+    let left = Math.floor(START_WATCH_MS / START_CHECK_MS);
+    startWatch = setInterval(() => {
+      const now = JSON.stringify(instrumentsNow());
+      if (now !== sent) {
+        sent = now;
+        reportMusic();
+      }
+      if (--left <= 0) clearInterval(startWatch);
+    }, START_CHECK_MS);
   }
   function reportMusic() {
     const db = music.level();

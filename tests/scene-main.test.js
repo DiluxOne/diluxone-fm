@@ -797,18 +797,35 @@ test("C1 (#462): the music's state names the instruments that played lately, in 
   assert.deepEqual(plain(s.link.reported.at(-1).instruments), []);
 });
 
-test("C1 (#462): a track that starts reports at once and again after its first bars, not only on the 5 s timer", () => {
+test("C1 (#462): a track that starts reports at once, and again as soon as its first instruments play, not only on the 5 s timer", () => {
   const { Tone } = fakeTone();
   const s = connected("production", { Tone });
   s.music.running = true;
   s.advance(60_000);
   s.link.onMessage({ type: "track_sheet", number: 21, sheet: SHEET });
   const onStart = s.calls.filter((c) => c[0] === "music.playSheet").at(-1)[2];
+  const states = () => s.link.reported.filter((r) => r.type === "music_state");
   s.link.reported.length = 0;
+  s.music.voices = [];
   onStart();
-  assert.equal(s.link.reported.filter((r) => r.type === "music_state").length, 1);
+  assert.equal(states().length, 1, "at once");
+  // Nothing new played: no report until the instruments change.
   s.advance(1500);
-  assert.equal(s.link.reported.filter((r) => r.type === "music_state").length, 2);
+  assert.equal(states().length, 1);
+  s.music.voices = [{ part: "perc", instrument: "kick", source: "sample", gainDb: -10 }];
+  s.advance(750);
+  assert.equal(states().length, 2);
+  assert.deepEqual(plain(states().at(-1).instruments), [{ part: "perc", instrument: "kick", source: "samples" }]);
+  s.music.voices = [...s.music.voices, { part: "comp", instrument: "nylon", source: "synth", gainDb: null }];
+  s.advance(750);
+  assert.equal(states().length, 3);
+  // Past the track's first 6 s only the 5 s timer reports: once in any 5 s, whatever changed.
+  s.advance(3000);
+  const count = states().length;
+  s.music.voices = [...s.music.voices, { part: "lead", instrument: "flute", source: "synth", gainDb: null }];
+  s.advance(5000);
+  assert.equal(states().length, count + 1, "the timer's report alone");
+  assert.equal(states().at(-1).instruments.length, 3);
 });
 
 test("C1 (#462): the music probe exists only after a development hello", () => {

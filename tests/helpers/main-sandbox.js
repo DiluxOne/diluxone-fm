@@ -85,6 +85,10 @@ function mainSandbox(options = {}) {
       const timer = timers.find((t) => t.id === id);
       if (timer) timer.done = true;
     },
+    clearInterval: (id) => {
+      const timer = timers.find((t) => t.id === id);
+      if (timer) timer.done = true;
+    },
     removeEventListener: (type, fn) => windowListeners[type] === fn && delete windowListeners[type],
     requestAnimationFrame: (fn) => rafs.push(fn),
     performance: { now: () => time.perf },
