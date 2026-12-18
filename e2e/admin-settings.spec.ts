@@ -157,11 +157,15 @@ test("C3 (#530): the strip's preview shows an edited text before saving, without
   });
   const before = await settings(stack);
   const card = (id: string) => section.locator(`[data-msg-id="${id}"]`);
-  const preview = (id: string) => card(id).frameLocator("iframe.sm-preview");
+  const preview = (id: string) => card(id).locator(".sm-preview");
 
   // The stored text first, in the scene's strip.
   const stored = before.screenMessages.items.find((m: any) => m.id === "ai").texts[0];
   await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText(stored);
+  // Painted with the scene's stylesheet: its font and its type scale (24 px for the strip).
+  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-size", "24px");
+  await expect(preview("ai").locator(".strip.on")).toHaveCSS("font-family", /Figtree/);
+  expect(await page.evaluate(() => document.fonts.check('600 24px "Figtree"')), "the scene's font is loaded").toBe(true);
   // Edited: the preview follows each keystroke, unsaved.
   await card("ai").locator('[data-field="text"]').fill("Probando la vista previa de la radio");
   await expect(preview("ai").locator(".strip.on #strip-text")).toHaveText("Probando la vista previa de la radio");

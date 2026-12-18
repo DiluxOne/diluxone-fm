@@ -240,10 +240,10 @@ test("the invitations' card has its texts and its first-time and quiet fields; e
   assert.equal(invite.querySelector('[data-field="quietSec"]').value, "150");
   assert.equal(p.document.querySelectorAll("#sm-list .sm-preview-wrap").length, items.length);
   // While Al aire is hidden no preview frame loads; opening it draws every card's.
-  assert.equal(p.document.querySelectorAll("#sm-list iframe.sm-preview").length, 0);
+  assert.equal(p.document.querySelectorAll("#sm-list .sm-preview").length, 0);
   p.document.querySelector('section.page[data-page="al-aire"]').hidden = false;
   p.window.FMScreenMessages.load();
-  assert.equal(p.document.querySelectorAll("#sm-list iframe.sm-preview").length, items.length);
+  assert.equal(p.document.querySelectorAll("#sm-list .sm-preview").length, items.length);
   // The preview's text for each kind, from the scene's own modules (here in Node).
   const FM = { stripMessages: require("../scene/strip-messages.js"), ticker: require("../scene/ticker.js") };
   const of = (kind, over = {}) => p.window.FMStripPreview.previewOf(FM, { ...items.find((m) => m.kind === kind), ...over }, 0);
