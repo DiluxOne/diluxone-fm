@@ -571,6 +571,9 @@
     const fx = preset.fx;
     const rnd = seeded(opts.seed);
     const transport = Tone.getTransport();
+    // The context the track was built on: its clock times the track's fades even after a rebuild made another one
+    // current (the old room keeps playing until the new one comes in).
+    const context = transport.context;
     const nodes = [];
     const track = (node) => (nodes.push(node), node);
 
@@ -702,8 +705,19 @@
 
     const late = opts.late;
     const id = transport.scheduleRepeat((time) => {
+      // A track left on a context a rebuild replaced plays out its last bars: a voice it would build now belongs to
+      // the new context and cannot connect to its own nodes, so that note is dropped, never the step loop.
+      if (Tone.getContext() === context) return stepAt(time);
+      try {
+        stepAt(time);
+      } catch {
+        // the note of a voice that could not be built on the old context
+      }
+    }, "16n", nextBarTicks(Tone, transport));
+
+    function stepAt(time) {
       // A step whose time has already passed on the audio clock is a late note (scene/music-timing.js).
-      if (late) late.noteAt(time, Tone.immediate());
+      if (late && Tone.getContext() === context) late.noteAt(time, context.immediate());
       const s = step % 16;
       const n = Math.floor(step / 16);
       step++;
@@ -715,7 +729,7 @@
       const compLine = phraseLine(groove, "comp", bar.inSection);
       const swing = groove.swing || preset.swing;
       const energy = clamp(section.energy * (0.75 + 0.25 * V.energy), 0, 1);
-      const six = Tone.Time("16n").toSeconds();
+      const six = transport.toSeconds("16n");
       const beat = six * 4;
       const human = (swing.humanize ?? 0.007) * rnd();
       const t = time + swingOf(swing, s) * six + human;
@@ -863,7 +877,7 @@
         if (!harmony) harmony = pitchedVoice(c, leadName, leadSynth, { bus: "lead", part: "lead", release: 0.3, chain: leadChain });
         harmony.play(under(midi, second.interval, bar), six * note.len * 0.92, t, vel(0.62) * 0.6);
       }
-    }, "16n", nextBarTicks(Tone, transport));
+    }
 
     let fading = false;
     let disposed = false;
@@ -880,10 +894,11 @@
         tone.frequency.setTargetAtTime(V.bright, time, seconds / 3);
         for (const [g, amount] of sends) g.gain.setTargetAtTime(V.reverb * amount, time, seconds / 3);
       },
+      // Returns when it starts coming in (its context's time), for the track it replaces to hold until then.
       fadeIn(seconds, onStart) {
         // From the next bar line, scheduled on the audio clock itself: no transport callback has to arrive for the
         // track to come in (one that never did was silence). Within a bar and a half, whatever the tempo does.
-        const now = Tone.now();
+        const now = context.now();
         let at = transport.nextSubdivision("1m");
         if (!(at > now) || at - now > barSeconds(transport.bpm.value) * 1.5) at = now + 0.05;
         fader.gain.linearRampTo(1, seconds, at);
@@ -892,17 +907,20 @@
         // A timer, not Tone.Draw: Draw rides requestAnimationFrame, which a hidden or scrolled-away iframe
         // pauses, and drops late callbacks, so the "it started" line would never come.
         if (onStart) setTimeout(() => fading || onStart(), (at - now) * 1000);
+        return at;
       },
-      fadeOutAndDispose(seconds) {
+      // Out over `seconds`, from `from` (its context's time; now when it is past or not given), holding its level
+      // until then (#462: the leaving track keeps playing until the arriving one's first bar), then disposed.
+      fadeOutAndDispose(seconds, from) {
         fading = true;
-        const now = Tone.now();
-        fader.gain.cancelScheduledValues(now);
-        delay.gain.cancelScheduledValues(now);
-        wet.gain.cancelScheduledValues(now);
-        fader.gain.linearRampTo(0, seconds, now);
-        delay.gain.linearRampTo(0, seconds, now);
-        wet.gain.linearRampTo(0, seconds, now);
-        setTimeout(dispose, (seconds + 4) * 1000);
+        const now = context.now();
+        const start = Number.isFinite(from) && from > now ? from : now;
+        for (const g of [fader.gain, delay.gain, wet.gain]) {
+          g.cancelAndHoldAtTime(now);
+          g.linearRampTo(0, seconds, start);
+        }
+        setTimeout(dispose, (start - now + seconds + 4) * 1000);
+        return start - now + seconds;
       },
       dispose,
     };
@@ -1188,11 +1206,13 @@
       const old = engine;
       const seconds = bars * barSeconds(music.bpm);
       engine = sheetEngine(graph.Tone, sheet, { bus: graph.bus, reverbIn: graph.reverbIn, delayIn: graph.delay, bank: graph.bank, player: graph.player, vibe: music.vibe, seed: ++seed, late, cost: cost() });
-      engine.fadeIn(seconds, onStart);
+      const arrives = engine.fadeIn(seconds, onStart);
+      // The leaving track keeps its level until the arriving one's first bar and fades out over it (#462): the bus
+      // is never left to a track that has not come in yet.
       if (old) {
         retiring.add(old);
-        old.fadeOutAndDispose(seconds + barSeconds(music.bpm));
-        setTimeout(() => retiring.delete(old), (seconds + barSeconds(music.bpm) + 5) * 1000);
+        const gone = old.fadeOutAndDispose(barSeconds(music.bpm), arrives);
+        setTimeout(() => retiring.delete(old), (gone + 5) * 1000);
       }
       rampTempo();
     }

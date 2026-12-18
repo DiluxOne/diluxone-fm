@@ -15,7 +15,7 @@ const PPQ = 192;
 const TIME_ARG = {
   triggerAttackRelease: 2, triggerAttack: 1, triggerRelease: 0, start: 0, stop: 0, restart: 0,
   setValueAtTime: 1, linearRampToValueAtTime: 1, exponentialRampToValueAtTime: 1, setTargetAtTime: 1,
-  linearRampTo: 2, exponentialRampTo: 2, rampTo: 2, cancelScheduledValues: 0,
+  linearRampTo: 2, exponentialRampTo: 2, rampTo: 2, cancelScheduledValues: 0, cancelAndHoldAtTime: 0,
 };
 
 const PARAMS = new Set(["gain", "frequency", "Q", "playbackRate", "bpm", "volume", "detune", "pan", "threshold", "ratio", "delayTime", "feedback", "wet", "low", "mid", "high"]);
@@ -72,6 +72,9 @@ function createTone(options = {}) {
     }
     cancelScheduledValues(t) {
       return this.record("cancelScheduledValues", "cancel", [t]);
+    }
+    cancelAndHoldAtTime(t) {
+      return this.record("cancelAndHoldAtTime", "hold", [t]);
     }
   }
 
@@ -223,6 +226,8 @@ function createTone(options = {}) {
   const transport = {
     bpm: new Tempo(options.bpm ?? 90),
     PPQ,
+    // Tone's TimeClass on the transport's own context: "16n" and the like at its bpm, a number as seconds.
+    toSeconds: (value) => (typeof value === "number" ? value : value === "16n" ? 60 / transport.bpm.value / 4 : value === "8n" ? 60 / transport.bpm.value / 2 : 60 / transport.bpm.value),
     state: "stopped",
     events: [],
     nextId: 1,
@@ -323,11 +328,15 @@ function createTone(options = {}) {
       this.state = "running";
       return Promise.resolve();
     },
+    now: () => clock.now,
+    immediate: () => clock.immediate ?? clock.now,
     createBuffer(channels, length, rate) {
       const data = Array.from({ length: channels }, () => new Float32Array(length));
       return { numberOfChannels: channels, length, sampleRate: rate, getChannelData: (c) => data[c] };
     },
   };
+
+  transport.context = context;
 
   // The context the engine sets (Tone.setContext): its options, how many nodes existed when it was set, and whether
   // the one it replaced (Tone's own default context, made when Tone loads) was disposed.

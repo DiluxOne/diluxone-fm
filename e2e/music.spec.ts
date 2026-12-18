@@ -158,9 +158,8 @@ async function silenceSince(at: number) {
   return { ms, readings: samples.length, where };
 }
 
-// Parked until the engine question on #498 is answered: on the engine as it is, a change leaves 1.5 to 3.7 s under
-// -70 dB (the leaving track gone before the arriving one's first bar is heard).
-test.fixme("C2: a chain of block changes through every genre and back, and one through a real block end, never leaves the bus silent over 1 s", async () => {
+// The leaving track keeps its level until the arriving one's first bar and fades out over it (scene/music.js play).
+test("C2: a chain of block changes through every genre and back, and one through a real block end, never leaves the bus silent over 1 s", async () => {
   test.setTimeout(300_000);
   const { genres } = catalog();
   await byHand();
