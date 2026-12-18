@@ -67,6 +67,8 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
   const free = await freePorts(5);
   const ports = { scene: free[0], ws: free[1], control: free[2], youtube: free[3], grpc: free[4] };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-${mode}-`));
+  // The machine's runtime folder (#504, the watchdog's trigger files), apart from the data volume.
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `diluxone-e2e-run-${mode}-`));
   const brainDir = path.join(dataDir, "fake-claude");
   fs.mkdirSync(brainDir, { recursive: true });
   fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
@@ -93,6 +95,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     waitFor(url).catch((err: Error) => {
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(runDir, { recursive: true, force: true });
       throw new StartError(`${err.message} waiting for ${url}\n${logs.slice(-40).join("\n")}`, [...logs]);
     });
 
@@ -103,6 +106,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
     FM_SCENE_PORT: String(ports.scene),
     FM_WS_PORT: String(ports.ws),
     FM_DATA_DIR: dataDir,
+    FM_RUN_DIR: runDir,
     // A fixed breezy reading from the fake: real Mar de Ajó wind would cap the waves a test expects.
     FM_WEATHER_API_BASE: `http://127.0.0.1:${ports.youtube}/v1/forecast`,
     ...brainEnv,
@@ -235,6 +239,7 @@ async function bootStack(mode: Mode, settings: Record<string, unknown>, seed?: (
       await Promise.race([Promise.all(children.map(exited)), new Promise((r) => setTimeout(r, process.env.NODE_V8_COVERAGE ? 5000 : 300))]);
       for (const child of children) killGroup(child, "SIGKILL");
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(runDir, { recursive: true, force: true });
     },
   };
   return stack;

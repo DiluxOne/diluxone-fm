@@ -3,6 +3,8 @@
 // library/, youtube-chat.json, backups/, bench/, eval/) is joined from it, and nothing else. FM_RUN_DIR holds the
 // files of the running machine (the watchdog's trigger files), never on the data volume. Secrets are on neither:
 // they come from the environment.
+import path from "node:path";
+import { RESTART_STEPS, writeRestartTrigger, type RestartStep } from "./music-health.ts";
 
 // The data volume, or the entry point's own development default (data/ for npm run control, data/dev/ otherwise).
 export function dataDir(env: Record<string, string | undefined>, fallback: string): string {
@@ -18,4 +20,16 @@ export function dataDirIsExplicit(env: Record<string, string | undefined>): bool
 export const DEFAULT_RUN_DIR = "/run/diluxone";
 export function runDir(env: Record<string, string | undefined>): string {
   return env.FM_RUN_DIR || DEFAULT_RUN_DIR;
+}
+
+// The on-air watchdog's trigger files (#414): FM_RUN_DIR/<step>-restart, each watched by fm-<step>-restart.path.
+export function restartFiles(env: Record<string, string | undefined>): Record<RestartStep, string> {
+  const dir = runDir(env);
+  return Object.fromEntries(RESTART_STEPS.map((step) => [step, path.join(dir, `${step}-restart`)])) as Record<RestartStep, string>;
+}
+
+// YouTube's broadcast recovery (#412) reconnects the stream through the browser step's trigger file.
+export function streamRestarter(env: Record<string, string | undefined>, log: (line: string) => void = () => {}): () => void {
+  const file = restartFiles(env).browser;
+  return () => writeRestartTrigger(file, Date.now(), log);
 }

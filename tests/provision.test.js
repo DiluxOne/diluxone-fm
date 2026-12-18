@@ -97,10 +97,10 @@ test("the services never get FM_REPO_TOKEN: every unit that reads secrets.env un
 });
 
 test("#392 C1: fm-stream writes Monitor's on-air frame on its own runtime tmpfs, and fm-round serves the same path", () => {
-  const FRAME = "FM_ONAIR_FRAME=/run/diluxone-onair/frame.jpg";
+  const FRAME = "FM_ONAIR_FRAME=/run/diluxone/onair/frame.jpg";
   const stream = unit("fm-stream");
   assert.ok(stream.Environment.includes(FRAME));
-  assert.deepEqual(stream.RuntimeDirectory, ["diluxone-onair"]);
+  assert.deepEqual(stream.RuntimeDirectory, ["diluxone/onair"]);
   assert.deepEqual(stream.RuntimeDirectoryMode, ["0750"]);
   assert.deepEqual(stream.User, ["diluxone"]);
   const round = unit("fm-round");

@@ -17,17 +17,15 @@ import { PendingYouTubeChat } from "./chat.ts";
 import { YouTubeChat, youTubeOptionsFromEnv } from "./youtube.ts";
 import { startControlServer } from "./control-server.ts";
 import { openLibrary } from "./library.ts";
-import { dataDir as dataFolder } from "./paths.ts";
+import { dataDir as dataFolder, restartFiles, streamRestarter } from "./paths.ts";
 import { claudeComposer } from "./composer.ts";
 import { startController } from "./controller.ts";
 import { requireMode } from "./mode.ts";
 import { musicFromSettings } from "./music-settings.ts";
-import { RESTART_STEPS } from "./music-health.ts";
 import { publicFeedConfig } from "./public-feed.ts";
 import { SettingsStore, targetDefaults, targetFromEnv, type Target } from "./settings.ts";
 import { Storage } from "./storage.ts";
 import { recordSecurityEvent, useSecurityLog } from "./store/events.ts";
-import { writeRestartTrigger } from "./music-health.ts";
 import { UsageLog } from "./usage.ts";
 
 const { publicWsOrigin } = createRequire(import.meta.url)("../scripts/serve-scene.js") as { publicWsOrigin: (value: string) => string | null };
@@ -104,7 +102,7 @@ const chat = youTubeOptions
       // The broadcast recovery (issue #412): an ended broadcast with the stream still pushing is recreated, and when
       // auto-start does not fire the stream reconnects through the music watchdog's trigger file
       // (fm-browser-restart.path); the controller never signals fm-stream. Its events are `high`, ids only.
-      restartStream: () => writeRestartTrigger(path.join(dataDir, "browser-restart"), Date.now(), console.log),
+      restartStream: streamRestarter(env, console.log),
       recordSecurityEvent,
     })
   : new PendingYouTubeChat();
@@ -115,7 +113,7 @@ const composer = claudeComposer(ROOT, musicSettings, () => engine, mode, (genre,
 const sceneWs: string | null = env.FM_SCENE_PUBLIC_WS ? publicWsOrigin(env.FM_SCENE_PUBLIC_WS) : null;
 if (env.FM_SCENE_PUBLIC_WS && !sceneWs) console.error("FM_SCENE_PUBLIC_WS is not a bare wss:// origin: ignored, Monitor's scene connects to 127.0.0.1");
 // The scene's socket opens only to the scene's and the control center's own pages, local or public (F-07).
-// The music watchdog's last resort writes FM_DATA_DIR/<step>-restart (browser, audio, stack, #414); fm-<step>-restart.path
+// The music watchdog's last resort writes FM_RUN_DIR/<step>-restart (browser, audio, stack, #414); fm-<step>-restart.path
 // runs that step's restart.
 // FM_ONAIR_DEVICE (fm.monitor on the VM, fm-round.service) turns on the read of what goes on air (#359).
 // The public site's feed (#331): on only with FM_SITE_INGEST_URL (https) and FM_PUBLIC_FEED_TOKEN; a bad value stops the start.
@@ -127,7 +125,7 @@ try {
   process.exit(1);
 }
 console.log(publicFeed ? "public feed: on" : "public feed: off (FM_SITE_INGEST_URL or FM_PUBLIC_FEED_TOKEN missing)");
-const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: Object.fromEntries(RESTART_STEPS.map((step) => [step, path.join(dataDir, `${step}-restart`)])), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
+const controller = await startController({ publicFeed, chat, sink: chat, brain, wsPort, sceneOrigins: sceneOrigins(env, scenePort, controlPort), settings, usage, storage, mode, composer, musicSettings, engine: () => engine, restartFiles: restartFiles(env), onAirDevice: env.FM_ONAIR_DEVICE || undefined, library });
 
 // The door (docs/SPEC.md 4.7): Cloudflare Access's JWT on every request, or on the home target Tailscale's login from
 // `tailscale serve`. In Cloudflare mode, without FM_CF_ACCESS_TEAM_DOMAIN and FM_CF_ACCESS_AUD nothing gets in, except
