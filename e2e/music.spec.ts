@@ -254,3 +254,24 @@ test("C4: with the samples held the music sounds on synths, and once they arrive
   expect(silence.readings, "the sampler read the take-over").toBeGreaterThan(0);
   expect(silence.ms, `the longest silence from the release to the samples (ms): ${silence.where}`).toBeLessThanOrEqual(1_000);
 });
+
+// Ten minutes of the autopilot's music (Laboratorio's "Automático"), read every 250 ms. Off unless FM_E2E_LONG=1:
+// it would add ten minutes to the E2E job, so it runs by hand or in a nightly run (no workflow adds it yet).
+test("C5: ten minutes of the autopilot's music, sampled every 250 ms, never leave the bus silent over 2 s", async () => {
+  test.skip(process.env.FM_E2E_LONG !== "1", "the ten-minute run: FM_E2E_LONG=1");
+  const MINUTES = 10;
+  test.setTimeout((MINUTES + 3) * 60_000);
+  await automatic();
+  let reloads = 0;
+  const reloaded = () => reloads++;
+  scene.on("load", reloaded);
+  const frame = scene.mainFrame();
+  const at = await pageNow(frame);
+  await scene.waitForTimeout(MINUTES * 60_000);
+  scene.off("load", reloaded);
+  // A watchdog's reload starts the page and its sampler over: a reload is a gap the readings would not show.
+  expect(reloads, "the page never reloaded").toBe(0);
+  const silence = await silenceSince(at);
+  expect(silence.readings, "the sampler read the ten minutes").toBeGreaterThan(MINUTES * 60 * 4 * 0.9);
+  expect(silence.ms, `the longest silence in ${MINUTES} minutes (ms): ${silence.where}`).toBeLessThanOrEqual(2_000);
+});

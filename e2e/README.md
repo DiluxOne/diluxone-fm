@@ -78,3 +78,5 @@ The scene mirrors its state on `#stage`'s data attributes (`data-connected`, `da
 By default the brain is `e2e/bin/claude`, a deterministic stand-in placed first on `PATH`. The controller spawns it with the same flags and clean environment as the real CLI. It answers from keyword rules within the validation limits. It reads its mode (`ok`, `fail`, `usage-limit`) from `$CLAUDE_CONFIG_DIR/mode` and logs every input to `calls.jsonl`, so tests can count brain calls.
 
 `FM_E2E_REAL_BRAIN=1 npm run e2e` uses the real `claude` with your logged-in subscription instead. Scenarios that need a deterministic answer are skipped, and timeouts are longer.
+
+`FM_E2E_LONG=1 npm run e2e -- e2e/music.spec.ts` also runs the music's ten-minute test (#462, C5: the autopilot's music never silent over 2 s), skipped otherwise so the E2E job keeps its length; a nightly run would set it.
