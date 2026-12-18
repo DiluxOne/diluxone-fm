@@ -15,6 +15,16 @@ const PASS = {
   brainMs: 0, tokens: { input: 0, output: 0 }, costUsd: 0,
 };
 const DAILY = { date: "2026-12-06", passes: 40, genres: { cumbia: 9, "cumbia/villera": 2 }, vibes: { night: 3 }, genreMinutes: { bossa: 120 }, blocked: { link: 2, injection: 1, impersonation: 0, abuse: 1 }, tokens: { input: 12000, output: 800 }, costUsd: 0.12 };
+// 7 days of daily totals, newest first (#491): "Hoy"'s five charts get a bar per day and per genre.
+const WEEK = [
+  DAILY,
+  { ...DAILY, date: "2026-12-05", passes: 70, genres: { reggae: 4 }, genreMinutes: { bossa: 60, "cumbia/villera": 90 }, blocked: { link: 0, injection: 0, impersonation: 0, abuse: 0 }, tokens: { input: 30000, output: 2100 }, costUsd: 0.31 },
+  { ...DAILY, date: "2026-12-04", passes: 22, genres: { jazz: 3 }, genreMinutes: { jazz: 180 }, blocked: { link: 0, injection: 3, impersonation: 1, abuse: 0 }, tokens: { input: 0, output: 0 }, costUsd: 0 },
+  { ...DAILY, date: "2026-12-03", passes: 35, genres: { cumbia: 2, rock: 5 }, genreMinutes: { rock: 120, lofi: 60 }, blocked: { link: 1, injection: 0, impersonation: 0, abuse: 0 }, tokens: { input: 8000, output: 600 }, costUsd: 0.08 },
+  { ...DAILY, date: "2026-12-02", passes: 18, genres: {}, genreMinutes: { lofi: 240 }, blocked: { link: 0, injection: 0, impersonation: 0, abuse: 2 }, tokens: { input: 2000, output: 150 }, costUsd: 0.02 },
+  { ...DAILY, date: "2026-12-01", passes: 51, genres: { "cumbia/santafesina": 6 }, genreMinutes: { "cumbia/santafesina": 150 }, blocked: { link: 0, injection: 1, impersonation: 0, abuse: 0 }, tokens: { input: 41000, output: 3000 }, costUsd: 0.44 },
+  { ...DAILY, date: "2026-11-30", passes: 27, genres: { pop: 1 }, genreMinutes: { pop: 90 }, blocked: { link: 0, injection: 0, impersonation: 0, abuse: 0 }, tokens: { input: 6000, output: 500 }, costUsd: 0.06 },
+];
 
 // The snapshot, its `updatedAt` (the tiles' freshness) at `at`.
 export function snapshot(at = AT) {
@@ -30,7 +40,7 @@ export function snapshot(at = AT) {
       brain: { status: "on", reason: null },
       weather: { temperature: 21.5, description: "parcialmente nublado", precipitation: 0, timeOfDay: "day" },
       today: DAILY,
-      days: [DAILY, { ...DAILY, date: "2026-12-05", passes: 70 }],
+      days: WEEK,
       beach: Array.from({ length: 8 }, (_, i) => ({ at: at - (7 - i) * 60_000, kind: i % 2 ? "bark" : "fisherman", text: i % 2 ? "Estelita ladró" : "Llega un pescador al muelle" })),
       updatedAt: at,
     },

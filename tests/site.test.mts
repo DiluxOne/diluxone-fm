@@ -34,6 +34,7 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.match(html, /radio con IA/, "the AI disclosure");
   assert.match(html, /<script src="\/site.js" defer><\/script>/, "its own script only");
   assert.match(html, /<script src="\/tabs.js" defer><\/script>/, "the five tabs (#477)");
+  assert.match(html, /<script src="\/stats.js" defer><\/script>\s*<script src="\/site.js" defer>/, "the statistics before the page's script (#491)");
   assert.doesNotMatch(html, /<script>/i, "no inline script");
   assert.doesNotMatch(html, /<iframe/, "no channel configured: no embed");
   const csp = r.headers.get("content-security-policy") || "";
@@ -46,7 +47,7 @@ test("GET / serves the Spanish live page with the AI disclosure, its own script 
   assert.equal(r.headers.get("x-content-type-options"), "nosniff");
   assert.equal(r.headers.get("referrer-policy"), "no-referrer");
   assert.equal(r.headers.get("x-powered-by"), null);
-  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/theme.js", /^text\/javascript/], ["/tabs.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
+  for (const [file, type] of [["/site.js", /^text\/javascript/], ["/theme.js", /^text\/javascript/], ["/tabs.js", /^text\/javascript/], ["/stats.js", /^text\/javascript/], ["/site.css", /^text\/css/]]) {
     const f = await fetch(`${base}${file}`);
     assert.equal(f.status, 200, file);
     assert.match(f.headers.get("content-type") || "", type);
@@ -263,6 +264,8 @@ test("every url() in site.css and every href/src in the page is a same-origin pa
   const refs = [...html.matchAll(/\b(?:href|src)="([^"]*)"/g)].map((m) => m[1]);
   for (const ref of refs) {
     if (ref.startsWith("https://www.youtube-nocookie.com/embed/") || ref === "https://pablodiloreto.com" || ref === "https://www.youtube.com/channel/UC" + "c".repeat(22) + "/live") continue;
+    // The live numbers' "Ver más" links (#491) go to a section of this same page.
+    if (/^#(?:vote|block|spend|blocked)$/.test(ref)) continue;
     assert.match(ref, /^\/(?!\/)/, `the page's ${ref}`);
   }
 });
@@ -318,9 +321,9 @@ test("the page keeps the live, every section in its tab, the AI disclosure and t
   assert.ok(html.includes(`<iframe src="https://www.youtube-nocookie.com/embed/live_stream?channel=${channel}"`), "the YouTube live");
   const panels = [...html.matchAll(/<section id="([a-z]+)" class="panel" role="tabpanel" aria-labelledby="tab-\1"/g)].map((m) => m[1]);
   assert.deepEqual(panels, ["how", "beach", "music", "ai", "today"], "the five panels, in order");
-  const parts = [...html.matchAll(/<div id="([a-z]+)" class="part">\s*<h2 id="\1-title">/g)].map((m) => m[1]);
-  assert.deepEqual(parts, ["vote", "block", "passes", "spend", "blocked", "daily"], "the sections inside them, in order");
-  for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
+  const parts = [...html.matchAll(/<div id="([a-z]+)" class="part">\s*<h2 id="\1-title"(?: tabindex="-1")?>/g)].map((m) => m[1]);
+  assert.deepEqual(parts, ["vote", "block", "passes", "spend", "blocked", "daily", "history"], "the sections inside them, in order");
+  for (const id of ["live-status", "weather-body", "beach-body", "vote-body", "passes-body", "block-body", "spend-body", "blocked-body", "daily-body", "history-body"]) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(html, /radio con IA/);
   assert.match(html, /inteligencia artificial en tiempo real/);
   const header = /<header\b[\s\S]*?<\/header>/.exec(html)?.[0] || "";
