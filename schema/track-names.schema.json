@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://diluxone.fm/schema/track-names.schema.json",
+  "title": "Names for the library's tracks (#501, prompts/track-names.md)",
+  "description": "One original name per track asked for, by its id. The controller checks every name (controller/library.ts trackNameProblem) before it is stored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["names"],
+  "properties": {
+    "names": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 80 },
+          "name": { "type": "string", "maxLength": 60 }
+        }
+      }
+    }
+  }
+}

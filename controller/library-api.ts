@@ -5,6 +5,8 @@
 // #493: POST /api/library/batch changes the status of many tracks in one request, all or nothing, each changed track
 // audited as its own entry (library.approve|discard|pending, with batch: true); POST /api/library/pending sends one
 // approved or discarded track back to pending.
+// #501: POST /api/library/rename gives a track its own name (or changes it), checked like every name
+// (trackNameProblem: unique, no artist, song, link or promotion), audited as library.rename with the old and new name.
 import type http from "node:http";
 import type { AdminGuard, AdminIdentity } from "./admin-guard.ts";
 import { bucketOf, libraryTitle, sendAudio, type Library, type LibraryStatus } from "./library.ts";
@@ -15,6 +17,7 @@ export const LIBRARY_ACTIONS: Record<string, string> = {
   "POST /api/library/discard": "library.discard",
   "POST /api/library/pending": "library.pending",
   "POST /api/library/rate": "library.rate",
+  "POST /api/library/rename": "library.rename",
 };
 // The batch route audits each track it changes itself (control-server.ts keeps it out of the generic audit).
 export const LIBRARY_BATCH = "POST /api/library/batch";
@@ -36,6 +39,7 @@ function listing(library: Library | undefined, settings: Settings) {
   if (!library) return { tracks: [], summary: {}, minApproved, error: null };
   const tracks = library.tracks().map((t) => ({
     id: t.id,
+    name: t.name ?? null,
     genre: t.genre,
     vibe: t.vibe,
     bucket: bucketOf(t.genre, t.vibe),
@@ -86,12 +90,19 @@ export async function handleLibrary(route: string, url: URL, req: http.IncomingM
   }
   const action = LIBRARY_ACTIONS[route];
   if (!action) return false;
-  const { id, rating } = await c.readBody();
+  const { id, rating, name } = await c.readBody();
   if (!c.library) {
     json(404, { error: "no library" });
     return true;
   }
   try {
+    if (action === "library.rename") {
+      const renamed = c.library.rename(id, name);
+      if (!renamed) return json(404, { error: "no such track" }), true;
+      c.guard?.audit(c.who, action, { target: `library ${renamed.track.id}`, details: { id: renamed.track.id, old: renamed.old, name: renamed.track.name } });
+      json(200, { id: renamed.track.id, name: renamed.track.name, rating: renamed.track.rating, status: renamed.track.status });
+      return true;
+    }
     if (action === "library.rate") {
       const rated = c.library.rate(id, rating === undefined ? null : rating);
       if (!rated) return json(404, { error: "no such track" }), true;

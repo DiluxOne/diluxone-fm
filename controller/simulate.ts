@@ -201,7 +201,15 @@ const control = startControlServer({
           return true;
         }
         // The music "a mano" goes through the controller: it composes for it and forwards it to the scene.
-        if (command.command === "music") controller.setManualMusic(command);
+        if (command.command === "music") {
+          try {
+            controller.setManualMusic(command);
+          } catch (err) {
+            // A style the genre does not have (#461): nothing changes.
+            json(400, { error: (err as Error).message });
+            return true;
+          }
+        }
         // The rounds use the same simulated hour as the scene, so the bot never contradicts the screen: the
         // controller sets its own clock and sends it to the scene, and holds it for a scene that reconnects.
         else if (command.command === "clock") controller.setClock(command as unknown as { hour: number | null; speed: number });
