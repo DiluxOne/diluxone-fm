@@ -1,5 +1,7 @@
 // The overlay's text must read on a phone watching the 720p stream (#320, #373): the scene at 1280×720, with the live
 // vote showing, read through getComputedStyle and getBoundingClientRect.
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
 
@@ -333,4 +335,100 @@ test("no persistent overlay element covers the sun or the moon without fading ou
     return out;
   });
   expect(problems).toEqual([]);
+});
+
+// #515 C8: the bottom at 1280×720 for Dilo to approve, in docs/overlay/screenshots/: the panel hidden (the vote is the
+// band's line), the panel up (the band lifted over it) and a greeting bubble at the bottom right. The scene's own page
+// with its frame loop paused, so the overlay holds what each shot sets. `FM_WRITE_SCREENSHOTS=1` writes them again;
+// every run checks the committed ones are 1280×720 PNGs and renders the three states, attached to the report.
+const SHOTS = path.join(__dirname, "..", "docs", "overlay", "screenshots");
+const SHOT_NAMES = ["bottom-panel-hidden.png", "bottom-panel-up.png", "bottom-greeting.png"];
+
+test("the bottom's three states are shot at 1280×720 for the maintainer: panel hidden, panel up and a greeting (#515 C8)", async ({ browser }, testInfo) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  try {
+    await page.goto(stack.sceneUrl);
+    await expect(page.locator("#stage")).toHaveAttribute("data-connected", "true");
+    await page.waitForTimeout(1500); // a few frames of the beach
+    await page.evaluate(() => {
+      (window as any).requestAnimationFrame = () => 0; // the frame loop stops: the overlay keeps what is set below
+      // No transition, so each shot is where its state ends (inline: the scene's CSP allows no style element).
+      for (const id of ["strip", "vote", "greetings"]) document.getElementById(id)!.style.transition = "none";
+    });
+    const set = (state: "hidden" | "up" | "greeting") =>
+      page.evaluate((state) => {
+        const FM = (window as any).FM;
+        const now = Date.now();
+        const options = [
+          { n: 1, value: "cumbia", label: "Cumbia", votes: 4 },
+          { n: 2, value: "rock", label: "Rock", votes: 2 },
+          { n: 3, value: "pop", label: "Pop", votes: 1 },
+        ];
+        const vote = FM.messages.validate({
+          type: "vote", endsAt: now + 9 * 60_000, closesAt: now + 4 * 60_000 + 12_000, options, result: null, decidedAt: null,
+          fields: [{ field: "music.genre", onAir: { value: "lofi", label: "lofi" }, values: [] }],
+        });
+        const node = document.getElementById("vote")!;
+        const panel = FM.vote.create(document, node);
+        panel.playing(FM.stripMessages.playingLabel({ genre: "lofi", vibe: "night" }));
+        panel.render(vote, now);
+        panel.show(state === "up");
+        const strip = document.getElementById("strip")!;
+        const text = document.getElementById("strip-text")!;
+        strip.className = state === "up" ? "strip on playing lifted" : "strip on vote-line";
+        text.textContent = state === "up" ? FM.stripMessages.playingText({ genre: "lofi", vibe: "night" }) : FM.stripMessages.voteText(vote, now);
+        const greetings = document.getElementById("greetings")!;
+        greetings.replaceChildren();
+        if (state === "greeting") {
+          const bubble = document.createElement("div");
+          bubble.className = "bubble in";
+          bubble.style.transition = "none";
+          const who = document.createElement("span");
+          who.className = "who";
+          who.textContent = "Marina";
+          who.style.color = "#ffd28a";
+          bubble.append(who, document.createTextNode("¡Hola Estelita, desde Mar de Ajó!"));
+          greetings.append(bubble);
+        }
+        const stage = document.getElementById("stage")!.getBoundingClientRect();
+        const r = (el: Element) => {
+          const b = el.getBoundingClientRect();
+          return { top: b.top - stage.top, bottom: b.bottom - stage.top, left: b.left - stage.left, right: b.right - stage.left };
+        };
+        const bubbleNode = greetings.querySelector(".bubble");
+        return { band: r(strip), panel: r(node), panelOn: node.classList.contains("on"), bubble: bubbleNode ? r(bubbleNode) : null };
+      }, state);
+
+    const shots: Record<string, Buffer> = {};
+    const hidden = await set("hidden");
+    expect(hidden.panelOn, "the panel hidden").toBe(false);
+    expect(hidden.band.bottom, "the band at the very bottom").toBeGreaterThan(690);
+    shots["bottom-panel-hidden.png"] = await page.screenshot();
+    const up = await set("up");
+    expect(up.panelOn, "the panel up").toBe(true);
+    expect(up.band.bottom, "the band right above the panel").toBeLessThanOrEqual(up.panel.top);
+    expect(up.panel.top, "the panel never above the old strip's top").toBeGreaterThanOrEqual(599);
+    shots["bottom-panel-up.png"] = await page.screenshot();
+    const greeting = await set("greeting");
+    expect(greeting.bubble, "the bubble shows").not.toBeNull();
+    expect(greeting.bubble!.left, "at the bottom right, clear of the band").toBeGreaterThan(greeting.band.right);
+    expect(greeting.bubble!.top, "below the middle band").toBeGreaterThanOrEqual(480);
+    shots["bottom-greeting.png"] = await page.screenshot();
+
+    for (const name of SHOT_NAMES) {
+      await testInfo.attach(name, { body: shots[name], contentType: "image/png" });
+      if (process.env.FM_WRITE_SCREENSHOTS === "1") {
+        fs.mkdirSync(SHOTS, { recursive: true });
+        fs.writeFileSync(path.join(SHOTS, name), shots[name]);
+      }
+      // The committed shot: a PNG of 1280×720 (its IHDR's width and height).
+      const file = path.join(SHOTS, name);
+      expect(fs.existsSync(file), `${name} is in docs/overlay/screenshots`).toBe(true);
+      const png = fs.readFileSync(file);
+      expect(png.subarray(1, 4).toString(), `${name} is a PNG`).toBe("PNG");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], `${name} is 1280×720`).toEqual([1280, 720]);
+    }
+  } finally {
+    await page.close();
+  }
 });
