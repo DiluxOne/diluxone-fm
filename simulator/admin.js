@@ -403,6 +403,95 @@
     renderBlocked(s.moderation);
     renderMusic(s.music, first);
     renderAudio(s.audio, first);
+    renderAutopilot(s.autopilot, first);
+  }
+  // Piloto automático (#529, settings.json's `autopilot`, scene/autopilot.js): what the scene plays on its own, the
+  // genres and vibe per hour range and the waves per time of day. Only the catalog's genres, never a style.
+  const AUTOPILOT_DEFAULTS = {
+    slots: [
+      { from: "06:00", to: "12:00", genres: ["bossa", "lofi"], vibe: "chill" },
+      { from: "12:00", to: "18:30", genres: ["cumbia", "reggae"], vibe: "upbeat" },
+      { from: "18:30", to: "20:30", genres: ["jazz", "bossa"], vibe: "chill" },
+      { from: "20:30", to: "06:00", genres: ["lofi", "electronic"], vibe: "night" },
+    ],
+    waves: { dawn: 0.35, day: 0.55, dusk: 0.45, night: 0.3 },
+  };
+  const AUTOPILOT_SLOTS_MAX = 12;
+  const WAVE_PERIODS = ["dawn", "day", "dusk", "night"];
+  let draftSlots = [];
+  const copyTable = (t) => JSON.parse(JSON.stringify(t));
+  const showWaves = (period) => ($(`admin-autopilot-waves-${period}-value`).textContent = `${Math.round(Number($(`admin-autopilot-waves-${period}`).value) * 100)}%`);
+  function catalogSelect(label, options, value, onChange) {
+    const select = el("select", "select");
+    select.setAttribute("aria-label", label);
+    for (const [v, text] of options) {
+      const o = el("option", "", text);
+      o.value = v;
+      select.append(o);
+    }
+    select.value = value;
+    select.addEventListener("change", () => onChange(select.value));
+    return select;
+  }
+  function slotRow(slot, i) {
+    const cat = (app.state.config && app.state.config.catalog) || { genres: [], genreLabels: {}, vibes: [], vibeLabels: {} };
+    const li = el("li");
+    li.dataset.slot = String(i);
+    const time = (label, key) => {
+      const input = el("input", "input");
+      input.value = slot[key];
+      input.setAttribute("aria-label", label);
+      input.setAttribute("inputmode", "numeric");
+      input.maxLength = 5;
+      input.addEventListener("change", () => (slot[key] = input.value.trim()));
+      return input;
+    };
+    const genre = (n) =>
+      catalogSelect(`Género ${n + 1}`, [...(n ? [["", "—"]] : []), ...cat.genres.map((g) => [g, cat.genreLabels[g] || g])], slot.genres[n] || "", (v) => {
+        const list = [0, 1, 2].map((k) => (k === n ? v : slot.genres[k] || "")).filter(Boolean);
+        slot.genres = list;
+      });
+    const vibe = catalogSelect("Onda", cat.vibes.map((v) => [v, cat.vibeLabels[v] || v]), slot.vibe, (v) => (slot.vibe = v));
+    const remove = ui.button("Quitar", () => {
+      draftSlots.splice(i, 1);
+      renderSlots();
+    }, { className: "btn sm ghost" });
+    remove.disabled = draftSlots.length <= 1;
+    li.append(el("span", "muted", "de"), time("Desde (HH:MM)", "from"), el("span", "muted", "a"), time("Hasta (HH:MM o 24:00)", "to"), genre(0), genre(1), genre(2), vibe, remove);
+    return li;
+  }
+  function renderSlots() {
+    $("admin-autopilot-slots").replaceChildren(...draftSlots.map(slotRow));
+    $("admin-autopilot-add").disabled = draftSlots.length >= AUTOPILOT_SLOTS_MAX;
+  }
+  function renderAutopilot(table, first) {
+    if (!table || (!first && $("admin-autopilot-card").contains(document.activeElement))) return;
+    draftSlots = copyTable(table.slots);
+    renderSlots();
+    for (const period of WAVE_PERIODS) {
+      $(`admin-autopilot-waves-${period}`).value = String(table.waves[period]);
+      showWaves(period);
+    }
+  }
+  const autopilotDraft = () => ({ slots: copyTable(draftSlots), waves: Object.fromEntries(WAVE_PERIODS.map((p) => [p, Number($(`admin-autopilot-waves-${p}`).value)])) });
+  function setupAutopilot() {
+    for (const period of WAVE_PERIODS) $(`admin-autopilot-waves-${period}`).addEventListener("input", () => showWaves(period));
+    $("admin-autopilot-add").addEventListener("click", () => {
+      const last = draftSlots[draftSlots.length - 1];
+      draftSlots.push({ from: last ? last.to : "00:00", to: last ? last.to : "24:00", genres: ["lofi"], vibe: "chill" });
+      renderSlots();
+    });
+    $("admin-autopilot-save").addEventListener("click", async () => {
+      const res = await api.settings({ autopilot: autopilotDraft() });
+      if (res && res.settings) ui.toast("Piloto automático guardado: se aplica al instante");
+    });
+    $("admin-autopilot-defaults").addEventListener("click", async () => {
+      const res = await api.settings({ autopilot: copyTable(AUTOPILOT_DEFAULTS) });
+      if (res && res.settings) {
+        renderAutopilot(res.settings.autopilot, true);
+        ui.toast("Piloto automático de fábrica");
+      }
+    });
   }
   // Calidad de audio (#428, settings.json's `audio`): what the music costs the stream browser's audio thread, and the
   // render load the kiosk measured with it (controller/music-health.ts `render`), next to it.
@@ -614,6 +703,7 @@
       const res = await api.settings({ music: { ...music, model: $("admin-music-model").value, repertoire: repertoireDraft() } });
       if (res && res.settings) ui.toast("Música guardada: se aplica desde el próximo tema");
     });
+    setupAutopilot();
     setupAccount();
   }
 

@@ -31,8 +31,9 @@ export class BrainHealth {
   }
 }
 
-// What the scene is showing while on autopilot, so the next round starts from there.
-export function autopilotState(now: number): { scene: Scene; music: Music } {
+// What the scene is showing while on autopilot, so the next round starts from there. `table`: the saved Piloto
+// automático table (settings.json's `autopilot`, the one the scene was sent); without one, or invalid, today's.
+export function autopilotState(now: number, table?: unknown): { scene: Scene; music: Music } {
   const date = new Date(now);
-  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date));
+  return sceneAutopilot.proposal(clock.argentinaHour(date), sceneAutopilot.currentBlock(date), table);
 }

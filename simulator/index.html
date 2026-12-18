@@ -218,6 +218,35 @@
             </div>
             <p class="muted">Compará los modelos de oído con las notas de la Sala de escucha. El presupuesto diario y mensual sigue apagando a Claude.</p>
           </div>
+          <div class="card" id="admin-autopilot-card">
+            <h2>Piloto automático</h2>
+            <p class="muted">Qué suena cuando Claude está apagado o fallando: el género y la onda por franja horaria (hora de Argentina) y las olas según el momento del día. Con varios géneros en una franja, se turnan hora a hora. Las franjas cubren el día entero sin pisarse; una que termina antes de empezar cruza la medianoche. Se aplica al instante.</p>
+            <ol id="admin-autopilot-slots" class="windows"></ol>
+            <div class="btn-row">
+              <button id="admin-autopilot-add" class="btn sm" type="button">Agregar franja</button>
+            </div>
+            <h3>Olas</h3>
+            <div class="field">
+              <label for="admin-autopilot-waves-dawn">Al amanecer <span id="admin-autopilot-waves-dawn-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dawn" type="range" min="0" max="1" step="0.05" data-waves="dawn">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-day">De día <span id="admin-autopilot-waves-day-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-day" type="range" min="0" max="1" step="0.05" data-waves="day">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-dusk">Al atardecer <span id="admin-autopilot-waves-dusk-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-dusk" type="range" min="0" max="1" step="0.05" data-waves="dusk">
+            </div>
+            <div class="field">
+              <label for="admin-autopilot-waves-night">De noche <span id="admin-autopilot-waves-night-value" class="muted"></span></label>
+              <input id="admin-autopilot-waves-night" type="range" min="0" max="1" step="0.05" data-waves="night">
+            </div>
+            <div class="btn-row">
+              <button id="admin-autopilot-save" class="btn sm primary" type="button">Guardar</button>
+              <button id="admin-autopilot-defaults" class="btn sm" type="button">Valores de fábrica</button>
+            </div>
+          </div>
           <div class="card" id="admin-audio-card">
             <h2>Calidad de audio</h2>
             <p class="muted">Cuánto le cuesta la música al navegador que transmite. Si la máquina está cargada y el audio no llega a tiempo, sale silencio al aire: bajar la calidad le da aire. Se aplica en vivo: la escena rehace su audio con lo nuevo. Los valores de fábrica son el sonido de siempre.</p>

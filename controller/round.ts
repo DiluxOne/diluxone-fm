@@ -1,6 +1,7 @@
 // A round (docs/SPEC.md 4.4 and 6): gather the chat, split the greetings, filter, ask the brain,
 // validate, apply to the scene and reply once.
 import type { AudioQuality } from "./audio-quality.ts";
+import type { AutopilotTable } from "./settings.ts";
 import type { ScreenMessage } from "./screen-messages.ts";
 import { EventEmitter } from "node:events";
 import clock from "../scene/clock.js";
@@ -96,7 +97,8 @@ export type SceneMessage =
   | { type: "hello"; mode: "development" | "production" }
   | { type: "chat_replied" } // the bot replied in the chat after a pass (#443): no fields, never the reply's text
   | { type: "music_rebuild" } // to the kiosk alone (controller/music-health.ts, #428)
-  | { type: "audio"; quality: AudioQuality }; // the Audio quality setting, to every scene (#428)
+  | { type: "audio"; quality: AudioQuality } // the Audio quality setting, to every scene (#428)
+  | { type: "autopilot"; table: AutopilotTable }; // the Piloto automático table, to every scene (#529)
 
 export type RoundReport = {
   at: number;
@@ -169,6 +171,8 @@ export type RoundDeps = {
   // The current weather reading (real, or simulated in the dev center): the sky and the time of day are always
   // real, and the waves stay within what this weather allows (decide.ts).
   weather?: () => WeatherMessage | null;
+  // The saved Piloto automático table (#529, settings.json's `autopilot`); without it, today's schedule.
+  autopilotTable?: () => unknown;
 };
 
 // The weather the controller sends the scene (controller/weather.ts, validated by scene/weather-model.js).
@@ -355,7 +359,7 @@ export class RoundRunner extends EventEmitter {
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
     if (this.#overCap(now)) return this.#report({ ...base, skipped: "hourly-cap" });
 
-    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now));
+    if (this.mode === "autopilot") ({ scene: this.scene, music: this.music } = autopilotState(now, this.#deps.autopilotTable?.()));
     const round = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
 
@@ -622,7 +626,7 @@ export class RoundRunner extends EventEmitter {
     // Claude off (by hand or by schedule): no call at all, and the scene runs on its own (AGENTS.md).
     if (!policy.brainOn) return this.#report({ ...base, skipped: "brain-off" });
 
-    if (this.mode === "autopilot") this.scene = autopilotState(now).scene;
+    if (this.mode === "autopilot") this.scene = autopilotState(now, this.#deps.autopilotTable?.()).scene;
     const pass = ++this.#round;
     const weatherNow = this.#deps.weather ? this.#deps.weather() : null;
     const started = performance.now();
