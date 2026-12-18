@@ -17,29 +17,33 @@
         <a href="#/inicio" data-view="admin"><span class="long">Administración</span><span class="short">Admin</span></a>
         <a href="#/laboratorio" data-view="lab"><span class="long">Laboratorio</span><span class="short">Lab</span></a>
       </nav>
-      <span id="env-tag" class="env-tag" title="Entorno de este proceso (FM_MODE)">…</span>
+      <span id="env-tag" class="env-tag" title="Entorno de este proceso">…</span>
     </div>
   </header>
 
   <!-- Administración: the same in production and development -->
   <div id="admin" class="admin">
     <nav id="sidebar" class="sidebar" aria-label="Secciones">
-      <a href="#/inicio" data-page="inicio">Inicio</a>
-      <a href="#/monitor" data-page="monitor">Monitor</a>
-      <div class="sep" role="separator"></div>
-      <a href="#/claude" data-page="claude">Claude</a>
-      <a href="#/pantalla" data-page="pantalla">En pantalla</a>
-      <a href="#/mensajes" data-page="mensajes">Mensajes en pantalla</a>
-      <a href="#/moderacion" data-page="moderacion">Moderación</a>
-      <a href="#/pedidos" data-page="pedidos">Pedidos sin cubrir</a>
-      <a href="#/escucha" data-page="escucha">Sala de escucha</a>
-      <div class="sep" role="separator"></div>
-      <a href="#/seguridad" data-page="seguridad">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
-      <a href="#/registros" data-page="registros">Registros</a>
-      <a href="#/resumen" data-page="resumen">Resumen</a>
-      <a href="#/costos" data-page="costos" class="sub">Costos</a>
-      <div class="sep" role="separator"></div>
-      <a href="#/configuracion" data-page="configuracion">Configuración</a>
+      <!-- Grouped by what an admin tunes (#526): a group of one page is its link; a group of several has its heading -->
+      <div class="nav-section"><a href="#/inicio" data-page="inicio">Inicio</a></div>
+      <div class="nav-section"><a href="#/monitor" data-page="monitor">Monitor</a></div>
+      <div class="nav-section"><a href="#/al-aire" data-page="al-aire">Al aire</a></div>
+      <div class="nav-section" role="group" aria-labelledby="nav-musica">
+        <p class="nav-group" id="nav-musica">Música</p>
+        <a href="#/musica" data-page="musica" class="sub">Bloques y sonido</a>
+        <a href="#/escucha" data-page="escucha" class="sub">Sala de escucha</a>
+      </div>
+      <div class="nav-section"><a href="#/chat" data-page="chat">Chat</a></div>
+      <div class="nav-section"><a href="#/claude" data-page="claude">Claude</a></div>
+      <div class="nav-section" role="group" aria-labelledby="nav-reportes">
+        <p class="nav-group" id="nav-reportes">Reportes</p>
+        <a href="#/resumen" data-page="resumen" class="sub">Resumen</a>
+        <a href="#/costos" data-page="costos" class="sub">Costos</a>
+        <a href="#/registros" data-page="registros" class="sub">Registros</a>
+        <a href="#/seguridad" data-page="seguridad" class="sub">Seguridad <span id="nav-security" class="badge danger count" hidden></span></a>
+        <a href="#/pedidos" data-page="pedidos" class="sub">Pedidos sin cubrir</a>
+      </div>
+      <div class="nav-section"><a href="#/datos" data-page="datos">Datos y retención</a></div>
     </nav>
 
     <main id="content" class="content" tabindex="-1">
@@ -65,7 +69,7 @@
           </div>
         </div>
         <div id="monitor-split" class="split">
-          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><p id="monitor-unconfigured" class="no-scene" hidden>La imagen de lo que sale al aire existe solo en la VM o en casa, donde la escribe la transmisión (FM_ONAIR_FRAME).</p></div>
+          <div class="video onair" id="monitor-onair"><img id="monitor-frame" alt="Lo que sale al aire" hidden><span id="monitor-frame-pill" class="onair-pill" hidden></span><p id="monitor-no-signal" class="no-signal-note" role="status" hidden>Sin señal</p><div id="monitor-unconfigured" class="no-scene" hidden><p>La imagen de lo que sale al aire existe solo donde corre la transmisión, en la VM o en casa.</p><details class="tech"><summary>Detalles técnicos</summary><p>La transmisión la escribe en el archivo que dice FM_ONAIR_FRAME.</p></details></div></div>
           <div class="gutter" role="separator" aria-orientation="vertical" aria-label="Cambiar el tamaño del video y el chat" tabindex="0"></div>
           <aside class="chat" aria-label="Chat de YouTube">
             <div class="chat-head"><span>Chat en vivo <span id="monitor-chat-source" class="muted"></span></span><button id="monitor-chat-speak" class="btn sm" type="button" aria-pressed="false">Leer mensajes en voz alta</button></div>
@@ -75,38 +79,23 @@
         <details class="card" id="monitor-local">
           <summary><b>Vista local, no es lo que sale al aire</b></summary>
           <p class="muted">Una copia de la escena que corre en este navegador: comparte la música, el clima y los votos, pero Estelita, los paseantes y la pelota siguen su propia simulación. Se carga solo mientras está abierta.</p>
-          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><p id="monitor-no-scene" class="no-scene" hidden>La escena no se muestra acá: falta su dirección pública (FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS).</p></div>
+          <div class="video"><iframe id="monitor-scene" title="Vista local de la escena, no es lo que sale al aire" allow="autoplay"></iframe><div id="monitor-no-scene" class="no-scene" hidden><p>La escena no se muestra acá: falta su dirección pública en el servidor.</p><details class="tech"><summary>Detalles técnicos</summary><p>FM_SCENE_PUBLIC_ORIGIN en el servidor; en casa, por Tailscale, también FM_SCENE_PUBLIC_WS.</p></details></div></div>
         </details>
         <details class="card" id="monitor-info">
-          <summary><b>Ronda y estado</b> <span id="monitor-status" class="muted"></span></summary>
+          <summary><b>Pasada y estado</b> <span id="monitor-status" class="muted"></span></summary>
           <div id="monitor-round" class="section"></div>
         </details>
       </section>
 
-      <!-- Claude -->
-      <section class="page" data-page="claude" hidden>
+      <!-- Música: the blocks and the vote, how Claude composes, the audio quality (#526) -->
+      <section class="page" data-page="musica" hidden>
         <div class="page-head">
           <div>
-            <h1>Claude</h1>
-            <p class="lead">Cuándo decide Claude. Apagado no gasta nada: la radio sigue sola según la hora y los saludos siguen saliendo en pantalla.</p>
+            <h1>Música</h1>
+            <p class="lead">Cuánto dura cada bloque de música, cómo se vota, cómo compone Claude y cuánto le cuesta el sonido a la transmisión.</p>
           </div>
         </div>
         <div class="grid-2">
-          <div class="card">
-            <h2>Prendido o apagado</h2>
-            <div class="form-row">
-              <button id="brain-enabled" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span><span class="label">Claude prendido</span></button>
-              <div><div id="brain-now" class="stat-label"></div></div>
-            </div>
-            <h3>Excepción por un rato</h3>
-            <div class="btn-row">
-              <button class="btn sm" type="button" data-override="on" data-hours="1">Prender 1 hora</button>
-              <button class="btn sm" type="button" data-override="on" data-hours="3">Prender 3 horas</button>
-              <button class="btn sm" type="button" data-override="off" data-hours="1">Apagar 1 hora</button>
-              <button class="btn sm" type="button" data-override="off" data-hours="8">Apagar 8 horas</button>
-              <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
-            </div>
-          </div>
           <div class="card">
             <h2>Bloques y pasadas</h2>
             <p id="pace-now" class="pace" aria-live="polite"></p>
@@ -154,10 +143,6 @@
                   <option value="open">Abierta: cualquier género</option>
                 </select>
               </div>
-              <div class="field">
-                <label for="replies-per-day">Respuestas del bot por día</label>
-                <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
-              </div>
             </div>
             <p id="blocks-note" class="muted"></p>
             <p id="vote-note" class="muted"></p>
@@ -199,21 +184,6 @@
               <button id="ann-save" class="btn sm primary" type="button">Guardar avisos</button>
             </div>
             <p class="muted">Un texto con un link, un artista o promoción no se guarda: el motivo aparece arriba.</p>
-          </div>
-          <div class="card">
-            <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
-            <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
-            <ol id="windows" class="windows"></ol>
-            <div class="btn-row">
-              <button id="window-add" class="btn sm" type="button">Agregar franja</button>
-              <button id="schedule-save" class="btn sm primary" type="button">Guardar horario</button>
-            </div>
-            <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
-          </div>
-          <div class="card">
-            <h2>Consumo de hoy</h2>
-            <dl id="usage-today" class="kv"></dl>
-            <p class="muted">Tokens que lee y escribe Claude (Haiku). "Equivale a" es lo que costaría por API: con la suscripción no se paga por token, pero consume de los límites de 5 horas y semanal.</p>
           </div>
           <div class="card" id="admin-music-card">
             <h2>Música</h2>
@@ -316,6 +286,58 @@
             </div>
           </div>
         </div>
+      </section>
+
+      <!-- Claude -->
+      <section class="page" data-page="claude" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Claude</h1>
+            <p class="lead">Cuándo decide Claude. Apagado no gasta nada: la radio sigue sola según la hora y los saludos siguen saliendo en pantalla.</p>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h2>Prendido o apagado</h2>
+            <div class="form-row">
+              <button id="brain-enabled" class="switch" type="button" role="switch" aria-checked="true"><span class="knob"></span><span class="label">Claude prendido</span></button>
+              <div><div id="brain-now" class="stat-label"></div></div>
+            </div>
+            <h3>Excepción por un rato</h3>
+            <div class="btn-row">
+              <button class="btn sm" type="button" data-override="on" data-hours="1">Prender 1 hora</button>
+              <button class="btn sm" type="button" data-override="on" data-hours="3">Prender 3 horas</button>
+              <button class="btn sm" type="button" data-override="off" data-hours="1">Apagar 1 hora</button>
+              <button class="btn sm" type="button" data-override="off" data-hours="8">Apagar 8 horas</button>
+              <button id="override-clear" class="btn sm ghost" type="button">Quitar excepción</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h2>Horario <span class="muted">(hora de Argentina)</span></h2></div>
+            <label class="check"><input id="schedule-enabled" type="checkbox"> <span>Usar horario: Claude prendido solo en estas franjas</span></label>
+            <ol id="windows" class="windows"></ol>
+            <div class="btn-row">
+              <button id="window-add" class="btn sm" type="button">Agregar franja</button>
+              <button id="schedule-save" class="btn sm primary" type="button">Guardar horario</button>
+            </div>
+            <p class="muted">Una franja que termina antes de empezar cruza la medianoche (viernes de 22:00 a 02:00). "24:00" es el fin del día.</p>
+          </div>
+          <div class="card">
+            <h2>Consumo de hoy</h2>
+            <dl id="usage-today" class="kv"></dl>
+            <p class="muted">Tokens que lee y escribe Claude (Haiku). "Equivale a" es lo que costaría por API: con la suscripción no se paga por token, pero consume de los límites de 5 horas y semanal.</p>
+          </div>
+          <div class="card" id="budget-card">
+            <div class="card-head"><h2>Presupuesto</h2></div>
+            <div id="costs-budgets" class="section"></div>
+            <div class="form-row">
+              <div class="field"><label for="budget-daily">Por día (US$)</label><input id="budget-daily" class="input" type="number" min="0" step="0.5"></div>
+              <div class="field"><label for="budget-monthly">Por mes (US$)</label><input id="budget-monthly" class="input" type="number" min="0" step="1"></div>
+            </div>
+            <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
+            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
+          </div>
+        </div>
         <div class="card" id="account">
           <div class="card-head">
             <h2>Cuenta: cómo se paga Claude</h2>
@@ -325,12 +347,12 @@
           <div class="choices" role="radiogroup" aria-label="Cómo se paga Claude">
             <button type="button" class="choice" role="radio" aria-checked="false" data-billing="subscription">
               <b>Tu suscripción</b>
-              <span>Claude usa tu plan (Pro o Max). No se paga por token: cada ronda consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
+              <span>Claude usa tu plan (Pro o Max). No se paga por token: cada pasada consume de los límites de 5 horas y semanal del plan. Si se llega al límite, la radio sigue en autopiloto hasta que se libere.</span>
               <span class="cred" data-cred="subscription"></span>
             </button>
             <button type="button" class="choice" role="radio" aria-checked="false" data-billing="api">
               <b>API (pago por uso)</b>
-              <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada ronda cuesta: mirá Costos y poné un presupuesto.</span>
+              <span>Claude se cobra por token con una clave de la API de Anthropic. Sin límites del plan, pero cada pasada cuesta: mirá Costos y poné un presupuesto.</span>
               <span class="cred" data-cred="api"></span>
             </button>
           </div>
@@ -342,21 +364,23 @@
               <button id="account-cancel" class="btn ghost" type="button">Cancelar</button>
             </div>
           </div>
-          <p class="muted">Las credenciales viven solo en el servidor (<code>/etc/diluxone/secrets.env</code>); acá se ve si están cargadas, nunca su valor.</p>
+          <p class="muted">Las claves viven solo en el servidor; acá se ve si están cargadas, nunca su valor.</p>
+          <details class="tech" id="account-tech"><summary>Detalles técnicos</summary><p>Las claves están en <code>/etc/diluxone/secrets.env</code> (en desarrollo, <code>.env.local</code>).</p><ul id="account-tech-list"></ul></details>
           <p id="account-note" class="muted"></p>
         </div>
       </section>
 
-      <!-- En pantalla -->
-      <section class="page" data-page="pantalla" hidden>
+      <!-- Al aire: what of the audience reaches the screen and the strip's messages (#526: En pantalla and Mensajes en pantalla) -->
+      <section class="page" data-page="al-aire" hidden>
         <div class="page-head">
           <div>
-            <h1>En pantalla</h1>
-            <p class="lead">Qué del público puede aparecer en pantalla, unos segundos, en el globito chico de abajo a la derecha. Todo pasa antes por el filtro y la moderación.</p>
+            <h1>Al aire</h1>
+            <p class="lead">Lo que se ve en la transmisión además de la playa: lo que del público aparece en pantalla y los mensajes de la franja de abajo.</p>
           </div>
         </div>
-        <div class="card">
-          <h2>Categorías</h2>
+        <div class="card" id="screen-categories">
+          <h2>Qué del público sale en pantalla</h2>
+          <p class="muted">Unos segundos, en el globito chico de abajo a la derecha. Todo pasa antes por el filtro y la moderación.</p>
           <label class="check"><input type="checkbox" data-screen="greetings"> <span><b>Saludos</b><br><span class="muted">"Saludos desde Córdoba". Se detectan solos, sin gastar Claude.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="kind"> <span><b>Mensajes lindos para Estelita</b><br><span class="muted">"Estelita sos la más linda". Los elige Claude, con las palabras exactas de quien lo escribió.</span></span></label>
           <label class="check"><input type="checkbox" data-screen="dedications"> <span><b>Dedicatorias</b><br><span class="muted">"Feliz cumple, ma". También las elige Claude.</span></span></label>
@@ -364,18 +388,13 @@
         </div>
         <div class="card">
           <h2>Consejos</h2>
-          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>.</p>
+          <p class="lead">Cada unos 3 minutos la franja de abajo muestra un consejo corto ("Pedí en el chat: «que Estelita duerma»"), nunca dos iguales seguidos, y se esconde si taparía a Estelita. Se configuran en <a href="#/mensajes">Mensajes en pantalla</a>, más abajo.</p>
         </div>
-      </section>
-
-      <!-- Mensajes en pantalla -->
-      <section class="page" data-page="mensajes" hidden>
-        <div class="page-head">
+        <div class="section" id="screen-messages">
           <div>
-            <h1>Mensajes en pantalla</h1>
-            <p class="lead">Los mensajes que rotan en la franja de abajo a la izquierda: el aviso de inteligencia artificial, los consejos y la nota de siesta, más los que agregues. Cada uno se prende o se apaga, se escribe, y se elige cada cuánto sale y cuánto se queda. Pasan por el mismo control que el texto de pantalla: sin links, sin artistas y sin promoción. Los cambios llegan al aire al guardar.</p>
+            <h2>Mensajes en pantalla</h2>
+            <p class="muted">Los mensajes que rotan en la franja de abajo a la izquierda: el aviso de inteligencia artificial, los consejos y la nota de siesta, más los que agregues. Cada uno se prende o se apaga, se escribe, y se elige cada cuánto sale y cuánto se queda. Pasan por el mismo control que el texto de pantalla: sin links, sin artistas y sin promoción. Los cambios llegan al aire al guardar.</p>
           </div>
-        </div>
         <div id="sm-list"></div>
         <div class="card">
           <div class="form-row">
@@ -385,14 +404,29 @@
           </div>
           <p id="sm-saved" class="muted" aria-live="polite"></p>
         </div>
+        </div>
       </section>
 
-      <!-- Moderación -->
-      <section class="page" data-page="moderacion" hidden>
+      <!-- Chat: how much the bot answers and what never gets through (#526: the replies per day and Moderación) -->
+      <section class="page" data-page="chat" hidden>
         <div class="page-head">
           <div>
-            <h1>Moderación</h1>
-            <p class="lead">Lo que nunca llega a Claude ni a la pantalla. Las palabras se buscan enteras, sin importar mayúsculas ni tildes.</p>
+            <h1>Chat</h1>
+            <p class="lead">Cuánto responde la radio en el chat de YouTube y qué nunca llega a Claude ni a la pantalla.</p>
+          </div>
+        </div>
+        <div class="card" id="replies-card">
+          <h2>Respuestas del bot</h2>
+          <div class="field">
+            <label for="replies-per-day">Respuestas del bot por día</label>
+            <input id="replies-per-day" class="input" type="number" min="0" max="2000" step="10">
+          </div>
+          <p class="muted">Como mucho una por pasada, y solo después de una pasada con pedidos.</p>
+        </div>
+        <div class="card-head" id="moderation">
+          <div>
+            <h2>Moderación</h2>
+            <p class="muted">Las palabras se buscan enteras, sin importar mayúsculas ni tildes.</p>
           </div>
           <button id="moderation-save" class="btn primary" type="button">Guardar</button>
         </div>
@@ -521,7 +555,7 @@
         <div class="page-head">
           <div>
             <h1>Registros</h1>
-            <p class="lead">Cada ronda: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
+            <p class="lead">Cada pasada: cuántos mensajes llegaron, qué filtró, qué recibió y qué decidió Claude. Tocá una fila para ver el detalle.</p>
           </div>
         </div>
         <form id="rounds-filters" class="card form-row">
@@ -582,7 +616,7 @@
         <div class="page-head">
           <div>
             <h1>Costos</h1>
-            <p class="lead">Lo que cuesta la radio: Claude (rondas y composición de música) e infraestructura (VM, tráfico, disco e IP).</p>
+            <p class="lead">Lo que cuesta la radio: Claude (pasadas y composición de música) e infraestructura (VM, tráfico, disco e IP).</p>
           </div>
           <button id="costs-csv" class="btn" type="button">Exportar CSV</button>
         </div>
@@ -602,40 +636,29 @@
         </div>
         <div id="costs-note" class="muted"></div>
         <div id="costs-cards" class="cards"></div>
-        <div class="grid-2">
-          <div class="card">
-            <div class="card-head"><h2>Presupuesto</h2></div>
-            <div id="costs-budgets" class="section"></div>
-            <div class="form-row">
-              <div class="field"><label for="budget-daily">Por día (US$)</label><input id="budget-daily" class="input" type="number" min="0" step="0.5"></div>
-              <div class="field"><label for="budget-monthly">Por mes (US$)</label><input id="budget-monthly" class="input" type="number" min="0" step="1"></div>
-            </div>
-            <label class="check"><input id="budget-stop" type="checkbox"> <span><b>Apagar Claude al llegar al presupuesto</b><br><span class="muted">La radio sigue sola en autopiloto hasta el día (o el mes) siguiente.</span></span></label>
-            <div class="btn-row"><button id="budget-save" class="btn primary" type="button">Guardar presupuesto</button></div>
-          </div>
-          <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Rondas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
-        </div>
+        <p class="muted">El presupuesto de Claude, por día y por mes, se pone en <a href="#/claude">Claude</a>.</p>
+        <div class="card"><h2>Costo por día (US$)</h2><div id="costs-chart" class="columns stacked"></div><div class="legend"><span><i class="k-rounds"></i>Pasadas</span><span><i class="k-composer"></i>Música</span><span><i class="k-infra"></i>Infraestructura</span></div></div>
         <div class="section">
           <h2 id="costs-table-title">Día por día</h2>
           <div id="costs-table"></div>
         </div>
       </section>
 
-      <!-- Configuración -->
-      <section class="page" data-page="configuracion" hidden>
+      <!-- Datos y retención (#526: Configuración renamed) -->
+      <section class="page" data-page="datos" hidden>
         <div class="page-head">
           <div>
-            <h1>Configuración</h1>
-            <p class="lead">Datos generales de este proceso.</p>
+            <h1>Datos y retención</h1>
+            <p class="lead">Cuánto tiempo se guarda cada registro, la base de datos y los datos generales de la radio.</p>
           </div>
         </div>
         <div class="grid-2">
-          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl></div>
+          <div class="card"><h2>General</h2><dl id="config-general" class="kv"></dl><details class="tech" id="config-general-tech"><summary>Detalles técnicos</summary><dl id="config-tech" class="kv"></dl></details></div>
           <div class="card">
             <h2>Retención de datos</h2>
             <p class="muted">El resumen diario guarda solo cuentas y pedidos resumidos: nunca textos del chat ni nombres. El registro de seguridad tiene nombres y textos del chat de YouTube, así que se guarda 30 días como máximo.</p>
             <div class="form-row">
-              <div class="field"><label for="ret-rounds">Rondas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
+              <div class="field"><label for="ret-rounds">Pasadas (días)</label><input id="ret-rounds" class="input" type="number" min="7" max="3650" step="1"></div>
               <div class="field"><label for="ret-security">Seguridad (días, hasta 30)</label><input id="ret-security" class="input" type="number" min="1" max="30" step="1"></div>
               <div class="field"><label for="ret-audit">Auditoría del panel (días)</label><input id="ret-audit" class="input" type="number" min="7" max="3650" step="1"></div>
             </div>
@@ -646,7 +669,7 @@
         </div>
         <div class="card">
           <h2>Lo entendió mal</h2>
-          <p class="muted">En Registros, cada ronda reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
+          <p class="muted">En Registros, cada pasada reciente muestra qué entendió la radio de cada mensaje. Con esto prendido, el botón «Lo entendió mal» guarda el texto del mensaje (sin el @usuario), lo que entendió y lo que debía entender, para sumarlo a las pruebas. Guarda texto del chat: se borra solo a los días que elijas, 30 como máximo.</p>
           <label class="check"><input id="review-enabled" type="checkbox"> <span><b>Guardar los casos que marque</b></span></label>
           <div class="form-row">
             <div class="field"><label for="review-days">Se borran a los (días, hasta 30)</label><input id="review-days" class="input" type="number" min="1" max="30" step="1"></div>

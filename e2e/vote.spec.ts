@@ -51,7 +51,7 @@ test.describe("the closed vote on air", () => {
   });
 
   test("Votación de la música in Administración switches the next vote to the open one, and back (C5)", async ({ page }) => {
-    await page.goto(`${stack.controlUrl}/#/claude`);
+    await page.goto(`${stack.controlUrl}/#/musica`);
     const select = page.locator("#vote-mode");
     await expect(select).toHaveValue("closed");
     await select.selectOption("open");

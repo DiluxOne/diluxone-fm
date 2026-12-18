@@ -1,6 +1,7 @@
-// Administración: the pages production and development share (Inicio, Monitor, Claude, En pantalla, Moderación,
-// Pedidos sin cubrir, Seguridad, Registros, Resumen, Costos, Configuración). It reads the live state from the app and the history
-// from FMAPI; nothing here emulates anything.
+// Administración: the pages production and development share, grouped by what an admin tunes (#526): Inicio,
+// Monitor, Al aire, Música (and Sala de escucha), Chat, Claude, the reports (Resumen, Costos, Registros, Seguridad,
+// Pedidos sin cubrir) and Datos y retención. It reads the live state from the app and the history from FMAPI;
+// nothing here emulates anything.
 (function () {
   const ui = window.FMUI;
   const api = window.FMAPI;
@@ -20,7 +21,9 @@
 
   // ---- Inicio --------------------------------------------------------------------------------------------
   let securityToday = null; // { total }, or null when it could not be read
-  function healthCard(title, value, detail, tone, href) {
+  // `tech`: the card's "Detalles técnicos" (#526). A card with them is not a link as a whole (a link holds nothing
+  // interactive): its link goes under them.
+  function healthCard(title, value, detail, tone, href, tech) {
     const card = el("div", "card");
     const head = el("div", "card-head");
     const badge = el("span", `badge ${tone || ""}`);
@@ -28,6 +31,15 @@
     head.append(el("h2", "", title), badge);
     card.append(head);
     if (detail) card.append(el("p", "muted", detail));
+    if (tech) {
+      card.append(ui.tech(tech));
+      if (href) {
+        const more = el("a", "", "Ver más");
+        more.href = href;
+        card.append(more);
+      }
+      return card;
+    }
     if (!href) return card;
     const a = el("a", "card-link");
     a.href = href;
@@ -69,7 +81,7 @@
   }
   // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
   function feedCard(f) {
-    if (!f) return healthCard("Sitio público", "Apagado", "Sin FM_SITE_INGEST_URL o FM_PUBLIC_FEED_TOKEN: la radio no manda nada al sitio.", "");
+    if (!f) return healthCard("Sitio público", "Apagado", "Falta su configuración en el servidor: la radio no manda nada al sitio.", "", null, "Sin FM_SITE_INGEST_URL o FM_PUBLIC_FEED_TOKEN.");
     const d = f.dropped;
     const detail = `${n(f.sent)} mensajes enviados · ${n(f.failed)} envíos fallidos · descartados: ${n(d.invalid)} fuera de la lista permitida, ${n(d.overflow + d.stale)} viejos o de más, ${n(d.refused)} rechazados por el sitio.`;
     if (f.retryMs > 0) return healthCard("Sitio público", "Reintentando", `${detail} Próximo intento en ${Math.round(f.retryMs / 1000)} s; la radio sigue igual.`, "warn");
@@ -100,7 +112,7 @@
     const cards = [];
     // The emergency door (FM_ALLOW_LOCAL_UNTIL): first, while it is open.
     const door = s.localDoor;
-    if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Sacá FM_ALLOW_LOCAL_UNTIL cuando termines.", "danger", "#/seguridad"));
+    if (door && door.until > Date.now()) cards.push(healthCard("Puerta local de emergencia", `Abierta hasta ${ui.dateTime(door.until)}`, "Cualquier proceso de la VM entra sin Cloudflare Access hasta esa hora. Cerrala cuando termines.", "danger", "#/seguridad", "Se cierra sacando FM_ALLOW_LOCAL_UNTIL del servidor."));
     const h = s.health || { sceneConnected: false, chat: { source: "none", connected: false } };
     cards.push(healthCard("Transmisión", h.sceneConnected ? "Escena conectada" : "Sin escena", h.sceneConnected ? "La escena recibe las decisiones de Claude." : "Ningún navegador con la escena está conectado al controlador.", h.sceneConnected ? "ok" : "danger", "#/monitor"));
     cards.push(musicCard(h.music));
@@ -113,13 +125,13 @@
     const schedule = s.settings.brain.schedule.enabled ? "Con horario." : "Sin horario: prendido todo el día.";
     cards.push(healthCard("Claude", b && b.on ? "Prendido" : "Apagado", `${app.brainLine(b)}. ${schedule}`, b && b.on ? "ok" : "warn", "#/claude"));
     const mode = (s.sceneState && s.sceneState.mode) || (s.lastReport && s.lastReport.mode) || "normal";
-    cards.push(healthCard("Autopiloto", mode === "autopilot" ? "Activo" : "No", mode === "autopilot" ? "Claude no respondió: Estelita de siesta y la música según la hora." : "Las rondas llegan bien.", mode === "autopilot" ? "warn" : "ok"));
+    cards.push(healthCard("Autopiloto", mode === "autopilot" ? "Activo" : "No", mode === "autopilot" ? "Claude no respondió: Estelita de siesta y la música según la hora." : "Las pasadas llegan bien.", mode === "autopilot" ? "warn" : "ok"));
     const sec = securityToday;
     cards.push(healthCard("Alertas de seguridad hoy", sec ? n(sec.total) : "—", "Gravedad alta, desde la medianoche.", sec && sec.total ? "danger" : sec ? "ok" : "", "#/seguridad"));
     const t = s.usage && s.usage.today;
     if (t) {
       const read = t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens;
-      cards.push(healthCard("Consumo hoy", `${n(t.brainCalls)} rondas`, `${n(read)} tokens leídos · ${n(t.outputTokens)} escritos · equivale a ${usd(t.costUsd)}.`, "info", "#/costos"));
+      cards.push(healthCard("Consumo hoy", `${n(t.brainCalls)} pasadas`, `${n(read)} tokens leídos · ${n(t.outputTokens)} escritos · equivale a ${usd(t.costUsd)}.`, "info", "#/costos"));
     }
     // The composer model and what a track cost today on average (today's composer calls).
     const music = s.settings.music;
@@ -127,14 +139,14 @@
       const c = s.usage && s.usage.composerToday;
       const tracks = (c && c.tracks) || 0;
       const detail = tracks ? `${usd(c.costUsd / tracks)} por tema en promedio · ${n(tracks)} ${tracks === 1 ? "tema compuesto" : "temas compuestos"} hoy.` : "— por tema: Claude no compuso temas hoy.";
-      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/claude"));
+      cards.push(healthCard("Música hoy", MODEL_NAMES[music.model] || music.model, detail, "info", "#/musica"));
     }
     const v = s.visits;
     if (v) cards.push(healthCard("Visitas", v.now ? GROUP_VISITS[v.now.kind] || `${v.now.name} en la playa` : "Nadie", v.waiting.length ? `${v.waiting.length} esperando en la fila.` : "Nadie en la fila.", v.now ? "info" : ""));
     cards.push(healthCard("Próxima pasada", s.running ? "Decidiendo…" : ui.countdown(s.nextAt - Date.now()), [app.blockLine(s.block), s.lastReport && s.lastReport.round ? `Última: pasada ${s.lastReport.round}.` : "Todavía no hubo pasadas."].filter(Boolean).join(" · "), "", "#/registros"));
     if ("publicFeed" in h) cards.push(feedCard(h.publicFeed));
     const db = s.storage;
-    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/configuracion"));
+    if (db) cards.push(healthCard("Base de datos", db.over ? "Pasó el aviso" : "Bien", `${ui.megabytes(db.bytes)} de ${n(db.warnMb)} MB de aviso · ${db.lastBackup ? `copia ${ui.dateTime(db.lastBackup.at)}` : "sin copia todavía"}.`, db.over ? "warn" : "ok", "#/datos"));
 
     box.replaceChildren(...cards);
     $("home-updated").textContent = `Actualizado ${ui.clockTime(Date.now(), true)}`;
@@ -305,13 +317,13 @@
     const r = s.lastReport;
     const box = $("monitor-round");
     if (!r) {
-      box.replaceChildren(el("p", "muted", "Todavía no hubo rondas."));
+      box.replaceChildren(el("p", "muted", "Todavía no hubo pasadas."));
       return;
     }
     const rec = toRecordLike(r);
     const kv = el("dl", "kv");
     for (const [k, v] of [
-      ["Ronda", rec.round || "salteada"],
+      ["Pasada", rec.round || "salteada"],
       ["Hora", ui.clockTime(rec.at, true)],
       ["Mensajes / válidos / filtrados", `${n(rec.messages)} / ${n(rec.valid)} / ${n(rec.filtered)}`],
       ["Claude tardó", ui.seconds(rec.brainMs)],
@@ -558,12 +570,12 @@
     const kv = $("usage-today");
     kv.replaceChildren();
     for (const [k, v] of [
-      ["Rondas con Claude", n(t.brainCalls)],
+      ["Pasadas con Claude", n(t.brainCalls)],
       ["Tokens leídos", n(t.inputTokens + t.cacheCreationTokens + t.cacheReadTokens)],
       ["Tokens escritos", n(t.outputTokens)],
       ["Equivale a (API)", usd(t.costUsd)],
       ["Demora media", t.brainCalls ? ui.seconds(t.brainMs / t.brainCalls) : "—"],
-      ["Rondas con Claude apagado", n(t.skippedOff)],
+      ["Pasadas con Claude apagado", n(t.skippedOff)],
     ]) kv.append(el("dt", "", k), el("dd", "", v));
   }
   function setupClaude() {
@@ -631,8 +643,8 @@
   // ---- Claude › Cuenta ----------------------------------------------------------------------------------
   const BILLING = { subscription: "Tu suscripción", api: "API (pago por uso)" };
   const ENGINES = {
-    "claude-code": ["Claude Code", "La radio llama a Claude con Claude Code (claude -p). Se paga con tu suscripción (solo en desarrollo) o con la clave de la API."],
-    api: ["API directa", "La radio llama a la API de Anthropic sin pasar por Claude Code: menos tokens por ronda. Siempre se paga con la clave de la API."],
+    "claude-code": ["Claude Code", "La radio llama a Claude con Claude Code. Se paga con tu suscripción (solo en desarrollo) o con la clave de la API."],
+    api: ["API directa", "La radio llama a la API de Anthropic sin pasar por Claude Code: menos tokens por pasada. Siempre se paga con la clave de la API."],
   };
   let accountState = null;
   let pendingBilling = null;
@@ -652,8 +664,10 @@
     for (const span of document.querySelectorAll("[data-cred]")) {
       const c = a.credentials[span.dataset.cred];
       span.className = `cred ${c.present ? "ok" : "missing"}`;
-      span.textContent = c.present ? `✔ ${c.name} cargada` : `✖ Falta ${c.name}`;
+      span.textContent = c.present ? "✔ Clave cargada" : "✖ Falta la clave";
     }
+    // The variables' names only under "Detalles técnicos", never their values.
+    $("account-tech-list").replaceChildren(...Object.entries(a.credentials).map(([k, c]) => el("li", "", `${BILLING[k] || k}: ${c.name} (${c.present ? "cargada" : "falta"})`)));
   }
   function setupAccount() {
     for (const b of document.querySelectorAll("[data-billing]")) {
@@ -664,11 +678,11 @@
         }
         pendingBilling = b.dataset.billing;
         const cred = accountState.credentials[pendingBilling];
-        const warn = cred.present === false ? ` Ojo: falta ${cred.name} en el servidor, así Claude no va a poder responder.` : "";
+        const warn = cred.present === false ? " Ojo: falta su clave en el servidor, así Claude no va a poder responder." : "";
         $("account-confirm-text").textContent =
           pendingBilling === "api"
-            ? `¿Pasar a ${BILLING.api}? Desde la próxima ronda cada llamada a Claude se cobra por token.${warn}`
-            : `¿Volver a ${BILLING.subscription}? Desde la próxima ronda Claude usa los límites de tu plan.${warn}`;
+            ? `¿Pasar a ${BILLING.api}? Desde la próxima pasada cada llamada a Claude se cobra por token.${warn}`
+            : `¿Volver a ${BILLING.subscription}? Desde la próxima pasada Claude usa los límites de tu plan.${warn}`;
         $("account-confirm").hidden = false;
         $("account-apply").focus();
       });
@@ -828,7 +842,7 @@
   function outcome(r) {
     if (r.summary) return r.summary;
     if (r.skipped === "no-requests") return "Sin pedidos válidos: no se llamó a Claude";
-    if (r.skipped === "hourly-cap") return "Tope de rondas por hora";
+    if (r.skipped === "hourly-cap") return "Tope de pasadas por hora";
     if (r.skipped === "brain-off") return "Claude apagado: no se lo llamó";
     if (r.errors && r.errors.length) return `Descartada: ${r.errors.join("; ")}`;
     return r.screen || (r.decision && r.decision.screen) || "—";
@@ -874,8 +888,8 @@
     if (r.errors && r.errors.length) nodes.push(el("h3", "", "Errores"), el("p", "", r.errors.join("; ")));
     const live = app.state.reports.find((x) => x.at === r.at);
     if (live && live.readings && live.readings.length) nodes.push(el("h3", "", "Qué entendió, mensaje por mensaje"), readingsList(live.readings));
-    else if (r.round) nodes.push(el("h3", "", "Qué entendió, mensaje por mensaje"), el("p", "muted", "Solo para las rondas recientes de esta sesión: los mensajes no se guardan."));
-    ui.drawer(r.round ? `Ronda ${r.round}` : "Ronda salteada", nodes);
+    else if (r.round) nodes.push(el("h3", "", "Qué entendió, mensaje por mensaje"), el("p", "muted", "Solo para las pasadas recientes de esta sesión: los mensajes no se guardan."));
+    ui.drawer(r.round ? `Pasada ${r.round}` : "Pasada salteada", nodes);
   }
   // ---- "Lo entendió mal" --------------------------------------------------------------------------------
   const EXPECT_FIELDS = [
@@ -896,7 +910,7 @@
       const wrong = el("button", "btn sm", "Lo entendió mal");
       wrong.type = "button";
       wrong.addEventListener("click", () => {
-        if (!app.state.settings.review.enabled) return ui.toast("Prendé «Guardar los casos que marque» en Configuración → Lo entendió mal", "bad");
+        if (!app.state.settings.review.enabled) return ui.toast("Prendé «Guardar los casos que marque» en Datos y retención → Lo entendió mal", "bad");
         wrong.replaceWith(reviewForm(m));
       });
       li.append(said, read, wrong);
@@ -998,10 +1012,10 @@
     $("rounds-note").textContent = `Del ${ui.dayLabel(data.from)} al ${ui.dayLabel(data.to)}, lo más nuevo primero.`;
     ui.results($("rounds-count"), data.total);
     ui.table($("rounds-table"), {
-      caption: "Historial de rondas",
+      caption: "Historial de pasadas",
       columns: [
         { label: "Fecha y hora", value: (r) => ui.dateTime(r.at), nowrap: true },
-        { label: "Ronda", value: (r) => r.round || "—", num: true },
+        { label: "Pasada", value: (r) => r.round || "—", num: true },
         { label: "Modo", value: (r) => MODES[r.mode] || r.mode, nowrap: true },
         { label: "Mensajes", value: (r) => n(r.messages), num: true },
         { label: "Válidos", value: (r) => n(r.valid), num: true },
@@ -1011,7 +1025,7 @@
         { label: "Resultado", value: outcome, width: "220px" },
       ],
       rows: data.items,
-      empty: "No hay rondas en este período.",
+      empty: "No hay pasadas en este período.",
       onRow: roundDrawer,
       page,
       pageSize: data.pageSize,
@@ -1101,7 +1115,7 @@
         ["Filtrados", t.filtered ? `${n(t.filtered)} (${filters})` : "0"],
       ]),
       statCard("Claude", [
-        ["Rondas", n(t.rounds)],
+        ["Pasadas", n(t.rounds)],
         ["Salteadas (apagado / tope)", `${n(t.skippedOff)} / ${n(t.skippedCap)}`],
         ["Prendido / apagado", `${ui.minutes(t.brainOnMinutes || 0)} / ${ui.minutes(t.brainOffMinutes || 0)}`],
         ["Autopiloto", `${ui.minutes(t.autopilotMinutes || 0)} · ${n(t.autopilotEntries)} ${t.autopilotEntries === 1 ? "vez" : "veces"}`],
@@ -1138,7 +1152,7 @@
     { label: "Mensajes", value: (d) => n(d.messages), num: true },
     { label: "Personas", value: (d) => n(d.authors), num: true },
     { label: "Filtrados", value: (d) => n(d.filtered), num: true },
-    { label: "Rondas", value: (d) => n(d.rounds), num: true },
+    { label: "Pasadas", value: (d) => n(d.rounds), num: true },
     { label: "Claude prendido (min)", value: (d) => n(d.brainOnMinutes), num: true },
     { label: "Autopiloto (min)", value: (d) => n(d.autopilotMinutes), num: true },
     { label: "Visitas", value: (d) => n(d.visitsDone), num: true },
@@ -1201,7 +1215,7 @@
   }
   const COST_COLUMNS = [
     { label: "Período", value: (d) => (d.date.length === 7 ? ui.monthLabel(d.date) : ui.dayLabel(d.date)), nowrap: true },
-    { label: "Rondas", value: (d) => usd(d.claude.rounds_usd), num: true },
+    { label: "Pasadas", value: (d) => usd(d.claude.rounds_usd), num: true },
     { label: "Música", value: (d) => usd(d.claude.composer_usd), num: true },
     { label: "Tokens leídos / escritos", value: (d) => `${n(d.claude.tokens.in + d.claude.tokens.cache_read + d.claude.tokens.cache_write)} / ${n(d.claude.tokens.out)}`, num: true },
     { label: "Equivale a (API)", value: (d) => usd(d.claude.equivalent_usd), num: true },
@@ -1225,10 +1239,8 @@
     return costCard("Costo por hora al aire", "—", note);
   }
   async function loadCosts(range) {
-    let month;
     try {
-      // The budgets are over the billable Claude cost of today and of this month, whatever range is on screen.
-      [costsData, month] = await Promise.all([api.costs(range || setupCosts.picker.get()), api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() })]);
+      costsData = await api.costs(range || setupCosts.picker.get());
     } catch (err) {
       $("costs-note").textContent = errorText(err);
       return;
@@ -1246,7 +1258,7 @@
     const subscription = c.billing === "subscription";
     $("costs-cards").replaceChildren(
       costCard("Total del período", usd(total, 2), "Claude + infraestructura"),
-      costCard("Claude", usd(claude, 2), `Rondas ${usd(sum((d) => d.claude.rounds_usd), 2)} · música ${usd(sum((d) => d.claude.composer_usd), 2)}`),
+      costCard("Claude", usd(claude, 2), `Pasadas ${usd(sum((d) => d.claude.rounds_usd), 2)} · música ${usd(sum((d) => d.claude.composer_usd), 2)}`),
       subscription
         ? costCard("Equivale por API", usd(equivalent, 2), `Con la suscripción no se paga por token · ${n(warnings)} ${warnings === 1 ? "aviso" : "avisos"} de límite del plan`)
         : costCard("Avisos de límite", n(warnings), "Por API no hay límites del plan"),
@@ -1254,13 +1266,6 @@
       costCard("Mes hasta hoy", usd(c.month_to_date_usd, 2), `Proyección a fin de mes: ${usd(c.projected_month_usd, 2)}`),
       perHourCard(c, hours, total),
     );
-    const b = c.budgets || {};
-    const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
-    const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
-    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
-    if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
-    if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
-    $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
 
     const by = $("costs-group").value;
     const rows = groupCosts(c.days, by);
@@ -1281,6 +1286,23 @@
     );
     ui.table($("costs-table"), { caption: "Costos", columns: COST_COLUMNS, rows: [...rows].sort((a, b2) => (a.date < b2.date ? 1 : -1)), empty: "Sin datos en este período." });
   }
+  // Presupuesto, on the Claude page (#526): over the billable Claude cost of today and of this month.
+  async function loadBudgets() {
+    let month;
+    try {
+      month = await api.costs({ from: `${ui.today().slice(0, 7)}-01`, to: ui.today() });
+    } catch (err) {
+      $("costs-budgets").replaceChildren(el("p", "muted", errorText(err)));
+      return;
+    }
+    const b = month.budgets || {};
+    const billable = (d) => (d ? d.claude.rounds_usd + d.claude.composer_usd : 0);
+    const monthClaude = month.days.reduce((t, d) => t + billable(d), 0);
+    $("costs-budgets").replaceChildren(meter("Claude hoy", billable(month.days.find((d) => d.date === ui.today())), b.daily_usd), meter("Claude este mes", monthClaude, b.monthly_usd));
+    if (document.activeElement !== $("budget-daily")) $("budget-daily").value = b.daily_usd ?? "";
+    if (document.activeElement !== $("budget-monthly")) $("budget-monthly").value = b.monthly_usd ?? "";
+    $("budget-stop").checked = Boolean(b.stop_brain_at_budget);
+  }
   function setupCosts() {
     setupCosts.picker = ui.rangePicker({ presets: $("costs-presets"), from: $("costs-from"), to: $("costs-to"), initial: "month", onChange: loadCosts });
     $("costs-group").addEventListener("change", () => loadCosts());
@@ -1289,7 +1311,7 @@
       const res = await api.setBudgets({ daily_usd: num("budget-daily"), monthly_usd: num("budget-monthly"), stop_brain_at_budget: $("budget-stop").checked });
       if (res.error) return;
       ui.toast("Presupuesto guardado");
-      loadCosts();
+      loadBudgets();
     });
     $("costs-csv").addEventListener("click", () => api.download(api.costsCsv(setupCosts.picker.get())));
   }
@@ -1301,12 +1323,18 @@
     const kv = $("config-general");
     kv.replaceChildren();
     for (const [k, v] of [
-      ["Entorno", c.mode === "development" ? "Desarrollo (npm run dev)" : "Producción (npm run control)"],
-      ["Puerto de la escena", c.scenePort],
-      ["Puerto del WebSocket", c.wsPort],
+      ["Entorno", c.mode === "development" ? "Desarrollo" : "Producción"],
       ["Zona horaria", "Argentina (UTC−3)"],
       ["Bloque de música", `${st.blocks.blockMinutes} min · una pasada cada ${st.blocks.passMinutes} min`],
     ]) kv.append(el("dt", "", k), el("dd", "", String(v)));
+    // How the process runs and its ports: only under "Detalles técnicos" (#526).
+    const tech = $("config-tech");
+    tech.replaceChildren();
+    for (const [k, v] of [
+      ["Comando", c.mode === "development" ? "npm run dev" : "npm run control"],
+      ["Puerto de la escena", c.scenePort],
+      ["Puerto del WebSocket", c.wsPort],
+    ]) tech.append(el("dt", "", k), el("dd", "", String(v ?? "—")));
     for (const [id, key] of [["ret-rounds", "roundsDays"], ["ret-security", "securityDays"], ["ret-audit", "auditDays"]]) {
       if (document.activeElement !== $(id)) $(id).value = st.retention[key];
     }
@@ -1425,10 +1453,11 @@
     monitor: renderMonitorInfo,
     claude: () => {
       renderUsageToday();
+      loadBudgets();
       loadAccount();
     },
-    mensajes: () => window.FMScreenMessages && window.FMScreenMessages.load(),
-    moderacion: loadStrikes,
+    "al-aire": () => window.FMScreenMessages && window.FMScreenMessages.load(),
+    chat: loadStrikes,
     pedidos: renderPedidos,
     escucha: () => window.FMListening && window.FMListening.load(1),
     seguridad: () => loadSecurity(securityPage),
@@ -1441,7 +1470,7 @@
         setupCosts.picker.init();
       }
     },
-    configuracion: () => {
+    datos: () => {
       renderConfig();
       loadReviews();
     },
@@ -1520,7 +1549,7 @@
     app.on("state", () => {
       renderAudioLoad();
       if (current === "inicio") renderHome();
-      if (current === "configuracion") renderConfig();
+      if (current === "datos") renderConfig();
     });
     app.on("block", () => {
       renderPace();

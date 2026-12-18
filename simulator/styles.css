@@ -607,3 +607,14 @@ details.card > summary { cursor: pointer; list-style: revert; }
 .listen-error p { flex: 1 1 auto; margin: 0; color: var(--danger); overflow-wrap: anywhere; }
 .rating .btn.sm { min-width: 30px; padding: 0 var(--s2); justify-content: center; }
 td .when { white-space: nowrap; }
+
+/* Administración's menu by group (#526): a group of several pages has a small heading, its links indented under it. */
+.sidebar .nav-section { display: flex; flex-direction: column; gap: 2px; }
+.sidebar .nav-section + .nav-section { margin-top: var(--s1); }
+.sidebar .nav-group { margin: var(--s2) 0 0; padding: var(--s1) var(--s3); color: var(--text-2); font-size: var(--fs-xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+
+/* "Detalles técnicos" (#526): a variable, a command or a port, collapsed next to the plain sentence. */
+details.tech { font-size: var(--fs-sm); color: var(--text-2); }
+details.tech > summary { cursor: pointer; width: fit-content; }
+details.tech > :not(summary) { margin-top: var(--s1); }
+details.tech code { font-size: inherit; }

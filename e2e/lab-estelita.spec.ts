@@ -100,9 +100,16 @@ test("C1: each life kind shows its busy label and its Actividad line within 5 s;
   await expect.poll(async () => (await sceneState(page)).density, { timeout: 5_000 }).toBe(2);
   await page.locator("#waves").fill("0.9");
   await expect(stage(page)).toHaveAttribute("data-waves", "0.9", { timeout: 5_000 });
+  // With density 2 someone may walk in right after the clear, so its line need not be the newest: it is among the
+  // lines above the newest one from before the click (the first clear's line is older, below that one).
+  const before = (await activityLines(page))[0];
   await page.locator("#clear").click();
   await expect.poll(async () => (await sceneState(page)).friend, { timeout: 5_000 }).toBeNull();
-  await expect.poll(async () => (await activityLines(page))[0], { timeout: 5_000 }).toMatch(/Se despejó la playa/);
+  await expect.poll(async () => {
+    const lines = await activityLines(page);
+    const seen = lines.indexOf(before);
+    return (seen === -1 ? lines : lines.slice(0, seen)).find((l) => /Se despejó la playa/.test(l)) ?? lines.join(" | ");
+  }, { timeout: 5_000 }).toMatch(/Se despejó la playa/);
 });
 
 // The visit buttons, in the dev center's order, and what each one's arrival says in Actividad.
