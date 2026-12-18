@@ -920,7 +920,11 @@ test("C3 (#513): Inicio says how the chat is read, by list every N s because of 
 
   const configured = await open({ state: { youtube: youtube({ transport: "list", everyMs: 5_000, reason: "configured" }) } });
   await configured.show("inicio");
-  assert.match(card(configured).textContent, /Por lista cada 5 s, como está configurado/);
+  assert.match(card(configured).textContent, /Por lista cada 5 s, como está configurado en el servidor\./);
+  // A non-technical admin reads plain words: the variable only inside the collapsed "Detalles técnicos".
+  const visible = (c) => [...c.childNodes].filter((node) => !(node.matches && node.matches("details.tech"))).map((node) => node.textContent).join(" ");
+  for (const p of [quota, failing, configured]) assert.doesNotMatch(visible(card(p)), /FM_[A-Z_]+/, visible(card(p)));
+  assert.match(card(configured).querySelector("details.tech").textContent, /FM_YOUTUBE_TRANSPORT=list/);
 
   // Before the first list call there is no interval yet; a value that is not a number is never painted.
   const first = await open({ state: { youtube: youtube({ transport: "list", everyMs: null, reason: "quota" }) } });

@@ -81,7 +81,7 @@
   }
   // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
   // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
-  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado (FM_YOUTUBE_TRANSPORT=list)" };
+  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado en el servidor" };
   function readingCard(yt) {
     const r = yt.reading;
     if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", "Por stream, casi en tiempo real.", "ok", "#/monitor");
@@ -90,7 +90,9 @@
     if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
     else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
     else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
-    return healthCard("Lectura del chat", "Por lista", detail, r.reason === "configured" ? "ok" : "warn", "#/monitor");
+    // The variable is for whoever runs the server: only inside the collapsed "Detalles técnicos".
+    const tech = r.reason === "configured" ? "FM_YOUTUBE_TRANSPORT=list" : null;
+    return healthCard("Lectura del chat", "Por lista", detail, r.reason === "configured" ? "ok" : "warn", "#/monitor", tech);
   }
   // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
   function feedCard(f) {
