@@ -308,7 +308,8 @@ table.data tbody tr.clickable:hover td, table.data tbody tr.clickable:has(.row-o
 table.data tbody tr:has(.row-open:focus-visible) { box-shadow: inset 0 0 0 2px var(--warn); }
 /* The row's "Ver detalle" button looks like the cell's text; its focus shows on the whole row. */
 .row-open { all: unset; cursor: pointer; }
-.row-open:focus-visible { box-shadow: none; }
+/* "Ver detalle" keeps its own ring (#531): the row's inset shadow no longer shows once rows stack below 1200 px. */
+.row-open:focus-visible { box-shadow: none; outline: 2px solid var(--warn); outline-offset: 2px; border-radius: 2px; }
 .empty { padding: var(--s6); text-align: center; color: var(--text-3); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; color: var(--text-3); font-size: var(--fs-sm); }
 .pager .btn { color: var(--text); }
