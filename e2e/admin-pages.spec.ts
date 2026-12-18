@@ -2,7 +2,7 @@
 // preview of what goes on air shows and hides, and Sala de escucha rates a track that played (kept after a reload,
 // audited with who did it). The radio starts over seeded records, so every table has rows. The demos are #457's.
 import { test, expect, type Page } from "./fixtures";
-import { startStack, type Stack } from "./stack";
+import { startStack, until, type Stack } from "./stack";
 import { ADMIN, audited, consoleErrors, records } from "./helpers/admin";
 
 let stack: Stack;
@@ -113,4 +113,28 @@ test("C1: Sala de escucha rates a track 1 to 5, keeps it after a reload and audi
   await expect(page.locator("#listening-table tbody tr", { hasText: "Cumbia de prueba" }).first().locator("[aria-pressed=true]")).toHaveCount(0);
   expect((await audited(stack, "track.rate"))[0].details).toMatchObject({ old: 4, rating: null });
   expect(errors).toEqual([]);
+});
+
+// How the chat is read (#513): a day's quota so low that, after the reply reserve, the stream cannot fit. The chat
+// falls back to list polling paced by the budget, and Inicio says so in words, with the interval in seconds.
+test("C3 (#513): Inicio says the chat is read by list every N s because of the quota", async ({ page }) => {
+  test.setTimeout(120_000);
+  // One reply a day reserves 20 units at most; 30 a day leave 8 after the broadcast lookups, under a stream's 10.
+  const low = await startStack("production", { rounds: { repliesPerDay: 1 } }, undefined, () => ({ YT_QUOTA_PER_DAY: "30" }));
+  try {
+    await until(async () => {
+      const yt = (await low.config()).youtube;
+      return yt?.state === "live" && yt.reading?.reason === "quota" && typeof yt.reading.everyMs === "number";
+    }, 30_000);
+    const errors = consoleErrors(page);
+    await page.goto(`${low.controlUrl}/#/inicio`);
+    const card = page.locator("#home-cards .card", { hasText: "Lectura del chat" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Por lista");
+    await expect(card).toContainText(/Por lista cada [\d.]+ s por la cuota: el stream vuelve cuando entre \(se renueva a las \d{2}:\d{2}\)\./);
+    await expect(card.locator(".badge.warn")).toBeVisible();
+    expect(errors).toEqual([]);
+  } finally {
+    await low.stop();
+  }
 });

@@ -881,6 +881,46 @@ test("C4: Inicio shows YouTube's quota, with a warning and the reset time above 
   assert.equal(card(none), undefined, "no card without the YouTube chat");
 });
 
+// How the chat is read (#513): the stream, or list polling every N s, and why, in words and counts only.
+test("C3 (#513): Inicio says how the chat is read, by list every N s because of the quota", async () => {
+  const hhmm = (ms) => new Date(ms).toLocaleTimeString("es-AR", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit", hour12: false });
+  const card = (p) => [...p.$("home-cards").children].find((c) => c.textContent.includes("Lectura del chat"));
+  const resetAt = Date.UTC(2026, 11, 19, 8, 0); // midnight in Los Angeles: 05:00 in Argentina
+  const youtube = (reading) => ({ state: "live", transport: reading.transport, reading, quota: { day: "2026-12-18", used: 3_294, perDay: 10_000, resetAt, exhaustedUntil: null }, chatWarning: null, broadcastRecovery: null });
+
+  const quota = await open({ state: { youtube: youtube({ transport: "list", everyMs: 14_400, reason: "quota" }) } });
+  await quota.show("inicio");
+  assert.ok(card(quota), "no reading card");
+  assert.ok(card(quota).textContent.includes(`Por lista cada 14 s por la cuota: el stream vuelve cuando entre (se renueva a las ${hhmm(resetAt)}).`), card(quota).textContent);
+  assert.ok(card(quota).querySelector(".badge.warn"), "list polling for the quota is a warning");
+
+  const stream = await open({ state: { youtube: youtube({ transport: "stream", everyMs: null, reason: null }) } });
+  await stream.show("inicio");
+  assert.ok(card(stream).textContent.includes("Por stream, casi en tiempo real."), card(stream).textContent);
+  assert.ok(card(stream).querySelector(".badge.ok"));
+
+  const failing = await open({ state: { youtube: youtube({ transport: "list", everyMs: 60_000, reason: "stream-failing" }) } });
+  await failing.show("inicio");
+  assert.match(card(failing).textContent, /Por lista cada 60 s: el stream de YouTube falla/);
+  assert.ok(card(failing).querySelector(".badge.warn"));
+
+  const configured = await open({ state: { youtube: youtube({ transport: "list", everyMs: 5_000, reason: "configured" }) } });
+  await configured.show("inicio");
+  assert.match(card(configured).textContent, /Por lista cada 5 s, como está configurado/);
+
+  // Before the first list call there is no interval yet; a value that is not a number is never painted.
+  const first = await open({ state: { youtube: youtube({ transport: "list", everyMs: null, reason: "quota" }) } });
+  await first.show("inicio");
+  assert.match(card(first).textContent, /Por lista por la cuota/);
+  const odd = await open({ state: { youtube: youtube({ transport: "list", everyMs: "<b>x</b>", reason: "quota" }) } });
+  await odd.show("inicio");
+  assert.doesNotMatch(card(odd).textContent, /<b>|NaN/);
+
+  const none = await open({ state: { youtube: null } });
+  await none.show("inicio");
+  assert.equal(card(none), undefined, "no card without the YouTube chat");
+});
+
 test("Monitor: chat lines append once, history replaces, reset clears, the scene frame only runs on this page", async () => {
   const p = await open({ state: { lastReport: report({ errors: ["x"] }) } });
   await p.show("monitor");

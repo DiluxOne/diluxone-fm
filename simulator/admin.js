@@ -67,6 +67,19 @@
     const over = q.used > q.perDay * 0.8;
     return healthCard("Cuota de YouTube", over ? "Casi sin cuota" : "Bien", `${used} · se renueva a las ${ui.clockTime(q.resetAt)}.`, over ? "warn" : "ok", "#/monitor");
   }
+  // How the chat is read (controller/youtube.ts status().reading, #513): the stream, near real time, or list polling
+  // every N s and why. Counts and fixed words only; a warning while list polling is not by configuration.
+  const READING_WHY = { quota: "por la cuota", "stream-failing": "el stream de YouTube falla y se vuelve a probar solo", configured: "como está configurado (FM_YOUTUBE_TRANSPORT=list)" };
+  function readingCard(yt) {
+    const r = yt.reading;
+    if (r.transport === "stream") return healthCard("Lectura del chat", "Por stream", "Por stream, casi en tiempo real.", "ok", "#/monitor");
+    const every = typeof r.everyMs === "number" && Number.isFinite(r.everyMs) && r.everyMs > 0 ? ` cada ${n(Math.round(r.everyMs / 1000))} s` : "";
+    let detail = `Por lista${every}.`;
+    if (r.reason === "quota") detail = `Por lista${every} por la cuota: el stream vuelve cuando entre (se renueva a las ${ui.clockTime(yt.quota.resetAt)}).`;
+    else if (r.reason === "stream-failing") detail = `Por lista${every}: ${READING_WHY["stream-failing"]}.`;
+    else if (r.reason === "configured") detail = `Por lista${every}, ${READING_WHY.configured}.`;
+    return healthCard("Lectura del chat", "Por lista", detail, r.reason === "configured" ? "ok" : "warn", "#/monitor");
+  }
   // The public site's feed (#331): counts only. Off without its settings; retrying while the site does not answer.
   function feedCard(f) {
     if (!f) return healthCard("Sitio público", "Apagado", "Sin FM_SITE_INGEST_URL o FM_PUBLIC_FEED_TOKEN: la radio no manda nada al sitio.", "");
@@ -107,6 +120,7 @@
     const chatSource = { youtube: "YouTube", simulated: "chat emulado", none: "sin chat" }[h.chat.source] || h.chat.source;
     cards.push(healthCard("Chat de YouTube", h.chat.connected ? "Conectado" : "Desconectado", `Fuente: ${chatSource}.`, h.chat.connected ? "ok" : "warn", "#/monitor"));
     if (s.youtube && s.youtube.quota) cards.push(quotaCard(s.youtube));
+    if (s.youtube && s.youtube.reading && s.youtube.quota) cards.push(readingCard(s.youtube));
     if (s.youtube && s.youtube.chatWarning) cards.push(silentChatCard(s.youtube.chatWarning));
     if (s.youtube && s.youtube.broadcastRecovery) cards.push(broadcastRecoveryCard(s.youtube.broadcastRecovery));
     const b = s.brain;

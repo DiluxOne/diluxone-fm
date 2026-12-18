@@ -413,3 +413,33 @@ test("C1: the broadcast recovery's calls have their costs", () => {
   assert.equal(costs.videoUpdate, 50, "videos.update");
   assert.equal(costs.transition, 50, "liveBroadcasts.transition");
 });
+
+// What Administración > Inicio reads (issue #513): how the chat is read, how often and why, counts and enums only.
+test("C3 (#513): the status says the chat is read by list every N s because of the quota, or by the stream", async (t) => {
+  const fake = await startFakeYouTube({ pollingIntervalMillis: 1000 });
+  t.after(() => fake.close());
+  // 1,085 units left 4.5 h before the reset: after the 54 replies' 1,080, too little to open the stream: list by quota.
+  const tight = restoredChat(t, fake, 8_915);
+  tight.chat.start(() => {});
+  await settle(() => tight.chat.status().state === "live" && tight.chat.status().reading.everyMs !== null);
+  const reading = tight.chat.status().reading;
+  assert.equal(reading.transport, "list");
+  assert.equal(reading.reason, "quota");
+  assert.equal(typeof reading.everyMs, "number");
+  assert.ok(reading.everyMs! >= 1000, `every ${reading.everyMs} ms`);
+  assert.deepEqual(Object.keys(reading).sort(), ["everyMs", "reason", "transport"]);
+  tight.chat.stop();
+
+  const roomy = restoredChat(t, fake, 0);
+  roomy.chat.start(() => {});
+  await settle(() => roomy.chat.status().state === "live");
+  assert.deepEqual(roomy.chat.status().reading, { transport: "stream", everyMs: null, reason: null });
+  roomy.chat.stop();
+
+  const configured = chatFor(fake, { transport: "list" });
+  t.after(() => configured.stop());
+  configured.start(() => {});
+  await settle(() => configured.status().state === "live");
+  assert.equal(configured.status().reading.reason, "configured");
+  assert.equal(configured.status().reading.transport, "list");
+});

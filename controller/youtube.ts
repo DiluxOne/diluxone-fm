@@ -18,8 +18,9 @@
 // Quota (docs/SPEC.md 4.4, issue #357), counted as Google charges it: liveBroadcasts.list 1, videos.list 1, liveChatMessages.list
 // 5, insert 20, each streamList connection 5 plus 5 for each response it pushes, a call refused with 401 charged
 // too (and its retry again), a quotaExceeded answer not charged. Out of 10,000 a day by default, reset at
-// midnight in Los Angeles. While polling, the replies of the day are reserved first and polling is paced so the
-// rest of the day's list calls fit.
+// midnight in Los Angeles. The replies still possible before the reset (one a pass, up to the day's cap, issue #513)
+// are reserved first; the stream is used while it fits after them, and polling is paced so the rest of the day's
+// list calls fit.
 //
 // The broadcast recovery (issue #412): on 2026-12-10 YouTube ended the broadcast while fm-stream kept pushing to the
 // same key, and nothing made a new one. While the client waits for a broadcast (recoverAfterMs after the wait began,
@@ -61,6 +62,7 @@ export type YouTubeState = "starting" | "waiting-broadcast" | "live" | "quota-ex
 export type YouTubeStatus = {
   state: YouTubeState;
   transport: "stream" | "list"; // how it is reading right now
+  reading: ChatReading; // how it is reading, how often and why, for Administración > Inicio (issue #513)
   liveChatId: string | null;
   // resetAt: the next midnight in Los Angeles (ms); exhaustedUntil: while YouTube refuses for quota, when to resume.
   quota: { day: string; used: number; perDay: number; resetAt: number; exhaustedUntil: number | null };
@@ -71,6 +73,11 @@ export type YouTubeStatus = {
   chatWarning: ChatWarning | null; // a long silence with viewers (issue #395); null otherwise
   broadcastRecovery: BroadcastRecovery | null; // the last broadcast recreated or refused (issue #412); null otherwise
 };
+
+// How the chat is read (issue #513), counts and enums only: on the stream (everyMs null), or by list every everyMs
+// (the last delay the budget or YouTube's interval chose; null before the first list call), and why: the stream did
+// not fit the quota, it kept failing, or FM_YOUTUBE_TRANSPORT=list.
+export type ChatReading = { transport: "stream" | "list"; everyMs: number | null; reason: "quota" | "stream-failing" | "configured" | null };
 
 // Ids only: never a stream key, a title or a description.
 export type BroadcastRecovery = { at: number; outcome: "created" | "refused" | "failed"; previousId: string; newId: string | null; restarted: boolean };
@@ -363,6 +370,8 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
   #call: any = null;
   #streamFailures = 0;
   #listUntil = 0; // while the stream is unavailable, list polling until then
+  #listReason: "quota" | "stream-failing" | null = null; // why list polling took over from the stream
+  #listEveryMs: number | null = null; // the last list delay chosen
   #status: YouTubeStatus;
   #savedAt = 0; // when the cache file was last written
   #checkTimer: unknown = null; // the chat id check, apart from the read tick
@@ -384,11 +393,17 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     super();
     this.#o = resolveYouTubeOptions(options);
     this.#quota = new QuotaBudget(this.#o.quotaPerDay, this.#o.now);
-    this.#status = { state: "stopped", transport: this.#o.transport, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
+    this.#status = { state: "stopped", transport: this.#o.transport, reading: { transport: this.#o.transport, everyMs: null, reason: null }, liveChatId: null, quota: this.#quota.snapshot(), nextPollAt: null, lastError: null, received: 0, replies: 0, chatWarning: null, broadcastRecovery: null };
   }
 
   status(): YouTubeStatus {
-    return { ...this.#status, quota: this.#quota.snapshot() };
+    return { ...this.#status, reading: this.#reading(), quota: this.#quota.snapshot() };
+  }
+
+  #reading(): ChatReading {
+    if (this.#status.transport === "stream") return { transport: "stream", everyMs: null, reason: null };
+    const reason = this.#o.transport === "list" ? "configured" : this.#listReason;
+    return { transport: "list", everyMs: this.#listEveryMs, reason };
   }
 
   start(onMessage: (message: ChatMessage) => void): void {
@@ -486,6 +501,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     const now = this.#o.now();
     const recheck = Math.min(this.#o.streamRecheckMs, msUntilPacificMidnight(now));
     this.#listUntil = now + recheck;
+    this.#listReason = "quota";
     this.#o.log(`youtube: the stream would eat the reply reserve; list polling for ${Math.round(recheck / 60_000)} min, then the stream if it fits`);
     this.#status.transport = "list";
   }
@@ -947,6 +963,7 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
     if (this.#streamFailures >= 3) {
       this.#streamFailures = 0;
       this.#listUntil = this.#o.now() + this.#o.streamRetryMs;
+      this.#listReason = "stream-failing";
       this.#o.log(`youtube: streamList keeps failing (${details}); list polling for ${Math.round(this.#o.streamRetryMs / 60_000)} min`);
       this.#status.transport = "list";
       return this.#schedule(0);
@@ -978,7 +995,10 @@ export class YouTubeChat extends EventEmitter implements ChatSource, ChatSink {
       this.#primed = true;
       this.#set("live", { lastError: null, transport: "list" });
       const pageFull = items.length >= this.#o.pageSize && this.#quota.remaining() >= COSTS.list;
-      if (!pageFull) return this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve(), this.#o.passMs());
+      if (!pageFull) {
+        this.#listEveryMs = this.#quota.pollDelay(Number(out.pollingIntervalMillis) || 0, this.#o.replyReserve(), this.#o.passMs());
+        return this.#listEveryMs;
+      }
     }
   }
 

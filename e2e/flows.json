@@ -511,7 +511,8 @@
       "YouTube quota exhausted: the control center says so and the radio keeps playing",
       "${size.name}: layout, scrolling and accessibility of every page",
       "C1: every Administración page opens with its main content and no console error",
-      "C1: Inicio's preview shows what goes on air when asked, and hides again"
+      "C1: Inicio's preview shows what goes on air when asked, and hides again",
+      "C3 (#513): Inicio says the chat is read by list every N s because of the quota"
     ],
     "route:#/laboratorio": [
       "Laboratorio embeds the scene in development mode",
