@@ -181,19 +181,22 @@
     if (c) update(c);
   }
   const unsaved = () => [...cards.values()].filter((c) => c.dirty).map((c) => c.id);
-  // Leaving after confirming: the drafts go, every card shows what is saved again.
+  // Leaving after confirming: the drafts go, every card shows what is saved now (a live change it held off included).
   function discard() {
     for (const c of cards.values()) {
       if (!c.dirty) continue;
-      fill(c, c.baseline);
-      update(c);
+      c.dirty = false;
+      if (c.saved()) refresh(c.id);
+      else {
+        fill(c, c.baseline);
+        update(c);
+      }
     }
   }
   // A number with a unit select keeps its duration when the unit changes: 5 minutes read 300 seconds. Rounded to a
   // millionth, so a float's noise never shows (301 s are 5.016667 min, and back 301 s).
   const UNIT_SECONDS = { s: 1, min: 60 };
   const convertUnit = (value, from, to) => Math.round(((Number(value) * UNIT_SECONDS[from]) / UNIT_SECONDS[to]) * 1e6) / 1e6;
-  const isDirty = (id) => Boolean(cards.get(id) && cards.get(id).dirty);
 
-  window.FMSettingsForm = { register, refresh, changed, unsaved, discard, isDirty, convertUnit };
+  window.FMSettingsForm = { register, refresh, changed, unsaved, discard, convertUnit };
 })();

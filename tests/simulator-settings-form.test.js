@@ -245,3 +245,15 @@ test("C5: 5 in Cada cuánto aparece with minutes reads 300 when the unit changes
   await settle();
   assert.equal(posts(p).at(-1).body.screenMessages.items[0].everySec, 120);
 });
+
+test("C2: leaving after confirming throws the drafts away: each card shows what is saved now", async () => {
+  const p = await open();
+  choose(p, "ret-rounds", "90", "input");
+  p.app.state.settings = { ...settings(), retention: { roundsDays: 200, securityDays: 30, auditDays: 365 } }; // a live change it held off
+  p.app.emit("settings");
+  assert.equal(p.$("ret-rounds").value, "90");
+  p.window.FMSettingsForm.discard();
+  assert.equal(p.$("ret-rounds").value, "200");
+  assert.equal(p.$("retention-save").disabled, true);
+  assert.deepEqual([...p.window.FMSettingsForm.unsaved()], []);
+});
