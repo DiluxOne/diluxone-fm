@@ -421,8 +421,9 @@ test("C3 (#513): the status says the chat is read by list every N s because of t
   // 1,085 units left 4.5 h before the reset: after the 54 replies' 1,080, too little to open the stream: list by quota.
   const tight = restoredChat(t, fake, 8_915);
   tight.chat.start(() => {});
-  await settle(() => tight.chat.status().state === "live" && tight.chat.status().reading.everyMs !== null);
+  await settle(() => tight.chat.status().state === "live" && tight.chat.status().reading?.everyMs != null);
   const reading = tight.chat.status().reading;
+  assert.ok(reading, "the status says how the chat is read");
   assert.equal(reading.transport, "list");
   assert.equal(reading.reason, "quota");
   assert.equal(typeof reading.everyMs, "number");
@@ -440,6 +441,6 @@ test("C3 (#513): the status says the chat is read by list every N s because of t
   t.after(() => configured.stop());
   configured.start(() => {});
   await settle(() => configured.status().state === "live");
-  assert.equal(configured.status().reading.reason, "configured");
-  assert.equal(configured.status().reading.transport, "list");
+  assert.equal(configured.status().reading?.reason, "configured");
+  assert.equal(configured.status().reading?.transport, "list");
 });
