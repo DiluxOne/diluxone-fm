@@ -163,3 +163,53 @@ test("C2: without a library the routes answer an empty list, and changes 404", a
   const post = await fetch(`http://127.0.0.1:${port}/api/library/approve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "cumbia-tranqui-01" }) });
   assert.equal(post.status, 404);
 });
+
+// ---- a track's own name (#501, C5) -----------------------------------------------------------------------------
+
+test("C5: an admin names a track: the listing shows it, the manifest keeps it, and library.rename is audited with who, old and new", async (t) => {
+  const p = await production(t);
+  const listed = JSON.parse((await p.request("GET", "/api/library")).body.toString());
+  assert.equal(listed.tracks.find((x: { id: string }) => x.id === "cumbia-tranqui-01").name, null);
+
+  const named = await p.post("/api/library/rename", { id: "cumbia-tranqui-01", name: "  Brisa en la rambla " });
+  assert.equal(named.status, 200);
+  assert.equal(named.body.name, "Brisa en la rambla");
+  assert.equal((p.onDisk().find((x) => x.id === "cumbia-tranqui-01") as { name?: string }).name, "Brisa en la rambla");
+  let a = p.audits("library.rename");
+  assert.equal(a.length, 1);
+  assert.equal(a[0].actor, "dilo@example.com");
+  assert.equal(a[0].target, "library cumbia-tranqui-01");
+  assert.deepEqual(a[0].details, { id: "cumbia-tranqui-01", old: null, name: "Brisa en la rambla" });
+
+  const renamed = await p.post("/api/library/rename", { id: "cumbia-tranqui-01", name: "Médanos al sol" });
+  assert.equal(renamed.status, 200);
+  a = p.audits("library.rename");
+  assert.equal(a.length, 2);
+  assert.ok(a.some((x) => JSON.stringify(x.details) === JSON.stringify({ id: "cumbia-tranqui-01", old: "Brisa en la rambla", name: "Médanos al sol" })));
+  const row = JSON.parse((await p.request("GET", "/api/library")).body.toString()).tracks.find((x: { id: string }) => x.id === "cumbia-tranqui-01");
+  assert.equal(row.name, "Médanos al sol");
+  assert.equal(row.title, "Cumbia tranqui");
+});
+
+test("C5: an invalid or duplicate name answers the reason, changes nothing and is not audited", async (t) => {
+  const p = await production(t);
+  assert.equal((await p.post("/api/library/rename", { id: "cumbia-tranqui-01", name: "Médanos al sol" })).status, 200);
+  const before = fs.readFileSync(path.join(p.dir, "library.json"), "utf8");
+  const cases: [unknown, RegExp][] = [
+    ["médanos AL SOL", /already/],
+    ["x".repeat(41), /40/],
+    ["", /empty/],
+    ["Una de Soda Stereo", /names/],
+    ["olas.com", /link/],
+    ["Persiana americana", /names|song/],
+    [null, /text/],
+  ];
+  for (const [name, reason] of cases) {
+    const r = await p.post("/api/library/rename", { id: "cumbia-tranqui-02", name });
+    assert.equal(r.status, 400, String(name));
+    assert.match(r.body.error, reason, String(name));
+  }
+  assert.equal((await p.post("/api/library/rename", { id: "nope-tranqui-01", name: "Faro" })).status, 404);
+  assert.equal(fs.readFileSync(path.join(p.dir, "library.json"), "utf8"), before);
+  assert.equal(p.audits("library.rename").length, 1);
+});

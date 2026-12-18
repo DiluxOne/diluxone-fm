@@ -13,7 +13,7 @@ import { argentinaDate } from "./usage.ts";
 export type CallRow = {
   at: number;
   day: string;
-  kind: "round" | "composer";
+  kind: "round" | "composer" | "naming"; // naming: the library's track names (#501)
   model: string;
   engine: Engine;
   billing: Billing;
@@ -109,9 +109,10 @@ function costDays(storage: Storage, settings: Settings, startMs: number, endMs: 
     if (!d) continue;
     const cost = callCost(c);
     const billable = c.billing === "api" ? cost : 0;
-    if (c.kind === "composer") {
+    // A naming call (#501) is music spend, like the composer's; it composes no track, so it is not counted as one.
+    if (c.kind === "composer" || c.kind === "naming") {
       d.claude.composer_usd = round4(d.claude.composer_usd + billable);
-      d.claude.calls.composer++;
+      if (c.kind === "composer") d.claude.calls.composer++;
     } else {
       d.claude.rounds_usd = round4(d.claude.rounds_usd + billable);
       d.claude.calls.rounds++;

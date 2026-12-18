@@ -12,12 +12,14 @@ import path from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
 import schema from "../schema/library.schema.json" with { type: "json" };
 import genres from "../scene/genres.js";
-import { artistNamedIn } from "./artists.ts";
+import { artistNamedIn, namesSong } from "./artists.ts";
+import { screenTextProblem } from "./validation.ts";
 
 export type LibraryVibe = "tranqui" | "arriba" | "de noche";
 export type LibraryStatus = "pending" | "approved" | "discarded";
 export type LibraryTrack = {
   id: string; // <genre>-<vibe>-NN, the vibe slugged ("de-noche")
+  name?: string; // the track's own title (#501), unique in the library; set once, never regenerated
   genre: string; // a catalog value: "cumbia", or "cumbia/villera" for a style
   vibe: LibraryVibe;
   file: string; // <bucket>/<id>.mp3, inside the library folder
@@ -74,6 +76,43 @@ export function libraryTitle(genre: string, vibe: LibraryVibe): string {
   const name = genres.get(g, style)?.name || g;
   const text = `${name} ${vibe}`;
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// ---- a track's own name (#501) -----------------------------------------------------------------------------
+
+export const NAME_MAX = 40;
+// A name as compared for uniqueness: no case, accents or spacing.
+export const foldTrackName = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+// Why a track's name cannot be stored, or null: empty, longer than 40, padded or holding a control character, the
+// same as one of `others` (folded), failing the screen line's checks (a link, an artist, a promotion) or a known song.
+export function trackNameProblem(name: unknown, others: Iterable<string>): string | null {
+  if (typeof name !== "string") return "the name must be text";
+  if (!name.trim()) return "the name is empty";
+  if (name.length > NAME_MAX) return `the name is longer than ${NAME_MAX} characters`;
+  if (/\p{Cc}/u.test(name)) return "the name holds a control character";
+  if (name !== name.trim()) return "the name starts or ends with spaces";
+  const folded = foldTrackName(name);
+  for (const other of others) if (foldTrackName(other) === folded) return "another track already has that name";
+  const screen = screenTextProblem(name);
+  if (screen) return `the name ${screen}`;
+  if (artistNamedIn(name)) return "the name names an artist";
+  if (namesSong(name)) return "the name is a known song's title";
+  return null;
+}
+
+// The first bad or repeated name in a manifest, or null.
+function namesProblem(manifest: LibraryManifest): string | null {
+  const seen = new Set<string>();
+  for (const t of manifest.tracks) {
+    if (t.name === undefined) continue;
+    const problem = trackNameProblem(t.name, []);
+    if (problem) return `the name of ${t.id}: ${problem}`;
+    const folded = foldTrackName(t.name);
+    if (seen.has(folded)) return `the name of ${t.id}: another track already has that name`;
+    seen.add(folded);
+  }
+  return null;
 }
 
 // What a file's name says: `<genre>-<vibe>-NN.mp3`, the genre a catalog value (a style as `<genre>-<style>`).
@@ -226,6 +265,8 @@ export class Library {
       if (ids.has(t.id)) throw new Error(`library.json: the id ${t.id} appears twice`);
       ids.add(t.id);
     }
+    const names = namesProblem(manifest);
+    if (names) throw new Error(`library.json: ${names}`);
     return manifest;
   }
 
@@ -295,6 +336,8 @@ export class Library {
         const e = checkManifest.errors?.[0];
         throw new RangeError(`library.json: ${e?.instancePath || "/"} ${e?.message || "invalid"}`);
       }
+      const names = namesProblem(manifest);
+      if (names) throw new RangeError(`library.json: ${names}`);
       const tmp = `${this.file}.${process.pid}.tmp`;
       fs.writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`);
       fs.renameSync(tmp, this.file);
@@ -364,6 +407,25 @@ export class Library {
       t.rating = rating as number | null;
     });
     return track && { track, old };
+  }
+
+  // A track's own name (#501), trimmed: it passes trackNameProblem against every other track's, or a RangeError says
+  // why and nothing changes. It can be changed, never cleared. Null for an unknown id.
+  rename(id: unknown, name: unknown): { track: LibraryTrack; old: string | null } | null {
+    if (typeof name !== "string") throw new RangeError("the name must be text");
+    const wanted = name.trim();
+    const own = trackNameProblem(wanted, []);
+    if (own) throw new RangeError(own);
+    if (typeof id !== "string" || !ID.test(id)) return null;
+    return this.update((m) => {
+      const t = m.tracks.find((x) => x.id === id);
+      if (!t) return null;
+      const problem = trackNameProblem(wanted, m.tracks.filter((x) => x.id !== id && x.name !== undefined).map((x) => x.name as string));
+      if (problem) throw new RangeError(problem);
+      const old = t.name ?? null;
+      t.name = wanted;
+      return { track: structuredClone(t), old };
+    });
   }
 
   // Per bucket, how many tracks are approved, pending and discarded.
@@ -543,6 +605,9 @@ export async function importFolder(folder: string, library: Library, options: Im
       refuse(`loudness not measured (${(err as Error).message})`);
       continue;
     }
+    // A name the track carries from elsewhere (#501) is kept when it passes the checks here; else Claude names it.
+    const carried = typeof sidecar.name === "string" ? sidecar.name.trim() : "";
+    const ownName = carried && !trackNameProblem(carried, existing.flatMap((t) => (t.name === undefined ? [] : [t.name]))) ? carried : undefined;
     const file = `${parsed.bucket}/${parsed.id}.mp3`;
     const generated = new Date(fs.statSync(source).mtimeMs).toISOString().slice(0, 10);
     const bpm = typeof sidecar.bpm === "number" && sidecar.bpm >= 20 && sidecar.bpm <= 300 ? sidecar.bpm : null;
@@ -558,6 +623,7 @@ export async function importFolder(folder: string, library: Library, options: Im
       loudnessLufs: Math.round(lufs * 10) / 10,
       gainDb: gainFor(lufs),
       sha256,
+      ...(ownName !== undefined && { name: ownName }),
       status: "pending",
       rating: null,
       importedAt: new Date(now()).toISOString(),
@@ -573,7 +639,10 @@ export async function importFolder(folder: string, library: Library, options: Im
     fs.mkdirSync(path.join(library.dir, parsed.bucket), { recursive: true });
     fs.copyFileSync(source, path.join(library.dir, file));
     library.update((m) => {
-      if (!m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) m.tracks.push(track);
+      if (m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) return;
+      // A name another writer took meanwhile is left for Claude, never a refused manifest.
+      if (track.name !== undefined && m.tracks.some((t) => t.name !== undefined && foldTrackName(t.name) === foldTrackName(track.name as string))) delete track.name;
+      m.tracks.push(track);
     });
     result.added.push(name);
   }
