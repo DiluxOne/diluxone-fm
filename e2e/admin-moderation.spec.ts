@@ -45,7 +45,7 @@ test("C4: a channel blocked from the strike list never reaches the screen, and r
   const first = await stack.round();
   expect(first.dropped.map((d: any) => d.reason)).toEqual(["harm"]);
 
-  const section = await open(page, "moderacion");
+  const section = await open(page, "chat");
   const strike = section.locator("#strikes tbody tr", { hasText: TROLL });
   await expect(strike).toBeVisible();
   await expect(strike.locator('td[data-label="Advertencias"]')).toHaveText("1");
@@ -103,14 +103,14 @@ test("C4: a channel blocked from the strike list never reaches the screen, and r
 test("C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen", async ({ page }) => {
   const errors = consoleErrors(page);
   page.on("dialog", (dialog) => dialog.accept());
-  let section = await open(page, "moderacion");
+  let section = await open(page, "chat");
   await section.locator("#blocked-authors").fill("@pesado\n@otro_pesado");
   await section.locator("#blocked-words").fill("palabrota\notra palabrota");
   await section.locator("#moderation-save").click();
   await expect(section.locator("#moderation-saved")).toContainText("Guardado");
 
   await page.reload();
-  section = page.locator('section.page[data-page="moderacion"]');
+  section = page.locator('section.page[data-page="chat"]');
   await expect(section.locator("#blocked-authors")).toHaveValue("@pesado\n@otro_pesado");
   await expect(section.locator("#blocked-words")).toHaveValue("palabrota\notra palabrota");
   const moderation = (await settings(stack)).moderation;

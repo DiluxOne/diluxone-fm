@@ -6,10 +6,20 @@
   const ui = window.FMUI;
   const api = window.FMAPI;
   const { $ } = ui;
-  const PAGES = ["inicio", "monitor", "claude", "pantalla", "mensajes", "moderacion", "pedidos", "escucha", "seguridad", "registros", "resumen", "costos", "configuracion"];
+  // Administración's pages, by what an admin tunes (#526): Al aire, Música, Chat, Claude, the reports, Datos y retención.
+  const PAGES = ["inicio", "monitor", "al-aire", "musica", "escucha", "chat", "claude", "resumen", "costos", "registros", "seguridad", "pedidos", "datos"];
   const LAB = "laboratorio";
-  const REPORTS_KEPT = 30; // the recent rounds as they happened (with what each message was read as), in memory only
-  const TITLES = { inicio: "Inicio", monitor: "Monitor", claude: "Claude", pantalla: "En pantalla", moderacion: "Moderación", pedidos: "Pedidos sin cubrir", escucha: "Sala de escucha", seguridad: "Seguridad", registros: "Registros", resumen: "Resumen", costos: "Costos", configuracion: "Configuración", laboratorio: "Laboratorio" };
+  const REPORTS_KEPT = 30; // the recent passes as they happened (with what each message was read as), in memory only
+  const TITLES = { inicio: "Inicio", monitor: "Monitor", "al-aire": "Al aire", musica: "Música", escucha: "Sala de escucha", chat: "Chat", claude: "Claude", resumen: "Resumen", costos: "Costos", registros: "Registros", seguridad: "Seguridad", pedidos: "Pedidos sin cubrir", datos: "Datos y retención", laboratorio: "Laboratorio" };
+  // The routes before the regroup, so a saved link still works: the page that now holds their controls, and the
+  // card to scroll to when the old page became part of a new one. A fixed map read by key: the hash never reaches a
+  // selector.
+  const REDIRECTS = new Map([
+    ["#/pantalla", { page: "al-aire" }],
+    ["#/mensajes", { page: "al-aire", card: "screen-messages" }],
+    ["#/moderacion", { page: "chat", card: "moderation" }],
+    ["#/configuracion", { page: "datos" }],
+  ]);
 
   const listeners = {};
   const state = { config: null, dev: false, settings: null, brain: null, sceneState: null, usage: null, visits: null, health: null, nextAt: 0, running: false, lastReport: null, brainDown: false, crowd: null, storage: null, screenMessageDefaults: null, block: null, reports: [] };
@@ -56,7 +66,7 @@
   };
 
   function applyState(s) {
-    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "youtube"]) if (s[key] !== undefined) state[key] = s[key];
+    for (const key of ["settings", "brain", "visits", "health", "crowd", "storage", "block", "screenMessageDefaults", "youtube", "localDoor"]) if (s[key] !== undefined) state[key] = s[key];
     if (s.sceneState) state.sceneState = s.sceneState;
     if (s.brainDown !== undefined) state.brainDown = s.brainDown;
     if (s.weatherOverride !== undefined) state.weather = s.weatherOverride; // the simulated weather, or null (real)
@@ -64,7 +74,8 @@
 
   // ---- routing -------------------------------------------------------------------------------------------
   function go() {
-    let page = location.hash.replace(/^#\/?/, "") || "inicio";
+    const moved = REDIRECTS.get(location.hash);
+    let page = moved ? moved.page : location.hash.replace(/^#\/?/, "") || "inicio";
     if (page === LAB && !state.dev) page = "inicio"; // production has no Laboratorio
     if (page !== LAB && !PAGES.includes(page)) page = "inicio";
     if (`#/${page}` !== location.hash) history.replaceState(null, "", `#/${page}`);
@@ -86,6 +97,7 @@
       window.scrollTo(0, 0);
       if (!lab) $("content").focus({ preventScroll: true });
     }
+    if (moved && moved.card && $(moved.card).scrollIntoView) $(moved.card).scrollIntoView({ block: "start" });
   }
 
   // ---- narrow screens: the sidebar slides in ----------------------------------------------------------------
@@ -112,11 +124,11 @@
     const tag = $("env-tag");
     if (state.dev) {
       tag.textContent = "DESARROLLO";
-      tag.title = "Este proceso corre con FM_MODE=development (npm run dev)";
+      tag.title = "Este proceso corre en desarrollo: con laboratorio y emulación";
       $("view-switch").hidden = false;
     } else {
       tag.textContent = "🔒 PRODUCCIÓN";
-      tag.title = "Este proceso corre en producción (npm run control): sin laboratorio ni emulación";
+      tag.title = "Este proceso corre en producción: sin laboratorio ni emulación";
       $("lab").remove(); // nothing of the emulation stays in a production page
     }
   }

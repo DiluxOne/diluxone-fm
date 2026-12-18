@@ -25,17 +25,17 @@ test.afterEach(async ({}, testInfo) => {
 const PAGES: { route: string; title: string; content: string }[] = [
   { route: "inicio", title: "Inicio", content: "#home-cards .card h2:text-is('Transmisión')" },
   { route: "monitor", title: "Monitor", content: "#monitor-chat" },
-  { route: "claude", title: "Claude", content: "#brain-now:has-text('Ahora:')" },
-  { route: "pantalla", title: "En pantalla", content: "[data-screen=greetings]" },
-  { route: "mensajes", title: "Mensajes en pantalla", content: "[data-msg-id=ai] [data-field=text]" },
-  { route: "moderacion", title: "Moderación", content: "#strikes table, #strikes p" },
-  { route: "pedidos", title: "Pedidos sin cubrir", content: "#pedidos-body tbody tr" },
+  { route: "al-aire", title: "Al aire", content: "[data-msg-id=ai] [data-field=text]" },
+  { route: "musica", title: "Música", content: "#block-minutes" },
   { route: "escucha", title: "Sala de escucha", content: "#listening-table tbody tr:has-text('Cumbia de prueba')" },
-  { route: "seguridad", title: "Seguridad", content: "#security-table tbody tr" },
-  { route: "registros", title: "Registros", content: "#rounds-table tbody tr" },
+  { route: "chat", title: "Chat", content: "#strikes table, #strikes p" },
+  { route: "claude", title: "Claude", content: "#brain-now:has-text('Ahora:')" },
   { route: "resumen", title: "Resumen", content: "#stats-table tbody tr" },
   { route: "costos", title: "Costos", content: "#costs-table tbody tr, #costs-table p" },
-  { route: "configuracion", title: "Configuración", content: "#config-general dt" },
+  { route: "registros", title: "Registros", content: "#rounds-table tbody tr" },
+  { route: "seguridad", title: "Seguridad", content: "#security-table tbody tr" },
+  { route: "pedidos", title: "Pedidos sin cubrir", content: "#pedidos-body tbody tr" },
+  { route: "datos", title: "Datos y retención", content: "#config-general dt" },
 ];
 
 async function open(page: Page, route: string) {

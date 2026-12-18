@@ -51,7 +51,7 @@ async function expectAudited(page: Page, section: string) {
 
 test("C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them", async ({ page }) => {
   const errors = consoleErrors(page);
-  let section = await open(page, "configuracion");
+  let section = await open(page, "datos");
   await section.locator("#ret-rounds").fill("120");
   await section.locator("#ret-security").fill("20");
   await section.locator("#ret-audit").fill("200");
@@ -62,7 +62,7 @@ test("C2: Configuración saves the retention and the review cases, keeps them af
   await section.locator("#review-save").click();
   await expect(toast(page)).toContainText("Los casos que marques se guardan");
 
-  section = await reload(page, "configuracion");
+  section = await reload(page, "datos");
   await expect(section.locator("#ret-rounds")).toHaveValue("120");
   await expect(section.locator("#ret-security")).toHaveValue("20");
   await expect(section.locator("#ret-audit")).toHaveValue("200");
@@ -80,7 +80,7 @@ test("C2: Configuración saves the retention and the review cases, keeps them af
   await section.locator("#review-enabled").uncheck();
   await section.locator("#review-save").click();
   await expect(toast(page)).toContainText("No se guardan casos");
-  section = await reload(page, "configuracion");
+  section = await reload(page, "datos");
   await expect(section.locator("#review-enabled")).not.toBeChecked();
   expect((await settings(stack)).review.enabled).toBe(false);
   await expectAudited(page, "retention");
@@ -90,7 +90,7 @@ test("C2: Configuración saves the retention and the review cases, keeps them af
 
 test("C2: En pantalla's three categories save at once, keep after a reload and are audited", async ({ page }) => {
   const errors = consoleErrors(page);
-  let section = await open(page, "pantalla");
+  let section = await open(page, "al-aire");
   const box = (name: string) => section.locator(`[data-screen="${name}"]`);
   // The stack starts with greetings and kind messages on, dedications off: each one flips.
   await expect(box("greetings")).toBeChecked();
@@ -101,7 +101,7 @@ test("C2: En pantalla's three categories save at once, keep after a reload and a
     await expect(section.locator("#screen-saved")).toContainText("Guardado");
     await expect.poll(async () => (await settings(stack)).onScreen[name]).toBe(name === "dedications");
   }
-  section = await reload(page, "pantalla");
+  section = await reload(page, "al-aire");
   await expect(box("greetings")).not.toBeChecked();
   await expect(box("kind")).not.toBeChecked();
   await expect(box("dedications")).toBeChecked();
@@ -114,7 +114,7 @@ test("C2: En pantalla's three categories save at once, keep after a reload and a
 
 test("C2: Mensajes en pantalla switches a message off and edits a text, kept after a reload and audited", async ({ page }) => {
   const errors = consoleErrors(page);
-  let section = await open(page, "mensajes");
+  let section = await open(page, "al-aire");
   const card = (id: string) => section.locator(`[data-msg-id="${id}"]`);
   await expect(card("nap").locator('[data-field="enabled"]')).toBeChecked();
   await card("nap").locator('[data-field="enabled"]').uncheck();
@@ -123,7 +123,7 @@ test("C2: Mensajes en pantalla switches a message off and edits a text, kept aft
   await section.locator("#sm-save").click();
   await expect(section.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
 
-  section = await reload(page, "mensajes");
+  section = await reload(page, "al-aire");
   await expect(card("nap").locator('[data-field="enabled"]')).not.toBeChecked();
   await expect(card("ai").locator('[data-field="text"]')).toHaveValue("Esta música la hace una IA en vivo");
   const items = (await settings(stack)).screenMessages.items;
@@ -134,7 +134,7 @@ test("C2: Mensajes en pantalla switches a message off and edits a text, kept aft
   await card("nap").locator('[data-field="enabled"]').check();
   await section.locator("#sm-save").click();
   await expect(section.locator("#sm-saved")).toContainText("Guardado", { timeout: 15_000 });
-  section = await reload(page, "mensajes");
+  section = await reload(page, "al-aire");
   await expect(card("nap").locator('[data-field="enabled"]')).toBeChecked();
   await expectAudited(page, "screenMessages");
   expect(errors).toEqual([]);
@@ -208,21 +208,25 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   await expect(section.locator("#schedule-enabled")).not.toBeChecked();
   expect((await settings(stack)).brain.schedule).toEqual({ enabled: false, windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: "18:00", to: "24:00" }] });
 
-  // Bloques y pasadas, and the bot's replies a day: each saves on change.
+  // Bloques y pasadas (Música), and the bot's replies a day (Chat): each saves on change.
+  section = await open(page, "musica");
   await section.locator("#block-minutes").selectOption("60");
   await expect.poll(async () => (await settings(stack)).blocks.blockMinutes).toBe(60);
   await section.locator("#pass-minutes").selectOption("10");
   await expect.poll(async () => (await settings(stack)).blocks.passMinutes).toBe(10);
   await section.locator("#close-minutes").selectOption("3");
   await expect.poll(async () => (await settings(stack)).blocks.closeMinutes).toBe(3);
-  await section.locator("#replies-per-day").fill("250");
-  await section.locator("#replies-per-day").press("Tab");
-  await expect.poll(async () => (await settings(stack)).rounds.repliesPerDay).toBe(250);
-  section = await reload(page, "claude");
+  section = await reload(page, "musica");
   await expect(section.locator("#block-minutes")).toHaveValue("60");
   await expect(section.locator("#pass-minutes")).toHaveValue("10");
   await expect(section.locator("#close-minutes")).toHaveValue("3");
+  section = await open(page, "chat");
+  await section.locator("#replies-per-day").fill("250");
+  await section.locator("#replies-per-day").press("Tab");
+  await expect.poll(async () => (await settings(stack)).rounds.repliesPerDay).toBe(250);
+  section = await reload(page, "chat");
   await expect(section.locator("#replies-per-day")).toHaveValue("250");
+  section = await open(page, "musica");
 
   // Música: the sliders, the model and the repertoire.
   await section.locator("#admin-music-creativity").fill("0.8");
@@ -237,7 +241,7 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   await section.locator("#admin-music-repertoire-window").fill("12");
   await section.locator("#admin-music-save").click();
   await expect(toast(page)).toContainText("Música guardada");
-  section = await reload(page, "claude");
+  section = await reload(page, "musica");
   await expect(section.locator("#admin-music-creativity")).toHaveValue("0.8");
   await expect(section.locator("#admin-music-repetition")).toHaveValue("0.25");
   await expect(section.locator("#admin-music-complexity")).toHaveValue("0.6");
@@ -257,16 +261,17 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   await section.locator("#admin-audio-maxPolyphony").fill("10");
   await section.locator("#admin-audio-save").click();
   await expect(toast(page)).toContainText("Calidad de audio guardada");
-  section = await reload(page, "claude");
+  section = await reload(page, "musica");
   const audio = { sampleRate: 32000, reverb: "short", oversample: "2x", shaperPoints: 1024, plucked: "synth", maxPolyphony: 10 };
   for (const [key, value] of Object.entries(audio)) await expect(section.locator(`#admin-audio-${key}`)).toHaveValue(String(value));
   expect((await settings(stack)).audio).toEqual(audio);
   await section.locator("#admin-audio-defaults").click();
   await expect(toast(page)).toContainText("Calidad de audio de fábrica");
-  section = await reload(page, "claude");
+  section = await reload(page, "musica");
   const factory = { sampleRate: 44100, reverb: "room", oversample: "4x", shaperPoints: 2048, plucked: "comb", maxPolyphony: 16 };
   for (const [key, value] of Object.entries(factory)) await expect(section.locator(`#admin-audio-${key}`)).toHaveValue(String(value));
   expect((await settings(stack)).audio).toEqual(factory);
+  section = await open(page, "claude");
 
   // Cuenta: production pays by API only; the subscription is not offered and choosing API again changes nothing.
   await expect(section.locator('[data-billing="api"]')).toHaveAttribute("aria-checked", "true");
@@ -280,9 +285,9 @@ test("C2: Claude's switch, schedule, exceptions, blocks, replies, music and audi
   expect(errors).toEqual([]);
 });
 
-test("C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited", async ({ page }) => {
+test("C2: Claude's budget saves the daily and monthly budget and the stop switch, kept after a reload and audited", async ({ page }) => {
   const errors = consoleErrors(page);
-  let section = await open(page, "costos");
+  let section = await open(page, "claude");
   await expect(section.locator("#budget-daily")).toHaveValue("2");
   await expect(section.locator("#budget-monthly")).toHaveValue("30");
   await expect(section.locator("#budget-stop")).toBeChecked();
@@ -292,7 +297,7 @@ test("C2: Costos saves the daily and monthly budget and the stop switch, kept af
   await section.locator("#budget-save").click();
   await expect(toast(page)).toContainText("Presupuesto guardado");
 
-  section = await reload(page, "costos");
+  section = await reload(page, "claude");
   await expect(section.locator("#budget-daily")).toHaveValue("3.5");
   await expect(section.locator("#budget-monthly")).toHaveValue("45");
   await expect(section.locator("#budget-stop")).not.toBeChecked();
@@ -305,7 +310,7 @@ test("C2: Costos saves the daily and monthly budget and the stop switch, kept af
   await section.locator("#budget-stop").check();
   await section.locator("#budget-save").click();
   await expect(toast(page)).toContainText("Presupuesto guardado");
-  section = await reload(page, "costos");
+  section = await reload(page, "claude");
   await expect(section.locator("#budget-stop")).toBeChecked();
   expect((await settings(stack)).budget.stopAtMonthly).toBe(true);
   expect(errors).toEqual([]);
@@ -329,48 +334,49 @@ async function refused(page: Page, act: () => Promise<void>, what: RegExp) {
 }
 
 test("C3: Configuración refuses out-of-range retention and review days with a visible message and keeps the stored values", async ({ page }) => {
-  let section = await open(page, "configuracion");
+  let section = await open(page, "datos");
   const stored = await settings(stack);
   for (const [id, bad, key] of [["ret-rounds", "3", "roundsDays"], ["ret-security", "31", "securityDays"], ["ret-audit", "5", "auditDays"]] as const) {
     await section.locator(`#${id}`).fill(bad);
     await refused(page, () => section.locator("#retention-save").click(), new RegExp(`retention\\.${key}`));
-    section = await reload(page, "configuracion");
+    section = await reload(page, "datos");
     await expect(section.locator(`#${id}`)).toHaveValue(String(stored.retention[key]));
   }
   for (const bad of ["0", "31"]) {
     await section.locator("#review-days").fill(bad);
     await refused(page, () => section.locator("#review-save").click(), /review\.days/);
-    section = await reload(page, "configuracion");
+    section = await reload(page, "datos");
     await expect(section.locator("#review-days")).toHaveValue(String(stored.review.days));
   }
 });
 
 test("C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages", async ({ page }) => {
-  let section = await open(page, "mensajes");
+  let section = await open(page, "al-aire");
   const ai = () => section.locator('[data-msg-id="ai"]');
   const stored = (await settings(stack)).screenMessages.items.find((m: any) => m.id === "ai");
   await ai().locator('[data-field="text"]').fill("Escuchala en www.ejemplo.com");
   await refused(page, () => section.locator("#sm-save").click(), /screenMessages/);
   await expect(section.locator("#sm-saved")).toHaveText("Hay cambios sin guardar.");
-  section = await reload(page, "mensajes");
+  section = await reload(page, "al-aire");
   await expect(ai().locator('[data-field="text"]')).toHaveValue(stored.texts[0]);
 
   await ai().locator('[data-field="everySec-unit"]').selectOption("s");
   await ai().locator('[data-field="everySec"]').fill("5");
   await refused(page, () => section.locator("#sm-save").click(), /everySec/);
-  section = await reload(page, "mensajes");
+  section = await reload(page, "al-aire");
   await expect(ai().locator('[data-field="everySec"]')).toHaveValue(String(stored.everySec % 60 === 0 ? stored.everySec / 60 : stored.everySec));
 });
 
 test("C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values", async ({ page }) => {
-  let section = await open(page, "claude");
+  let section = await open(page, "chat");
   const stored = await settings(stack);
 
-  // Respuestas del bot por día saves on change.
+  // Respuestas del bot por día (Chat) saves on change.
   await section.locator("#replies-per-day").fill("2001");
   await refused(page, () => section.locator("#replies-per-day").press("Tab"), /rounds\.repliesPerDay/);
-  section = await reload(page, "claude");
+  section = await reload(page, "chat");
   await expect(section.locator("#replies-per-day")).toHaveValue(String(stored.rounds.repliesPerDay));
+  section = await open(page, "claude");
 
   // Horario: a window with no start, and one that ends at 25:00.
   const row = section.locator("#windows > li").first();
@@ -385,11 +391,12 @@ test("C3: Claude refuses out-of-range replies, schedule times, repertoire and po
   await expect(row.getByLabel("Hasta (HH:MM o 24:00)")).toHaveValue(stored.brain.schedule.windows[0].to);
 
   // Música's repertoire: the share, the rating and the window, each out of its range.
+  section = await open(page, "musica");
   await section.locator("#admin-music-repertoire-mode").selectOption("share");
   for (const [id, bad, key] of [["share", "101", "share"], ["min-rating", "6", "minRating"], ["window", "0", "windowHours"]] as const) {
     await section.locator(`#admin-music-repertoire-${id}`).fill(bad);
     await refused(page, () => section.locator("#admin-music-save").click(), new RegExp(`repertoire\\.${key}`));
-    section = await reload(page, "claude");
+    section = await reload(page, "musica");
     await expect(section.locator(`#admin-music-repertoire-${id}`)).toHaveValue(String(stored.music.repertoire[key]));
     await section.locator("#admin-music-repertoire-mode").selectOption("share");
   }
@@ -397,17 +404,17 @@ test("C3: Claude refuses out-of-range replies, schedule times, repertoire and po
   // Calidad de audio: more voices than 16.
   await section.locator("#admin-audio-maxPolyphony").fill("20");
   await refused(page, () => section.locator("#admin-audio-save").click(), /maxPolyphony/);
-  section = await reload(page, "claude");
+  section = await reload(page, "musica");
   await expect(section.locator("#admin-audio-maxPolyphony")).toHaveValue(String(stored.audio.maxPolyphony));
 });
 
-test("C3: Costos refuses a negative or too-large budget with a visible message and keeps the stored budget", async ({ page }) => {
-  let section = await open(page, "costos");
+test("C3: Claude's budget refuses a negative or too-large budget with a visible message and keeps the stored budget", async ({ page }) => {
+  let section = await open(page, "claude");
   const stored = (await settings(stack)).budget;
   for (const [id, bad, key] of [["budget-daily", "-1", "dailyUsd"], ["budget-monthly", "200000", "monthlyUsd"]] as const) {
     await section.locator(`#${id}`).fill(bad);
     await refused(page, () => section.locator("#budget-save").click(), new RegExp(`budget\\.${key}`));
-    section = await reload(page, "costos");
+    section = await reload(page, "claude");
     await expect(section.locator(`#${id}`)).toHaveValue(String(stored[key]));
   }
   // A refused budget is not audited as a change.
