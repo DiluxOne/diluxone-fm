@@ -18,7 +18,7 @@ const FLOORS: Record<string, number> = {
   ".vote-head": 20,
   ".vote-label": 24,
   ".vote-count": 24,
-  "#strip-text": 24,
+  "#strip-text": 18,
   ".weather-line": 18,
 };
 
@@ -167,10 +167,10 @@ test("a visitor's name tag is painted at 18 px inside the frame (C2)", async () 
   expect(tag.y, "the tag inside the frame").toBeLessThan(tag.height);
 });
 
-// The longest a strip message gets: two lines at 24px (scene/strip-messages.js's textMax).
+// The longest a band message gets: one line at 18px (scene/strip-messages.js's textMax, #515).
 const LONG_STRIP = "Gracias por acompañarnos desde Mar de Ajó: mandá tus saludos y contanos qué música querés";
 
-test("with the bigger text, the vote and a two-line strip showing, no overlay elements overlap or cross the middle (C2)", async () => {
+test("with the bigger text, the vote and the band over it showing, no overlay elements overlap or cross the middle (C2)", async () => {
   // Given the bigger text.
   await expectFloors();
   const boxes = await scene.evaluate((longStrip) => {
@@ -188,7 +188,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
     const stripText = document.getElementById("strip-text")!;
     const before = { className: strip.className, text: stripText.textContent, transition: strip.style.transition };
     strip.style.transition = "none";
-    strip.className = "strip on tip";
+    strip.className = "strip on tip lifted"; // the band right above the panel while it is up (#515)
     stripText.textContent = longStrip;
     const stripLines = Math.round(stripText.getBoundingClientRect().height / parseFloat(getComputedStyle(strip).lineHeight));
     const stage = document.getElementById("stage")!.getBoundingClientRect();
@@ -217,7 +217,7 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
     strip.style.transition = before.transition;
     return { out, stripLines };
   }, LONG_STRIP);
-  expect(boxes.stripLines, "the strip shows its longest text in two lines").toBe(2);
+  expect(boxes.stripLines, "the band shows its longest text in one line").toBe(1);
   const names = boxes.out.map((b) => b.name);
   for (const required of ["logo", "ai-note", "live", "weather-line", "vote", "mute", "strip"]) expect(names).toContain(required);
 
@@ -234,6 +234,51 @@ test("with the bigger text, the vote and a two-line strip showing, no overlay el
       const overlap = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
       expect(overlap, `${a.name} and ${b.name} overlap`).toBe(false);
     }
+  }
+});
+
+// #515 C5: the band is one line at 18 px or more, at most half the old strip's 50 px; the vote panel takes the bottom
+// slot, its top never above the old two-line strip's (y 599), and the band lifts right above it while it is up.
+// Nothing of either is in rows 240 to 480.
+test("the band is one thin line, the panel sits under it, and neither is in rows 240 to 480 (#515 C5)", async () => {
+  const at = await scene.evaluate((longStrip) => {
+    const strip = document.getElementById("strip")!;
+    const stripText = document.getElementById("strip-text")!;
+    const vote = document.getElementById("vote")!;
+    const before = { strip: strip.className, text: stripText.textContent, vote: vote.className };
+    strip.style.transition = vote.style.transition = "none";
+    stripText.textContent = longStrip;
+    const stage = document.getElementById("stage")!.getBoundingClientRect();
+    const scale = stage.width / 1280;
+    const r = (node: Element) => {
+      const b = node.getBoundingClientRect();
+      return { top: (b.top - stage.top) / scale, bottom: (b.bottom - stage.top) / scale, right: (b.right - stage.left) / scale, h: b.height / scale };
+    };
+    strip.className = "strip on tip";
+    vote.className = "vote";
+    const low = r(strip);
+    strip.className = "strip on tip lifted";
+    vote.className = "vote on";
+    const lifted = r(strip);
+    const panel = r(vote);
+    const size = parseFloat(getComputedStyle(stripText).fontSize);
+    const lines = Math.round(stripText.getBoundingClientRect().height / parseFloat(getComputedStyle(strip).lineHeight));
+    strip.className = before.strip;
+    vote.className = before.vote;
+    stripText.textContent = before.text;
+    strip.style.transition = vote.style.transition = "";
+    return { low, lifted, panel, size, lines };
+  }, LONG_STRIP);
+  expect(at.size, "the band's text").toBeGreaterThanOrEqual(18);
+  expect(at.lines, "the band's longest text in one line").toBe(1);
+  expect(at.low.h, "the band's height, at most half the old strip's 50 px").toBeLessThanOrEqual(25);
+  expect(at.panel.top, "the panel never higher than the old strip's top").toBeGreaterThanOrEqual(599);
+  expect(at.panel.bottom, "the panel on screen").toBeLessThanOrEqual(720);
+  expect(Math.abs(at.low.bottom - at.panel.bottom), "the band at the very bottom while the panel is hidden").toBeLessThanOrEqual(1);
+  expect(at.lifted.bottom, "the lifted band clears the panel").toBeLessThanOrEqual(at.panel.top);
+  for (const [name, box] of Object.entries({ band: at.low, "lifted band": at.lifted, panel: at.panel })) {
+    expect(box.top, `${name} below row 480`).toBeGreaterThanOrEqual(480);
+    expect(box.right, `${name} within the left two thirds`).toBeLessThanOrEqual(853);
   }
 });
 

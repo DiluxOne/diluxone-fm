@@ -114,42 +114,42 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .live .soft { opacity: 0.8; font-weight: 500; }
 @keyframes pulse { 50% { opacity: 0.45; } }
 
-/* A slim strip at the bottom left that carries the radio's activity (#443): what plays, the vote, how to take part,
-   the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. It shows
-   every message whole (#318): never an ellipsis; within the left two thirds of the frame (its right edge at most
-   853px). At 24px (#373) the tips sit on one line, and the AI disclosure and a long custom message wrap to a second;
-   the countdown stays smaller so 90 characters fit in two lines. */
+/* A thin band at the bottom left that carries the radio's activity (#443, #515): what plays, the vote, how to take
+   part, the rotating messages and the moments (scene/ticker.js); it rests only when every activity kind is off. One
+   line at the type scale's smallest on-air size, at most half the old two-line strip's 50px; it shows every message
+   whole (#318): never an ellipsis, and a rare text longer than a line wraps rather than being cut. Within the left two
+   thirds of the frame (its right edge at most 853px). At the very bottom while the vote panel is hidden; while the
+   panel is up (`.lifted`, scene/overlay.js) it moves right above it. */
 .strip {
   position: absolute;
   left: var(--safe);
-  bottom: 40px;
+  bottom: 24px;
   box-sizing: border-box;
   max-width: calc(853px - var(--safe));
   display: flex;
   align-items: baseline;
-  gap: 10px;
-  padding: 9px 16px 10px 14px;
-  border-radius: 10px;
+  padding: 1px 12px 1px 10px;
+  border-radius: 8px;
   border-left: 4px solid var(--sea);
   background: rgba(10, 20, 24, 0.55);
-  font-size: var(--type-body);
+  font-size: var(--type-small);
   font-weight: 600;
-  line-height: 31px;
+  line-height: 22px;
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity 0.6s ease, transform 0.6s ease;
+  transform: translateY(10px);
+  transition: opacity 0.6s ease, transform 0.6s ease, bottom 0.6s ease;
 }
+.strip.lifted { bottom: 127px; /* right above the vote panel's tallest (24px + 97px), 6px apart */ }
 .strip.on { opacity: 1; transform: none; }
 .strip.round { border-left-color: var(--sun); }
 .strip.tip { font-weight: 500; }
 .strip.nap { border-left-color: #9ecbff; }
-/* #443's activity lines: the current sizes (strip 24px), only the accent changes. */
+/* #443's activity lines: only the accent changes. */
 .strip.playing { border-left-color: var(--sea); }
 .strip.vote-line { border-left-color: var(--sun); }
 .strip.howto { font-weight: 500; }
 .strip.visit, .strip.reply { border-left-color: #ffd28a; }
 .strip #strip-text { flex: 1 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-.strip .extra { flex: none; white-space: nowrap; font-size: var(--type-small); font-weight: 500; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
 /* Greetings: small bubbles at the bottom right, like a stream chat, two at most, with a summary for a crowd (#443).
    Never in the frame's middle third (#443 C6): the box starts right of x 853 and its height is capped so its top stays
@@ -157,7 +157,7 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 .greetings {
   position: absolute;
   right: var(--safe);
-  bottom: 40px;
+  bottom: 24px;
   width: 340px;
   max-height: 200px;
   overflow: hidden;
@@ -189,16 +189,20 @@ body { font-family: "Figtree", system-ui, sans-serif; color: var(--ink); }
 /* "12 personas saludaron a Estelita" (#443): the same size as a greeting, a count and no name. */
 .bubble.summary { font-weight: 700; }
 
-/* The chat's live vote (scene/vote.js): small bars at the bottom left, above the strip, only while there are votes. */
+/* The chat's live vote (scene/vote.js), only at its moments (#515, scene/vote-panel.js): the bottom slot at the bottom
+   left, under the band, its top never higher than the old two-line strip's (y 599 at 720), so its height is capped. */
 .vote {
   position: absolute;
   left: var(--safe);
-  bottom: 128px; /* above a two-line strip (#373) */
+  bottom: 24px;
+  box-sizing: border-box;
+  max-height: 97px;
+  overflow: hidden;
   width: 440px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 13px 18px 15px;
+  gap: 4px;
+  padding: 4px 14px;
   border-radius: 12px;
   background: rgba(10, 20, 24, 0.5);
   font-size: var(--type-body);

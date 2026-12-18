@@ -196,6 +196,8 @@
         const onDisc = (el.live && covers(el.live, sky)) || (!el.weatherLine.hidden && covers(el.weatherLine, sky));
         if (el.live) el.live.classList.toggle("dodge", onDisc);
         el.weatherLine.classList.toggle("dodge", onDisc);
+        // The panel takes the bottom slot while it is up, and the band moves right above it (#515, option A).
+        el.strip.classList.toggle("lifted", up);
         el.strip.classList.toggle("dodge", el.strip.classList.contains("on") && covers(el.strip));
         el.greetings.classList.toggle("dodge", bubbles.size > 0 && covers(el.greetings));
         if (vote) {

@@ -41,9 +41,8 @@ test("C1: the overlay's font sizes meet the phone floors", () => {
     [".vote-head", 20],
     [".vote-label", 24, ".vote"],
     [".vote-count", 24, ".vote"],
-    [".strip", 24],
+    [".strip", 18],
     [".weather-line", 18],
-    [".strip .extra", 18],
     [".bubble", 22],
   ];
   for (const [selector, floor, inherited] of floors) {
@@ -69,12 +68,12 @@ test("C2: \"Radio con IA\" sits under the bigger logo and the mute button under 
   assert.ok(px(".mute", "top") >= aiNoteBottom, ".mute overlaps \"Radio con IA\"");
 });
 
-// #373: at 24px the strip may take two lines (the AI disclosure does); the vote box sits above it, left of the middle.
-test("C2: the vote clears a two-line strip and stays left of the screen's middle", () => {
+// #515: the vote panel takes the bottom slot and the band lifts over it while it is up (tests/strip-layout.test.js
+// measures both); the panel stays left of the middle.
+test("C2: the lifted band clears the vote panel at its tallest, and the panel stays left of the screen's middle", () => {
   const safe = px(":root", "--safe");
-  const [padTop, , padBottom] = declarations(".strip").padding.split(/\s+/).map((v) => Number(v.replace("px", "")));
-  const stripTop = px(".strip", "bottom") + padTop + 2 * px(".strip", "line-height") + padBottom;
-  assert.ok(px(".vote", "bottom") >= stripTop, `.vote bottom ${px(".vote", "bottom")} is under a two-line strip's top ${stripTop}`);
+  const voteTop = px(".vote", "bottom") + px(".vote", "max-height");
+  assert.ok(px(".strip.lifted", "bottom") >= voteTop, `the lifted band's bottom ${px(".strip.lifted", "bottom")} is under the panel's top ${voteTop}`);
   assert.equal(declarations(".vote").left, "var(--safe)");
   assert.ok(safe + px(".vote", "width") <= 640, ".vote crosses the middle");
 });
