@@ -38,13 +38,17 @@ export class SceneTracker {
   #reset: Mark | null = null; // the last dev reset the scene received
   #waiters = new Set<() => void>();
 
+  #isScene: (frame: any) => boolean;
+
   // isScene: whether a navigated frame is the scene's (the #lab-scene iframe, or a scene page's main frame).
-  constructor(private isScene: (frame: any) => boolean) {}
+  constructor(isScene: (frame: any) => boolean) {
+    this.#isScene = isScene;
+  }
 
   // Wires a page's events: navigations of the scene's frame, and the WebSockets it opens.
   watch(page: PageLike): this {
     page.on("framenavigated", (frame) => {
-      if (this.isScene(frame)) this.navigated(frame);
+      if (this.#isScene(frame)) this.navigated(frame);
     });
     page.on("websocket", (ws) => this.socket(ws));
     return this;
