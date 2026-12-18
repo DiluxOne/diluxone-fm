@@ -624,3 +624,6 @@ details.tech code { font-size: inherit; }
 #admin-tuning > summary { cursor: pointer; list-style-position: inside; }
 #admin-tuning > summary h2 { display: inline; }
 #admin-tuning > :not(summary) { margin-top: var(--s3); }
+/* Short options (#529): a select never spills past its card on a phone; its detail is the note under it. */
+#admin-audio-card .select, #vote-mode { max-width: 100%; }
+.field > .note { margin: var(--s1) 0 0; font-size: var(--fs-sm); }

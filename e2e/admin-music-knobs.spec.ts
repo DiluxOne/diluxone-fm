@@ -169,3 +169,31 @@ test("C4: the volumes and Claude's Ajustes finos save, keep after a reload, refu
   const entries = await audited(stack, "settings.update");
   for (const sectionName of ["mix", "tuning"]) expect(entries.find((e) => (e.target || "").split(",").includes(sectionName))).toMatchObject({ actor: ADMIN });
 });
+
+test("C5: at 390 px, every option of Votación de la música and Calidad de audio fits its select", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const section = await open(page, "musica");
+  const ids = ["vote-mode", "admin-audio-sampleRate", "admin-audio-reverb", "admin-audio-oversample", "admin-audio-shaperPoints", "admin-audio-plucked"];
+  for (const id of ids) {
+    const select = section.locator(`#${id}`);
+    await select.scrollIntoViewIfNeeded();
+    await expect(select).toBeVisible();
+    // Each option's text, in the select's own font, against the room inside it (its padding and the arrow left out).
+    const cut = await select.evaluate((el: HTMLSelectElement) => {
+      const style = getComputedStyle(el);
+      const context = document.createElement("canvas").getContext("2d")!;
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 16;
+      const box = el.getBoundingClientRect();
+      const outside = box.right > document.documentElement.clientWidth + 0.5;
+      return [...el.options].filter((o) => outside || context.measureText(o.text).width > room).map((o) => `${o.text} (${Math.round(context.measureText(o.text).width)} px in ${Math.round(room)} px)`);
+    });
+    expect(cut, `#${id}: options cut at 390 px`).toEqual([]);
+    for (const value of await select.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))) {
+      await select.selectOption(value);
+      expect(await select.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), `#${id} = ${value}`).toBe(true);
+    }
+  }
+  // Nothing on the page scrolls sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+});

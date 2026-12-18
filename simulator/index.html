@@ -139,9 +139,10 @@
                 <!-- The closed vote (#486): settings.json vote.mode, from the next vote that opens -->
                 <label for="vote-mode">Votación de la música</label>
                 <select id="vote-mode" class="select">
-                  <option value="closed">Cerrada: 3 opciones numeradas (al aire)</option>
-                  <option value="open">Abierta: cualquier género</option>
+                  <option value="closed">Cerrada (al aire)</option>
+                  <option value="open">Abierta</option>
                 </select>
+                <p class="muted note">Cerrada: 3 opciones numeradas. Abierta: cualquier género.</p>
               </div>
             </div>
             <p id="blocks-apply" class="apply-at" data-apply-at></p>
@@ -275,15 +276,17 @@
                 <option value="48000">48 kHz</option>
                 <option value="44100">44,1 kHz (de fábrica)</option>
                 <option value="32000">32 kHz</option>
-                <option value="24000">24 kHz (la más liviana; el filtro de 10 kHz sigue entrando)</option>
+                <option value="24000">24 kHz (la más liviana)</option>
               </select>
+              <p class="muted note">A 24 kHz el filtro de 10 kHz sigue entrando.</p>
             </div>
             <div class="field">
               <label for="admin-audio-reverb">Reverberación</label>
               <select id="admin-audio-reverb" class="select" data-audio="reverb">
-                <option value="room">Sala completa, 2,4 s (de fábrica)</option>
-                <option value="short">Sala corta, 1,2 s (cuesta la mitad)</option>
+                <option value="room">Completa (de fábrica)</option>
+                <option value="short">Corta</option>
               </select>
+              <p class="muted note">La sala completa dura 2,4 s; la corta, 1,2 s y cuesta la mitad.</p>
             </div>
             <div class="field">
               <label for="admin-audio-oversample">Sobremuestreo de la distorsión (guitarras)</label>
@@ -296,16 +299,18 @@
             <div class="field">
               <label for="admin-audio-shaperPoints">Saturación del máster</label>
               <select id="admin-audio-shaperPoints" class="select" data-audio="shaperPoints" data-number>
-                <option value="2048">Tabla de 2048 puntos (de fábrica)</option>
-                <option value="1024">Tabla de 1024 puntos</option>
+                <option value="2048">2048 puntos (de fábrica)</option>
+                <option value="1024">1024 puntos</option>
               </select>
+              <p class="muted note">Los puntos de la tabla que satura el máster.</p>
             </div>
             <div class="field">
               <label for="admin-audio-plucked">Cuerdas pulsadas hasta que cargan sus muestras</label>
               <select id="admin-audio-plucked" class="select" data-audio="plucked">
-                <option value="comb">Filtro de peine (de fábrica, el más caro)</option>
+                <option value="comb">Peine (de fábrica)</option>
                 <option value="synth">Sintetizador simple</option>
               </select>
+              <p class="muted note">El filtro de peine suena mejor y es el más caro.</p>
             </div>
             <div class="field">
               <label for="admin-audio-maxPolyphony">Voces a la vez por instrumento (6 a 16)</label>
