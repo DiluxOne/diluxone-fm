@@ -46,14 +46,17 @@
   let app = null;
   let draft = [];
   let dirty = false;
+  let rendered = null; // the saved list the cards were last built from
   let savedAt = null; // when the last save answered; its confirmation stays until the next edit (#410)
   const units = new Map(); // `${id}:${field}` → "s" | "min"
   const previews = new Map(); // id → the card's preview block (simulator/strip-preview.js, #530)
 
-  // The card's preview follows the draft, before saving and in this page only.
+  // The card's preview follows the draft, before saving and in this page only; only while Al aire shows, so the
+  // scene modules it draws with load when an admin opens it, never with the other pages.
   function preview(item) {
     const block = previews.get(item.id);
-    if (block && window.FMStripPreview) window.FMStripPreview.update(block, item);
+    const page = block && block.closest("section.page");
+    if (block && window.FMStripPreview && !(page && page.hidden)) window.FMStripPreview.update(block, item);
   }
 
   const unitOf = (id, field, sec) => units.get(`${id}:${field}`) || (sec % 60 === 0 ? "min" : "s");
@@ -186,8 +189,15 @@
   function load() {
     const sentence = $("tips-sentence");
     if (sentence && app.state.settings.screenMessages) sentence.textContent = tipsSentence(app.state.settings.screenMessages.items);
-    if (dirty) return;
-    draft = JSON.parse(JSON.stringify(app.state.settings.screenMessages.items));
+    // Unchanged on the server, or being edited: the cards stay as they are (their previews draw now if the page just
+    // opened), so no preview frame is rebuilt while it loads.
+    const saved = JSON.stringify(app.state.settings.screenMessages.items);
+    if (dirty || (saved === rendered && $("sm-list").children.length)) {
+      for (const item of draft) preview(item);
+      return;
+    }
+    rendered = saved;
+    draft = JSON.parse(saved);
     render();
   }
 
@@ -196,7 +206,8 @@
     if (res && res.settings) {
       dirty = false;
       savedAt = Date.now();
-      draft = JSON.parse(JSON.stringify(res.settings.screenMessages.items));
+      rendered = JSON.stringify(res.settings.screenMessages.items);
+      draft = JSON.parse(rendered);
       render();
       ui.toast("Mensajes en pantalla guardados");
     }

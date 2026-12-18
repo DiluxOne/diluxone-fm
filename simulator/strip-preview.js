@@ -22,32 +22,27 @@
 
   let loading = null;
 
+  // A frame's document: a srcdoc page, so it loads like any page (no inline script or style: the control center's CSP).
+  const page = (head) => `<!doctype html><html lang="es"><head><meta charset="utf-8">${head}</head><body></body></html>`;
+  const loaded = (frame) => new Promise((resolve) => frame.addEventListener("load", () => resolve(frame), { once: true }));
+
   // The scene modules, run once in a hidden frame of their own so nothing of them reaches this page's globals.
   function modules() {
     if (loading) return loading;
-    loading = new Promise((resolve, reject) => {
-      const frame = document.createElement("iframe");
-      frame.hidden = true;
-      frame.title = "Módulos de la escena para la vista previa";
-      frame.setAttribute("aria-hidden", "true");
-      frame.tabIndex = -1;
-      document.body.append(frame);
-      const doc = frame.contentDocument;
-      let i = 0;
-      const next = () => {
-        if (i >= FILES.length) return resolve(frame.contentWindow.FM);
-        const node = doc.createElement("script");
-        node.src = `/scene/${FILES[i++]}`;
-        node.onload = next;
-        node.onerror = () => {
-          loading = null;
-          frame.remove();
-          reject(new Error(`no se pudo cargar ${node.src}`));
-        };
-        doc.head.append(node);
-      };
-      next();
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    frame.title = "Módulos de la escena para la vista previa";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
+    frame.srcdoc = page(FILES.map((f) => `<script src="/scene/${f}"></script>`).join(""));
+    loading = loaded(frame).then(() => {
+      const FM = frame.contentWindow && frame.contentWindow.FM;
+      if (FM && FM.stripMessages && FM.ticker) return FM;
+      loading = null;
+      frame.remove();
+      throw new Error("no se pudieron cargar los módulos de la escena");
     });
+    document.body.append(frame);
     return loading;
   }
 
@@ -83,10 +78,6 @@
     if (!doc) return null;
     let band = doc.getElementById("band");
     if (band) return band;
-    const link = doc.createElement("link");
-    link.rel = "stylesheet";
-    link.href = "/scene/styles.css";
-    doc.head.append(link);
     band = doc.createElement("div");
     band.id = "band";
     Object.assign(band.style, { position: "relative", width: `${WIDTH}px`, height: `${HEIGHT}px`, transformOrigin: "0 0", background: "linear-gradient(#2f6f86, #d9c49a)" });
@@ -131,28 +122,38 @@
     }
   }
 
-  // The preview block of a card: the frame and a note under it.
+  // The preview block of a card: a note, and the frame once the block is first drawn (so a page that is not shown
+  // loads nothing).
   function create() {
     const wrap = document.createElement("div");
     wrap.className = "sm-preview-wrap";
-    const frame = document.createElement("iframe");
+    const note = document.createElement("p");
+    note.className = "muted sm-preview-note";
+    wrap.append(note);
+    return wrap;
+  }
+
+  function frameOf(wrap) {
+    let frame = wrap.querySelector("iframe.sm-preview");
+    if (frame) return frame;
+    frame = document.createElement("iframe");
     frame.className = "sm-preview";
     frame.title = "Vista previa en pantalla";
     frame.tabIndex = -1;
-    const note = document.createElement("p");
-    note.className = "muted sm-preview-note";
-    wrap.append(frame, note);
-    return wrap;
+    frame.srcdoc = page('<link rel="stylesheet" href="/scene/styles.css">');
+    wrap.ready = loaded(frame);
+    wrap.prepend(frame);
+    return frame;
   }
 
   // Draws `item` into the card's preview block (once it is in the page); the scene modules load on the first one.
   function update(wrap, item) {
     if (!wrap || !wrap.isConnected) return Promise.resolve();
-    const frame = wrap.querySelector("iframe.sm-preview");
+    const frame = frameOf(wrap);
     const note = wrap.querySelector(".sm-preview-note");
     const snapshot = JSON.parse(JSON.stringify(item));
-    return modules().then(
-      (FM) => {
+    return Promise.all([modules(), wrap.ready]).then(
+      ([FM]) => {
         const shown = previewOf(FM, snapshot, Date.now());
         paint(frame, shown);
         frame.classList.toggle("off", !snapshot.enabled);
