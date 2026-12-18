@@ -605,6 +605,9 @@ export async function importFolder(folder: string, library: Library, options: Im
       refuse(`loudness not measured (${(err as Error).message})`);
       continue;
     }
+    // A name the track carries from elsewhere (#501) is kept when it passes the checks here; else Claude names it.
+    const carried = typeof sidecar.name === "string" ? sidecar.name.trim() : "";
+    const ownName = carried && !trackNameProblem(carried, existing.flatMap((t) => (t.name === undefined ? [] : [t.name]))) ? carried : undefined;
     const file = `${parsed.bucket}/${parsed.id}.mp3`;
     const generated = new Date(fs.statSync(source).mtimeMs).toISOString().slice(0, 10);
     const bpm = typeof sidecar.bpm === "number" && sidecar.bpm >= 20 && sidecar.bpm <= 300 ? sidecar.bpm : null;
@@ -620,6 +623,7 @@ export async function importFolder(folder: string, library: Library, options: Im
       loudnessLufs: Math.round(lufs * 10) / 10,
       gainDb: gainFor(lufs),
       sha256,
+      ...(ownName !== undefined && { name: ownName }),
       status: "pending",
       rating: null,
       importedAt: new Date(now()).toISOString(),
@@ -635,7 +639,10 @@ export async function importFolder(folder: string, library: Library, options: Im
     fs.mkdirSync(path.join(library.dir, parsed.bucket), { recursive: true });
     fs.copyFileSync(source, path.join(library.dir, file));
     library.update((m) => {
-      if (!m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) m.tracks.push(track);
+      if (m.tracks.some((t) => t.sha256 === sha256 || t.id === track.id)) return;
+      // A name another writer took meanwhile is left for Claude, never a refused manifest.
+      if (track.name !== undefined && m.tracks.some((t) => t.name !== undefined && foldTrackName(t.name) === foldTrackName(track.name as string))) delete track.name;
+      m.tracks.push(track);
     });
     result.added.push(name);
   }
