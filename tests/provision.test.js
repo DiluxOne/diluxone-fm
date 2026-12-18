@@ -17,9 +17,10 @@ async function sandbox(t) {
   const run = () => {
     const r = box.run("provision.sh");
     assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
   };
   const journald = () => box.calls().filter((c) => c.endsWith("systemd-journald"));
-  return { root: box.root, run, journald };
+  return { root: box.root, run, journald, state: box.state };
 }
 
 test("provision.sh writes the journald drop-in: 30 days of retention and 1G at most (C1)", async (t) => {
@@ -44,6 +45,37 @@ test("provision.sh run twice does not restart journald the second time (C2)", as
   box.run();
   assert.deepEqual(box.journald(), ["systemctl restart systemd-journald", "systemctl restart systemd-journald"]);
   assert.match(fs.readFileSync(path.join(box.root, DROP_IN), "utf8"), /^MaxRetentionSec=30day$/m);
+});
+
+test("#504: provision.sh installs the tmpfiles entry, creates the run folder and removes the old triggers from the data volume, once", async (t) => {
+  const box = await sandbox(t);
+  const data = path.join(box.root, "var/lib/diluxone");
+  const steps = ["browser", "audio", "stack"];
+  fs.mkdirSync(data, { recursive: true });
+  for (const step of steps) fs.writeFileSync(path.join(data, `${step}-restart`), "1\n");
+  // Something else on the volume stays.
+  fs.writeFileSync(path.join(data, "settings.json"), "{}\n");
+  const first = box.run();
+  const tmpfiles = path.join(box.root, "etc/tmpfiles.d/diluxone.conf");
+  assert.equal(fs.readFileSync(tmpfiles, "utf8"), fs.readFileSync(path.join(__dirname, "..", "infra", "tmpfiles", "diluxone.conf"), "utf8"));
+  assert.equal(fs.statSync(tmpfiles).mode & 0o777, 0o644);
+  assert.equal(box.state().owners[tmpfiles], "root:root");
+  const run = path.join(box.root, "run/diluxone");
+  assert.ok(fs.statSync(run).isDirectory());
+  assert.equal(fs.statSync(run).mode & 0o777, 0o750);
+  assert.equal(box.state().owners[run], "diluxone:diluxone");
+  for (const step of steps) {
+    assert.ok(!fs.existsSync(path.join(data, `${step}-restart`)), `${step}-restart is gone from the data volume`);
+    assert.match(first, new RegExp(`^/var/lib/diluxone/${step}-restart: removed, the trigger is in /run/diluxone now$`, "m"));
+  }
+  assert.equal(fs.readFileSync(path.join(data, "settings.json"), "utf8"), "{}\n");
+  // A second run changes nothing and removes nothing more.
+  const before = fs.readdirSync(data).sort();
+  const second = box.run();
+  assert.match(second, /\nchanged: 0\n$/);
+  assert.doesNotMatch(second, /removed/);
+  assert.deepEqual(fs.readdirSync(data).sort(), before);
+  assert.ok(fs.statSync(run).isDirectory());
 });
 
 // A unit's key=value lines from infra/systemd/; a key that repeats keeps every value.
