@@ -3,7 +3,7 @@
 // Chromium, follows it over /live without a reload: the vote of a pass, the block that changes, an attack blocked
 // and the beach log, each in its tab. The chat's text and authors never reach the page or /api/state.
 import { test, expect, type Page } from "./fixtures";
-import { REAL_BRAIN, startStack, type Stack } from "./stack";
+import { startStack, type Stack } from "./stack";
 import { startPublicSite, type PublicSite } from "./public-site";
 
 let stack: Stack;
@@ -62,4 +62,15 @@ test("C1: a pass with votes shows its new counts in the site's Votación tab wit
   // The pass itself, in La IA.
   await tab("La IA").click();
   await expect(page.locator("#passes-body li.pass").first()).toContainText("4 mensajes", { timeout: 5_000 });
+});
+
+test("C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload", async () => {
+  await tab("Música").click();
+  const block = page.locator("#block-body .block-line");
+  const before = (await block.count()) ? await block.textContent() : "";
+  expect(before, "reggae is not on air yet").not.toContain("reggae");
+  await stack.endBlock();
+  // The vote of C1 chose reggae: the block that starts plays it.
+  await expect(block).toContainText(/^Bloque \d+: reggae · /, { timeout: 5_000 });
+  await expect(page.locator("#stat-now .stat-value")).toHaveText(/^reggae · /, { timeout: 5_000 });
 });

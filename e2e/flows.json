@@ -250,7 +250,8 @@
     ],
     "site:#music": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
-      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload"
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#stat-blocked": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
@@ -258,7 +259,8 @@
     ],
     "site:#stat-now": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
-      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness"
+      "C4: the dev site's feed changes the 4 live numbers without a reload, each with its freshness",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#stat-spend": [
       "C1: at 1366×768 in light mode the sentence, the video, the live state and the 4 live numbers are inside the first viewport",
@@ -286,7 +288,8 @@
     "site:#tab-music": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
       "C3: at 360 px the tab row wraps to a second line instead of scrolling sideways",
-      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload"
+      "C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload",
+      "C2: a block change shows the new genre in the site's Bloque y tema within 5 s, without a reload"
     ],
     "site:#tab-today": [
       "C3: at ${width} px the five text tabs wrap inside the page, and each opens its panel with no sideways scroll",
