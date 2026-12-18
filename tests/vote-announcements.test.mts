@@ -208,3 +208,68 @@ test("C3: the result turned off is not posted, and counted as skipped", () => {
   assert.deepEqual(a.sent, []);
   assert.deepEqual(a.skipped, [{ kind: "result", reason: "off" }]);
 });
+
+// ---- the reply cap: the result first (C4) ----------------------------------------------------------------------
+
+test("C4: with the day's room short the result goes before the opening and the reminders; what does not fit is skipped and counted", () => {
+  // One message left at the close: the result takes it, the next vote's opening is skipped.
+  const a = announcerWith({ everyMinutes: 10, remaining: 1 });
+  a.announcer.closed({ label: "Pop", votes: 3, tie: false, startsAt: 0 });
+  a.announcer.opened(30 * MIN, true);
+  assert.deepEqual(a.sent.map((s) => s.kind), ["result"]);
+  assert.deepEqual(a.skipped, [{ kind: "opening", reason: "quota" }]);
+  // Two left: the opening goes, the reminders never (each needs room for the opening and the result after it).
+  const b = announcerWith({ everyMinutes: 10, remaining: 3 });
+  b.announcer.opened(25 * MIN);
+  b.timers.run(25 * MIN);
+  assert.deepEqual(b.sent.map((s) => s.kind), ["opening"]);
+  assert.deepEqual(b.skipped, [{ kind: "reminder", reason: "quota" }, { kind: "reminder", reason: "quota" }]);
+  b.announcer.closed({ label: "Pop", votes: 3, tie: false, startsAt: 0 });
+  assert.deepEqual(b.sent.map((s) => s.kind), ["opening", "result"], "the result keeps its room");
+});
+
+test("C4: in the radio, a nearly used reply cap posts the opening and then the result, and the pass log counts what was skipped", async (t) => {
+  const { lines, chat, clock, controller } = await radio(t, { rounds: { repliesPerDay: 2 } });
+  const reports: any[] = [];
+  controller.on("report", (r: any) => reports.push(r));
+  await clock.advance(21 * MIN);
+  chat.post("@ana", "3");
+  chat.post("@beto", "3");
+  await clock.advance(9 * MIN + 1_000); // the vote closes at 25 min and the pass at 30 reports
+  assert.deepEqual(lines.map((l) => l.slice(BOT_PREFIX.length).split(":")[0]), ["Arrancó la votación", "Ganó Pop con 2 votos"]);
+  const total = { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, spacing: 0, text: 0, off: 0 } };
+  for (const r of reports) {
+    if (!r.announcements) continue;
+    for (const part of ["sent", "skipped", "reasons"] as const) for (const [k, n] of Object.entries(r.announcements[part])) (total[part] as any)[k] += n;
+  }
+  assert.deepEqual(total.sent, { opening: 1, reminder: 0, result: 1 });
+  assert.deepEqual(total.skipped, { opening: 1, reminder: 2, result: 0 });
+  assert.equal(total.reasons.quota, 3);
+  // The daily summary adds them up by kind; the pass log has no text of them.
+  for (const r of reports) assert.ok(!JSON.stringify(r.announcements ?? {}).includes("Pop"));
+});
+
+test("C4: the daily summary and the stored pass keep the announcements' counts by kind, never their text", async () => {
+  const { UsageLog } = await import("../controller/usage.ts");
+  const { Storage } = await import("../controller/storage.ts");
+  const usage = new UsageLog({ now: () => START });
+  const counts = { sent: { opening: 1, reminder: 2, result: 1 }, skipped: { opening: 1, reminder: 1, result: 0 }, reasons: { quota: 1, spacing: 1, text: 0, off: 0 }, text: "Ganó Pop" };
+  const report = { at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", skipped: "no-requests", announcements: counts } as any;
+  const day = usage.record(report);
+  assert.deepEqual(day.announcementsSent, { opening: 1, reminder: 2, result: 1 });
+  assert.deepEqual(day.announcementsSkipped, { opening: 1, reminder: 1, result: 0 });
+  const storage = Storage.open(":memory:");
+  storage.recordRound(report);
+  const [row] = storage.rounds({}, START + 1000).items;
+  assert.deepEqual(row.announcements, { sent: counts.sent, skipped: counts.skipped, reasons: counts.reasons });
+  assert.ok(!JSON.stringify(row).includes("Ganó"));
+  storage.close();
+});
+
+test("C4: the pass's log line carries the announcements' counts, no text", async () => {
+  const { logLine } = await import("../controller/controller.ts");
+  const announcements = { sent: { opening: 0, reminder: 1, result: 0 }, skipped: { opening: 0, reminder: 1, result: 0 }, reasons: { quota: 0, spacing: 1, text: 0, off: 0 } };
+  const line = JSON.parse(logLine({ at: START, kind: "pass", accepted: [], dropped: [], greetings: [], mode: "normal", announcements } as any));
+  assert.deepEqual(line.announcements, announcements);
+  assert.equal(JSON.parse(logLine({ at: START, accepted: [], dropped: [], greetings: [], mode: "normal" } as any)).announcements, undefined);
+});

@@ -33,7 +33,7 @@ import { createDevOverrides } from "./dev-overrides.ts";
 import { bucketForMusic, eligibleGenres, libraryBucket, libraryTitle, pickLibraryTrack, type Library, type LibraryPlay } from "./library.ts";
 import { genreValue } from "./decide.ts";
 import { chooseOptions, optionLabel } from "./vote-options.ts";
-import { Announcer, voteResult, type VoteNow } from "./announcements.ts";
+import { Announcer, announcementCounts, voteResult, type VoteNow } from "./announcements.ts";
 import type { ReplyLimiter } from "./reply.ts";
 
 export type ControllerOptions = {
@@ -153,6 +153,8 @@ export function logLine(report: RoundReport): string {
     normalized: report.normalized ?? null,
     withheld: report.withheld ?? null,
     errors: report.errors ?? [],
+    // The vote announcements since the previous pass (#518): counts by kind and reason, never their text.
+    ...(report.announcements && { announcements: announcementCounts(report.announcements) }),
     mode: report.mode,
   });
 }

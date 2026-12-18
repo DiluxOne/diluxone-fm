@@ -9,6 +9,7 @@ export type RoundInsert = {
   messages: number; valid: number; greetings: number; filtered: number;
   filteredBy: string; groups: string; decision: string | null; errors: string; brainMs: number | null;
   inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number;
+  announcements: string | null;
 };
 
 export type RoundFilter = Window & { outcome?: "ok" | "skipped" | "error" | null; text?: string | null };
@@ -22,9 +23,9 @@ export class RoundsRepo {
     const result = this.#db
       .prepare(
         `INSERT INTO rounds (at, day, round, skipped, mode, messages, valid, greetings, filtered, filtered_by, groups, decision, errors,
-           brain_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd)
+           brain_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, announcements)
          VALUES (@at, @day, @round, @skipped, @mode, @messages, @valid, @greetings, @filtered, @filteredBy, @groups, @decision, @errors,
-           @brainMs, @inputTokens, @outputTokens, @cacheReadTokens, @cacheCreationTokens, @costUsd)`,
+           @brainMs, @inputTokens, @outputTokens, @cacheReadTokens, @cacheCreationTokens, @costUsd, @announcements)`,
       )
       .run(r);
     return Number(result.lastInsertRowid);

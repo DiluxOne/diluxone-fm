@@ -198,6 +198,8 @@ export const MIGRATIONS: string[] = [
    CREATE INDEX tracks_played_at ON tracks (played_at);
    CREATE INDEX tracks_rated ON tracks (genre, vibe, rating);
    CREATE INDEX tracks_library ON tracks (library_id, played_at);`,
+  // 10: the vote announcements a pass reports (#518): counts sent and skipped by kind and reason, as JSON; never text.
+  `ALTER TABLE rounds ADD COLUMN announcements TEXT;`,
 ];
 // The migrations (by index) that rebuild a table others reference: run with the foreign keys off, then checked.
 const FOREIGN_KEYS_OFF = new Set([8]);

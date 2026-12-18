@@ -157,6 +157,18 @@ export type AnnouncementCounts = { sent: Record<AnnouncementKind, number>; skipp
 export function emptyCounts(): AnnouncementCounts {
   return { sent: { opening: 0, reminder: 0, result: 0 }, skipped: { opening: 0, reminder: 0, result: 0 }, reasons: { quota: 0, spacing: 0, text: 0, off: 0 } };
 }
+// Only the known kinds and reasons, as whole counts: what the records keep of a report's announcements.
+export function announcementCounts(c: unknown): AnnouncementCounts {
+  const out = emptyCounts();
+  const src = (c && typeof c === "object" ? c : {}) as Record<string, Record<string, unknown> | undefined>;
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0);
+  for (const kind of ANNOUNCEMENT_KINDS) {
+    out.sent[kind] = n(src.sent?.[kind]);
+    out.skipped[kind] = n(src.skipped?.[kind]);
+  }
+  for (const reason of SKIP_REASONS) out.reasons[reason] = n(src.reasons?.[reason]);
+  return out;
+}
 export const anyCounted = (c: AnnouncementCounts) => [...Object.values(c.sent), ...Object.values(c.skipped)].some((n) => n > 0);
 
 // ---- the announcer: when each one goes ----------------------------------------------------------------------
