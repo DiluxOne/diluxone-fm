@@ -3,7 +3,7 @@
 // reading it received, #stage and its music_state reports), never pixels.
 import { test, expect, type Page } from "./fixtures";
 import { startStack, type Stack } from "./stack";
-import { expectActivity, musicStates, openLab, openTool, reloadScene, sceneEval, sceneReading, sceneState, stage } from "./helpers/lab";
+import { expectActivity, musicStates, openLab, openTool, reloadScene, sceneEval, sceneReading, sceneState, sceneStep, stage } from "./helpers/lab";
 
 let stack: Stack;
 let page: Page;
@@ -84,27 +84,33 @@ test("C3: the music's A mano, genre, style, vibe and bpm reach the scene's engin
   await expect(who.locator('[data-mode="manual"]')).toHaveAttribute("aria-checked", "true");
   await expect.poll(async () => (await held())?.manual, { timeout: 5_000 }).toBe(true);
   // A genre with styles shows its style chips, the first one named as the genre alone.
-  await page.locator('#genres button[data-value="cumbia"]').click();
-  await expect(stage(page)).toHaveAttribute("data-genre", "cumbia", { timeout: 5_000 });
-  const styles = page.locator("#styles button:not([hidden])");
-  await expect(page.locator("#styles")).toBeVisible();
-  await expect(styles.first()).toHaveText("cumbia");
-  await expect(styles).toHaveCount((await stack.config()).catalog.styles.cumbia.length);
-  await page.locator('#styles button[data-style="cumbia/villera"]').click();
-  await expect.poll(async () => (await held())?.style, { timeout: 5_000 }).toBe("villera");
-  await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveClass(/held/);
-  await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveAttribute("aria-pressed", "true");
-  await page.locator('#vibes button[data-value="night"]').click();
-  await expect(stage(page)).toHaveAttribute("data-vibe", "night", { timeout: 5_000 });
-  await expect(page.locator('#vibes button[data-value="night"]')).toHaveClass(/held/);
-  // The bpm moves, inside the range of cumbia villera de noche; the engine takes what it lands on.
-  const before = (await held()).bpm;
-  await page.locator("#bpm").fill(String(before - 3));
-  await expect.poll(async () => (await held()).bpm, { timeout: 5_000 }).not.toBe(before);
-  const bpm = (await held()).bpm;
-  await expect(stage(page)).toHaveAttribute("data-bpm", String(bpm), { timeout: 5_000 });
-  await expectActivity(page, new RegExp(`Música: a mano · cumbia de noche · ${bpm} BPM`));
-  await expect(page.locator("#lab-badges")).toContainText("Música: a mano · cumbia villera de noche");
+  // A reload of the scene (its watchdog's, under load) in the middle of these steps runs them again on the new document.
+  let attempt = 0;
+  const bpm = await sceneStep(page, async () => {
+    await page.locator('#genres button[data-value="cumbia"]').click();
+    await expect(stage(page)).toHaveAttribute("data-genre", "cumbia", { timeout: 5_000 });
+    const styles = page.locator("#styles button:not([hidden])");
+    await expect(page.locator("#styles")).toBeVisible();
+    await expect(styles.first()).toHaveText("cumbia");
+    await expect(styles).toHaveCount((await stack.config()).catalog.styles.cumbia.length);
+    await page.locator('#styles button[data-style="cumbia/villera"]').click();
+    await expect.poll(async () => (await held())?.style, { timeout: 5_000 }).toBe("villera");
+    await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveClass(/held/);
+    await expect(page.locator('#styles button[data-style="cumbia/villera"]')).toHaveAttribute("aria-pressed", "true");
+    await page.locator('#vibes button[data-value="night"]').click();
+    await expect(stage(page)).toHaveAttribute("data-vibe", "night", { timeout: 5_000 });
+    await expect(page.locator('#vibes button[data-value="night"]')).toHaveClass(/held/);
+    // The bpm moves, inside the range of cumbia villera de noche; the engine takes what it lands on. A second try
+    // (after a reload) starts where the first landed, maybe at the range's floor: it moves back up.
+    const before = (await held()).bpm;
+    await page.locator("#bpm").fill(String(attempt++ === 0 ? before - 3 : before + 3));
+    await expect.poll(async () => (await held()).bpm, { timeout: 5_000 }).not.toBe(before);
+    const landed = (await held()).bpm;
+    await expect(stage(page)).toHaveAttribute("data-bpm", String(landed), { timeout: 5_000 });
+    await expectActivity(page, new RegExp(`Música: a mano · cumbia de noche · ${landed} BPM`));
+    await expect(page.locator("#lab-badges")).toContainText("Música: a mano · cumbia villera de noche");
+    return landed;
+  });
   expect(await held()).toEqual({ manual: true, genre: "cumbia", style: "villera", vibe: "night", bpm });
   // The scene reloads: it gets the music a mano back (style included), and its music_state names it. reloadScene
   // returns once the new document said hello.

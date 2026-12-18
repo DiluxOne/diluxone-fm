@@ -47,20 +47,25 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+// The genre the vote of C1 chooses and C2's block plays: never the one the autopilot already plays at this hour, so
+// the block's change shows whatever the hour.
+let wanted = "reggae";
 
 test("C1: a pass with votes shows its new counts in the site's Votación tab within 5 s, without a reload", async () => {
   await tab("Música").click();
+  const onAir = await scene.locator("#stage").getAttribute("data-genre");
+  wanted = onAir === "reggae" ? "cumbia" : "reggae";
   await stack.chat([
-    { author: "@ola-uno", text: "pongan reggae" },
-    { author: "@ola-dos", text: "pongan reggae por favor" },
-    { author: "@ola-tres", text: "reggae!" },
+    { author: "@ola-uno", text: `pongan ${wanted}` },
+    { author: "@ola-dos", text: `pongan ${wanted} por favor` },
+    { author: "@ola-tres", text: `${wanted}!` },
     { author: "@ola-cuatro", text: "pongan jazz" },
   ]);
   await stack.round();
   const genre = page.locator("#vote-body .field").filter({ has: page.locator("h3", { hasText: "Género" }) });
-  await expect(genre.locator("li").filter({ hasText: "reggae" })).toContainText("3 votos", { timeout: 5_000 });
+  await expect(genre.locator("li").filter({ hasText: wanted })).toContainText("3 votos", { timeout: 5_000 });
   await expect(genre.locator("li").filter({ hasText: "jazz" })).toContainText("1 voto", { timeout: 5_000 });
-  await expect(page.locator("#stat-vote .stat-value")).toHaveText("reggae · 3 votos", { timeout: 5_000 });
+  await expect(page.locator("#stat-vote .stat-value")).toHaveText(`${wanted} · 3 votos`, { timeout: 5_000 });
   // The pass itself, in La IA.
   await tab("La IA").click();
   await expect(page.locator("#passes-body li.pass").first()).toContainText("4 mensajes", { timeout: 5_000 });
@@ -70,11 +75,11 @@ test("C2: a block change shows the new genre in the site's Bloque y tema within 
   await tab("Música").click();
   const block = page.locator("#block-body .block-line");
   const before = (await block.count()) ? await block.textContent() : "";
-  expect(before, "reggae is not on air yet").not.toContain("reggae");
+  expect(before, `${wanted} is not on air yet`).not.toContain(wanted);
   await stack.endBlock();
-  // The vote of C1 chose reggae: the block that starts plays it.
-  await expect(block).toContainText(/^Bloque \d+: reggae · /, { timeout: 5_000 });
-  await expect(page.locator("#stat-now .stat-value")).toHaveText(/^reggae · /, { timeout: 5_000 });
+  // The vote of C1 chose it: the block that starts plays it.
+  await expect(block).toContainText(new RegExp(`^Bloque \\d+: ${wanted} · `), { timeout: 5_000 });
+  await expect(page.locator("#stat-now .stat-value")).toHaveText(new RegExp(`^${wanted} · `), { timeout: 5_000 });
 });
 
 test("C3: a link from the fake chat, blocked, is counted in the site's Ataques bloqueados", async () => {
