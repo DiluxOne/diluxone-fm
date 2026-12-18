@@ -268,7 +268,7 @@
       b.setAttribute("aria-pressed", String(on));
     }
     const demo = typeof playing === "string" && DEMOS.find((d) => `demo:${demoKey(d)}` === playing);
-    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : libTrack ? `Sonando: tema nuevo ${libTrack.title} (${libTrack.id})` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
+    $("listening-now").textContent = demo ? `Sonando: demo de ${demo[2]}` : libTrack ? `Sonando: tema nuevo ${libTrack.name ? `${libTrack.title} · ${libTrack.name}` : libTrack.title} (${libTrack.id})` : playing ? `Sonando: ${(rows.find((r) => r.id === playing) || {}).title || ""}` : "";
   }
 
   // Each demo with its player and its 1 to 5 (its own, never the composer's: a demo is not a track that played).
