@@ -154,3 +154,65 @@ test("C1: opening each page shows it and marks its link, and the controls of its
   }
   p.close();
 });
+
+// Every route before the regroup: the page it opens now, a control of it, and the card it scrolls to when the old
+// page became part of a new one.
+const OLD_ROUTES = [
+  ["inicio", "inicio", "#home-cards"],
+  ["monitor", "monitor", "#monitor-chat-speak"],
+  ["claude", "claude", "#brain-enabled"],
+  ["pantalla", "al-aire", "[data-screen=greetings]"],
+  ["mensajes", "al-aire", "#sm-add", "screen-messages"],
+  ["moderacion", "chat", "#blocked-words", "moderation"],
+  ["pedidos", "pedidos", "#ped-from"],
+  ["escucha", "escucha", "#listening-stop"],
+  ["seguridad", "seguridad", "#sec-from"],
+  ["registros", "registros", "#rnd-from"],
+  ["resumen", "resumen", "#stats-from"],
+  ["costos", "costos", "#costs-from"],
+  ["configuracion", "datos", "#retention-save"],
+];
+
+test("C2: each old route rewrites to the page that now holds its control, and scrolls to its card when it was a page of its own", async () => {
+  for (const [from, to, control, card] of OLD_ROUTES) {
+    const p = await open(`#/${from}`);
+    assert.equal(p.window.location.hash, `#/${to}`, `#/${from}`);
+    const shown = [...p.document.querySelectorAll("#content > section.page")].filter((s) => !s.hidden);
+    assert.deepEqual(shown.map((s) => s.dataset.page), [to], `#/${from}`);
+    assert.ok(shown[0].querySelector(control), `#/${from}: ${control} is on the page it opens`);
+    assert.equal(p.document.querySelector(`#sidebar a[data-page="${to}"]`).getAttribute("aria-current"), "page");
+    assert.deepEqual(p.scrolled, card ? [card] : [], `#/${from} scrolls to ${card || "nothing"}`);
+    if (card) assert.ok(shown[0].querySelector(`#${card}`), `${card} is on ${to}`);
+    p.close();
+  }
+});
+
+test("C2: an old route followed from inside the page scrolls to its card; an unknown route still goes to Inicio", async () => {
+  const p = await open("#/al-aire");
+  assert.deepEqual(p.scrolled, []);
+  const tips = p.document.querySelector('section.page[data-page="al-aire"] a[href="#/mensajes"]');
+  assert.ok(tips, "Consejos links to the strip's messages");
+  p.window.location.hash = tips.getAttribute("href");
+  p.window.dispatchEvent(new p.window.Event("hashchange"));
+  assert.equal(p.window.location.hash, "#/al-aire");
+  assert.deepEqual(p.scrolled, ["screen-messages"]);
+  for (const hash of ["#/nada", "#/screen-messages", "#/mensajes/../claude"]) {
+    p.window.location.hash = hash;
+    p.window.dispatchEvent(new p.window.Event("hashchange"));
+    assert.equal(p.window.location.hash, "#/inicio", hash);
+  }
+  assert.deepEqual(p.scrolled, ["screen-messages"], "nothing else scrolls");
+  p.close();
+});
+
+test("C2: the links to moved controls lead to their new page: Inicio's music and database cards, and Costos' budget", async () => {
+  const p = await open("#/inicio");
+  await settle();
+  const card = (title) => [...p.$("home-cards").querySelectorAll("a.card-link")].find((a) => a.querySelector("h2").textContent === title);
+  assert.equal(card("Música hoy").getAttribute("href"), "#/musica");
+  assert.equal(card("Base de datos").getAttribute("href"), "#/datos");
+  assert.equal(card("Claude").getAttribute("href"), "#/claude");
+  assert.ok(p.document.querySelector('section.page[data-page="costos"] a[href="#/claude"]'), "Costos points to the budget in Claude");
+  assert.ok(p.document.querySelector('section.page[data-page="claude"] #budget-card #budget-save'), "the budget is in Claude");
+  p.close();
+});
