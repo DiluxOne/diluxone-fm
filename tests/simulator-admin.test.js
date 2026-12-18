@@ -425,7 +425,7 @@ test("'Lo entendió mal' asks to turn the review on when it is off, and a reject
   await p.show("registros");
   p.click(rowsOf(p, "rounds-table")[0]);
   p.click(p.document.querySelector(".readings button"));
-  assert.match(p.$("toasts").textContent, /Prendé «Guardar los casos que marque»/);
+  assert.match(p.$("toasts").textContent, /Prendé «Guardar los casos que marque» en Datos y retención → Lo entendió mal/);
   p.app.state.settings.review.enabled = true;
   p.click(p.document.querySelector(".readings button"));
   p.fire(drawer(p).querySelector("form"), "submit");

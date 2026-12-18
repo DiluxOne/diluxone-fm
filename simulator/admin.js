@@ -877,7 +877,7 @@
       const wrong = el("button", "btn sm", "Lo entendió mal");
       wrong.type = "button";
       wrong.addEventListener("click", () => {
-        if (!app.state.settings.review.enabled) return ui.toast("Prendé «Guardar los casos que marque» en Configuración → Lo entendió mal", "bad");
+        if (!app.state.settings.review.enabled) return ui.toast("Prendé «Guardar los casos que marque» en Datos y retención → Lo entendió mal", "bad");
         wrong.replaceWith(reviewForm(m));
       });
       li.append(said, read, wrong);
