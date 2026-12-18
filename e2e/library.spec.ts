@@ -155,6 +155,36 @@ for (const mode of ["development", "production"] as Mode[]) {
       await page.locator('[data-library-filter="pending"]').click();
       await expect(page.locator(`${item("cumbia-tranqui-01")} .badge`)).toHaveText("Pendiente");
     });
+
+    // #501: each row shows the track's own name and edits it; a bad or repeated name shows the reason and changes nothing.
+    test("Temas nuevos names a track, shows its name, and refuses an invalid or duplicate one with the reason", async ({ page }) => {
+      await page.goto(`${stack.controlUrl}/#/escucha`);
+      const row = page.locator(item("cumbia-tranqui-03"));
+      const field = row.locator("[data-library-name-field]");
+      const save = row.locator("[data-library-name-save]");
+      const error = row.locator(".library-name-error");
+      await expect(field).toHaveValue("");
+      await expect(row.locator(".library-track-head strong")).toHaveText("Cumbia tranqui");
+
+      await field.fill("Brisa en la rambla");
+      await save.click();
+      await expect(page.locator(item("cumbia-tranqui-03")).locator(".library-track-head strong")).toHaveText("Cumbia tranqui · Brisa en la rambla");
+      await expect(page.locator(item("cumbia-tranqui-03")).locator("[data-library-name-field]")).toHaveValue("Brisa en la rambla");
+      expect((manifest(stack).find((t) => t.id === "cumbia-tranqui-03") as { name?: string }).name).toBe("Brisa en la rambla");
+
+      // A duplicate (case and accents ignored) on another row: the reason on that row, the manifest untouched.
+      const before = fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8");
+      const other = page.locator(item("cumbia-tranqui-01"));
+      await other.locator("[data-library-name-field]").fill("BRISA EN LA RÁMBLA");
+      await other.locator("[data-library-name-save]").click();
+      await expect(other.locator(".library-name-error")).toContainText("already");
+      // An artist's name: refused with its reason.
+      await field.fill("Una de Soda Stereo");
+      await page.locator(item("cumbia-tranqui-03")).locator("[data-library-name-save]").click();
+      await expect(error).toContainText("names");
+      expect(fs.readFileSync(path.join(stack.dataDir, "library", "library.json"), "utf8")).toBe(before);
+      await expect(row.locator(".library-track-head strong")).toHaveText("Cumbia tranqui · Brisa en la rambla");
+    });
   });
 }
 

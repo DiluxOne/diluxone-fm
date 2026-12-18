@@ -129,12 +129,15 @@ function listen(port: number): Promise<{ messages: any[]; close: () => void }> {
   });
 }
 
-// Jazz in every vibe, `approved` of each approved (120 s long), the rest pending.
-function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number) {
+// Jazz in every vibe, `approved` of each approved (120 s long), the rest pending; `named`: each with a name (#501).
+function jazzLibrary(t: { after: (fn: () => void) => void }, approved: number, named = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fm-library-onair-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const tracks = ["tranqui", "arriba", "de-noche"].flatMap((vibe) =>
-    Array.from({ length: 8 }, (_, i) => libraryTrack(`jazz-${vibe}-${String(i + 1).padStart(2, "0")}`, { status: i < approved ? "approved" : "pending", durationSeconds: 120, gainDb: 1.5 })),
+    Array.from({ length: 8 }, (_, i) => ({
+      ...libraryTrack(`jazz-${vibe}-${String(i + 1).padStart(2, "0")}`, { status: i < approved ? "approved" : "pending", durationSeconds: 120, gainDb: 1.5 }),
+      ...(named && { name: `Faro ${vibe} número ${"ABCDEFGH"[i]}`.padEnd(40, "o") }),
+    })),
   );
   writeLibrary(dir, tracks);
   return new Library({ dir });
@@ -151,8 +154,8 @@ function composer(calls: { genre: string; vibe: string }[]) {
   });
 }
 
-async function voteJazz(t: { after: (fn: () => void) => void }, approved: number) {
-  const library = jazzLibrary(t, approved);
+async function voteJazz(t: { after: (fn: () => void) => void }, approved: number, named = false) {
+  const library = jazzLibrary(t, approved, named);
   const storage = Storage.open(":memory:");
   const chat = new SimulatedChat();
   const clock = fakeClock(Date.now());
@@ -393,4 +396,44 @@ test("C3: a late track_ended for an id picked again since never skips it", async
   ws.send(JSON.stringify({ type: "track_ended", id: first.id, number: first.number }));
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(library().length, 2);
+});
+
+// ---- the track's own name on air (#501) --------------------------------------------------------------------
+
+test("C4: a named library track goes on air as \"<template> · <name>\", and the scene takes the longer title", async (t) => {
+  const { scene, storage } = await voteJazz(t, 6, true);
+  const first = scene.messages.filter((m) => m.type === "library_track").at(-1);
+  assert.ok(first, "a library track went to the scene");
+  const vibe = first.id.includes("arriba") ? "arriba" : first.id.includes("noche") ? "de noche" : "tranqui";
+  const name = `Faro ${first.id.replace(/^jazz-(.+)-\d+$/, "$1")} número ${"ABCDEFGH"[Number(first.id.slice(-2)) - 1]}`.padEnd(40, "o");
+  assert.equal(first.name, name);
+  assert.equal(first.title, `Jazz ${vibe} · ${name}`);
+  const track = scene.messages.filter((m) => m.type === "track").at(-1);
+  assert.equal(track.title, first.title);
+  // The scene's checks take both messages as they are.
+  const messages = require("../scene/messages.js");
+  assert.deepEqual(messages.validate(first), first);
+  assert.deepEqual(messages.validate(track), track);
+  // The records keep the whole title.
+  const kept = storage.tracks({ pageSize: 5 }).items.find((x) => x.libraryId === first.id);
+  assert.equal(kept?.title, first.title);
+});
+
+test("C4: the scene's titles hold the longest template and a 40-character name, and no more", () => {
+  const messages = require("../scene/messages.js");
+  const catalog = require("../scene/catalog.js");
+  const title = `Cumbia santafesina de noche · ${"x".repeat(40)}`;
+  assert.ok(title.length <= catalog.TRACK_TITLE_MAX);
+  assert.equal(catalog.TRACK_TITLE_MAX, 90);
+  assert.equal(catalog.TITLE_MAX, 48, "the brain's and the sheets' limit stays");
+  const lib = { type: "library_track", number: 3, id: "cumbia-santafesina-de-noche-01", title, name: "x".repeat(40), gainDb: 0, crossfadeSeconds: 4 };
+  assert.deepEqual(messages.validate(lib), lib);
+  assert.deepEqual(messages.validate({ type: "track", number: 3, title }), { type: "track", number: 3, title });
+  assert.equal(messages.validate({ ...lib, title: "x".repeat(91) }), null);
+  assert.equal(messages.validate({ ...lib, name: "x".repeat(41) }), null);
+  assert.equal(messages.validate({ ...lib, name: 7 }), null);
+  assert.equal(messages.validate({ type: "track", number: 3, title: "x".repeat(91) }), null);
+  // Without a name the message is as before.
+  const { name: _n, ...plain } = lib;
+  assert.deepEqual(messages.validate({ ...plain, title: "Cumbia santafesina de noche" }), { ...plain, title: "Cumbia santafesina de noche" });
 });
