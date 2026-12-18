@@ -7,6 +7,7 @@ Scripts that set up the VM. Every one is idempotent: a second run changes nothin
 - `systemd/fm-*.service`: the six services of `docs/SPEC.md` 4.3, installed by `provision.sh`; `stream.sh` is `fm-stream`'s command.
 - `tunnel.sh`: the way into the control center, through Cloudflare Tunnel + Access (`docs/SPEC.md` 4.7).
 - `cloudflared/config.yml`: the tunnel's config template, filled in by `tunnel.sh`.
+- `container/`: the container target (#505, "Container: any machine with Docker", below): `supervisor.ts`, the image's init, `processes.ts`, its fixed process table, `healthcheck.ts`, the image's health check, and `seccomp-chromium.json`, the seccomp profile that lets Chromium keep its sandbox. The `Dockerfile`, `.dockerignore` and `compose.yaml` are at the repository's root.
 - `site/create-site.sh`, `site/bind-domain.sh`, `site/verify.sh`: the public site's App Service app, its domain and its checks ("Sitio público (Azure App Service)", below).
 
 ## create-vm.sh: the VM
@@ -380,6 +381,30 @@ bash infra/verify.sh tailscale
 Then, by hand: an allowed login opens `https://<machine>.<tailnet>.ts.net:<port>` from another device of the tailnet, a login not in the list gets 403 (an `auth_failure` security event in Administración), and a settings change shows in `GET /api/audit` with the Tailscale login, and Administración > Transmisión > Monitor shows the on-air picture "En vivo", and its "Vista local" shows the scene moving (its clock ticking, the waves following the live state).
 
 Any process on the same machine (Windows host or WSL) can reach loopback and set the header: the same trust Tailscale's own model places on the serve host.
+
+## Container: any machine with Docker
+
+The same radio in one image (#505), for a host that runs containers (an App Service for containers, a container platform, any machine with Docker), next to the VM and home targets, which stay as they are. The `Dockerfile` builds Node 26, Xvfb, PulseAudio, ffmpeg, Playwright's Chromium (at the `@playwright/test` version of `package.json`) and the radio's code, copied through an allow-list `.dockerignore`: no `data/`, `.env*`, `secrets.env`, key or token is in the image (`tests/container-image.test.mts`). Everything runs as `diluxone` (uid 10001, no sudo).
+
+Inside it, `tini` is PID 1 (it forwards the stop signal and reaps what an exited process leaves behind), and `infra/container/supervisor.ts` does what the units do on a host: it starts Xvfb, PulseAudio, the scene, the controller, the kiosk and `stream.sh`, in that order, each once the one before is ready, and brings back any that exits 5 s later. The commands are the units' own (`infra/container/processes.ts`; `tests/container-supervisor.test.mts` keeps them equal), so the output is the same: 1280x720 at 30 fps, H.264 3000 kbps, AAC 128 kbps, no pointer, no OBS and a scene with nothing from the internet. The on-air ladder works the same: the controller writes `FM_RUN_DIR/<step>-restart` (`/run/diluxone` in the image; `FM_DATA_DIR` on a host, which keeps its `.path` units), and the supervisor restarts that step's processes (`browser`: the kiosk and the stream; `audio`: PulseAudio too; `stack`: the display too; never the scene or the controller), never reading the file, at most 2 times per step every 15 minutes.
+
+- **Data**: everything that persists lives on the volume at `/data` (`FM_DATA_DIR`): `settings.json`, `diluxone.db` and its backups, the library and the YouTube cache. Nothing else in the container needs to survive a restart. A bind mount must be writable by uid 10001 (`chown -R 10001:10001 <dir>`); a named volume already is.
+- **Secrets**: only from the environment the host sets (`ANTHROPIC_API_KEY`, the YouTube credentials, `YT_STREAM_KEY`, the admin identity's variables). With no `YT_STREAM_KEY` the stream encodes to a null sink; with no API key the autopilot plays. The supervisor never prints the environment, hands `YT_STREAM_KEY` only to the stream and the API key and YouTube credentials only to the controller.
+- **The admin identity**: the control center and the scene listen on `127.0.0.1` inside the container, behind the admin guard, with its one identity source (`FM_ADMIN_IDENTITY`). In production the container refuses to start without a complete one, with the reason in its log: Cloudflare needs both `FM_CF_ACCESS_TEAM_DOMAIN` and `FM_CF_ACCESS_AUD`, Tailscale at least one login in `FM_TS_ALLOWED_LOGINS`, and never both. No port is published: an admin comes in through a tunnel that shares the container's network namespace (compose's `tunnel` profile with `cloudflared`; an App Service sidecar or a Kubernetes pod shares localhost the same way), so the guard still sees loopback and no tunnel token is in the radio's image.
+- **Health**: the controller writes `FM_RUN_DIR/health.json` every 10 s (when, whether a scene is connected and the music's state, nothing else); the image's `HEALTHCHECK` (`infra/container/healthcheck.ts`) passes while it and the on-air frame are younger than 30 s.
+- **Chromium's sandbox**: Docker's default seccomp profile refuses the user namespaces Chromium's sandbox needs, so the kiosk would abort. Run the image with `--security-opt seccomp=infra/container/seccomp-chromium.json` (compose does), which allows them and still refuses what the radio never needs (kernel modules, mounts, ptrace, the keyring, bpf, reboot), never with `--no-sandbox`. Chromium also needs a larger `/dev/shm` (`--shm-size 1g`).
+
+Locally, with compose: put the secrets in `radio.env` next to `compose.yaml` (it is in `.gitignore`; never commit it), with at least the admin identity, then:
+
+```sh
+docker compose up -d --build            # the radio, with the named volume fm-data at /data
+docker compose logs -f radio            # the supervisor's and the processes' lines
+docker compose --profile tunnel up -d   # and cloudflared, with TUNNEL_TOKEN in tunnel.env
+```
+
+compose drops every capability, sets `no-new-privileges`, restarts the radio unless it was stopped, gives it 30 s to stop in order and caps its logs at 5 files of 10 MB. Without compose, the same in one line: `docker run -d --name dilofm --env-file radio.env -v fm-data:/data --shm-size 1g --cap-drop ALL --security-opt no-new-privileges:true --security-opt seccomp=infra/container/seccomp-chromium.json diluxone-fm`.
+
+CI's `container` job builds the image and runs `tests/container-image.test.mts` and `tests/container-smoke.test.mts` with `FM_CONTAINER_SMOKE=1`: the container starts on a volume seeded from `tests/fixtures/container-data/`, in production with Tailscale and one fixture login, no YouTube key and no API key, and within 60 s its health is fresh with the music playing, the on-air frame is fresh (also through `GET /api/monitor/frame-status`, behind the guard) and the `HEALTHCHECK` passes; stopped and started again on the same volume, its settings, records and library are the same. Locally: `docker build -t diluxone-fm:test . && FM_CONTAINER_SMOKE=1 node --test tests/container-image.test.mts tests/container-smoke.test.mts`.
 
 ## Sitio público (Azure App Service)
 

@@ -167,3 +167,15 @@ test("#495 C1: unit installs the PipeWire client library node-web-audio-api 2.3.
   for (const name of ["e2e", "coverage"]) assert.doesNotMatch(job(name), /pipewire/, `${name} does not install it`);
   assert.match(ci, /\npermissions:\s*\n\s+contents: read\s*\n/, "the workflow's permissions stay read-only");
 });
+
+// #505 (C2, C4): the container job builds the image and runs its image and smoke tests against it, on its own (the
+// required "test" check does not wait for it), with every action pinned to a commit.
+test("a container job builds the image and runs the container smoke tests", () => {
+  const container = job("container");
+  assert.match(container, /run: docker build -t diluxone-fm:test \.\s*\n/);
+  const smoke = steps(container).find((s) => /node --test tests\/container-image\.test\.mts tests\/container-smoke\.test\.mts/.test(s));
+  assert.ok(smoke, "container runs the image and smoke tests");
+  assert.match(smoke, /FM_CONTAINER_SMOKE: "1"/);
+  for (const uses of container.match(/uses: \S+/g) || []) assert.match(uses, /@[0-9a-f]{40}$/, `${uses} is pinned to a commit`);
+  assert.ok(!needs(job("test")).includes("container"), "the required test check does not wait for the image");
+});

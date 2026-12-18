@@ -9,3 +9,5 @@ playwright-report/
 test-results/
 coverage/
 ux-review/
+radio.env
+tunnel.env
