@@ -87,3 +87,47 @@ test("C3: a link from the fake chat, blocked, is counted in the site's Ataques b
   await expect(links).toHaveText(String(linksBefore + 1), { timeout: 5_000 });
   await expect(total).toHaveText(String(totalBefore + 1), { timeout: 5_000 });
 });
+
+test("C4: chat text and authors that go through the radio never reach the site's page or /api/state", async () => {
+  const TEXT = "zq-secret-7731";
+  const AUTHOR = "@autor-zq-4412";
+  const passes = page.locator("#passes-body li.pass");
+  const firstPass = async () => (await passes.count()) ? await passes.first().textContent() : "";
+  const passBefore = await firstPass();
+  await stack.chat([
+    { author: AUTHOR, text: `hola Estelita ${TEXT}` },
+    { author: AUTHOR, text: `pongan cumbia ${TEXT}` },
+    { author: "@otro-zq", text: `${TEXT} dedicado a ${AUTHOR}` },
+    { author: AUTHOR, text: `mirá ${TEXT}.example.com` },
+  ]);
+  await stack.round();
+  await expect.poll(firstPass, { timeout: 5_000 }).not.toBe(passBefore);
+
+  // The beach log goes on through the same feed: a person from the scene is told in La playa, live, and the list is
+  // the state's lines grouped (the scene's own life adds lines of its own, so which ones fold together varies).
+  const beachBefore = site.shown().beach.length;
+  await scene.evaluate(() => (window as any).FM.activity.emit({ kind: "person", style: "mate", dir: 1, greets: false }));
+  await expect.poll(() => site.shown().beach.slice(beachBefore).some((l: { kind: string }) => l.kind === "person"), { timeout: 5_000 }).toBe(true);
+  await tab("La playa").click();
+  await expect(page.locator("#beach-body li").first()).toContainText(/Pasa alguien con el mate →|Pasaron varias personas/, { timeout: 5_000 });
+  const beach = await page.evaluate(() => {
+    const w = window as any;
+    const expected = w.FM.groupLog.groupLog(w.FMSite.state().beach, 300).map(w.FM.groupLog.format);
+    const shown = [...document.querySelectorAll("#beach-body li > span")].map((span) => (span.textContent || "").trim());
+    return { expected, shown };
+  });
+  expect(beach.shown, "La playa shows the state's lines grouped, newest first").toEqual(beach.expected);
+
+  // Every tab, hidden or not, and what a reload would get.
+  for (const name of ["Cómo funciona", "La playa", "Música", "La IA", "Hoy"]) {
+    await tab(name).click();
+    const text = await page.innerText("body");
+    expect(text, `${name}: no chat text`).not.toContain(TEXT);
+    expect(text, `${name}: no author`).not.toContain("autor-zq");
+  }
+  const all = await page.evaluate(() => document.documentElement.outerHTML);
+  for (const s of [TEXT, "autor-zq", "otro-zq"]) expect(all, `the page's markup: ${s}`).not.toContain(s);
+  const state = await (await fetch(`${site.base}api/state`)).text();
+  expect(state.length, "the state is not empty").toBeGreaterThan(100);
+  for (const s of [TEXT, "autor-zq", "otro-zq"]) expect(state, `/api/state: ${s}`).not.toContain(s);
+});
