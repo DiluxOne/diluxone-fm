@@ -12,6 +12,8 @@
     let endsAt = 0;
     let head = null;
     let has = false; // whether the latest vote has anything to show
+    let playing = null; // the music on air in words (#515), what the music row's "ahora" names
+    let musicNow = null; // that "ahora" on screen
 
     function el(tag, className, text) {
       const n = doc.createElement(tag);
@@ -40,6 +42,7 @@
         const rows = m.fields.filter((f) => f.values.length && !(options && f.field === "music.genre"));
         node.replaceChildren();
         has = false;
+        musicNow = null;
         if (!rows.length && !options) {
           node.classList.remove("on");
           head = null;
@@ -53,14 +56,16 @@
           const row = el("div", "vote-row vote-options-row");
           const title = el("div", "vote-title");
           title.append(el("span", "vote-field", FIELD_LABELS["music.genre"]));
-          if (genre) title.append(el("span", "vote-now", `ahora: ${genre.onAir.label}`));
+          if (genre || playing) title.append((musicNow = el("span", "vote-now", `ahora: ${playing || genre.onAir.label}`)));
           row.append(title, el("div", "vote-options", FM.stripMessages.optionsText(options)));
           node.append(row);
         }
         for (const f of rows) {
           const row = el("div", "vote-row");
           const title = el("div", "vote-title");
-          title.append(el("span", "vote-field", FIELD_LABELS[f.field] || f.field), el("span", "vote-now", `ahora: ${f.onAir.label}`));
+          const nowNode = el("span", "vote-now", `ahora: ${(f.field === "music.genre" && playing) || f.onAir.label}`);
+          if (f.field === "music.genre") musicNow = nowNode;
+          title.append(el("span", "vote-field", FIELD_LABELS[f.field] || f.field), nowNode);
           row.append(title);
           for (const v of f.values) {
             const bar = el("div", "vote-bar");
@@ -79,6 +84,11 @@
       },
       show(on) {
         node.classList.toggle("on", has && on);
+      },
+      // The music on air in words (FM.stripMessages.playingLabel): the music row's "ahora" follows it at once.
+      playing(label) {
+        playing = label || null;
+        if (musicNow && playing) musicNow.textContent = `ahora: ${playing}`;
       },
       tick(now) {
         if (head) {

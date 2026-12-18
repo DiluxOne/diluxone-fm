@@ -154,3 +154,31 @@ test("C3: the vote message keeps options only as three numbered labels and count
   assert.equal(bad("1 Cumbia"), null);
   assert.ok(!JSON.stringify(messages.validate({ ...CLOSED, options: OPTIONS.map((o) => ({ ...o, author: "@a" })) })).includes("@a"));
 });
+
+// ---- #515: the panel's "ahora" and the band's "Suena:" both name the music on air -----------------------------------
+
+test("C4: when the music on air changes, the panel's ahora and the band's Suena name it, never the planned music", () => {
+  const stripMessages = require("../scene/strip-messages.js");
+  const { overlay, doc } = world();
+  overlay.messages(stripMessages.defaults().map((m) => (m.id === "playing" ? { ...m, everySec: 10, showSec: 5 } : { ...m, enabled: false })), now);
+  // The controller still says bossa (what it planned); lofi de noche is what plays.
+  overlay.playing({ genre: "lofi", vibe: "night" });
+  overlay.vote(messages.validate(CLOSED), now);
+  const ahora = () => texts(doc.nodes.vote).find((t) => t.startsWith("ahora: "));
+  const band = (from) => {
+    for (let s = 0; s < 30; s++) {
+      overlay.update(from + s * 1000, []);
+      const t = doc.nodes["strip-text"].textContent;
+      if (doc.nodes.strip.classList.contains("on") && t.startsWith("Suena:")) return t;
+    }
+    return null;
+  };
+  assert.equal(stripMessages.playingLabel({ genre: "lofi", vibe: "night" }), "lofi de noche");
+  assert.equal(ahora(), `ahora: ${stripMessages.playingLabel({ genre: "lofi", vibe: "night" })}`);
+  assert.equal(band(now), `Suena: ${stripMessages.playingLabel({ genre: "lofi", vibe: "night" })}`);
+  // The music changes: both follow, without a new vote message.
+  overlay.playing({ genre: "cumbia", style: "villera", vibe: "chill" });
+  assert.equal(ahora(), "ahora: cumbia villera tranqui");
+  assert.equal(band(now + 60_000), "Suena: cumbia villera tranqui");
+  assert.ok(!JSON.stringify(texts(doc.nodes.vote)).includes("bossa"));
+});

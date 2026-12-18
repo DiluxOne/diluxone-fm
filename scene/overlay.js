@@ -133,6 +133,7 @@
       playing(next, name) {
         music = { genre: next.genre, style: next.style, vibe: next.vibe };
         strip.playing(FM.stripMessages.playingText(music, name));
+        if (vote) vote.playing(FM.stripMessages.playingLabel(music)); // the panel's "ahora": the same music (#515)
       },
       round(screen) {
         strip.round(screen, Date.now());
