@@ -87,19 +87,33 @@ test("a visit by hand plays on the beach", async () => {
   await expect(stage()).toHaveAttribute("data-visit", "treat:Juli");
 });
 
-test("a fresh stream clears the chat, the rounds and the scene's round line, and keeps the settings", async () => {
+test("C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting", async () => {
   await stack.post("/api/settings", { rounds: { repliesPerDay: 123 }, blocks: { blockMinutes: 90, closeMinutes: 10 } });
-  const res = await stack.post("/api/reset");
-  expect(res.status).toBe(200);
+  // Something to clear: a pass on screen and a line in the chat.
+  await stack.chat([{ author: "@antes", text: "más olas" }]);
+  await stack.round();
+  await expect(stage()).not.toHaveAttribute("data-round", "");
+  const saved = (await stack.hello()).settings;
+  // The button asks once more before wiping everything.
+  const reset = page.locator("#reset");
+  await reset.click();
+  await expect(reset).toHaveText("¿Seguro? Tocá de nuevo para borrar todo");
+  expect((await stack.hello()).reports.length, "nothing happens on the first click").toBeGreaterThan(0);
+  await reset.click();
+  await expect(reset).toHaveText("Empezar transmisión nueva");
+  await expect(page.locator("#toasts")).toContainText("Transmisión nueva: todo de cero (los ajustes se mantienen)");
+  await expect.poll(async () => (await stack.hello()).reports, { timeout: 5_000 }).toEqual([]);
   const hello = await stack.hello();
   expect(hello.history).toEqual([]);
-  expect(hello.reports).toEqual([]);
+  // Every saved setting is kept, the block settings saved in Administración included, and the first block uses them.
+  expect(hello.settings).toEqual(saved);
   expect(hello.settings.rounds.repliesPerDay).toBe(123);
-  // The block settings saved in Administración survive the fresh stream, and its first block uses them (C6).
   expect(hello.settings.blocks).toEqual({ blockMinutes: 90, passMinutes: 30, closeMinutes: 10 });
   expect(hello.block.endsAt - hello.block.startedAt).toBe(90 * 60_000);
+  // The scene starts over: no round line, normal mode; the page's chat starts over too.
   await expect(stage()).toHaveAttribute("data-round", "");
   await expect(stage()).toHaveAttribute("data-mode", "normal");
+  await expect(page.locator("#lab-chat li")).toHaveCount(0);
 
   // The next round is round 1 again.
   await stack.chat([{ author: "@nuevo", text: "más olas" }]);
