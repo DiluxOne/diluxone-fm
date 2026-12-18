@@ -1,0 +1,50 @@
+# DiloFM in one container on any machine with Docker (#505, infra/README.md "Container"): `docker compose up -d`.
+# Secrets come only from radio.env, next to this file and never in the repository (FM_ADMIN_IDENTITY and its
+# variables, ANTHROPIC_API_KEY, the YouTube credentials, YT_STREAM_KEY). Everything that persists is on the named
+# volume fm-data at /data. No port is published: the control center and the scene listen on 127.0.0.1 inside the
+# container, and an admin reaches them through the tunnel sidecar (the `tunnel` profile), which shares its network.
+name: dilofm
+
+services:
+  radio:
+    build: .
+    image: diluxone-fm:local
+    env_file:
+      - path: radio.env
+        required: true
+    volumes:
+      - fm-data:/data
+    shm_size: 1g
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      # Chromium keeps its sandbox: Docker's default profile refuses the user namespaces it needs.
+      - seccomp=infra/container/seccomp-chromium.json
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
+
+  # Cloudflare Tunnel into the radio's loopback (`docker compose --profile tunnel up -d`): it shares the radio's
+  # network namespace, so the admin guard still sees loopback, and its token stays out of the radio's image.
+  tunnel:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate run
+    env_file:
+      - path: tunnel.env
+        required: true
+    network_mode: "service:radio"
+    depends_on:
+      - radio
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  fm-data:

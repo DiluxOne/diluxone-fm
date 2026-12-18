@@ -30,7 +30,8 @@ RUN version="$(node -p 'require("/tmp/package.json").devDependencies["@playwrigh
 # The service user: no sudo, no login shell; its data volume and its run directory.
 RUN groupadd --system --gid 10001 diluxone \
   && useradd --system --uid 10001 --gid 10001 --home-dir /home/diluxone --create-home --shell /usr/sbin/nologin diluxone \
-  && mkdir -p /data /run/diluxone \
+  && mkdir -p /data /run/diluxone /tmp/.X11-unix \
+  && chmod 1777 /tmp/.X11-unix \
   && chown diluxone:diluxone /data /run/diluxone \
   && chmod 0750 /data /run/diluxone
 WORKDIR /opt/diluxone/fm
