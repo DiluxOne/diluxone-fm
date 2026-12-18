@@ -54,6 +54,26 @@ test("migrations run once, in order, and a reopened file keeps its data", () => 
   b.close();
 });
 
+test("a file at the schema before #518 (version 10) gets the announcements column and records a pass", async () => {
+  const { default: Database } = await import("better-sqlite3");
+  const dir = tmp();
+  const file = path.join(dir, "diluxone.db");
+  // Build the file the deployed radio holds: every migration up to #502's naming one, version 10.
+  const old = new Database(file);
+  for (let v = 0; v < 10; v++) {
+    old.exec(MIGRATIONS[v]);
+    old.pragma(`user_version = ${v + 1}`);
+  }
+  const before = (old.prepare("PRAGMA table_info(rounds)").all() as { name: string }[]).map((c) => c.name);
+  assert.ok(!before.includes("announcements"), "version 10 has no announcements column");
+  old.close();
+  const s = Storage.open(file);
+  assert.equal(s.version(), MIGRATIONS.length);
+  const id = s.recordRound(report({ announcements: { sent: { opening: 1 }, skipped: {}, reasons: {} } }));
+  assert.equal(s.round(id)!.announcements!.sent.opening, 1);
+  s.close();
+});
+
 test("a round is kept as numbers and labels: never chat text, never authors", () => {
   const s = Storage.open(":memory:");
   const id = s.recordRound(report());
