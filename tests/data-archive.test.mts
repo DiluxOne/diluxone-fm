@@ -199,3 +199,69 @@ test("C4: a crafted archive cannot write outside the target", async (t) => {
   await writeTar(archive, [{ name: "MANIFEST.json", data: manifest }, { name: "settings.json", data: Buffer.from("{}") }]);
   await assert.rejects(importData(archive, path.join(base, "tampered")), /sha256/);
 });
+
+const SECRETS = {
+  ANTHROPIC_API_KEY: "sk-ant-api03-fake-0123456789abcdef",
+  YT_STREAM_KEY: "abcd-efgh-ijkl-mnop-qrst",
+  YT_REFRESH_TOKEN: "1//fake-refresh-token-0123456789",
+  FM_PUBLIC_FEED_TOKEN: "f".repeat(64),
+  CUSTOM_SERVICE_SECRET: "custom-secret-value-42",
+};
+
+test("C5: the archive holds no secret file and no secret's value", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  // Secret files that should never be on the volume, but might be: none of them goes in.
+  fs.writeFileSync(path.join(source, "secrets.env"), Object.entries(SECRETS).map(([k, v]) => `${k}=${v}`).join("\n"));
+  fs.writeFileSync(path.join(source, ".env.local"), `ANTHROPIC_API_KEY=${SECRETS.ANTHROPIC_API_KEY}\n`);
+  fs.writeFileSync(path.join(source, "tunnel.pem"), `-----BEGIN PRIVATE KEY-----\n${SECRETS.CUSTOM_SERVICE_SECRET}\n`);
+  fs.mkdirSync(path.join(source, "site"));
+  fs.writeFileSync(path.join(source, "site", "feed-token"), SECRETS.FM_PUBLIC_FEED_TOKEN);
+  fs.writeFileSync(path.join(source, "browser-restart"), "2026-12-10T10:00:00.000Z\n");
+  const archive = path.join(base, "fm.tar.gz");
+  await exportData(source, archive, { ...SECRETS, PATH: "/usr/bin", FM_DATA_DIR: source });
+  const entries = await readArchive(archive);
+  const names = entries.map((e) => e.name);
+  for (const name of ["secrets.env", ".env.local", "tunnel.pem", "site", "site/feed-token", "browser-restart"]) assert.ok(!names.includes(name), name);
+  for (const entry of entries) {
+    for (const value of Object.values(SECRETS)) assert.ok(!entry.data?.includes(value), `${entry.name} holds a secret`);
+  }
+  const manifest = JSON.parse(entries[0].data!.toString("utf8"));
+  assert.ok(!Object.keys(manifest.files).some((n) => /secrets|\.env|\.pem|^site\//.test(n)));
+  const tar = spawnSync("tar", ["tzf", archive], { encoding: "utf8" });
+  if (!tar.error) assert.doesNotMatch(tar.stdout, /secrets\.env|\.env\.local|tunnel\.pem|feed-token/);
+});
+
+test("C5: a data file holding a secret's value stops the export with no archive written, naming the file, never the value", async (t) => {
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  volume(source).storage.close();
+  fs.writeFileSync(path.join(source, "stats", "2026-12-10.json"), JSON.stringify({ note: `key ${SECRETS.YT_STREAM_KEY}` }));
+  const archive = path.join(base, "fm.tar.gz");
+  await assert.rejects(exportData(source, archive, SECRETS), (err: Error) => {
+    assert.match(err.message, /stats\/2026-12-10\.json/);
+    for (const value of Object.values(SECRETS)) assert.ok(!err.message.includes(value));
+    return true;
+  });
+  assert.deepEqual(fs.readdirSync(base).sort(), ["volume"]);
+  // The CLI says the same with exit 1, and never prints the value.
+  const cli = spawnSync(process.execPath, [path.join(ROOT, "scripts/data-export.mjs"), archive], { env: { PATH: process.env.PATH, FM_DATA_DIR: source, ...SECRETS }, encoding: "utf8" });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stderr, /stats\/2026-12-10\.json/);
+  assert.ok(!(cli.stdout + cli.stderr).includes(SECRETS.YT_STREAM_KEY));
+  assert.equal(fs.existsSync(archive), false);
+});
+
+test("C5: a secret inside the database is caught too, and short or non-secret variables are not secrets", async (t) => {
+  const { secretValues } = await import("../controller/data-archive.ts");
+  const values = secretValues({ ...SECRETS, PATH: "/usr/bin:/bin", FM_DATA_DIR: "/var/x", YT_QUOTA_PER_DAY: "100000000", YT_CLIENT_ID: "fake-client-id-123", SHORT_KEY: "abc" }).map(String);
+  assert.deepEqual(values.sort(), Object.values(SECRETS).sort());
+  const base = tmp(t);
+  const source = path.join(base, "volume");
+  const { storage } = volume(source);
+  storage.audit({ actor: "admin", action: "settings.change", details: { leaked: SECRETS.ANTHROPIC_API_KEY } });
+  storage.close();
+  await assert.rejects(exportData(source, path.join(base, "fm.tar.gz"), SECRETS), /diluxone\.db: holds the value of a secret/);
+  assert.equal(fs.existsSync(path.join(base, "fm.tar.gz")), false);
+});
