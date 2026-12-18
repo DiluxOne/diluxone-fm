@@ -4,29 +4,57 @@
 import { execFileSync } from "node:child_process";
 import { test, expect, type Page } from "./fixtures";
 import { ROOT, startStack, type Mode, type Stack } from "./stack";
+import { soundVerdict, type SoundSample, type SoundVerdict } from "./helpers/silence.mts";
 
 // One track that played, so the list has something to play (e2e/helpers/records.mts track).
 const seedTrack = (dataDir: string) => {
   execFileSync(process.execPath, ["e2e/helpers/records.mts", "track", dataDir], { cwd: ROOT });
 };
 
-// The loudest level (dBFS) the page's output reaches over `ms`, read with a Tone.Meter on the destination.
-async function level(page: Page, ms = 3000): Promise<number> {
-  return page.evaluate(async (ms) => {
+// Whether the page sounds, judged over time (#510): one Tone.Meter on the destination, read every 100 ms in short
+// batches with whether the audio has started (the context running, the Transport started and its clock past 0), until
+// soundVerdict (helpers/silence.mts) is no longer "waiting". A slow start on a busy runner is never taken for silence;
+// a page that stays quiet, or never starts, fails naming `label` and its loudest level.
+async function listen(page: Page, label: string): Promise<SoundVerdict> {
+  const t0 = await page.evaluate(() => {
     const Tone = (window as any).Tone;
     const meter = new Tone.Meter();
     Tone.getDestination().connect(meter);
-    let max = -Infinity;
-    for (let t = 0; t < ms; t += 100) {
-      await new Promise((r) => setTimeout(r, 100));
-      const v = meter.getValue();
-      max = Math.max(max, ...(Array.isArray(v) ? v : [v]));
-      if (max > -40) break;
-    }
-    Tone.getDestination().disconnect(meter);
-    meter.dispose();
-    return max;
-  }, ms);
+    (window as any).__e2eMeter = meter;
+    return performance.now();
+  });
+  const samples: SoundSample[] = [];
+  let verdict: SoundVerdict;
+  try {
+    do {
+      const batch = await page.evaluate(async () => {
+        const Tone = (window as any).Tone;
+        const meter = (window as any).__e2eMeter;
+        const out: { at: number; db: number; started: boolean }[] = [];
+        for (let i = 0; i < 10; i++) {
+          await new Promise((r) => setTimeout(r, 100));
+          const v = meter.getValue();
+          const transport = Tone.getTransport();
+          const started = Tone.getContext().state === "running" && transport.state === "started" && transport.seconds > 0;
+          out.push({ at: performance.now(), db: Math.max(...(Array.isArray(v) ? v : [v])), started });
+        }
+        return out;
+      });
+      // -Infinity does not survive the trip from the page as a number; a missing level is no sound.
+      for (const r of batch) samples.push({ atMs: r.at - t0, db: typeof r.db === "number" ? r.db : -Infinity, started: r.started });
+      verdict = soundVerdict(samples);
+    } while (verdict.state === "waiting");
+  } finally {
+    await page.evaluate(() => {
+      const Tone = (window as any).Tone;
+      const meter = (window as any).__e2eMeter;
+      delete (window as any).__e2eMeter;
+      Tone.getDestination().disconnect(meter);
+      meter.dispose();
+    }).catch(() => {});
+  }
+  expect(verdict.state, `${label} is silent: ${verdict.reason}`).toBe("sounding");
+  return verdict;
 }
 
 // The seeded track's ▶ (the radio may have recorded others since it started).
@@ -43,7 +71,7 @@ async function playsAndStops(page: Page, button: string) {
   const b = page.locator(button);
   await b.click();
   await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
-  expect(await level(page), `${button} is not silent`).toBeGreaterThan(-70);
+  await listen(page, button);
   await b.click();
   await expect(b).toHaveText("▶ Escuchar");
 }
@@ -84,6 +112,36 @@ async function stubToneStart(page: Page) {
   });
 }
 
+// The Transport starts `ms` late, so the page says "■ Detener" seconds before its first notes: a slow start on a busy
+// runner (#510). Tone is wrapped as the page defines it, like stubToneStart; every start() (the page's and the
+// engine's, on every transport the page gets) is held until `ms` after the first one, then runs.
+async function delayTransportStart(page: Page, ms: number) {
+  await page.addInitScript((ms) => {
+    let tone: any;
+    let until = 0;
+    const patch = (transport: any) => {
+      if (transport.__e2eDelayed) return transport;
+      transport.__e2eDelayed = true;
+      const start = transport.start.bind(transport);
+      transport.start = (...args: unknown[]) => {
+        if (!until) until = Date.now() + ms;
+        const wait = until - Date.now();
+        if (wait <= 0) return start(...args);
+        setTimeout(() => start(...args), wait);
+        return transport;
+      };
+      return transport;
+    };
+    Object.defineProperty(window, "Tone", {
+      configurable: true,
+      get: () => tone,
+      set(real: any) {
+        tone = new Proxy(real, { get: (target, key) => (key === "getTransport" ? () => patch(target.getTransport()) : Reflect.get(target, key)) });
+      },
+    });
+  }, ms);
+}
+
 for (const mode of ["development", "production"] as Mode[]) {
   test.describe(`Sala de escucha · ${mode}`, () => {
     test.describe.configure({ mode: "serial" });
@@ -112,6 +170,19 @@ for (const mode of ["development", "production"] as Mode[]) {
       await first.click();
       await expect(first).toHaveText("■ Detener", { timeout: 10_000 });
       await expect(first).toHaveText("▶ Escuchar", { timeout: 35_000 });
+    });
+
+    test("C1: a demo whose audio starts 4 s late is judged playing once it sounds, not silent", async ({ page }) => {
+      await delayTransportStart(page, 4_000);
+      await openRoom(page, stack.controlUrl);
+      const button = `[data-demo="cumbia/clasica"]`;
+      const b = page.locator(button);
+      await b.click();
+      await expect(b).toHaveText("■ Detener", { timeout: 10_000 });
+      const verdict = await listen(page, button);
+      expect(verdict.startedAtMs, "the audio started late").toBeGreaterThanOrEqual(2_000);
+      await b.click();
+      await expect(b).toHaveText("▶ Escuchar");
     });
 
     test("C2: with 7 other control-center pages open in the same browser, each with its live state up, a demo still plays", async ({ page }) => {
@@ -150,7 +221,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       release();
       await item.getByRole("button", { name: "Reintentar" }).click();
       await expect(page.locator(button)).toHaveText("■ Detener", { timeout: 10_000 });
-      expect(await level(page)).toBeGreaterThan(-70);
+      await listen(page, button);
       await expect(item.getByRole("alert")).toHaveCount(0);
       await page.locator(button).click();
     });
@@ -188,7 +259,7 @@ for (const mode of ["development", "production"] as Mode[]) {
       release();
       await row.getByRole("button", { name: "Reintentar" }).click();
       await expect(page.locator(button)).toHaveText("■ Detener", { timeout: 10_000 });
-      expect(await level(page)).toBeGreaterThan(-70);
+      await listen(page, button);
       await page.locator(button).click();
     });
 

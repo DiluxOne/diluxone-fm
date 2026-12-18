@@ -103,6 +103,9 @@
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values",
       "C5: Claude switched off by hand, by schedule and by an exception gets no call; switched back on, the next pass calls it"
     ],
+    "control:author": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:block-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
@@ -114,6 +117,12 @@
     ],
     "control:blocked-words": [
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
+    ],
+    "control:bpm": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+    ],
+    "control:brain-down": [
+      "C1: Simular caída de Claude makes the pass fail on purpose, and a second click brings Claude back"
     ],
     "control:brain-enabled": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -134,6 +143,12 @@
     "control:budget-stop": [
       "C2: Costos saves the daily and monthly budget and the stop switch, kept after a reload and audited"
     ],
+    "control:clear": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
+    ],
+    "control:clock-apply": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
     "control:close-minutes": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
     ],
@@ -148,6 +163,17 @@
     ],
     "control:costs-to": [
       "C6: Costos filters by date, groups by month and exports the filtered days as CSV"
+    ],
+    "control:crowd-toggle": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:density": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
+    ],
+    "control:hour": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
     ],
     "control:index.html#claude:[data-billing=api]": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited"
@@ -189,6 +215,9 @@
     "control:index.html#escucha:[data-library-filter=pending]": [
       "Temas nuevos opens on Pendientes, and each of the four filters shows exactly its tracks with its count"
     ],
+    "control:index.html#lab:\"Enviar\"": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:index.html#pantalla:[data-screen=dedications]": [
       "C2: En pantalla's three categories save at once, keep after a reload and are audited"
     ],
@@ -204,14 +233,68 @@
     "control:index.html#registros:\"Filtrar\"": [
       "C6: Registros filters by date, text and outcome, pages with Siguiente and Anterior, and opens a round in its drawer"
     ],
+    "control:index.html#tp-audience:[name=mode][value=once]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:index.html#tp-audience:[name=mode][value=stream]": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=agree]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=split]": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:index.html#tp-audience:[name=opinion][value=tie]": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:index.html#tp-estelita:[data-mode=auto]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
+    ],
+    "control:index.html#tp-estelita:[data-mode=manual]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
+    ],
+    "control:index.html#tp-music:[data-mode=auto]": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+    ],
+    "control:index.html#tp-music:[data-mode=manual]": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+    ],
     "control:index.html#tp-time:[data-mode=auto]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
+    ],
+    "control:index.html#tp-time:[data-mode=manual]": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
+    "control:lab.js:setupAudience:button": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:lab.js:setupEstelita:[data-value]": [
+      "C2: each state chip pins her at once with its held mark; A mano holds her 2 minutes, even against the chat, and Automático hands her back"
+    ],
+    "control:lab.js:setupMusic:[data-style]": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
+    ],
+    "control:lab.js:setupMusic:[data-value]": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
     "control:lab.js:setupTime:[data-preset]": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
     ],
     "control:lab.js:setupTime:button": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real"
+    ],
+    "control:lab.js:sliders:input": [
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a question gets an answer in the chat",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it",
+      "C5: with the language sliders on Portuguese for most viewers, their messages reach the brain as data, and the reply follows them"
     ],
     "control:library-select-all": [
       "Temas nuevos approves 90 pending tracks with Seleccionar todo, Aprobar and one confirmation, in one request and without a reload",
@@ -265,11 +348,18 @@
       "C2: closed, the menu's links are not in the accessibility tree; opened, they are back",
       "C3: Menú opens the menu on its first link, and closing it brings focus back to Menú"
     ],
+    "control:minutes": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
     "control:moderation-save": [
       "C4: the blocked names and words save, survive a reload and are audited; a blocked name never reaches the screen"
     ],
     "control:monitor-chat-speak": [
       "Monitor: axe finds nothing new with the chat read aloud"
+    ],
+    "control:mute": [
+      "C3: the music's A mano, genre, style, vibe and bpm reach the scene's engine and music_state names them; mute works, and Automático hands the music back"
     ],
     "control:override-clear": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
@@ -287,9 +377,19 @@
     "control:pedidos-csv": [
       "C6: Pedidos sin cubrir filters by date, exports the filtered rows as CSV and passes a request to the backlog"
     ],
+    "control:per-minute": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half"
+    ],
+    "control:random-author": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
+    ],
     "control:replies-per-day": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",
       "C3: Claude refuses out-of-range replies, schedule times, repertoire and polyphony with a visible message and keeps the stored values"
+    ],
+    "control:reset": [
+      "C7: Empezar transmisión nueva restarts the scene and the chat, clears the rounds, and keeps every setting"
     ],
     "control:ret-audit": [
       "C2: Configuración saves the retention and the review cases, keeps them after a reload and audits who changed them",
@@ -393,6 +493,9 @@
       "Mensajes en pantalla: an admin edits a message and the scene shows it, then restores the defaults",
       "C3: Mensajes en pantalla refuses a link in a text and a too-short interval with a visible message and keeps the stored messages"
     ],
+    "control:speed": [
+      "C1: the radio's clock by hand, its hour, its speed and Ir a esta hora reach the scene within 5 s, with an Actividad line"
+    ],
     "control:stats-csv": [
       "C6: Resumen filters by date and exports the filtered days as CSV"
     ],
@@ -401,6 +504,12 @@
     ],
     "control:stats-to": [
       "C6: Resumen filters by date and exports the filtered days as CSV"
+    ],
+    "control:temperature": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:text": [
+      "C1: the chat composer writes as the author chosen, Otra persona picks another, and Enviar puts the line in the chat"
     ],
     "control:tool-audience": [
       "${size.name}: layout, scrolling and accessibility of every page"
@@ -418,6 +527,12 @@
     "control:tool-time": [
       "Hora y clima: every weather preset switches to Simulado at once and reaches the scene, until Real",
       "${size.name}: layout, scrolling and accessibility of every page"
+    ],
+    "control:ui.js:action:button": [
+      "C1: each action and game of Estelita shows its busy label and an Actividad line, and reaches the scene within 5 s",
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene",
+      "C1: each visit kind shows its busy label and an Actividad line, and its visitor reaches the scene within 5 s",
+      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
     ],
     "control:ui.js:drawer:\"Cerrar\"": [
       "C6: Registros filters by date, text and outcome, pages with Siguiente and Anterior, and opens a round in its drawer",
@@ -439,8 +554,46 @@
       "C1: ${name}: Tab and Shift+Tab ten times each never leave the open drawer; Escape goes back to the row",
       "C3: ${name}: every row is announced as a button that opens its detail"
     ],
+    "control:viewers": [
+      "C4: each audience preset fills the controls, and Empezar and Parar run the emulator with its counters",
+      "C4: a flood counts one vote per viewer, and a tie counts half and half",
+      "C4: a spam wave is filtered: nothing of it reaches the screen, and the filter counts it"
+    ],
+    "control:visit-name": [
+      "C6: three visits from the visit buttons: one walks in, the other two wait in the line shown, and each comes in its turn"
+    ],
     "control:vote-mode": [
       "Votación de la música in Administración switches the next vote to the open one, and back (C5)"
+    ],
+    "control:w-cloud": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-dir": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-moon": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-rain": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-storm": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-sunrise": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-sunset": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-vis": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:w-wind": [
+      "C1: each weather field simulates at once and reaches the scene within 5 s, until Real"
+    ],
+    "control:waves": [
+      "C1: each life kind shows its busy label and its Actividad line within 5 s; density, waves and Despejar la playa reach the scene"
     ],
     "control:window-add": [
       "C2: Claude's switch, schedule, exceptions, blocks, replies, music and audio save, keep after a reload and are audited",

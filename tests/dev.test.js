@@ -55,6 +55,9 @@ test("valid dev commands come back normalized, without extra fields", () => {
   ok({ command: "clock", hour: null, speed: 1 }, { command: "clock", hour: null, speed: 1 });
   ok({ command: "music", genre: "jazz" }, { command: "music", genre: "jazz" });
   ok({ command: "music", vibe: "night", bpm: 70 }, { command: "music", vibe: "night", bpm: 70 });
+  // A style (#461): of the genre given, or of some genre when it comes alone.
+  ok({ command: "music", genre: "cumbia", style: "villera" }, { command: "music", genre: "cumbia", style: "villera" });
+  ok({ command: "music", style: "santafesina" }, { command: "music", style: "santafesina" });
   ok({ command: "next_track" }, { command: "next_track" });
   ok({ command: "mute", muted: true }, { command: "mute", muted: true });
 });
@@ -76,6 +79,9 @@ test("invalid dev commands are dropped whole", () => {
   bad({ command: "clock", hour: 6, speed: 1000 });
   bad({ command: "music" });
   bad({ command: "music", genre: "tango" });
+  bad({ command: "music", genre: "jazz", style: "villera" });
+  bad({ command: "music", style: "nope" });
+  bad({ command: "music", genre: "cumbia", style: 3 });
   bad({ command: "music", bpm: 200 });
   bad({ command: "mute", muted: "yes" });
   assert.equal(dev.validate({ type: "round", command: "life_clear" }), null);

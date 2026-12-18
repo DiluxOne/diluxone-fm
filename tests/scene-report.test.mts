@@ -79,3 +79,32 @@ test("C2: a viewer's visit is accepted only as the fixed anonymous line; a line 
     assert.equal(validateSceneReport({ type: "beach_log", kind: "visit", text }), null, text);
   }
 });
+
+test("C3: music_state names the music that plays, catalog genre, style and vibe and a bounded bpm, and a report with anything else is dropped", () => {
+  const base = { type: "music_state", scene: { id: "ab12", embed: "lab" }, running: true, transport: "started", db: -20, playing: true };
+  const named = { ...base, genre: "cumbia", style: "villera", vibe: "upbeat", bpm: 96 };
+  assert.deepEqual(validateSceneReport(named), named);
+  // A genre without styles names none; an older page names nothing at all.
+  assert.deepEqual(validateSceneReport({ ...base, genre: "reggae", vibe: "night", bpm: 80 }), { ...base, genre: "reggae", vibe: "night", bpm: 80 });
+  assert.deepEqual(validateSceneReport(base), base);
+  for (const bad of [
+    { genre: "tango" }, // not in the catalog
+    { genre: "Cumbia" },
+    { genre: "reggae", style: "villera" }, // another genre's style
+    { style: "villera" }, // a style with no genre
+    { genre: "cumbia", style: "<b>x</b>" },
+    { vibe: "fiesta" },
+    { vibe: 3 },
+    { bpm: 500 },
+    { bpm: "90" },
+    { bpm: Number.NaN },
+  ]) assert.equal(validateSceneReport({ ...base, ...bad }), null, JSON.stringify(bad));
+  // Nothing else rides along.
+  assert.deepEqual(validateSceneReport({ ...named, title: "un tema", author: "@x" }), named);
+});
+
+test("C3: scene_state may say the style held by hand, a catalog style of its genre only", () => {
+  const state = { type: "scene_state", estelita: { manual: false, state: "sitting" }, music: { manual: true, genre: "cumbia", style: "santafesina", vibe: "chill", bpm: 90 }, clock: { forced: false, hour: null, speed: 1 }, mode: "normal" };
+  assert.deepEqual(validateSceneReport(state), state);
+  assert.equal(validateSceneReport({ ...state, music: { ...state.music, genre: "jazz" } }), null);
+});
